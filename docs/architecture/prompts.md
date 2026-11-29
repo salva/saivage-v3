@@ -726,6 +726,16 @@ When an unavailable input, authority, capability or decision leaves no admissibl
 progress at the current node, the BLOCKED handback identifies that exact gap.
 FAILED instead denotes conclusive failure under the generated contract.
 
+Continuing independent work while an obligation is still blocked is distinct from
+deciding what goes next once it becomes actionable. At an ordinary sequencing
+decision, the bundled `classic-typed` shared Planner prompt favors returning
+actionable unfinished work to its existing responsible direct child over starting
+new work of comparable priority. Still-applicable findings and artifacts carry
+forward as evidence, not inherited acceptance. If other work should go first, the
+guidance calls for making the concrete reason clear in ordinary planning. This
+preference neither sets a runtime order nor dispatches work; existing node and
+tool admission still govern.
+
 At the root, `assess-completion` receives pending context after review and returns
 actionable remaining work to `plan` with `replan`; assessment does not dispatch
 children, and there is no project `handle-notifications` node. After an approved
