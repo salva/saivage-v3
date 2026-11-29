@@ -5,9 +5,6 @@ import { z } from 'zod';
 const OBSERVED_DEFINITIONS = '.saivage/config/observed-collections.json';
 export const OBSERVED_DEPLOYMENT = '.saivage/config/observed-collections-native.json';
 export const XERJ_KEY = '.saivage/config/xerj.key';
-export const XERJ_SOURCE = '922921aec0d69b551ea714c40fca601eb331a759';
-export const XERJ_BINARY_SHA256 =
-  'e6872c55ddd910d2edbccdc3956cd5c4beceffce0899abe15bfad7f3fdd642e1';
 export const XERJ_MODEL_REVISION = '1110a243fdf4706b3f48f1d95db1a4f5529b4d41';
 export const XERJ_MODEL_FILES = {
   'config.json': '953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41',
@@ -72,6 +69,22 @@ const absolutePath = z
   .string()
   .min(1)
   .refine((s) => isAbsolute(s) && !hasControlCharacter(s));
+export const observedNativeSchema = z
+  .object({
+    executable: absolutePath,
+    release: z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,63}$/)
+      .nullable(),
+    source: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .nullable(),
+  })
+  .strict()
+  .refine((native) => native.release !== null || native.source !== null, {
+    message: 'Native release or source provenance is required.',
+  });
 const endpointSchema = z.string().refine((s) => {
   try {
     const u = new URL(s);
@@ -92,16 +105,10 @@ const endpointSchema = z.string().refine((s) => {
 });
 export const observedDeploymentSchema = z
   .object({
-    format_version: z.literal(1),
+    format_version: z.literal(2),
     type: z.literal('xerj-observed-deployment'),
     endpoint: endpointSchema,
-    native: z
-      .object({
-        source: z.literal(XERJ_SOURCE),
-        executable: absolutePath,
-        sha256: z.literal(XERJ_BINARY_SHA256),
-      })
-      .strict(),
+    native: observedNativeSchema,
     model: z
       .object({
         revision: z.literal(XERJ_MODEL_REVISION),
@@ -120,7 +127,7 @@ export const observedDeploymentSchema = z
     roots: z
       .array(
         z
-          .object({ directory: directorySchema, prefix: z.string().regex(/^sv-[a-f0-9]{32}$/) })
+          .object({ directory: directorySchema, prefix: z.string().regex(/^sv-v2-[a-f0-9]{32}$/) })
           .strict(),
       )
       .max(32),

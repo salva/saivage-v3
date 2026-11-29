@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { RecordMutationSuccessSchema } from '../../../src/contracts/record-mutation.js';
-import { validateProcessToolResult } from '../../../src/contracts/index.js';
+import { validateProcessToolResult, type ObservedResult } from '../../../src/contracts/index.js';
 import { installOperatorRestRoutes, smokeCardId, publicToolPolicies } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
@@ -341,3 +341,67 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     expect(rest.unknown).toEqual([]);
   });
 }
+
+test('observed result opens exact Files source preview', async ({ page }) => {
+  const path = 'docs/guide.md';
+  const excerpt = 'Synthetic indexed guide excerpt';
+  const original = 'Synthetic original guide file marker';
+  const callId = 'observed-guide';
+  const data: ObservedResult = {
+    collections: [{
+      name: 'docs', purpose: 'Project documentation', kind: 'documentation',
+      queryability: 'available', coverage: 'incomplete', limitations: ['semantic_fields_absent'],
+    }],
+    hits: [{
+      rank: 1, memberships: [{ collection: 'docs', path }], excerpt,
+      transformed: false, excerpt_truncated: false, location: 'unavailable', channels: ['lexical'],
+    }],
+    coverage: {
+      exhaustive: false, failed_channels: [], unavailable_channels: ['neural'],
+      candidate_limit_reached: false, postfilter_removals: false, output_truncated: false,
+      limitations: ['observations_may_be_stale', 'embedding_coverage_unknown'],
+    },
+  };
+  const entries = pair(analyst, callId, 'query_observed_collections',
+    { collections: ['docs'], query: 'guide', intent: 'identifier', limit: 1 },
+    { success: true, data });
+
+  await seedTokenBeforeNavigation(page, 'synthetic-semantic-token');
+  await installOperatorWebSocketShim(page);
+  const rest = await installOperatorRestRoutes(page);
+  await page.route('**/api/agents/*/conversation**', async route => {
+    const url = new URL(route.request().url());
+    if (decodeURIComponent(url.pathname.split('/')[3]!) !== analyst || url.pathname.endsWith('/versions')) return route.fallback();
+    const history = url.pathname.endsWith('/versions/1');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(history
+      ? parseOperatorResponse('agents.conversationVersions.get', 200, { session_id: analyst, version: 1, entry_id: segment, published_at: timestamp, segment_context: null, entries })
+      : parseOperatorResponse('agents.conversation', 200, { session_id: analyst, segment_id: segment, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segment, segment_version: 1, message_id: rowId(callId, true) } })) });
+  });
+  await page.route('**/api/files/content?**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || url.searchParams.size !== 1 || url.searchParams.get('path') !== path) return route.fallback();
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('files.content', 200, {
+      path, size: Buffer.byteLength(original), contentType: 'text/markdown', content: original, redacted: false, sensitivity: 'normal',
+    })) });
+  });
+
+  await page.goto(`/agents/${analyst}?segment=1`);
+  const row = chip(page.locator('.conversation-reading-surface'), callId);
+  await expand(row);
+  const result = row.locator('.tool-result');
+  await expect(result.getByText(excerpt, { exact: true })).toBeVisible();
+  const source = result.locator('.semantic-section').filter({
+    has: page.getByRole('heading', { name: 'Read original source', exact: true }),
+  });
+  await source.getByRole('link', { name: path, exact: true }).click();
+
+  await expect(page).toHaveURL(url =>
+    url.pathname === '/files' && url.searchParams.get('path') === path &&
+    url.searchParams.get('preview') === 'source' && !url.searchParams.has('root'));
+  await expect(page.getByTestId('files-source-preview')).toBeVisible();
+  const viewer = page.getByTestId('files-viewer');
+  await expect(viewer.getByText(original, { exact: true })).toBeVisible();
+  await expect(viewer).not.toContainText(excerpt);
+  expect(rest.unknown).toEqual([]);
+});

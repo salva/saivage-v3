@@ -6,27 +6,33 @@ authoritative. Small or structured files may have **lexical-only** coverage;
 observations can be incomplete or stale. Source delivery does not install or
 start anything in an existing instance. Live adoption requires separate authority.
 
-## Exact dependencies
+## Select and qualify a native build
 
-Use unmodified source `922921aec0d69b551ea714c40fca601eb331a759` (PR2193 merge).
-Qualified Linux x86_64 binary SHA256:
-`e6872c55ddd910d2edbccdc3956cd5c4beceffce0899abe15bfad7f3fdd642e1`.
-CLI rc.98 is not source identity: dated released rc.98 at
-`28de5cfcb0ab5a2078ae001819fd21d8cf132f2e` excludes this fix. Never substitute
-“latest” or a released binary based on version text.
+Before adoption, select an unmodified public-source build and qualify it with the
+matching compiled Saivage in a separate, disposable environment. Prefer the
+latest public release at selection where feasible. Resolve the tag to a fixed
+commit and record the source, toolchain, target, features and actual build
+output. A moving `latest`, a version string or a successful offline prepare is
+not qualification. Keep the selected executable unchanged in use: Saivage
+records provenance but does not detect executable byte changes.
 
-Official source archive SHA256:
-`d5259299a44638790644e9d547fb3414669ac7792f3ee73c91cefab2010e8534`.
-Build that exact source using Rust/Cargo1.99.1:
+On November 29, 2026 the selected latest public tag was `v1.0.0-rc.105`, commit
+`7ba0069e4e48a1de64e81a39801f4061e472bcfb`. The qualification used a known build
+from the full public tag tree, including `xerj-ux/` alongside `engine/`, not the
+downloadable private-tree executable. With dependencies available offline, the
+build used Rust/Cargo 1.100.1 on Linux x86_64, with default features
+including local neural support. From `engine/`:
 
 ```sh
-cargo build --locked --release --target x86_64-unknown-linux-gnu -p xerj-server --bin xerj -j 4
+cargo build --offline --locked --release --target x86_64-unknown-linux-gnu -p xerj-server --bin xerj -j 8
 ```
 
-Retain default neural/decide-local and release opt3/fat LTO/codegen-units1/strip/
-panic-abort settings. Retain source/build provenance. Preparation checks the
-selected digest; a different rebuild needs reviewed qualification/source selection,
-not a bypass or old-binary fallback.
+The earlier tested `922921aec0d69b551ea714c40fca601eb331a759` build reported rc.98
+but was not the published rc.98 at `28de5cfcb0ab5a2078ae001819fd21d8cf132f2e`,
+which lacks the required incremental fix. These are dated selection facts, not a
+supported-version list or a reason to fall back automatically.
+
+### Offline model assets
 
 Local MiniLM revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` assets:
 
@@ -39,7 +45,72 @@ Local MiniLM revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` assets:
 Configure neural mode/384 dimensions; expected live identity is
 `c40475924188af9e851f7c38e0ed12acf92106cb2f6582bbb80ee7282c790d24`.
 Validate it on the actual engine. Assets remain immutable while running; no
-runtime model download or feature-hash fallback is configured.
+runtime model download or feature-hash fallback is configured. Offline prepare
+checks all three file hashes; served model identity is a separate check.
+
+### Reproduce the qualification fixture
+
+The opt-in launcher below is specific to this receipt. Before using
+`--public-locked-build`, independently establish that `--binary` is the output
+of the reviewed complete public tree and unmodified locked default build above.
+The flag records operator confirmation; it does not attest the executable. A
+different build needs its own qualification, not a replay with false provenance.
+
+Run as a non-root user on Linux x86_64 with Python 3, bubblewrap and working user,
+network and PID namespaces, Linux inotify, and `libxxhash.so.0`. The launcher
+needs its private workspace scratch location (`WORK` in `qualify.py`) writable,
+and the host tools, libraries and fonts it binds (including `ip` and `git`).
+Use Node 24.22.0 and a matching compiled Saivage checkout with installed
+dependencies, including Playwright 1.64.1. Supply Chromium 156.0.8078.4 with its
+support files. `--release` names that compiled **Saivage checkout**, not the
+XERJ tag. Run from the Saivage repository root, using absolute input paths:
+
+```sh
+python3 tests/retrieval/native/qualify.py \
+  --node /absolute/path/to/node \
+  --binary /absolute/path/to/xerj \
+  --model /absolute/path/to/minilm-assets \
+  --release /absolute/path/to/compiled-saivage-checkout \
+  --chromium /absolute/path/to/chromium \
+  --public-locked-build
+```
+
+Use only the launcher's fresh synthetic fixture with private scratch and
+isolated loopback, never a live project's data, keys or listeners. Keep raw
+native logs, payloads, headers and credentials private. A timeout, unresolved
+ownership or incomplete observation is not a pass. If publication or namespace
+settlement is unknown, stop without inspecting, retrying or cleaning up the
+affected artifacts.
+
+### What passed on the selected inputs
+
+The initial run stopped at restart: the owned ES listener returned 503 on the
+first missing-auth probe, before a key was sent to the restarted listener. The
+fixture was corrected to check startup readiness separately from socket
+ownership. The full fresh run
+then passed with the same selected build, all pinned model hashes matching and
+the expected offline model identity served. On launch and restart it verified
+owner identity and missing, wrong and valid authentication on ES, REST and gRPC.
+
+The compiled tools returned the exact nested short-line TXT reference and
+original read both initially and after a watched edit. The fixture verified
+lexical-only evidence and, separately, a same-call neural row attributed to the
+active embedder confirmed by the Console. It checked native no-follow at initial
+indexing, live alias admission and a later outside-child edit, including
+directory subscription checks. One paired, validated pass replaced the Python
+and sibling selections: native body and function changes converged, and the
+compiled function and sibling references led to exact original reads, without
+stale public excerpts. Late empty-root bootstrap and population, clean same-data
+fixture restart with offline edit catch-up, and owned cleanup also passed.
+
+The live and restarted Python body-marker queries were **misses**. On each
+closed fixture view, the declared `keyword` field rewrote `match` to whole-value
+matching. The complete compound and isolated marker requests missed the row,
+and one full-value control retrieved that same row. That diagnostic is not a
+product hit or a general recall guarantee. The separate
+[named Chromium preview check](../validation.md#observed-result-navigation)
+passed with synthetic result and original-file data. Neither result qualifies
+other builds, promises general indexing coverage, or changes an installation.
 
 ## Define and prepare
 
@@ -61,24 +132,44 @@ scopes; **never guess prefix-docs**. See the [strict fields](../reference/config
 ```sh
 saivage observed-collections prepare \
   --project-root /work/project --output /opt/observed-project-bundle \
-  --executable /opt/xerj/bin/xerj --model-directory /opt/xerj/model \
+  --executable /opt/xerj/bin/xerj \
+  --native-release v1.0.0-rc.105 --native-source 7ba0069e4e48a1de64e81a39801f4061e472bcfb \
+  --model-directory /opt/xerj/model \
   --data-directory /var/lib/observed-project --user saivage \
   --port 19880 --rest-port 19881 --grpc-port 19882
 ```
 
-Output must be fresh; its parent and the native storage base must already exist.
-Both are outside the project. Exact root metadata checks resolve aliases without
-walking source bodies/siblings. Private `.saivage`, Git internals, engine/model/
-storage roots and escaping aliases are refused; `.github/skills` is allowed.
+Use the provenance of the actual selected build, not example values for a
+different build. Supply `--native-release` or `--native-source`, or both when
+known; an omitted field is recorded as `null`. Prepare resolves the absolute
+executable path to the exact canonical path, checks for an executable regular
+file, and does not read or run the binary.
 
-The bundle contains private `observed-collections-native.json`, `engine.toml`,
-`commands.json` with exact argv/environment, quoted watcher scripts and
+Output must be fresh; its parent and the native storage base supplied by
+`--data-directory` must already exist. Bundle and base are outside the project.
+For a different build, choose a fresh base that has not held native engine or
+watch state. Exact root metadata checks resolve aliases without walking source
+bodies/siblings. Private `.saivage`, Git internals, engine/model/storage roots
+and escaping aliases are refused; `.github/skills` is allowed.
+
+The bundle contains the strict private v2 `observed-collections-native.json`,
+`engine.toml`, `commands.json` with exact argv/environment, quoted watcher scripts and
 instance-specific systemd units/target. Keep its selected absolute path.
 Preparation does not read/copy tokens, walk sources, execute XERJ, download,
-call HTTP, create indexes or operate systemd. Partial failure leaves evidence;
-do not blindly rerun into the same directory. File creation uses ordinary umask.
+call HTTP, create indexes or operate systemd. On an outcome-unknown publication,
+stop without follow-up reads, retries, cleanup or artifact inspection. File
+creation uses ordinary umask.
 
 ## Authorized installation and automatic start
+
+Successful prepare is not external functional qualification or permission to
+install. Proceed only with separate authorization, a separately qualified
+build, matching Saivage and the complete prepared bundle. For a different native
+build, **prepare a new bundle and use a fresh native data base** unused by old
+engine or watch state, even when the executable path, release and source are
+unchanged. Changing only `--output` does not rotate engine/watch storage under
+the supplied base. Do not replace the executable in place as a substitute for
+adoption.
 
 1. Install the private descriptor at
    `.saivage/config/observed-collections-native.json`. Do not expose it through
@@ -97,15 +188,28 @@ do not blindly rerun into the same directory. File creation uses ordinary umask.
    existing-admin-key input, not a second credential family. Do not allow missing
    input to select native automatic credential generation. Preparation creates
    neither the link nor the key.
-4. Install generated services/target and reload systemd under operational
-   authority. Enable/start the target named in ADOPT.txt: it starts the private
-   engine and all root watchers automatically. Watchers read the fixed key into
-   private `XERJ_API_KEY`; it never appears in argv. Keep scripts/flags intact.
-5. Verify all three actual sockets are loopback and reject missing/invalid auth.
-   Use private Authorization headers, never URL tokens. Verify actual neural
-   identity. Inspect actual catalog root/prefix/dataset associations; query a
-   selected destination and read the original source to assess attribution.
-   Empty catalog means initializing/unknown, not proven completely empty indexing.
+4. Before enabling or starting the target, establish deployment-owned exclusion
+   of unintended listeners on all three exact selected loopback ports (ES, REST
+   and gRPC). If exclusion cannot be established, do not start the target.
+5. Install the generated services/target and reload systemd under operational
+   authority. Enable/start the target named in `ADOPT.txt`: it starts the private
+   engine and all root watchers automatically. At startup the watchers read the
+   fixed key into private `XERJ_API_KEY`; it never appears in argv. Keep
+   scripts/flags intact. The qualification fixture checks listener ownership and
+   readiness before launching watchers; the generated units do not enforce that
+   gate.
+6. Before any manual authenticated probe, positively verify ownership by the
+   selected engine and loopback binding of all three actual listeners. This
+   check does not gate the already-started watchers. Verify that each interface
+   rejects missing/invalid auth and accepts valid auth. Use private Authorization
+   headers, never URL tokens. Verify actual neural identity. Inspect actual
+   catalog root/prefix/dataset associations; query a selected destination and
+   read the original source to assess attribution. Empty catalog means
+   initializing/unknown, not proven completely empty indexing.
+7. After installing the matching inputs, start or restart the matching Saivage
+   only under separate authorization. Saivage reads the private descriptor and
+   key when it composes the query owner; replacing the files does not update a
+   running client.
 
 With the shipped Analyst/Planner/Executor/Reviewer grants (or explicit custom
 grants), call `list_observed_collections({})`, then for example
@@ -143,8 +247,25 @@ prove source absence. Native startup logs may contain bootstrap credentials:
 keep them private, never forward raw logs/payloads. Offline model settings alone
 do not prove zero egress; qualify the actual deployment network boundary.
 
-Native/model contract changes require reviewed selection and explicit adoption/
-restart with fresh selected namespace/state. Ordinary content/ignore edits do
-not. Old destinations remain unselected, without automatic cleanup/scans/migration.
-Saivage generated-state reset preserves definitions/descriptor/key and does not
-own external native indexes. This page itself authorizes no live service action.
+## Replacement and reversion
+
+The current consumer rejects the old private v1 descriptor. Logical definitions
+remain v1. Adopt the matching Saivage, newly prepared private descriptor, bundle,
+key binding and fresh native engine/watch storage together, under separate
+authorization. For replacement or reversion, obtain separate authorization to
+stop the exact old engine and watcher units and exclude their automatic restart.
+Establish that they have stopped and cannot restart automatically before
+installing or starting anything that would conflict with their unit names or
+ports. Leave old native data and destinations untouched. Follow the installation
+and start prerequisites above, including the separately authorized matching
+Saivage start or restart after installing the selected inputs. Ordinary
+content/ignore edits do not require a cutover.
+
+Code rollback alone cannot consume the newer descriptor or establish native
+storage compatibility. Reversion needs its own authorized, compatible selection
+of Saivage, descriptor, bundle and credential binding. Switching native builds
+still requires a new bundle and fresh data base, not reuse of the previous index
+or watch state. There is no automated cutover, rollback, cleanup, scan or
+migration. Saivage generated-state reset preserves definitions, descriptor and
+key and does not own external native indexes. This page authorizes no live
+service action.

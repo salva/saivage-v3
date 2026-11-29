@@ -171,8 +171,11 @@ report bytes become a tool result. Outbound configuration excludes provisioning.
 ## Observed source query ownership
 
 `contracts/observed-collections.ts` declares the backend-neutral two-operation
-`RetrievalPort`. Runtime composition loads strict logical/private inputs once and
-passes one query owner through Supervisor/card execution and both Analyst surfaces.
+`RetrievalPort`. `createObservedCollections` composes logical v1 definitions with
+the strict private v2 descriptor and fixed credential when nonempty definitions
+are configured. Without them, it does not construct a native query transport.
+Runtime composition passes one query owner through Supervisor/card execution and
+both Analyst surfaces.
 Tool binding uses the existing observational result policy and caller VFS reader;
 custom configured ceilings still decide which operations exist. Oversight remains
 unchanged. The private transport is never exposed through show_config or results.
@@ -193,8 +196,13 @@ unavailable. Availability is aggregated across destinations; successful metadata
 never hides another destination's `metadata_unavailable` limitation, and failed
 metadata never overwrites available evidence. Metadata loss keeps coverage unknown.
 
-The offline prepare owner emits engine/watch argv and systemd units. Deployment
-alone owns native lifetime, credentials, assets and automatic observation. App
+`retrieval/xerj-deployment.ts` prepares the optional private descriptor, engine/watch
+argv and systemd units offline. It resolves the executable, records descriptive
+provenance and verifies the pinned model files; it neither verifies executable
+bytes nor exercises the build. Deployment owns external functional qualification
+and separate adoption, as well as native lifetime, credentials, assets and
+automatic observation. Query admission still uses served evidence and ordinary
+reader authority, not a binary identity or qualification check. App
 Stop/close and query cancellation do not stop it. No ingestion API, index/mapping
 provisioner, custom watcher, capability registry or periodic rebuild exists.
 Native persistence is external derived tool state; Saivage adds only the two

@@ -2,8 +2,10 @@
 
 Optional deployment-owned source observation has a separate
 [observed collections prepare/adopt procedure](./observed-collections.md).
-It pins the native binary/model and starts automatic root watchers without manual
-index creation. This does not follow implicitly from server deployment.
+Deployment selects and functionally qualifies the native build separately from
+offline preparation, which records binary provenance and verifies the pinned
+model files. Authorized adoption starts automatic root watchers without manual
+index creation. It does not follow implicitly from server deployment.
 
 This is a procedure for an **authorized, identified deployment**, not permission to
 operate any remembered container/IP. Newcomers should follow the

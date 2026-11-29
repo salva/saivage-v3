@@ -45,6 +45,14 @@ still apply. Oversight gains no grant. Internal and external Analyst use the sam
 configured operation surface; external-only mode needs no model actor or internal
 conversation. External receipts remain body-free.
 
+The logical input remains v1. With nonempty definitions, Saivage requires a
+separate, strict private v2 deployment descriptor. Optional offline preparation
+verifies pinned model files and records the canonical executable path and
+descriptive provenance. It does not verify executable bytes, functionally
+qualify the build, or adopt it. Deployment requires separate external functional
+qualification and authorized adoption. A different native build requires a new
+bundle and a fresh native data base even if path and provenance are unchanged.
+
 The deployment starts one native XERJ watcher per disjoint adopted root. Native
 initial/event-driven ingestion elects datasets; Saivage only reads bounded catalog,
 mapping and query responses. Querying never refreshes or waits for ingestion.

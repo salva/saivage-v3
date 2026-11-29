@@ -209,9 +209,10 @@ do not freeze inputs or certify native-config dependency closure. Non-Git is val
 
 ## Optional observed source inputs
 
-`src/retrieval/collection-definitions.ts` owns two strict version1 JSON contracts.
-`.saivage/config/observed-collections.json` has type `observed-collections` and
-`collections` (0–32 entries). Each has unique name `[a-z][a-z0-9-]{0,63}`, purpose
+`src/retrieval/collection-definitions.ts` owns two separate strict JSON contracts.
+Logical `.saivage/config/observed-collections.json` retains `format_version: 1`,
+type `observed-collections`, and `collections` (0–32 entries).
+Each has unique name `[a-z][a-z0-9-]{0,63}`, purpose
 (1–1024 UTF-8 bytes), kind `documentation|code`, project-relative directory
 (1–512 bytes), include (1–64 patterns) and exclude (0–64 patterns). Skills are
 documentation. Literal components allow letters, digits, underscore, dot, space
@@ -221,20 +222,41 @@ directory `.` denotes project root. Patterns are case-sensitive; exclusions win.
 Absent definitions disable retrieval; malformed present inputs fail their consumer.
 No hot reload. Reset preserves these operator inputs.
 
-Private `.saivage/config/observed-collections-native.json` has type
-`xerj-observed-deployment`: endpoint `http://127.0.0.1:<port>`, native
-`{source,executable,sha256}`, model `{revision,directory,mode,dimensions,files}`,
-roots `[{directory,prefix}]`. Exact source/build/model values are schema-selected;
-prefixes are unique `sv-` plus32 lowercase hex digits. Roots are canonical
-project-relative identities. No concrete destinations, mapping/copy-pipeline
-schema, token, progress or capability cache. Unsupported versions/unknown fields
-fail. Descriptor and fixed `.saivage/config/xerj.key` are refused by Files,
-including resolved aliases before body reads. The raw key allows nonblank opaque
+Private `.saivage/config/observed-collections-native.json` has `format_version: 2`,
+type `xerj-observed-deployment`, endpoint `http://127.0.0.1:<port>`,
+native `{executable,release,source}`, model `{revision,directory,mode,dimensions,files}`
+and roots `[{directory,prefix}]`.
+
+| Required native field | Value |
+| --- | --- |
+| `executable` | Absolute path without ASCII control characters or DEL. Prepare records the exact canonical path after resolution and checks for an executable regular file. |
+| `release` | Actual release label matching `[A-Za-z0-9][A-Za-z0-9.+-]{0,63}`, or `null` if unavailable. |
+| `source` | Full lowercase commit matching `[a-f0-9]{40}`, or `null` if unavailable. |
+
+At least one provenance value must be non-null; record both when known. These
+fields describe the selected build, not verified executable bytes. The old
+`sha256` field is rejected; the pinned model revision, file hashes, `neural`
+mode and 384 dimensions are unchanged. Prepare checks the model files.
+
+Roots are unique canonical project-relative identities with unique prefixes
+`sv-v2-` followed by 32 lowercase hex digits. The generated instance stem is
+`saivage-xerj-v2-` followed by 16 lowercase hex digits. The project, canonical
+executable path, provenance pair, model revision and hashes, and ingestion
+policy select the stem; each root also contributes its directory to its prefix.
+Logical view edits do not rotate these selections for the same roots and other
+inputs. Identical path and provenance do not distinguish different executable
+bytes. A different build requires a new bundle and fresh native data base.
+
+There are no concrete destinations, mapping/copy-pipeline schema, token, progress
+or capability cache. Unsupported versions and unknown fields fail; no v1 private
+reader or normalization is provided. Descriptor and fixed
+`.saivage/config/xerj.key` are refused by Files, including resolved aliases
+before body reads. The raw key allows nonblank opaque
 text≤4096 UTF-8 bytes total, one optional final newline, no embedded whitespace/
 controls. Failures do not expose content; rotation requires adoption/client restart.
 
-See [prepare/adopt](../runbook/observed-collections.md) for exact dependency paths,
-CLI, generated units and uneven native embedding limits.
+See [prepare/adopt](../runbook/observed-collections.md) for build selection,
+external qualification, CLI, generated units and uneven native embedding limits.
 
 Lookup for the **current source contract**, not a supported-version matrix or a
 second behavior specification. For tasks and coordinated examples use

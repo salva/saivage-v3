@@ -1,16 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { publishFreshFile } from '../persistence/index.js';
 import { isReadBlocked } from '../workspace/index.js';
 import {
   OBSERVED_DEPLOYMENT,
   XERJ_KEY,
-  XERJ_SOURCE,
-  XERJ_BINARY_SHA256,
   XERJ_MODEL_REVISION,
   XERJ_MODEL_FILES,
   observedDeploymentSchema,
+  observedNativeSchema,
   readObservedCollections,
   type ObservedDeployment,
 } from './collection-definitions.js';
@@ -19,6 +18,8 @@ export interface PrepareObservedCollectionsInputs {
   readonly projectRoot: string;
   readonly output: string;
   readonly executable: string;
+  readonly nativeRelease: string | null;
+  readonly nativeSource: string | null;
   readonly modelDirectory: string;
   readonly dataDirectory: string;
   readonly user: string;
@@ -49,7 +50,6 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
   for (const value of [
     input.projectRoot,
     input.output,
-    input.executable,
     input.modelDirectory,
     input.dataDirectory,
   ]) {
@@ -59,6 +59,11 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
     )
       throw new Error('Preparation requires absolute paths without control characters.');
   }
+  const selection = observedNativeSchema.parse({
+    executable: input.executable,
+    release: input.nativeRelease,
+    source: input.nativeSource,
+  });
   if (!/^[a-z_][a-z0-9_-]{0,31}$/u.test(input.user))
     throw new Error('Preparation requires a Unix service user.');
   const ports = [input.port, input.restPort, input.grpcPort];
@@ -69,7 +74,7 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
     throw new Error('Preparation requires three distinct unprivileged ports.');
   }
   const project = realpathSync(input.projectRoot);
-  const executable = realpathSync(input.executable);
+  const executable = realpathSync(selection.executable);
   const model = realpathSync(input.modelDirectory);
   // Output and native storage parents must exist; exact metadata only, never a source walk.
   const output = join(
@@ -79,8 +84,8 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
   const dataBase = realpathSync(input.dataDirectory);
   if (contains(project, output) || contains(project, dataBase))
     throw new Error('Bundle and native storage must be outside the project.');
-  if (hash(readFileSync(executable)) !== XERJ_BINARY_SHA256)
-    throw new Error('Native executable does not match the selected build.');
+  if (!statSync(executable).isFile()) throw new Error('Native executable must be a regular file.');
+  accessSync(executable, constants.X_OK);
   for (const [name, digest] of Object.entries(XERJ_MODEL_FILES)) {
     if (hash(readFileSync(join(model, name))) !== digest)
       throw new Error('Native model does not match the selected assets.');
@@ -126,7 +131,7 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
       }
     }
   }
-  const native = { source: XERJ_SOURCE, executable, sha256: XERJ_BINARY_SHA256 } as const;
+  const native = { ...selection, executable };
   const modelIdentity = {
     revision: XERJ_MODEL_REVISION,
     directory: model,
@@ -136,24 +141,23 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
   } as const;
   const identity = JSON.stringify({
     project,
-    source: XERJ_SOURCE,
-    binary: XERJ_BINARY_SHA256,
+    native,
     model: XERJ_MODEL_REVISION,
     files: XERJ_MODEL_FILES,
     code_analyzer: 'code',
     no_default_ignores: true,
   });
-  const instance = `saivage-xerj-${hash(identity).slice(0, 16)}`;
+  const instance = `saivage-xerj-v2-${hash(identity).slice(0, 16)}`;
   const data = join(dataBase, instance);
   const descriptor: ObservedDeployment = observedDeploymentSchema.parse({
-    format_version: 1,
+    format_version: 2,
     type: 'xerj-observed-deployment',
     endpoint: `http://127.0.0.1:${input.port}`,
     native,
     model: modelIdentity,
     roots: roots.map((directory) => ({
       directory,
-      prefix: `sv-${hash(`${identity}\n${directory}`).slice(0, 32)}`,
+      prefix: `sv-v2-${hash(`${identity}\n${directory}`).slice(0, 32)}`,
     })),
   });
   const engineConfigPath = join(output, 'engine.toml');
@@ -244,7 +248,7 @@ export function prepareObservedCollections(input: PrepareObservedCollectionsInpu
   );
   publish(
     'ADOPT.txt',
-    `Prepared only; no native process or index was created.\nKeep this bundle at its selected absolute path.\nInstall observed-collections-native.json at ${join(project, OBSERVED_DEPLOYMENT)}.\nInstall one private raw key at ${keyPath}; link ${join(data, 'engine', 'admin.key')} to it before starting.\nCreate native engine/watch directories under ${data}, owned by ${input.user}.\nInstall the .service/.target files and start ${target}.\nSee docs/runbook/observed-collections.md for dependency installation, credentials, limits and verification.\n`,
+    `Prepared only; no native process or index was created.\nSuccessful offline preparation verifies the model files, but does not functionally qualify the native build. The recorded executable path and provenance describe the selection; they do not verify the executable bytes. Before adopting this bundle, functionally qualify the selected build in a separate test environment.\n\nBefore adopting a different native build, prepare a new bundle and supply a fresh native data base directory that has not been used for engine or watch state, even if the executable path and recorded provenance are unchanged. Changing only the bundle output does not rotate engine or watch storage under the supplied native data base.\nKeep this bundle at its selected absolute path.\nInstall observed-collections-native.json at ${join(project, OBSERVED_DEPLOYMENT)}.\nInstall one private raw key at ${keyPath}; link ${join(data, 'engine', 'admin.key')} to it before starting.\nCreate native engine/watch directories under ${data}, owned by ${input.user}.\nInstall the .service/.target files and start ${target}.\nSee docs/runbook/observed-collections.md for dependency installation, credentials, limits and verification.\n`,
   );
   return { output, target, roots: roots.length };
 }

@@ -98,8 +98,9 @@ type ParsedCommand =
 const USAGE = `Saivage v3 CLI
 
 Usage:
-  saivage observed-collections prepare --project-root <absolute-path> --output <fresh-absolute-directory> --executable <absolute-path> --model-directory <absolute-path> --data-directory <existing-absolute-directory> --user <service-user> [--port 19880] [--rest-port 19881] [--grpc-port 19882]
+  saivage observed-collections prepare --project-root <absolute-path> --output <fresh-absolute-directory> --executable <absolute-path> [--native-release <label>] [--native-source <commit>] --model-directory <absolute-path> --data-directory <existing-absolute-directory> --user <service-user> [--port 19880] [--rest-port 19881] [--grpc-port 19882]
       Prepare private native engine/watcher configuration and systemd units only.
+      Supply at least one of --native-release and --native-source.
       No source walk, token copy, index creation, network or service action.
   saivage init [--profile <classic|classic-typed|paad-typed|classic-git|newloop|newloop2>]
       Native provisioning (classic-git only):
@@ -218,6 +219,8 @@ function parseCommand(rawArgs: string[]): ParsedCommand {
       'project-root': { type: 'string' },
       output: { type: 'string' },
       executable: { type: 'string' },
+      'native-release': { type: 'string' },
+      'native-source': { type: 'string' },
       'model-directory': { type: 'string' },
       'data-directory': { type: 'string' },
       user: { type: 'string' },
@@ -237,12 +240,16 @@ function parseCommand(rawArgs: string[]): ParsedCommand {
         throw new Error('Invalid native port.');
       return Number(value);
     };
+    const nativeRelease = values['native-release'];
+    const nativeSource = values['native-source'];
     return {
       command,
       inputs: {
         projectRoot: required('project-root'),
         output: required('output'),
         executable: required('executable'),
+        nativeRelease: typeof nativeRelease === 'string' ? nativeRelease : null,
+        nativeSource: typeof nativeSource === 'string' ? nativeSource : null,
         modelDirectory: required('model-directory'),
         dataDirectory: required('data-directory'),
         user: required('user'),

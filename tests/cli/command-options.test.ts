@@ -103,11 +103,38 @@ describe('command-specific CLI parsing', () => {
     expect(existsSync(join(root, '.saivage'))).toBe(false);
   });
 
+  it.each([
+    [[], /Native release or source provenance is required/],
+    [['--native-release'], /argument missing/],
+    [['--native-source'], /argument missing/],
+    [['--native-release', 'rc.105', '--native-release=rc.105'], /Option --native-release may only be specified once/],
+    [['--native-source', 'a'.repeat(40), `--native-source=${'a'.repeat(40)}`], /Option --native-source may only be specified once/],
+    [['--native-release=wrong/label'], /invalid_string[\s\S]*"release"/],
+    [['--native-source=abc'], /invalid_string[\s\S]*"source"/],
+    [['--native-sha256=abc'], /Unknown option/],
+    [['--native-release=rc.105'], /ENOENT.*missing-executable/],
+    [[`--native-source=${'a'.repeat(40)}`], /ENOENT.*missing-executable/],
+    [['--native-release=rc.105', `--native-source=${'a'.repeat(40)}`], /ENOENT.*missing-executable/],
+  ] satisfies [string[], RegExp][])('passes only valid singleton provenance to preparation: %j', async (provenance, expected) => {
+    const root = emptyProject();
+    const output = join(root, 'bundle');
+    await expect(run([
+      'node', 'saivage', 'observed-collections', 'prepare',
+      '--project-root', root, '--output', output, '--executable', join(root, 'missing-executable'),
+      '--model-directory', root, '--data-directory', root, '--user', 'fixture', ...provenance,
+    ])).rejects.toThrow(expected);
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(join(root, '.saivage'))).toBe(false);
+  });
+
   it.each([[[]], [['help']], [['--help']], [['-h']]])('accepts the help form %j without effects', async (command: string[]) => {
     const root = emptyProject();
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     await run(['node', 'saivage', ...command]);
-    expect(log.mock.calls.map(([line]) => line).join('\n')).toContain('--config <path>');
+    const usage = log.mock.calls.map(([line]) => line).join('\n');
+    expect(usage).toContain('--config <path>');
+    expect(usage).toContain('--native-release <label>');
+    expect(usage).toContain('--native-source <commit>');
     expect(existsSync(join(root, '.saivage'))).toBe(false);
   });
 });

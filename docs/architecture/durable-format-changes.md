@@ -553,8 +553,8 @@ source-era values; they must not be read as today's accepted-version list.
 | App log and session provider evidence | `.saivage/logs/app.jsonl`, session `provider-exchange.jsonl`; `contracts/{app-log,provider-exchange-log}.ts`, `persistence/{app-log,provider-exchange-log,growing-file}.ts` | Both use **shared** `version:2`, `type:rows`, with distinct strict row owners. App log includes event/control/external-receipt rows; provider grammar is unchanged by the attribution bump. Not independently numbered envelopes. |
 | Dynamic MCP definitions | `.saivage/config/mcp-servers.json`; `mcp/server-definitions.ts` | `format_version:2`, `type:mcp-server-definitions`; strict `{connection,policy}` map with required controller/exposure, absent means empty, preserved by reset, never autostart/shadow YAML. |
 | Operator MCP entry input | YAML `mcpServers.<name>`; `schemas/saivage-config.ts` | Initial per-entry `format_version:1`; transport/lifecycle fields plus required `{controllerCardId,exposure:card|subtree}` policy. Previously unversioned input, not a new label for the dynamic family. |
-| Observed definitions | `.saivage/config/observed-collections.json`; `retrieval/collection-definitions.ts` | New `format_version:1`, `type:observed-collections`; strict logical names/purposes/kinds/roots and bounded slash patterns. Absent disables retrieval; reset preserves operator input. |
-| Private observed native deployment | `.saivage/config/observed-collections-native.json`; same schema owner, `retrieval/xerj-deployment.ts` producer | New `format_version:1`, `type:xerj-observed-deployment`; loopback endpoint, exact native/model identities and root→prefix association. No concrete destinations/progress. Selects fixed raw `xerj.key` encoding and derived deployment bundle. |
+| Observed definitions | `.saivage/config/observed-collections.json`; `retrieval/collection-definitions.ts` | `format_version:1`, `type:observed-collections`; strict logical names/purposes/kinds/roots and bounded slash patterns. Absent disables retrieval; reset preserves operator input. |
+| Private observed native deployment | `.saivage/config/observed-collections-native.json`; same schema owner, `retrieval/xerj-deployment.ts` producer | `format_version:2`, `type:xerj-observed-deployment`; loopback endpoint, canonical executable selection and descriptive release/source, exact model identity and root→`sv-v2-` prefix association. No executable digest, concrete destinations or progress. The fixed raw `xerj.key` contract is unchanged. |
 | Lifecycle lock | `.saivage/locks/runtime.lock`; `runtime/lock.ts` | `format_version:1`; exceptional lifecycle exclusion, outside generated-root replacement. |
 | Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:4`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-2`; strict `failure_kind` includes `body_read_error`. Opt-in finite private observation, no retained runtime reader/index. |
 
@@ -795,6 +795,34 @@ Historical unknown-tool rendering remains the existing generic path; introducing
 named current presenters is not retained-state normalization. Existing family
 discriminators are unchanged; complete settlement/provider/compaction validation
 is part of source acceptance, not inferred from equal version numbers.
+
+### Private observed native deployment selection — 2026-11-29
+
+Examined source `64765ba39ea481da7ed07590deb1dc1a8474756e` used private
+`xerj-observed-deployment` `format_version: 1`, literal native source and binary
+digest, and the original instance and root namespaces. XERJ-01 changes this
+family to `format_version: 2`: `native` now requires `executable`, nullable
+`release` and nullable `source` with at least one provenance value, and rejects
+`sha256`. Canonical path and provenance select names rather than verify bytes.
+The exact model pin and separate `observed-collections` logical v1 are unchanged.
+
+Source evidence is the strict schema and reader in
+`src/retrieval/collection-definitions.ts`, the offline producer in
+`src/retrieval/xerj-deployment.ts`, and composition in
+`src/retrieval/observed-collections.ts`. Generated `saivage-xerj-v2-` instance
+stems and `sv-v2-` root prefixes are disjoint from v1. The current source rejects
+private v1 without a compatibility reader, normalization or automatic
+regeneration. The generated bundle remains subordinate deployment input;
+native engine and watch storage is external, not another Saivage format.
+
+Deployment applicability of v1 is unknown; this record assumes neither an
+unreleased cutover nor any installed state. Where adoption is separately authorized,
+coordinate matching Saivage, the newly prepared descriptor and bundle, key
+binding, an externally qualified build and fresh native engine/watch storage.
+Leave old storage untouched. Even an identical path and provenance require a
+new bundle and fresh native data base for a different build. Code rollback
+alone cannot consume a v2 descriptor or establish native storage compatibility.
+See [adoption and reversion](../runbook/observed-collections.md#replacement-and-reversion).
 
 `project-identity.ts` consumes `projectConfigSchema` without a dedicated format
 discriminator. YAML/other operator inputs, raw work/process bytes and required

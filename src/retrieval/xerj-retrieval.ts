@@ -136,7 +136,7 @@ export class XerjRetrieval {
       .parse(await this.request(`/${encodeURIComponent(destination.index)}/_mapping`, signal));
     const properties = mappings[destination.index]?.mappings.properties;
     if (!properties) throw new NativeQueryFailure();
-    // Fixed-pin text carriers only; arbitrary inferred columns are not outward evidence.
+    // Arbitrary inferred columns are not outward evidence.
     const lexical = ['body', 'impl', 'text', 'name', 'title'].filter((name) =>
       ['text', 'keyword', 'semantic_text'].includes(properties[name]?.type ?? ''),
     );
@@ -155,7 +155,6 @@ export class XerjRetrieval {
     signal: AbortSignal,
   ): Promise<{ candidates: NativeCandidate[]; limited: boolean }> {
     const clauses = fields.map((field) => ({ match: { [field]: query } }));
-    // Pinned peel_semantic_query reaches vectors only for one semantic clause.
     // Never label a multi-clause bool's lexical fallback as neural execution.
     const requests =
       channel === 'lexical'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { redactTextForOutbound } from '../../src/redaction/index.js';
@@ -15,9 +15,15 @@ describe('resolveContainedProjectPath', () => {
   it('blocks private observed authority via ordinary agent aliases', () => {
     const root = mkdtempSync(join(tmpdir(), 'observed-agent-path-'));
     try {
-      // The lexical private path is refused even before it exists.
-      const privatePath = join(root, '.saivage/config/observed-collections-native.json');
-      expect(inspectAgentReadPath(privatePath).blocked).toBe(true);
+      mkdirSync(join(root, '.saivage/config'), { recursive: true });
+      for (const [index, path] of ['observed-collections-native.json', 'xerj.key'].entries()) {
+        const privatePath = join(root, '.saivage/config', path);
+        expect(inspectAgentReadPath(privatePath).blocked).toBe(true);
+        writeFileSync(privatePath, 'synthetic-private-authority');
+        const alias = join(root, `reference-${index}.txt`);
+        symlinkSync(privatePath, alias);
+        expect(inspectAgentReadPath(alias).blocked).toBe(true);
+      }
       const key = join(root, 'private.key'); writeFileSync(key, 'synthetic');
       symlinkSync(key, join(root, 'ordinary.txt'));
       expect(inspectAgentReadPath(join(root, 'ordinary.txt')).blocked).toBe(true);

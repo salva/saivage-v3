@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createObservedCollections } from '../../src/retrieval/observed-collections.js';
 import { queryObservedCollectionsInputSchema } from '../../src/contracts/observed-collections.js';
-import { XERJ_BINARY_SHA256, XERJ_MODEL_FILES, XERJ_MODEL_REVISION, XERJ_SOURCE } from '../../src/retrieval/collection-definitions.js';
+import { XERJ_MODEL_FILES, XERJ_MODEL_REVISION } from '../../src/retrieval/collection-definitions.js';
 
 const roots: string[] = []; const servers: Server[] = [];
 afterEach(async () => {
@@ -24,7 +24,7 @@ async function fixture(options: {
   mkdirSync(join(root, '.saivage/config'), { recursive: true }); mkdirSync(join(root, 'docs'));
   writeFileSync(join(root, 'docs/allowed.md'), 'Current source, not reread for indexed excerpt.');
   const requests: { path: string; authorization: string | undefined; body: any }[] = [];
-  const prefix = `sv-${'a'.repeat(32)}`;
+  const prefix = `sv-v2-${'a'.repeat(32)}`;
   let stalled = false;
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = []; for await (const part of req) parts.push(Buffer.from(part));
@@ -62,8 +62,8 @@ async function fixture(options: {
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Missing fixture listener');
   writeFileSync(join(root, '.saivage/config/observed-collections.json'), JSON.stringify({ format_version: 1, type: 'observed-collections',
     collections: [{ name: 'docs', purpose: 'Useful references', kind: 'documentation', directory: 'docs', include: ['allowed.md'], exclude: [] }] }));
-  writeFileSync(join(root, '.saivage/config/observed-collections-native.json'), JSON.stringify({ format_version: 1, type: 'xerj-observed-deployment',
-    endpoint: `http://127.0.0.1:${address.port}`, native: { executable: '/opt/xerj', sha256: XERJ_BINARY_SHA256, source: XERJ_SOURCE },
+  writeFileSync(join(root, '.saivage/config/observed-collections-native.json'), JSON.stringify({ format_version: 2, type: 'xerj-observed-deployment',
+    endpoint: `http://127.0.0.1:${address.port}`, native: { executable: '/opt/xerj', release: null, source: 'a'.repeat(40) },
     model: { directory: '/opt/model', revision: XERJ_MODEL_REVISION, mode: 'neural', dimensions: 384, files: XERJ_MODEL_FILES },
     roots: [{ directory: 'docs', prefix }] }));
   writeFileSync(join(root, '.saivage/config/xerj.key'), 'synthetic-auth-key\n');

@@ -129,7 +129,7 @@ class ObservedCollections implements RetrievalPort {
     caller: RetrievalCaller,
   ): Omit<ObservedHit, 'rank' | 'channels'> | null {
     const source = candidate.source;
-    // The pinned extractor stamps body/impl/text on content-id grouped records; ax_paths
+    // The native extractor stamps body/impl/text on content-id grouped records; ax_paths
     // is the same-byte group's aliases. Do not expose arbitrary inferred columns.
     if (
       typeof source.ax_path !== 'string' ||

@@ -233,23 +233,90 @@ CI jobs described above; no skipped native check counts as success.
 
 Focused source tests cover strict input contracts, safe preparation, actual HTTP
 catalog-root joins, channel failures, caller filtering and redaction. These are
-not native semantic-quality evidence. The implementation manager separately runs
-the actual prepared engine/watcher argv with exact pinned922921 binary and local
-MiniLM assets in a disposable workspace, retaining direct owned child handles and
-independent bounded cleanup. Validate initial docs/code/skills, nested scopes,
-empty-root population, subsequent events, actual inferred neural capability and
-lexical-only limits, then list/query/original read through the product tools.
-Include a classifier-justified short-line documentation file with actual native
-`text` and no `body`/`impl`, privately retained mapping/provenance evidence, and a
-watched edit through the real tool/read path. Controlled HTTP tests separately
-cover carrier election/fetch/impl→body→text projection, metadata loss in both
+not native functional qualification. Controlled HTTP tests separately cover
+carrier election/fetch/impl→body→text projection, metadata loss in both
 destination orders, redaction-before-caps and the real15s whole-query deadline at
 catalog/mapping/search stalls without borrowing a caller timeout. Retain abort
 regressions. Excerpts remain file-level references with unavailable coordinates;
 joined/capped line windows do not establish exact source ranges.
-No handbuilt production indexes, synthetic vectors, live services or universal
-small-file semantic claim. Require browser checks for named result navigation and
-actual composed-tool review across affected roles/profiles after the last edit.
+
+### Selected native build qualification
+
+The implementation manager qualifies the actual selected build separately from
+offline preparation and any adoption. See the
+[rc.105 fixture invocation and prerequisites](runbook/observed-collections.md#reproduce-the-qualification-fixture)
+for the dated selection. This fixture is pinned to that build, not a permanent
+approval or a compatibility test for arbitrary binaries.
+
+Before an expensive replay to explain the Python body-marker miss, check the
+pinned public source for applicability. Trace the indexed value and its
+encoding, the effective query terms, and `match` rewrite and dispatch for the
+actual candidate mapping and backend. Identify what fixture evidence establishes
+the active branch, or show equivalent semantics on every reachable branch.
+Account for the other elected clauses in the compound request. The declaration
+`keyword` and a stored `_source.body` alone establish neither the indexed terms
+nor the matcher. If applicability cannot be established, stop rather than
+replaying the same probe.
+
+- Start from a fresh disposable workspace, bundle and native data base. Use
+  the actual matching compiled prepare command, emitted engine/watcher scripts,
+  pinned local MiniLM assets and a fixture-only key. Verify all ES, REST and gRPC
+  loopback listener owners before sending credentials or starting watchers.
+  Distinguish readiness from socket ownership; verify missing, wrong and valid
+  auth on all three interfaces and the expected offline model at launch and
+  restart.
+- Bind the compiled Analyst tools. First require an initial searchable short-line
+  nested TXT row with native `text` and no `body`/`impl`, then require its lexical
+  excerpt, exact logical membership and original read through the product. Repeat
+  after a watched edit. Verify lexical-only evidence and, separately, map the
+  actual compiled semantic request and its returned row to the exact projected
+  member with `neural` attribution. Both projections of one authenticated
+  Console knowledge response must establish the active local embedder on that
+  same destination and field.
+- Use loss-checked closed watch intervals and journal attribution, not sleeps
+  or completion counts alone. Verify no-follow during initial indexing, live
+  alias admission and a later outside-child change, with independent progress
+  controls and ordinary-directory versus outside-target subscription evidence.
+  Require the Python and sibling changes in one validated committed pass, with
+  native body/function convergence and superseded source content gone. Require
+  exact compiled function and sibling references and original reads without
+  stale public excerpts. Account for the separate body-marker query independently
+  in each loss-checked closed view, live and restarted. To explain a native
+  keyword miss, confirm the source prediction against that view's actual
+  mapping, dispatch and effective value. Require complete, uncapped compound
+  and isolated body-clause responses that both lack the target row. Only if the
+  trace predicts a miss for the embedded marker and a hit for the whole value,
+  run one control that changes only the isolated clause's match text to the
+  exact current full value. Require the same destination, projection and row
+  in a complete, uncapped response with the expected projected fields. The
+  diagnostic is never a product hit. Uncertain applicability, incomplete
+  evidence or inconsistent results block qualification.
+- Require the initially empty skills root to bootstrap and populate on its
+  later pass. Verify clean restart and offline-edit catch-up on the same
+  fixture's data, repeat the required current evidence checks and settle owned
+  processes and private scratch. Direct native search is not a substitute for
+  compiled evidence. Unknown ownership, an incomplete response or an unsettled
+  observation is not a pass.
+
+No handbuilt production indexes, synthetic vectors, live services, cross-build
+state reuse or universal small-file semantic claim. Retain only safe
+comparisons and outcomes; no credentials, raw native logs or payloads.
+
+### Observed result navigation
+
+With the normal preview build and Chromium prerequisites, run the named case:
+
+```sh
+npx playwright test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/tool-semantic-inspection.spec.ts -g 'observed result opens exact Files source preview'
+```
+
+It uses a synthetic Analyst `query_observed_collections` result and opens
+“Read original source” for `docs/guide.md`. The assertion requires
+`/files?path=docs/guide.md&preview=source` with no `root` override and distinct
+original content from the exact Files content request, not the indexed excerpt.
+This checks browser navigation independently of the native fixture. It does
+not replace the smoke profile or review of actual composed tools across
+affected roles/profiles after the last edit.
 
 Choose checks by the owner and risk of the change, then interpret their evidence
 at that scope. This contributor reference owns commands, prerequisites, CI
