@@ -60,16 +60,30 @@ public `/health`, `/health/ready` or `/docs/`, check the actual namespace, bind 
 [confined access path](./deployment.md#browser-access-across-namespaces), not tokens.
 Public assets loading does not prove protected API access.
 
-For401, verify the published server auth mode, matching trusted assets and exact
-browser origin. Follow [private browser credential setup](./deployment.md#browser-credential-setup);
-there is no login/sign-out screen and server environment does not provision browser
-storage. Replace/remove stale `saivage_api_token` privately in that origin's storage
-editor, then reload. Nonempty whitespace is also an override. Removal still permits
-the built asset's fallback; if one is present, identify matching assets and arrange
-a separately authorized clean build/deployment without embedded credentials. Do not
-weaken server auth. A different hostname or forwarded port has different storage.
-Disabled mode needs no bearer, but still needs deliberate confinement and accounting
-for stale local/build values. Never put tokens in URLs/chat/logs or use the MCP key.
+For a 401, verify the published server auth mode and that the browser is loading
+trusted assets that match the server release. Check the exact origin (scheme,
+host and port); a different hostname or forwarded port has separate storage.
+In bearer mode, follow [private browser credential setup](./deployment.md#browser-credential-setup)
+to replace a stale `saivage_api_token` with the authorized operator credential,
+then reload. There is no login or sign-out screen, and the server environment
+does not provision browser storage. Do not weaken server auth, use the MCP key,
+or put a bearer in URLs, chat or logs.
+
+The new assets use the stored value as-is, even if it is only whitespace; an
+empty or removed value sends no bearer. For deliberately disabled auth, keep
+access externally confined and remove stale local credentials: the browser
+still sends a nonempty value regardless of the server's mode.
+
+An older served or cached build could still supply a build-time bearer after
+the local key is removed. If trusted current assets that match the server are
+already available, reopen or reload the UI to use them. Otherwise, escalate
+for separately authorized adoption or deployment of a clean build. Take this
+step even if no exposure is known; do not inspect or display any embedded value.
+
+Removing the fallback from source does not establish whether a past build
+exposed a credential, recall older assets, or revoke credentials. If exposure
+is independently established, credential and asset remediation require separate
+authorization.
 
 If REST succeeds but observation disconnects, inspect the separate HTTP ticket and
 WebSocket connection, not a second login: sockets are observation-only and old chat

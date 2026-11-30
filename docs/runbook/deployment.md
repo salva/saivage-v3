@@ -191,14 +191,21 @@ can use another docs prefix, independent of runtime `/docs/` serving.
 3. Reload to recreate HTTP observations and the WebSocket ticket connection. Local
    storage is readable by same-origin scripts, not a secure credential vault.
 
-The auth helper uses a **nonempty local value first**, including stale or whitespace
-values without trimming. Empty/absent local storage falls through to the built
-asset's `VITE_SAIVAGE_API_TOKEN`; empty/absent fallback sends no token. Setting the
-server's `SAIVAGE_API_TOKEN` does not provision the browser. The build-time fallback
-is existing behavior, not recommended secret provisioning: do not embed real bearer
-credentials in public served bundles. Removing a local key does not remove a build
-fallback. For deliberately disabled auth, no bearer is needed; remove stale local
-configuration and account for any fallback using [diagnosis](./diagnosis.md#unauthorized-ui-or-api).
+Current browser assets read `saivage_api_token` from that origin's local storage
+each time they need a bearer. They use any nonempty value exactly as stored,
+including whitespace, and send no bearer if the value is empty or the key is
+absent. There is no build-time fallback. Setting the server's
+`SAIVAGE_API_TOKEN` does not provision the browser.
+
+If the browser previously relied only on a bearer embedded in an older build,
+it cannot access protected REST resources or obtain a WebSocket ticket after
+switching to the new assets until you provision the credential privately for
+that browser profile and origin, then reload.
+
+For deliberately disabled auth, keep access externally confined and remove any
+stale local credential. The browser does not infer the server's auth mode: it
+still sends a nonempty stored value. For mismatched or older assets, see
+[diagnosis](./diagnosis.md#unauthorized-ui-or-api).
 
 ## Verify startup without starting work
 

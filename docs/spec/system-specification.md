@@ -2582,6 +2582,18 @@ Saivage neither establishes nor detects that isolation.
 Wildcard CORS remains enabled and is not authentication.
 API bearer credentials are accepted only in the `Authorization` header and never in URLs.
 
+The browser client obtains its operator bearer only from a fresh read of the
+exact origin's `localStorage` key `saivage_api_token` each time it prepares
+authentication headers. It uses any nonempty value unchanged, including
+whitespace; empty and absent values supply no bearer. There is no build-time
+bearer fallback, and server-side `SAIVAGE_API_TOKEN` does not populate browser
+storage. The browser does not infer the server's auth mode and still sends a
+nonempty stored value in disabled mode. When present, the browser bearer is sent
+only in the `Authorization` header, including on `POST /api/auth/ws-ticket`.
+The WebSocket URL carries only the fresh, short-lived ticket as its credential,
+not the bearer. Serving the SPA and its assets publicly does not admit the
+browser to protected operator APIs.
+
 ### Online work GC status
 
 `runtime.gcWorkStatus` (`GET /api/runtime/gc-work/status`) is a read-only

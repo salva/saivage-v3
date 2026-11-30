@@ -2,9 +2,9 @@
  * Saivage v3 API Client
  *
  * Typed fetch wrappers for all REST endpoints documented in docs/spec/system-specification.md.
- * The bearer token comes from operator-set browser configuration
- * (localStorage 'saivage_api_token' or VITE_SAIVAGE_API_TOKEN); there is no
- * token entry UI. URL query tokens are ignored.
+ * The bearer comes only from the current origin's operator-set localStorage
+ * key 'saivage_api_token' and is sent in the Authorization header when present.
+ * There is no token entry UI; URL query tokens are ignored.
  */
 
 import type {
