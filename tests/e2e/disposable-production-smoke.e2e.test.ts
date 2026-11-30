@@ -18,6 +18,11 @@ import {
 } from '../../src/persistence/conversation-file.js';
 import { providerExchangeFile } from '../../src/persistence/layout.js';
 import { readCommittedCardCurrent } from '../../src/persistence/card-files.js';
+import { parseToolCallMessageForModel } from '../../src/contracts/persisted-tool-call.js';
+import {
+  loggedToolCallIdentity,
+  loggedToolResultIdentity,
+} from '../../src/schemas/message-identity.js';
 import { CardService } from '../helpers/canonical-project.js';
 
 const CLI = join(process.cwd(), 'src', 'cli.ts');
@@ -764,8 +769,18 @@ describe('disposable production-composition smoke', () => {
     let app: App | null = null;
     let plannerCalls = 0;
     let executorCalls = 0;
-    let parentInput = '';
-    let resumedInput = '';
+    let redispatchSawDirection = false;
+    let resumedWithCorrection = false;
+    const analystSession = 'agent:analyst:global';
+    const plannerSession = 'agent:planner:project';
+    const analystSummary = 'Synthetic Analyst create settlement summary.';
+    const plannerSummary = 'Synthetic Planner child activation summary.';
+    const immediateChildDirection = "immediate child 'card-a'";
+    let plannerSummaryWithDirection = '';
+    const activateChild = {
+      instructions: 'Complete the scoped child task with current evidence.',
+      card_id: 'card-a',
+    };
     const analystTools = [
       {
         name: 'create_card',
@@ -795,7 +810,64 @@ describe('disposable production-composition smoke', () => {
       phase: 'action' | 'final' | 'complete';
     } | null = null;
     let summaryCalls = 0;
+    let plannerSummaryCalls = 0;
     let postSummaryFinalWithoutToolTail = false;
+    type SourceRows = ReturnType<typeof readConversation>['sourceRows'];
+    function exactCall(rows: SourceRows, id: string, name: string, args: object) {
+      const calls = rows.filter((row) => row.kind === 'tool_call' && row.tool_call_id === id);
+      expect(calls).toHaveLength(1);
+      const row = calls[0]!;
+      const call = parseToolCallMessageForModel(JSON.parse(row.content));
+      expect(call).toMatchObject({ id, name });
+      expect(JSON.parse(call.arguments)).toEqual(args);
+      return row;
+    }
+    function exactReceipt(rows: SourceRows, call: SourceRows[number], success: boolean) {
+      const receipts = rows.filter(
+        (row) => row.kind === 'tool_result' && row.tool_call_id === call.tool_call_id,
+      );
+      expect(receipts).toHaveLength(1);
+      const receipt = receipts[0]!;
+      expect(loggedToolResultIdentity(receipt)).toEqual(loggedToolCallIdentity(call));
+      expect(receipt.tool).toBe(call.tool);
+      expect(JSON.parse(receipt.content)).toMatchObject({ success });
+    }
+    function summarySource(body: ChatRequest) {
+      const sessions = [analystSession, plannerSession] as const;
+      const current = sessions.map((session) => readConversation(root, session).sourceRows);
+      const matched = new Set<number>();
+      // The Chat adapter preserves material content, not the typed source session.
+      for (const message of body.messages.slice(1)) {
+        const header =
+          /^\[order \d+\/\d+\] \[kind=new_source source=(\S+) source_kind=(\S+) range=\d+:\d+ total_bytes=\d+ omitted_source_bytes=0\]\n/u.exec(
+            message.content,
+          );
+        if (!header) continue;
+        const [, identity, kind] = header;
+        const owners = current.flatMap((rows, index) => {
+          const owns = rows.some((row) => {
+            if (kind!.startsWith('message:') || kind!.startsWith('evidence:'))
+              return row.id === identity;
+            const result = loggedToolResultIdentity(row);
+            if (!result) return false;
+            const pair = `${result.source_input_id}:${result.tool_call_id}`;
+            return (
+              (kind === `tool_arguments:${row.tool}` && identity === `${pair}:arguments`) ||
+              (kind === `tool_result:${row.tool}` && identity === `${pair}:result`) ||
+              (kind === `tool_bundle:${row.tool}` && identity === pair)
+            );
+          });
+          return owns ? [index] : [];
+        });
+        if (owners.length !== 1)
+          throw new Error(`Urgent-leaf summary material (${kind}) lacks one current source owner.`);
+        matched.add(owners[0]!);
+      }
+      if (matched.size !== 1)
+        throw new Error('Urgent-leaf summary request lacks an unambiguous current source session.');
+      const index = [...matched][0]!;
+      return { session: sessions[index], rows: current[index]! };
+    }
     const analystChat = async (app: App, content: string, actionIndex: number) => {
       expect(activeTurn).toBeNull();
       const turn = {
@@ -804,15 +876,16 @@ describe('disposable production-composition smoke', () => {
         phase: 'action' as 'action' | 'final' | 'complete',
       };
       activeTurn = turn;
-      const result = await chat(app, content);
+      const result = await provider.chat(app, content);
       expect(result.toolInvocations).toHaveLength(1);
       expect(result.toolInvocations[0].tool).toBe(turn.action.name);
       expect(result.toolInvocations[0].params).toEqual(turn.action.args);
+      expect(result.toolInvocations[0].result.success).toBe(true);
       expect(turn.phase).toBe('complete');
       activeTurn = null;
       return result;
     };
-    const provider = createServer(async (request, response) => {
+    const provider = checkedProvider(async (request, response) => {
       if (request.url !== '/v1/chat/completions') {
         response.statusCode = 404;
         response.end();
@@ -820,10 +893,39 @@ describe('disposable production-composition smoke', () => {
       }
       const body = await requestBody(request);
       if (body.model === 'analyst-model' && toolNames(body).length === 0) {
-        // Transport scaffolding only, not a claim of historical fidelity.
+        const source = summarySource(body);
+        if (source.session === plannerSession) {
+          expect(plannerCalls).toBe(1);
+          exactReceipt(
+            source.rows,
+            exactCall(source.rows, 'call-101', 'activate_card', activateChild),
+            false,
+          );
+          plannerSummaryCalls++;
+          const directions = source.rows.filter(
+            (row) =>
+              row.content.startsWith('Urgent notification ') &&
+              row.content.includes(immediateChildDirection),
+          );
+          expect(directions).toHaveLength(1);
+          const { id, content } = directions[0]!;
+          const size = Buffer.byteLength(content);
+          const label = `[kind=new_source source=${id} source_kind=message:direct range=0:${size} total_bytes=${size} omitted_source_bytes=0]`;
+          expect(
+            body.messages.slice(1).filter((message) => {
+              const order = /^\[order \d+\/\d+\] /u.exec(message.content);
+              return order && message.content.slice(order[0].length) === `${label}\n${content}`;
+            }),
+          ).toHaveLength(1);
+          plannerSummaryWithDirection = `${plannerSummary}\n${content}`;
+          finalMessage(response, plannerSummaryWithDirection);
+          return;
+        }
         expect(activeTurn).toMatchObject({ id: 1, phase: 'final' });
+        const create = analystTools[0]!;
+        exactReceipt(source.rows, exactCall(source.rows, 'call-1', create.name, create.args), true);
         expect(++summaryCalls).toBe(1);
-        finalMessage(response, 'Synthetic fixture summary.');
+        finalMessage(response, analystSummary);
         return;
       }
       if (body.model === 'analyst-model' && toolNames(body).includes('show_config')) {
@@ -833,16 +935,29 @@ describe('disposable production-composition smoke', () => {
           if (activeTurn.id === 1) {
             expect(summaryCalls).toBe(1);
             expect(
-              body.messages.some((message) => message.content.includes('Synthetic fixture summary.')),
+              body.messages.some(
+                (message) =>
+                  message.role === 'system' && message.content.endsWith(`\n${analystSummary}`),
+              ),
             ).toBe(true);
-            expect(body.messages.some((message) => message.tool_call_id === 'call-1')).toBe(false);
+            expect(
+              body.messages.some(
+                (message) =>
+                  message.tool_call_id === 'call-1' ||
+                  message.tool_calls?.some((call) => call.id === 'call-1'),
+              ),
+            ).toBe(false);
             expect(body.messages.at(-1)?.role).not.toBe('tool');
             postSummaryFinalWithoutToolTail = true;
           } else {
-            expect(body.messages.at(-1)).toMatchObject({
-              role: 'tool',
-              tool_call_id: `call-${activeTurn.id}`,
-            });
+            expectedSettlement(
+              body,
+              root,
+              analystSession,
+              `call-${activeTurn.id}`,
+              activeTurn.action.name,
+              activeTurn.action.args,
+            );
           }
           activeTurn.phase = 'complete';
           finalMessage(response);
@@ -851,20 +966,38 @@ describe('disposable production-composition smoke', () => {
         expect(body.messages.at(-1)?.role).toBe('user');
         activeTurn.phase = 'final';
         toolCall(response, activeTurn.id, activeTurn.action.name, activeTurn.action.args);
+        return;
       } else if (body.model === 'planner-model') {
         plannerCalls++;
-        if (plannerCalls === 2) parentInput = JSON.stringify(body.messages);
+        if (plannerCalls === 2) {
+          expect(plannerSummaryCalls).toBeGreaterThan(0);
+          expect(
+            body.messages.some(
+              (message) =>
+                message.role === 'system' &&
+                message.content.endsWith(`\n${plannerSummaryWithDirection}`),
+            ),
+          ).toBe(true);
+          redispatchSawDirection = body.messages.some((message) =>
+            message.content.includes(immediateChildDirection),
+          );
+          expect(redispatchSawDirection).toBe(true);
+        }
         if (plannerCalls <= 2)
-          toolCall(response, 100 + plannerCalls, 'activate_card', {
-            instructions: 'Complete the scoped child task with current evidence.',
-            card_id: 'card-a',
-          });
+          toolCall(response, 100 + plannerCalls, 'activate_card', activateChild);
+        else expect(plannerCalls).toBe(3); // Hold the ordinary continuation for Stop.
       } else if (body.model === 'executor-model') {
         executorCalls++;
-        if (executorCalls === 2) resumedInput = JSON.stringify(body.messages);
+        if (executorCalls === 2)
+          resumedWithCorrection = body.messages.some((message) =>
+            message.content.includes('urgent leaf correction'),
+          );
+        expect(executorCalls).toBeLessThanOrEqual(2);
+      } else {
+        throw new Error('Unexpected urgent-leaf provider request.');
       }
     });
-    const providerPort = await listen(provider);
+    const providerPort = await listen(provider.server);
     try {
       runCli(root, 'init');
       writeFileSync(
@@ -874,7 +1007,7 @@ describe('disposable production-composition smoke', () => {
       writeCustomPrompts(root);
       app = await start(root);
       expect(
-        (await analystChat(app, `Create the code child.\n${'X'.repeat(5_300)}`, 0)).toolInvocations[0]
+        (await analystChat(app, `Create the code child.\n${'X'.repeat(3_300)}`, 0)).toolInvocations[0]
           .result,
       ).toMatchObject({ success: true });
       expect((await analystChat(app, 'Start project work.', 1)).toolInvocations[0].result).toMatchObject({
@@ -890,26 +1023,21 @@ describe('disposable production-composition smoke', () => {
         },
       });
       await waitUntil(() => executorCalls === 2, 'redispatched child recipient');
-      expect(parentInput).toContain("immediate child 'card-a'");
-      expect(resumedInput).toContain('urgent leaf correction');
-      const parentRows = readConversation(root, 'agent:planner:project').sourceRows;
-      expect(
-        parentRows.filter((row) => row.kind === 'tool_call' && row.tool_call_id === 'call-101'),
-      ).toHaveLength(1);
-      expect(
-        parentRows.filter((row) => row.kind === 'tool_result' && row.tool_call_id === 'call-101'),
-      ).toHaveLength(1);
-      expect(
-        parentRows.filter((row) => row.kind === 'tool_call' && row.tool_call_id === 'call-102'),
-      ).toHaveLength(1);
+      expect(redispatchSawDirection).toBe(true);
+      expect(resumedWithCorrection).toBe(true);
+      exactCall(
+        readConversation(root, plannerSession).sourceRows,
+        'call-102',
+        'activate_card',
+        activateChild,
+      );
       expect(app.server.runtimeApplication.cardStore.read('card-a')?.lifecycle.status).toBe(
         'running',
       );
       expect(postSummaryFinalWithoutToolTail).toBe(true);
       expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
     } finally {
-      if (app) await stop(app);
-      await new Promise<void>((resolve) => provider.close(() => resolve()));
+      await provider.close(app);
     }
   }, 60000);
 

@@ -6,6 +6,12 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import type { LlmCompleteResult, ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { parseToolCallMessageForModel } from '../../src/contracts/persisted-tool-call.js';
+import {
+  loggedToolCallIdentity,
+  loggedToolResultIdentity,
+  type LoggedToolMessageIdentity,
+} from '../../src/schemas/message-identity.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 import { publishTestProjectRuntime as publishInitialProjectRuntime } from '../helpers/initial-project-fixture.js';
@@ -981,6 +987,139 @@ describe('specialized production card-type flows', () => {
     const ownerCalls = new Map<string, number>();
     let findingsUrl = '';
     const summaryCalls: LlmInvocationInput[] = [];
+    const command = (mode: string) =>
+      `timeout -k 10s 15s ${JSON.stringify(process.execPath)} fixture.cjs ${mode}`;
+    const bGates = [
+      { id: 'independent-B-release', args: { command: command('release') }, stdout: '' },
+      { id: 'independent-B-encoding', args: { command: command('encoding') }, stdout: '' },
+      {
+        id: 'independent-B-publication',
+        args: { command: command('publication') },
+        stdout: 'publication PASS\n',
+      },
+      { id: 'outstanding-B-full', args: { command: command('full') }, stdout: 'full 4/4 PASS\n' },
+    ];
+    type Gate = (typeof bGates)[number];
+    const issued = new Map<string, LoggedToolMessageIdentity>();
+    const summaryWitnesses = new Map<string, string>();
+    const observed = new Map<string, 'raw' | 'summary'>();
+    let firstEvidenceFailure: { error: unknown } | undefined;
+    function checkEvidence<T>(check: () => T): T {
+      try {
+        return check();
+      } catch (error) {
+        firstEvidenceFailure ??= { error };
+        throw error;
+      }
+    }
+    function checkedReceipt(gate: Gate, result: unknown) {
+      expect(result).toMatchObject({
+        success: true,
+        data: { status: 'exited', exit_code: 0, stdout_complete: true, stdout: gate.stdout },
+      });
+    }
+    function bSummaryWitnesses(input: LlmInvocationInput): string[] {
+      const projection = input.providerConversation;
+      const material = projection.messages.flatMap((row, index) => {
+        if (row.kind !== 'synthetic_context' || row.origin !== 'summary_material') return [];
+        const source = /^\d+:\[kind=new_source source=(\S+) /u.exec(row.block_identity)?.[1];
+        return source ? [{ row, index, source }] : [];
+      });
+      return bGates.flatMap((gate) => {
+        const matching = material.filter(({ source }) =>
+          [`:${gate.id}:arguments`, `:${gate.id}:result`, `:${gate.id}`].some((suffix) =>
+            source.endsWith(suffix),
+          ),
+        );
+        if (!matching.length) return [];
+        const identity = issued.get(gate.id);
+        if (!identity || projection.sourceSessionId !== identity.session_id)
+          throw new Error(`Wrong source session for B summary gate ${gate.id}.`);
+        if (matching.length !== 2 || summaryWitnesses.has(gate.id))
+          throw new Error(`Expected one complete pair of B summary components for ${gate.id}.`);
+        const pair = `${identity.source_input_id}:${identity.tool_call_id}`;
+        function parseComponent(component: 'arguments' | 'result') {
+          const blocks = matching.filter(({ source }) => source === `${pair}:${component}`);
+          if (blocks.length !== 1)
+            throw new Error(`No singular ${component} component for B summary gate ${gate.id}.`);
+          const { row, index } = blocks[0]!;
+          const header =
+            /^(\d+):(\[kind=new_source source=\S+ source_kind=(\S+) range=0:(\d+) total_bytes=(\d+) omitted_source_bytes=0\])$/u.exec(
+              row.block_identity,
+            );
+          if (!header)
+            throw new Error(`Incomplete ${component} header for B summary gate ${gate.id}.`);
+          const [, order, label, kind, end, total] = header;
+          const prefix = `[order ${order}/${projection.messages.length}] ${label}\n`;
+          if (
+            kind !== `tool_${component}:run_command` ||
+            order !== String(index + 1) ||
+            row.contentBlocks ||
+            !row.content.startsWith(prefix)
+          )
+            throw new Error(`Unexpected ${component} carrier for B summary gate ${gate.id}.`);
+          const payload = row.content.slice(prefix.length);
+          if (end !== total || Number(total) !== Buffer.byteLength(payload))
+            throw new Error(`Incomplete ${component} bytes for B summary gate ${gate.id}.`);
+          return JSON.parse(payload) as unknown;
+        }
+        const args = parseComponent('arguments');
+        const result = parseComponent('result');
+        expect(args).toEqual(gate.args);
+        checkedReceipt(gate, result);
+        const witness = `Verified run_command ${gate.id}: ${sha256Hex(canonicalJson({ identity, args, result }))}`;
+        summaryWitnesses.set(gate.id, witness);
+        return [witness];
+      });
+    }
+    function observeBSettlement(input: LlmInvocationInput, gate: Gate) {
+      const identity = issued.get(gate.id);
+      const projection = input.providerConversation;
+      if (
+        !identity ||
+        input.sessionId !== identity.session_id ||
+        projection.sourceSessionId !== identity.session_id
+      )
+        throw new Error(`Wrong current session for B settlement ${gate.id}.`);
+      const rows = projection.messages;
+      const associated = rows.filter(
+        (row) =>
+          (row.kind === 'tool_call' || row.kind === 'tool_result') && row.tool_call_id === gate.id,
+      );
+      const witness = summaryWitnesses.get(gate.id);
+      const history = rows.filter(
+        (row) => row.kind === 'synthetic_context' && row.origin === 'history_summary',
+      );
+      const witnessCount = witness
+        ? history.flatMap((row) => row.content.split('\n')).filter((line) => line === witness).length
+        : 0;
+      if (associated.length) {
+        const [call, result] = associated;
+        if (
+          witnessCount > 0 ||
+          associated.length !== 2 ||
+          call?.kind !== 'tool_call' ||
+          result?.kind !== 'tool_result' ||
+          rows.indexOf(result) !== rows.indexOf(call) + 1
+        )
+          throw new Error(`Missing singular adjacent call/result for B gate ${gate.id}.`);
+        expect(loggedToolCallIdentity(call)).toEqual(identity);
+        expect(loggedToolResultIdentity(result)).toEqual(identity);
+        expect(call.tool).toBe('run_command');
+        expect(result.tool).toBe('run_command');
+        const wire = parseToolCallMessageForModel(JSON.parse(call.content));
+        expect(wire).toMatchObject({ id: gate.id, name: 'run_command' });
+        expect(JSON.parse(wire.arguments)).toEqual(gate.args);
+        checkedReceipt(gate, JSON.parse(result.content));
+        observed.set(gate.id, 'raw');
+        return;
+      }
+      if (history.length !== 1 || witnessCount !== 1)
+        throw new Error(
+          `Expected one verified witness in the effective history_summary for B gate ${gate.id}.`,
+        );
+      observed.set(gate.id, 'summary');
+    }
     const findings = 'Candidate A: release.cjs returns false, expected true per caller.txt (original release owner); encoding.cjs returns ascii, expected utf8 per caller.txt (original encoding owner). Reproduce with fixture.cjs release and fixture.cjs encoding: each actual assertion exits 1. Retain both counterexamples and publication prerequisite behavior as meaningful regression coverage. Release-dependent publication not evaluated: masked by release prerequisite, not a third defect. Arithmetic unchanged and accepted; independent broad arithmetic checks passed. Full combined acceptance gate outstanding; no assessor repair.';
     const summary = `Finite assignment only: release, encoding, dependent publication and arithmetic. ${findings}`;
     const reviewRevision =
@@ -989,7 +1128,10 @@ describe('specialized production card-type flows', () => {
       calls: summaryCalls,
       get content() {
         // The harness records the current request before asking for the scripted reply.
-        const source = summaryCalls.at(-1)?.providerConversation;
+        const request = summaryCalls.at(-1)!;
+        const source = request.providerConversation;
+        const witnesses = checkEvidence(() => bSummaryWitnesses(request));
+        if (witnesses.length) return [summary, ...witnesses].join('\n');
         if (source?.sourceSessionId !== cardAgentSessionId('planner', 'project')) return summary;
         for (const row of source.messages) {
           if (
@@ -1004,8 +1146,6 @@ describe('specialized production card-type flows', () => {
         return summary;
       },
     };
-    const command = (mode: string) =>
-      `timeout -k 10s 15s ${JSON.stringify(process.execPath)} fixture.cjs ${mode}`;
     const status = (card: string, id: string, content: string) =>
       tool(id, 'write', { path: `record:///status.md?card=${card}`, content });
     const direction = 'Combined B is stable: release.cjs=true and encoding.cjs=utf8, sequentially repaired by original owners. Retain unchanged arithmetic acceptance; independently recheck both defects and dependent publication, then run the outstanding full gate. No source/test repair by assessor.';
@@ -1128,8 +1268,8 @@ describe('specialized production card-type flows', () => {
         expect(position.nodeId).toBe('diagnose');
         expect(input.preparedContext!.stableBlocks.at(-1)!.content).toContain(JSON.stringify(direction));
       }
-      if ([26, 27, 28, 29].includes(reviewCalls))
-        expect(latestToolResult(input)).toMatchObject({ success: true, data: { exit_code: 0 } });
+      const settledGate = bGates[reviewCalls - 26];
+      if (settledGate) checkEvidence(() => observeBSettlement(input, settledGate));
       const actions = [
         tool('batch-arithmetic', 'run_command', { command: command('arithmetic') }),
         status(reviewId, 'batch-diagnosed', 'Candidate A arithmetic assertion passes, adequate coverage. Release/encoding/publication review remains assigned to verify; no coverage gap.'),
@@ -1157,10 +1297,7 @@ describe('specialized production card-type flows', () => {
         tool('retained-B-status-after-stop', 'read', { path: `record:///status.md?card=${reviewId}` }),
         status(reviewId, 'B-recovered-diagnosis', 'STOPPED reentry at diagnose: B remains stable, arithmetic retained; independent release/encoding/publication and mandatory full gate remain outstanding.'),
         tool('B-recovered-ready', 'emit_result', { outcome: 'coverage_ready', summary: 'B unchanged adequate coverage; verify remaining obligations.' }),
-        tool('independent-B-release', 'run_command', { command: command('release') }),
-        tool('independent-B-encoding', 'run_command', { command: command('encoding') }),
-        tool('independent-B-publication', 'run_command', { command: command('publication') }),
-        tool('outstanding-B-full', 'run_command', { command: command('full') }),
+        ...bGates.map(({ id, args }) => tool(id, 'run_command', args)),
         status(reviewId, 'B-final-acceptance', 'Combined B: both source-backed findings independently rechecked PASS; dependent publication now evaluated PASS; outstanding full gate 4/4 PASS. Arithmetic unchanged, prior acceptance retained without rerunning its unrelated focused check. No assessor source/test edits; finite assigned scope complete.'),
         tool('B-done', 'emit_result', { outcome: 'done', summary: 'Combined B independently accepted after full gate; unchanged arithmetic evidence retained.' }),
       ];
@@ -1170,6 +1307,27 @@ describe('specialized production card-type flows', () => {
       }
       const action = actions[reviewCalls - 1];
       if (!action) throw new Error(`Unexpected batch review ${reviewCalls}`);
+      const issuingGate = bGates[reviewCalls - 25];
+      if (issuingGate)
+        checkEvidence(() => {
+          const session = cardAgentSessionId('executor', reviewId);
+          if (
+            input.sessionId !== session ||
+            input.providerConversation.sourceSessionId !== session ||
+            action.kind !== 'tool_calls' ||
+            action.tool_calls.length !== 1 ||
+            issued.has(issuingGate.id)
+          )
+            throw new Error(`Invalid issuance for B gate ${issuingGate.id}.`);
+          const call = action.tool_calls[0]!;
+          expect(call).toMatchObject({ id: issuingGate.id, function: { name: 'run_command' } });
+          expect(JSON.parse(call.function.arguments)).toEqual(issuingGate.args);
+          issued.set(issuingGate.id, {
+            session_id: session,
+            source_input_id: input.inputId,
+            tool_call_id: issuingGate.id,
+          });
+        });
       if (action.kind === 'tool_calls') {
         for (const call of action.tool_calls) {
           if (call.function.name === 'write')
@@ -1215,6 +1373,13 @@ else throw new Error('Unknown fixture mode');
     expect(run.cards.read(reviewId)!.lifecycle.status).toBe('running');
     expect((await run.supervisor.startProject()).started).toBe(true);
     await waitUntil(() => run.supervisor.getStatus().status === 'stopped');
+    if (firstEvidenceFailure) throw firstEvidenceFailure.error;
+    expect([...observed]).toEqual([
+      ['independent-B-release', 'raw'],
+      ['independent-B-encoding', 'raw'],
+      ['independent-B-publication', 'summary'],
+      ['outstanding-B-full', 'raw'],
+    ]);
     expect(parentCalls).toBe(15);
     expect(parentReviewCalls).toBe(7);
     expect(reviewCalls).toBe(30);
