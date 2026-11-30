@@ -12,7 +12,7 @@ import { invokeTestTool } from '../helpers/invoke-test-tool.js';
 
 import { cardInspectionToolBinders } from '../../src/tools/card-inspection-provider.js';
 import { cardVersionToolBinders } from '../../src/tools/card-version-provider.js';
-import { analystWorkspaceToolBinders } from '../../src/tools/workspace-provider.js';
+import { analystWorkspaceToolBinders, workspaceToolBinders } from '../../src/tools/workspace-provider.js';
 import { canonicalJson } from '../../src/schemas/index.js';
 import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
 import {
@@ -196,6 +196,35 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
     expect(facts.settledResultBytes).toContain('sk-a');
   });
 
+  it('measures the actual settled line page at a constrained response budget', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-lines-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    writeFileSync(join(projectRoot, 'lines.txt'), `first\n${UNICODE.repeat(400)}\nlast`);
+    const surface = analystSurface(new CardService(projectRoot), projectRoot);
+    const definition = surface.tools.get('read')!;
+    const policy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
+    const request = { path: 'lines.txt', position: { kind: 'lines', start_line: 2, end_line: 3 } };
+    const run = async (response_bytes: number, page?: { item_index: number; item_byte_offset: number }) => {
+      const result = await invokeToolForLlm(surface, 'read', {
+        ...request, response_bytes, position: { ...request.position, ...(page ? { page } : {}) },
+      }, testLlmToolInvocationContext({ toolName: 'read' }));
+      const facts = settleToolResultForConversation('read', policy, result);
+      expect(Buffer.byteLength(facts.settledResultBytes, 'utf8')).toBeLessThanOrEqual(response_bytes);
+      expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
+      return facts.providerResult;
+    };
+    const first = await run(512);
+    expect(first).toMatchObject({ success: true, data: { path: request.path, lines: {
+      total: 2, next: { item_index: 0, item_byte_offset: expect.any(Number) }, items: [{ content_hex: expect.any(String), offset_bytes: 0 }],
+    } } });
+    const next = (first.data as { lines: { next: { item_index: number; item_byte_offset: number } } }).lines.next;
+    expect(next.item_byte_offset).toBeGreaterThan(0);
+    expect(await run(DISCOVERY_RESPONSE_MAX_BYTES, next)).toMatchObject({ success: true, data: { lines: {
+      position: next, next: null, items: [{ content_hex: expect.any(String), offset_bytes: next.item_byte_offset }, { line: 3, text: 'last' }],
+    } } });
+  });
+
   it('rejects caps below the documented minimum as input validation', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-minimum-'));
     roots.push(projectRoot);
@@ -253,11 +282,28 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
       expect(description).toContain('Copy a non-null page next exactly into position');
       expect(description).not.toContain('kind:"collection"');
     }
-    const readHelp = llmToolDefinition(workspaceSurface.tools.get('read')!).function.description;
-    expect(readHelp).toContain('plaintext UTF-8 TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes}');
-    expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
-    expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
-    expect(readHelp).toContain('complete outbound-projected canonical JSON item. An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}: hex-decode content_hex');
+    const cardSurface = buildInvocationSurfaceFixture('planner', [bindToolProvider('workspace', workspaceToolBinders, {
+      authority: testWorkspaceAuthority('project'), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+      cardId: 'project', agentName: 'planner', store: workspaceContext.store,
+    })]);
+    for (const readSurface of [workspaceSurface, cardSurface]) {
+      const readHelp = llmToolDefinition(readSurface.tools.get('read')!).function.description;
+      expect(readHelp).toContain('plaintext UTF-8 TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes}');
+      expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
+      expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
+      expect(readHelp).toContain('Protected source and namespace restrictions apply to direct paths and to resolved targets where links are allowed.');
+      expect(readHelp).toContain('Cardwork rejects symlinks in every component, including the named root.');
+      expect(readHelp).toContain('reuse the hit\'s whole path as path and use its line number to choose position {kind:"lines",start_line,end_line}');
+      expect(readHelp).toContain('Both endpoints are required, inclusive, 1-based positive safe integers; end_line must be at least start_line.');
+      expect(readHelp).toContain('Whole items are {line,text} with absolute source line numbers.');
+      expect(readHelp).toContain('Its item_index is zero-based within the selected interval, not a source line number.');
+      expect(readHelp).toContain('Omit position.page on the first call.');
+      expect(readHelp).toContain('For a non-null lines.next, copy it unchanged into position.page and keep the same path and endpoints.');
+      expect(readHelp).toContain('item_byte_offset addresses UTF-8 bytes in the complete outbound-projected canonical JSON item, not raw file bytes, line text alone, or hex characters.');
+      expect(readHelp).toContain('An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}: hex-decode content_hex, concatenate decoded bytes by item and offset');
+      expect(readHelp).toContain('each call observes current input, not a snapshot. If the input changes, request a fresh selection');
+      expect(readHelp).toContain('Raw file content is refused for the selected configuration and reserved publication-shaped file names, including through admitted aliases.');
+    }
   });
 
   it('observes fresh state between pages without a cursor registry', async () => {

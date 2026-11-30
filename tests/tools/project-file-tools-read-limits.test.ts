@@ -6,6 +6,8 @@ import { canonicalJson, sha256Hex } from '../../src/schemas/index.js';
 import { globProject, grepProject, MAX_GREP_LINE_CHARS, MAX_READ_FILE_BYTES, readProject as readWithObservations } from '../../src/tools/project-file-tools.js';
 const readProject = async (...args: Parameters<typeof readWithObservations>): Promise<unknown> => (await readWithObservations(...args)).data;
 import { DISCOVERY_RESPONSE_MAX_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
+import { settledSuccessBytes } from '../../src/contracts/index.js';
+import { DiscoveryBudgetTooSmallError, DiscoveryCollectionPositionError, type CollectionPosition } from '../../src/tools/response-packer.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
@@ -29,12 +31,148 @@ const treeSnapshot = (root: string) => readdirSync(root, { recursive: true, enco
   return stat.isFile() ? { path, size: stat.size, mtimeMs: stat.mtimeMs, content: readFileSync(absolute).toString('hex') } : { path, directory: true };
 });
 type GrepMatch = { path: string; line: number; preview: string };
+type Line = { line: number; text: string };
+type Fragment = { content_hex: string; utf8_bytes: number; offset_bytes: number; next_offset_bytes: number; total_bytes: number };
+type ReadLines = { path: string; lines: { total: number; position: CollectionPosition; returned: number; next: CollectionPosition | null; items: Array<Line | Fragment> } };
+const range = (start_line: number, end_line: number, page?: CollectionPosition) => ({ kind: 'lines' as const, start_line, end_line, page });
+const settledBytes = (data: unknown) => Buffer.byteLength(settledSuccessBytes(data), 'utf8');
 const textSlice = (value: unknown): { content: string; utf8_bytes: number; offset_bytes: number; next_offset_bytes: number } => {
   if (typeof value !== 'object' || value === null) throw new Error('expected a text slice');
   return value as { content: string; utf8_bytes: number; offset_bytes: number; next_offset_bytes: number };
 };
 
 describe('project file tool read limits', () => {
+  it('uses an actual grep hit and returns its exact numbered neighbours, not a preview', async () => withTempProject(async root => {
+    const matchedLine = `target ${'λ'.repeat(2500)} tail`;
+    writeFileSync(join(root, 'target.txt'), `unselected\n  before  \r\n${matchedLine}\nafter\r\nunselected`);
+    const grep = await grepProject(ctx(root), { pattern: 'target ' }) as { matches: { items: GrepMatch[] } };
+    const [hit] = grep.matches.items;
+    expect(hit).toMatchObject({ path: 'target.txt', line: 3 });
+    expect(hit!.preview).toHaveLength(500);
+    expect(await readWithObservations(ctx(root), {
+      path: hit!.path, read_mode: 'text', position: range(hit!.line - 1, hit!.line + 1),
+    })).toEqual({ data: { path: hit!.path, lines: {
+      total: 3, returned: 3, position: { item_index: 0, item_byte_offset: 0 }, next: null,
+      items: [{ line: 2, text: '  before  ' }, { line: 3, text: matchedLine }, { line: 4, text: 'after' }],
+    } }, record_observations: [] });
+    expect(await readProject(ctx(root), { path: hit!.path, position: range(3, 3) }))
+      .toMatchObject({ lines: { total: 1, next: null, items: [{ line: 3, text: matchedLine }] } });
+  }));
+
+  it('interprets only LF and CRLF as separators and clips at the observed EOF', async () => withTempProject(async root => {
+    const path = 'source.txt';
+    const put = (value: string | Buffer) => writeFileSync(join(root, path), value);
+    const read = (position: ReturnType<typeof range>) => readProject(ctx(root), { path, position }) as Promise<ReadLines>;
+    put(Buffer.concat([Buffer.from('\uFEFFπ\r\n\nleft\rright'), Buffer.from([0xc3, 0x28]), Buffer.from('\nlast\r')]));
+    expect((await read(range(1, Number.MAX_SAFE_INTEGER))).lines).toMatchObject({ total: 4, next: null, items: [
+      { line: 1, text: '\uFEFFπ' }, { line: 2, text: '' }, { line: 3, text: 'left\rright�(' }, { line: 4, text: 'last\r' },
+    ] });
+    put('last\r\n');
+    expect((await read(range(2, 99))).lines).toMatchObject({ total: 1, items: [{ line: 2, text: '' }] });
+    put('');
+    expect((await read(range(1, 2))).lines).toMatchObject({ total: 1, items: [{ line: 1, text: '' }] });
+    expect((await read(range(2, 99))).lines).toMatchObject({ total: 0, returned: 0, next: null, items: [] });
+    put('\n'.repeat(1_000_000));
+    expect((await read(range(999_999, Number.MAX_SAFE_INTEGER, { item_index: 2, item_byte_offset: 0 }))).lines)
+      .toMatchObject({ total: 3, next: null, items: [{ line: 1_000_001, text: '' }] });
+  }));
+
+  it('reconstructs an escaped multibyte line at a nonzero index across budgets, then reads the following line', async () => withTempProject(async root => {
+    const path = 'long-line.txt';
+    const body = '🚀 "\\ é \t'.repeat(4000);
+    writeFileSync(join(root, path), `not selected\nbefore\n${body}\nafter`);
+    const canonical = Buffer.from(canonicalJson({ line: 3, text: body }));
+    const caps = [512, 777, 1024, DISCOVERY_RESPONSE_MAX_BYTES];
+    let page: CollectionPosition | undefined;
+    let offset = 0;
+    const chunks: Buffer[] = [];
+    const whole: Line[] = [];
+    for (let i = 0; i < 100; i += 1) {
+      const cap = caps[i % caps.length]!;
+      const data = await readProject(ctx(root), { path, position: range(2, 4, page), response_bytes: cap }) as ReadLines;
+      expect(settledBytes(data)).toBeLessThanOrEqual(cap);
+      expect(data.lines.total).toBe(3);
+      expect(data.lines.position).toEqual(page ?? { item_index: 0, item_byte_offset: 0 });
+      for (const item of data.lines.items) {
+        if ('line' in item) { whole.push(item); continue; }
+        const decoded = Buffer.from(item.content_hex, 'hex');
+        expect(item.offset_bytes).toBe(offset);
+        expect(item.total_bytes).toBe(canonical.length);
+        expect(item.next_offset_bytes).toBe(offset + decoded.length);
+        expect(item.utf8_bytes).toBe(decoded.length);
+        expect(decoded).toEqual(canonical.subarray(offset, item.next_offset_bytes));
+        expect(Buffer.from(decoded.toString('utf8'))).toEqual(decoded);
+        chunks.push(decoded);
+        offset = item.next_offset_bytes;
+      }
+      page = data.lines.next ?? undefined;
+      if (!page) break;
+      if (page.item_byte_offset > 0) expect(page).toEqual({ item_index: 1, item_byte_offset: offset });
+    }
+    expect(page).toBeUndefined();
+    expect(whole).toEqual([{ line: 2, text: 'before' }, { line: 4, text: 'after' }]);
+    expect(JSON.parse(Buffer.concat(chunks).toString('utf8'))).toEqual({ line: 3, text: body });
+  }));
+
+  it('observes current input at a consumed cursor, including invalid and exhausted positions', async () => withTempProject(async root => {
+    const path = 'changing.txt';
+    const put = (text: string) => writeFileSync(join(root, path), text);
+    const read = (position: ReturnType<typeof range>) => readProject(ctx(root), { path, position, response_bytes: 512 }) as Promise<ReadLines>;
+    put(`🚀${'x'.repeat(500)}`);
+    const first = await read(range(1, 10));
+    const next = first.lines.next!;
+    expect(next.item_byte_offset).toBeGreaterThan(0);
+    const bytes = Buffer.from(canonicalJson({ line: 1, text: `🚀${'x'.repeat(500)}` }));
+    for (const offset of [bytes.indexOf(Buffer.from('🚀')) + 1, bytes.length, bytes.length + 1]) {
+      await expect(read(range(1, 10, { item_index: 0, item_byte_offset: offset }))).rejects.toThrow(DiscoveryCollectionPositionError);
+    }
+    await expect(read(range(1, 10, { item_index: 1, item_byte_offset: 1 }))).rejects.toThrow(DiscoveryCollectionPositionError);
+    expect((await read(range(1, 10, { item_index: 1, item_byte_offset: 0 }))).lines).toMatchObject({ total: 1, returned: 0, next: null, items: [] });
+    put('new short line');
+    await expect(read(range(1, 10, next))).rejects.toThrow(DiscoveryCollectionPositionError);
+    expect((await read(range(1, 10))).lines.items).toEqual([{ line: 1, text: 'new short line' }]);
+  }));
+
+  it('reads just the first and near-end pages of a near-limit line, including a terminal fragment', async () => withTempProject(async root => {
+    const path = 'near-limit.txt';
+    const bytes = MAX_READ_FILE_BYTES - 1;
+    writeFileSync(join(root, path), Buffer.alloc(bytes, 'z'));
+    const response_bytes = 512;
+    const first = await readProject(ctx(root), { path, position: range(1, 1), response_bytes }) as ReadLines;
+    const item = first.lines.items[0] as Fragment;
+    expect(first.lines.next).toEqual({ item_index: 0, item_byte_offset: item.next_offset_bytes });
+    expect(item.total_bytes).toBe(bytes + Buffer.byteLength(canonicalJson({ line: 1, text: '' })));
+    expect(settledBytes(first)).toBeLessThanOrEqual(response_bytes);
+    const late = await readProject(ctx(root), { path, position: range(1, 1, { item_index: 0, item_byte_offset: item.total_bytes - 4 }), response_bytes }) as ReadLines;
+    expect(late.lines).toMatchObject({ total: 1, next: null, items: [{ content_hex: Buffer.from('zz"}').toString('hex'), utf8_bytes: 4 }] });
+    expect(settledBytes(late)).toBeLessThanOrEqual(response_bytes);
+  }));
+
+  it('measures oversized file and empty line-page envelopes exactly, including long display paths', async () => withTempProject(async root => {
+    const path = join('a'.repeat(210), 'b'.repeat(210), 'source.txt');
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    const put = (bytes: Buffer | string) => writeFileSync(join(root, path), bytes);
+    const read = (response_bytes: number) => readProject(ctx(root), { path, position: range(2, 3), response_bytes });
+    put('one');
+    const empty = await read(1024);
+    expect(empty).toMatchObject({ lines: { total: 0, returned: 0, next: null, items: [] } });
+    const assertExactFit = async (candidate: unknown) => {
+      const cap = settledBytes(candidate);
+      expect(cap).toBeGreaterThan(512);
+      await expect(read(cap)).resolves.toEqual(candidate);
+      await expect(read(cap - 1)).rejects.toThrow(DiscoveryBudgetTooSmallError);
+    };
+    await assertExactFit(empty);
+    put(Buffer.alloc(MAX_READ_FILE_BYTES + 3, 'a'));
+    const oversize = await read(1024);
+    expect(oversize).toMatchObject({ path, too_large: true, max_bytes: MAX_READ_FILE_BYTES, total_bytes: MAX_READ_FILE_BYTES + 3, content: null });
+    expect(oversize).not.toHaveProperty('lines');
+    await assertExactFit(oversize);
+    put(Buffer.alloc(32));
+    await expect(read(1024)).rejects.toThrow(/binary/);
+    put(Buffer.alloc(MAX_READ_FILE_BYTES + 1));
+    await expect(read(1024)).rejects.toThrow(/binary/);
+  }));
   it('reports the selected accepted author in text and metadata reads without attributing drafts or baselines', async () => withTempProject(async projectRoot => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { App } from '../../src/boot/app.js';
+import { parseToolCallMessageForModel } from '../../src/contracts/index.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
 import {
   appOrigin, closeServer, createServer, initializeProject, listen, offeredToolNames,
@@ -28,6 +29,80 @@ function resultOf(request: ChatCompletionRequest): { success: boolean; data?: Re
 }
 
 describe('workspace search scope production composition', () => {
+  it('reads numbered neighbours from the returned nonfirst grep hit and retains both observed pages', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-grep-read-range-e2e-')); roots.push(root);
+    initializeProject(root);
+    const source = 'range-hit-marker ' + 'π'.repeat(2300) + ' retained tail';
+    const directory = 'ordinary';
+    mkdirSync(join(root, directory));
+    writeFileSync(join(root, directory, 'source.txt'),
+      `${'unselected\n'.repeat(50)}before\n${source}\nafter\n${'unselected\n'.repeat(100)}`);
+    let request: { path: string; position: { kind: 'lines'; start_line: number; end_line: number } } | undefined;
+    let next: { item_index: number; item_byte_offset: number } | undefined;
+    const readEvidence: string[] = [];
+    let calls = 0;
+    let fixtureFailure: Error | null = null;
+    const provider = createServer(async (incoming, response) => {
+      try {
+        const body = await readJsonRequest(incoming) as ChatCompletionRequest;
+        calls += 1;
+        if (calls === 1) {
+          sendToolCall(response, 'grep-for-range', 'grep', { path: `project:///${directory}`, pattern: 'range-hit-marker' });
+          return;
+        }
+        const result = resultOf(body);
+        expect(result.success).toBe(true);
+        if (calls === 2) {
+          const [hit] = result.data!.matches.items;
+          expect(hit).toMatchObject({ path: 'ordinary/source.txt', line: 52 });
+          request = { path: hit.path, position: { kind: 'lines', start_line: hit.line - 1, end_line: hit.line + 1 } };
+          sendToolCall(response, 'first-range-page', 'read', { ...request, response_bytes: 512 });
+        } else if (calls === 3) {
+          expect(result.data).toMatchObject({ path: request!.path, lines: {
+            total: 3, next: { item_index: 1, item_byte_offset: 0 }, items: [{ line: 51, text: 'before' }],
+          } });
+          const wire = body.messages.at(-1)!.content;
+          expect(Buffer.byteLength(wire, 'utf8')).toBeLessThanOrEqual(512);
+          readEvidence.push(wire);
+          next = result.data!.lines.next;
+          sendToolCall(response, 'second-range-page', 'read', { ...request!, position: { ...request!.position, page: next }, response_bytes: 8192 });
+        } else if (calls === 4) {
+          expect(result.data).toMatchObject({ path: request!.path, lines: {
+            total: 3, position: next, next: null, items: [{ line: 52, text: source }, { line: 53, text: 'after' }],
+          } });
+          const wire = body.messages.at(-1)!.content;
+          expect(Buffer.byteLength(wire, 'utf8')).toBeLessThanOrEqual(8192);
+          readEvidence.push(wire);
+          sendFinalMessage(response, 'Numbered neighbours verified.');
+        } else throw new Error(`Unexpected Analyst request ${calls}.`);
+      } catch (error) { fixtureFailure = error as Error; sendFinalMessage(response, 'Fixture assertion failed.'); }
+    });
+    const port = await listen(provider); let app: App | null = null;
+    try {
+      writeProductionConfig(root, productionTestConfig(port));
+      app = await startProductionApp(root, TOKEN); apps.add(app);
+      const response = await fetch(`${appOrigin(app)}/api/chat`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Find the marker and inspect its neighbours.' }) });
+      expect(response.status).toBe(200); await response.json();
+      if (fixtureFailure) throw fixtureFailure;
+      expect(calls).toBe(4);
+      const retained = readConversation(root, 'agent:analyst:global').physicalRows;
+      const results = retained.filter(row => row.kind === 'tool_result' && row.tool === 'read');
+      expect(results.map(row => row.content)).toEqual(readEvidence);
+      expect(results.map(row => row.context_policy)).toEqual([
+        expect.objectContaining({ settlement_origin: 'executed' }),
+        expect.objectContaining({ settlement_origin: 'executed' }),
+      ]);
+      const readCalls = retained.filter(row => row.kind === 'tool_call' && row.tool === 'read');
+      expect(readCalls.map(row => JSON.parse(parseToolCallMessageForModel(JSON.parse(row.content)).arguments))).toEqual([
+        { ...request, response_bytes: 512 },
+        { ...request, position: { ...request!.position, page: next }, response_bytes: 8192 },
+      ]);
+    } finally {
+      if (app) { apps.delete(app); await app.stop(); }
+      await closeServer(provider);
+    }
+  }, 60_000);
+
   it('settles real Analyst work discovery and reads distinct punctuation targets before a subsequent ordinary read', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-work-punctuation-e2e-')); roots.push(root);
     initializeProject(root);

@@ -174,7 +174,24 @@ describe('zodToJsonSchemaMini production surface canary', () => {
       const runtimeContext: RuntimeToolBindingContext = entry.group.scope === 'global' ? globalContext : cardContext;
       const definition = entry.binder.bind(entry.group.context({ ...runtimeContext, authority: { anchorCardId: runtimeContext.scope === 'card' ? runtimeContext.cardId : null, tools: [] } }));
       expect(definition.name).toBe(entry.binder.name);
-      expectObjectSchema(llmToolDefinition(definition).function.parameters, key);
+      const parameters = llmToolDefinition(definition).function.parameters;
+      expectObjectSchema(parameters, key);
+      if (entry.binder.name === 'read') {
+        expect(parameters).toMatchObject({
+          required: ['path'],
+          additionalProperties: false,
+          properties: { position: { anyOf: [
+            { properties: { kind: { const: 'collection' } } },
+            { properties: { kind: { const: 'text' } } },
+            { type: 'object', additionalProperties: false, required: ['kind', 'start_line', 'end_line'], properties: {
+              kind: { const: 'lines' }, start_line: { type: 'integer' }, end_line: { type: 'integer' },
+              page: { type: 'object', additionalProperties: false, required: ['item_index', 'item_byte_offset'], properties: {
+                item_index: { type: 'integer' }, item_byte_offset: { type: 'integer' },
+              } },
+            } },
+          ] } },
+        });
+      }
     }
     expect(coveredTools.size).toBe(catalog.size);
     expect(coveredTools).toEqual(new Set([...catalog.values()].map((entry) => `${entry.group.scope}/${entry.binder.name}`)));

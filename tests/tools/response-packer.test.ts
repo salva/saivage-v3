@@ -143,6 +143,62 @@ describe('response packer primitives', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe(canonicalJson(huge));
   });
 
+  it('does not render oversized whole or hex trials for a large numbered item, even on resume', () => {
+    const value = { line: 42, text: 'é🚀'.repeat(12_000) };
+    const bytes = Buffer.from(canonicalJson(value));
+    expect(bytes.length).toBeGreaterThanOrEqual(64 * 1024);
+    const cap = 512;
+    let position = { item_index: 0, item_byte_offset: 0 };
+    for (let call = 0; call < 2; call += 1) {
+      let renderedSlices = 0;
+      const packed = packCollectionData({
+        cap, total: 1, position, item: () => value,
+        render: (page) => {
+          for (const candidate of page.items) {
+            expect(candidate).toHaveProperty('content_hex');
+            const slice = candidate as { content_hex: string; offset_bytes: number; next_offset_bytes: number };
+            expect(slice.offset_bytes).toBe(position.item_byte_offset);
+            expect(slice.next_offset_bytes).toBeLessThan(bytes.length);
+            expect(slice.content_hex.length).toBe(2 * (slice.next_offset_bytes - slice.offset_bytes));
+            expect(slice.content_hex.length).toBeLessThanOrEqual(cap);
+            renderedSlices += 1;
+          }
+          return { lines: page };
+        },
+      });
+      expect(renderedSlices).toBeGreaterThan(0);
+      expect(Buffer.byteLength(settledSuccessBytes(packed.data))).toBeLessThanOrEqual(cap);
+      const next = packed.page.next!;
+      expect(next.item_index).toBe(0);
+      expect(next.item_byte_offset).toBeGreaterThan(position.item_byte_offset);
+      expect(bytes[next.item_byte_offset]! & 0xc0).not.toBe(0x80);
+      expect(bytes.length - next.item_byte_offset).toBeGreaterThan(cap);
+      position = next;
+    }
+  });
+
+  it('fits a final resumed fragment at its exact terminal budget, but not one byte less', () => {
+    const value = { line: 2, text: 'α🚀'.repeat(150) };
+    const bytes = Buffer.from(canonicalJson(value));
+    const offset = bytes.length - 302; // Last 50 complete α🚀 pairs and JSON closing bytes.
+    const position = { item_index: 0, item_byte_offset: offset };
+    const tail = {
+      total: 1, position, returned: 1, next: null,
+      items: [{
+        content_hex: bytes.subarray(offset).toString('hex'),
+        utf8_bytes: 302, offset_bytes: offset, next_offset_bytes: bytes.length, total_bytes: bytes.length,
+      }],
+    };
+    const render = (lines: unknown) => ({ lines });
+    const cap = Buffer.byteLength(settledSuccessBytes(render(tail)));
+    const input = { total: 1, position, item: () => value, render };
+    expect(packCollectionData({ ...input, cap }).page).toEqual(tail);
+    const shorter = packCollectionData({ ...input, cap: cap - 1 });
+    expect(shorter.page.next?.item_byte_offset).toBeLessThan(bytes.length);
+    expect(shorter.page.next?.item_byte_offset).toBeGreaterThan(offset);
+    expect(Buffer.byteLength(settledSuccessBytes(shorter.data))).toBeLessThan(cap);
+  });
+
   it('hex-slices the exact item across changing budgets without changing ordinary values or keys', () => {
     const item = {
       benign: `ask-secret-tail art_secret_tail atok_secret_tail aghu_secret_tail ${'🚀 quoted " text \\ '.repeat(3000)}`,

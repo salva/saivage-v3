@@ -40,7 +40,11 @@ describe('ordinary absolute agent reads and discovery', () => {
     writeFileSync(join(system, 'system.txt'), 'needle system');
     const ctx = workspace(projectRoot);
     for (const path of [join(sibling, 'a.txt'), `${projectRoot}/../sibling/./a.txt`, systemUrl(join(sibling, 'a.txt')), 'linked/a.txt']) {
-      await expect(readProject(ctx, { path })).resolves.toMatchObject({ data: { content: { content: 'needle sibling' } } });
+      const bytes = await readProject(ctx, { path }) as { data: { path: string } };
+      expect(bytes).toMatchObject({ data: { content: { content: 'needle sibling' } } });
+      await expect(readProject(ctx, { path, position: { kind: 'lines', start_line: 1, end_line: 1 } })).resolves.toMatchObject({
+        data: { path: bytes.data.path, lines: { items: [{ line: 1, text: 'needle sibling' }] } },
+      });
     }
     await expect(readProject(ctx, { path: join(system, 'system.txt') })).resolves.toMatchObject({ data: { content: { content: 'needle system' } } });
     for (const directory of [sibling, systemUrl(sibling), 'linked', system]) {
@@ -171,6 +175,23 @@ describe('workspace read input admission', () => {
     expect(readWorkspaceInputSchema.parse({ path: 'README.md', read_mode: 'auto' }).read_mode).toBe('auto');
     expect(readWorkspaceInputSchema.parse({ path: 'README.md', read_mode: 'text' }).read_mode).toBe('text');
     expect(readWorkspaceInputSchema.safeParse({ path: 'README.md', read_mode: 'multimodal' }).success).toBe(false);
+  });
+
+  it('accepts a strict line selection and rejects malformed ranges and mixed pagination', () => {
+    const path = 'notes.txt';
+    const position = { kind: 'lines', start_line: 1, end_line: Number.MAX_SAFE_INTEGER, page: { item_index: 0, item_byte_offset: 0 } };
+    expect(readWorkspaceInputSchema.parse({ path, position })).toEqual({ path, position });
+    for (const [start_line, end_line] of [[undefined, 20], [1, undefined], [0, 20], [1, -1], [1.1, 20], [1, 20.1], [2 ** 53, 20], [1, 2 ** 53], ['1', 20]]) {
+      expect(readWorkspaceInputSchema.safeParse({ path, position: { ...position, start_line, end_line } }).success).toBe(false);
+    }
+    for (const page of [{ item_index: 0 }, { item_index: -1, item_byte_offset: 0 }, { item_index: 0, item_byte_offset: -1 }, { item_index: 0.1, item_byte_offset: 0 }, { item_index: 0, item_byte_offset: 0.1 }, { item_index: 2 ** 53, item_byte_offset: 0 }, { item_index: 0, item_byte_offset: 2 ** 53 }, { ...position.page, extra: 1 }]) {
+      expect(readWorkspaceInputSchema.safeParse({ path, position: { ...position, page } }).success).toBe(false);
+    }
+    for (const mixed of [{ ...position, byte_offset: 0 }, { ...position, item_index: 0 }, { kind: 'text', byte_offset: 0, start_line: 1 }, { ...position, kind: 'collection', ...position.page }]) {
+      expect(readWorkspaceInputSchema.safeParse({ path, position: mixed }).success).toBe(false);
+    }
+    expect(readWorkspaceInputSchema.safeParse({ path, position, limit: 3 }).success).toBe(false);
+    expect(readWorkspaceInputSchema.safeParse({ path, position, offset: 0 }).success).toBe(false);
   });
 });
 

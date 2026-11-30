@@ -938,6 +938,16 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   no recorded result. **Safe original** refers to this public projection, not a
   guarantee that ordinary values are safe to share. Strict valid record selections
   and exact evidence/source identities remain usable.
+- A numbered `read` result shows its returned path and **Lines — recorded coverage**
+  (`total`, `position`, `returned`, `next`). The total counts existing lines in the
+  selected interval, not the whole file. Items appear in returned order. A whole
+  item shows **Line N** with its recorded text; a blank line says **Line N (empty text)**.
+  **No line items recorded** describes an empty page, not an empty file. A fragment
+  shows **Partial JSON hex item N (not a complete line)** with its recorded hex,
+  byte interval, slice length and total item byte length. The fragment label uses
+  its page item number, not an inferred source line number. Even a final fragment
+  with `next:null` is not a complete line. The reader neither fetches more pages
+  nor reassembles fragments into line text.
 - `read_agent_session` has a dedicated Result projection for its four returned
   sections. Request names only the supplied `session_id`, `section`, `last_n`,
   `position`, `response_bytes` and, for exact lookup, the complete supplied

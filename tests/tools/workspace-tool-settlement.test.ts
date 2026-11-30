@@ -110,6 +110,8 @@ describe('workspace tool settlement', () => {
     writeFileSync(join(work, 'space # percent% unicode-é', 'irrelevant.txt'), 'unrelated fixture');
     writeFileSync(join(work, '#.asm'), 'needle hash');
     writeFileSync(join(work, '%23.asm'), 'needle percent');
+    const source = 'x'.repeat(480);
+    writeFileSync(join(root, 'lines.txt'), `before\n${source}\nlast`);
     const store = new CardService(root);
     const providers = [
       { actor: 'executor', provider: bindToolProvider('workspace', workspaceToolBinders, { ...recordBinding(store, 'executor'), projectRoot: root, cardId: 'project', agentName: 'executor', store }) },
@@ -128,6 +130,23 @@ describe('workspace tool settlement', () => {
       expect(await invoke('read', { path: join(sibling, 'a.txt') })).toMatchObject({
         success: true, data: { content: { content: `needle a.txt ${sentinel}` } },
       });
+      const position = { kind: 'lines', start_line: 1, end_line: 3 } as const;
+      const readArgs = { path: 'lines.txt', position };
+      const first = await invoke('read', { ...readArgs, response_bytes: 512 });
+      expect(first).toMatchObject({
+        success: true, data: { path: readArgs.path, lines: { total: 3, items: [{ line: 1, text: 'before' }], next: { item_index: 1, item_byte_offset: 0 } } },
+      });
+      expect(await invoke('read', { ...readArgs, position: { ...position, page: first.data.lines.next } })).toMatchObject({
+        success: true, data: { lines: { position: first.data.lines.next, items: [{ line: 2, text: source }, { line: 3, text: 'last' }], next: null } },
+      });
+      for (const args of [
+        { ...readArgs, position: { ...position, end_line: 0 } },
+        { ...readArgs, position: { ...position, start_line: 4 } },
+        { ...readArgs, metadata_only: true },
+        { ...readArgs, path: '.' },
+        { ...readArgs, path: 'record:///project' },
+        { ...readArgs, path: 'record:///brief.md?card=project' },
+      ]) expect(await invoke('read', args)).toMatchObject({ success: false, error: expect.any(String) });
       for (const name of ['glob', 'grep']) {
         let position: { item_index: number; item_byte_offset: number } | undefined;
         const paths: string[] = [];

@@ -7,6 +7,8 @@ import { replacementTempPath } from '../../src/persistence/replace-file.js';
 const fs = await import('node:fs');
 const realpathSync = jest.fn(fs.realpathSync);
 const openSync = jest.fn(fs.openSync);
+const readSync = jest.fn<(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: number | bigint | null) => number>(fs.readSync);
+const closeSync = jest.fn(fs.closeSync);
 const readFileSync = jest.fn(fs.readFileSync);
 const statSync = jest.fn(fs.statSync);
 const existsSync = jest.fn(fs.existsSync);
@@ -14,19 +16,22 @@ const lstatSync = jest.fn(fs.lstatSync);
 const readlinkSync = jest.fn(fs.readlinkSync);
 const readdirSync = jest.fn(fs.readdirSync);
 const createReadStream = jest.fn(fs.createReadStream);
-jest.unstable_mockModule('node:fs', () => ({ ...fs, realpathSync, openSync, readFileSync, statSync, existsSync, lstatSync, readlinkSync, readdirSync, createReadStream }));
+jest.unstable_mockModule('node:fs', () => ({ ...fs, realpathSync, openSync, readSync, closeSync, readFileSync, statSync, existsSync, lstatSync, readlinkSync, readdirSync, createReadStream }));
 const fsPromises = await import('node:fs/promises');
 const readdir = jest.fn(fsPromises.readdir);
 const lstat = jest.fn(fsPromises.lstat);
 jest.unstable_mockModule('node:fs/promises', () => ({ ...fsPromises, readdir, lstat }));
-const { readProject, globProject, grepProject, readWorkspaceImageSource } = await import('../../src/tools/project-file-tools.js');
+const { readProject, globProject, grepProject, readWorkspaceImageSource, MAX_READ_FILE_BYTES } = await import('../../src/tools/project-file-tools.js');
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
 const { buildScopedPathUrl } = await import('../../src/contracts/scoped-path-url.js');
 const systemUrl = (path: string) => buildScopedPathUrl('system', path.split('/').filter(Boolean));
 const roots: string[] = [];
+const position = { kind: 'lines', start_line: 1, end_line: 2 } as const;
 afterEach(() => {
   realpathSync.mockImplementation(fs.realpathSync).mockClear();
-  openSync.mockClear();
+  openSync.mockImplementation(fs.openSync).mockClear();
+  readSync.mockImplementation(fs.readSync).mockClear();
+  closeSync.mockImplementation(fs.closeSync).mockClear();
   readFileSync.mockImplementation(fs.readFileSync).mockClear();
   statSync.mockImplementation(fs.statSync).mockClear();
   existsSync.mockImplementation(fs.existsSync).mockClear();
@@ -60,11 +65,17 @@ describe('agent filesystem confidentiality before content access', () => {
     const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH };
     const alias = buildScopedPathUrl('work', ['cards', 'alias #?.txt']);
     await expect(readProject(ctx, { path: alias })).rejects.toThrow(/blocked for security/);
+    await expect(readProject(ctx, { path: alias, position })).rejects.toThrow(/blocked for security/);
+    expect(openSync).not.toHaveBeenCalled();
     await expect(globProject(ctx, { directory: alias, pattern: '*' })).rejects.toThrow(/blocked for security/);
     await expect(grepProject(ctx, { path: alias, pattern: '.' })).rejects.toThrow(/blocked for security/);
     const read = await readProject(ctx, { path: 'work:///cards/%23.txt' });
     const grep = await grepProject(ctx, { path: 'work:///cards', pattern: 'needle' });
     expect(read.data).toMatchObject({ content: { content: 'needle ghp_SYNTHETIC_WORK_PUNCTUATION_SENTINEL' } });
+    await expect(readProject(ctx, { path: 'work:///cards/%23.txt', position })).resolves.toMatchObject({
+      data: { path: 'work:///cards/%23.txt', lines: { items: [{ line: 1, text: 'needle ghp_SYNTHETIC_WORK_PUNCTUATION_SENTINEL' }] } },
+      record_observations: [],
+    });
     expect(grep).toMatchObject({ matches: { total: 1, items: [{ preview: 'needle ghp_SYNTHETIC_WORK_PUNCTUATION_SENTINEL' }] } });
   });
   it('refuses lexical and resolved secrets/private namespaces equally for native and system paths', async () => {
@@ -83,6 +94,7 @@ describe('agent filesystem confidentiality before content access', () => {
           readFileSync.mockClear();
           const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH };
           await expect(readProject(ctx, { path })).rejects.toThrow(/blocked for security/);
+          await expect(readProject(ctx, { path, position })).rejects.toThrow(/blocked for security/);
           await expect(globProject(ctx, { directory: path, pattern: '*' })).rejects.toThrow(/blocked for security/);
           await expect(grepProject(ctx, { path, pattern: '.' })).rejects.toThrow(/blocked for security/);
           expect(openSync).not.toHaveBeenCalled();
@@ -176,6 +188,7 @@ describe('agent filesystem confidentiality before content access', () => {
     const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: alias };
     for (const path of [config, alias]) {
       await expect(readProject(ctx, { path })).rejects.toThrow('Raw file content is unavailable.');
+      await expect(readProject(ctx, { path, position })).rejects.toThrow('Raw file content is unavailable.');
       await expect(grepProject(ctx, { path, pattern: 'apiKey:' })).rejects.toThrow('Raw file content is unavailable.');
       await expect(readProject(ctx, { path, metadata_only: true })).resolves.toMatchObject({ data: { size: Buffer.byteLength(configLine) } });
       await expect(globProject(ctx, { directory: path, pattern: '*' })).resolves.toMatchObject({ matches: { total: 1 } });
@@ -194,6 +207,7 @@ describe('agent filesystem confidentiality before content access', () => {
     const { projectRoot, selectedConfigPath } = fixture();
     const target = replacementTempPath(join(projectRoot, 'inert.custom'), '12345678-1234-4abc-8def-123456789abc');
     const neighbor = `${target}.ordinary`;
+    const alias = join(projectRoot, 'publication-alias.txt');
     const missing = join(projectRoot, 'missing');
     const directory = join(projectRoot, 'ordinary-directory');
     const child = join(target, 'child.txt');
@@ -204,6 +218,7 @@ describe('agent filesystem confidentiality before content access', () => {
     const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath };
     let which: 'absent' | 'file' | 'directory' = 'absent';
     realpathSync.mockImplementation(((path: string, ...args: unknown[]) => {
+      if (path === alias) return target;
       if (path === child) return child;
       if (path === target || path === missing) {
         if (which === 'absent') throw Object.assign(new Error('Synthetic path missing'), { code: 'ENOENT' });
@@ -225,6 +240,10 @@ describe('agent filesystem confidentiality before content access', () => {
     }
     which = 'file';
     await expect(readProject(ctx, { path: target })).rejects.toThrow('Raw file content is unavailable.');
+    await expect(readProject(ctx, { path: target, position })).rejects.toThrow('Raw file content is unavailable.');
+    fs.writeFileSync(alias, 'synthetic alias metadata');
+    await expect(readProject(ctx, { path: alias, position })).rejects.toThrow('Raw file content is unavailable.');
+    fs.unlinkSync(alias);
     await expect(grepProject(ctx, { path: target, pattern: 'apiKey:' })).rejects.toThrow('Raw file content is unavailable.');
     await expect(readProject(ctx, { path: target, metadata_only: true })).resolves.toMatchObject({ data: { is_directory: false } });
     await expect(grepProject(ctx, { path: target, pattern: 'apiKey:', include: '*.md' })).resolves.toMatchObject({ matches: { total: 0 } });
@@ -296,10 +315,69 @@ describe('agent filesystem confidentiality before content access', () => {
     const ctx = { authority: testWorkspaceAuthority('project'), projectRoot, selectedConfigPath, cardId: 'project', agentName: 'executor' };
     const path = 'cardwork:///project/public/settings.yaml';
     await expect(readProject(ctx, { path })).rejects.toThrow('Raw file content is unavailable.');
+    await expect(readProject(ctx, { path, position })).rejects.toThrow('Raw file content is unavailable.');
+    expect(openSync).not.toHaveBeenCalled();
     await expect(grepProject(ctx, { path, pattern: 'apiKey:' })).rejects.toThrow('Raw file content is unavailable.');
     await expect(readProject(ctx, { path, metadata_only: true })).resolves.toMatchObject({ data: { is_directory: false } });
     await expect(globProject(ctx, { directory: 'cardwork:///project/public', pattern: '*.yaml' })).resolves.toMatchObject({ matches: { total: 1, items: [path] } });
     await expect(grepProject(ctx, { path: 'cardwork:///project/public', pattern: 'apiKey:' })).resolves.toMatchObject({ matches: { total: 1, items: [{ preview: 'apiKey: inert ordinary' }] } });
     expect(createReadStream.mock.calls.map(([path]) => String(path))).toEqual([ordinary]);
+  });
+
+  it('reads through positive short reads with one descriptor and stops at the oversize sentinel after growth', async () => {
+    const { projectRoot, selectedConfigPath } = fixture();
+    const file = join(projectRoot, 'growing.txt');
+    const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath };
+    const args = { path: 'growing.txt', position, response_bytes: 512 };
+    fs.writeFileSync(file, 'first\r\n🚀next');
+    readSync.mockImplementation((fd, buffer, offset, length, location) =>
+      fs.readSync(fd, buffer, offset, Math.min(length, 2), location));
+    await expect(readProject(ctx, args)).resolves.toMatchObject({
+      data: { lines: { total: 2, next: null, items: [{ line: 1, text: 'first' }, { line: 2, text: '🚀next' }] } },
+    });
+    expect(readSync.mock.calls.length).toBeGreaterThan(2);
+    expect(openSync).toHaveBeenCalledTimes(1);
+    expect(closeSync).toHaveBeenCalledTimes(1);
+    expect(readFileSync).not.toHaveBeenCalled();
+
+    openSync.mockClear().mockImplementationOnce((...input) => {
+      fs.appendFileSync(file, Buffer.alloc(MAX_READ_FILE_BYTES + 1, 'x'));
+      return fs.openSync(...input);
+    });
+    closeSync.mockClear();
+    let bytesRead = 0;
+    readSync.mockClear().mockImplementation((fd, buffer, offset, length, location) => {
+      const count = fs.readSync(fd, buffer, offset, Math.min(length, 4093), location);
+      bytesRead += count;
+      return count;
+    });
+    const { data } = await readProject(ctx, args);
+    expect(data).toMatchObject({ path: args.path, too_large: true, content: null, max_bytes: MAX_READ_FILE_BYTES });
+    expect(data).not.toHaveProperty('total_bytes');
+    expect(data).not.toHaveProperty('lines');
+    expect(bytesRead).toBe(MAX_READ_FILE_BYTES + 1);
+    expect(openSync).toHaveBeenCalledTimes(1);
+    const fd = openSync.mock.results[0]!.value;
+    expect(readSync.mock.calls.every(([observed]) => observed === fd)).toBe(true);
+    expect(closeSync.mock.calls).toEqual([[fd]]);
+    expect(readFileSync).not.toHaveBeenCalled();
+  });
+
+  it('does not turn open, interrupted acquisition or close failures into partial line successes', async () => {
+    const { projectRoot, selectedConfigPath } = fixture();
+    fs.writeFileSync(join(projectRoot, 'source.txt'), 'first\nsecond');
+    const run = () => readProject({ authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath }, { path: 'source.txt', position });
+    const fault = Object.assign(new Error('Synthetic I/O fault'), { code: 'EIO' });
+    openSync.mockImplementationOnce(() => { throw fault; });
+    await expect(run()).rejects.toBe(fault);
+    expect(closeSync).not.toHaveBeenCalled();
+    readSync.mockImplementationOnce((fd, buffer, offset, length, location) =>
+      fs.readSync(fd, buffer, offset, Math.min(length, 6), location));
+    readSync.mockImplementationOnce(() => { throw fault; });
+    await expect(run()).rejects.toBe(fault);
+    expect(closeSync).toHaveBeenCalledTimes(1);
+    closeSync.mockImplementationOnce((fd) => { fs.closeSync(fd); throw fault; });
+    await expect(run()).rejects.toBe(fault);
+    expect(closeSync).toHaveBeenCalledTimes(2);
   });
 });

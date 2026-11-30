@@ -47,11 +47,14 @@ import {
   parseScopedPathUrl,
   globWorkspaceInputSchema,
   grepWorkspaceInputSchema,
+  type readWorkspaceInputSchema,
+  settledSuccessBytes,
 } from '../contracts/index.js';
 import { ToolArgumentValidationError } from './invocation.js';
 import { assertReachedObjectAuthority } from './direct-object-authority.js';
 import {
   DISCOVERY_RESPONSE_MAX_BYTES,
+  DiscoveryBudgetTooSmallError,
   packCollectionData,
   packTextSliceData,
   utf8ByteLength,
@@ -64,6 +67,7 @@ const { spawnSync } = childProcess;
 
 export const MAX_READ_FILE_BYTES = 10 * 1024 * 1024;
 const READ_HEAD_SAMPLE_BYTES = 4096;
+const LINE_READ_CHUNK_BYTES = 64 * 1024;
 export const MAX_GREP_LINE_CHARS = 2000;
 const GREP_HEAD_SAMPLE_BYTES = 1024;
 const GREP_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -104,16 +108,8 @@ type WritableToolPath =
   | (Omit<Extract<VfsResolved, { kind: 'project' | 'tmp' | 'system' | 'work' }>, 'kind'> & {
       kind: 'project' | 'tmp' | 'system';
     });
-type ReadPosition =
-  | { kind: 'collection'; item_index: number; item_byte_offset: number }
-  | { kind: 'text'; byte_offset: number };
-type ReadProjectParams = {
-  path: string;
-  position?: ReadPosition;
-  read_mode?: 'auto' | 'text';
-  metadata_only?: boolean;
-  response_bytes?: number;
-};
+type ReadProjectParams = z.infer<typeof readWorkspaceInputSchema>;
+type LinePosition = Extract<NonNullable<ReadProjectParams['position']>, { kind: 'lines' }>;
 
 export class WorkspaceToolInputError extends Error {
   constructor(message: string) {
@@ -146,6 +142,65 @@ function readFileHead(absolutePath: string, maxBytes: number): Buffer {
   } finally {
     closeSync(fd);
   }
+}
+
+function readLineCandidate(absolutePath: string): Buffer {
+  const fd = openSync(absolutePath, 'r');
+  try {
+    const chunks: Buffer[] = [];
+    const limit = MAX_READ_FILE_BYTES + 1;
+    let total = 0;
+    while (total < limit) {
+      const chunk = Buffer.allocUnsafe(Math.min(LINE_READ_CHUNK_BYTES, limit - total));
+      let filled = 0;
+      while (filled < chunk.length) {
+        const count = readSync(fd, chunk, filled, chunk.length - filled, null);
+        if (count === 0) {
+          if (filled > 0) chunks.push(chunk.subarray(0, filled));
+          return Buffer.concat(chunks, total + filled);
+        }
+        filled += count;
+      }
+      chunks.push(chunk);
+      total += filled;
+    }
+    return Buffer.concat(chunks, total);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function packReadLines(buffer: Buffer, path: string, range: LinePosition, cap: number): unknown {
+  const position = range.page ?? { item_index: 0, item_byte_offset: 0 };
+  const lf = 0x0a;
+  const cr = 0x0d;
+  let start = 0;
+  let nextItemStart = 0;
+  let total = 0;
+  for (let line = 1; line <= range.end_line; line += 1) {
+    if (line >= range.start_line) {
+      if (total === position.item_index) nextItemStart = start;
+      total += 1;
+      if (line === range.end_line) break;
+    }
+    const end = buffer.indexOf(lf, start);
+    if (end === -1) break;
+    start = end + 1;
+  }
+  return packCollectionData({
+    cap,
+    total,
+    position,
+    item: (index) => {
+      const start = nextItemStart;
+      const newline = buffer.indexOf(lf, start);
+      const end = newline === -1 ? buffer.length : newline;
+      nextItemStart = end + 1;
+      const textEnd = newline !== -1 && end > start && buffer[end - 1] === cr ? end - 1 : end;
+      return { line: range.start_line + index, text: buffer.toString('utf8', start, textEnd) };
+    },
+    render: (lines) => ({ path, lines }),
+  }).data;
 }
 
 function assertWritable(
@@ -446,6 +501,17 @@ export async function readProject(
   const readContext = vfsCtx(ctx, 'read');
   if (!params.path.startsWith('record:///')) assertWorkspaceAuthority(ctx, ['read']);
   const resolved = resolveAgentReadPath(readContext, params.path, 'read');
+  const linePosition = params.position?.kind === 'lines' ? params.position : undefined;
+  if (linePosition) {
+    if (params.metadata_only === true || resolved.kind === 'record')
+      throw new ToolArgumentValidationError(
+        'A line position requires an ordinary file content read.',
+      );
+    if (linePosition.end_line < linePosition.start_line)
+      throw new ToolArgumentValidationError(
+        'end_line must be greater than or equal to start_line.',
+      );
+  }
 
   if (resolved.kind === 'record' && resolved.recordKind === 'directory') {
     const listing = await listScopedPath(readContext, params.path);
@@ -614,6 +680,10 @@ export async function readProject(
   }
 
   if (st.isDirectory()) {
+    if (linePosition)
+      throw new ToolArgumentValidationError(
+        'A line position requires an ordinary file content read.',
+      );
     const entries = listVisibleDirectoryEntries(ctx, resolved);
     const items = entries.map((entry) => ({ name: entry.name, type: entry.type }));
     const { data } = packCollectionData({
@@ -633,26 +703,39 @@ export async function readProject(
 
   if (!st.isFile()) throw toolInputError(`Unsupported file type: ${relativePath}`);
   if (isProtectedRawContent(ctx, absolutePath, resolved.realPath)) throw rawContentUnavailable();
-  const offset = textOffset();
-  if (st.size > MAX_READ_FILE_BYTES) {
-    const sample = readFileHead(absolutePath, READ_HEAD_SAMPLE_BYTES);
+  const offset = linePosition ? 0 : textOffset();
+  const assertText = (sample: Buffer): void => {
     if (isBinarySample(sample))
       throw toolInputError(`Cannot read binary file as text: ${relativePath}`);
+  };
+  const tooLarge = (totalBytes?: number): WorkspaceReadOutcome => {
+    const data = {
+      ...baseRecord,
+      content: null,
+      ...(totalBytes === undefined ? {} : { total_bytes: totalBytes }),
+      too_large: true,
+      max_bytes: MAX_READ_FILE_BYTES,
+      message: `File is larger than ${MAX_READ_FILE_BYTES} bytes and was not read inline. Use metadata_only to inspect file metadata, or grep/glob to find narrower text targets before reading.`,
+    };
+    if (linePosition && utf8ByteLength(settledSuccessBytes(data)) > cap)
+      throw new DiscoveryBudgetTooSmallError(cap);
+    return { data, record_observations: [] };
+  };
+  if (st.size > MAX_READ_FILE_BYTES) {
+    assertText(readFileHead(absolutePath, READ_HEAD_SAMPLE_BYTES));
+    return tooLarge(st.size);
+  }
+  if (linePosition) {
+    const buffer = readLineCandidate(absolutePath);
+    assertText(buffer.subarray(0, READ_HEAD_SAMPLE_BYTES));
+    if (buffer.length > MAX_READ_FILE_BYTES) return tooLarge();
     return {
-      data: {
-        ...baseRecord,
-        content: null,
-        total_bytes: st.size,
-        too_large: true,
-        max_bytes: MAX_READ_FILE_BYTES,
-        message: `File is larger than ${MAX_READ_FILE_BYTES} bytes and was not read inline. Use metadata_only to inspect file metadata, or grep/glob to find narrower text targets before reading.`,
-      },
+      data: packReadLines(buffer, baseRecord.path, linePosition, cap),
       record_observations: [],
     };
   }
   const buffer = readFileSync(absolutePath);
-  if (isBinarySample(buffer.subarray(0, Math.min(buffer.length, READ_HEAD_SAMPLE_BYTES))))
-    throw toolInputError(`Cannot read binary file as text: ${relativePath}`);
+  assertText(buffer.subarray(0, READ_HEAD_SAMPLE_BYTES));
   const content = buffer.toString('utf8');
   const { data } = packTextSliceData({
     text: content,

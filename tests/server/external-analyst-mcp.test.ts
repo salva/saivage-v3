@@ -20,6 +20,7 @@ import { listControlActions } from '../../src/persistence/control-action-audit.j
 import { productionTestConfig, writeProductionConfig, initializeProject, listen, closeServer, appOrigin, waitFor, readJsonRequest, sendFinalMessage, sendToolCall } from '../helpers/production-composition-e2e.js';
 import { runtimeFailure, workflowResult } from '../helpers/workflow-result.js';
 import type { CardService } from '../../src/cards/card-service.js';
+import type { CollectionPosition } from '../../src/tools/response-packer.js';
 
 const apps:App[]=[]; const roots:string[]=[]; const clients:Client[]=[];
 afterEach(async()=>{for(const client of clients.splice(0))await client.close();for(const app of apps.splice(0))await app.stop();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
@@ -186,6 +187,63 @@ it('serves the real SDK client without an internal Analyst route, preserving his
   expect(new EventQueryService(f.root).queryExternalToolCalls()).toEqual(expect.arrayContaining([expect.objectContaining({principal:'test-operator',tool:'write',outcome:'ok'})]));
   expect(await f.client.callTool({name:'restart_server',arguments:{}})).toMatchObject({structuredContent:{result:{data:{restart:'confirmation_required'}}}});
 },60_000);
+
+it('advertises line ranges and returns matching bounded text and structured pages to the authenticated SDK', async () => {
+  const f = await fixture();
+  const path = 'range.txt';
+  const line = 'α'.repeat(250);
+  writeFileSync(join(f.root, path), `omit\nbefore\n${line}\nafter\nomit`);
+  const { tools } = await f.client.listTools();
+  const advertisedRead = tools.find(tool => tool.name === 'read');
+  const readHelp = advertisedRead?.description;
+  expect(readHelp).toContain('reuse the hit\'s whole path as path and use its line number to choose position {kind:"lines",start_line,end_line}');
+  expect(readHelp).toContain('Both endpoints are required, inclusive, 1-based positive safe integers; end_line must be at least start_line.');
+  expect(readHelp).toContain('Whole items are {line,text} with absolute source line numbers.');
+  expect(readHelp).toContain('Its item_index is zero-based within the selected interval, not a source line number.');
+  expect(readHelp).toContain('Omit position.page on the first call.');
+  expect(readHelp).toContain('For a non-null lines.next, copy it unchanged into position.page and keep the same path and endpoints.');
+  expect(readHelp).toContain('item_byte_offset addresses UTF-8 bytes in the complete outbound-projected canonical JSON item, not raw file bytes, line text alone, or hex characters.');
+  expect(readHelp).toContain('hex-decode content_hex, concatenate decoded bytes by item and offset');
+  expect(readHelp).toContain('each call observes current input, not a snapshot. If the input changes, request a fresh selection');
+  expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
+  expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
+  expect(readHelp).toContain('Protected source and namespace restrictions apply to direct paths and to resolved targets where links are allowed.');
+  expect(readHelp).toContain('Raw file content is refused for the selected configuration and reserved publication-shaped file names, including through admitted aliases.');
+  expect(advertisedRead?.inputSchema).toMatchObject({
+    additionalProperties: false,
+    properties: { position: { anyOf: expect.arrayContaining([expect.objectContaining({
+      additionalProperties: false, required: ['kind', 'start_line', 'end_line'],
+      properties: expect.objectContaining({
+        kind: { const: 'lines' }, start_line: { type: 'integer' }, end_line: { type: 'integer' },
+        page: expect.objectContaining({ additionalProperties: false, required: ['item_index', 'item_byte_offset'] }),
+      }),
+    })]) } },
+  });
+  const position = { kind: 'lines', start_line: 2, end_line: 4 };
+  const read = async (response_bytes: number, page?: CollectionPosition) => {
+    const result = await f.client.callTool({ name: 'read', arguments: {
+      path, response_bytes, position: { ...position, ...(page ? { page } : {}) },
+    } });
+    expect(result.isError).toBe(false);
+    expect(result.content).toEqual([{ type: 'text', text: expect.any(String) }]);
+    const [{ text }] = result.content as Array<{ text: string }>;
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(response_bytes);
+    expect(JSON.parse(text)).toEqual((result.structuredContent as { result: unknown }).result);
+    return JSON.parse(text);
+  };
+  const first = await read(512);
+  expect(first).toMatchObject({ success: true, data: { path, lines: {
+    total: 3, items: [{ line: 2, text: 'before' }], next: { item_index: 1, item_byte_offset: 0 },
+  } } });
+  const page = first.data.lines.next;
+  expect(await read(1024, page)).toMatchObject({ success: true, data: { path, lines: {
+    total: 3, position: page, items: [{ line: 3, text: line }, { line: 4, text: 'after' }], next: null,
+  } } });
+  await expect(f.client.callTool({ name: 'read', arguments: { path, position: { ...position, end_line: 1 } } }))
+    .resolves.toMatchObject({ isError: true, structuredContent: { result: { success: false } } });
+  await expect(f.client.callTool({ name: 'read', arguments: { path, position: { ...position, end_line: 2 ** 53 } } }))
+    .rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+}, 60_000);
 
 it('executes only the selected mutation subset over TCP, with canonical effects, audit, and receipts', async () => {
   const selection = ['create_card', 'reorder_child', 'reopen_card', 'cancel_card', 'delete_card', 'read', 'edit'];

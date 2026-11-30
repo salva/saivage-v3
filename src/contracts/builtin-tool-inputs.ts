@@ -55,6 +55,19 @@ const discoveryReadPositionSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ kind: z.literal('text'), byte_offset: z.number().int().min(0) }).strict(),
+  z
+    .object({
+      kind: z.literal('lines'),
+      start_line: positiveSafeIntegerSchema,
+      end_line: positiveSafeIntegerSchema,
+      page: discoveryCollectionPositionSchema
+        .extend({
+          item_index: discoveryCollectionPositionSchema.shape.item_index.safe(),
+          item_byte_offset: discoveryCollectionPositionSchema.shape.item_byte_offset.safe(),
+        })
+        .optional(),
+    })
+    .strict(),
 ]);
 const cardSectionSchema = z
   .enum(['summary', 'workflow', 'dependencies', 'children', 'records'])

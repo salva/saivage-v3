@@ -44,10 +44,33 @@ function list(title: string, value: unknown, keys: readonly Field[] = []): Seman
   if (!Array.isArray(value)) return content(`${title} — presentation unavailable`, value);
   return [{ title, items: value.map((item, index) => {
     const row = asRecord(item);
-    if (typeof row?.content_hex === 'string') return { ...fields(`Partial JSON item ${index + 1} (not a complete observation)`, row, ['utf8_bytes', 'offset_bytes', 'next_offset_bytes', 'total_bytes']), content: row.content_hex };
+    if (typeof row?.content_hex === 'string') return partialJsonItem(`Partial JSON item ${index + 1} (not a complete observation)`, row, row.content_hex);
     if (!row) return { title: `${title} ${index + 1}`, content: valueText(item), language: valueLanguage(item) };
     return fields(`${title} ${index + 1}`, row, keys);
   }) }];
+}
+function partialJsonItem(title: string, row: Facts, hex: string): SemanticSection {
+  return { ...fields(title, row, ['utf8_bytes', 'offset_bytes', 'next_offset_bytes', 'total_bytes']), content: hex };
+}
+function readLinePage(value: unknown): SemanticSection[] {
+  if (value === undefined) return [];
+  const p = asRecord(value);
+  const items = p?.items;
+  if (!Array.isArray(items)) return content('Lines — presentation unavailable', value);
+  return [
+    fields('Lines — recorded coverage', p, ['total', 'position', 'returned', 'next']),
+    items.length === 0 ? { title: 'No line items recorded', content: 'This page is empty.' } : {
+      title: 'Lines (returned order)',
+      items: items.map((item, index) => {
+        const row = asRecord(item);
+        if (typeof row?.content_hex === 'string')
+          return partialJsonItem(`Partial JSON hex item ${index + 1} (not a complete line)`, row, row.content_hex);
+        if (typeof row?.line === 'number' && typeof row.text === 'string')
+          return { title: `Line ${row.line}${row.text === '' ? ' (empty text)' : ''}`, content: row.text, language: 'text' };
+        return content('Line item — presentation unavailable', item)[0]!;
+      }),
+    },
+  ];
 }
 function count(value: unknown, noun: string): string {
   const p = asRecord(value);
@@ -127,13 +150,15 @@ function cardMutation(ctx: ResultPresenterContext): ResultPresenterResult {
 }
 function readResult(ctx: ResultPresenterContext): ResultPresenterResult {
   const r = ctx.dataRecord;
-  const observation = r && (Object.hasOwn(r, 'content') || r.entries !== undefined || r.records !== undefined);
+  const observation = r && (Object.hasOwn(r, 'content') || r.entries !== undefined || r.records !== undefined || r.lines !== undefined);
   const state = [r?.metadata_only === true ? 'Metadata only' : '', r?.too_large === true ? 'Content omitted — too large' : ''].filter(Boolean).join(' · ')
     || (observation || ctx.envelope.success === true && r?.outcome_unknown !== true ? 'Read observation recorded' : '');
-  const coverage = collectionCoverage(r?.entries ?? r?.records) + sliceCoverage(r?.content) + sliceCoverage(r?.path);
+  const coverage = collectionCoverage(r?.entries ?? r?.records ?? r?.lines) + sliceCoverage(r?.content) + sliceCoverage(r?.path);
   const outcome = (state ? state + coverage : coverage.slice(3)) || undefined;
   const target = summaryPathParts(typeof r?.path === 'string' ? r.path : r?.record_url);
-  return observed(str(r?.message) || (r?.entries !== undefined || r?.records !== undefined ? count(r?.entries ?? r?.records, 'entries') : typeof r?.total_bytes === 'number' ? `${r.total_bytes} source bytes` : 'Content coverage not reported'), [fields('Returned location and metadata', r, ['path', 'record_url', 'card_id', 'name', 'format', 'state', ['revision', 'Mutable revision'], 'head_id', 'version', 'accepted_version_url', 'committed_at', 'metadata_only', 'is_directory', 'entries_count', 'total_entries', 'size', 'mtime', 'total_bytes', 'too_large', 'max_bytes', 'message']), ...(asRecord(r?.path) ? content('Returned path slice', r?.path) : []), ...content('Recorded content', r?.content), ...page('Directory entries', r?.entries, ['name', 'type']), ...page('Records', r?.records, recordFields)], outcome, target);
+  const detail = r?.lines !== undefined ? count(r.lines, 'line items') : r?.entries !== undefined || r?.records !== undefined
+    ? count(r?.entries ?? r?.records, 'entries') : typeof r?.total_bytes === 'number' ? `${r.total_bytes} source bytes` : 'Content coverage not reported';
+  return observed(str(r?.message) || detail, [fields('Returned location and metadata', r, ['path', 'record_url', 'card_id', 'name', 'format', 'state', ['revision', 'Mutable revision'], 'head_id', 'version', 'accepted_version_url', 'committed_at', 'metadata_only', 'is_directory', 'entries_count', 'total_entries', 'size', 'mtime', 'total_bytes', 'too_large', 'max_bytes', 'message']), ...(asRecord(r?.path) ? content('Returned path slice', r?.path) : []), ...content('Recorded content', r?.content), ...page('Directory entries', r?.entries, ['name', 'type']), ...page('Records', r?.records, recordFields), ...readLinePage(r?.lines)], outcome, target);
 }
 function inspection(ctx: ResultPresenterContext): ResultPresenterResult {
   const r = ctx.dataRecord;

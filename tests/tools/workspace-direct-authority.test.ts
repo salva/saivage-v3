@@ -35,6 +35,7 @@ describe('workspace direct-object consumption and effects', () => {
   it('requires the named card binding and selected workspace grants for cardwork', async () => {
     const { root, child } = fixture();
     const path = 'cardwork:///project/public/own.ts';
+    const position = { kind: 'lines', start_line: 1, end_line: 1 } as const;
     const self: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') };
     await expect(writeProject(self, { path, content: 'root card is a bound card' })).resolves.toMatchObject({ kind: 'applied' });
     for (const ctx of [
@@ -45,6 +46,7 @@ describe('workspace direct-object consumption and effects', () => {
       { ...self, authority: recordAuthority() },
     ]) {
       await expect(readProject(ctx, { path })).rejects.toThrow();
+      await expect(readProject(ctx, { path, position })).rejects.toThrow();
       await expect(globProject(ctx, { directory: path, pattern: '*' })).rejects.toThrow();
       await expect(grepProject(ctx, { path, pattern: 'root' })).rejects.toThrow();
       await expect(writeProject(ctx, { path, content: 'never overwrite' })).rejects.toThrow();
@@ -52,6 +54,10 @@ describe('workspace direct-object consumption and effects', () => {
     }
     expect(() => readWorkspaceImageSource(self, path, 1024)).toThrow(/only/);
     await expect(readProject(self, { path })).resolves.toMatchObject({ data: { path, content: { content: 'root card is a bound card' } } });
+    await expect(readProject(self, { path, position })).resolves.toMatchObject({
+      data: { path, lines: { items: [{ line: 1, text: 'root card is a bound card' }] } },
+      record_observations: [],
+    });
   });
 
   it('integrates current/versioned generic reads once, preserves optional absence, and checks before protected heads', async () => {
@@ -189,6 +195,7 @@ describe('workspace direct-object consumption and effects', () => {
     const { root, cards } = fixture(); writeFileSync(join(root, 'file.txt'), 'original');
     const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'planner', store: cards, authority: recordAuthority() };
     await expect(readProject(ctx, { path: 'file.txt' })).rejects.toThrow('not authorized');
+    await expect(readProject(ctx, { path: 'file.txt', position: { kind: 'lines', start_line: 1, end_line: 1 } })).rejects.toThrow('not authorized');
     await expect(globProject(ctx, { directory: '.', pattern: '*' })).rejects.toThrow('not authorized');
     await expect(grepProject(ctx, { path: 'file.txt', pattern: '.' })).rejects.toThrow('not authorized');
     await expect(writeProject(ctx, { path: 'file.txt', content: 'changed' })).rejects.toThrow('not authorized');

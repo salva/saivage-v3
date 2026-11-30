@@ -59,4 +59,34 @@ describe('producer-owned JSON presentation identity', () => {
     expect(partial?.content).toBe('7b22');
     expect(partial?.language).toBeUndefined();
   });
+
+  it('shows line page coverage in recorded order without inferring unavailable text or treating hex as a complete line', () => {
+    const path = 'src/example.txt';
+    const firstPosition = { item_index: 0, item_byte_offset: 0 };
+    const next = { item_index: 1, item_byte_offset: 0 };
+    const present = (lines: unknown) => presentToolResult(JSON.stringify({ success: true, data: { path, lines } }), { tool: 'read' });
+    const coverage = (result: ReturnType<typeof present>) => result.sections.find(section => section.title === 'Lines — recorded coverage')!;
+    const items = (result: ReturnType<typeof present>) => result.sections.find(section => section.title === 'Lines (returned order)')!;
+    const ordinary = present(collection([{ line: 82, text: '  α\rliteral  ' }, { line: 83, text: '' }]));
+    expect(ordinary.target).toEqual([{ kind: 'text', text: path }]);
+    expect(items(ordinary).items).toEqual([
+      { title: 'Line 82', content: '  α\rliteral  ', language: 'text' },
+      { title: 'Line 83 (empty text)', content: '', language: 'text' },
+    ]);
+    expect(mount(ToolSemanticSection, { props: { section: items(ordinary) } }).text()).toContain('Line 83 (empty text)');
+    const continued = present({ ...collection([{ line: 82, text: 'before' }], 2), next });
+    expect(continued.outcome).toContain('Partial coverage');
+    expect(coverage(continued).fields!.find(field => field.label === 'position')?.parts).toEqual([
+      { kind: 'text', language: 'json', text: JSON.stringify(firstPosition, null, 2) },
+    ]);
+    expect(coverage(continued).fields!.find(field => field.label === 'next')?.parts).toEqual([
+      { kind: 'text', language: 'json', text: JSON.stringify(next, null, 2) },
+    ]);
+    const fragment = present({ ...collection([{ content_hex: '227d', utf8_bytes: 2, offset_bytes: 250, next_offset_bytes: 252, total_bytes: 252 }]), position: { item_index: 0, item_byte_offset: 250 } });
+    expect(fragment.outcome).toContain('Partial JSON items');
+    expect(items(fragment).items![0]).toMatchObject({ title: 'Partial JSON hex item 1 (not a complete line)', content: '227d' });
+    expect(items(fragment).items![0]!.fields?.map(field => field.label)).toEqual(['utf8 bytes', 'offset bytes', 'next offset bytes', 'total bytes']);
+    expect(coverage(fragment).fields!.find(field => field.label === 'next')?.parts).toEqual([{ kind: 'text', language: 'json', text: 'null' }]);
+    expect(present(collection([])).sections).toContainEqual({ title: 'No line items recorded', content: 'This page is empty.' });
+  });
 });

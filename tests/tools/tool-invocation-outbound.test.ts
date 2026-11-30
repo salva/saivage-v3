@@ -343,6 +343,22 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     }
   });
 
+  it('keeps the scoped path, nested line continuation and numbered observation exact across read projections', () => {
+    const args = readWorkspaceInputSchema.parse({
+      path: 'work:///stash/source%23.txt',
+      position: { kind: 'lines', start_line: 20, end_line: 30, page: { item_index: 1, item_byte_offset: 0 } },
+    });
+    const result = { success: true as const, data: { path: args.path, lines: {
+      total: 2, returned: 1, position: { item_index: 1, item_byte_offset: 0 }, next: null, items: [{ line: 21, text: 'α\rliteral' }],
+    } } };
+    const complete = { shape: 'complete' as const, identity: identity('read'), arguments: args, result };
+    expect(projectLiveToolInvocation(complete)).toMatchObject({ arguments: args, result });
+    expect(projectToolInvocation(complete)).toMatchObject({ arguments: args, result });
+    const call = projectToolInvocation({ shape: 'call-row', identity: callIdentity('read'), arguments: JSON.stringify(args) });
+    if (call.shape !== 'call-row') throw new Error('unexpected shape');
+    expect(JSON.parse(call.arguments)).toEqual(args);
+  });
+
   it('matches the runtime catalog plus the generated terminal tool and every name reaches complete, call-row, and result-row', () => {
     const catalogNames = new Set(Array.from(buildRuntimeToolCatalog().values(), ({ binder }) => binder.name));
     const expectedNames = new Set([...catalogNames, TERMINAL_RESULT_TOOL_NAME]);

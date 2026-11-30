@@ -122,6 +122,7 @@ export function packCollectionData(
     maxItems?: number;
     wholeItems?: boolean;
     item: (index: number) => unknown;
+    // Embed the supplied page and its JSON data items unchanged in the settled result.
     render: (page: CollectionPage) => unknown;
   }>,
 ): PackedCollectionData {
@@ -201,7 +202,11 @@ export function packCollectionData(
       invalidPosition();
 
     const completedNext = continuationAfter(index);
-    if (itemByteOffset === 0 && fits([...emitted, value], completedNext)) {
+    if (
+      itemByteOffset === 0 &&
+      itemBytes.length <= input.cap &&
+      fits([...emitted, value], completedNext)
+    ) {
       emitted.push(value);
       index += 1;
       if (index === windowEnd)
@@ -216,29 +221,33 @@ export function packCollectionData(
     }
 
     if (input.wholeItems) throw new DiscoveryBudgetTooSmallError(input.cap);
-    const completeSlice = sliceOf(itemBytes, itemByteOffset, itemBytes.length);
-    if (fits([...emitted, completeSlice], completedNext)) {
-      emitted.push(completeSlice);
-      index += 1;
-      itemByteOffset = 0;
-      if (index === windowEnd)
-        return renderPage(
-          emitted,
-          index < input.total ? { item_index: index, item_byte_offset: 0 } : null,
-        );
-      continue;
+    const maxSliceBytes = Math.floor(input.cap / 2);
+    if (itemBytes.length - itemByteOffset <= maxSliceBytes) {
+      const completeSlice = sliceOf(itemBytes, itemByteOffset, itemBytes.length);
+      if (fits([...emitted, completeSlice], completedNext)) {
+        emitted.push(completeSlice);
+        index += 1;
+        itemByteOffset = 0;
+        if (index === windowEnd)
+          return renderPage(
+            emitted,
+            index < input.total ? { item_index: index, item_byte_offset: 0 } : null,
+          );
+        continue;
+      }
     }
 
+    const lastPartialEnd = Math.min(itemBytes.length - 1, itemByteOffset + maxSliceBytes);
     let firstEnd = itemByteOffset + 1;
     while (firstEnd < itemBytes.length && (itemBytes[firstEnd]! & 0xc0) === 0x80) firstEnd += 1;
-    if (firstEnd >= itemBytes.length) throw new DiscoveryBudgetTooSmallError(input.cap);
+    if (firstEnd > lastPartialEnd) throw new DiscoveryBudgetTooSmallError(input.cap);
     const firstSlice = sliceOf(itemBytes, itemByteOffset, firstEnd);
     if (!fits([...emitted, firstSlice], { item_index: index, item_byte_offset: firstEnd })) {
       throw new DiscoveryBudgetTooSmallError(input.cap);
     }
 
     let low = firstEnd;
-    let high = itemBytes.length - 1;
+    let high = lastPartialEnd;
     while (low < high) {
       const requestedEnd = low + Math.ceil((high - low) / 2);
       const end = boundaryAtOrBefore(itemBytes, itemByteOffset, requestedEnd);
