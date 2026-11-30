@@ -261,6 +261,56 @@ async function stop(app: App): Promise<void> {
   await app.stop();
 }
 
+function checkedProvider(
+  handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+) {
+  const chatFailure = new AbortController();
+  let firstFailure: { error: unknown } | undefined;
+  const server = createServer((request, response) => {
+    void handler(request, response).catch((error: unknown) => {
+      firstFailure ??= { error };
+      if (!response.writableEnded && !response.destroyed) {
+        if (response.headersSent) {
+          response.destroy();
+        } else {
+          // An HTTP 5xx enters provider recovery and can outlast the test.
+          response.statusCode = 400;
+          response.end();
+        }
+      }
+      chatFailure.abort();
+    });
+  });
+  return {
+    server,
+    async chat(app: App, content: string) {
+      const response = await api(app, '/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+        signal: chatFailure.signal,
+      });
+      if (response.status !== 200)
+        throw new Error(`Analyst chat failed (HTTP ${response.status}).`);
+      return response.body;
+    },
+    async close(app: App | null): Promise<void> {
+      try {
+        try {
+          if (app) await stop(app);
+        } finally {
+          await new Promise<void>((resolve, reject) => {
+            server.close((error) => (error ? reject(error) : resolve()));
+            // A failed fixture must not leave the first assertion waiting on a held socket.
+            if (firstFailure) server.closeAllConnections();
+          });
+        }
+      } finally {
+        if (firstFailure) throw firstFailure.error;
+      }
+    },
+  };
+}
+
 function origin(app: App): string {
   return `http://127.0.0.1:${app.environment.server.port}`;
 }
@@ -548,7 +598,7 @@ describe('disposable production-composition smoke', () => {
           phase: 'action' as 'action' | 'final' | 'complete',
         };
         activeTurn = turn;
-        const result = await chat(app, content);
+        const result = await provider.chat(app, content);
         expect(result.toolInvocations).toHaveLength(1);
         expect(result.toolInvocations[0].tool).toBe(turn.action.name);
         expect(result.toolInvocations[0].params).toEqual(turn.action.args);
@@ -556,7 +606,7 @@ describe('disposable production-composition smoke', () => {
         activeTurn = null;
         return result;
       };
-      const provider = createServer(async (request, response) => {
+      const provider = checkedProvider(async (request, response) => {
         if (request.url !== '/v1/chat/completions') {
           response.statusCode = 404;
           response.end();
@@ -626,7 +676,7 @@ describe('disposable production-composition smoke', () => {
           leafInput = JSON.stringify(body.messages);
         }
       });
-      const providerPort = await listen(provider);
+      const providerPort = await listen(provider.server);
       try {
         runCli(root, 'init');
         writeFileSync(
@@ -639,7 +689,7 @@ describe('disposable production-composition smoke', () => {
           success: true,
         });
         expect(
-          (await analystChat(app, `Create its leaf.\n${'X'.repeat(3_984)}`, 1)).toolInvocations[0]
+          (await analystChat(app, `Create its leaf.\n${'X'.repeat(1_708)}`, 1)).toolInvocations[0]
             .result,
         ).toMatchObject({ success: true });
         const queued = await analystChat(app, 'Urgently notify the inactive leaf.', 2);
@@ -701,8 +751,7 @@ describe('disposable production-composition smoke', () => {
         expect(postSummaryFinalWithoutToolTail).toBe(true);
         expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
       } finally {
-        if (app) await stop(app);
-        await new Promise<void>((resolve) => provider.close(() => resolve()));
+        await provider.close(app);
       }
     },
     60000,
@@ -908,7 +957,7 @@ describe('disposable production-composition smoke', () => {
         phase: 'action' as 'action' | 'final' | 'complete',
       };
       activeTurn = turn;
-      const result = await chat(app, content);
+      const result = await provider.chat(app, content);
       expect(result.toolInvocations).toHaveLength(1);
       expect(result.toolInvocations[0].tool).toBe(turn.action.name);
       expect(result.toolInvocations[0].params).toEqual(turn.action.args);
@@ -916,7 +965,7 @@ describe('disposable production-composition smoke', () => {
       activeTurn = null;
       return result;
     };
-    const provider = createServer(async (request, response) => {
+    const provider = checkedProvider(async (request, response) => {
       if (request.url !== '/v1/chat/completions') {
         response.statusCode = 404;
         response.end();
@@ -964,7 +1013,7 @@ describe('disposable production-composition smoke', () => {
         }
       }
     });
-    const providerPort = await listen(provider);
+    const providerPort = await listen(provider.server);
     try {
       expect(runCli(root, 'init')).toContain('Configuration materialized from template classic');
       writeFileSync(
@@ -983,7 +1032,7 @@ describe('disposable production-composition smoke', () => {
       expect(app.server.runtimeApplication.runtimeApi.getStatus().status).toBe('running');
       const urgent = await analystChat(
         app,
-        `Urgently interrupt the current root work.\n${'X'.repeat(4_028)}`,
+        `Urgently interrupt the current root work.\n${'X'.repeat(1_752)}`,
         2,
       );
       expect(urgent.toolInvocations[0].result).toMatchObject({
@@ -1010,8 +1059,7 @@ describe('disposable production-composition smoke', () => {
       expect(postSummaryFinalWithoutToolTail).toBe(true);
       expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
     } finally {
-      if (app) await stop(app);
-      await new Promise<void>((resolve) => provider.close(() => resolve()));
+      await provider.close(app);
     }
   }, 60000);
   it('covers configured workflows, restart-only routing, recovery, and offline reset without retained state', async () => {
