@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import {
   classifyDirectProviderFailure,
@@ -34,7 +34,7 @@ describe('strict HTTP input-context classification', () => {
     [400, {}, 'rate_limit'],
   ])('HTTP and opened terminal explicit evidence outranks timing: %s %p', (status, error, kind) => {
     const http = classifyHttpFailure('codex', mockResponse(status, { 'retry-after': '120', 'x-ratelimit-reset': '2026-10-01T12:00:00Z' }), JSON.stringify({ error }), { provider: 'test', model: 'm' }).failure;
-    const terminal = classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: JSON.stringify(error), bodyPreview: () => '', retryAfterMs: 120000, resetsAt: '2026-10-01T12:00:00Z' });
+    const terminal = classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: JSON.stringify(error), retryAfterMs: 120000, resetsAt: '2026-10-01T12:00:00Z' });
     expect(http).toMatchObject({ kind, status });
     expect(terminal).toMatchObject({ kind, status: 200 });
     if (kind === 'rate_limit') {
@@ -44,7 +44,7 @@ describe('strict HTTP input-context classification', () => {
   });
 
   it('keeps opened prompt-policy rejection ahead of metadata-only rate limiting', () => {
-    expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy' }, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '', bodyPreview: () => '', retryAfterMs: 1000 })).toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
+    expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy' }, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '', retryAfterMs: 1000 })).toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
   });
   it.each<[LlmHttpTransport, Record<string, unknown>]>([
     ['chat', { code: 'context_length_exceeded' }],
@@ -137,18 +137,18 @@ describe('common HTTP and transport classification', () => {
       expect(classifyHttpFailure(transport, mockResponse(status, { 'retry-after': '3600' }), JSON.stringify({ error }), { provider: 'test', model: 'm' }).failure)
         .toMatchObject({ kind, status });
     expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status },
-      error, allowedContextParams: ['input'], message: () => 'failure', refusalMessage: () => 'refused', providerResponse: '', bodyPreview: () => '', retryAfterMs: 3_600_000 }))
+      error, allowedContextParams: ['input'], message: () => 'failure', refusalMessage: () => 'refused', providerResponse: '', retryAfterMs: 3_600_000 }))
       .toMatchObject({ kind, status: 200 });
   });
 
   it('retains opened prompt-policy rejection instead of overload authority', () => {
     expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined },
       error: { code: 'invalid_prompt', type: 'overloaded', message: 'Your prompt was flagged as potentially violating our usage policy' },
-      allowedContextParams: ['input'], message: () => 'failure', refusalMessage: () => 'refused', providerResponse: '', bodyPreview: () => '' }))
+      allowedContextParams: ['input'], message: () => 'failure', refusalMessage: () => 'refused', providerResponse: '' }))
       .toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
   });
 
-  it('adds bounded evidence only to an exact opened HTTP-200 prompt-policy rejection', () => {
+  it('adds the factual reason only to an exact opened HTTP-200 prompt-policy rejection', () => {
     const incident = {
       provider: 'openai-codex',
       source: { kind: 'opened_response_terminal' as const, responseStatus: 200, embeddedStatus: undefined },
@@ -156,12 +156,17 @@ describe('common HTTP and transport classification', () => {
       message: () => 'terminal failure',
       refusalMessage: () => 'direct refusal',
       providerResponse: '{"incident":true}',
-      bodyPreview: () => '{"projected":true}',
     };
     expect(classifyDirectProviderFailure({
       ...incident,
       error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy.' },
-    })).toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection', bodyPreview: '{"projected":true}' });
+    })).toEqual({
+      kind: 'provider_protocol_error',
+      provider: 'openai-codex',
+      status: 200,
+      message: 'terminal failure',
+      reason: 'prompt_policy_rejection',
+    });
     expect(classifyDirectProviderFailure({ ...incident, error: { code: 'invalid_prompt', message: 'invalid prompt' } })).toBeUndefined();
     expect(classifyDirectProviderFailure({ ...incident, error: { metadata: { code: 'invalid_prompt' }, message: 'Your prompt was flagged as potentially violating our usage policy.' } })).toBeUndefined();
     expect(classifyDirectProviderFailure({ ...incident, source: { kind: 'opened_response_terminal', responseStatus: 201, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy.' } })).toBeUndefined();
@@ -183,7 +188,6 @@ describe('common HTTP and transport classification', () => {
       message: () => { throw new Error('Unexpected ordinary detail selection'); },
       refusalMessage: () => 'terminal refusal',
       providerResponse,
-      bodyPreview: () => { throw new Error('Unexpected preview selection'); },
     })).toEqual({
       kind: 'content_policy',
       provider: 'openai-codex',
@@ -201,15 +205,20 @@ describe('common HTTP and transport classification', () => {
   it('bounds HTTP refusal detail and never substitutes a body for missing direct prose', () => {
     const long = 'x'.repeat(501);
     const exact = JSON.stringify({ private: 'not for diagnostics', error: { code: 'content_filter', message: long } });
-    expect(classify('chat', 400, exact)).toMatchObject({
-      kind: 'content_policy', providerResponse: exact, message: `LLM request failed (HTTP 400): ${long.slice(0, 500)}`,
+    const ctx = { provider: 'test', model: 'm' };
+    const presentation = providerOutcomePresentation();
+    const json = jest.spyOn(presentation, 'json');
+    expect(classifyHttpFailure('chat', mockResponse(400), exact, ctx, presentation).failure).toEqual({
+      kind: 'content_policy', provider: 'test', status: 400,
+      providerResponse: exact, message: `LLM request failed (HTTP 400): ${long.slice(0, 500)}`,
     });
     const codeOnly = JSON.stringify({ error: { code: 'content_filter', message: { text: 'not a string' } } });
-    expect(classify('chat', 400, codeOnly)).toMatchObject({
+    expect(classifyHttpFailure('chat', mockResponse(400), codeOnly, ctx, presentation).failure).toMatchObject({
       kind: 'content_policy', providerResponse: codeOnly, message: 'LLM request failed (HTTP 400)',
     });
-    expect(classifyHttpFailure('chat', mockResponse(400), exact, { provider: 'test', model: 'm', suppressBodyPreview: true }).failure)
+    expect(classifyHttpFailure('chat', mockResponse(400), exact, { ...ctx, suppressBodyPreview: true }, presentation).failure)
       .toMatchObject({ kind: 'content_policy', providerResponse: '', message: 'LLM request failed (HTTP 400)' });
+    expect(json).not.toHaveBeenCalled();
   });
 
   it.each(['content policy','safety policy','safety refusal','request was blocked for safety','cannot assist with this request'])('classifies bounded direct message phrase %s',(phrase)=>{
@@ -222,8 +231,16 @@ describe('common HTTP and transport classification', () => {
     expect(classify('chat',429,content).kind).toBe('rate_limit');
     expect(classify('chat',503,content).kind).toBe('server_transient');
     const ambiguous = JSON.stringify({ error: { code: 'context_length_exceeded', message: 'content policy fixture-alpha' } });
-    expect(classifyHttpFailure('chat', mockResponse(400), ambiguous, { provider: 'test', model: 'm' }, providerOutcomePresentation('fixture-alpha')).failure)
-      .toMatchObject({ kind: 'provider_protocol_error', bodyPreview: ambiguous.replace('fixture-alpha', '[REDACTED]') });
+    const presentation = providerOutcomePresentation('fixture-alpha');
+    const json = jest.spyOn(presentation, 'json');
+    expect(classifyHttpFailure('chat', mockResponse(400), ambiguous, { provider: 'test', model: 'm' }, presentation).failure)
+      .toEqual({
+        kind: 'provider_protocol_error',
+        provider: 'test',
+        status: 400,
+        message: 'Ambiguous provider failure contains both input-context and content-policy evidence.',
+      });
+    expect(json).not.toHaveBeenCalled();
     expect(classify('chat',403,JSON.stringify({error:{message:'generic forbidden'}})).kind).toBe('auth_permanent');
   });
   it('preserves rate-limit metadata and common HTTP classifications', () => {

@@ -51,7 +51,6 @@ export function parseOpenAIResponsesJson(
       kind: 'parse_error',
       provider: ctx.provider,
       message: 'Failed to parse OpenAI Responses payload.',
-      bodyPreview: ctx.suppressBodyPreview ? '' : presentation.json(text).slice(0, 500),
     });
   }
   return parseOpenAIResponsesObject(
@@ -74,7 +73,6 @@ function parseOpenAIResponsesObject(
       kind: 'parse_error',
       provider: ctx.provider,
       message: 'OpenAI Responses payload has missing or unknown status.',
-      bodyPreview: providerResponse ? presentation.json(providerResponse).slice(0, 500) : '',
     });
   if (status !== 'completed')
     throw nonCompletedFailure(response, ctx, status, providerResponse, presentation);
@@ -84,7 +82,6 @@ function parseOpenAIResponsesObject(
       kind: 'parse_error',
       provider: ctx.provider,
       message: 'OpenAI Responses completed payload is missing output array.',
-      bodyPreview: providerResponse ? presentation.json(providerResponse).slice(0, 500) : '',
     });
 
   const toolCalls: ToolCall[] = [];
@@ -136,8 +133,6 @@ function nonCompletedFailure(
   providerResponse: string,
   presentation: ProviderOutcomePresentation,
 ): LlmRequestError {
-  const bodyPreview = () =>
-    providerResponse ? presentation.json(providerResponse).slice(0, 500) : '';
   if (status === 'incomplete') {
     const reason = incompleteReason(response);
     if (ctx.responseStatus === 200 && reason === 'max_output_tokens')
@@ -154,7 +149,6 @@ function nonCompletedFailure(
       message: presentation.omitIfMatched(
         `OpenAI Responses returned incomplete status${reason && !ctx.suppressBodyPreview ? ` (${presentation.text(reason)})` : ''}.`,
       ),
-      bodyPreview: bodyPreview(),
     });
   }
   if (status === 'cancelled')
@@ -185,7 +179,6 @@ function nonCompletedFailure(
       message: () => message,
       refusalMessage: () => message,
       providerResponse,
-      bodyPreview,
     });
     if (classified)
       return new LlmRequestError(
@@ -207,7 +200,6 @@ function nonCompletedFailure(
     provider: ctx.provider,
     status: ctx.responseStatus,
     message: `OpenAI Responses terminal parser received nonterminal status '${status}'.`,
-    bodyPreview: bodyPreview(),
   });
 }
 

@@ -372,16 +372,17 @@ function createCodexStreamError(
   const code = typeof error['code'] === 'string' ? error['code'] : '';
   const exactBody = suppressBodyPreview ? '' : providerResponse;
   const rawMessage = error['message'] ?? payload['message'];
-  let presentedBody: string | undefined;
-  const publicBody = () => (presentedBody ??= exactBody ? presentation.json(exactBody) : '');
-  const bodyPreview = () => publicBody().slice(0, 500);
   const imageMessage = `${prefix} (provider diagnostics omitted for image input).`;
   const message = () => {
     if (suppressBodyPreview) return imageMessage;
     const displayedCode = presentation.text(code);
     const codePrefix = displayedCode ? `${displayedCode}: ` : '';
     const displayedMessage =
-      rawMessage === undefined ? publicBody() : presentation.text(String(rawMessage));
+      rawMessage !== undefined
+        ? presentation.text(String(rawMessage))
+        : exactBody
+          ? presentation.json(exactBody)
+          : '';
     return presentation.omitIfMatched(`${prefix}: ${codePrefix}${displayedMessage}`);
   };
   const refusalMessage = () => {
@@ -402,7 +403,6 @@ function createCodexStreamError(
     message,
     refusalMessage,
     providerResponse: exactBody,
-    bodyPreview,
     retryAfterMs,
   });
   const diagnostics = {
@@ -420,7 +420,6 @@ function createCodexStreamError(
       provider: 'openai-codex',
       status: responseStatus,
       message: message(),
-      bodyPreview: bodyPreview(),
     },
     diagnostics,
   );

@@ -87,7 +87,7 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
       presentation,
     );
   },
-  async parseSuccess(candidate, response, _options, consumption, _imageBearing, presentation) {
+  async parseSuccess(candidate, response, _options, consumption) {
     const rawText = await consumption.readText(response);
     let parsed: ChatCompletionResponse;
     try {
@@ -97,7 +97,6 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
         kind: 'parse_error',
         provider: candidate.provider,
         message: 'Failed to parse chat completions response.',
-        bodyPreview: presentation.json(rawText).slice(0, 500),
       });
     }
     if (!parsed.choices?.length)
@@ -105,7 +104,6 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
         kind: 'parse_error',
         provider: candidate.provider,
         message: 'Chat completions response contains no choices',
-        bodyPreview: presentation.json(rawText).slice(0, 500),
       });
     const choice = parsed.choices[0]!;
     const toolCalls = choice.message?.tool_calls ?? [];

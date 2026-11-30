@@ -24,7 +24,6 @@ export type LlmTransportFailure =
       provider: string;
       message: string;
       status: number;
-      bodyPreview?: string;
       reason?: 'prompt_policy_rejection';
     }
   | {
@@ -45,7 +44,7 @@ export type LlmTransportFailure =
     }
   | { kind: 'output_token_limit_exceeded'; provider: string; message: string; status: number }
   | { kind: 'body_read_error'; provider: string; message: string; status: number }
-  | { kind: 'parse_error'; provider: string; message: string; bodyPreview?: string }
+  | { kind: 'parse_error'; provider: string; message: string }
   | { kind: 'cancelled'; provider: string; message: string; reason: 'abort' | 'timeout' }
   | {
       kind: 'local_setup_error';

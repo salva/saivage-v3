@@ -15,7 +15,7 @@ describe('InvocationRecoveryPolicy', () => {
     jest.useFakeTimers({ now: 1_000 });
     try {
       const http = classifyHttpFailure('chat', new Response('', { status, headers: { 'retry-after': '120' } }), '{}', { provider: candidate.provider, model: candidate.model });
-      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error: {}, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '{}', bodyPreview: () => '{}', retryAfterMs: 120_000 })!;
+      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error: {}, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '{}', retryAfterMs: 120_000 })!;
       for (const failure of [http, new LlmRequestError(terminal)]) {
         const effect = policy.decideFailure(failure, baseContext);
         expect(effect).toEqual(status === 503
@@ -75,7 +75,7 @@ describe('InvocationRecoveryPolicy', () => {
 
   it('uses standard retry control for parse errors without provider-health mutation', () => {
     const parse = policy.decideFailure(
-      new LlmRequestError({ kind: 'parse_error', provider: 'openai-compatible', message: 'invalid json', bodyPreview: '{' }),
+      new LlmRequestError({ kind: 'parse_error', provider: 'openai-compatible', message: 'invalid json' }),
       baseContext,
     );
     expect(parse).toEqual({ kind: 'retry', wait: 'standard', retryDelayMs: 25 });

@@ -126,7 +126,6 @@ export function classifyDirectProviderFailure(args: {
   message: () => string;
   refusalMessage: () => string;
   providerResponse: string;
-  bodyPreview: () => string;
   retryAfterMs?: number;
   resetsAt?: string;
 }): LlmTransportFailure | undefined {
@@ -176,7 +175,6 @@ export function classifyDirectProviderFailure(args: {
       provider,
       status: responseStatus,
       message: `Ambiguous provider failure contains both input-context and content-policy evidence.`,
-      bodyPreview: args.bodyPreview(),
     };
   if (context)
     return {
@@ -210,7 +208,6 @@ export function classifyDirectProviderFailure(args: {
       provider,
       status: responseStatus,
       message: args.message(),
-      bodyPreview: args.bodyPreview(),
       reason: 'prompt_policy_rejection',
     };
   if (overloaded)
@@ -234,7 +231,7 @@ export function classifyHttpFailure(
   const isJson =
     /(?:\/|\+)json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') ||
     /^\s*(?:\{|\[)/.test(providerResponse);
-  const bodyPreview = () =>
+  const presentedBodyDetail = () =>
     (!providerResponse
       ? ''
       : isJson
@@ -248,7 +245,7 @@ export function classifyHttpFailure(
     source: { kind: 'non_ok_http_response', responseStatus: status },
     error,
     allowedContextParams: transport === 'chat' ? ['input', 'messages'] : ['input'],
-    message: () => `${prefix}${detail(bodyPreview())}`,
+    message: () => `${prefix}${detail(presentedBodyDetail())}`,
     refusalMessage: () => {
       const rawMessage = ctx.suppressBodyPreview ? undefined : error?.['message'];
       return typeof rawMessage === 'string'
@@ -256,17 +253,14 @@ export function classifyHttpFailure(
         : prefix;
     },
     providerResponse,
-    bodyPreview,
     retryAfterMs: parseRetryAfterMs(response.headers),
     resetsAt: parseResetsAt(response.headers),
   });
-  const preview = classified === undefined ? bodyPreview() : '';
   const failure: LlmTransportFailure = classified ?? {
     kind: 'provider_protocol_error',
     provider,
     status,
-    message: `LLM provider protocol error (HTTP ${status})${detail(preview)}`,
-    bodyPreview: preview,
+    message: `LLM provider protocol error (HTTP ${status})${detail(presentedBodyDetail())}`,
   };
   return new LlmRequestError(
     { ...failure, message: presentation.omitIfMatched(failure.message) },

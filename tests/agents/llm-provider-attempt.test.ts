@@ -9,6 +9,7 @@ import { executeLlmProviderAttempt } from '../../src/agents/llm-provider-attempt
 import type { LlmCompleteOptions } from '../../src/contracts/index.js';
 import type { LlmProtocolAdapter } from '../../src/contracts/index.js';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
+import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import { controlledResponse } from '../helpers/provider-inactivity.js';
 import { capturedHttp } from '../helpers/http-lifecycle.js';
@@ -100,6 +101,30 @@ describe('shared LLM provider attempt', () => {
     expect(failure.provider_exchanges[0].status).toBe('error');
     expect(failure.provider_exchanges[0]).not.toHaveProperty('token_usage');
     expect(JSON.stringify(failure.provider_exchanges)).not.toContain('private-secret');
+  });
+
+  it.each([
+    ['openai-chat-completions', 'fixture-malformed-body{', 'Failed to parse chat completions response.'],
+    ['openai-chat-completions', '{"choices":[]}', 'Chat completions response contains no choices'],
+    ['openai-responses', 'fixture-malformed-body{', 'Failed to parse OpenAI Responses payload.'],
+    ['openai-responses', '{"status":"unknown"}', 'OpenAI Responses payload has missing or unknown status.'],
+    ['openai-responses', '{"status":"completed"}', 'OpenAI Responses completed payload is missing output array.'],
+  ] as const)('keeps fixed %s parse errors without presenting the body %#', async (protocol, body, message) => {
+    const adapter = selectLlmProtocolAdapter(protocol);
+    const response = new Response(body);
+    const presentation = providerOutcomePresentation('fixture-malformed-body');
+    const json = jest.spyOn(presentation, 'json');
+    const readText = jest.fn((response: Response) => response.text());
+    await expect(adapter.parseSuccess(candidate, response, options(), {
+      signal: new AbortController().signal,
+      onBodyDisposition: () => {},
+      onData: () => {},
+      readText,
+    }, false, presentation)).rejects.toHaveProperty('failure', {
+      kind: 'parse_error', provider: candidate.provider, message,
+    });
+    expect(readText).toHaveBeenCalledWith(response);
+    expect(json).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -231,8 +256,26 @@ describe('shared LLM provider attempt', () => {
     const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
     expect(error).toMatchObject({
       message: '',
-      originalFailure: { message: '', failure: { kind: 'provider_protocol_error', status: 200, message: '', bodyPreview: data.replace(String.raw`\u003a Q`, '[REDACTED]') }, diagnostics: { providerCode: '[REDACTED]' } },
+      originalFailure: { message: '', diagnostics: { providerCode: '[REDACTED]' } },
       provider_exchanges: [{ status: 'error', response_status: 200, error: { message: '' } }],
+    });
+    expect(error).toHaveProperty('originalFailure.failure', {
+      kind: 'provider_protocol_error', provider: 'openai-codex', status: 200, message: '',
+    });
+  });
+
+  it('retains the full presented Codex ordinary fallback when there is no direct message', async () => {
+    const value = realFixture('openai-codex-backend', 'example-alpha');
+    const prefix = `{"type":"error","detail":"${'x'.repeat(510)}`;
+    const data = `${prefix} example-alpha useful-tail"}`;
+    const message = `OpenAI Codex stream error: ${prefix} [REDACTED] useful-tail"}`;
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(`data: ${data}\n\n`));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toHaveProperty('originalFailure.failure', {
+      kind: 'provider_protocol_error', provider: 'openai-codex', status: 200, message,
+    });
+    expect(error).toMatchObject({
+      provider_exchanges: [{ status: 'error', response_status: 200, error: { message } }],
     });
   });
 
@@ -251,28 +294,32 @@ describe('shared LLM provider attempt', () => {
     ['plain output example-alpha and example-beta', 'text/plain', 'plain output [REDACTED] and example-beta'],
     [String.raw`{ "lost":"example-\u0061lpha"`, 'application/json', '[OMITTED_PROVIDER_RESPONSE]'],
     [String.raw`{ "note":"example-\u0061lpha and example-\u0062eta" }`, 'application/json', String.raw`{ "note":"[REDACTED] and example-beta" }`],
-  ] as const)('uses the complete safe body before HTTP failure detail and preview clipping %#', async (body, contentType, safeBody) => {
+  ] as const)('uses projected body detail in the HTTP failure message %#', async (body, contentType, safeBody) => {
     const value = fixture(selectLlmProtocolAdapter('openai-chat-completions'), { baseUrl: 'https://provider.test', apiKey: 'example-alpha' });
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { status: 400, headers: { 'content-type': contentType } }));
     const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
     expect(error).toMatchObject({
-      originalFailure: { failure: { kind: 'provider_protocol_error', status: 400, bodyPreview: safeBody, message: `LLM provider protocol error (HTTP 400): ${safeBody}` } },
+      originalFailure: { failure: { kind: 'provider_protocol_error', status: 400, message: `LLM provider protocol error (HTTP 400): ${safeBody}` } },
       provider_exchanges: [{ status: 'error', response_status: 400, error: { message: `LLM provider protocol error (HTTP 400): ${safeBody}` } }],
     });
   });
 
-  it('projects HTTP JSON before preview and diagnostic code bounds', async () => {
+  it('projects the complete HTTP JSON before bounding message detail and diagnostic code', async () => {
     const value = realFixture('openai-chat-completions', 'example-alpha');
     const prefix = `{ "note":"${'n'.repeat(480)}`;
     const raw = `${prefix}example-\\u0061lpha", "error":{"code":"${'c'.repeat(504)}example-\\u0061lpha"}}`;
     const display = `${prefix}[REDACTED]", "error":{"code":"${'c'.repeat(504)}[REDACTED]"}}`.slice(0, 500);
+    const message = `LLM provider protocol error (HTTP 400): ${display}`;
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(raw, { status: 400 }));
     const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toHaveProperty('originalFailure.failure', {
+      kind: 'provider_protocol_error', provider: candidate.provider, status: 400, message,
+    });
     expect(error).toMatchObject({
       originalFailure: {
-        failure: { kind: 'provider_protocol_error', status: 400, bodyPreview: display, message: `LLM provider protocol error (HTTP 400): ${display}` },
         diagnostics: { providerCode: '[OMITTED_OVERSIZE_PROVIDER_CODE]', providerCodeTruncated: true },
       },
+      provider_exchanges: [{ status: 'error', response_status: 400, error: { message } }],
     });
   });
 
