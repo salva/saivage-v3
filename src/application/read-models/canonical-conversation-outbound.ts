@@ -64,7 +64,11 @@ export function projectCanonicalConversationRow(
     content = canonicalJson({
       type,
       source_input_id,
-      candidate: { provider: candidate.provider, account: candidate.account, model: candidate.model },
+      candidate: {
+        provider: candidate.provider,
+        account: candidate.account,
+        model: candidate.model,
+      },
     });
   }
   return AgentConversationEntrySchema.parse({

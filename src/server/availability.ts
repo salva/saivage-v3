@@ -57,9 +57,10 @@ export function buildServerAvailability(
       state: 'degraded',
       source: 'runtime-application',
       checkedAt,
-      diagnostic: audience === 'public-readiness'
-        ? { code: 'runtime-status-read-failed', summary: 'Runtime status read failed.' }
-        : diagnostic('runtime-status-read-failed', error, inputs.projectRoot),
+      diagnostic:
+        audience === 'public-readiness'
+          ? { code: 'runtime-status-read-failed', summary: 'Runtime status read failed.' }
+          : diagnostic('runtime-status-read-failed', error, inputs.projectRoot),
     };
   }
 
@@ -83,9 +84,10 @@ export function buildServerAvailability(
       state: 'unknown',
       source: 'mcp-manager',
       checkedAt,
-      diagnostic: audience === 'public-readiness'
-        ? { code: 'mcp-status-read-failed', summary: 'MCP status read failed.' }
-        : diagnostic('mcp-status-read-failed', error, inputs.projectRoot),
+      diagnostic:
+        audience === 'public-readiness'
+          ? { code: 'mcp-status-read-failed', summary: 'MCP status read failed.' }
+          : diagnostic('mcp-status-read-failed', error, inputs.projectRoot),
     };
   }
 

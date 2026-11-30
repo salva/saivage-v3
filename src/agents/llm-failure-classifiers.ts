@@ -236,7 +236,8 @@ export function classifyHttpFailure(
       ? ''
       : isJson
         ? presentation.json(providerResponse)
-        : presentation.text(providerResponse)).slice(0, 500);
+        : presentation.text(providerResponse)
+    ).slice(0, 500);
   const body = parseJsonObject(bodyText);
   const error = body === undefined ? undefined : directObject(body['error']);
   const prefix = `LLM request failed (HTTP ${status})`;
