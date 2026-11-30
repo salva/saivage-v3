@@ -79,8 +79,17 @@ before first server use; [configuration](../guides/configuration.md) owns that t
 ## Start inputs
 
 Select both the target and YAML explicitly for an identified deployment. Credentials must already be
-provisioned privately in the service environment/credential file. This example
-exports an existing value; it does not generate or print one:
+provisioned privately in the service environment/credential file.
+
+Provider OAuth refresh can replace the project's `.saivage/auth-profiles.json`.
+A private mode on the original file is not enough: Saivage creates a fresh file
+in the same directory and renames it over the original without inheriting its
+mode. Protect newly created credential files through the service account's
+ordinary file-creation defaults, including its umask, and by restricting access
+to the containing directory and its mounts, including access from the host to
+bind mounts.
+
+This example exports an existing value; it does not generate or print one:
 
 ```bash
 export SAIVAGE_API_TOKEN
