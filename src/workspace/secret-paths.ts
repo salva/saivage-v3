@@ -24,15 +24,6 @@ const SECRET_PATH_FRAGMENTS: readonly string[] = [
   '/.pypirc',
 ];
 
-class SecretPathError extends Error {
-  constructor(path: string) {
-    super(
-      `Access denied: secret-bearing path is off-limits (${path}). Use safer inspection paths that do not touch secrets.`,
-    );
-    this.name = 'SecretPathError';
-  }
-}
-
 function normalizePath(path: string): string {
   return normalize(resolve(path)).replace(/\\/g, '/');
 }
@@ -69,10 +60,4 @@ export function looksLikeSecretPath(absolutePath: string): boolean {
     return true;
 
   return false;
-}
-
-export function assertNotSecretPath(absolutePath: string): void {
-  if (looksLikeSecretPath(absolutePath)) {
-    throw new SecretPathError(absolutePath);
-  }
 }

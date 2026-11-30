@@ -12,11 +12,10 @@ import {
 } from '../tools/tool-api.js';
 import {
   isReadBlocked,
-  isWriteBlocked,
-  looksLikeSecretPath,
   resolveContainedProjectPath,
   resolveLexicalProjectPath,
 } from './file-access-security.js';
+import { looksLikeSecretPath } from './secret-paths.js';
 import {
   buildScopedPathUrl,
   encodeCardworkSegment,
@@ -147,7 +146,6 @@ export function isCardworkComponentVisible(name: string, absolutePath: string): 
     name !== '.git' &&
     name !== '.saivage' &&
     !isReadBlocked(name) &&
-    !isWriteBlocked(name) &&
     !looksLikeSecretPath(absolutePath)
   );
 }

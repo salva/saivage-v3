@@ -1,7 +1,8 @@
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 
-import { hasParentPathSegment, looksLikeSecretPath } from './file-access-security.js';
+import { hasParentPathSegment } from './file-access-security.js';
+import { looksLikeSecretPath } from './secret-paths.js';
 
 export function isSelectedConfigPath(
   absolutePath: string,

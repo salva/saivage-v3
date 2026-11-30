@@ -16,11 +16,8 @@ type CompleteRecordReader = Pick<
   CardService,
   'readRecordCurrent' | 'readRecordVersion' | 'listDeclaredRecordMetadata'
 >;
-import {
-  isReadBlocked,
-  looksLikeSecretPath,
-  resolveLexicalProjectPath,
-} from './file-access-security.js';
+import { isReadBlocked, resolveLexicalProjectPath } from './file-access-security.js';
+import { looksLikeSecretPath } from './secret-paths.js';
 import {
   buildScopedPathUrl,
   parseScopedPathUrl,

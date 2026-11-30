@@ -1,9 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, normalize, relative, resolve, sep } from 'node:path';
-import {
-  looksLikeSecretPath as sharedLooksLikeSecretPath,
-  assertNotSecretPath,
-} from './secret-paths.js';
+import { looksLikeSecretPath } from './secret-paths.js';
 
 const NON_SECRET_READ_BLOCKED_PATHS: ReadonlySet<string> = new Set([
   '.saivage/saivage.json',
@@ -43,8 +40,7 @@ export function isReadBlocked(filePath: string): boolean {
   if (/^\.saivage\/agents\/conversations\/[^/]+\/index\.prev\.json$/.test(clean)) return true;
   if (NON_SECRET_READ_BLOCKED_PATHS.has(clean)) return true;
   try {
-    assertNotSecretPath(clean);
-    return false;
+    return looksLikeSecretPath(clean);
   } catch {
     return true;
   }
@@ -52,16 +48,12 @@ export function isReadBlocked(filePath: string): boolean {
 
 export function isWriteBlocked(filePath: string): boolean {
   const clean = sanitizeFilePath(filePath);
-  return sharedLooksLikeSecretPath(clean) || clean.startsWith('.saivage/locks/');
+  return looksLikeSecretPath(clean) || clean.startsWith('.saivage/locks/');
 }
 
 export function isRedacted(filePath: string): boolean {
   const clean = sanitizeFilePath(filePath);
   return NON_SECRET_REDACT_PATHS.has(clean);
-}
-
-export function looksLikeSecretPath(filePath: string): boolean {
-  return sharedLooksLikeSecretPath(filePath);
 }
 
 export function isReplacementTempPath(path: string): boolean {
