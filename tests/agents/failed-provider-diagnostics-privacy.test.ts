@@ -72,23 +72,102 @@ describe('private diagnostic wire-derived projection and finite activation', () 
   it('keeps ordinary names, resembling credentials and own JSON members unchanged', () => {
     const f = fixture();
     const ordinary = JSON.parse('{"__proto__":{"safe":true},"monkey":17,"ésecret":false,"headers":"Bearer synthetic","displayConfig":{"token":"sk-example"}}');
-    f.capture(JSON.stringify({
+    const submitted = JSON.stringify({
       input: [{
         type: 'function_call',
-        call_id: 'call-1',
+        call_id: 'data:image/png;base64,T1JESU5BUlk=',
         name: 'lookup',
         arguments: JSON.stringify(ordinary),
       }],
-    }));
+    });
+    f.capture(submitted);
     const [{ document }] = f.documents();
     expect(JSON.parse(JSON.parse(document.stored_body).input[0].arguments)).toEqual(ordinary);
     expect(document.body_disposition).toBe('exact');
+    expect(document.stored_body).toBe(submitted);
     expect(document.counts).toEqual({
       structured_private: 0, images: 0, private_replay: 0,
       data_urls: 0, tool_arguments_reencoded: 1, unprojectable_tool_arguments: 0, text_redactions: 0,
       tool_results_reencoded: 0, unprojectable_tool_results: 0,
     });
   });
+
+  it.each(['openai-chat-completions', 'openai-responses', 'openai-codex-backend'])(
+    'redacts exact literals in retained protocol strings without changing dispatch for %s',
+    (protocol) => {
+      const f = fixture();
+      const chat = protocol === 'openai-chat-completions';
+      const literal = chat ? 'tool' : 'text';
+      const id = `call-é-${literal}-${literal}`;
+      const safeId = 'call-é-[REDACTED]-[REDACTED]';
+      const fn = { name: 'lookup', arguments: '{}' };
+      const output = '{ "ok": true }';
+      const safeOutput = '{"ok":true}';
+      const body = chat
+        ? {
+            messages: [
+              { role: 'assistant', tool_calls: [{ type: 'function', id, function: fn }] },
+              { role: 'tool', tool_call_id: id, content: output },
+            ],
+          }
+        : {
+            input: [
+              { type: 'function_call', call_id: id, status: 'text-ready', ...fn },
+              {
+                type: 'function_call_output',
+                call_id: id,
+                output: [
+                  { type: 'input_text', text: output },
+                  { type: 'output_text', text: 'detail' },
+                ],
+              },
+            ],
+          };
+      const expected = chat
+        ? {
+            messages: [
+              { role: 'assistant', tool_calls: [{ type: 'function', id: safeId, function: fn }] },
+              { role: '[REDACTED]', tool_call_id: safeId, content: safeOutput },
+            ],
+          }
+        : {
+            input: [
+              { type: 'function_call', call_id: safeId, status: '[REDACTED]-ready', ...fn },
+              {
+                type: 'function_call_output',
+                call_id: safeId,
+                output: [
+                  { type: 'input_[REDACTED]', text: safeOutput },
+                  { type: 'output_[REDACTED]', text: 'detail' },
+                ],
+              },
+            ],
+          };
+      const submitted = JSON.stringify(body);
+      f.capture(submitted, protocol, {}, literal);
+      const [{ document }] = f.documents();
+      expect(JSON.parse(document.stored_body)).toEqual(expected);
+      expect(document).toMatchObject({
+        body_disposition: 'redacted',
+        reencoded: true,
+        raw_request_sha256: hash(submitted),
+        raw_request_utf8_bytes: Buffer.byteLength(submitted),
+        stored_body_sha256: hash(document.stored_body),
+        stored_body_utf8_bytes: Buffer.byteLength(document.stored_body),
+        counts: {
+          text_redactions: chat ? 3 : 5,
+          data_urls: 0,
+          private_replay: 0,
+          tool_arguments_reencoded: 1,
+          tool_results_reencoded: 1,
+          unprojectable_tool_arguments: 0,
+          unprojectable_tool_results: 0,
+        },
+      });
+      expect(document.stored_body_sha256).not.toBe(document.raw_request_sha256);
+      expect(document.stored_body_utf8_bytes).not.toBe(document.raw_request_utf8_bytes);
+    },
+  );
 
   it.each(['openai-responses', 'openai-codex-backend', 'openai-chat-completions'])(
     'projects actual private argument slots without interpreting ordinary lookalikes in %s',
@@ -179,18 +258,26 @@ describe('private diagnostic wire-derived projection and finite activation', () 
     expect(encoded.body_disposition).toBe('redacted');
   });
 
-  it('omits a scalar if substitution recreates the matched literal across a join', () => {
+  it('blanks affected scalars if substitution recreates the matched literal across a join', () => {
     const f = fixture();
     f.capture(
-      '{"instructions":"aa[REDACTED]","neighbor":"[REDACTED]"}',
+      JSON.stringify({
+        instructions: 'aa[REDACTED]',
+        neighbor: '[REDACTED]',
+        input: [{ type: 'function_call', call_id: 'aa[REDACTED]' }],
+      }),
       'openai-responses',
       { provider: 'aa[REDACTED]' },
       'a[REDACTED]',
     );
     const [{ document }] = f.documents();
     expect(document.provider).toEqual({ value: '', redacted: true, truncated: false });
-    expect(JSON.parse(document.stored_body)).toEqual({ instructions: '', neighbor: '[REDACTED]' });
-    expect(document.counts.text_redactions).toBe(1);
+    expect(JSON.parse(document.stored_body)).toEqual({
+      instructions: '',
+      neighbor: '[REDACTED]',
+      input: [{ type: 'function_call', call_id: '' }],
+    });
+    expect(document.counts.text_redactions).toBe(2);
   });
 
   it('omits unsafe affected contents without corrupting descriptive or encoded slot types', () => {
@@ -363,8 +450,8 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const [{ document }] = f.documents();
       const stored = JSON.parse(document.stored_body);
       expect(document).toMatchObject({
-        format_version: 6,
-        privacy_policy: 'failed-provider-request-privacy-4',
+        format_version: 7,
+        privacy_policy: 'failed-provider-request-privacy-5',
         body_disposition: 'redacted',
         raw_request_sha256: hash(submitted),
         raw_request_utf8_bytes: Buffer.byteLength(submitted),

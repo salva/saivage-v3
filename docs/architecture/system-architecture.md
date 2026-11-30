@@ -1739,9 +1739,15 @@ Opt-in `FailedProviderRequestDiagnostics` observes actual serialized failed requ
 after canonical admission/exclusion. Exclusive activation UUID and self-ignore
 precede finite 16 slots/one hour, 8 MiB documents or 16 KiB metadata; reuse disables
 without inspecting retained data. The owner validates new private diagnostic
-publications against the strict `format_version:6` and
-`privacy_policy:failed-provider-request-privacy-4` pair. Its projection counts
-one omission per recognized native image block, without inspecting descendants.
+publications against the strict `format_version:7` and
+`privacy_policy:failed-provider-request-privacy-5` pair. The owner projects a
+separate diagnostic copy. Retained structural strings such as call IDs and
+protocol tags are unchanged unless they contain the attempt's exact nonempty
+active credential. The projection replaces those occurrences or blanks the
+value if the literal remains, counting each changed slot once. It uses the
+original values for dispatch and omission, and does not change submitted bytes,
+actual IDs, canonical evidence or replay. The projection still counts one
+omission per recognized native image block, without inspecting descendants.
 Outside explicit protocol and tool-private slots, it recursively projects
 ordinary member values regardless of key, including within decoded owned argument
 and result objects. Exact active-credential protection and explicit base64 data-URL

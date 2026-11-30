@@ -37,7 +37,7 @@ const countsSchema = z
 // This family is private advisory output, not canonical provider evidence.
 const diagnosticSchema = z
   .object({
-    format_version: z.literal(6),
+    format_version: z.literal(7),
     kind: z.literal('failed-provider-request-diagnostic'),
     diagnostic_id: z.string().uuid(),
     activation_id: z.string().uuid(),
@@ -86,7 +86,7 @@ const diagnosticSchema = z
     stored_body_utf8_bytes: z.number().int().nonnegative().nullable(),
     counts: countsSchema,
     reencoded: z.boolean(),
-    privacy_policy: z.literal('failed-provider-request-privacy-4'),
+    privacy_policy: z.literal('failed-provider-request-privacy-5'),
     size_reason: z.enum(['raw_body_size_limit', 'stored_envelope_size_limit']).nullable(),
   })
   .strict();
@@ -147,7 +147,7 @@ function projectObservation(
       counts.text_redactions >
     0;
   const document = diagnosticSchema.parse({
-    format_version: 6,
+    format_version: 7,
     kind: 'failed-provider-request-diagnostic',
     diagnostic_id: diagnosticId,
     activation_id: activationId,
@@ -186,7 +186,7 @@ function projectObservation(
     stored_body_utf8_bytes: stored === null ? null : Buffer.byteLength(stored, 'utf8'),
     counts,
     reencoded: bodyChanged,
-    privacy_policy: 'failed-provider-request-privacy-4',
+    privacy_policy: 'failed-provider-request-privacy-5',
     size_reason: rawBytes > MAX_BYTES ? 'raw_body_size_limit' : null,
   });
   let bytes = Buffer.from(JSON.stringify(document) + '\n');

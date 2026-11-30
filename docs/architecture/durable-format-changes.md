@@ -647,7 +647,35 @@ source-era values; they must not be read as today's accepted-version list.
 | Observed definitions | `.saivage/config/observed-collections.json`; `retrieval/collection-definitions.ts` | `format_version:1`, `type:observed-collections`; strict logical names/purposes/kinds/roots and bounded slash patterns. Absent disables retrieval; reset preserves operator input. |
 | Private observed native deployment | `.saivage/config/observed-collections-native.json`; same schema owner, `retrieval/xerj-deployment.ts` producer | `format_version:2`, `type:xerj-observed-deployment`; loopback endpoint, canonical executable selection and descriptive release/source, exact model identity and root→`sv-v2-` prefix association. No executable digest, concrete destinations or progress. The fixed raw `xerj.key` contract is unchanged. |
 | Lifecycle lock | `.saivage/locks/runtime.lock`; `runtime/lock.ts` | `format_version:1`; exceptional lifecycle exclusion, outside generated-root replacement. |
-| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:6`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-4`; `counts.images` counts only omitted native image blocks. Native result/metadata projection remains. Opt-in finite private observation, no retained runtime reader/index. |
+| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:7`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-5`; retained structural strings protect the exact active credential, with one `counts.text_redactions` increment per changed slot. Native image omission and result/metadata projection remain. Opt-in finite private observation, no retained runtime reader/index. |
+
+### Private failed-provider diagnostic structural strings (R03-05)
+
+New `failed-provider-request-diagnostic` publications advance
+**`format_version:6→7`** and
+**`failed-provider-request-privacy-4`→`failed-provider-request-privacy-5`** together.
+The prior pair was introduced at `ecb4b128b7d05ee03a23e4166c2e51d160dbe8f1`.
+Evidence for the new contract is the strict schema and producer in
+`agents/failed-provider-request-diagnostics.ts`, the retained-slot projection in
+`agents/failed-provider-request-projection.ts` and the literal substitution in
+`agents/provider-outcome-presentation.ts`. Release and installed applicability
+are unknown; no other durable family changes.
+
+The meaning of `stored_body` and `counts.text_redactions` changes without a shape
+change. Retained structural strings such as call IDs and protocol tags replace
+occurrences of the exact nonempty active credential, or become empty if the
+replacement still contains that literal. Each changed slot counts once.
+Unmatched strings stay unchanged; affected diagnostic IDs are not guaranteed
+correlation keys. The change is capture-only: submitted bytes, actual IDs,
+canonical evidence and replay are unchanged. Raw and stored hashes and sizes
+still describe the submitted and stored strings respectively; existing fidelity
+and size-cap rules still apply.
+
+Only new publications use this pair. Older files remain untouched and can retain
+affected values. All captures remain sensitive and excluded from Files. There is
+no runtime reader, scan, conversion or cleanup. A source revert changes future
+capture policy only; it cannot change retained files. This is a source contract
+record, not evidence of installed adoption or authorization to deploy.
 
 ### Private failed-provider diagnostic image omissions (R03-06)
 

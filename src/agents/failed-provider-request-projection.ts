@@ -3,6 +3,7 @@ import {
   projectPrivateToolUrl,
   SECRET_REDACTION_PLACEHOLDER,
 } from '../redaction/index.js';
+import { providerOutcomePresentation } from './provider-outcome-presentation.js';
 
 export function diagnosticProjectionCounts() {
   return {
@@ -64,8 +65,8 @@ export function projectFailedProviderRequest(
   credential: string | undefined,
   counts: ReturnType<typeof diagnosticProjectionCounts>,
 ): string {
-  const matches = (value: unknown) =>
-    !!credential && typeof value === 'string' && value.includes(credential);
+  const presentation = providerOutcomePresentation(credential);
+  const { matches } = presentation;
   const safeMarker = (source: unknown, marker: string) =>
     matches(source) && matches(marker) ? '' : marker;
   const replayMarker = '[OMITTED_PRIVATE_REPLAY]';
@@ -174,7 +175,12 @@ export function projectFailedProviderRequest(
   };
   const literalText = (value: unknown) =>
     typeof value === 'string' ? (text(value) ?? '') : privateReplay(value);
-  const structural = (value: unknown) => (typeof value === 'string' ? value : privateReplay(value));
+  const structural = (value: unknown) => {
+    if (typeof value !== 'string') return privateReplay(value);
+    const projected = presentation.text(value);
+    if (projected !== value) counts.text_redactions++;
+    return projected;
+  };
   // Unknown keys are never echoed. The fixed marker cannot collide with any visible field.
   const visible = (object: JsonObject, fields: Fields): unknown => {
     const output: JsonObject = {};

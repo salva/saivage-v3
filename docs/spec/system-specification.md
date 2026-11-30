@@ -2813,15 +2813,17 @@ does not. Each JSON publication is at most 8 MiB; raw-body or stored-envelope ov
 produces metadata only (at most 16 KiB), with an explicit reason and no body prefix.
 
 Diagnostics derive only from the exact captured serialized string passed to model
-transport, never reconstructed history. They distinguish canonical source session,
+transport, never reconstructed history. Projection changes only the diagnostic copy:
+submitted bytes, actual identifiers, canonical evidence and replay are unchanged.
+Diagnostics distinguish canonical source session,
 actual invocation session (including internal summary), input UUID, purpose and final
 zero-based canonical attempt index. Resumed attempts retain their offset; a pinned
 attempt uses the actor's actual preceding-attempt count, not pass-local zero. Actual
 HTTP status is null until a response is observed; any embedded status is separate.
 Structured provider codes are ephemeral, not inferred from error prose.
 
-The private `failed-provider-request-diagnostic` family uses `format_version:6`
-and `privacy_policy:failed-provider-request-privacy-4`. Its strict `failure_kind`
+The private `failed-provider-request-diagnostic` family uses `format_version:7`
+and `privacy_policy:failed-provider-request-privacy-5`. Its strict `failure_kind`
 enum includes `server_overloaded` and `body_read_error`; a native read code is
 not `provider_code`.
 It has no runtime reader/index; retained captures remain unconsumed. Its historical
@@ -2834,8 +2836,16 @@ for a retained changed representation. The stored
 hash covers the decoded `stored_body` string, not JSON escaping or the whole file.
 Projection explicitly selects Chat or Responses/Codex protocol positions. Native
 messages retain role/status and string content or ordered visible content blocks;
-text/refusal and function call/result fields retain prose, name and call correlation
-(`call_id`, or Chat call ID/`tool_call_id`). Native item IDs, annotations (including
+text/refusal and function call/result fields retain prose, name and correlation
+fields (`call_id`, or Chat call `id` and result `tool_call_id`). In retained
+structural strings, including those fields and `type`, `role` and `status` values,
+projection replaces all occurrences of the exact nonempty active credential for
+the attempt, or blanks the string if replacement still leaves that literal.
+Each changed slot adds one to `counts.text_redactions`, regardless of the number
+of matches. Unmatched structural strings are unchanged, including IDs that look
+like data URLs. Dispatch and omission decisions use the original values. An
+affected diagnostic correlation value can change or become empty and is not
+guaranteed to identify a call. Native item IDs, annotations (including
 citations), unknown items/content and every other native extension are omitted.
 Unknown extension keys are not echoed: `_diagnostic_omitted_extensions` is a fixed
 aggregate marker. Omitted array subtrees keep their original positions. Each
@@ -2877,7 +2887,8 @@ slot serialization separately from `unprojectable_tool_arguments`,
 are retained if the envelope cap later omits the body; larger retained ordinary
 values can make the envelope exceed that cap. No body projection runs for
 raw-body overflow. Earlier captures remain untouched and unconsumed under their
-own contracts, without conversion, scan or disposal.
+own contracts, without conversion, scan or disposal; they can still contain
+values that the current projection would redact.
 Neither hashes nor transport submission prove provider receipt or a replayable request.
 
 Known diagnostic preparation/prepublication failures emit only fixed local notices

@@ -186,7 +186,7 @@ describe('failed diagnostics through real invocation owners', () => {
       expect(failure.originalFailure).toMatchObject({ failure: { kind: failureKind, message } });
       expect(fetch).toHaveBeenCalledTimes(1);
       if (enabled) expect(f.dumps()).toMatchObject([{
-        format_version: 6, privacy_policy: 'failed-provider-request-privacy-4',
+        format_version: 7, privacy_policy: 'failed-provider-request-privacy-5',
         observation: 'transport_failure', failure_kind: failureKind, provider_code: null,
         http_status: 200, attempt_index: 0,
       }]);
@@ -208,7 +208,7 @@ describe('failed diagnostics through real invocation owners', () => {
     },
   );
 
-  it('writes strict diagnostic 6 overload with its original-attempt offset', async () => {
+  it('writes a strict diagnostic for overload with its original-attempt offset', async () => {
     jest.useFakeTimers();
     const f = fixture('openai-chat-completions');
     const fetch = jest.spyOn(globalThis, 'fetch')
@@ -226,7 +226,7 @@ describe('failed diagnostics through real invocation owners', () => {
     await expect(pending).resolves.toMatchObject({ result: { content: 'recovered' } });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(f.dumps()).toHaveLength(1);
-    expect(f.dumps()[0]).toMatchObject({ format_version: 6, privacy_policy: 'failed-provider-request-privacy-4',
+    expect(f.dumps()[0]).toMatchObject({ format_version: 7, privacy_policy: 'failed-provider-request-privacy-5',
       failure_kind: 'server_overloaded', input_id: inputId, source_session_id: session,
       invocation_session_id: session, attempt_index: 4, http_status: 503,
       raw_request_sha256: hash(String(fetch.mock.calls[0]![1]!.body)) });
@@ -375,8 +375,8 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(f.dumps()).toHaveLength(1);
     const [dump] = f.dumps();
     expect(dump).toMatchObject({
-      format_version: 6,
-      privacy_policy: 'failed-provider-request-privacy-4',
+      format_version: 7,
+      privacy_policy: 'failed-provider-request-privacy-5',
       source_session_id: session,
       invocation_session_id: session,
       input_id: nextId,
@@ -518,8 +518,8 @@ describe('failed diagnostics through real invocation owners', () => {
       const [dump] = f.dumps();
       expect(f.dumps()).toHaveLength(1);
       expect(dump).toMatchObject({
-        format_version: 6,
-        privacy_policy: 'failed-provider-request-privacy-4',
+        format_version: 7,
+        privacy_policy: 'failed-provider-request-privacy-5',
         body_disposition: 'redacted',
         reencoded: true,
         input_id: inputId,
@@ -986,8 +986,8 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(f.dumps()).toHaveLength(1);
     const submitted = String(fetch.mock.calls[0]![1]!.body);
     expect(f.dumps()[0]).toMatchObject({
-      format_version: 6,
-      privacy_policy: 'failed-provider-request-privacy-4',
+      format_version: 7,
+      privacy_policy: 'failed-provider-request-privacy-5',
       body_disposition: 'exact',
       reencoded: false,
       stored_body: submitted,

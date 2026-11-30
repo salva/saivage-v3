@@ -345,7 +345,7 @@ Exclusive activation mkdir consumes the UUID even on later failure; reuse disabl
 capture without opening old content. Normal canonical startup gates still apply.
 
 The current source owner `src/agents/failed-provider-request-diagnostics.ts` emits
-`format_version:6` with `privacy_policy:failed-provider-request-privacy-4`.
+`format_version:7` with `privacy_policy:failed-provider-request-privacy-5`.
 `failure_kind` includes `body_read_error`; the native read code is not
 `provider_code`. Older captures remain untouched. Primary and summary requests
 share 16 publication-attempt slots within one monotonic hour; eligibility is
@@ -394,9 +394,15 @@ Inspect disposition before making fidelity claims:
    `exact` means byte identity, `reencoded` means serialization-only change,
    `redacted` means a retained privacy change, and `omitted` means no stored body.
    The `reencoded` boolean marks any retained changed representation.
-* Projection keeps native visible text, order and function correlation. It omits
-   native IDs, annotations/citations, unknown extensions, root Responses/Codex
-   replay references and the Codex root `prompt_cache_key`. It preserves array
+* Projection keeps native visible text, order and function correlation fields.
+   In new captures, structural strings containing the exact nonempty active
+   credential for the attempt have those occurrences replaced or, if the
+   literal remains after replacement, the whole value blanked. Affected call or
+   result IDs are not reliable correlation keys; provider request bytes and actual
+   IDs do not change. Unmatched structural values stay unchanged, even if an ID
+   looks like a data URL. Projection omits native item IDs, annotations/citations,
+   unknown extensions, root Responses/Codex replay references and the Codex root
+   `prompt_cache_key`. It preserves array
    positions and uses the fixed `_diagnostic_omitted_extensions` marker rather
    than echoing extension keys. `private_replay` counts whole omitted native
    subtrees or extension/reference fields, not their descendants;
@@ -413,16 +419,18 @@ Inspect disposition before making fidelity claims:
    are omitted, never copied raw. Distinguish
   `tool_arguments_reencoded` and `tool_results_reencoded` from their corresponding
   `unprojectable_tool_arguments` and `unprojectable_tool_results` omissions and from
-  `text_redactions`. Counts describe the projected candidate even when the envelope
-  cap removes it; raw-size overflow skips projection. Ordinary prose is not decoded
+   `text_redactions`, which counts each changed structural string slot once.
+   Counts describe the projected candidate even when the envelope cap removes it;
+   raw-size overflow skips projection. Ordinary prose is not decoded
   or scanned for possible secrets. Exact active-value protection is not a guarantee
   that text is safe to copy into a log or report. Submission/hash proves neither
   provider receipt, replayability nor the refusal-triggering passage.
 
-Older privacy captures are historical, not retroactively current. Reverting the
-source changes only future captures; it does not remove sensitive values from
-existing files. No runtime reading or indexing, conversion, reconstruction, scan,
-rotation, selective temporary cleanup or disposal.
+Older captures remain untouched and may retain structural values that would be
+redacted now. Treat all versions as sensitive and keep them out of shared output.
+Reverting the source changes only future captures; it does not remove sensitive
+values from existing files. No runtime reading or indexing, conversion,
+reconstruction, scan, rotation, selective temporary cleanup or disposal.
 Diagnostics are outside reset roots; reset preserves them. Omit flag at an authorized
 later start to disable without reading/deleting old captures. An older Files release
 may expose this subtree: binary rollback alone is not safe privacy handling; separately
