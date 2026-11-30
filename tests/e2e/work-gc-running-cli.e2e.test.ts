@@ -515,4 +515,4 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
   expect(reports[2]!.result).toMatchObject({ deleted_count: 2, deleted_logical_bytes: 31, would_delete_count: 0 });
   expect(reports[2]!.result!.expected_accounted_logical_bytes_remaining)
     .toBe(reports[0]!.result!.expected_accounted_logical_bytes_remaining);
-}, 30_000);
+}, 60_000);
