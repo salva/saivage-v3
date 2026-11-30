@@ -298,6 +298,20 @@ function headersObject(headers: Headers): Record<string, string> {
   return out;
 }
 
+function projectWebfetchMetadata({
+  url,
+  response,
+}: {
+  url: URL;
+  response: Response;
+}): WebfetchMetadata {
+  return {
+    redacted_url: redactUrl(url.toString()),
+    status: response.status,
+    headers: headersObject(response.headers),
+  };
+}
+
 function isTextResponse(response: Response, mode: ReadMode): boolean {
   const contentType = response.headers.get('content-type') ?? '';
   return (
@@ -305,25 +319,24 @@ function isTextResponse(response: Response, mode: ReadMode): boolean {
   );
 }
 
-function decodeFetchedText(body: Uint8Array, exceededMaxBytes: boolean, maxBytes: number): string {
+function decodeFetchedText(body: Uint8Array, exceededMaxBytes: boolean): string {
   const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
-  const text = exceededMaxBytes ? decoder.decode(body, { stream: true }) : decoder.decode(body);
-  if (Buffer.byteLength(text, 'utf8') > maxBytes)
-    throw new Error(`Decoded text exceeded max_bytes (${maxBytes}).`);
-  return text;
+  return exceededMaxBytes ? decoder.decode(body, { stream: true }) : decoder.decode(body);
 }
 
 function packWebfetchText(
   metadata: WebfetchMetadata,
   normalizedText: string,
+  maxBytes: number,
   inlineCap: number,
   fetchTruncated: boolean,
 ): { data: z.infer<typeof WebfetchTextDataSchema>; absoluteStash: string | null } {
   const fetchedTextUtf8Bytes = Buffer.byteLength(normalizedText, 'utf8');
+  if (fetchedTextUtf8Bytes > maxBytes)
+    throw new Error(`Decoded text exceeded max_bytes (${maxBytes}).`);
   const base = {
     ...metadata,
     kind: 'text' as const,
-    redacted_text_utf8_bytes: fetchedTextUtf8Bytes,
     fetched_text_utf8_bytes: fetchedTextUtf8Bytes,
     fetch_truncated: fetchTruncated,
   };
@@ -477,12 +490,7 @@ async function webfetchCore(
     if (params.metadata_only) {
       const fetchPromise = fetchPublic(url, { kind: 'metadata' }, signal, observation);
       const fetched = await (wait ? wait(fetchPromise) : fetchPromise);
-      const headers = headersObject(fetched.response.headers);
-      const metadata: WebfetchMetadata = {
-        redacted_url: redactUrl(fetched.url.toString()),
-        status: fetched.response.status,
-        headers,
-      };
+      const metadata = projectWebfetchMetadata(fetched);
       return toolSucceeded(WebfetchDataSchema.parse({ ...metadata, metadata_only: true }));
     }
     const mode = params.read_mode ?? 'auto';
@@ -495,16 +503,9 @@ async function webfetchCore(
       observation,
     );
     const fetched = await (wait ? wait(fetchPromise) : fetchPromise);
-    const headers = headersObject(fetched.response.headers);
-    const metadata: WebfetchMetadata = {
-      redacted_url: redactUrl(fetched.url.toString()),
-      status: fetched.response.status,
-      headers,
-    };
+    const metadata = projectWebfetchMetadata(fetched);
     if (!fetched.response.ok)
-      return toolFailed(
-        `HTTP ${fetched.response.status} for ${redactUrl(fetched.url.toString())}.`,
-      );
+      return toolFailed(`HTTP ${metadata.status} for ${metadata.redacted_url}.`);
     const isText = isTextResponse(fetched.response, mode);
     if (!isText)
       return toolSucceeded(
@@ -546,12 +547,12 @@ async function webfetchCore(
         }),
       );
     }
-    const text = decodeFetchedText(fetched.body, fetched.exceededMaxBytes, maxBytes);
+    const text = decodeFetchedText(fetched.body, fetched.exceededMaxBytes);
     const inlineCap = Math.min(
       Math.max(params.max_inline_bytes ?? DEFAULT_MAX_INLINE_BYTES, 1),
       maxBytes,
     );
-    const packed = packWebfetchText(metadata, text, inlineCap, fetched.exceededMaxBytes);
+    const packed = packWebfetchText(metadata, text, maxBytes, inlineCap, fetched.exceededMaxBytes);
     if (packed.absoluteStash !== null) {
       const absolute = join(ctx.projectRoot, packed.absoluteStash);
       mkdirSync(dirname(absolute), { recursive: true });
@@ -578,15 +579,10 @@ async function fetchAnalystRecord(
     signal,
     observation,
   );
-  const headers = headersObject(fetched.response.headers);
-  const metadata: WebfetchMetadata = {
-    redacted_url: redactUrl(fetched.url.toString()),
-    status: fetched.response.status,
-    headers,
-  };
+  const metadata = projectWebfetchMetadata(fetched);
   if (!fetched.response.ok)
-    throw new Error(`HTTP ${fetched.response.status} for ${redactUrl(fetched.url.toString())}.`);
-  const contentType = headers['content-type'] ?? '';
+    throw new Error(`HTTP ${metadata.status} for ${metadata.redacted_url}.`);
+  const contentType = metadata.headers['content-type'] ?? '';
   const mode = input.read_mode ?? 'auto';
   const isText =
     mode === 'text' ||
@@ -623,7 +619,7 @@ export const webToolBinders: readonly ToolBinder<WebProviderContext, any>[] = Ob
   defineToolBinder({
     name: 'webfetch',
     description:
-      'Fetch a public HTTP(S) URL with bounded size and private-network protections. Returned URL metadata hides userinfo and query values and drops the fragment. No-save fetch needs no destination grant. Use metadata_only without save_as. A successful no-save text result always includes head. fetched_text_utf8_bytes and redacted_text_utf8_bytes both count the full retained decoded text; head_utf8_bytes counts the inline head. head_complete means the whole retained text fits inline; fetch_truncated separately means the fetch was cut short. When head_complete is false, read content_url for the full retained text, not the remote remainder. The complete settled text result is capped at 1,000,000 UTF-8 bytes. A binary result reports size, not a body or save receipt. Using save_as requires both selected Webfetch and write grants before the request; admission is checked again at save time. A successful text save returns a write receipt, not an inline head. Record saves require record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. For own-card work use an exact canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> URL below public or an existing named checkout. Reuse the whole saved_as or write.data.target URL from a successful cardwork save, not a preview or slice. work:/// is read-only evidence, not a save destination.',
+      'Fetch a public HTTP(S) URL with bounded size and private-network protections. Returned URL metadata hides userinfo and query values and drops the fragment. No-save fetch needs no destination grant. Use metadata_only without save_as. A successful no-save text result always includes head. fetched_text_utf8_bytes counts UTF-8 bytes in the full retained normalized text; head_utf8_bytes counts UTF-8 bytes in the returned inline head. head_complete means the whole retained text fits inline; fetch_truncated separately means the fetch was cut short. When head_complete is false, read content_url for the full retained text, not the remote remainder. The complete settled text result is capped at 1,000,000 UTF-8 bytes. A binary result reports size, not a body or save receipt. Using save_as requires both selected Webfetch and write grants before the request; admission is checked again at save time. A successful text save returns a write receipt, not an inline head. Record saves require record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. For own-card work use an exact canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> URL below public or an existing named checkout. Reuse the whole saved_as or write.data.target URL from a successful cardwork save, not a preview or slice. work:/// is read-only evidence, not a save destination.',
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     inputSchema: () => webfetchSchema,
     executor: (ctx, args, signal, invocation) =>

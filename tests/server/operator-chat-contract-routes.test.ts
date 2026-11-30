@@ -237,7 +237,7 @@ describe('operator chat route request contracts', () => {
         },
         result: {
           success: true as const,
-          data: { kind: 'text', redacted_url: 'https://example.test/path?[REDACTED]', status: 200, headers: {}, head: 'stable head', head_utf8_bytes: 11, redacted_text_utf8_bytes: 11, fetched_text_utf8_bytes: 11, head_complete: true, fetch_truncated: false },
+          data: { kind: 'text', redacted_url: 'https://example.test/path?[REDACTED]', status: 200, headers: {}, head: 'stable head', head_utf8_bytes: 11, fetched_text_utf8_bytes: 11, head_complete: true, fetch_truncated: false },
         },
       },
     },

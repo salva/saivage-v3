@@ -699,6 +699,45 @@ it('uses the actual Supervisor for external Run, Pause, Resume and Stop with scr
   } finally {release();releaseLater();await closeServer(provider);}
 },60_000);
 
+it('returns one Webfetch text total in both external MCP representations', async () => {
+  const f = await fixture();
+  const url = 'https://93.184.216.34/synthetic-text';
+  const body = 'Webfetch café 🚀 fixture';
+  const bytes = Buffer.byteLength(body, 'utf8');
+  const original = globalThis.fetch;
+  let intercepted = 0;
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (String(input) === url) {
+      intercepted++;
+      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/plain' } }));
+    }
+    if (String(input) === f.endpoint) return original(input, init);
+    throw new Error('Unexpected fetch in synthetic Webfetch fixture.');
+  });
+  try {
+    const reply = await f.client.callTool({ name: 'webfetch', arguments: { url } });
+    expect(intercepted).toBe(1);
+    expect(reply.isError).toBe(false);
+    expect(reply.content).toEqual([{ type: 'text', text: expect.any(String) }]);
+    const [{ text }] = reply.content as Array<{ text: string }>;
+    const result = JSON.parse(text);
+    expect(reply.structuredContent).toEqual({ result });
+    expect(result).toMatchObject({ success: true, data: {
+      kind: 'text', head: body, head_complete: true, fetch_truncated: false,
+      head_utf8_bytes: bytes, fetched_text_utf8_bytes: bytes,
+    } });
+    expect(result.data).not.toHaveProperty('redacted_text_utf8_bytes');
+    expect(result.data).not.toHaveProperty('content_url');
+    const receipts = new EventQueryService(f.root).queryExternalToolCalls();
+    expect(receipts).toEqual([expect.objectContaining({
+      principal: 'test-operator', tool: 'webfetch', execution: 'executed', outcome: 'ok',
+    })]);
+    expect(JSON.stringify(receipts)).not.toContain(body);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 it('freshly denies a prepared external Webfetch record save after an intervening owner opens a draft',async()=>{
   const f=await fixture();
   let enter!:()=>void;let release!:(response:Response)=>void;

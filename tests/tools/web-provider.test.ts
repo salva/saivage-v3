@@ -473,6 +473,32 @@ describe('WebProvider', () => {
     }
   });
 
+  it.each(['ordinary', 'prepared record'] as const)('reports non-OK %s status with the projected final URL', async (branch) => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected fetch in synthetic Webfetch fixture.'))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/final?key=private-query-fixture#private-fragment-fixture' } }))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503, headers: { 'content-type': 'text/plain' } }));
+    try {
+      const url = 'https://93.184.216.34/start';
+      const error = 'HTTP 503 for https://93.184.216.34/final?[REDACTED].';
+      if (branch === 'ordinary') {
+        const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
+        await expect(invokeTestTool(surface, 'webfetch', { url })).resolves.toEqual({ success: false, error });
+      } else {
+        const write = jest.fn();
+        const analystToolContext = { projectRoot: root, actor: 'analyst', surface: 'web-chat', interventionReadiness: { assertInterventionReady() {} }, analystMutations: { recordMutations: { admitWrite: () => ({ ok: true as const }), write } } } as never;
+        const surface = buildInvocationSurfaceFixture('analyst', [bindWeb({ projectRoot: root, agentName: 'analyst', analystToolContext })]);
+        await expect(invokeTestTool(surface, 'webfetch', { url, save_as: 'record:///brief.md?card=project' })).rejects.toThrow(new Error(error));
+        expect(write).not.toHaveBeenCalled();
+      }
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('returns exact destination-specific saved-write identities', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-web-destinations-'));
     const cardId = 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -515,7 +541,6 @@ describe('WebProvider', () => {
         kind: 'text',
         head: '0123',
         head_utf8_bytes: 4,
-        redacted_text_utf8_bytes: 16,
         fetched_text_utf8_bytes: 16,
         head_complete: false,
         fetch_truncated: false,
@@ -524,6 +549,7 @@ describe('WebProvider', () => {
       expect(result.data).not.toHaveProperty('stash_path');
       expect(result.data).not.toHaveProperty('stash_url');
       expect(result.data).not.toHaveProperty('url');
+      expect(result.data).not.toHaveProperty('redacted_text_utf8_bytes');
       const read = await invokeTestTool(surface, 'read', { path: (result.data as { content_url: string }).content_url });
       expect(read).toEqual(expect.objectContaining({ success: true, data: expect.objectContaining({ content: expect.objectContaining({ content: '0123456789abcdef' }) }) }));
     } finally {
@@ -545,7 +571,7 @@ describe('WebProvider', () => {
       const saved = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/saved?raw-query-marker=yes', save_as: 'saved.txt' });
       if (!saved.success) throw new Error(saved.error);
 
-      expect(inline).toMatchObject({ success: true, data: { redacted_url: 'https://93.184.216.34/inline?[REDACTED]', kind: 'text', head: 'inline', head_utf8_bytes: 6, redacted_text_utf8_bytes: 6, fetched_text_utf8_bytes: 6, head_complete: true, fetch_truncated: false } });
+      expect(inline).toMatchObject({ success: true, data: { redacted_url: 'https://93.184.216.34/inline?[REDACTED]', kind: 'text', head: 'inline', head_utf8_bytes: 6, fetched_text_utf8_bytes: 6, head_complete: true, fetch_truncated: false } });
       expect(binary).toMatchObject({ success: true, data: { redacted_url: 'https://93.184.216.34/binary?[REDACTED]', content: null, binary: true } });
       expect(saved).toMatchObject({ success: true, data: { redacted_url: 'https://93.184.216.34/saved?[REDACTED]', saved_as: 'saved.txt', write: { kind: 'workspace_file', data: { destination_kind: 'project_relative', target: 'saved.txt', bytes: 5, written: true } } } });
       expect(JSON.stringify([inline, binary, saved])).not.toContain('raw-query-marker');
@@ -575,7 +601,7 @@ describe('WebProvider', () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204, headers: { 'content-type': 'text/plain', 'content-length': '999' } }));
     try {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
-      await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/no-body' })).resolves.toMatchObject({ success: true, data: { head: '', head_utf8_bytes: 0, redacted_text_utf8_bytes: 0, fetched_text_utf8_bytes: 0, head_complete: true, fetch_truncated: false } });
+      await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/no-body' })).resolves.toMatchObject({ success: true, data: { head: '', head_utf8_bytes: 0, fetched_text_utf8_bytes: 0, head_complete: true, fetch_truncated: false } });
     } finally {
       fetchSpy.mockRestore();
       rmSync(root, { recursive: true, force: true });
@@ -602,7 +628,7 @@ describe('WebProvider', () => {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
       await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/exact', max_bytes: 4 })).resolves.toMatchObject({ success: true, data: { head: 'abcd', fetch_truncated: false } });
       await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/natural-incomplete', max_bytes: 3 })).resolves.toMatchObject({
-        success: true, data: { head: '\uFFFD', head_utf8_bytes: 3, fetched_text_utf8_bytes: 3, redacted_text_utf8_bytes: 3, head_complete: true, fetch_truncated: false },
+        success: true, data: { head: '\uFFFD', head_utf8_bytes: 3, fetched_text_utf8_bytes: 3, head_complete: true, fetch_truncated: false },
       });
       let overflowSettled = false;
       const overflow = invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/overflow', max_bytes: 4 }).finally(() => { overflowSettled = true; });
@@ -739,10 +765,11 @@ describe('WebProvider', () => {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
       const result = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/complete', max_inline_bytes: bytes });
       expect(result).toMatchObject({ success: true, data: {
-        head: text, head_utf8_bytes: bytes, redacted_text_utf8_bytes: bytes, fetched_text_utf8_bytes: bytes,
+        head: text, head_utf8_bytes: bytes, fetched_text_utf8_bytes: bytes,
         head_complete: true, fetch_truncated: false,
       } });
       expect(result).not.toHaveProperty('data.content_url');
+      expect(result).not.toHaveProperty('data.redacted_text_utf8_bytes');
       expect(existsSync(join(root, '.saivage/work/tmp/stash'))).toBe(false);
       expect(projectHistoricalToolResultForOutbound(result)).toEqual(result);
     } finally {
@@ -765,7 +792,7 @@ describe('WebProvider', () => {
       data: {
         kind: 'text', redacted_url: url, status: 200, headers: { 'content-type': 'text/plain', etag },
         head, head_utf8_bytes: Buffer.byteLength(head), fetched_text_utf8_bytes: total,
-        redacted_text_utf8_bytes: total, head_complete: false, fetch_truncated: false,
+        head_complete: false, fetch_truncated: false,
         content_url: `work:///tmp/stash/${filename}`,
       },
     });
@@ -799,7 +826,14 @@ describe('WebProvider', () => {
 
   it('strictly rejects old text fields and noncanonical content URLs', () => {
     expect(() => WebfetchDataSchema.parse({ redacted_url: 'https://example.test/', status: 200, headers: {}, text: 'old', bytes: 3, truncated: false })).toThrow();
-    const base = { kind: 'text', redacted_url: 'https://example.test/', status: 200, headers: {}, head: 'a', head_utf8_bytes: 1, redacted_text_utf8_bytes: 2, fetched_text_utf8_bytes: 2, head_complete: false, fetch_truncated: false };
+    const base = { kind: 'text', redacted_url: 'https://example.test/', status: 200, headers: {}, head: 'a', head_utf8_bytes: 1, fetched_text_utf8_bytes: 2, head_complete: false, fetch_truncated: false };
+    const valid = { ...base, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' };
+    expect(WebfetchTextDataSchema.parse(valid)).toEqual(valid);
+    expect(() => WebfetchTextDataSchema.parse({ ...valid, redacted_text_utf8_bytes: 2 })).toThrow();
+    const { fetched_text_utf8_bytes: _total, ...missingTotal } = valid;
+    expect(() => WebfetchTextDataSchema.parse(missingTotal)).toThrow();
+    expect(() => WebfetchTextDataSchema.parse({ ...valid, fetched_text_utf8_bytes: 1_000_001 })).toThrow();
+    expect(() => WebfetchTextDataSchema.parse({ ...valid, head: 'abc', head_utf8_bytes: 3 })).toThrow();
     expect(() => WebfetchTextDataSchema.parse(base)).toThrow();
     expect(() => WebfetchTextDataSchema.parse({ ...base, head: 'ab', head_utf8_bytes: 2, head_complete: true, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' })).toThrow();
     expect(() => WebfetchTextDataSchema.parse({ ...base, head_utf8_bytes: 2, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' })).toThrow();

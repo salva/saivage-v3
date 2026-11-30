@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { presentToolResult } from '../../utils/tool-presenters';
-const data = { kind: 'text', redacted_url: 'https://example.test/?[REDACTED]', status: 200, headers: {}, head: 'first\nsecond', head_utf8_bytes: 12, redacted_text_utf8_bytes: 40, head_complete: false, fetch_truncated: true, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' };
+const data = { kind: 'text', redacted_url: 'https://example.test/?[REDACTED]', status: 200, headers: {}, head: 'first\nsecond', head_utf8_bytes: 12, fetched_text_utf8_bytes: 40, head_complete: false, fetch_truncated: true, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' };
 const present = (value: unknown) => presentToolResult(JSON.stringify({ success: true, data: value }), { tool: 'webfetch' });
+const coverage = (view: ReturnType<typeof present>) => view.sections.find((s) => s.title === 'Fetch metadata and recorded coverage')?.fields;
 describe('web evidence and distinct save effects', () => {
   it('exposes top-level record save refusal facts returned by the actual producer', () => {
     const view = presentToolResult(JSON.stringify({ success: false, error: 'Record mutation is not authorized.', data: { code: 'record_mutation_denied', card_id: 'card-a', name: 'brief.md', operation: 'write', reason: 'cross_card_scope' } }), { tool: 'webfetch' });
@@ -19,6 +20,13 @@ describe('web evidence and distinct save effects', () => {
     expect(view.outcome).toContain('Fetch truncated');
     expect(view.outcome).toContain('Text head incomplete');
     expect(JSON.stringify(view.sections)).toContain('.saivage/work/tmp/stash/webfetch-1-0123456789abcdef.txt');
+    expect(coverage(view)).toContainEqual({ label: 'fetched text utf8 bytes', parts: [{ kind: 'text', text: '40', language: 'json' }] });
+    expect(coverage(view)?.map((field) => field.label)).not.toContain('redacted text utf8 bytes');
+  });
+  it('displays the independent totals actually recorded in a historical result', () => {
+    const fields = coverage(present({ ...data, redacted_text_utf8_bytes: 30 }));
+    expect(fields).toContainEqual({ label: 'redacted text utf8 bytes', parts: [{ kind: 'text', text: '30', language: 'json' }] });
+    expect(fields).toContainEqual({ label: 'fetched text utf8 bytes', parts: [{ kind: 'text', text: '40', language: 'json' }] });
   });
   it.each(['project:///tmp/stash/webfetch-1-0123456789abcdef.txt', 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt?x=1', 'work:///tmp/stash/%77ebfetch-1-0123456789abcdef.txt'])('does not invent a link for %s', (content_url) => {
     expect(present({ ...data, content_url }).sections.some((s) => s.title === 'Returned text artifact')).toBe(false);

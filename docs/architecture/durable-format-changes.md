@@ -23,6 +23,28 @@ baseline/change entries with implementation, recording evidence and honest unkno
 
 ## Current source baseline
 
+### Webfetch text result count (R03-16)
+
+Compared with source parent `b26e11edca2111fd95bd2d5bd75105a88e3f746e`,
+`src/tools/web-tools.ts` and `src/contracts/webfetch.ts` remove
+`redacted_text_utf8_bytes` from newly produced successful no-save text results.
+`fetched_text_utf8_bytes` remains the single total for the full normalized
+retained text. This changes new result content in provider input, operator-visible
+results and both executed external Analyst MCP representations, without changing
+the result envelope, save receipts or body-free audit receipts. The fetch, inline
+and settled byte ceilings are unchanged.
+
+This changes future recorded tool-result bytes, not the retained format or its
+interpretation. Strict conversation validation in
+`src/contracts/conversation-validation.ts` validates generic `ToolResult` content,
+not the current Webfetch data schema. The composition projector retains the
+recorded Webfetch result content, and historical outbound projection preserves
+the recorded count fields and values. `src/persistence/work-gc-protection.ts`
+uses executed workspace save addresses for required references, not text coverage
+counts. Existing rows are not normalized, reinterpreted or rewritten; this
+change alone needs no discriminator change, conversion or compatibility path.
+Installed applicability is unknown.
+
 ### Private refusal evidence cutover
 
 Compared with source parent `85c3baa3cd973e8628c2a07350709729f7dcce06`,

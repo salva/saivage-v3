@@ -31,7 +31,7 @@ import { type ContextBlock } from '../../../../src/contracts/index.js';
 import { buildContentPolicyRefusalMessage } from '../../../../src/runtime/actors/content-policy-messages.js';
 import { invokeToolForLlm, llmToolDefinition, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
 import { toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
-import { settledSuccessBytes } from '../../../../src/contracts/index.js';
+import { settledSuccessBytes, toolSucceeded, WebfetchTextDataSchema } from '../../../../src/contracts/index.js';
 import { buildAnalystOrientationSnapshot } from '../../../../src/application/read-models/analyst-orientation.js';
 import { deriveRequiredModelFacts, selectConversationProtection, validateConversation, validateCompactedHistorySuccessor } from '../../../../src/contracts/conversation-validation.js';
 import { buildGlobalAgentIngressRows, providerConversationProjection } from '../../../../src/runtime/actors/conversation-session.js';
@@ -44,6 +44,7 @@ import { appendConversationBatch, readCurrentConversationSegment } from '../../.
 import { appendLlmTurnToolCallBatch, appendToolResult } from '../../../../src/runtime/actors/llm-delivery-log.js';
 import { compileInvocationToolContract } from '../../../../src/runtime/actors/context/context-blocks.js';
 import { processToolBinders } from '../../../../src/tools/process-provider.js';
+import { webToolBinders } from '../../../../src/tools/web-tools.js';
 import { bindToolProvider } from '../../../helpers/bind-tool-provider.js';
 import { quoteBashWord } from '../../../helpers/bash-word.js';
 import { initProjectTree } from '../../../helpers/canonical-project.js';
@@ -469,6 +470,65 @@ describe('tool bundle indivisibility', () => {
     const call = callRow(INPUT_A, 'call-1', 'get_card', OPERATIONAL_RESULT_POLICY_TEMPLATE);
     expect(() => compose([call, call])).toThrow(/repeats the composite identity/);
   });
+});
+
+it('reopens two-count Webfetch history for primary and summarizer composition', () => {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'retained-webfetch-result-'));
+  const sessionId = 'agent:analyst:global';
+  const toolName = 'webfetch';
+  const toolCallId = 'webfetch-fixture';
+  const url = 'https://example.test/retained';
+  const head = 'Retained café';
+  const total = Buffer.byteLength(head, 'utf8');
+  const oldData = {
+    kind: 'text', redacted_url: url, status: 200, headers: { 'content-type': 'text/plain' },
+    head, head_utf8_bytes: total, redacted_text_utf8_bytes: total, fetched_text_utf8_bytes: total,
+    head_complete: true, fetch_truncated: false,
+  };
+  const { redacted_text_utf8_bytes: _removed, ...currentData } = oldData;
+  expect(WebfetchTextDataSchema.safeParse(oldData).success).toBe(false);
+  expect(WebfetchTextDataSchema.parse(currentData)).toEqual(currentData);
+  const resultContent = settledSuccessBytes(oldData);
+
+  try {
+    initProjectTree(projectRoot);
+    const surface = buildInvocationSurfaceFixture('analyst', [
+      bindToolProvider('web', webToolBinders, { projectRoot, agentName: 'analyst' }),
+    ]);
+    const tool = surface.tools.get(toolName)!;
+    const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
+    appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+      sessionId, INPUT_A, 'Fetch the synthetic text fixture.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+    ));
+    appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+      id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify({ url }) },
+    }, resultPolicy);
+    appendToolResult({ projectRoot }, {
+      session_id: sessionId, source_input_id: INPUT_A, tool_call_id: toolCallId,
+      tool_name: toolName, resultPolicy, settlement: {
+        kind: 'executed',
+        execution: { providerOutcome: toolSucceeded(oldData), evidence: { kind: 'none' } },
+      },
+    });
+
+    const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
+    const retained = reopened.rows.filter(row => row.kind === 'tool_result');
+    expect(retained.map(row => row.content)).toEqual([resultContent]);
+    expect(retained[0]?.context_policy).toMatchObject({ settlement_origin: 'executed' });
+    const composed = composeContextProjection({
+      sourceSessionId: reopened.conversation.sourceSessionId,
+      effectiveHistory: null,
+      dynamicBlocks: [],
+      uncoveredRows: reopened.conversation.sourceRows,
+    });
+    const primary = providerConversationFromComposedContext(composed).messages.filter(row => row.kind === 'tool_result');
+    expect(primary.map(row => row.content)).toEqual([resultContent]);
+    expect(composed.summarizer.filter(entry => entry.kind === 'settled_tool_bundle')).toMatchObject([
+      { toolName, resultContent },
+    ]);
+  } finally {
+    rmSync(projectRoot, { recursive: true, force: true });
+  }
 });
 
 describe('primary process-result projection', () => {

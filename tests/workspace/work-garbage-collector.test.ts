@@ -2747,7 +2747,7 @@ describe('work GC two-phase selection', () => {
     expect(JSON.stringify(primary)).not.toContain('stderr_url');
     appendConversationBatch({ projectRoot: root }, [call, result]);
     const webfetch = WebfetchTextDataSchema.parse({ kind: 'text', redacted_url: 'https://example.invalid/page', status: 200, headers: {},
-      head: 'down', head_utf8_bytes: 4, redacted_text_utf8_bytes: 10, fetched_text_utf8_bytes: 10,
+      head: 'down', head_utf8_bytes: 4, fetched_text_utf8_bytes: 10,
       head_complete: false, fetch_truncated: false, content_url: 'work:///tmp/stash/webfetch-1-0123456789abcdef.txt' });
     appendConversationBatch({ projectRoot: root }, toolExchange('webfetch',
       JSON.stringify({ success: true, data: webfetch })));

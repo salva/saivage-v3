@@ -78,7 +78,6 @@ export const WebfetchTextDataSchema = WebfetchMetadataSchema.extend({
   kind: z.literal('text'),
   head: z.string(),
   head_utf8_bytes: SafeByteCountSchema,
-  redacted_text_utf8_bytes: SafeByteCountSchema,
   fetched_text_utf8_bytes: SafeByteCountSchema.max(1_000_000),
   head_complete: z.boolean(),
   fetch_truncated: z.boolean(),
@@ -93,18 +92,18 @@ export const WebfetchTextDataSchema = WebfetchMetadataSchema.extend({
         path: ['head_utf8_bytes'],
         message: 'head_utf8_bytes must equal the UTF-8 byte length of head.',
       });
-    if (value.head_utf8_bytes > value.redacted_text_utf8_bytes)
+    if (actualHeadBytes > value.fetched_text_utf8_bytes)
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['head_utf8_bytes'],
-        message: 'head cannot exceed complete redacted text.',
+        message: 'head cannot exceed the retained text byte count.',
       });
-    const complete = value.head_utf8_bytes === value.redacted_text_utf8_bytes;
+    const complete = actualHeadBytes === value.fetched_text_utf8_bytes;
     if (value.head_complete !== complete)
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['head_complete'],
-        message: 'head_complete must exactly reflect the redacted byte counts.',
+        message: 'head_complete must exactly reflect whether head covers the retained text.',
       });
     if (value.head_complete && value.content_url !== undefined)
       ctx.addIssue({
