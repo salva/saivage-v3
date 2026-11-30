@@ -10,7 +10,7 @@ import { ModelRouter } from '../../../src/agents/model-router.js';
 import { TEST_SAIVAGE_CONFIG } from '../../helpers/test-saivage-config.js';
 
 describe('compact workflow presentation', () => {
-  it('projects configured record inputs without leaking declaration-key secrets or template bodies', () => {
+  it('preserves selected structural literals without exposing record-prompt bodies', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.card_types.project!.workflow.nodes.plan!.record_prompts = [{ record: 'brief.md', selection: 'accepted', presence: 'required', prompt: { reference: 'changed-record', compactable: false, compaction_key: 'token=graph-metadata-canary' } }];
     config.card_types.project!.records['status.md']!.initialization = { format_version: 1, template: 'token=scaffold-canary' };
@@ -19,13 +19,11 @@ describe('compact workflow presentation', () => {
     const bound = bindRuntimeWorkflows(compiled, new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
     const inputs = projectCompiledGraphs(bound).graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'plan')!.record_prompts;
     expect(inputs).toHaveLength(1);
-    expect(JSON.stringify(inputs)).not.toContain('graph-metadata-canary');
-    expect(inputs[0]!.prompt).toMatchObject({ reference: 'changed-record', compactable: false, compaction_key: 'token=[REDACTED]' });
+    expect(inputs[0]!.prompt).toMatchObject({ reference: 'changed-record', compactable: false, compaction_key: 'token=graph-metadata-canary' });
     expect(inputs[0]!.placeholders).toEqual(['recordSelection']);
     expect(inputs[0]).not.toHaveProperty('body');
     for (const projected of [projectCompiledGraphs(bound).graphs.find(graph => graph.card_type === 'project')!, projectWorkflowPresentation(compiled.cardTypes.get('project')!)]) {
-      expect(projected.records.find(record => record.name === 'status.md')!.initialization).toEqual({ format_version: 1, template: 'token=[REDACTED]' });
-      expect(JSON.stringify(projected)).not.toContain('scaffold-canary');
+      expect(projected.records.find(record => record.name === 'status.md')!.initialization).toEqual({ format_version: 1, template: 'token=scaffold-canary' });
     }
   });
   it('preserves complete per-type structural topology without installed bindings', () => {

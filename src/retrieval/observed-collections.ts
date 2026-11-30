@@ -7,8 +7,16 @@ import type {
   RetrievalCaller,
   RetrievalPort,
 } from '../contracts/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
-import { inspectAgentReadPath } from '../workspace/index.js';
+import {
+  classifyCardPathAlias,
+  inspectAgentReadPath,
+  isReadBlocked,
+  isRedacted,
+  isReplacementTempPath,
+  isReservedCardPath,
+  isSelectedConfigPath,
+  looksLikeSecretPath,
+} from '../workspace/index.js';
 import {
   readObservedCollections,
   readObservedDeployment,
@@ -36,6 +44,16 @@ function matches(pattern: string, path: string): boolean {
 function contained(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+function attributionPath(root: string, alias: string): string | null {
+  if (
+    isAbsolute(alias) ||
+    alias.split('/').some((p) => !p || p === '.' || p === '..') ||
+    alias.includes('\\')
+  )
+    return null;
+  const absolute = resolve(root, alias);
+  return contained(root, absolute) ? absolute : null;
 }
 function clipped(text: string, bytes: number): string {
   let result = '';
@@ -142,33 +160,54 @@ class ObservedCollections implements RetrievalPort {
       Array.isArray(source.ax_paths) && source.ax_paths.every((p) => typeof p === 'string')
         ? (source.ax_paths as string[])
         : [source.ax_path];
+    const root = resolve(this.projectRoot, candidate.root);
+    const attributions = new Set([
+      source.ax_path,
+      ...(Array.isArray(source.ax_paths)
+        ? source.ax_paths.filter((p) => typeof p === 'string')
+        : []),
+    ]);
+    const selectedConfigPath = resolve(caller.selectedConfigPath);
+    const protectedPath = (path: string) =>
+      isReplacementTempPath(path) ||
+      looksLikeSecretPath(path) ||
+      isReservedCardPath(this.projectRoot, path) ||
+      (contained(this.projectRoot, path) &&
+        (isReadBlocked(relative(this.projectRoot, path)) ||
+          isRedacted(relative(this.projectRoot, path))));
+    const readableAttributions = new Set<string>();
+    for (const alias of attributions) {
+      const path = attributionPath(root, alias);
+      if (path === null) continue;
+      if (path === selectedConfigPath || protectedPath(path)) return null;
+      const cardAlias = classifyCardPathAlias(this.projectRoot, path);
+      if (cardAlias === 'reserved-card') return null;
+      try {
+        const actual = realpathSync(path);
+        if (protectedPath(actual) || isSelectedConfigPath(path, selectedConfigPath, actual))
+          return null;
+        if (cardAlias === 'generic') readableAttributions.add(path);
+      } catch {
+        // Unavailable attribution cannot grant membership or identify a protected source.
+      }
+    }
     const memberships: ObservedHit['memberships'] = [];
     for (const alias of aliases) {
-      if (
-        isAbsolute(alias) ||
-        alias.split('/').some((p) => !p || p === '.' || p === '..') ||
-        alias.includes('\\')
-      )
-        continue;
-      const absolute = resolve(this.projectRoot, candidate.root, alias);
+      const absolute = attributionPath(root, alias);
+      if (absolute === null || !readableAttributions.has(absolute)) continue;
       try {
-        if (!contained(resolve(this.projectRoot, candidate.root), absolute)) continue;
         const permitted = caller.resolveReadablePath(absolute);
-        if (inspectAgentReadPath(permitted).blocked) continue;
-        const actual = realpathSync(permitted);
+        const { blocked, realPath: actual } = inspectAgentReadPath(permitted);
+        if (blocked) continue;
         if (
-          !contained(resolve(this.projectRoot, candidate.root), actual) ||
+          !contained(root, actual) ||
           actual.split(sep).includes('.git') ||
           !statSync(actual).isFile()
         )
           continue;
         accessSync(actual, constants.R_OK);
-        const local = relative(resolve(this.projectRoot, candidate.root), actual)
-          .split(sep)
-          .join('/');
+        const local = relative(root, actual).split(sep).join('/');
         const path = relative(this.projectRoot, actual).split(sep).join('/');
-        // Redacted path text cannot be used as a safe navigation identity.
-        if (redactTextForOutbound(path) !== path) continue;
         for (const collection of selected) {
           if (
             collection.directory !== candidate.root ||
@@ -193,12 +232,11 @@ class ObservedCollections implements RetrievalPort {
             ? source.text
             : null;
     if (text === null) return null;
-    const safe = redactTextForOutbound(text);
     return {
       memberships,
-      excerpt: clipped(safe, 2048),
-      excerpt_truncated: Buffer.byteLength(safe) > 2048,
-      transformed: safe !== text,
+      excerpt: clipped(text, 2048),
+      excerpt_truncated: Buffer.byteLength(text) > 2048,
+      transformed: false,
       location: 'unavailable',
     };
   }
@@ -226,7 +264,7 @@ class ObservedCollections implements RetrievalPort {
       throw new Error('Observed collection is not permitted.');
     result.collections = allowed.map((c) => ({
       name: c.name,
-      purpose: redactTextForOutbound(c.purpose),
+      purpose: c.purpose,
       kind: c.kind,
       queryability: 'initializing',
       coverage: 'unknown',

@@ -8,6 +8,7 @@ const readProject = async (...args: Parameters<typeof readWithObservations>): Pr
 import { DISCOVERY_RESPONSE_MAX_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 function withTempProject<T>(fn: (projectRoot: string) => Promise<T> | T): Promise<T> | T {
   const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-read-limits-'));
@@ -18,7 +19,7 @@ function withTempProject<T>(fn: (projectRoot: string) => Promise<T> | T): Promis
 }
 
 function ctx(projectRoot: string) {
-  return { authority: testWorkspaceAuthority('card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'), projectRoot, cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', agentName: 'executor' as const };
+  return { authority: testWorkspaceAuthority('card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', agentName: 'executor' as const };
 }
 
 const envelopeBytes = (data: unknown): number => Buffer.byteLength(canonicalJson({ success: true, data }), 'utf8');
@@ -37,7 +38,7 @@ describe('project file tool read limits', () => {
   it('reports the selected accepted author in text and metadata reads without attributing drafts or baselines', async () => withTempProject(async projectRoot => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const context = { authority: testWorkspaceAuthority(), projectRoot, store: cards, cardId: 'project', agentName: 'analyst' as const };
+    const context = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store: cards, cardId: 'project', agentName: 'analyst' as const };
     const path = 'record:///status.md?card=project';
     cards.initializeRecord('project', 'status.md', () => 'baseline report');
     expect(await readProject(context, { path })).toMatchObject({ content_author: null });
@@ -237,16 +238,16 @@ describe('project file tool read limits', () => {
     expect(seen).toBe(120);
   }));
 
-  it('caps work reads by the exact envelope after redaction', async () => withTempProject(async (projectRoot) => {
+  it('caps work reads by the exact envelope without altering ordinary text', async () => withTempProject(async (projectRoot) => {
     mkdirSync(join(projectRoot, '.saivage/work', 'processes', 'proc-1'), { recursive: true });
-    const secretAssignmentLine = Array.from({ length: 16 }, () => 'token=x').join(' ');
-    writeFileSync(join(projectRoot, '.saivage/work', 'processes', 'proc-1', 'stdout.log'), Array.from({ length: 2000 }, () => secretAssignmentLine).join('\n'), 'utf8');
+    const line = Array.from({ length: 16 }, () => 'token=x').join(' ');
+    const source = Array.from({ length: 2000 }, () => line).join('\n');
+    writeFileSync(join(projectRoot, '.saivage/work', 'processes', 'proc-1', 'stdout.log'), source, 'utf8');
 
     const result = await readProject(ctx(projectRoot), { path: 'work:///processes/proc-1/stdout.log', response_bytes: 4096 }) as Record<string, unknown>;
 
     const slice = textSlice(result.content);
-    expect(slice.content).not.toContain('token=x');
-    expect(slice.content).toContain('[REDACTED]');
+    expect(slice.content).toBe(source.slice(0, slice.utf8_bytes));
     expect(envelopeBytes(result)).toBeLessThanOrEqual(4096);
   }));
 
@@ -356,19 +357,19 @@ describe('project file tool read limits', () => {
     expect(result).toMatchObject({ matches: { total: 1, items: [{ path: 'b-text.txt', line: 1, preview: 'needle text' }] }, content_truncated: false });
   }));
 
-  it('redacts streamed work grep previews while preserving path and line', async () => withTempProject(async (projectRoot) => {
+  it('returns exact streamed work grep previews with path and line', async () => withTempProject(async (projectRoot) => {
     const workDir = join(projectRoot, '.saivage/work', 'processes', 'proc-1');
     mkdirSync(workDir, { recursive: true });
-    writeFileSync(join(workDir, 'stdout.log'), 'ordinary output\nAuthorization: Bearer secret-token needle\n', 'utf8');
+    const line = 'Authorization: Bearer invented-fixture needle';
+    writeFileSync(join(workDir, 'stdout.log'), `ordinary output\n${line}\n`, 'utf8');
 
     const result = await grepProject(ctx(projectRoot), { path: 'work:///processes/proc-1/stdout.log', pattern: 'Authorization' });
 
     expect(result).toEqual({
-      matches: { total: 1, position: { item_index: 0, item_byte_offset: 0 }, returned: 1, next: null, items: [{ path: 'work:///processes/proc-1/stdout.log', line: 2, preview: expect.stringContaining('[REDACTED]') }] },
+      matches: { total: 1, position: { item_index: 0, item_byte_offset: 0 }, returned: 1, next: null, items: [{ path: 'work:///processes/proc-1/stdout.log', line: 2, preview: line }] },
       content_truncated: false,
       max_line_chars: MAX_GREP_LINE_CHARS,
     });
-    expect((result as { matches: { items: Array<{ preview: string }> } }).matches.items[0]!.preview).not.toContain('secret-token');
   }));
 
   it('searches project, tmp, work, system, and effective declared-record scopes through the same page contract', async () => withTempProject(async (projectRoot) => {

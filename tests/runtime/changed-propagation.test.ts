@@ -180,7 +180,7 @@ describe('Analyst record changed propagation', () => {
       const cards = setup();
       const target = child(cards, 'project', 'code');
       rest(cards, target, 'blocked');
-      const summary = ` token=private-value\n .saivage/auth-profiles.json ${'x'.repeat(1100)}`;
+      const summary = ` token=fixture-only\n report=./scratch/fixture.pem .saivage/auth-profiles.json ${'x'.repeat(1100)}`;
       const notify = jest.fn(
         (id: string, notice: Parameters<CardService['enqueueNotification']>[1]) => {
           expect(cards.read(target)!.lifecycle.status).toBe('changed');
@@ -194,7 +194,7 @@ describe('Analyst record changed propagation', () => {
       const notices = cards.readPendingNotifications(target);
       expect(notices).toHaveLength(1);
       expect(notices[0]!.content).toBe(
-        `Card changed: ${`token=[REDACTED] [SECRET_PATH] ${'x'.repeat(1100)}`.slice(0, 999)}…`,
+        `Card changed: ${`token=fixture-only report=[SECRET_PATH] [SECRET_PATH] ${'x'.repeat(1100)}`.slice(0, 999)}…`,
       );
       expect(notices[0]!.source).toBe('card_changed');
     },

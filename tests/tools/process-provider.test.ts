@@ -211,12 +211,12 @@ describe('process provider', () => {
     expect(processes.processRunner.list()).toEqual([]);
   }), 30_000);
 
-  it('captures independently bounded, redacted heads with raw byte counts and line-relative completeness', async () => withRoot(async (root) => {
+  it('captures independent line- and byte-limited heads with exact raw byte counts', async () => withRoot(async (root) => {
     const processes = createTestProcessRunner(root);
     const surface = buildInvocationSurfaceFixture('executor', [executorProvider(root, processes)]);
     const script = [
       `process.stdout.write(${JSON.stringify(`${'out\n'.repeat(30)}after`)});`,
-      `process.stderr.write(${JSON.stringify(`${'é'.repeat(1_024)}z token=synthetic-secret-value`)});`,
+      `process.stderr.write(${JSON.stringify(`${'é'.repeat(1_024)}after`)});`,
     ].join('');
 
     const invocation = await invokeTestTool(surface, 'run_command', { command: `${quoteBashWord(process.execPath)} -e ${quoteBashWord(script)}`, timeout_ms: 1_000 });
@@ -225,10 +225,9 @@ describe('process provider', () => {
     expect(data.stdout).toBe('out\n'.repeat(30));
     expect(data.stdout_complete).toBe(false);
     expect(data.stdout_bytes).toBe(Buffer.byteLength(`${'out\n'.repeat(30)}after`));
-    expect(Buffer.byteLength(data.stderr as string, 'utf8')).toBeLessThanOrEqual(2_048);
-    expect(data.stderr).not.toContain('synthetic-secret-value');
+    expect(data.stderr).toBe('é'.repeat(1_024));
     expect(data.stderr_complete).toBe(false);
-    expect(data.stderr_bytes).toBe(Buffer.byteLength(`${'é'.repeat(1_024)}z token=synthetic-secret-value`));
+    expect(data.stderr_bytes).toBe(2_053);
   }));
 
   it('omits an incomplete final UTF-8 sequence from a running capture', async () => withRoot(async (root) => {
@@ -267,20 +266,42 @@ describe('process provider', () => {
     expect(processes.processRunner.get(processId)).toBeNull();
   }));
 
-  it.each([
-    `${'a'.repeat(2_035)} sk-${'x'.repeat(200)}`,
-    `${'a'.repeat(2_035)} token=${'x'.repeat(200)}`,
-  ])('retreats from a redaction span near the byte boundary without emitting an unstable fragment', async (output) => withRoot(async (root) => {
+  it('delivers the longest scalar-safe head including literal lookalike text near the byte boundary', async () => withRoot(async (root) => {
     const processes = createTestProcessRunner(root);
     const surface = buildInvocationSurfaceFixture('executor', [executorProvider(root, processes)]);
+    const suffix = ' token=ordinary-example sk-[REDAC';
+    const head = `${'a'.repeat(2_045 - suffix.length)}${suffix}`;
+    const output = `${head}🚀after`;
     const script = `process.stdout.write(${JSON.stringify(output)});`;
     const invocation = await invokeTestTool(surface, 'run_command', { command: `${quoteBashWord(process.execPath)} -e ${quoteBashWord(script)}`, timeout_ms: 1_000 });
     if (!invocation.success) throw new Error(invocation.error);
-    const data = invocation.data as { stdout: string; stdout_complete: boolean };
-    expect(data.stdout_complete).toBe(false);
-    expect(Buffer.byteLength(data.stdout, 'utf8')).toBeLessThanOrEqual(2_048);
-    expect(data.stdout).not.toMatch(/sk-\[REDAC?$/u);
-    expect(data.stdout).not.toMatch(/token=\[REDAC?$/u);
+    expect(invocation.data).toMatchObject({
+      status: 'exited',
+      stdout: head,
+      stdout_complete: false,
+      stdout_bytes: 2_054,
+    });
+  }));
+
+  it('counts raw bytes separately from replacement decoding and reports exact completeness', async () => withRoot(async (root) => {
+    const processes = createTestProcessRunner(root);
+    const surface = buildInvocationSurfaceFixture('executor', [executorProvider(root, processes)]);
+    const invocation = await invokeTestTool(surface, 'run_command', {
+      command: `printf 'a\\377b'; printf '%02046d\\377x' 0 >&2`,
+      timeout_ms: 1_000,
+    });
+    expect(invocation).toMatchObject({
+      success: true,
+      data: {
+        status: 'exited',
+        stdout: 'a\uFFFDb',
+        stdout_complete: true,
+        stdout_bytes: 3,
+        stderr: '0'.repeat(2_046),
+        stderr_complete: false,
+        stderr_bytes: 2_048,
+      },
+    });
   }));
 
   it('preserves BOM and CRLF text at exact independent byte and line boundaries', async () => withRoot(async (root) => {
@@ -405,14 +426,16 @@ describe('process provider', () => {
     expect(get).toHaveBeenCalledTimes(1);
   }));
 
-  it('bounds ordinary process errors with a certified 512-byte projection', async () => withRoot(async (root) => {
+  it('bounds ordinary process errors at the longest scalar-safe 512-byte prefix', async () => withRoot(async (root) => {
     const processes = createTestProcessRunner(root);
+    const suffix = ' token=ordinary-example';
+    const head = `${'x'.repeat(511 - suffix.length)}${suffix}`;
+    jest.spyOn(processes.processRunner, 'get').mockImplementationOnce(() => {
+      throw new Error(`${head}🚀after`);
+    });
     const surface = buildInvocationSurfaceFixture('executor', [executorProvider(root, processes)]);
-    const invocation = await invokeTestTool(surface, 'wait_process', { process_id: `proc-${'z'.repeat(5_000)}`, timeout_ms: 0 });
-    expect(invocation.success).toBe(false);
-    if (invocation.success) return;
-    expect(Buffer.byteLength(invocation.error, 'utf8')).toBeLessThanOrEqual(512);
-    expect(invocation.error).not.toContain('z'.repeat(1_000));
+    const invocation = await invokeTestTool(surface, 'wait_process', { process_id: 'proc-0123456789ab', timeout_ms: 0 });
+    expect(invocation).toMatchObject({ success: false, error: head });
   }));
 
   it('lazily supplies and reuses canonical card work across activations without changing default cwd', async () => withRoot(async (root) => {

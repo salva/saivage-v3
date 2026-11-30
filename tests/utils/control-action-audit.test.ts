@@ -20,18 +20,16 @@ const input = {
 };
 
 describe('control action audit persistence', () => {
-  it('prepares, redacts, validates, and appends one control row inside the publication boundary', () => {
+  it('prepares, validates, and appends one exact control row inside the publication boundary', () => {
     let preparations = 0;
     const created = recordControlAction(projectRoot, () => { preparations += 1; return input; });
     expect(preparations).toBe(1);
     expect(controlActionAuditEntrySchema.parse(created)).toEqual(created);
-    expect(created.params_summary).toContain('[REDACTED]');
-    expect(created.outcome_summary).toContain('[REDACTED]');
-    expect(created.error).toContain('[REDACTED]');
+    expect(created).toEqual(input);
     expect(created).toMatchObject({ id: 'tok_audit', actor: 'analyst', surface: 'rest', action: OUTBOUND_IDENTITY, target_kind: 'runtime', target_id: 'sk-target' });
     const path = join(projectRoot, '.saivage', 'logs', 'app.jsonl');
     expect(existsSync(path)).toBe(true);
-    expect(readFileSync(path, 'utf8')).not.toContain(OUTBOUND_RAW_MARKER);
+    expect(readFileSync(path, 'utf8')).toContain(OUTBOUND_RAW_MARKER);
     expect(listControlActions(projectRoot)).toEqual([created]);
   });
 
@@ -52,7 +50,7 @@ describe('control action audit persistence', () => {
     expect(() => listControlActions(projectRoot)).toThrow(/duplicate logical id 'tok_audit'/);
   });
 
-  it('strictly reads once before redacting, narrowing, and sorting every retained actor row', () => {
+  it('strictly reads once before narrowing and sorting every retained actor row', () => {
     const entries = [
       { ...input, id: 'planner-old', actor: 'planner' as const, target_kind: 'card' as const, target_id: 'card-a', params_summary: 'safe', outcome_summary: 'safe', error: undefined, created_at: '2026-01-01T00:00:00.000Z' },
       { ...input, id: 'analyst-middle', target_kind: 'card' as const, target_id: 'card-b', params_summary: 'safe', outcome_summary: 'safe', error: undefined, created_at: '2026-01-02T00:00:00.000Z' },
@@ -65,7 +63,7 @@ describe('control action audit persistence', () => {
     expect(all.at(-1)).toMatchObject({ id: 'planner-old', actor: 'planner' });
     expect(listControlActions(projectRoot, { card_id: 'card-a' }).map((entry) => entry.id)).toEqual(['analyst-new', 'planner-old']);
     expect(listControlActions(projectRoot, { since: '2026-01-02T00:00:00.000Z' }).map((entry) => entry.id)).toEqual(['analyst-new', 'analyst-middle']);
-    expect(all[0]).toMatchObject({ action: OUTBOUND_IDENTITY, params_summary: 'apiKey=[REDACTED]', outcome_summary: 'token=[REDACTED]', error: 'password=[REDACTED]' });
+    expect(all[0]).toEqual(entries[2]);
   });
 
   it('fails a narrowed query when any complete canonical stream content is malformed', () => {

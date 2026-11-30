@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { executionProductionFixture, executionReport } from '../../helpers/execution-production-fixture.js';
-import { redactTextForOutbound } from '../../../src/redaction/index.js';
 import { appendCardExecutions } from '../../../src/persistence/card-execution-log.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 import { parseOperatorResponse } from '../../../src/contracts/index.js';
@@ -16,7 +15,7 @@ import {
 
 test.describe.configure({ timeout: 90_000, retries: 0 });
 
-test('compiled plugin observations render the actual authenticated detail result without secret scalar/list values', async ({ page }) => {
+test('compiled plugin observations preserve typed values in authenticated detail without private invocation config', async ({ page }) => {
   const fixture = await executionProductionFixture();
   try {
     // A trusted test-local invocation supplies an explicitly compiled plugin without changing
@@ -45,22 +44,25 @@ test('compiled plugin observations render the actual authenticated detail result
     for (const side of ['input', 'values'] as const) {
       const original = side === 'input' ? observationInputs : observationOutputs;
       expect(observations[side]).toEqual(expect.arrayContaining([
-        { name: 'api_token', type: 'string', value: '[REDACTED]' },
-        { name: 'access_token', type: 'strings', value: ['[REDACTED]', '[REDACTED]'] },
-        { name: 'count_secret', type: 'integer', value: 0 },
-        { name: 'enabled_secret', type: 'boolean', value: false },
-        { name: 'empty_secret', type: 'strings', value: [] },
+        { name: 'api_token', type: 'string', value: original.api_token },
+        { name: 'access_token', type: 'strings', value: original.access_token },
+        { name: 'count_secret', type: 'integer', value: original.count_secret },
+        { name: 'enabled_secret', type: 'boolean', value: original.enabled_secret },
+        { name: 'empty_secret', type: 'strings', value: original.empty_secret },
         { name: 'label', type: 'string', value: original.label },
         { name: 'labels', type: 'strings', value: original.labels },
         { name: 'count', type: 'integer', value: original.count },
         { name: 'enabled', type: 'boolean', value: true },
         { name: 'empty', type: 'strings', value: [] },
+        { name: 'note', type: 'string', value: original.note },
+        { name: 'notes', type: 'strings', value: original.notes },
       ]));
     }
     for (const canary of [...observationCanaries.input, ...observationCanaries.output]) {
       expect(raw.toString()).toContain(canary);
-      await expect(page.getByTestId('execution-detail')).not.toContainText(canary);
+      await expect(rendered).toContainText(canary);
     }
+    await expect(page.getByTestId('execution-detail')).not.toContainText('PRIVATE-OBSERVATION-CONFIG');
     expect(readFileSync(path)).toEqual(raw);
     expect(fixture.counts()).toEqual({ workflowCalls: 0, providerCalls: 0 });
   } finally {
@@ -68,7 +70,7 @@ test('compiled plugin observations render the actual authenticated detail result
   }
 });
 
-test('real production server: action and hook evidence, confidential file download, real conversation retained', async ({
+test('real production server: action and hook evidence, exact text preview and download, real conversation retained', async ({
   page,
 }) => {
   const fixture = await executionProductionFixture();
@@ -92,25 +94,17 @@ test('real production server: action and hook evidence, confidential file downlo
     await detail.getByRole('button', { name: 'stdout', exact: true }).first().click();
     await expect(page.getByTestId('execution-file-preview')).toContainText('ACTUAL-ACTION-OUTPUT');
     await expect(page.getByTestId('execution-file-preview')).toContainText('你好世界🌍🚀😀');
-    await expect(page.getByTestId('execution-file-preview')).not.toContainText(
-      'stdout-record-private-canary',
-    );
     await expect
       .poll(() => page.getByTestId('execution-file-preview').textContent())
-      .toBe(redactTextForOutbound(executionReport));
+      .toBe(executionReport);
     const download = page.waitForEvent('download');
     await detail
-      .getByRole('button', { name: 'Download redacted text', exact: true })
+      .getByRole('button', { name: 'Download text', exact: true })
       .first()
       .click();
     const downloaded = await download;
     expect(downloaded.suggestedFilename()).toBe('execution-output.txt');
-    const downloadedText = readFileSync((await downloaded.path())!, 'utf8');
-    expect(downloadedText).toContain('ACTUAL-ACTION-OUTPUT');
-    expect(downloadedText).not.toContain('stdout-record-private-canary');
-    expect(downloadedText).toBe(redactTextForOutbound(executionReport));
-    expect(downloadedText.startsWith('\uFEFF')).toBe(true);
-    expect(downloadedText).toContain('\r\n你好\r\n你好世界🌍🚀😀\r\n');
+    expect(readFileSync((await downloaded.path())!)).toEqual(Buffer.from(executionReport, 'utf8'));
     await facet
       .getByRole('button', { name: /after_activation_commit hook.*invocation_started/u })
       .click();
@@ -160,7 +154,19 @@ test('real production server: action and hook evidence, confidential file downlo
     const report = page.getByTestId('facet-records').locator('.document-frame').filter({ hasText: 'check-report.md' });
     await expect(report).toContainText('Action output · shell.run · command-stdout · check · passed');
     await expect(report.getByRole('link', { name: 'Latest accepted v1' })).toBeVisible();
-    await expect(report).not.toContainText('stdout-record-private-canary');
+    await expect(report).toContainText('api_key: stdout-record-private-canary');
+    const headers = { authorization: `Bearer ${fixture.token}` };
+    const record = await page.request.get(`${fixture.origin}/api/cards/project/records/check-report.md`, { headers });
+    expect(record.status()).toBe(200);
+    expect(parseOperatorResponse('cards.records.get', 200, await record.json()).record.accepted?.content).toBe(executionReport);
+
+    const path = '.saivage/cards/project/check-report.md';
+    const fileQuery = new URLSearchParams({ path });
+    const file = await page.request.get(`${fixture.origin}/api/files/content?${fileQuery}`, { headers });
+    expect(file.status()).toBe(200);
+    expect(parseOperatorResponse('files.content', 200, await file.json())).toMatchObject({
+      path, content: executionReport, size: Buffer.byteLength(executionReport), redacted: false, sensitivity: 'normal',
+    });
   } finally {
     await fixture.close();
   }
@@ -176,7 +182,7 @@ for (const [outcome, exitCode, deadline] of [['failed', 9, false], ['timed_out',
       const report = page.getByTestId('facet-records').locator('.document-frame').filter({ hasText: 'check-report.md' });
       await expect(report).toContainText(`Action output · shell.run · command-stdout · check · ${outcome}`);
       await expect(report).toContainText('ACTUAL-ACTION-OUTPUT');
-      await expect(report).not.toContainText('stdout-record-private-canary');
+      await expect(report).toContainText('api_key: stdout-record-private-canary');
       await expect(report).not.toContainText('DISTINCT-STDERR-ONLY');
       await expect(report.getByRole('link', { name: 'Latest accepted v1' })).toBeVisible();
       await report.getByRole('button', { name: 'History', exact: true }).click();

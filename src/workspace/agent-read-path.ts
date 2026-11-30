@@ -3,6 +3,16 @@ import { isAbsolute, relative, resolve } from 'node:path';
 
 import { hasParentPathSegment, looksLikeSecretPath } from './file-access-security.js';
 
+export function isSelectedConfigPath(
+  absolutePath: string,
+  selectedConfigPath: string,
+  realPath?: string,
+): boolean {
+  const requested = resolve(absolutePath);
+  const selected = resolve(selectedConfigPath);
+  return requested === selected || (realPath ?? realpathSync(requested)) === realpathSync(selected);
+}
+
 export function isWithinReadRoot(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);

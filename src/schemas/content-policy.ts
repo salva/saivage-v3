@@ -8,7 +8,7 @@ export const CONTENT_POLICY_RETRY_TEXT =
 
 export const contentPolicyRefusalContentSchema = z
   .object({
-    version: z.literal(1),
+    version: z.literal(2),
     type: z.literal('content_policy_refusal'),
     source_input_id: z.string().uuid(),
     candidate: z
@@ -19,6 +19,7 @@ export const contentPolicyRefusalContentSchema = z
       })
       .strict(),
     provider_response: z.string(),
+    public_response_override: z.string().nullable(),
   })
   .strict();
 

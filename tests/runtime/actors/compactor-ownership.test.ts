@@ -32,7 +32,7 @@ describe('ConversationLLMActor compaction ownership', () => {
       const projection = [agentMessageSchema.parse({ id: 'projected', session_id: 'agent:planner:project', role: 'system', kind: 'text', content: 'canonical compacted projection', context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, round_id: 'r-compacted-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-07-16T00:00:00.000Z' })];
       const compact = jest.fn<CompactorPort['compact']>(async () => ({ kind: 'compacted', summaryRefusal: null, providerConversation: { sourceSessionId: 'agent:planner:project', messages: projection }, compactionMessage: projection[0]!, estimatedProviderMessageTokens: 1 }));
       const compactor: CompactorPort = { shouldCompact: () => true, compact };
-      const providerInput = jest.fn(async (_input: LlmInvocationInput, _signal: AbortSignal): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'done' }, provider_exchanges: [] }));
+      const providerInput = jest.fn(async (_input: LlmInvocationInput, _signal: AbortSignal): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const provider = scriptedAdmissionProvider<PreparedLlmInvocationInput>(providerInput);
       const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: ownerRoot }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer((input, _admitted, signal) => providerInput(input, signal)) });
       await actor.turn(input(), undefined, terminalHandoff);
@@ -67,8 +67,8 @@ describe('ConversationLLMActor compaction ownership', () => {
         }),
       };
       const changes = jest.fn();
-      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'done' }, provider_exchanges: [] }));
-      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: changes, compactor, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [] })) });
+      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
+      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: changes, compactor, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       const turn = actor.turn(input(), undefined, terminalHandoff);
       const compactArgs = await capturedArgs;
       expect(actor.compactionProgress()).toEqual(expect.objectContaining({ strategy: 'preventive', foldsDone: 0, foldInFlight: false }));
@@ -90,8 +90,8 @@ describe('ConversationLLMActor compaction ownership', () => {
     try {
       const changes = jest.fn();
       const compactor: CompactorPort = { shouldCompact: () => true, compact: jest.fn<CompactorPort['compact']>(async (args) => { args.progress.foldStarted(); throw new PublicationOutcomeUnknownError(); }) };
-      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'unused' }, provider_exchanges: [] }));
-      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: { publicationOutcomeUnknown(): never { throw delivered; } }, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: changes, compactor, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [] })) });
+      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
+      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: { publicationOutcomeUnknown(): never { throw delivered; } }, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: changes, compactor, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       await expect(actor.turn(input(), undefined, terminalHandoff)).rejects.toBe(delivered);
       expect(actor.compactionProgress()).toEqual(expect.objectContaining({ foldsDone: 0, foldInFlight: true }));
       expect(changes).toHaveBeenCalledTimes(3); // arming, compaction start, fold start
@@ -102,9 +102,9 @@ describe('ConversationLLMActor compaction ownership', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-compaction-progress-clear-'));
     initProjectTree(root);
     try {
-      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'unused' }, provider_exchanges: [] }));
+      const provider = scriptedAdmissionProvider(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const failed = new Error('summary failed');
-      const failingActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); throw failed; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [] })) });
+      const failingActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); throw failed; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       await expect(failingActor.turn(input(), undefined, terminalHandoff)).rejects.toBe(failed);
       expect(failingActor.compactionProgress()).toBeNull();
 
@@ -112,7 +112,7 @@ describe('ConversationLLMActor compaction ownership', () => {
       const held = new Promise<void>((resolve) => { release = resolve; });
       let markStarted!: () => void;
       const started = new Promise<void>((resolve) => { markStarted = resolve; });
-      const disposedActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); markStarted(); await held; return { kind: 'compacted', summaryRefusal: null, providerConversation: args.input.providerConversation, estimatedProviderMessageTokens: 0 }; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [] })) });
+      const disposedActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); markStarted(); await held; return { kind: 'compacted', summaryRefusal: null, providerConversation: args.input.providerConversation, estimatedProviderMessageTokens: 0 }; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       const turn = disposedActor.turn(input(), undefined, terminalHandoff);
       await started;
       expect(disposedActor.compactionProgress()?.foldInFlight).toBe(true);
@@ -136,8 +136,8 @@ describe('ConversationLLMActor compaction ownership', () => {
       const providerInputs: LlmInvocationInput[] = [];
       const providerScript = async (value: LlmInvocationInput) => {
         providerInputs.push(value);
-        if (++calls === 1) return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'call-1', type: 'function' as const, function: { name: 'read', arguments: '{}' } }] }, provider_exchanges: [] };
-        return { result: { kind: 'message' as const, content: 'done' }, provider_exchanges: [] };
+        if (++calls === 1) return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'call-1', type: 'function' as const, function: { name: 'read', arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+        return { result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       };
       const provider = scriptedAdmissionProvider(providerScript);
       const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer(providerScript) });
@@ -166,7 +166,7 @@ describe('ConversationLLMActor compaction ownership', () => {
       const checked: LlmInvocationInput[] = [];
       const compactor: CompactorPort = { shouldCompact: (value) => { checked.push(value); return false; }, compact: jest.fn() as never };
       let calls = 0;
-      const providerScript = async () => ({ result: { kind: 'message' as const, content: ++calls === 1 ? 'plain' : 'repaired' }, provider_exchanges: [] });
+      const providerScript = async () => ({ result: { kind: 'message' as const, content: ++calls === 1 ? 'plain' : 'repaired' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion);
       const provider = scriptedAdmissionProvider(providerScript);
       const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer(providerScript) });
       await actor.turn(first, undefined, terminalHandoff);
@@ -236,7 +236,7 @@ describe('ConversationLLMActor compaction ownership', () => {
       const serializeSummaryRequest = jest.fn(deterministicSummarySerialization);
       const completeTurn = jest.fn(async (): Promise<ProviderTurnCompletion> => {
         if (completeTurn.mock.calls.length === 1)
-          return { result: { kind: 'message', content: 'S'.repeat(11_900) }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: 'S'.repeat(11_900) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         throw failure;
       });
       const projectProviderExchanges = jest.fn();

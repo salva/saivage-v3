@@ -69,7 +69,7 @@
       <div v-else-if="viewedFile" class="viewer-content">
         <button v-if="'image' in viewedFile" @click="imagePath = viewedFilePath">Inspect image · Current source</button>
         <template v-else>
-        <StatusBanner v-if="viewedFile.redacted" class="viewer-redaction-notice" tone="neutral" message="Sensitive values were redacted by the server." />
+        <StatusBanner v-if="viewedFile.sensitivity === 'sensitive-redacted'" class="viewer-redaction-notice" tone="neutral" message="This effective configuration view masks configured secret fields." />
         <CodeBlock v-if="isJsonContent" :code="viewedFile.content" language="json" copyable />
         <DocumentFrame v-else-if="isMarkdownContent" :title="viewedFilePath" :name="viewedFilePath">
           <MarkdownText :source="viewedFile.content" />

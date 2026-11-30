@@ -17,6 +17,9 @@ import type { LlmToolInvocationContext } from '../../src/runtime/runtime-api.js'
 import type { AgentName } from '../../src/schemas/index.js';
 import type { CardService } from '../../src/cards/store-api.js';
 import { isReadBlocked } from '../../src/workspace/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
+import { replacementTempPath } from '../../src/persistence/replace-file.js';
+import { buildScopedPathUrl } from '../../src/contracts/scoped-path-url.js';
 
 const roots: string[] = [];
 function root() { const path = mkdtempSync(join(tmpdir(), 'saivage-image-test-')); roots.push(path); return path; }
@@ -108,7 +111,7 @@ describe('explicit immutable workspace image observations', () => {
     const projectRoot = root();
     const outside = root();
     const bytes = await png(10, 10);
-    const ctx = { authority: testWorkspaceAuthority('project'), projectRoot, cardId: 'project', agentName: 'executor' as AgentName };
+    const ctx = { authority: testWorkspaceAuthority('project'), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor' as AgentName };
     for (const path of ['screen.png', '.saivage/work/screen.png', '.saivage/work/cards/project/tmp/screen.png']) {
       mkdirSync(join(projectRoot, path, '..'), { recursive: true }); writeFileSync(join(projectRoot, path), bytes);
     }
@@ -125,11 +128,37 @@ describe('explicit immutable workspace image observations', () => {
       expect(() => readWorkspaceImageSource(ctx, path, MAX_IMAGE_SOURCE_BYTES)).toThrow();
   });
 
+  it('refuses selected image bytes through an alias and refuses an exact decoded publication spelling', async () => {
+    const projectRoot = root();
+    const work = join(projectRoot, '.saivage/work');
+    mkdirSync(work, { recursive: true });
+    const shaped = replacementTempPath('screen.dotted #.png', '12345678-1234-4abc-8def-123456789abc');
+    const near = `${shaped}.other`;
+    const bytes = await png(10, 10);
+    const selected = join(work, 'custom-settings.png');
+    writeFileSync(selected, bytes);
+    writeFileSync(join(work, near), bytes);
+    symlinkSync(selected, join(work, 'selected-alias.png'));
+    const tool = workspaceToolBinders.find(({ name }) => name === 'view_image')!.bind({
+      projectRoot, selectedConfigPath: selected, agentName: 'executor',
+      cardId: 'project', authority: testWorkspaceAuthority('project'),
+    });
+    const invoke = (name: string) => tool.executor({ path: buildScopedPathUrl('work', [name]) },
+      new AbortController().signal, testLlmToolInvocationContext({ toolName: 'view_image' }));
+    for (const name of [shaped, 'custom-settings.png', 'selected-alias.png']) {
+      const denied = await invoke(name);
+      expect(denied).not.toHaveProperty('producedContent');
+      expect(settleToolActionOutcome(settleToolExecutionForLlm(denied, testLlmToolInvocationContext()).providerOutcome)
+        .providerResult).toMatchObject({ success: false, error: 'Raw file content is unavailable.' });
+    }
+    expect(await invoke(near)).toHaveProperty('producedContent.blocks.0.type', 'image');
+  });
+
   it.each(['agent:executor:project', 'agent:analyst:global'] as const)('publishes under exact %s owner, retains pixels after source deletion, and fails strict selected use', async (sessionId) => {
     const projectRoot = root();
     const source = await png(30, 20); writeFileSync(join(projectRoot, 'screen.png'), source);
     const binder = (sessionId === 'agent:analyst:global' ? globalWorkspaceObservationToolBinders : workspaceToolBinders).find((tool) => tool.name === 'view_image')!;
-    const tool = binder.bind({ authority: testWorkspaceAuthority(), projectRoot, cardId: 'project', agentName: 'executor' as AgentName, store: {} as CardService });
+    const tool = binder.bind({ authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor' as AgentName, store: {} as CardService });
     const execution = await tool.executor({ path: 'screen.png' }, new AbortController().signal, { sessionId } as unknown as LlmToolInvocationContext);
     const result = settleToolActionOutcome(settleToolExecutionForLlm(execution, testLlmToolInvocationContext({ sessionId })).providerOutcome).providerResult;
     expect(result.success).toBe(true);
@@ -154,7 +183,7 @@ describe('explicit immutable workspace image observations', () => {
 
   it('keeps image-free failures without requiring a fabricated invocation', async () => {
     const projectRoot = root(); writeFileSync(join(projectRoot, 'bad.png'), 'not pixels');
-    const tool = workspaceToolBinders.find((tool) => tool.name === 'view_image')!.bind({ authority: testWorkspaceAuthority(), projectRoot, agentName: 'executor' as AgentName });
+    const tool = workspaceToolBinders.find((tool) => tool.name === 'view_image')!.bind({ authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'executor' as AgentName });
     expect((await tool.executor({ path: 'bad.png' }, new AbortController().signal)).providerOutcome).toMatchObject({kind:'failed'});
     const execution = await tool.executor({ path: 'bad.png' }, new AbortController().signal, { sessionId: 'agent:executor:project' } as unknown as LlmToolInvocationContext);
     expect(settleToolActionOutcome(execution.providerOutcome).providerResult).toMatchObject({ success: false });

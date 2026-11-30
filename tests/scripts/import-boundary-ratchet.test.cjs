@@ -249,7 +249,7 @@ test('overlapping prohibitions select exactly one precedence rule per occurrence
     ['server', 'server/internal.js'],
     ['redaction', 'schemas/index.js'],
     ['redaction', 'contracts/index.js'],
-    ['redaction', 'redaction/text.js'],
+    ['redaction', 'redaction/url.js'],
   ]) {
     const source = `src/${owner}/consumer.ts`;
     writeFileSync(path.join(root, 'scripts/import-boundary-baseline.json'), baseline(0, digest([])));

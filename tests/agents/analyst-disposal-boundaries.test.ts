@@ -141,9 +141,9 @@ describe('Analyst application-disposal ownership boundaries', () => {
       surface,
       completeTurn: async () => {
         calls += 1;
-        if (calls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'invalid-summary-position', type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ id: 'project', section: 'summary', position: { item_index: 0, item_byte_offset: 0 } }) } }] }, provider_exchanges: [] };
-        if (calls === 2) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'valid-summary', type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ id: 'project', section: 'summary' }) } }] }, provider_exchanges: [] };
-        return { result: { kind: 'message', content: 'Observation complete.' }, provider_exchanges: [] };
+        if (calls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'invalid-summary-position', type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ id: 'project', section: 'summary', position: { item_index: 0, item_byte_offset: 0 } }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+        if (calls === 2) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'valid-summary', type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ id: 'project', section: 'summary' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+        return { result: { kind: 'message', content: 'Observation complete.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
 
@@ -300,11 +300,12 @@ function createFixture(options: {
     ? { agentName: 'analyst', tools: new Map([[definition.name, definition]]), providers: [{ providerName: 'test', tools: [definition] }] }
     : { agentName: 'analyst', tools: new Map(), providers: [] });
   const completeTurn = jest.fn(options.completeTurn ?? (async (): Promise<ProviderTurnCompletion> => {
-    if (!options.toolName) return { result: { kind: 'message', content: 'unexpected provider admission' }, provider_exchanges: [] };
+    if (!options.toolName) return { result: { kind: 'message', content: 'unexpected provider admission' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     return {
       result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: options.toolName, arguments: '{}' } }] },
+      chatFinishControl: 'absent',
       provider_exchanges: [],
-    };
+    } satisfies ProviderTurnCompletion;
   }));
   const providerExchangeOwner = new InvocationService({
     projectRoot,
@@ -377,7 +378,7 @@ function createFixture(options: {
 }
 
 function toolCall(id: string, name: string): ProviderTurnCompletion {
-  return { result: { kind: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name, arguments: '{}' } }] }, provider_exchanges: [] };
+  return { result: { kind: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name, arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] };
 }
 
 function providerFailure(inputId: string): ProviderTurnFailure {

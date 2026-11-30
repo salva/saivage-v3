@@ -154,15 +154,13 @@ See [exact activation and instruction evidence](../runbook/evidence.md#exact-act
 
 ## Files and System
 
-![Disposable Files fixture listing virtual root-card records and previewing its fictional brief with server-redaction notice.](/screenshots/files.png)
-
-*Files presents admitted virtual card documents and projected content, not the
-physical persistence layout or unrestricted secret-bearing files.*
-
-Files also supports admitted ordinary project content. Directory observations can
-age; refresh when needed. Generated card/record paths are virtual projections.
-Private configuration, provider diagnostics and repair attic are not a raw-file
-escape hatch. Images use explicit current-source inspection, not text preview.
+In **Files**, open a virtual root-card record to see its selected prose: the
+current draft if one is open, or the selected accepted content. Ordinary record
+and work previews do not show a masking notice. The notice is only for the
+effective configuration projection; it is not a safety check on ordinary text.
+Directory observations can age; refresh when needed. Generated card/record paths
+are virtual projections. Private configuration, provider diagnostics and repair
+attic are not available as raw files. Images use explicit current-source inspection.
 
 ![System Provider availability fixture showing four synthetic local model candidates and process-local availability text.](/screenshots/system-provider-availability.png)
 

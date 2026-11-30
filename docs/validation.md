@@ -232,13 +232,23 @@ CI jobs described above; no skipped native check counts as success.
 ## Optional native source observations
 
 Focused source tests cover strict input contracts, safe preparation, actual HTTP
-catalog-root joins, channel failures, caller filtering and redaction. These are
+catalog-root joins, channel failures, caller filtering and protected attribution. These are
 not native functional qualification. Controlled HTTP tests separately cover
 carrier election/fetch/impl→body→text projection, metadata loss in both
-destination orders, redaction-before-caps and the real15s whole-query deadline at
+destination orders, whole shared-body omission for protected attribution before
+member filtering, exact independent ordinary carriers (`transformed:false`),
+separate excerpt/output truncation and the real15s whole-query deadline at
 catalog/mapping/search stalls without borrowing a caller timeout. Retain abort
 regressions. Excerpts remain file-level references with unavailable coordinates;
 joined/capped line windows do not establish exact source ranges.
+
+Keep the named browser witness `observed result opens exact Files source preview`
+separate from the controlled protocol and opt-in native qualification. The
+synthetic result shows postfilter starvation without output truncation and
+opens the exact admitted member in Files with `preview=source` and no root
+override. The preview is independently returned source text, not the excerpt.
+Neither this browser case nor release validation substitutes for the opt-in
+native journey with matching compiled Saivage inputs.
 
 ### Selected native build qualification
 
@@ -649,11 +659,13 @@ own fallback may warn about an overdue worker; complete canonical stages with
 natural npm exit 0 pass even with that warning. No warning is not proof of leak-free
 cleanup or attribution of a past teardown fault.
 
-The isolated redaction suite runs fresh and fixed-warm-up child cases with a
-5000-ms wall-time assertion after import and warm-up, including assertions and
-preview hashes. The child has a 15-second startup-inclusive subprocess timeout;
-each Jest case has a 20-second budget. Bounded classifier attribution can help
-investigate a failure, but CPU measurements do not replace the wall gate or give
+The isolated `test:redaction-progress` suite exercises long ordinary strings
+through actual settlement and record excerpt owners in fresh and fixed-warm-up
+child cases. It checks exact settled bytes and excerpt bytes/omission counts
+under a 5000-ms wall-time assertion after import and any warm-up. The child's
+startup-inclusive subprocess timeout is 15 seconds; each Jest case has a
+20-second budget. This partition stays separate from ordinary backend and
+terminal-child cases. CPU measurements do not replace the wall gate or give
 a machine-independent timing guarantee.
 
 ### Online work GC status coverage

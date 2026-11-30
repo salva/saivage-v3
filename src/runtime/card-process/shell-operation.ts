@@ -1,15 +1,12 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
-import { isSecretKey, redactTextForOutbound } from '../../redaction/index.js';
 import type { OperationDefinition } from './operation-contract.js';
 
+const RESERVED_ENV_NAME =
+  /(?:\b(?:apiKey|apiToken|botToken|accessToken|refreshToken|(?:api_)?key|token|authorization|secret|password|credential|credentials?|cookie|set-cookie|auth)|[A-Z](?:Token|Key|Secret|Password)|_(?:key|token|secret|password))\b/i;
 const safeLiteral = z
   .string()
-  .refine((value) => Buffer.byteLength(value) <= 4096, 'Shell literal exceeds 4096 bytes.')
-  .refine(
-    (value) => redactTextForOutbound(value) === value,
-    'Shell configuration is not a secret delivery channel.',
-  );
+  .refine((value) => Buffer.byteLength(value) <= 4096, 'Shell literal exceeds 4096 bytes.');
 const relativePath = z
   .string()
   .min(1)
@@ -32,7 +29,8 @@ export const shellOperationConfigSchema = z
           .string()
           .regex(/^[A-Za-z_][A-Za-z0-9_]*$/u)
           .refine(
-            (name) => !isSecretKey(name) && name !== 'PROJECT_ROOT' && name !== 'SAIVAGE_ROOT',
+            (name) =>
+              !RESERVED_ENV_NAME.test(name) && name !== 'PROJECT_ROOT' && name !== 'SAIVAGE_ROOT',
             'Shell env cannot carry secrets or override root variables.',
           ),
         safeLiteral,

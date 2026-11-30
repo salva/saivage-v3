@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createAnalystOperationSurface } from '../../src/application/analyst-operation-surface.js';
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { invokeTool } from '../../src/tools/invocation.js';
@@ -21,14 +21,24 @@ const tools = process.env.SAIVAGE_QUALITY_NATIVE_ROOT;
 const scratch = process.env.SAIVAGE_QUALITY_TEST_SCRATCH;
 if (!tools || !scratch) throw new Error('Set explicit provisioned SAIVAGE_QUALITY_NATIVE_ROOT and workspace SAIVAGE_QUALITY_TEST_SCRATCH.');
 const root = mkdtempSync(join(resolve(scratch), 'quality-actions-'));
+const selectedConfigPath = join(root, 'fixtures/selected.yaml');
 let fatal = false;
 const registry = new ManagedProcessGroupRegistry();
 const runner = new ProcessRunner(root, registry, { publicationOutcomeUnknown(error): never { fatal = true; throw error; } });
 try {
   cpSync(join(tools, 'node_modules'), join(root, 'node_modules'), { recursive: true });
   cpSync(join(tools, 'fixtures'), join(root, 'fixtures'), { recursive: true });
+  writeFileSync(selectedConfigPath, '{}\n');
+  symlinkSync(selectedConfigPath, join(root, 'fixtures/source-alias.js'));
+  symlinkSync(selectedConfigPath, join(root, 'fixtures/native-alias.mjs'));
   mkdirSync(join(root, '.saivage/cards/project/records'), { recursive: true });
   const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+  const invoke = (execution: ReturnType<typeof compileActionExecution>, selectedPath = selectedConfigPath) =>
+    invokeOperation({ projectRoot: root, selectedConfigPath: selectedPath, cardId: 'project', execution, inputs: {}, collectOutput: true,
+      binding: { kind: 'node', activation_id: randomUUID(), node_id: 'quality', ordinal: 0 },
+      processRunner: runner, runtimeProcessRootScope: registry.rootScope, signal: new AbortController().signal,
+      retainSettlementFailure(error) { throw error; },
+    });
   for (const [language, suffix, filename] of [
     ['javascript', 'eslint', 'defect.js'], ['typescript', 'eslint', 'defect.ts'], ['python', 'ruff', 'defect.py'],
   ] as const) {
@@ -41,11 +51,7 @@ try {
     };
     const before = readFileSync(join(root, 'fixtures', filename));
     const execution = compileActionExecution({ action: `code-quality.${language}.${suffix}`, contract_version: 1, config, inputs: {} }, workflows.operations, 'node');
-    const result = await invokeOperation({ projectRoot: root, cardId: 'project', execution, inputs: {}, collectOutput: true,
-      binding: { kind: 'node', activation_id: randomUUID(), node_id: 'quality', ordinal: 0 },
-      processRunner: runner, runtimeProcessRootScope: registry.rootScope, signal: new AbortController().signal,
-      retainSettlementFailure(error) { throw error; },
-    });
+    const result = await invoke(execution);
     assert.equal(result.result.outcome, 'findings');
     assert.equal(result.result.values.coverage_complete, true);
     assert.equal(result.completedOutput?.descriptor.source, 'returned-text');
@@ -71,6 +77,7 @@ try {
     // Unused mutation/control services deliberately have no implementation. This
     // actual selected surface must use only Analyst policy and the finite owner.
     const context = { projectRoot: root, store: new CardService(root, toolWorkflows),
+      configAuthority: { path: selectedConfigPath },
       processRunner: runner, processScope: registry.rootScope, qualityProcessParentScope: registry.rootScope, sessionId: 'quality-native-smoke',
       runtime: {},
     } as unknown as Omit<ToolContext, 'actor' | 'surface' | 'policyAgentName' | 'analystMutations'>;
@@ -96,24 +103,47 @@ try {
     assert.deepEqual(readFileSync(join(root, 'fixtures', filename)), before);
   }
   writeFileSync(join(root, 'fixtures/unsupported.txt'), 'This is not JavaScript.');
+  const compileJavaScript = (scope: { source_paths: string[]; exclusions: string[]; native_config?: string }) =>
+    compileActionExecution({ action: 'code-quality.javascript.eslint', contract_version: 1,
+      inputs: {}, config: { cwd: 'fixtures', native_config: 'fixtures/eslint.config.mjs',
+        node_binary: process.execPath, eslint_module: 'node_modules/eslint', timeout_ms: 30000, terminate_grace_ms: 100,
+        ...scope,
+      },
+    }, workflows.operations, 'node');
   for (const selection of [
     { source_paths: ['fixtures/missing.js'], exclusions: [], expected: 'analysis_failed' },
     { source_paths: ['fixtures/unsupported.txt'], exclusions: [], expected: 'analysis_failed' },
     { source_paths: ['fixtures/clean.js'], exclusions: ['fixtures/clean.js'], expected: 'analysis_failed' },
-    { source_paths: ['fixtures/clean.js', 'fixtures/defect.js'], exclusions: ['fixtures/defect.js'], expected: 'clean' },
+    { source_paths: ['fixtures/clean.js', 'fixtures/defect.js'], exclusions: ['fixtures/defect.js'],
+      expected: 'clean', selected: 'fixtures/defect.js', reason: 'excluded' },
+    { source_paths: ['fixtures/clean.js', 'fixtures/selected.yaml'], exclusions: [],
+      expected: 'analysis_failed', selected: 'fixtures/selected.yaml', reason: 'unsupported' },
   ]) {
-    const execution = compileActionExecution({ action: 'code-quality.javascript.eslint', contract_version: 1,
-      inputs: {}, config: { cwd: 'fixtures', native_config: 'fixtures/eslint.config.mjs',
-        node_binary: process.execPath, eslint_module: 'node_modules/eslint', timeout_ms: 30000, terminate_grace_ms: 100,
-        source_paths: selection.source_paths, exclusions: selection.exclusions },
-    }, workflows.operations, 'node');
-    const selected = await invokeOperation({ projectRoot: root, cardId: 'project', execution, inputs: {}, collectOutput: true,
-      binding: { kind: 'node', activation_id: randomUUID(), node_id: 'scope-check', ordinal: 0 },
-      processRunner: runner, runtimeProcessRootScope: registry.rootScope, signal: new AbortController().signal,
-      retainSettlementFailure(error) { throw error; },
-    });
+    const execution = compileJavaScript({ source_paths: selection.source_paths, exclusions: selection.exclusions });
+    const selected = await invoke(execution, selection.selected ? join(root, selection.selected) : selectedConfigPath);
     assert.equal(selected.result.outcome, selection.expected);
     assert.equal(selected.result.values.coverage_complete, selection.expected === 'clean');
+    if (selection.reason) {
+      assert.equal(selected.result.values.analyzed_files, 1);
+      assert.equal(selected.result.values.finding_count, 0);
+      const path = join(root, '.saivage/work/quality', selected.invocationId, 'metadata.json');
+      const metadata = JSON.parse(readFileSync(path, 'utf8'));
+      assert.deepEqual(metadata.skipped, [{ path: selection.selected, reason: selection.reason }]);
+      assert.deepEqual(metadata.input_hashes.map((input: { path: string }) => input.path), ['fixtures/eslint.config.mjs']);
+    }
+  }
+  for (const scope of [
+    { source_paths: ['fixtures/source-alias.js'], exclusions: [] },
+    { source_paths: ['fixtures/clean.js'], exclusions: [], native_config: 'fixtures/native-alias.mjs' },
+  ]) {
+    const before = readCardExecutions(root, 'project').length;
+    await assert.rejects(invoke(compileJavaScript(scope)), /unavailable for raw content/);
+    const rows = readCardExecutions(root, 'project').slice(before);
+    assert.deepEqual(rows.map((row) => row.kind), ['invocation_started', 'invocation_finished']);
+    const finish = rows[1];
+    assert(finish?.kind === 'invocation_finished');
+    assert.equal(finish.process, null);
+    assert.deepEqual(finish.files, []);
   }
   console.log('Three compiled quality actions and external tools plus missing/unsupported/excluded scope cases passed actual native execution.');
 } finally {

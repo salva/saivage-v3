@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, expect, test, jest } from '@jest/globals';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
@@ -137,8 +139,9 @@ function call(id: string, name: string, args: object) {
         { id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } },
       ],
     },
+    chatFinishControl: 'absent',
     provider_exchanges: [],
-  };
+  } satisfies ProviderTurnCompletion;
 }
 
 function captureComposition(name: string, value: unknown) {
@@ -162,7 +165,7 @@ test.each(['blocked', 'source_ready'] as const)(
       ...testAutonomousCompaction,
       workflows: f.workflows,
       retrieval: createObservedCollections(f.root),
-      projectRoot: f.root,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root,
       actorStore: f.store,
       conversations: { projectRoot: f.root },
       runtimeGate: new RuntimeGate(),
@@ -313,12 +316,12 @@ test.each(['repeat', 'ordinary-publication-failure', 'stop-after-publication', '
       summarizerProvider:{...testAutonomousCompaction.summarizerProvider,serializeSummaryRequest:deterministicSummarySerialization,
         completeTurn:async(input:Parameters<typeof testAutonomousCompaction.summarizerProvider.completeTurn>[0])=>{
           preparedRenders.push({kind:'summary',input});
-          return {result:{kind:'message' as const,content:'Historical diagnostic said ready/done/replan/source_ready, but correction stopped with partial work preserved. Diagnostic observations are historical evidence, not acceptance. Original c2 remains to reconstruct alongside parent-only changes.'},provider_exchanges:[]};
+          return {result:{kind:'message' as const,content:'Historical diagnostic said ready/done/replan/source_ready, but correction stopped with partial work preserved. Diagnostic observations are historical evidence, not acceptance. Original c2 remains to reconstruct alongside parent-only changes.'},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;
         },projectProviderExchanges:()=>{}},
     }:{}),
     workflows: f.workflows,
     retrieval: createObservedCollections(f.root),
-    projectRoot: f.root,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root,
     actorStore: f.store,
     conversations: { projectRoot: f.root },
     runtimeGate: new RuntimeGate(),
@@ -510,7 +513,7 @@ test('actual urgent correction reentry prepares the surviving source task before
   let entered!:()=>void,finished!:()=>void,turn=0;
   const first=new Promise<void>(r=>{entered=r;}),stopped=new Promise<void>(r=>{finished=r;});
   const supervisor=createSupervisorRuntimeApi({...testAutonomousCompaction,workflows:f.workflows,retrieval:createObservedCollections(f.root),
-    projectRoot:f.root,actorStore:f.store,conversations:{projectRoot:f.root},runtimeGate:new RuntimeGate(),processRunner:f.processes.processRunner,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot:f.root,actorStore:f.store,conversations:{projectRoot:f.root},runtimeGate:new RuntimeGate(),processRunner:f.processes.processRunner,
     runtimeProcessRootScope:f.processes.runtimeProcessRootScope,promptTemplates:createPromptTemplateRegistry(f.workflows),fatalPort:testApplicationFatalPort,
     freshness:NO_FRESHNESS_EFFECTS,runtimeStatusChanged:status=>{if(status==='stopped'&&['blocked','failed'].includes(f.store.read('project')!.lifecycle.status))finished();},
     provider:scriptedAdmissionProvider(async(input,signal)=>{
@@ -549,7 +552,7 @@ test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fab
     ...testAutonomousCompaction,
     workflows: f.workflows,
     retrieval: createObservedCollections(f.root),
-    projectRoot: f.root,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root,
     actorStore: f.store,
     conversations: { projectRoot: f.root },
     runtimeGate: new RuntimeGate(),
@@ -624,7 +627,7 @@ test.each(['root', 'surviving'] as const)(
       ...testAutonomousCompaction,
       workflows: f.workflows,
       retrieval: createObservedCollections(f.root),
-      projectRoot: f.root,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root,
       actorStore: f.store,
       conversations: { projectRoot: f.root },
       runtimeGate: new RuntimeGate(),

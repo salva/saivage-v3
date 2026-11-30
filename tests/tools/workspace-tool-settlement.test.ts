@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
@@ -10,16 +11,20 @@ import { analystWorkspaceToolBinders, globalWorkspaceObservationToolBinders, wor
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { invokeToolForLlm, llmToolDefinition } from '../../src/tools/invocation.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
-import { settleToolResultForConversation } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResult, settleToolResultForConversation } from '../../src/runtime/actors/llm-delivery-log.js';
+import { readConversation } from '../../src/persistence/session-api.js';
+import { projectCanonicalConversationRow } from '../../src/application/read-models/canonical-conversation-outbound.js';
+import { projectToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
 import { canonicalJson } from '../../src/schemas/index.js';
 import { projectDynamicForOutbound } from '../../src/redaction/dynamic.js';
 import { PublicationOutcomeUnknownError } from '../../src/contracts/index.js';
 import { readProject } from '../../src/tools/project-file-tools.js';
 import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
 import { admitRecordMutation, mutateRecord } from '../../src/application/record-mutation-service.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 function recordBinding(store: CardService, agent = 'planner') {
-  return { authority: { anchorCardId: 'project', tools: store.workflows.agents.get(agent)!.tools }, recordMutations: {
+  return { selectedConfigPath: TEST_SELECTED_CONFIG_PATH, authority: { anchorCardId: 'project', tools: store.workflows.agents.get(agent)!.tools }, recordMutations: {
     admit: (request: Parameters<typeof admitRecordMutation>[1]) => admitRecordMutation(store, request),
     mutate: (request: Parameters<typeof mutateRecord>[1]) => mutateRecord(store, request),
   } };
@@ -29,6 +34,49 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('workspace tool settlement', () => {
+  const publicLine = 'apiKey: ordinary-line';
+  it.each([
+    ['read', { path: 'src/settings.yaml' }, { success: false, error: 'Raw file content is unavailable.' }],
+    ['grep', { path: 'src', pattern: 'only-at-selected' }, { success: true, data: { matches: { total: 0, items: [] } } }],
+    ['read', { path: 'src/ordinary.txt' }, { success: true, data: { content: { content: publicLine } } }],
+    ['grep', { path: 'src', pattern: 'apiKey:' }, { success: true, data: { matches: { total: 1, items: [{ preview: publicLine }] } } }],
+  ] as const)('settles, delivers and reopens %s observation %j', async (name, args, expected) => {
+    const root = mkdtempSync(join(tmpdir(), 'workspace-selected-settlement-')); roots.push(root);
+    initProjectTree(root);
+    mkdirSync(join(root, 'src'));
+    const selectedConfigPath = join(root, 'src/settings.yaml');
+    const privateLine = 'apiKey: inert-only-at-selected-source';
+    writeFileSync(selectedConfigPath, privateLine);
+    writeFileSync(join(root, 'src/ordinary.txt'), publicLine);
+    const store = new CardService(root);
+    const surface = buildInvocationSurfaceFixture('planner', [
+      bindToolProvider('workspace', workspaceToolBinders, {
+        projectRoot: root, selectedConfigPath, cardId: 'project', agentName: 'planner', store,
+        authority: testWorkspaceAuthority('project'),
+      }),
+    ]);
+    const sessionId = 'agent:planner:project' as const;
+    const inputId = randomUUID();
+    const toolCallId = randomUUID();
+    const definition = surface.tools.get(name)!;
+    const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
+    const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input,
+      { id: toolCallId, type: 'function', function: { name, arguments: JSON.stringify(args) } }, resultPolicy);
+    const settlement = await invokeToolForLlm(surface, name, args,
+      testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: name }));
+    const facts = appendToolResult({ projectRoot: root }, {
+      session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+      tool_name: name, resultPolicy, settlement,
+    });
+    expect(facts.settledResultBytes).not.toContain(privateLine);
+    expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
+    const row = readConversation(root, sessionId).physicalRows.at(-1)!;
+    expect(row).toMatchObject({ kind: 'tool_result', tool_call_id: toolCallId, content: facts.settledResultBytes });
+    const projected = projectCanonicalConversationRow(row, projectToolInvocation);
+    expect(JSON.parse(projected.content)).toMatchObject(expected);
+    expect(facts.providerResult).toMatchObject(expected);
+  });
   it('preserves logical current/historical/absent record observations without giving physical paths provenance', async () => {
     const root = mkdtempSync(join(tmpdir(), 'workspace-read-provenance-')); roots.push(root); initProjectTree(root);
     const store = new CardService(root); const ctx = { ...recordBinding(store), projectRoot: root, cardId: 'project', agentName: 'planner' as const, store };
@@ -65,7 +113,7 @@ describe('workspace tool settlement', () => {
     const store = new CardService(root);
     const providers = [
       { actor: 'executor', provider: bindToolProvider('workspace', workspaceToolBinders, { ...recordBinding(store, 'executor'), projectRoot: root, cardId: 'project', agentName: 'executor', store }) },
-      { actor: 'analyst', provider: bindToolProvider('workspace', globalWorkspaceObservationToolBinders, { authority: testWorkspaceAuthority(), projectRoot: root, agentName: 'analyst', store }) },
+      { actor: 'analyst', provider: bindToolProvider('workspace', globalWorkspaceObservationToolBinders, { authority: testWorkspaceAuthority(), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst', store }) },
     ] as const;
     for (const { actor, provider } of providers) {
       const surface = buildInvocationSurfaceFixture(actor, [provider]);
@@ -74,11 +122,12 @@ describe('workspace tool settlement', () => {
         const definition = surface.tools.get(name)!;
         const facts = settleToolResultForConversation(name, compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate), result);
         expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
-        expect(facts.settledResultBytes).not.toContain(sentinel);
         expect(facts.settledResultBytes).not.toContain('private-source-sentinel');
         return facts.providerResult as { success: boolean; data: any };
       };
-      expect((await invoke('read', { path: join(sibling, 'a.txt') })).success).toBe(true);
+      expect(await invoke('read', { path: join(sibling, 'a.txt') })).toMatchObject({
+        success: true, data: { content: { content: `needle a.txt ${sentinel}` } },
+      });
       for (const name of ['glob', 'grep']) {
         let position: { item_index: number; item_byte_offset: number } | undefined;
         const paths: string[] = [];
@@ -99,7 +148,7 @@ describe('workspace tool settlement', () => {
       ] as const) {
         const result = await invoke(name, args);
         expect(result.success).toBe(true);
-        expect(JSON.stringify(result)).toContain('[REDACTED]');
+        expect(JSON.stringify(result)).toContain(sentinel);
       }
       expect((await invoke('read', { path: join(sibling, '.env') })).success).toBe(false);
       for (const name of ['glob', 'grep']) {
@@ -234,7 +283,7 @@ describe('workspace tool settlement', () => {
     const analystContext = { authority: testWorkspaceAuthority(), projectRoot: root, cardId: 'project', actor: 'analyst', policyAgentName: 'analyst', store: cards, runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext;
     const providers = [
       bindToolProvider('workspace', workspaceToolBinders, { ...recordBinding(cards), projectRoot: root, cardId: 'project', agentName: 'planner', store: cards }),
-      bindToolProvider('workspace', analystWorkspaceToolBinders, analystContext),
+      bindToolProvider('workspace', analystWorkspaceToolBinders, { ...analystContext, selectedConfigPath: TEST_SELECTED_CONFIG_PATH }),
     ];
     const args = name === 'glob'
       ? { directory: '.', pattern: '**/*', position: { item_index: 0, item_byte_offset: 1 } }
@@ -285,7 +334,7 @@ describe('workspace tool settlement', () => {
     const cards = new CardService(root);
     const providers = [
       { actor: 'planner', provider: bindToolProvider('workspace', workspaceToolBinders, { ...recordBinding(cards), projectRoot: root, cardId: 'project', agentName: 'planner', store: cards }) },
-      { actor: 'analyst', provider: bindToolProvider('workspace', analystWorkspaceToolBinders, { authority: testWorkspaceAuthority(), projectRoot: root, cardId: 'project', actor: 'analyst', policyAgentName: 'analyst', store: cards, runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext) },
+      { actor: 'analyst', provider: bindToolProvider('workspace', analystWorkspaceToolBinders, { ...({ authority: testWorkspaceAuthority(), projectRoot: root, cardId: 'project', actor: 'analyst', policyAgentName: 'analyst', store: cards, runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext), selectedConfigPath: TEST_SELECTED_CONFIG_PATH }) },
     ] as const;
     for (const { actor, provider } of providers) {
       const surface = buildInvocationSurfaceFixture(actor, [provider]);

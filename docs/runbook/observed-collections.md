@@ -225,6 +225,18 @@ unavailable, not reconstructed from original reads. Plain mapped text is lexical
 not proof of a neural field. Across destinations, useful evidence can remain
 available while `metadata_unavailable` discloses lost metadata and unknown coverage.
 
+A grouped native candidate has one excerpt shared by its attributions. If its
+representative or a supplied member identifies a protected raw source, the
+selected configuration, a virtual-only physical card source or a reserved
+publication-shaped name, Saivage omits the whole candidate before filtering its
+members. This includes aliases identified by exact metadata. Neither native
+ignores nor a permitted member authorizes release of that body. An independent
+ordinary hit still has its own admission checks. The admitted carrier is clipped
+directly; `transformed:false` describes that projection and `excerpt_truncated`
+describes its cap. Postfilter loss can leave fewer hits without output
+truncation. Use the admitted path to inspect the original; the excerpt is not
+proof of exact source bytes.
+
 No manual indexes/mappings, copy pipelines/templates, dry-run/walk-only or
 future-index monitor. Watchers use `--watch --no-graph --no-default-ignores
 --code-analyzer code`, no symlink following or excluded-tree deep counting.

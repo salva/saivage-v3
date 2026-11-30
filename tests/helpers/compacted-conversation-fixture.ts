@@ -87,6 +87,7 @@ export async function requireCompacted(
       completeTurn: async () => ({
         result: { kind: 'message' as const, content: summaryText },
         provider_exchanges: [],
+        chatFinishControl: 'absent',
       }),
       projectProviderExchanges: () => [],
     },
@@ -238,6 +239,7 @@ function refusalMarker(ordinal: number): AgentMessage {
       sourceInputId: inputIdFor(ordinal),
       candidate: CANDIDATE,
       providerResponse: `fixture refusal ${ordinal}`,
+      publicResponseOverride: null,
     }),
     timestamp: '2026-09-07T00:00:05.000Z',
   };

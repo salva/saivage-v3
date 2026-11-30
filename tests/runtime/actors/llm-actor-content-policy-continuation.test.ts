@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { InvocationService } from '../../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../../src/agents/candidate-availability.js';
 import { createInvocationServiceProvider } from '../../../src/application/invocation-service-provider.js';
-import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type ApplicationFatalPort } from '../../../src/contracts/index.js';
+import { LlmRequestError, NO_FRESHNESS_EFFECTS, ProviderTurnFailure, PublicationOutcomeUnknownError, type ApplicationFatalPort } from '../../../src/contracts/index.js';
+import { AgentOperatorReadModelService } from '../../../src/application/read-models/agent-operator-read-model.js';
 import { toolSucceeded } from '../../../src/contracts/tool-result.js';
 import {
   ConversationLLMActor,
@@ -23,9 +24,12 @@ import {
   readConversation,
 } from '../../../src/persistence/conversation-file.js';
 import { readProviderExchangeEntries } from '../../../src/persistence/provider-exchange-log.js';
+import { providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
 import {
   agentMessageSchema,
   CONTENT_POLICY_RETRY_TEXT,
+  contentPolicyEvidenceUrl,
+  contentPolicyRefusalProjectionText,
   parseCanonicalContentPolicyRefusal,
   canonicalJson,
   sha256Hex,
@@ -35,14 +39,15 @@ import {
   OPERATIONAL_RESULT_POLICY_TEMPLATE,
   syntheticToolSettlement,
 } from '../../../src/tools/invocation.js';
-import { CardService, initProjectTree } from '../../helpers/canonical-project.js';
+import { CardService, initProjectTree, TEST_WORKFLOWS } from '../../helpers/canonical-project.js';
 import { bootstrapContextSupplier } from '../../../src/runtime/records/bootstrap-context.js';
 import {
   chatSuccess,
   invocationProviderRegistry,
 } from '../../helpers/invocation-provider-fixture.js';
-import { testCompactor, unusedSummarizerProvider } from '../../helpers/llm-test-helpers.js';
+import { makeCodexJwt, testCompactor, unusedSummarizerProvider } from '../../helpers/llm-test-helpers.js';
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
+import { capturedHttp } from '../../helpers/http-lifecycle.js';
 
 const FIRST = { provider: 'first', account: null, model: 'm1' } as const;
 const SECOND = { provider: 'second', account: null, model: 'm2' } as const;
@@ -93,6 +98,13 @@ function fixture(
   terminalTool = false,
   contextWindowTokens = 100_000,
   fatalPort: ApplicationFatalPort = testApplicationFatalPort,
+  transport: {
+    apiKey?: string;
+    baseUrl?: string;
+    protocol?: 'openai-chat-completions' | 'openai-responses' | 'openai-codex-backend';
+    dispatch?: typeof fetch;
+    acceptsProbeValue?: boolean;
+  } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), 'llm-content-policy-continuation-'));
   roots.push(root);
@@ -100,6 +112,10 @@ function fixture(
   const sessionId = 'agent:planner:project' as const;
   const inputId = '00000000-0000-4000-8000-000000000001';
   const timestamp = '2026-10-12T00:00:00.000Z';
+  const candidate = transport.protocol === 'openai-codex-backend'
+    ? { ...FIRST, provider: 'openai-codex' }
+    : FIRST;
+  const chain = candidate === FIRST ? CHAIN : [candidate, SECOND];
   appendConversationBatch({ projectRoot: root }, [
     agentMessageSchema.parse({
       id: 'activation',
@@ -133,7 +149,11 @@ function fixture(
       function: {
         name: 'probe',
         description: 'bounded synthetic probe',
-        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        parameters: {
+          type: 'object',
+          properties: transport.acceptsProbeValue ? { value: { type: 'string' } } : {},
+          additionalProperties: false,
+        },
       },
     },
     OPERATIONAL_RESULT_POLICY_TEMPLATE,
@@ -172,17 +192,21 @@ function fixture(
       preparedCompaction,
     }),
     capabilityRequest: { requiresTools: true },
-    routePass: { kind: 'ordinary', candidateChain: CHAIN },
+    routePass: { kind: 'ordinary', candidateChain: chain },
   };
   const availability = new MemoryCandidateAvailability();
+  const http = capturedHttp();
+  const apiKey = transport.apiKey ?? 'synthetic-test-key';
+  const baseUrl = transport.baseUrl ?? 'https://first.example.test';
   const service = new InvocationService({
     projectRoot: root,
-    registry: invocationProviderRegistry(CHAIN, {
-      first: { contextWindowTokens },
+    registry: invocationProviderRegistry(chain, {
+      [candidate.provider]: { contextWindowTokens, transportProtocol: transport.protocol ?? 'openai-chat-completions' },
       second: { contextWindowTokens },
-    }),
+    }, { [candidate.provider]: apiKey }, { [candidate.provider]: baseUrl }),
     candidateAvailability: availability,
     freshness: NO_FRESHNESS_EFFECTS,
+    outboundHttp: http.sink,
   });
   const admission = jest.spyOn(service, 'preparePrimaryRequestAdmission');
   const pinned = jest.spyOn(service, 'preflightPinnedContentPolicyRequest');
@@ -199,6 +223,7 @@ function fixture(
   });
   const requests: WireRequest[] = [];
   const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (transport.dispatch) return transport.dispatch(url, init);
     expect(new URL(String(url)).hostname).toBe('first.example.test');
     const respond = responses[requests.length];
     if (!respond) throw new Error('Unexpected synthetic provider transport.');
@@ -207,6 +232,7 @@ function fixture(
   });
   const handoff = jest.fn<LlmTerminalHandoff>();
   const rows = () => readConversation(root, sessionId).sourceRows;
+  const reopen = () => new AgentOperatorReadModelService(root, TEST_WORKFLOWS, () => new Map());
   return {
     root,
     input,
@@ -218,6 +244,8 @@ function fixture(
     projection,
     requests,
     fetch,
+    http: http.records,
+    reopen,
     handoff,
     rows,
   };
@@ -718,6 +746,296 @@ describe('content-policy successful pin continuation ownership', () => {
       );
     },
   );
+
+  it.each([
+    { apiKey: 'sample-alpha', echo: String.raw`sample-\u0061lpha`, expected: '"before [REDACTED] / sample-beta after"' },
+    { apiKey: 'sample-alpha', echo: 'sample-alpha', expected: '"before [REDACTED] / sample-beta after"' },
+    { apiKey: 'sample-alpha', echo: 'ordinary', expected: null },
+    { apiKey: '[', echo: '[', expected: '' },
+  ])('retains only the exact pinned refusal privately and reopens its public view %#', async ({ apiKey, echo, expected }) => {
+    const first = 'FIRST RESPONSE MUST NOT SELECT';
+    const rawMessage = String.raw`"before ${echo} / sample-\u0062eta after"`;
+    const second = String.raw`{ "error": {"code":"content_filter", "message":${rawMessage}}, "pinned-body-only":[0,"sample-\u0062eta"] }`;
+    const publicOverride = expected ? second.replace(rawMessage, expected) : expected;
+    const f = fixture([
+      () => refusal(first),
+      () => new Response(second, { status: 403, headers: { 'content-type': 'application/json' } }),
+    ], false, 100_000, testApplicationFatalPort, { apiKey });
+    const result = await f.actor.turn(f.input, undefined, f.handoff);
+    const marker = f.rows().find((row) => row.kind === 'content_policy_refusal')!;
+    const privatePayload = {
+      version: 2,
+      type: 'content_policy_refusal',
+      source_input_id: f.input.inputId,
+      candidate: FIRST,
+      provider_response: second,
+      public_response_override: publicOverride,
+    };
+    expect(f.rows().filter((row) => row.kind === 'content_policy_refusal')).toEqual([marker]);
+    expect(marker.content).toBe(canonicalJson(privatePayload));
+    expect(marker.content).not.toContain(first);
+    expect(result).toMatchObject({
+      type: 'blocked',
+      result: { kind: 'content-policy-refusal', session_id: f.input.sessionId, marker_id: marker.id,
+        evidence_url: contentPolicyEvidenceUrl(f.input.sessionId, marker.id) },
+    });
+    const exchanges = readProviderExchangeEntries(f.root, f.input.sessionId).map(({ data }) => data);
+    expect(exchanges).toMatchObject([400, 403].map((status, attempt_index) => ({
+      source_input_id: f.input.inputId, attempt_index, payload: {
+        status: 'error', provider: FIRST.provider, model: FIRST.model,
+        response_status: status, terminal_conversation_output_id: marker.id,
+      },
+    })));
+    expect(f.http.filter((event) => event.event === 'outbound_http_terminal')).toMatchObject([
+      { outcome: 'http_error', status: 400, attempt_index: 0 },
+      { outcome: 'http_error', status: 403, attempt_index: 1 },
+    ]);
+    const secondExchange = exchanges[1]!.payload;
+    if (secondExchange.status !== 'error') throw new Error('Expected second refusal exchange.');
+    expect(secondExchange.error.message).not.toContain(apiKey);
+    expect(secondExchange.error.message).not.toContain(String.raw`sample-\u0061lpha`);
+
+    f.actor.suppressContinuation(new Error('test complete'));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    const reopened = f.reopen();
+    expect(reopened.listSessions().sessions).toContainEqual(expect.objectContaining({ id: f.input.sessionId }));
+    expect(reopened.getSession(f.input.sessionId).session.id).toBe(f.input.sessionId);
+    const entry = reopened.getConversation(f.input.sessionId).entries.find((row) => row.id === marker.id)!;
+    const publicContent = canonicalJson({
+      ...privatePayload,
+      provider_response: publicOverride ?? second,
+      public_response_override: null,
+    });
+    expect(entry.content).toBe(publicContent);
+    expect(reopened.getConversationVersion(f.input.sessionId, 1).entries).toContainEqual(entry);
+    expect(reopened.readCurrentNavigation(f.input.sessionId, { section: 'message', messageId: marker.id }))
+      .toMatchObject({ kind: 'populated', conversation: { match: { entry, origin: 'segment_row' } } });
+    expect(reopened.readCurrentNavigation(f.input.sessionId, { section: 'diagnostics', lastN: 10 }))
+      .toMatchObject({ kind: 'populated', conversation: { diagnostics: expect.arrayContaining([
+        expect.objectContaining({ message_id: marker.id, preview_complete: true, preview: publicContent }),
+      ]) } });
+    const projected = providerConversationProjection(readConversation(f.root, f.input.sessionId), []);
+    expect(projected.messages.filter((row) => row.kind === 'synthetic_context' && row.origin === 'refusal_notice'))
+      .toEqual([expect.objectContaining({ content: contentPolicyRefusalProjectionText(f.input.sessionId, marker.id) })]);
+    expect(JSON.stringify(projected)).not.toContain('pinned-body-only');
+    expect(JSON.stringify(projected)).not.toContain(first);
+  });
+
+  it.each(['', 'fixture-dispatch-bearer'])('settles a real native Fetch dispatch rejection without private diagnostics %#', async (apiKey) => {
+    const baseUrl = 'https://fixture-dispatch-user:fixture-dispatch-password@first.example.test';
+    const privateSpellings = ['fixture-dispatch-user', 'fixture-dispatch-password', ...(apiKey ? [apiKey] : [])];
+    let calls = 0;
+    const f = fixture([], false, 100_000, testApplicationFatalPort, {
+      apiKey, baseUrl,
+      dispatch: async (url, init) => {
+        expect(url).toBe(`${baseUrl}/v1/chat/completions`);
+        expect(new Headers(init?.headers).get('authorization')).toBe(apiKey ? `Bearer ${apiKey}` : null);
+        if (++calls === 1) return refusal('inert first response');
+        new Request(url, init); // Throws before any outbound request.
+        throw new Error('Expected native Request to refuse URL userinfo.');
+      },
+    });
+    const pinned = jest.spyOn(f.service, 'executePinnedContentPolicyRequest');
+    const message = 'Provider request dispatch failed.';
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toEqual({ type: 'error', agentId: f.input.sessionId, error: message });
+    expect(calls).toBe(2);
+    const failure: unknown = await Promise.resolve(pinned.mock.results[0]!.value).catch((error: unknown) => error);
+    if (!(failure instanceof ProviderTurnFailure) || !(failure.originalFailure instanceof LlmRequestError))
+      throw new Error('Expected classified pinned dispatch failure.');
+    expect(failure.originalFailure.failure).toEqual({ kind: 'unknown', provider: FIRST.provider, message });
+    expect(failure.cause).toBe(failure.originalFailure);
+    expect(failure.originalFailure).not.toHaveProperty('cause');
+    expect(f.http.at(-1)).toMatchObject({ event: 'outbound_http_terminal', outcome: 'failed', error_code: 'network' });
+    expect(f.http.at(-1)).not.toHaveProperty('status');
+    const exchange = readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)!.data.payload;
+    expect(exchange).toMatchObject({
+      status: 'error', error: { name: 'LlmRequestError', message },
+      terminal_conversation_output_id: `${f.input.inputId}:error`,
+    });
+    expect(exchange).not.toHaveProperty('response_status');
+    expect(exchange).not.toHaveProperty('error.status');
+    f.actor.suppressContinuation(new Error('test complete'));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    const entry = f.reopen().getConversation(f.input.sessionId).entries.at(-1);
+    expect(entry).toMatchObject({ kind: 'model_issue', id: `${f.input.inputId}:error`, content: message });
+    for (const spelling of privateSpellings)
+      expect(JSON.stringify([f.http, exchange, entry])).not.toContain(spelling);
+  });
+
+  it.each([
+    ['sample-alpha', 'sample-alpha and sample-beta', 'stop', '[REDACTED] and sample-beta', 'stop'],
+    ['content_filter', 'content_filter and content_notice', 'content_filter', '[REDACTED] and content_notice', null],
+    ['REDACTED', 'a REDACTED echo', 'REDACTED', '', null],
+    ['D]x', 'D]xx', 'stop', '', 'stop'],
+  ] as const)('reopens safe accepted Chat content and finish attribution %#', async (apiKey, content, finish, safe, publicFinish) => {
+    const f = fixture([() => new Response(JSON.stringify({
+      choices: [{ message: { content }, finish_reason: finish }],
+    }))], false, 100_000, testApplicationFatalPort, { apiKey });
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toMatchObject({ type: 'result', result: { content: safe } });
+    f.actor.abandonParkedTurn();
+    const canonical = f.rows().at(-1)!;
+    const entries = f.reopen().getConversation(f.input.sessionId).entries;
+    expect(canonical).toMatchObject({ role: 'assistant', content: safe });
+    expect(entries.at(-1)).toMatchObject({ id: canonical.id, content: safe });
+    const exchange = readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)!.data.payload;
+    expect(exchange).toMatchObject({
+      status: 'ok', response_status: 200, provider: FIRST.provider, model: FIRST.model,
+      finish_reason: publicFinish, assistant_output_ids: [canonical.id],
+    });
+    expect(JSON.stringify([canonical, entries, exchange])).not.toContain(apiKey);
+  });
+
+  it('preserves ordinary received prose mentioning non-active URL userinfo', async () => {
+    const baseUrl = 'https://fixture-dispatch-user:fixture-dispatch-password@first.example.test';
+    const content = `A separately received example discusses ${baseUrl}.`;
+    const f = fixture([() => chatSuccess(content)], false, 100_000, testApplicationFatalPort, {
+      baseUrl, apiKey: 'fixture-dispatch-bearer',
+    });
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toMatchObject({ type: 'result', result: { content } });
+    f.actor.abandonParkedTurn();
+    expect(f.reopen().getConversation(f.input.sessionId).entries.at(-1)?.content).toBe(content);
+  });
+
+  it.each([true, false])('uses decoded Chat argument evidence before accepting a call (echo: %s)', async (echo) => {
+    const apiKey = 'native-alpha';
+    const args = echo ? String.raw`{"value":"native-\u0061lpha"}` : String.raw`{"value":"native-\u0062eta"}`;
+    const call = { id: 'probe-call', type: 'function', function: { name: 'probe', arguments: args } };
+    const f = fixture([() => new Response(JSON.stringify({
+      choices: [{ message: { tool_calls: [call] }, finish_reason: 'tool_calls' }],
+    }))], true, 100_000, testApplicationFatalPort, { apiKey, acceptsProbeValue: true });
+    const outcome = await f.actor.turn(f.input, undefined, f.handoff);
+    if (echo) {
+      expect(outcome).toMatchObject({ type: 'error' });
+      expect(f.rows().some((row) => row.kind === 'tool_call' || row.kind === 'tool_result')).toBe(false);
+      expect(readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)?.data.payload).toMatchObject({
+        status: 'error', response_status: 200, terminal_tool_fired: null,
+      });
+    } else {
+      if (outcome.type !== 'tool_call') throw new Error('Expected a harmless admitted call.');
+      expect(outcome).toMatchObject({ toolCallId: call.id, toolName: 'probe', args: { value: 'native-beta' } });
+      const row = f.rows().find((row) => row.kind === 'tool_call')!;
+      expect(JSON.parse(row.content).tool_calls).toEqual([call]);
+      f.actor.claimResultAndCloseContinuation(outcome, new Error('accepted terminal probe'), () => undefined);
+      await f.actor.settleToolResultWithoutContinuation(
+        outcome.toolCallId, executedNoneSettlement(toolSucceeded({ accepted: true })),
+      );
+      expect(f.rows().filter((row) => row.kind === 'tool_result')).toHaveLength(1);
+    }
+  });
+
+  it('accepts Codex finalized stream text and reopens only the presented value', async () => {
+    const apiKey = makeCodexJwt('fixture-account');
+    const ordinary = apiKey.replace(/\.sig$/, '.different-signature');
+    const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+    const f = fixture([() => new Response(
+      event({ type: 'response.output_text.delta', delta: 'not authoritative' }) +
+      event({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [
+        { type: 'output_text', text: apiKey.slice(0, -3) },
+        { type: 'output_text', text: `${apiKey.slice(-3)} alongside ${ordinary}` },
+      ] } }) + event({ type: 'response.completed', response: { id: 'fixture-response' } }),
+    )], false, 100_000, testApplicationFatalPort, { apiKey, protocol: 'openai-codex-backend' });
+    const safe = `[REDACTED] alongside ${ordinary}`;
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toMatchObject({ type: 'result', result: { content: safe } });
+    f.actor.abandonParkedTurn();
+    expect(f.rows().at(-1)?.content).toBe(safe);
+    expect(f.reopen().getConversation(f.input.sessionId).entries.at(-1)?.content).toBe(safe);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)?.data.payload).toMatchObject({
+      status: 'ok', response_status: 200, provider: 'openai-codex', transport: 'codex',
+    });
+  });
+
+  it('omits a recreated Codex formatting match from the actual failure, exchange and reopened issue', async () => {
+    const stem = makeCodexJwt('fixture-account');
+    const apiKey = `${stem}: Q`;
+    const data = String.raw`{ "type":"error", "error":{ "code":"${stem}\u003a Q and ${stem}", "message":"Q ordinary message" } }`;
+    const f = fixture([() => new Response(`data: ${data}\n\n`)], false, 100_000, testApplicationFatalPort, {
+      apiKey, protocol: 'openai-codex-backend',
+    });
+    const execution = jest.spyOn(f.service, 'executeAdmittedWithRecovery');
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toMatchObject({ type: 'error', error: '' });
+    await expect(execution.mock.results[0]!.value).rejects.toMatchObject({
+      originalFailure: { failure: { kind: 'provider_protocol_error', status: 200, message: '' } },
+    });
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)?.data.payload).toMatchObject({
+      status: 'error', response_status: 200, transport: 'codex',
+      error: { message: '' }, terminal_conversation_output_id: `${f.input.inputId}:error`,
+    });
+    expect(f.reopen().getConversation(f.input.sessionId).entries.at(-1)).toMatchObject({ kind: 'model_issue', content: '' });
+  });
+
+  it('settles a Responses native echo as a safe reopened issue without accepting a mixed message/call replay pair', async () => {
+    const apiKey = 'native-alpha';
+    const body = String.raw`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"not retained"}],"annotation":"native-\u0061lpha"},{"type":"function_call","id":"item","call_id":"mixed-call","name":"probe","arguments":"{}"}]}`;
+    const f = fixture([() => new Response(body)], false, 100_000, testApplicationFatalPort, {
+      apiKey, protocol: 'openai-responses',
+    });
+    const execution = jest.spyOn(f.service, 'executeAdmittedWithRecovery');
+    const result = await f.actor.turn(f.input, undefined, f.handoff);
+    if (result.type !== 'error') throw new Error('Expected a safe provider error.');
+    await expect(execution.mock.results[0]!.value).rejects.toMatchObject({
+      originalFailure: { failure: { kind: 'provider_protocol_error', status: 200, message: result.error } },
+    });
+    expect(f.rows().some((row) => row.kind === 'provider_private' || row.kind === 'tool_call')).toBe(false);
+    const canonical = readConversation(f.root, f.input.sessionId);
+    expect(canonical.physicalRows.some((row) => row.kind === 'provider_private')).toBe(false);
+    const projected = providerConversationProjection(canonical, []);
+    expect(JSON.stringify(projected)).not.toContain('not retained');
+    expect(JSON.stringify(projected)).not.toContain('mixed-call');
+    const entries = f.reopen().getConversation(f.input.sessionId).entries;
+    expect(entries.at(-1)).toMatchObject({ kind: 'model_issue', content: result.error });
+    const evidence = readProviderExchangeEntries(f.root, f.input.sessionId).at(-1)?.data.payload;
+    expect(evidence).toMatchObject({
+      status: 'error', transport: 'openai-responses', response_status: 200,
+      error: { message: result.error }, terminal_conversation_output_id: `${f.input.inputId}:error`,
+    });
+    expect(JSON.stringify([entries, evidence])).not.toContain(apiKey);
+    expect(JSON.stringify([entries, evidence])).not.toContain(String.raw`native-\u0061lpha`);
+  });
+
+  it('reopens a harmless Responses native pair as visible text while preserving exact account-scoped replay', async () => {
+    const apiKey = 'native-alpha';
+    const output = [
+      { type: 'reasoning', encrypted_content: 'native-beta-ciphertext' },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'visible native-beta' }] },
+    ];
+    const f = fixture([() => new Response(JSON.stringify({ status: 'completed', output }))],
+      false, 100_000, testApplicationFatalPort, { apiKey, protocol: 'openai-responses' });
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).resolves.toMatchObject({
+      type: 'result', result: { content: 'visible native-beta' },
+    });
+    f.actor.abandonParkedTurn();
+    const entries = f.reopen().getConversation(f.input.sessionId).entries;
+    expect(entries.at(-1)?.content).toBe('visible native-beta');
+    expect(JSON.stringify(entries)).not.toContain('native-beta-ciphertext');
+    const canonical = readConversation(f.root, f.input.sessionId);
+    expect(canonical.physicalRows.some((row) => row.kind === 'provider_private')).toBe(true);
+    const providerConversation = providerConversationProjection(canonical, []);
+    const service = new InvocationService({
+      projectRoot: f.root,
+      registry: invocationProviderRegistry(CHAIN, {
+        first: { transportProtocol: 'openai-responses' },
+        second: { transportProtocol: 'openai-responses' },
+      }),
+      candidateAvailability: new MemoryCandidateAvailability(),
+      freshness: NO_FRESHNESS_EFFECTS,
+    });
+    const input = { ...f.input, providerConversation };
+    const admitted = service.preparePrimaryRequestAdmission({
+      inputId: '00000000-0000-4000-8000-000000000002', agentName: input.agentName, sessionId: input.sessionId,
+      systemPrompt: input.systemPrompt, providerConversation, tools: input.tools,
+      terminalToolNames: input.terminalToolNames, modelParams: input.modelParams,
+      preparedCompaction: input.preparedCompaction, routePass: input.routePass,
+      capabilityRequest: input.capabilityRequest,
+    });
+    if (admitted.kind !== 'admitted') throw new Error('Expected replay admission.');
+    expect(admitted.candidates).toHaveLength(2);
+    for (const candidate of admitted.candidates) {
+      if (candidate.kind !== 'admitted') throw new Error('Expected each candidate admitted.');
+      const replay = JSON.parse(candidate.plan.request.serializedBody).input;
+      const expected = candidate.plan.candidate.provider === FIRST.provider ? output : output.slice(1);
+      expect(replay.slice(-expected.length)).toEqual(expected);
+    }
+  });
 
   it('terminates a real oversized pinned preflight before a second transport', async () => {
     const f = fixture([() => refusal()], false, 350);

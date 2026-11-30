@@ -9,10 +9,10 @@ import {
   toolFailed,
   toolSucceeded,
   throwIfPublicationOutcomeUnknown,
+  validateProcessToolResult,
   type ProcessToolResult,
   type ToolActionOutcome,
 } from '../contracts/index.js';
-import { redactTextWithStablePrefixesForOutbound } from '../redaction/index.js';
 import { DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS } from '../runtime/runtime-api.js';
 import type {
   ManagedProcessScope,
@@ -32,8 +32,7 @@ import {
   type ToolProviderCleanupReason,
   type ToolExecutionResult,
 } from './invocation.js';
-import { certifiedPrefixEndpoints } from './response-packer.js';
-import { validateProcessToolResult } from '../contracts/index.js';
+import { utf8SafePreview } from './response-packer.js';
 
 const PROCESS_OUTPUT_HEAD_MAX_BYTES = 2_048;
 const PROCESS_ERROR_MAX_BYTES = 512;
@@ -58,11 +57,9 @@ function failureFromError(err: unknown, record?: ProcessRecord | null): ToolActi
       `Process '${record.id}': cleanup/exit evidence unavailable. Operator service-level intervention required; no activation takeover. Leader exit: ${leader}. stdout=${e.stdout}, stderr=${e.stderr}. Group unverifiable: ${e.group_diagnostic}. stdout capture=${e.stdout_error ?? 'no error recorded'}; stderr capture=${e.stderr_error ?? 'no error recorded'}. Leader error: ${e.leader_error?.diagnostic ?? 'not observed'}.`,
     );
   }
-  const stable = redactTextWithStablePrefixesForOutbound(
-    err instanceof Error ? err.message : String(err),
+  return toolFailed(
+    utf8SafePreview(err instanceof Error ? err.message : String(err), PROCESS_ERROR_MAX_BYTES),
   );
-  const endpoints = certifiedPrefixEndpoints(stable, stable.text.length, PROCESS_ERROR_MAX_BYTES);
-  return toolFailed(stable.text.slice(0, endpoints.at(-1)!));
 }
 
 function isAbortError(err: unknown, signal: AbortSignal): boolean {
@@ -197,16 +194,13 @@ function captureProcessOutput(path: string): ProcessOutputCapture {
   const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
   const decodedPrefix = decoder.decode(raw, { stream: true });
   const bufferedSuffix = decoder.decode();
-  const stable = redactTextWithStablePrefixesForOutbound(decodedPrefix);
-  const endpoints = certifiedPrefixEndpoints(
-    stable,
-    firstThirtyLinesEnd(stable.text),
+  const head = utf8SafePreview(
+    decodedPrefix.slice(0, firstThirtyLinesEnd(decodedPrefix)),
     PROCESS_OUTPUT_HEAD_MAX_BYTES,
   );
-  const head = stable.text.slice(0, endpoints.at(-1)!);
   return {
     head,
-    complete: bufferedSuffix.length === 0 && head === stable.text,
+    complete: bufferedSuffix.length === 0 && head === decodedPrefix,
     rawBytes: raw.byteLength,
   };
 }

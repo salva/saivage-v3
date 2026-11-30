@@ -744,6 +744,7 @@ export class InvocationService {
           return {
             result: result.result,
             provider_exchanges: run.settled,
+            chatFinishControl: result.chatFinishControl,
             provider_private_context: result.provider_private_context,
           };
         } catch (err) {

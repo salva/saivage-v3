@@ -58,7 +58,7 @@ function fixture(
 }
 
 describe('unavailable process evidence through real registry/runner', () => {
-  it('redacts the first group diagnostic without changing internal retained authority evidence', async () => {
+  it('preserves the first group diagnostic without changing internal retained authority evidence', async () => {
     const f = fixture();
     const diagnostic = 'probe denied Authorization: Bearer synthetic-group-secret';
     f.platform.probe = () => {
@@ -73,9 +73,7 @@ describe('unavailable process evidence through real registry/runner', () => {
     const internal = f.runner.get(f.record.id)!;
     expect(internal.evidence.group_diagnostic).toContain('synthetic-group-secret');
     const view = buildProcessView(f.root, internal);
-    expect(view.evidence.group_diagnostic).toContain('[REDACTED]');
-    expect(JSON.stringify(view)).not.toContain('synthetic-group-secret');
-    expect(internal.evidence.group_diagnostic).toContain('synthetic-group-secret');
+    expect(view.evidence.group_diagnostic).toBe(internal.evidence.group_diagnostic);
   });
   it('rejects entered waits promptly, exposes independent facts through actual API handler, and never retires/reauthorizes', async () => {
     const f = fixture();
@@ -199,10 +197,9 @@ describe('unavailable process evidence through real registry/runner', () => {
       expect(view.evidence).toMatchObject({
         stdout: 'eof',
         stderr: 'closed',
-        stdout_error: expect.stringContaining('[REDACTED]'),
-        stderr_error: expect.stringContaining('[REDACTED]'),
+        stdout_error: capture.message,
+        stderr_error: capture.message,
       });
-      expect(JSON.stringify(view)).not.toContain('synthetic-capture-secret');
       expect(prior.evidence.stdout).toBe('open');
       expect(prior.evidence.stderr).toBe('open');
       await expect(f.runner.waitForSettlement(f.record.id)).rejects.toBe(capture);
@@ -245,12 +242,11 @@ describe('unavailable process evidence through real registry/runner', () => {
       exit_code: null,
       evidence: {
         leader_exit: { exit_code: 0 },
-        leader_error: { diagnostic: expect.stringContaining('[REDACTED]') },
+        leader_error: { diagnostic: expect.stringContaining('synthetic-leader-secret') },
         stdout: 'eof',
         stderr: 'eof',
       },
     });
-    expect(JSON.stringify(view)).not.toContain('synthetic-leader-secret');
     await expect(f.runner.waitForSettlement(f.record.id)).rejects.toBeInstanceOf(
       ProcessEvidenceUnavailableError,
     );

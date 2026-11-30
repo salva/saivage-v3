@@ -113,7 +113,7 @@ offline evidence establishes composition, not model understanding or compliance.
 | Accepted bootstrap and record inputs | Synchronous supplier at each newly armed logical primary operation | Same-read requirements snapshot, retained unchanged through that operation's maintenance/retries. |
 | Conditional record prompt | Supplier compares actual prior conversation selection knowledge | Actual rendered occurrence, with declaration-owned retention; not guaranteed refresh. |
 | Entry, edge, correction, notification and recovery context | Actual producer occurrence at its existing conversation position | Attributed context or task delta; not current-node selection authority. |
-| Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted redacted data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
+| Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted selected data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
 | Latest record observations | Internal source-order fold of actual observations and retained suffix | Preparation, strict successor validation and audit bookkeeping, not an automatic primary/summarizer ledger or body recall, acceptance or later write authority. |
 | Global ingress | Analyst/Oversight owner | No automatic card/bootstrap/parent feed; confirmed restart is model-free. |
 
@@ -320,10 +320,9 @@ regress current selection knowledge. Fired prompt bytes and needed observations
 publish in one ordered envelope with no record reread after comparison.
 
 Bodies up to 32768 raw UTF-8 bytes use ordinary exact JSON encoding. Larger bodies
-pass through complete JSON encoding, complete record-prompt outbound redaction,
+pass through complete supplier JSON encoding,
 scalar-safe display cuts (up to 8192 UTF-8 bytes per end), disclosure/latest-current
-pointer, then fresh JSON quoting of the entire preview. If the redacted display
-fits 16384 bytes, it appears once with no-further-elision disclosure. This is still
+pointer, then fresh JSON quoting of the entire preview. This is
 `exposure:{kind:'excerpt'}`: not full source, a contiguous slice or a final injection
 limit. Omission counts describe intermediate display bytes, not raw source offsets.
 Fragments must not be decoded as a record. A versionless pointer reads latest
@@ -332,7 +331,7 @@ requirements remain binding; the separate accepted bootstrap stays complete.
 
 Typed observations preserve source selection, exposure and coordinates separately
 from actual text. Current metadata/slice/full reads and known mutations can advance
-knowledge without preserving bodies. Conversation format 13 compacted facts retain the
+knowledge without preserving bodies. Under the strict conversation contract, compacted facts retain the
 newest descriptor per key in surviving occurrence order (A1,B1,A2 becomes B1,A2),
 not revision/time or first-key insertion order. Source hashes/head revisions identify
 source, not transformed display bytes. Facts confer neither body recall nor write
@@ -343,10 +342,10 @@ authorship attributes credential use, not a verified person/model.
 ### Entry data and record initialization
 
 Selected typed inputs append once as compactable quoted user data after actual
-entry/recovery/predecessor facts and optional prompt. Original field names govern
-scalar/list-element redaction before JSON quoting. Empty inputs add no row;
+entry/recovery/predecessor facts and optional prompt. Compiled selection governs
+which typed values appear; their field names do not trigger masking. Empty inputs add no row;
 compaction does not reappend them. Fresh entry resolves fresh inputs, not prior
-action logs. An accepted action handoff carries its redacted summary, selected
+action logs. An accepted action handoff carries its ordinary summary, selected
 facts, exact invocation detail and immutable accepted-record links through existing
 text context; a receipt is never acceptance.
 
@@ -416,8 +415,8 @@ carried into compacted genesis: inspect the exact indexed source segment. Existi
 positively marked `workflow_prompt` occurrences retain their producer position and
 policy; unmarked text is not reclassified by resemblance.
 
-The current-instructions endpoint renders **server-loaded configuration**, redacts
-each complete binding and excludes dynamic context/tools/private wire data. It does
+The current-instructions endpoint renders complete bindings from **server-loaded
+configuration** and excludes dynamic context, tools and private wire data. It does
 not reread edited disk hosts, reproduce a historical request or prove delivery.
 Historical views show actual retained strings/coordinates or explicit absence and
 outside-tail distinctions, never reconstructed current templates. Prepared text,
@@ -1140,7 +1139,7 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/actors/agent-executor.ts` | Selected card-node preparation, transition/correction and real conversation/tool lifecycle. |
 | `src/runtime/actors/node-execution.ts` | Shared record entry/acceptance, typed inputs and action/agent split. |
 | `src/runtime/records/bootstrap-context.ts` | Same-read bootstrap/conditional record supplier. |
-| `src/runtime/records/record-prompt-content.ts` | Encoded/redacted excerpt construction and disclosure. |
+| `src/runtime/records/record-prompt-content.ts` | Encoded excerpt construction and disclosure. |
 | `src/runtime/actors/context/composition-projector.ts` | Ordered primary/summary projection and provenance boundary. |
 | `src/contracts/conversation-validation.ts` | Actual source facts, protection, pairing and coverage. |
 | `src/runtime/actors/compaction/summarizer.ts` | Refine instruction/source composition and source-owned attempt evidence. |

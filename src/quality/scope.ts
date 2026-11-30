@@ -1,6 +1,12 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
-import { isReadBlocked, resolveContainedProjectPath } from '../workspace/index.js';
+import { QualityInputUnavailableError } from '../contracts/index.js';
+import {
+  isReadBlocked,
+  isReplacementTempPath,
+  isSelectedConfigPath,
+  resolveContainedProjectPath,
+} from '../workspace/index.js';
 
 function privatePath(path: string): boolean {
   return (
@@ -12,6 +18,7 @@ function privatePath(path: string): boolean {
 /** Ordinary target-source traversal only. No canonical namespace inventory. */
 export function selectQualityScope(args: {
   root: string;
+  selectedConfigPath: string;
   sourcePaths: readonly string[];
   exclusions: readonly string[];
   language: 'javascript' | 'typescript' | 'python';
@@ -65,6 +72,7 @@ export function selectQualityScope(args: {
       if (names.length === 0) skipped.push({ path, reason: 'unmatched' });
       for (const name of names) visit(join(path, name));
     } else if (stat.isFile() && extensions.includes(extname(path))) {
+      assertQualityContentPath(absolute, actual, args.selectedConfigPath);
       files.push(actual);
       if (files.length > 2000) throw new Error('Quality source scope exceeds2000 files.');
     } else skipped.push({ path, reason: 'unsupported' });
@@ -77,4 +85,19 @@ export function selectQualityScope(args: {
     admit,
     display: (path: string) => relative(realpathSync(args.root), path),
   };
+}
+
+export function assertQualityContentPath(
+  absolute: string,
+  actual: string,
+  selectedConfigPath: string,
+): void {
+  assertNotReplacementTemp(absolute);
+  assertNotReplacementTemp(actual);
+  if (isSelectedConfigPath(absolute, selectedConfigPath, actual))
+    throw new QualityInputUnavailableError();
+}
+
+export function assertNotReplacementTemp(absolute: string): void {
+  if (isReplacementTempPath(absolute)) throw new QualityInputUnavailableError();
 }

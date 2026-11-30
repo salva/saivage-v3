@@ -1,7 +1,6 @@
 import type { CardRecord } from '../schemas/index.js';
 import { projectCardRecordForOutbound } from '../application/index.js';
 import { cardParentId } from '../schemas/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import { ToolArgumentValidationError } from './invocation.js';
 import {
   DISCOVERY_TEXT_PREVIEW_MAX_BYTES,
@@ -22,10 +21,7 @@ export function projectBoundedCardSummary(input: {
       id: projected.id,
       type: projected.type,
       status: projected.lifecycle.status,
-      title: utf8SafePreview(
-        redactTextForOutbound(input.card.title),
-        DISCOVERY_TEXT_PREVIEW_MAX_BYTES,
-      ),
+      title: utf8SafePreview(input.card.title, DISCOVERY_TEXT_PREVIEW_MAX_BYTES),
       parent: cardParentId(projected.id),
       created_at: projected.created_at,
       updated_at: projected.updated_at,

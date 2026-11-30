@@ -344,8 +344,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
 
 test('observed result opens exact Files source preview', async ({ page }) => {
   const path = 'docs/guide.md';
-  const excerpt = 'Synthetic indexed guide excerpt';
-  const original = 'Synthetic original guide file marker';
+  const excerpt = 'api_key: ordinary-indexed-guide-canary';
+  const original = 'api_key: ordinary-original-guide-canary Ω';
+  const protectedPath = '.saivage/auth-profiles.json';
+  const token = 'synthetic-semantic-token';
   const callId = 'observed-guide';
   const data: ObservedResult = {
     collections: [{
@@ -358,15 +360,15 @@ test('observed result opens exact Files source preview', async ({ page }) => {
     }],
     coverage: {
       exhaustive: false, failed_channels: [], unavailable_channels: ['neural'],
-      candidate_limit_reached: false, postfilter_removals: false, output_truncated: false,
-      limitations: ['observations_may_be_stale', 'embedding_coverage_unknown'],
+      candidate_limit_reached: true, postfilter_removals: true, output_truncated: false,
+      limitations: ['observations_may_be_stale', 'embedding_coverage_unknown', 'eligible_results_may_be_starved'],
     },
   };
   const entries = pair(analyst, callId, 'query_observed_collections',
     { collections: ['docs'], query: 'guide', intent: 'identifier', limit: 1 },
     { success: true, data });
 
-  await seedTokenBeforeNavigation(page, 'synthetic-semantic-token');
+  await seedTokenBeforeNavigation(page, token);
   await installOperatorWebSocketShim(page);
   const rest = await installOperatorRestRoutes(page);
   await page.route('**/api/agents/*/conversation**', async route => {
@@ -390,15 +392,35 @@ test('observed result opens exact Files source preview', async ({ page }) => {
   const row = chip(page.locator('.conversation-reading-surface'), callId);
   await expand(row);
   const result = row.locator('.tool-result');
-  await expect(result.getByText(excerpt, { exact: true })).toBeVisible();
+  const attributed = result.locator('.semantic-section').filter({
+    has: page.getByRole('heading', { name: 'Attributable excerpt', exact: true }),
+  });
+  await expect(attributed.getByText(excerpt, { exact: true })).toBeVisible();
+  const coverage = result.locator('.semantic-section').filter({
+    has: page.getByRole('heading', { name: 'Non-exhaustive coverage', exact: true }),
+  });
+  await expect(coverage.locator('code')).toBeVisible();
+  expect(JSON.parse((await coverage.locator('code').textContent())!)).toMatchObject({
+    candidate_limit_reached: true, postfilter_removals: true, output_truncated: false,
+    limitations: expect.arrayContaining(['eligible_results_may_be_starved']),
+  });
   const source = result.locator('.semantic-section').filter({
     has: page.getByRole('heading', { name: 'Read original source', exact: true }),
   });
-  await source.getByRole('link', { name: path, exact: true }).click();
+  await expect(source.getByRole('link')).toHaveCount(1);
+  await expect(result).not.toContainText(protectedPath);
+  await expect(result.getByRole('link', { name: protectedPath, exact: true })).toHaveCount(0);
+  const link = source.getByRole('link', { name: path, exact: true });
+  const previewRoute = '/files?path=docs/guide.md&preview=source';
+  await expect(link).toHaveAttribute('href', previewRoute);
+  const contentRead = page.waitForRequest(request => new URL(request.url()).pathname === '/api/files/content');
+  await link.click();
 
-  await expect(page).toHaveURL(url =>
-    url.pathname === '/files' && url.searchParams.get('path') === path &&
-    url.searchParams.get('preview') === 'source' && !url.searchParams.has('root'));
+  const request = await contentRead;
+  expect(request.method()).toBe('GET');
+  expect(await request.headerValue('authorization')).toBe(`Bearer ${token}`);
+  expect([...new URL(request.url()).searchParams]).toEqual([['path', path]]);
+  await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === previewRoute);
   await expect(page.getByTestId('files-source-preview')).toBeVisible();
   const viewer = page.getByTestId('files-viewer');
   await expect(viewer.getByText(original, { exact: true })).toBeVisible();

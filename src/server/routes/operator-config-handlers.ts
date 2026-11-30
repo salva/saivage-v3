@@ -1,7 +1,6 @@
 import type { OperatorApiSuccess } from '../../contracts/index.js';
 import { listControlActions } from '../../persistence/index.js';
 import { projectEffectiveConfigForOutbound } from '../../config/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { EventQueryService } from '../../application/index.js';
 import {
   defineOperatorContractHandlers,
@@ -22,7 +21,7 @@ export function buildConfigOperatorContractHandlers(
       const config: OperatorApiSuccess<'config.get'>['config'] = projectEffectiveConfigForOutbound(
         effective.config,
       );
-      return { body: { config, warnings: effective.warnings.map(redactTextForOutbound) } };
+      return { body: { config, warnings: [...effective.warnings] } };
     },
     'providers.list': () => {
       return { body: options.providerRoutingReadModelProvider() };

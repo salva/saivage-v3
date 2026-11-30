@@ -74,6 +74,7 @@ function fixture(
   protocol: 'openai-chat-completions' | 'openai-codex-backend' | 'openai-responses',
   enabled = true,
   baseUrl?: string,
+  credential?: string,
 ) {
   const selected =
     protocol === 'openai-codex-backend' ? { ...candidate, provider: 'openai-codex' } : candidate;
@@ -92,9 +93,9 @@ function fixture(
     },
     {
       [selected.provider]:
-        protocol === 'openai-codex-backend'
+        credential ?? (protocol === 'openai-codex-backend'
           ? makeCodexJwt('synthetic-account')
-          : 'synthetic-test-key',
+          : 'synthetic-test-key'),
     },
     baseUrl ? { [selected.provider]: baseUrl } : {},
   );
@@ -185,7 +186,7 @@ describe('failed diagnostics through real invocation owners', () => {
       expect(failure.originalFailure).toMatchObject({ failure: { kind: failureKind, message } });
       expect(fetch).toHaveBeenCalledTimes(1);
       if (enabled) expect(f.dumps()).toMatchObject([{
-        format_version: 4, privacy_policy: 'failed-provider-request-privacy-2',
+        format_version: 5, privacy_policy: 'failed-provider-request-privacy-3',
         observation: 'transport_failure', failure_kind: failureKind, provider_code: null,
         http_status: 200, attempt_index: 0,
       }]);
@@ -207,7 +208,7 @@ describe('failed diagnostics through real invocation owners', () => {
     },
   );
 
-  it('writes strict diagnostic 4 overload with unchanged privacy and original-attempt offset', async () => {
+  it('writes strict diagnostic 5 overload with its original-attempt offset', async () => {
     jest.useFakeTimers();
     const f = fixture('openai-chat-completions');
     const fetch = jest.spyOn(globalThis, 'fetch')
@@ -225,7 +226,7 @@ describe('failed diagnostics through real invocation owners', () => {
     await expect(pending).resolves.toMatchObject({ result: { content: 'recovered' } });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(f.dumps()).toHaveLength(1);
-    expect(f.dumps()[0]).toMatchObject({ format_version: 4, privacy_policy: 'failed-provider-request-privacy-2',
+    expect(f.dumps()[0]).toMatchObject({ format_version: 5, privacy_policy: 'failed-provider-request-privacy-3',
       failure_kind: 'server_overloaded', input_id: inputId, source_session_id: session,
       invocation_session_id: session, attempt_index: 4, http_status: 503,
       raw_request_sha256: hash(String(fetch.mock.calls[0]![1]!.body)) });
@@ -235,7 +236,7 @@ describe('failed diagnostics through real invocation owners', () => {
   it('projects actual parsed, published and replayed native Responses without altering durable or wire replay', async () => {
     const f = fixture('openai-responses');
     const args =
-      '{ "type": "reasoning", "id": "row-7", "file_id": "document-3", "auth": {"value":"hidden-argument"} }';
+      '{ "type": "reasoning", "id": "row-7", "file_id": "document-3", "auth": {"value":"ordinary-argument"} }';
     const output = [
       {
         type: 'message',
@@ -374,8 +375,8 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(f.dumps()).toHaveLength(1);
     const [dump] = f.dumps();
     expect(dump).toMatchObject({
-      format_version: 4,
-      privacy_policy: 'failed-provider-request-privacy-2',
+      format_version: 5,
+      privacy_policy: 'failed-provider-request-privacy-3',
       source_session_id: session,
       invocation_session_id: session,
       input_id: nextId,
@@ -389,10 +390,10 @@ describe('failed diagnostics through real invocation owners', () => {
       counts: {
         private_replay: 7,
         images: 1,
-        structured_private: 1,
-        structured_redactions: 1,
+        structured_private: 0,
         tool_arguments_reencoded: 1,
         unprojectable_tool_arguments: 0,
+        tool_results_reencoded: 1,
         text_redactions: 0,
         data_urls: 0,
       },
@@ -425,7 +426,7 @@ describe('failed diagnostics through real invocation owners', () => {
       type: 'reasoning',
       id: 'row-7',
       file_id: 'document-3',
-      auth: '[REDACTED]',
+      auth: { value: 'ordinary-argument' },
     });
     expect(stored.input[6]).toMatchObject({
       type: 'function_call_output',
@@ -517,8 +518,8 @@ describe('failed diagnostics through real invocation owners', () => {
       const [dump] = f.dumps();
       expect(f.dumps()).toHaveLength(1);
       expect(dump).toMatchObject({
-        format_version: 4,
-        privacy_policy: 'failed-provider-request-privacy-2',
+        format_version: 5,
+        privacy_policy: 'failed-provider-request-privacy-3',
         body_disposition: 'redacted',
         reencoded: true,
         input_id: inputId,
@@ -535,7 +536,6 @@ describe('failed diagnostics through real invocation owners', () => {
         stored_body_utf8_bytes: Buffer.byteLength(dump.stored_body),
         counts: {
           structured_private: 1,
-          structured_redactions: 1,
           private_replay: 0,
           images: 0,
           data_urls: redact ? 2 : 0,
@@ -544,7 +544,7 @@ describe('failed diagnostics through real invocation owners', () => {
       });
       const stored = JSON.parse(dump.stored_body);
       expect(stored.instructions).toBe(raw.instructions);
-      expect(stored.prompt_cache_key).toBe('[REDACTED]');
+      expect(stored).not.toHaveProperty('prompt_cache_key');
       const suffix = redact ? ' [REDACTED] [OMITTED_DATA_URL]' : '';
       expect(stored.input).toEqual([
         { role: 'system', content: `synthetic ${benign}${suffix}` },
@@ -614,25 +614,37 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(expired.dumps()).toEqual([]);
   });
   it.each([
-    ['openai-chat-completions', false],
-    ['openai-codex-backend', false],
-    ['openai-responses', false],
-    ['openai-chat-completions', true],
-    ['openai-codex-backend', true],
-    ['openai-responses', true],
+    ['openai-chat-completions', 'string', false],
+    ['openai-codex-backend', 'string', false],
+    ['openai-responses', 'string', false],
+    ['openai-codex-backend', 'typed', false],
+    ['openai-responses', 'typed', false],
+    ['openai-chat-completions', 'string', true],
+    ['openai-codex-backend', 'string', true],
+    ['openai-responses', 'string', true],
   ] as const)(
-    'projects real %s serialized tool history without changing submitted argument bytes (invalid=%s)',
-    async (protocol, invalid) => {
-      const f = fixture(protocol);
+    'projects real %s serialized argument and %s result history (invalid arguments=%s)',
+    async (protocol, shape, invalid) => {
+      const credential =
+        (protocol === 'openai-codex-backend' ? makeCodexJwt('synthetic-account') : 'synthetic') +
+        '\\fixture';
+      const f = fixture(protocol, true, undefined, credential);
       const selected = f.candidate;
+      const ordinaryProse = '{"auth":{"value":"sk-lookalike"},"type":"reasoning"}';
       const args = invalid
         ? '{"auth":{"value":"fixture-credential"'
         : JSON.stringify({
+            [credential]: credential,
             auth: { value: 'fixture-credential' },
             rows: [{ config: { value: 'nested-config-credential' }, safe: 'quote " slash \\' }],
             ordered: [2, 1],
           });
-      const content = JSON.stringify({ success: true, data: { text: 'ordinary tool result' } });
+      const data = { [credential]: credential, headers: 'Bearer fixture-lookalike', note: ordinaryProse };
+      const content = JSON.stringify({
+        success: true,
+        data,
+        ...(shape === 'typed' ? { content: [{ type: 'text', text: ordinaryProse }] } : {}),
+      });
       const policy = toolRowPolicies({ content });
       const base = {
         session_id: session,
@@ -718,7 +730,7 @@ describe('failed diagnostics through real invocation owners', () => {
         );
       }
       let submitted = '';
-      jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
         submitted = String(init!.body);
         return refusal();
       });
@@ -727,7 +739,10 @@ describe('failed diagnostics through real invocation owners', () => {
         agentName: 'planner',
         sessionId: session,
         systemPrompt: 'system',
-        providerConversation: { sourceSessionId: session, messages },
+        providerConversation: { sourceSessionId: session, messages: [
+          ...messages,
+          { kind: 'synthetic_context', role: 'user', origin: 'dynamic', block_identity: 'nearby-user', content: ordinaryProse },
+        ] },
         tools: [],
         terminalToolNames: [],
         modelParams: { temperature: 0, maxTokens: 100 },
@@ -738,8 +753,12 @@ describe('failed diagnostics through real invocation owners', () => {
       await f.service
         .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })
         .catch(() => {});
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe(`Bearer ${credential}`);
       const raw = JSON.parse(submitted);
-      const stored = JSON.parse(f.dumps()[0].stored_body);
+      expect(f.dumps()).toHaveLength(1);
+      const [dump] = f.dumps();
+      const stored = JSON.parse(dump.stored_body);
       const rawArguments =
         protocol === 'openai-chat-completions'
           ? raw.messages.find((item: { tool_calls?: unknown }) => item.tool_calls).tool_calls[0]
@@ -751,18 +770,48 @@ describe('failed diagnostics through real invocation owners', () => {
               .function.arguments
           : stored.input.find((item: { type: string }) => item.type === 'function_call').arguments;
       expect(rawArguments).toBe(args);
-      expect(f.dumps()[0].raw_request_sha256).toBe(hash(submitted));
+      expect(dump).toMatchObject({
+        raw_request_sha256: hash(submitted),
+        raw_request_utf8_bytes: Buffer.byteLength(submitted),
+        stored_body_sha256: hash(dump.stored_body),
+        stored_body_utf8_bytes: Buffer.byteLength(dump.stored_body),
+        body_disposition: 'redacted',
+        reencoded: true,
+        counts: {
+          text_redactions: invalid ? 2 : 4,
+          tool_results_reencoded: 1,
+          unprojectable_tool_results: 0,
+          tool_arguments_reencoded: invalid ? 0 : 1,
+          unprojectable_tool_arguments: invalid ? 1 : 0,
+        },
+      });
+      const result = (body: typeof raw) =>
+        protocol === 'openai-chat-completions'
+          ? body.messages.find((item: { role: string }) => item.role === 'tool').content
+          : body.input.find((item: { type: string }) => item.type === 'function_call_output').output;
+      const metadata = (output: string | { text: string }[]) =>
+        JSON.parse(typeof output === 'string' ? output : output[0]!.text);
+      expect(metadata(result(raw))).toEqual({ success: true, data });
+      expect(metadata(result(stored))).toEqual({
+        success: true,
+        data: { '[REDACTED]': '[REDACTED]', headers: data.headers, note: ordinaryProse },
+      });
+      if (shape === 'typed') {
+        expect(result(raw).slice(1)).toEqual([{ type: 'input_text', text: ordinaryProse }]);
+        expect(result(stored).slice(1)).toEqual(result(raw).slice(1));
+      }
+      const user = (body: typeof raw) => (body.messages ?? body.input).at(-1).content;
+      expect(user(stored)).toEqual(user(raw));
+      expect(JSON.stringify(user(stored))).toContain('sk-lookalike');
       if (invalid) {
         expect(storedArguments).toBe('[OMITTED_TOOL_ARGUMENTS]');
-        expect(f.dumps()[0].counts.unprojectable_tool_arguments).toBe(1);
       } else
         expect(JSON.parse(storedArguments)).toEqual({
-          auth: '[REDACTED]',
-          rows: [{ config: '[OMITTED_PRIVATE_FIELD]', safe: 'quote " slash \\' }],
+          '[REDACTED]': '[REDACTED]',
+          auth: { value: 'fixture-credential' },
+          rows: [{ config: { value: 'nested-config-credential' }, safe: 'quote " slash \\' }],
           ordered: [2, 1],
         });
-      expect(JSON.stringify(f.dumps())).not.toContain('fixture-credential');
-      expect(JSON.stringify(f.dumps())).not.toContain('nested-config-credential');
       if (protocol === 'openai-responses') {
         expect(submitted).toContain('private-encrypted-replay');
         expect(submitted).toContain('private-native-reference');
@@ -937,8 +986,8 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(f.dumps()).toHaveLength(1);
     const submitted = String(fetch.mock.calls[0]![1]!.body);
     expect(f.dumps()[0]).toMatchObject({
-      format_version: 4,
-      privacy_policy: 'failed-provider-request-privacy-2',
+      format_version: 5,
+      privacy_policy: 'failed-provider-request-privacy-3',
       body_disposition: 'exact',
       reencoded: false,
       stored_body: submitted,
@@ -1323,10 +1372,9 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(submitted).toEqual([admitted.serializedRequest]);
     const [dump] = f.dumps();
     expect(f.dumps()).toHaveLength(1);
-    const projectedBody = JSON.stringify({
-      ...JSON.parse(submitted[0]!),
-      prompt_cache_key: '[REDACTED]',
-    });
+    const body = JSON.parse(submitted[0]!);
+    delete body.prompt_cache_key;
+    const projectedBody = JSON.stringify(body);
     expect(dump).toMatchObject({
       source_session_id: session,
       invocation_session_id: internalCompactionSummarySessionId(session),
@@ -1341,7 +1389,6 @@ describe('failed diagnostics through real invocation owners', () => {
       stored_body: projectedBody,
       stored_body_sha256: hash(projectedBody),
     });
-    const body = JSON.parse(dump.stored_body);
     expect(body.instructions).toBe(SUMMARY_REFINE_INSTRUCTION);
     expect(body.tools).toBeUndefined();
     const material = body.input.map((item: { content: string | { text: string }[] }) =>

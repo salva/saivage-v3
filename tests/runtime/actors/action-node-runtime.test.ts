@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -105,13 +107,13 @@ function fixture(definition?: OperationDefinition, script = 'printf "real action
   if (attachment?.child) childId = cards.create({ type: 'goal', parent: 'project', title: 'Hook child', bootstrap_content: 'Finite child', created_by: 'analyst', bootstrap_author:{kind:'agent',agent:'analyst'}, depends_on: [] }).id;
   const provider = jest.fn(async () => {
     if (attachment?.child && ++providerCalls === 1) return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'activate-child', type: 'function' as const,
-      function: { name: 'activate_card', arguments: JSON.stringify({ card_id: childId, instructions: 'Complete the finite check.' }) } }] }, provider_exchanges: [] };
+      function: { name: 'activate_card', arguments: JSON.stringify({ card_id: childId, instructions: 'Complete the finite check.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     if (!typedHandoff && !allowRecovery && !attachment?.child) throw new Error('Action must not invoke a provider.');
     return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'accepted-result', type: 'function' as const,
-      function: { name: 'emit_result', arguments: JSON.stringify({ outcome: 'complete', summary: 'Assessed selected facts.' }) } }] }, provider_exchanges: [] };
+      function: { name: 'emit_result', arguments: JSON.stringify({ outcome: 'complete', summary: 'Assessed selected facts.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
   });
   const supervisorOptions = { ...testAutonomousCompaction, workflows,
-    fatalPort: testApplicationFatalPort, runtimeGate: new RuntimeGate(), projectRoot: root, actorStore: cards,
+    fatalPort: testApplicationFatalPort, runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: cards,
     retrieval: createObservedCollections(root),
     provider: scriptedAdmissionProvider(provider), conversations: { projectRoot: root }, freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,

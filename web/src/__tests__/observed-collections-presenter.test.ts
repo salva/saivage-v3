@@ -14,6 +14,7 @@ describe('observed source results', () => {
     try {
       await wrapper.get('a.inline-part-file').trigger('click');await flushPromises();
       expect(router.currentRoute.value.name).toBe('files');
+      expect(router.currentRoute.value.fullPath).toBe('/files?path=docs/guide.md&preview=source');
       expect(router.currentRoute.value.query.path).toBe('docs/guide.md');
       expect(router.currentRoute.value.query.preview).toBe('source');
       expect(router.currentRoute.value.query.root).toBeUndefined();
@@ -22,14 +23,18 @@ describe('observed source results', () => {
   it('shows partial/channel/transformation facts and ordinary original navigation', () => {
     const view = presentToolResult(JSON.stringify({ success: true, data: {
       collections: [{ name: 'docs', queryability: 'available', coverage: 'incomplete', limitations: ['semantic_fields_absent'] }],
-      hits: [{ rank: 1, memberships: [{ collection: 'docs', path: 'docs/guide.md' }], excerpt: 'Safe excerpt',
-        transformed: true, location: 'unavailable', channels: ['lexical'] }],
+      hits: [{ rank: 1, memberships: [{ collection: 'docs', path: 'docs/guide.md' }], excerpt: 'api_key: ordinary-indexed-guide-canary',
+        transformed: false, excerpt_truncated: false, location: 'unavailable', channels: ['lexical'] }],
       coverage: { exhaustive: false, failed_channels: [], unavailable_channels: ['neural'], postfilter_removals: true,
         candidate_limit_reached: true, output_truncated: false, limitations: ['eligible_results_may_be_starved'] },
     } }), { tool: 'query_observed_collections' });
     const body = JSON.stringify(view.sections);
-    expect(body).toContain('semantic_fields_absent'); expect(body).toContain('eligible_results_may_be_starved');
-    expect(body).toContain('Safe excerpt'); expect(body).toContain('transformed');
+    expect(body).toContain('semantic_fields_absent');
+    expect(view.sections.find(section => section.title === 'Attributable excerpt')?.content).toBe('api_key: ordinary-indexed-guide-canary');
+    expect(JSON.parse(view.sections.find(section => section.title === 'Non-exhaustive coverage')!.content!)).toMatchObject({
+      postfilter_removals: true, candidate_limit_reached: true, output_truncated: false,
+      limitations: ['eligible_results_may_be_starved'],
+    });
     const membership = view.sections.find((s) => s.title === 'Read original source');
     expect(JSON.stringify(membership)).toContain('docs/guide.md');
     expect(view.outcome).toContain('Advisory observation');

@@ -20,12 +20,13 @@ import type { AgentName } from '../schemas/index.js';
 import type { RecordSelectionObservation } from '../schemas/index.js';
 import { observeRecordProjection } from '../persistence/index.js';
 import { isBinarySample } from './analyst-tool-helpers.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import {
   displayPathForResolved,
   globToRegExp,
   hasParentPathSegment,
   isHiddenPath,
+  isReplacementTempPath,
+  isSelectedConfigPath,
   isWriteBlocked,
   listScopedPath,
   listVisibleDirectoryEntries,
@@ -34,6 +35,7 @@ import {
   resolveContainedProjectPath,
   resolveScopedPath,
   resolveAgentReadPath,
+  resolveLexicalImagePath,
   visitScopedFiles,
   type VfsResolved,
 } from '../workspace/index.js';
@@ -77,6 +79,23 @@ export type WorkspaceContext = {
   onRecordWritten?: (name: string) => void;
   assertGlobalSourceWrite?: (absolutePath: string) => void;
 };
+export type WorkspaceContentContext = WorkspaceContext & { selectedConfigPath: string };
+
+function isProtectedRawContent(
+  ctx: WorkspaceContentContext,
+  absolutePath: string,
+  realPath?: string,
+): boolean {
+  return (
+    isReplacementTempPath(absolutePath) ||
+    (realPath !== undefined && isReplacementTempPath(realPath)) ||
+    isSelectedConfigPath(absolutePath, ctx.selectedConfigPath, realPath)
+  );
+}
+
+function rawContentUnavailable(): WorkspaceToolInputError {
+  return toolInputError('Raw file content is unavailable.');
+}
 type ResolvedToolPath =
   | Exclude<VfsResolved, { kind: 'record' }>
   | Extract<VfsResolved, { kind: 'record'; recordKind: 'document' }>;
@@ -291,7 +310,7 @@ function admitSourceWrite(ctx: WorkspaceContext, absolutePath: string): void {
 }
 
 export function readWorkspaceImageSource(
-  ctx: WorkspaceContext,
+  ctx: WorkspaceContentContext,
   path: string,
   maxBytes: number,
 ): { bytes: Buffer; sourcePath: string } {
@@ -305,32 +324,26 @@ export function readWorkspaceImageSource(
   if (path.startsWith('tmp:///') && parseScopedPathUrl(path, 'tmp').segments[0] !== ctx.cardId)
     throw toolInputError('view_image tmp paths require the owning card context.');
   // Images retain their independently contained project/work/own-tmp contract.
-  const resolved = resolveScopedPath(vfsCtx(ctx), path, 'read') ?? {
-    kind: 'project' as const,
-    ...resolveProjectPath(ctx.projectRoot, path, 'image path'),
-    isRoot: false,
-  };
-  if (resolved.kind !== 'project' && resolved.kind !== 'work' && resolved.kind !== 'tmp')
-    throw toolInputError('view_image supports project, work and own-card tmp paths only.');
+  const resolved = resolveLexicalImagePath(vfsCtx(ctx), path);
   if (
     resolved.kind === 'project' &&
     (resolved.relativePath === '.saivage' || resolved.relativePath.startsWith('.saivage/'))
   )
     throw toolInputError('Internal Saivage paths require an admitted work or tmp URL.');
+  if (isReplacementTempPath(resolved.absolutePath)) throw rawContentUnavailable();
+  const contained = resolveContainedProjectPath(ctx.projectRoot, resolved.absolutePath);
+  if (!contained.safe) throw toolInputError(contained.reason);
   const lexicalFilterRel =
     resolved.kind === 'work' || resolved.kind === 'tmp'
       ? resolved.relativePath.replace(/^\.saivage\/work(?:\/|$)/, '')
       : resolved.relativePath;
   if (isHiddenPath(ctx.projectRoot, resolved.absolutePath, lexicalFilterRel))
     throw toolInputError('Image source resolves to a blocked path.');
-  const contained = resolveContainedProjectPath(ctx.projectRoot, resolved.absolutePath);
   const realRel = contained.realTargetProjectRelativePath ?? contained.relativePath;
-  const filterRel = realRel?.startsWith('.saivage/work/')
+  const filterRel = realRel.startsWith('.saivage/work/')
     ? realRel.slice('.saivage/work/'.length)
     : realRel;
   if (
-    !contained.safe ||
-    !realRel ||
     !filterRel ||
     isHiddenPath(ctx.projectRoot, resolve(ctx.projectRoot, realRel), filterRel) ||
     (realRel.startsWith('.saivage/') &&
@@ -339,6 +352,15 @@ export function readWorkspaceImageSource(
     throw toolInputError('Image source resolves to a blocked path.');
   const st = statSync(resolved.absolutePath);
   if (!st.isFile()) throw toolInputError('view_image requires a file.');
+  if (
+    isReplacementTempPath(realRel) ||
+    isSelectedConfigPath(
+      resolved.absolutePath,
+      ctx.selectedConfigPath,
+      contained.realTargetAbsolutePath,
+    )
+  )
+    throw rawContentUnavailable();
   if (st.size > maxBytes)
     throw toolInputError('Image source exceeds 32 MiB; generate a smaller source.');
   const bytes = readFileSync(resolved.absolutePath);
@@ -398,7 +420,7 @@ interface WorkspaceReadOutcome {
 }
 
 export async function readProject(
-  ctx: WorkspaceContext,
+  ctx: WorkspaceContentContext,
   params: ReadProjectParams,
 ): Promise<WorkspaceReadOutcome> {
   const cap = params.response_bytes ?? DISCOVERY_RESPONSE_MAX_BYTES;
@@ -610,6 +632,7 @@ export async function readProject(
   }
 
   if (!st.isFile()) throw toolInputError(`Unsupported file type: ${relativePath}`);
+  if (isProtectedRawContent(ctx, absolutePath, resolved.realPath)) throw rawContentUnavailable();
   const offset = textOffset();
   if (st.size > MAX_READ_FILE_BYTES) {
     const sample = readFileHead(absolutePath, READ_HEAD_SAMPLE_BYTES);
@@ -630,10 +653,7 @@ export async function readProject(
   const buffer = readFileSync(absolutePath);
   if (isBinarySample(buffer.subarray(0, Math.min(buffer.length, READ_HEAD_SAMPLE_BYTES))))
     throw toolInputError(`Cannot read binary file as text: ${relativePath}`);
-  const content =
-    resolved.kind === 'work' || resolved.kind === 'cardwork'
-      ? redactTextForOutbound(buffer.toString('utf8'))
-      : buffer.toString('utf8');
+  const content = buffer.toString('utf8');
   const { data } = packTextSliceData({
     text: content,
     byteOffset: offset,
@@ -727,7 +747,7 @@ export function authorizeWriteProject(
 }
 
 export async function globProject(
-  ctx: WorkspaceContext,
+  ctx: WorkspaceContentContext,
   params: GlobProjectParams,
 ): Promise<unknown> {
   const position = params.position ?? { item_index: 0, item_byte_offset: 0 };
@@ -736,7 +756,9 @@ export async function globProject(
   const pattern = globToRegExp(params.pattern);
   const window = searchWindow<string>(position, maxResults);
   if (!params.directory.startsWith('record:///')) assertWorkspaceAuthority(ctx, ['glob']);
-  await visitScopedFiles(vfsCtx(ctx, 'glob'), params.directory, async (entry) => {
+  const searchContext = { ...vfsCtx(ctx, 'glob'), selectedConfigPath: ctx.selectedConfigPath };
+  const scoped = resolveAgentReadPath(searchContext, params.directory, 'search');
+  await visitScopedFiles(searchContext, scoped, async (entry) => {
     if (pattern.test(entry.matchPath) || pattern.test(entry.displayPath))
       window.add(entry.displayPath);
   });
@@ -752,7 +774,7 @@ export async function globProject(
 }
 
 export async function grepProject(
-  ctx: WorkspaceContext,
+  ctx: WorkspaceContentContext,
   params: GrepProjectParams,
 ): Promise<unknown> {
   const raw = params.path ?? '.';
@@ -760,7 +782,7 @@ export async function grepProject(
   const maxResults = params.max_results ?? 200;
   const cap = params.response_bytes ?? DISCOVERY_RESPONSE_MAX_BYTES;
   if (!raw.startsWith('record:///')) assertWorkspaceAuthority(ctx, ['grep']);
-  const searchContext = vfsCtx(ctx, 'grep');
+  const searchContext = { ...vfsCtx(ctx, 'grep'), selectedConfigPath: ctx.selectedConfigPath };
   const scoped = resolveAgentReadPath(searchContext, raw, 'search');
   let regex: RegExp;
   try {
@@ -773,12 +795,15 @@ export async function grepProject(
   let contentTruncated = false;
   const onMatch = (match: GrepMatch): void => window.add(match);
 
-  const redact = scoped.kind === 'work' || scoped.kind === 'cardwork';
-  await visitScopedFiles(searchContext, raw, async (entry) => {
+  await visitScopedFiles(searchContext, scoped, async (entry) => {
     if (include && !include.test(entry.matchPath) && !include.test(entry.displayPath)) return;
+    if (entry.kind !== 'record' && isProtectedRawContent(ctx, entry.absolutePath, entry.realPath)) {
+      if (entry.kind === 'direct-file') throw rawContentUnavailable();
+      return;
+    }
     const outcome =
-      entry.content === undefined
-        ? await scanFile(entry.absolutePath!, entry.displayPath, regex, redact, onMatch)
+      entry.kind !== 'record'
+        ? await scanFile(entry.absolutePath, entry.displayPath, regex, onMatch)
         : scanRecordText(entry.content, entry.displayPath, regex, onMatch);
     contentTruncated ||= outcome.contentTruncated;
   });
@@ -822,7 +847,6 @@ async function scanFile(
   absolutePath: string,
   displayPath: string,
   regex: RegExp,
-  redact: boolean,
   onMatch: (match: GrepMatch) => void,
 ): Promise<GrepScanOutcome> {
   const stream = createReadStream(absolutePath, { highWaterMark: GREP_STREAM_CHUNK_BYTES });
@@ -852,7 +876,7 @@ async function scanFile(
       onMatch({
         path: displayPath,
         line: lineNumber,
-        preview: redact ? redactTextForOutbound(preview) : preview,
+        preview,
       });
     }
     linePrefix = '';
@@ -908,7 +932,7 @@ async function scanFile(
 }
 
 export async function editProject(
-  ctx: WorkspaceContext,
+  ctx: WorkspaceContentContext,
   params: { path: string; old_string: string; new_string: string; replace_all?: boolean },
 ): Promise<WorkspaceMutationOutcome> {
   if (params.path.startsWith('record:///')) {
@@ -931,6 +955,13 @@ export async function editProject(
   const resolved = resolveWritePath(ctx, params.path, 'edit');
   const { absolutePath, relativePath } = resolved;
   admitSourceWrite(ctx, absolutePath);
+  if (isReplacementTempPath(absolutePath)) throw rawContentUnavailable();
+  const realPath = realpathSync(absolutePath);
+  if (
+    isReplacementTempPath(realPath) ||
+    isSelectedConfigPath(absolutePath, ctx.selectedConfigPath, realPath)
+  )
+    throw rawContentUnavailable();
   const content = readFileSync(absolutePath, 'utf8');
   const occurrences = content.split(params.old_string).length - 1;
   if (occurrences === 0) throw toolInputError('old_string was not found.');

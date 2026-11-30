@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,7 +61,7 @@ describe('Analyst project-context failure', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-summary-policy-block-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fresh submission succeeded' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fresh submission succeeded' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const compact = jest.fn<CompactorPort['compact']>()
       .mockRejectedValueOnce(new SummaryPolicyRefusalError('00000000-0000-4000-8000-000000000099', new Error('RAW PROVIDER FLAG')))
       .mockImplementationOnce(async ({ input }) => ({ kind: 'compacted' as const, summaryRefusal: null, providerConversation: input.providerConversation, estimatedProviderMessageTokens: 1 }));
@@ -160,7 +161,7 @@ describe('Analyst project-context failure', () => {
 
     const cardStore = new CompiledCardService(projectRoot);
     const render = jest.fn(() => 'x'.repeat(32_000));
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fits now' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fits now' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const execute = jest.fn(async () => ({ success: true as const, data: null }));
     const tool = defineTool({
       name: 'forbidden_tool',

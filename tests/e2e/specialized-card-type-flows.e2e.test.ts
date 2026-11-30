@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -153,6 +154,7 @@ afterEach(() => {
 });
 const complete = (result: LlmCompleteResult): ProviderTurnCompletion => ({
   result,
+  chatFinishControl: 'absent',
   provider_exchanges: [],
 });
 const tool = (id: string, name: string, args: object): LlmCompleteResult => ({
@@ -235,7 +237,7 @@ function runtimeHarness(
     ...testAutonomousCompaction,
     ...summaryOverrides,
     workflows,
-    projectRoot: root,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root,
     actorStore: cards,
     provider: scriptedAdmissionProvider(jest.fn(async (input: LlmInvocationInput, signal: AbortSignal) => {
       captureTestComposition(`${basename(root)}-${profile}-${input.agentName}-${++capturedCalls}`, input);

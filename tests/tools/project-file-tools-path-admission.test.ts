@@ -7,11 +7,13 @@ import { spawnSync } from 'node:child_process';
 import { applyProjectPatch, authorizeWriteProject, editProject, globProject, grepProject, MAX_READ_FILE_BYTES, readProject, readWorkspaceImageSource, writeProject } from '../../src/tools/project-file-tools.js';
 import { readWorkspaceInputSchema } from '../../src/contracts/builtin-tool-inputs.js';
 import { buildScopedPathUrl } from '../../src/contracts/scoped-path-url.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 type Position = { item_index: number; item_byte_offset: number };
 type Page<T> = { matches: { total: number; items: T[]; next: Position | null } };
 type Match = { path: string; line: number; preview: string };
 const systemUrl = (path: string) => buildScopedPathUrl('system', path.split('/').filter(Boolean));
+const workspace = (projectRoot: string) => ({ authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH });
 
 describe('ordinary absolute agent reads and discovery', () => {
   const roots: string[] = [];
@@ -36,7 +38,7 @@ describe('ordinary absolute agent reads and discovery', () => {
     const system = mkdtempSync('/tmp/saivage-native-read-');
     roots.push(system);
     writeFileSync(join(system, 'system.txt'), 'needle system');
-    const ctx = { authority: testWorkspaceAuthority(), projectRoot };
+    const ctx = workspace(projectRoot);
     for (const path of [join(sibling, 'a.txt'), `${projectRoot}/../sibling/./a.txt`, systemUrl(join(sibling, 'a.txt')), 'linked/a.txt']) {
       await expect(readProject(ctx, { path })).resolves.toMatchObject({ data: { content: { content: 'needle sibling' } } });
     }
@@ -65,15 +67,15 @@ describe('ordinary absolute agent reads and discovery', () => {
     const supported = join(sibling, 'colon:percent%.md');
     writeFileSync(supported, 'punctuation');
     for (const path of [file, supported, systemUrl(supported)]) {
-      await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot }, { path })).resolves.toMatchObject({ data: { content: { content: 'punctuation' } } });
+      await expect(readProject(workspace(projectRoot), { path })).resolves.toMatchObject({ data: { content: { content: 'punctuation' } } });
     }
-    const native = await globProject({ authority: testWorkspaceAuthority(), projectRoot }, { directory: sibling, pattern: '*.md' }) as Page<string>;
+    const native = await globProject(workspace(projectRoot), { directory: sibling, pattern: '*.md' }) as Page<string>;
     expect(native.matches.items).toEqual([file, supported].sort());
     for (const path of native.matches.items) {
-      await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot }, { path })).resolves.toMatchObject({ data: { content: { content: 'punctuation' } } });
+      await expect(readProject(workspace(projectRoot), { path })).resolves.toMatchObject({ data: { content: { content: 'punctuation' } } });
     }
     for (const path of ['unknown:///a', 'system://host/a', 'system:///a?b', 'system:///a#b', 'system:///%ZZ']) {
-      await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot }, { path })).rejects.toThrow();
+      await expect(readProject(workspace(projectRoot), { path })).rejects.toThrow();
     }
   });
 
@@ -85,7 +87,7 @@ describe('ordinary absolute agent reads and discovery', () => {
     let position: Position | undefined;
     const paths: string[] = [];
     do {
-      const page = await globProject({ authority: testWorkspaceAuthority(), projectRoot }, { directory: sibling, pattern: '**/*.txt', max_results: 1, position }) as Page<string>;
+      const page = await globProject(workspace(projectRoot), { directory: sibling, pattern: '**/*.txt', max_results: 1, position }) as Page<string>;
       expect(page.matches.total).toBe(3);
       paths.push(...page.matches.items);
       position = page.matches.next ?? undefined;
@@ -94,7 +96,7 @@ describe('ordinary absolute agent reads and discovery', () => {
     position = undefined;
     const matches: Match[] = [];
     do {
-      const page = await grepProject({ authority: testWorkspaceAuthority(), projectRoot }, { path: sibling, pattern: 'needle', include: '**/*.txt', max_results: 1, position }) as Page<Match>;
+      const page = await grepProject(workspace(projectRoot), { path: sibling, pattern: 'needle', include: '**/*.txt', max_results: 1, position }) as Page<Match>;
       expect(page.matches.total).toBe(3);
       matches.push(...page.matches.items);
       position = page.matches.next ?? undefined;
@@ -105,7 +107,7 @@ describe('ordinary absolute agent reads and discovery', () => {
   it('keeps native mutation, save authorization, patch and image admission contained', async () => {
     const { projectRoot, sibling } = fixture();
     const path = join(sibling, 'a.txt');
-    const ctx = { authority: testWorkspaceAuthority(), projectRoot, cardId: 'card-a', agentName: 'executor' as const };
+    const ctx = { ...workspace(projectRoot), cardId: 'card-a', agentName: 'executor' as const };
     await expect(writeProject(ctx, { path, content: 'changed' })).rejects.toThrow(/outside the project root/);
     await expect(editProject(ctx, { path, old_string: 'needle', new_string: 'changed' })).rejects.toThrow(/outside the project root/);
     expect(() => authorizeWriteProject(ctx, { path })).toThrow(/outside the project root/);
@@ -118,7 +120,7 @@ describe('ordinary absolute agent reads and discovery', () => {
 
   it('preserves OS errors, directory/metadata, binary and size bounds, and UTF-8 text continuation externally', async () => {
     const { projectRoot, sibling } = fixture();
-    const ctx = { authority: testWorkspaceAuthority(), projectRoot };
+    const ctx = workspace(projectRoot);
     for (const path of [join(sibling, 'missing'), systemUrl(join(sibling, 'missing'))]) {
       await expect(readProject(ctx, { path })).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(globProject(ctx, { directory: path, pattern: '*' })).rejects.toMatchObject({ code: 'ENOENT' });
@@ -149,6 +151,22 @@ describe('ordinary absolute agent reads and discovery', () => {
 });
 
 describe('workspace read input admission', () => {
+  it('refuses an existing selected source before edit effects but preserves ordinary edit and missing behavior', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'selected-edit-'));
+    const selectedConfigPath = join(root, 'custom.yaml');
+    const ordinary = join(root, 'neighbor.txt');
+    const source = 'apiKey: inert text';
+    try {
+      for (const path of [selectedConfigPath, ordinary]) writeFileSync(path, source);
+      const ctx = { ...workspace(root), selectedConfigPath };
+      const args = { old_string: 'inert', new_string: 'changed' };
+      await expect(editProject(ctx, { ...args, path: selectedConfigPath })).rejects.toThrow('Raw file content is unavailable.');
+      expect(readFileSync(selectedConfigPath, 'utf8')).toBe(source);
+      await expect(editProject(ctx, { ...args, path: ordinary })).resolves.toMatchObject({ kind: 'applied' });
+      expect(readFileSync(ordinary, 'utf8')).toBe('apiKey: changed text');
+      await expect(editProject(ctx, { ...args, path: 'missing' })).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
   it('accepts only auto and text read modes', () => {
     expect(readWorkspaceInputSchema.parse({ path: 'README.md', read_mode: 'auto' }).read_mode).toBe('auto');
     expect(readWorkspaceInputSchema.parse({ path: 'README.md', read_mode: 'text' }).read_mode).toBe('text');

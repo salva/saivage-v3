@@ -2,6 +2,11 @@ import { z } from 'zod';
 import type { QualityToolName } from '../schemas/index.js';
 
 export const qualityToolInputSchema = z.object({}).strict();
+export class QualityInputUnavailableError extends Error {
+  constructor() {
+    super('Quality input is unavailable for raw content.');
+  }
+}
 export interface QualityToolResult {
   operation: string;
   contract_version: 1;

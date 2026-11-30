@@ -351,9 +351,9 @@ describe('application startup generated-state admission', () => {
     apps.push(app);
     expect(diagnostics.mock.calls).toEqual([
       ["Configuration warning: Environment variable 'BATCH_F_MISSING' is not set."],
-      ["Configuration warning: Environment variable 'ghp-[REDACTED]' is not set."],
-      ["Configuration warning: Environment variable 'github_pat-[REDACTED]' is not set."],
-      ["Configuration warning: Environment variable 'AKIA-[REDACTED]' is not set."],
+      ["Configuration warning: Environment variable 'ghp_SyntheticWarningName123' is not set."],
+      ["Configuration warning: Environment variable 'github_pat_SyntheticWarningName123' is not set."],
+      ["Configuration warning: Environment variable 'AKIA1234567890ABCDEF' is not set."],
     ]);
     expect(JSON.stringify(diagnostics.mock.calls)).not.toContain('distinctive-synthetic-env-value');
     expect(app.environment.config.providers.test!.apiKey).toBe('distinctive-synthetic-env-value');

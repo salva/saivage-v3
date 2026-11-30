@@ -106,7 +106,7 @@ describe('card version provider', () => {
     ];
     appendConversationBatch({ projectRoot: root }, rows);
     const segment = readCurrentConversationSegment(root, session)!;
-    expect(segment.index.format_version).toBe(13); expect(segment.genesis.format_version).toBe(13);
+    expect(segment.index.format_version).toBe(14); expect(segment.genesis.format_version).toBe(14);
     expect(segment.rows).toEqual(rows);
     const materialized = readConversation(root, session);
     expect(materialized.physicalRows).toEqual(rows);

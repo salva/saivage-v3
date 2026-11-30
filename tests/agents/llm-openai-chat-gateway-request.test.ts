@@ -108,7 +108,7 @@ describe('OpenAI Chat adapter request shape', () => {
 
   it('keeps Chat non-OK context classification without request-section diagnostics', () => {
     const bodyText = JSON.stringify({ error: { code: 'context_length_exceeded', type: 'invalid_request_error', param: 'messages', message: 'too large' } });
-    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 400 }), bodyText, {}, options());
+    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 400 }), bodyText, {}, options(), false, providerOutcomePresentation());
 
     expect(error).toBeInstanceOf(LlmRequestError);
     expect(error.failure).toMatchObject({
@@ -201,3 +201,4 @@ function options(): LlmCompleteOptions {
     tool_choice: 'auto',
   };
 }
+import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';

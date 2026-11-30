@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,7 +54,7 @@ function fixture() {
   return { root, store, tip, branch, workflows: { ...TEST_RUNTIME_WORKFLOWS, gitPolicy }, processes: createTestProcessRunner(root) };
 }
 function call(id: string, name: string, args: object) {
-  return { result: { kind: 'tool_calls' as const, tool_calls: [{ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } }] }, provider_exchanges: [] };
+  return { result: { kind: 'tool_calls' as const, tool_calls: [{ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
 }
 
 test.each(['direct', 'reviewed', 'handler', 'no-change'] as const)('%s delivers real leaf/aggregate/root source before DONE with correct promotion', async mode => {
@@ -65,7 +67,7 @@ test.each(['direct', 'reviewed', 'handler', 'no-change'] as const)('%s delivers 
   let finish!: () => void, running = false, queued = false, staleApprovalRejected = false;
   const stopped = new Promise<void>(resolve => { finish = resolve; });
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
-    retrieval: createObservedCollections(f.root), projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
+    retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' }, promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
     freshness: NO_FRESHNESS_EFFECTS, runtimeStatusChanged: status => { if (status === 'running') running = true; if (status === 'stopped' && running) finish(); },
@@ -148,7 +150,7 @@ test.each(['record', 'notification', 'descendant', 'interruption', 'dirty-review
     let halt: Promise<unknown> | undefined;
     const stopped = new Promise<void>(resolve => { finish = resolve; });
     const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
-      retrieval: createObservedCollections(f.root), projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
+      retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
       processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
       processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' }, promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
       freshness: NO_FRESHNESS_EFFECTS, runtimeStatusChanged: status => { if (status === 'running') running = true; if (status === 'stopped' && running) finish(); },

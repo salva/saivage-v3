@@ -63,10 +63,20 @@ interface LlmAdapterWire {
   transport: 'generic' | 'codex' | 'openai-responses';
 }
 
-interface LlmAdapterSuccess {
+type LlmAdapterSuccess = {
   result: LlmCompleteResult;
-  privateContext?: ProviderPrivateContext;
   finishReason?: string | null;
+} & (
+  | { privateContext?: undefined }
+  | { privateContext: ProviderPrivateContext; nativeOutputText: string }
+);
+
+export interface ProviderOutcomePresentation {
+  matches(value: unknown): boolean;
+  omitIfMatched(value: string): string;
+  text(value: string): string;
+  json(source: string): string;
+  argumentsMatch(value: string): boolean;
 }
 
 export interface LlmResponseConsumption {
@@ -91,14 +101,16 @@ export interface LlmProtocolAdapter {
     bodyText: string,
     body: Record<string, unknown>,
     options: LlmCompleteOptions,
-    imageBearing?: boolean,
+    imageBearing: boolean,
+    presentation: ProviderOutcomePresentation,
   ): LlmRequestError;
   parseSuccess(
     candidate: Candidate,
     response: Response,
     options: LlmCompleteOptions,
     consumption: LlmResponseConsumption,
-    imageBearing?: boolean,
+    imageBearing: boolean,
+    presentation: ProviderOutcomePresentation,
   ): Promise<LlmAdapterSuccess>;
 }
 

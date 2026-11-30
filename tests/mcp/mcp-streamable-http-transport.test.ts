@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { initializeStreamableHttp, listStreamableHttpTools, invokeStreamableHttpTool, readStreamableHttpJsonRpcResponse } from '../../src/mcp/streamable-http-transport.js';
 import { TransportError } from '../../src/mcp/errors.js';
-import { PublicationOutcomeUnknownError } from '../../src/contracts/index.js';
+import { PublicationOutcomeUnknownError, type OutboundHttpEmitter } from '../../src/contracts/index.js';
 import { MCP_WIRE_RESPONSE_LIMIT_BYTES } from '../../src/mcp/protocol.js';
 
 const originalFetch = globalThis.fetch;
@@ -43,12 +43,15 @@ function sseResponse(payload: unknown, init: ResponseInit = {}): Response {
 
 describe('Streamable HTTP MCP transport', () => {
   const config = { format_version: 1 as const, policy: { controllerCardId: 'project', exposure: 'subtree' as const }, transport: 'streamable-http' as const, disabled: false, autostart: false, url: 'http://localhost/mcp' };
-  const discovery = (signal = new AbortController().signal) => {
+  const discovery = (signal = new AbortController().signal, outboundHttp?: OutboundHttpEmitter) => {
     let id = 0;
-    const input = { serverName: 'srv', config, ids: { next: () => ++id }, signal };
+    const input = { serverName: 'srv', config, ids: { next: () => ++id }, signal, outboundHttp };
     return initializeStreamableHttp(input).then(() => listStreamableHttpTools(input));
   };
-  it.each(['initialize', 'notifications/initialized', 'tools/list'])('classifies %s JSON-RPC and HTTP rejection at consumption', async stage => {
+  const invoke = (signal = new AbortController().signal, outboundHttp?: OutboundHttpEmitter) =>
+    invokeStreamableHttpTool({ serverName: 'srv', toolName: 'tool', args: {}, config, timeoutMs: 1000, ids: { next: () => 1 }, signal, outboundHttp });
+  const stages = ['initialize', 'notifications/initialized', 'tools/list'];
+  it.each(stages)('classifies %s JSON-RPC and HTTP rejection at consumption', async stage => {
     for (const status of [200, 503]) {
       const methods: string[] = [];
       globalThis.fetch = jest.fn(async (_url, init?: RequestInit) => {
@@ -65,14 +68,61 @@ describe('Streamable HTTP MCP transport', () => {
       expect(methods.at(-1)).toBe(stage);
     }
   });
-  it('discovery preserves unknown fetch and exact cancellation identity', async () => {
-    for (const failure of [new TypeError('unknown fetch'), new PublicationOutcomeUnknownError()]) {
-      globalThis.fetch = jest.fn(async () => { throw failure; }) as typeof fetch;
-      await expect(discovery()).rejects.toBe(failure);
+  it.each(stages)('reports a bounded internal failure for %s dispatch', async stage => {
+    const methods: string[] = [];
+    const outboundHttp = jest.fn<OutboundHttpEmitter>();
+    const failure = new TypeError('raw synthetic fetch rejection');
+    globalThis.fetch = jest.fn<typeof fetch>(async (_url, init) => {
+      const request = JSON.parse(String(init?.body)); methods.push(request.method);
+      if (request.method === stage) throw failure;
+      if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: {} });
+    });
+    const error = await discovery(undefined, outboundHttp).catch(error => error);
+    expect(error.constructor).toBe(Error);
+    expect(error.message).toBe(`${stage} HTTP POST dispatch failed`);
+    expect(error).not.toHaveProperty('cause');
+    expect(methods).toEqual(stages.slice(0, stages.indexOf(stage) + 1));
+    expect(outboundHttp).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'outbound_http_terminal', outcome: 'failed', error_code: 'network',
+    }));
+  });
+  it('reports a named transport failure for tools/call dispatch without the rejection content', async () => {
+    const outboundHttp = jest.fn<OutboundHttpEmitter>();
+    globalThis.fetch = jest.fn<typeof fetch>(async () => { throw new TypeError('raw synthetic fetch rejection'); });
+    const error = await invoke(undefined, outboundHttp).catch(error => error);
+    expect(error).toBeInstanceOf(TransportError);
+    expect(error).toMatchObject({
+      code: 'TRANSPORT_ERROR',
+      statusCode: 502,
+      message: "Transport error on MCP server 'srv': tools/call HTTP POST dispatch failed",
+    });
+    expect(error).not.toHaveProperty('cause');
+    expect(outboundHttp).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'outbound_http_terminal', outcome: 'failed', error_code: 'network',
+    }));
+  });
+  it.each([
+    { name: 'discovery', run: discovery },
+    { name: 'invoke', run: invoke },
+  ])('$name dispatch preserves exact cancellation and gives publication uncertainty precedence', async ({ run }) => {
+    const cancellation = { exact: 'owner cancellation' };
+    const fatal = new PublicationOutcomeUnknownError();
+    for (const failure of [new TypeError('raw synthetic abort rejection'), fatal]) {
+      const caller = new AbortController();
+      const outboundHttp = jest.fn<OutboundHttpEmitter>();
+      const fetchMock = jest.fn<typeof fetch>(async () => {
+        caller.abort(cancellation);
+        throw failure;
+      });
+      globalThis.fetch = fetchMock;
+      await expect(run(caller.signal, outboundHttp)).rejects.toBe(failure === fatal ? fatal : cancellation);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(outboundHttp).toHaveBeenCalledTimes(failure === fatal ? 1 : 2);
+      expect(outboundHttp).toHaveBeenLastCalledWith(expect.objectContaining(failure === fatal
+        ? { event: 'outbound_http_dispatch' }
+        : { event: 'outbound_http_terminal', outcome: 'cancelled', error_code: 'owner_abort' }));
     }
-    const caller = new AbortController(); const reason = { exact: 'discovery cancellation' };
-    globalThis.fetch = jest.fn(async () => { caller.abort(reason); throw new TypeError('fetch aborted'); }) as typeof fetch;
-    await expect(discovery(caller.signal)).rejects.toBe(reason);
   });
   it.each(['application/json', 'text/event-stream'])('preserves unknown %s body-read errors and skips all cleanup on publication uncertainty', async contentType => {
     for (const failure of [new Error('unknown reader'), new PublicationOutcomeUnknownError()]) {

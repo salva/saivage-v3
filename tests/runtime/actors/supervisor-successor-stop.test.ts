@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -53,13 +55,14 @@ describe('Stop after an ordinary successful node', () => {
               ? { name: 'write', arguments: JSON.stringify({ path: 'record:///status.md?card=project', content: 'Plan ready for review.' }) }
               : { name: 'emit_result', arguments: JSON.stringify({ outcome: 'admit_review', summary: 'Plan accepted.' }) },
           }] },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       });
       const supervisor = createSupervisorRuntimeApi({
         retrieval: createObservedCollections(projectRoot),
         ...testAutonomousCompaction,
-        runtimeGate: new RuntimeGate(), projectRoot,
+        runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
         processIdentity: { pid: 1, startedAt: '2026-10-02T00:00:00.000Z' },
         actorStore: cards, provider, conversations: { projectRoot },
         freshness: { ...NO_FRESHNESS_EFFECTS, agentMembershipChanged: () => {

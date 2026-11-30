@@ -1,5 +1,5 @@
-import { afterEach,describe,expect,it } from '@jest/globals';
-import { cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
+import { afterEach,describe,expect,it,jest } from '@jest/globals';
+import { cpSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
@@ -15,6 +15,78 @@ function root(){const value=mkdtempSync(join(tmpdir(),'resolved-config-current-'
 function materializeClassicTypedPrompts(projectRoot:string){cpSync(resolveSystemTemplate('classic-typed').promptRoot,join(projectRoot,'.saivage','config','prompts'),{recursive:true});}
 
 describe('restart-only resolved configuration authority',()=>{
+  it.each([
+    ['providers: {test: {apiKey: inert-value, apiKey: inert-value}}\n', /^Configuration YAML syntax invalid at line 1, column \d+\.$/],
+    ['server: {}\n---\nproviders: {}\n', /^Configuration YAML syntax invalid at line 2, column \d+\.$/],
+    ['- inert-value\n', /^Configuration root must be a mapping\.$/],
+    ['providers: { test: { apiKey: *inert-value } }\n', /^Configuration YAML conversion failed\.$/],
+    ['providers: &loop { test: { apiKey: *loop } }\n', /^Configuration interpolation failed\.$/],
+  ])('exposes the YAML or interpolation stage without source content (%#)', (source, failure) => {
+    const authority = createTestConfigAuthority(root());
+    writeFileSync(authority.path, source);
+    expect(() => authority.loadEffective()).toThrow(failure);
+    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+      .toEqual({ success: false, fieldPath: '/', message: expect.stringMatching(failure) });
+    expect(readFileSync(authority.path, 'utf8')).toBe(source);
+  });
+
+  it('distinguishes missing and unreadable selected inputs without forwarding filesystem errors', () => {
+    const authority = createTestConfigAuthority(root());
+    rmSync(authority.path);
+    expect(() => authority.readDocument()).toThrow(/^Configuration not found\.$/);
+    mkdirSync(authority.path);
+    expect(() => authority.readDocument()).toThrow(/^Configuration could not be read\.$/);
+  });
+
+  it('does not emit YAML conversion warnings containing selected mapping keys', () => {
+    const authority = createTestConfigAuthority(root());
+    const source = '? [inert-collection-key]\n: inert-value\n';
+    writeFileSync(authority.path, source);
+    const document = YAML.parseDocument(source);
+    const warn = jest.spyOn(process, 'emitWarning').mockImplementation(() => {});
+    try {
+      expect(() => authority.loadEffective()).toThrow(/^Configuration validation failed: /);
+      expect(() => authority.validateDocument(document)).toThrow(/^Configuration validation failed: /);
+      expect(document.options.logLevel).toBe('warn');
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('reports only a fixed schema prefix and issue code when a record key and value are private', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    const authority = createTestConfigAuthority(root(), {
+      config: {
+        ...config,
+        providers: { 'inert-private-provider': { apiKey: { 'inert-private-key': 'inert-private-value' } } },
+      },
+    });
+    const before = readFileSync(authority.path);
+    const message = 'Configuration validation failed: providers: invalid_type.';
+    expect(() => authority.loadEffective()).toThrow(message);
+    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+      .toEqual({ success: false, fieldPath: 'providers', message });
+    expect(readFileSync(authority.path)).toEqual(before);
+  });
+
+  it('validates only the selected MCP entry for single lookup and does not echo dynamic names or env values', () => {
+    const authority = createTestConfigAuthority(root(), {
+      config: {
+        mcpServers: {
+          available: { format_version: 1, policy: { controllerCardId: 'project', exposure: 'card' }, transport: 'stdio', command: 'inert-command' },
+          'inert-private-entry': { transport: '${SYNTHETIC_MCP_TRANSPORT}' },
+        },
+      },
+      environment: { SYNTHETIC_MCP_TRANSPORT: 'inert-private-transport' },
+    });
+    expect(authority.loadMcpServer('absent')).toBeUndefined();
+    expect(authority.loadMcpServer('available')).toMatchObject({ transport: 'stdio', command: 'inert-command' });
+    const failure = /^Configuration validation failed: mcpServers: invalid_union_discriminator\.$/;
+    expect(() => authority.loadMcpServer('inert-private-entry')).toThrow(failure);
+    expect(() => authority.loadMcpServers()).toThrow(failure);
+  });
+
   it('resolves omitted card types to the complete typed default',()=>{
     const globals=structuredClone(DEFAULT_SAIVAGE_CONFIG) as Record<string,unknown>;delete globals.card_types;
     const omitted=createTestConfigAuthority(root(),{config:globals}).loadEffective();
@@ -44,7 +116,18 @@ describe('restart-only resolved configuration authority',()=>{
     expect(resolveSystemTemplate('classic-typed').config.card_types!.project!.permitted_child_types).toHaveLength(8);
     expect(custom.project.permitted_child_types).toEqual(['goal']);
   });
-  it('rejects the deleted card_type_set selector as an unknown source key without fallback or merge',()=>{const globals=structuredClone(DEFAULT_SAIVAGE_CONFIG) as Record<string,unknown>;delete globals.card_types;expect(()=>createTestConfigAuthority(root(),{config:{...globals,card_type_set:'standard'}}).loadEffective()).toThrow(/card_type_set/);expect(()=>createTestConfigAuthority(root(),{config:{...globals,card_type_set:'unknown'}}).loadEffective()).toThrow(/card_type_set/);expect(()=>createTestConfigAuthority(root(),{config:{...globals,card_type_set:'standard',card_types:structuredClone(DEFAULT_SAIVAGE_CONFIG.card_types)}}).loadEffective()).toThrow(/card_type_set/);});
+  it('rejects the deleted card_type_set selector as an unknown source key without fallback or merge', () => {
+    const globals = structuredClone(DEFAULT_SAIVAGE_CONFIG) as Record<string, unknown>;
+    delete globals.card_types;
+    for (const config of [
+      { ...globals, card_type_set: 'standard' },
+      { ...globals, card_type_set: 'unknown' },
+      { ...globals, card_type_set: 'standard', card_types: DEFAULT_SAIVAGE_CONFIG.card_types },
+    ]) {
+      expect(() => createTestConfigAuthority(root(), { config }).loadEffective())
+        .toThrow(/^Configuration validation failed: <root>: unrecognized_keys\.$/);
+    }
+  });
   it('preserves explicit nested model-equivalence arrays exactly',()=>{const config=structuredClone(TEST_SAIVAGE_CONFIG);config.models.equivalents=[['base-model','equivalent-model'],['other-model']];const effective=createTestConfigAuthority(root(),{config}).loadEffective();expect(effective.config.models.equivalents).toEqual([['base-model','equivalent-model'],['other-model']]);});
   it('rejects a legacy string-valued model-equivalence mapping at the selected YAML boundary',()=>{const config={...structuredClone(TEST_SAIVAGE_CONFIG),models:{...structuredClone(TEST_SAIVAGE_CONFIG.models),equivalents:{'base-model':'equivalent-model'}}};const authority=createTestConfigAuthority(root(),{config});expect(()=>authority.loadEffective()).toThrow(/Configuration validation failed: models\/equivalents:/);});
   it('rejects a complete model-equivalence mapping when one member was formerly discarded',()=>{const config={...structuredClone(TEST_SAIVAGE_CONFIG),models:{...structuredClone(TEST_SAIVAGE_CONFIG.models),equivalents:{'base-model':['equivalent-model'],malformed:7}}};const authority=createTestConfigAuthority(root(),{config});expect(()=>authority.loadEffective()).toThrow(/Configuration validation failed: models\/equivalents:/);});
@@ -55,7 +138,7 @@ describe('restart-only resolved configuration authority',()=>{
     expect(saivageConfigSchema.safeParse(config).success).toBe(true);
     expect(effectiveSaivageConfigSchema.safeParse(config).success).toBe(true);
     const authority = createTestConfigAuthority(root(), { config });
-    expect(() => authority.loadEffective()).toThrow("agents.analyst.model_route references missing route 'missing-route'.");
+    expect(() => authority.loadEffective()).toThrow(/^Configuration workflow compilation failed\.$/);
     expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'executor' }))
       .toMatchObject({ success: true, requires_restart: true, config: { agents: { analyst: { model_route: 'executor' } } } });
     expect(YAML.parse(readFileSync(authority.path, 'utf8')).agents.analyst.model_route).toBe('executor');
@@ -68,7 +151,7 @@ describe('restart-only resolved configuration authority',()=>{
     const authority = createTestConfigAuthority(root(), { config });
     const before = readFileSync(authority.path);
     expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
-      .toEqual({ success: false, fieldPath: '/', message: "agents.analyst.model_route references missing route 'missing-route'." });
+      .toEqual({ success: false, fieldPath: '/', message: 'Configuration workflow compilation failed.' });
     expect(readFileSync(authority.path)).toEqual(before);
   });
 
@@ -79,6 +162,14 @@ describe('restart-only resolved configuration authority',()=>{
     const before = readFileSync(authority.path);
     expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
       .toMatchObject({ success: false, fieldPath: 'server/port', message: expect.stringContaining('Configuration validation failed: server/port:') });
+    expect(readFileSync(authority.path)).toEqual(before);
+  });
+
+  it('rejects a schema-invalid edited candidate without replacement', () => {
+    const authority = createTestConfigAuthority(root());
+    const before = readFileSync(authority.path);
+    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: -1 }))
+      .toEqual({ success: false, fieldPath: 'server/port', message: 'Configuration validation failed: server/port: too_small.' });
     expect(readFileSync(authority.path)).toEqual(before);
   });
 

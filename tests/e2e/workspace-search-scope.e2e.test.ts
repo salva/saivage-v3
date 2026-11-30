@@ -113,7 +113,6 @@ describe('workspace search scope production composition', () => {
         const body = await readJsonRequest(request) as ChatCompletionRequest;
         // Check settled tool messages, not the provider's own literal call arguments.
         const toolMessages = body.messages.filter((message) => message.role === 'tool');
-        expect(JSON.stringify(toolMessages)).not.toContain(sentinel);
         expect(JSON.stringify(toolMessages)).not.toContain(privateSentinel);
         expect(offeredToolNames(body)).toEqual(expect.arrayContaining(['read', 'glob', 'grep']));
         if (pending) pending.check(resultOf(body));
@@ -136,9 +135,8 @@ describe('workspace search scope production composition', () => {
       expect(seen).toEqual([join(sibling, 'a.txt'), join(sibling, 'b.txt'), join(sibling, 'a.txt'), join(sibling, 'b.txt')]);
       const results = readConversation(projectRoot, 'agent:analyst:global').physicalRows.filter((row) => row.kind === 'tool_result');
       expect(results).toHaveLength(11);
-      expect(JSON.stringify(results)).not.toContain(sentinel);
+      expect(JSON.stringify(results)).toContain(sentinel);
       expect(JSON.stringify(results)).not.toContain(privateSentinel);
-      expect(JSON.stringify(results)).toContain('[REDACTED]');
     } finally {
       if (app) { apps.delete(app); await app.stop(); }
       await closeServer(provider);

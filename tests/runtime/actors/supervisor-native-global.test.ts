@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { MCP_OPERATOR_CALLER as caller } from '../../../src/mcp/manager-api.js';
 import { readCanonicalLiveCardPath } from '../../../src/persistence/index.js';
@@ -68,7 +70,7 @@ function fixture(on = true) {
   const entered = deferred<void>(), release = deferred<void>(), paused = deferred<void>();
   let calls = 0;
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: on ? { ...TEST_RUNTIME_WORKFLOWS, gitPolicy: policy } : TEST_RUNTIME_WORKFLOWS,
-    retrieval: createObservedCollections(root), projectRoot: root, actorStore: store, conversations: { projectRoot: root }, runtimeGate: new RuntimeGate(),
+    retrieval: createObservedCollections(root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: store, conversations: { projectRoot: root }, runtimeGate: new RuntimeGate(),
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' }, promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
     freshness: NO_FRESHNESS_EFFECTS, runtimeStatusChanged: status => { if (status === 'paused') paused.resolve(); },
@@ -76,9 +78,9 @@ function fixture(on = true) {
       calls++; entered.resolve();
       await Promise.race([release.promise, new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))]);
       signal.throwIfAborted();
-      return { result: { kind: 'tool_calls', tool_calls: [{ id: `read-${calls}`, type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ card_id: 'project' }) } }] }, provider_exchanges: [] };
+      return { result: { kind: 'tool_calls', tool_calls: [{ id: `read-${calls}`, type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ card_id: 'project' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     }) });
-  const context = { authority: testWorkspaceAuthority(), projectRoot: root, agentName: 'analyst' as const, store, assertGlobalSourceWrite: supervisor.assertGlobalSourceWrite.bind(supervisor) };
+  const context = { authority: testWorkspaceAuthority(), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst' as const, store, assertGlobalSourceWrite: supervisor.assertGlobalSourceWrite.bind(supervisor) };
   return { root, tip, branch, store, processes, supervisor, context, entered, release, paused, calls: () => calls };
 }
 

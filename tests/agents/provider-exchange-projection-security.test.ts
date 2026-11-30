@@ -115,7 +115,7 @@ describe('provider exchange publication security projection', () => {
     expect(() => readProviderExchangeEntries(root, sessionId)).toThrow(/duplicate logical id/);
   });
 
-  it('redacts classified diagnostic fields before durable append without changing identity or source attempts', () => {
+  it('projects the endpoint before append without changing diagnostic prose, identity or source attempts', () => {
     const root = projectRoot();
     const service = invocationService(root);
     const attempts = providerAttempts();
@@ -161,8 +161,7 @@ describe('provider exchange publication security projection', () => {
     });
     if (errorPayload.status !== 'error') throw new Error('Expected error payload.');
     expect(errorPayload.error.name).toBe('SyntheticError tok_error_name_secret');
-    expect(errorPayload.error.message).toContain('[REDACTED]');
-    expect(errorPayload.error.message).toContain('provider rejected');
+    expect(errorPayload.error.message).toBe('provider rejected tok_error_message_secret');
 
     const successPayload = rows[1]!.data.payload;
     expect(successPayload).toMatchObject({
@@ -187,7 +186,7 @@ describe('provider exchange publication security projection', () => {
     for (const identity of structuralIdentities) expect(bytes).toContain(identity);
   });
 
-  it('redacts a mixed placeholder value in a provider error before publication', () => {
+  it('preserves already presented provider error prose at the publication boundary', () => {
     const baseAttempt = providerAttempts()[0];
     if (baseAttempt?.status !== 'error') throw new Error('Expected error attempt.');
     const attempt: ProviderExchangeAttempt & { attempt_index: number } = {
@@ -202,9 +201,7 @@ describe('provider exchange publication security projection', () => {
 
     const projected = projectProviderExchangeForPublication(attempt, noOutputs);
     if (projected.status !== 'error') throw new Error('Expected error payload.');
-    expect(projected.error.message).toBe('provider rejected {"apiKey":"[REDACTED]"}');
-    expect(projected.error.message).not.toContain('pre');
-    expect(projected.error.message).not.toContain('post');
+    expect(projected.error.message).toBe(attempt.error.message);
   });
 
   it('projects every transport request variant directly and rejects an unclassified adapter key', () => {
@@ -251,7 +248,6 @@ const classifiedSecrets = [
   'endpoint-user-secret',
   'endpoint-password-secret',
   'endpoint-query-secret',
-  'tok_error_message_secret',
 ];
 
 const structuralIdentities = ['tok_contract_id_secret', 'tok_contract_name_secret', 'tok_provider_secret', 'tok_model_secret', 'tok_account_secret', 'tok_finish_secret', 'tok_tool_secret', 'tok_error_name_secret'];

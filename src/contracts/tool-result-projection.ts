@@ -5,7 +5,6 @@ import {
   toolSucceeded,
   type ToolActionOutcome,
   type ToolResult,
-  type ToolResultContentBlock,
 } from './tool-result.js';
 import { projectDynamicForOutbound } from '../redaction/index.js';
 
@@ -14,25 +13,18 @@ interface SettledToolResultProjection {
   readonly settledResultBytes: string;
 }
 
-function projectOutcome(outcome: ToolActionOutcome): ToolResult {
+export function settleToolActionOutcome(outcome: ToolActionOutcome): SettledToolResultProjection {
   assertToolActionOutcome(outcome);
-  return ToolResultSchema.parse(
+  const data = outcome.data === undefined ? {} : { data: projectDynamicForOutbound(outcome.data) };
+  const providerResult = ToolResultSchema.parse(
     outcome.kind === 'succeeded'
       ? {
           success: true,
-          ...(outcome.content === undefined ? {} : { content: projectContent(outcome.content) }),
-          ...(outcome.data === undefined ? {} : { data: projectDynamicForOutbound(outcome.data) }),
+          ...(outcome.content === undefined ? {} : { content: outcome.content }),
+          ...data,
         }
-      : {
-          success: false,
-          error: projectDynamicForOutbound(outcome.error),
-          ...(outcome.data === undefined ? {} : { data: projectDynamicForOutbound(outcome.data) }),
-        },
+      : { success: false, error: outcome.error, ...data },
   );
-}
-
-export function settleToolActionOutcome(outcome: ToolActionOutcome): SettledToolResultProjection {
-  const providerResult = projectOutcome(outcome);
   return Object.freeze({ providerResult, settledResultBytes: canonicalJson(providerResult) });
 }
 
@@ -42,25 +34,7 @@ export function settledSuccessBytes(data: unknown): string {
 
 export function projectHistoricalToolResultForOutbound(value: unknown): ToolResult {
   const result = ToolResultSchema.parse(value);
-  return ToolResultSchema.parse(
-    result.success
-      ? {
-          success: true,
-          ...(result.content === undefined ? {} : { content: projectContent(result.content) }),
-          ...(result.data === undefined ? {} : { data: projectDynamicForOutbound(result.data) }),
-        }
-      : {
-          success: false,
-          error: projectDynamicForOutbound(result.error),
-          ...(result.data === undefined ? {} : { data: projectDynamicForOutbound(result.data) }),
-        },
-  );
-}
-
-function projectContent(content: readonly ToolResultContentBlock[]) {
-  return content.map((block) =>
-    block.type === 'text'
-      ? { type: 'text' as const, text: projectDynamicForOutbound(block.text) }
-      : block,
-  );
+  return result.data === undefined
+    ? result
+    : { ...result, data: projectDynamicForOutbound(result.data) };
 }

@@ -17,7 +17,7 @@ function classify(
   body: string,
   provider = transport === 'codex' ? 'openai-codex' : 'openai-chat',
 ) {
-  return classifyHttpFailure(transport, mockResponse(status), body, { provider, model: 'm' });
+  return classifyHttpFailure(transport, mockResponse(status), body, { provider, model: 'm' }).failure;
 }
 
 describe('strict HTTP input-context classification', () => {
@@ -32,8 +32,8 @@ describe('strict HTTP input-context classification', () => {
     [400, { code: 'context_length_exceeded', message: 'content policy' }, 'provider_protocol_error'],
     [400, {}, 'rate_limit'],
   ])('HTTP and opened terminal explicit evidence outranks timing: %s %p', (status, error, kind) => {
-    const http = classifyHttpFailure('codex', mockResponse(status, { 'retry-after': '120', 'x-ratelimit-reset': '2026-10-01T12:00:00Z' }), JSON.stringify({ error }), { provider: 'test', model: 'm' });
-    const terminal = classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error, allowedContextParams: ['input'], message: 'failed', providerResponse: JSON.stringify(error), retryAfterMs: 120000, resetsAt: '2026-10-01T12:00:00Z' });
+    const http = classifyHttpFailure('codex', mockResponse(status, { 'retry-after': '120', 'x-ratelimit-reset': '2026-10-01T12:00:00Z' }), JSON.stringify({ error }), { provider: 'test', model: 'm' }).failure;
+    const terminal = classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error, allowedContextParams: ['input'], message: 'failed', providerResponse: JSON.stringify(error), publicResponseOverride: null, retryAfterMs: 120000, resetsAt: '2026-10-01T12:00:00Z' });
     expect(http).toMatchObject({ kind, status });
     expect(terminal).toMatchObject({ kind, status: 200 });
     if (kind === 'rate_limit') {
@@ -43,7 +43,7 @@ describe('strict HTTP input-context classification', () => {
   });
 
   it('keeps opened prompt-policy rejection ahead of metadata-only rate limiting', () => {
-    expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy' }, allowedContextParams: ['input'], message: 'failed', providerResponse: '', retryAfterMs: 1000 })).toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
+    expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy' }, allowedContextParams: ['input'], message: 'failed', providerResponse: '', publicResponseOverride: null, retryAfterMs: 1000 })).toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
   });
   it.each<[LlmHttpTransport, Record<string, unknown>]>([
     ['chat', { code: 'context_length_exceeded' }],
@@ -133,17 +133,17 @@ describe('common HTTP and transport classification', () => {
     [503, { metadata: { code: 'overloaded' } }, 'server_transient'],
   ])('classifies overload mixed evidence for HTTP and opened terminals: %s %p', (status, error, kind) => {
     for (const transport of ['chat', 'responses', 'codex'] as const)
-      expect(classifyHttpFailure(transport, mockResponse(status, { 'retry-after': '3600' }), JSON.stringify({ error }), { provider: 'test', model: 'm' }))
+      expect(classifyHttpFailure(transport, mockResponse(status, { 'retry-after': '3600' }), JSON.stringify({ error }), { provider: 'test', model: 'm' }).failure)
         .toMatchObject({ kind, status });
     expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status },
-      error, allowedContextParams: ['input'], message: 'failure', providerResponse: '', retryAfterMs: 3_600_000 }))
+      error, allowedContextParams: ['input'], message: 'failure', providerResponse: '', publicResponseOverride: null, retryAfterMs: 3_600_000 }))
       .toMatchObject({ kind, status: 200 });
   });
 
   it('retains opened prompt-policy rejection instead of overload authority', () => {
     expect(classifyDirectProviderFailure({ provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: undefined },
       error: { code: 'invalid_prompt', type: 'overloaded', message: 'Your prompt was flagged as potentially violating our usage policy' },
-      allowedContextParams: ['input'], message: 'failure', providerResponse: '' }))
+      allowedContextParams: ['input'], message: 'failure', providerResponse: '', publicResponseOverride: null }))
       .toMatchObject({ kind: 'provider_protocol_error', status: 200, reason: 'prompt_policy_rejection' });
   });
 
@@ -154,6 +154,7 @@ describe('common HTTP and transport classification', () => {
       allowedContextParams: ['input'],
       message: 'terminal failure',
       providerResponse: '{"incident":true}',
+      publicResponseOverride: null,
     };
     expect(classifyDirectProviderFailure({
       ...incident,
@@ -179,12 +180,14 @@ describe('common HTTP and transport classification', () => {
       allowedContextParams: ['input'],
       message: 'terminal failure',
       providerResponse,
+      publicResponseOverride: null,
     })).toEqual({
       kind: 'content_policy',
       provider: 'openai-codex',
       status: 200,
       message: 'terminal failure',
       providerResponse,
+      publicResponseOverride: null,
     });
   });
 
@@ -206,7 +209,7 @@ describe('common HTTP and transport classification', () => {
     expect(classify('chat',403,JSON.stringify({error:{message:'generic forbidden'}})).kind).toBe('auth_permanent');
   });
   it('preserves rate-limit metadata and common HTTP classifications', () => {
-    const limited = classifyHttpFailure('chat', mockResponse(429, { 'Retry-After': '12' }), '', { provider: 'openai-chat', model: 'm' });
+    const limited = classifyHttpFailure('chat', mockResponse(429, { 'Retry-After': '12' }), '', { provider: 'openai-chat', model: 'm' }).failure;
     expect(limited).toMatchObject({ kind: 'rate_limit', retryAfterMs: 12000 });
     expect(classify('chat', 401, '').kind).toBe('auth_permanent');
     expect(classify('chat', 500, '').kind).toBe('server_transient');
@@ -215,7 +218,7 @@ describe('common HTTP and transport classification', () => {
 
   it('declines numeric Retry-After seconds whose millisecond conversion overflows', () => {
     const overflowSeconds = Number.MAX_VALUE.toString();
-    const limited = classifyHttpFailure('chat', mockResponse(429, { 'Retry-After': overflowSeconds }), '', { provider: 'openai-chat', model: 'm' });
+    const limited = classifyHttpFailure('chat', mockResponse(429, { 'Retry-After': overflowSeconds }), '', { provider: 'openai-chat', model: 'm' }).failure;
     expect(limited).toMatchObject({ kind: 'rate_limit' });
     expect(limited).not.toHaveProperty('retryAfterMs');
   });

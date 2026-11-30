@@ -1,14 +1,11 @@
-import { basename, resolve } from 'node:path';
-import { redactTextForOutbound } from '../redaction/index.js';
 import { looksLikeSecretPath } from '../workspace/index.js';
 
 const MAX_ACTIVITY_TEXT = 200;
 const SECRET_PATH_TOKEN = '[SECRET_PATH]';
-const SECRET_ASSIGNMENT_RE =
-  /\b(?:api[_-]?key|token|secret|password|authorization|cookie|credential)s?\s*=\s*([^\s]+)/gi;
+const ASSIGNMENT_PATH_RE = /(?<==)(\s*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"'`;,|()<>[\]]+))/g;
 const SECRET_PATH_SEGMENT_RE =
-  /(?<!\[SECRET_PATH\])(?:[A-Za-z]:)?(?:[^\s"'`;,|()<>\]]*\/)?(?:\.saivage\/auth-profiles\.json|auth-profiles\.json|\.env(?:\.[A-Za-z0-9_-]+)?)(?![A-Za-z0-9_.-])/gi;
-const ABSOLUTE_PATH_RE = /(?<![A-Za-z0-9_.-])((?:[A-Za-z]:)?(?:\/[^\s"'`;,|()<>\]]+)+)/g;
+  /(?<![A-Za-z0-9_./-]|\[SECRET_PATH\])(?:[A-Za-z]:)?(?:[^\s"'`;,|()<>\]=]*\/)?(?:\.saivage\/auth-profiles\.json|auth-profiles\.json|\.env(?:\.[A-Za-z0-9_-]+)?)(?![A-Za-z0-9_.-])/gi;
+const ABSOLUTE_PATH_RE = /(?<![A-Za-z0-9_.-])(?:[A-Za-z]:)?(?:\/[^\s"'`;,|()<>\]]+)+/g;
 
 function clamp(value: string, max = MAX_ACTIVITY_TEXT): string {
   if (value.length <= max) return value;
@@ -24,22 +21,15 @@ function clamp(value: string, max = MAX_ACTIVITY_TEXT): string {
 }
 
 export function sanitizeAnalystText(value: string, max = MAX_ACTIVITY_TEXT): string {
-  if (!value) return '';
-  let sanitized: string = redactTextForOutbound(value);
-  sanitized = sanitized.replace(SECRET_ASSIGNMENT_RE, (match, rawValue) => {
-    const replacement = looksLikeSecretPath(rawValue) ? SECRET_PATH_TOKEN : '[REDACTED]';
-    return match.replace(rawValue, replacement);
-  });
-  sanitized = sanitized.replace(SECRET_PATH_SEGMENT_RE, SECRET_PATH_TOKEN);
-  sanitized = sanitized.replace(ABSOLUTE_PATH_RE, (_full, match) => {
-    try {
-      return looksLikeSecretPath(resolve(match)) || looksLikeSecretPath(basename(match))
-        ? SECRET_PATH_TOKEN
-        : match;
-    } catch {
-      return looksLikeSecretPath(match) ? SECRET_PATH_TOKEN : match;
-    }
-  });
-  sanitized = sanitized.replace(/\s+/g, ' ').trim();
+  const sanitized = value
+    .replace(ASSIGNMENT_PATH_RE, (match, space, doubleQuoted, singleQuoted, bare) => {
+      if (!looksLikeSecretPath(doubleQuoted ?? singleQuoted ?? bare)) return match;
+      const quote = doubleQuoted !== undefined ? '"' : singleQuoted !== undefined ? "'" : '';
+      return `${space}${quote}${SECRET_PATH_TOKEN}${quote}`;
+    })
+    .replace(ABSOLUTE_PATH_RE, (path) => (looksLikeSecretPath(path) ? SECRET_PATH_TOKEN : path))
+    .replace(SECRET_PATH_SEGMENT_RE, SECRET_PATH_TOKEN)
+    .replace(/\s+/g, ' ')
+    .trim();
   return clamp(sanitized, max);
 }

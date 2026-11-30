@@ -25,7 +25,8 @@ function fixture(script: string, extra: Record<string, unknown> = {}) {
   const execution = compileActionExecution({ action: 'shell.run', contract_version: 1,
     config: { script, timeout_ms: 3000, terminate_grace_ms: 50, ...extra }, inputs: { args: { literal: [] } } }, compileOperations([shellRunOperation]), 'node');
   const controller = new AbortController();
-  const args = { projectRoot, cardId: 'project', execution, inputs: { args: [] }, collectOutput: false,
+  const args = { projectRoot, selectedConfigPath: join(projectRoot, 'fixture.yaml'),
+    cardId: 'project', execution, inputs: { args: [] }, collectOutput: false,
     binding: { kind: 'node' as const, activation_id: randomUUID(), node_id: 'check', ordinal: 0 },
     processRunner: runner, runtimeProcessRootScope: registry.rootScope, signal: controller.signal,
     retainSettlementFailure: jest.fn() };
@@ -39,17 +40,21 @@ function fixture(script: string, extra: Record<string, unknown> = {}) {
 it.each([0, 7])('runs real shell argv without interpolation, retaining actual captures and exit %i', async (code) => {
   const env = { CI: '1', SAIVAGE_CARD_PUBLIC_ROOT: 'configured-public-literal', SAIVAGE_CARD_SHELL_ROOT: 'different-configured-shell-literal' };
   const f = fixture(`printf '%s\\n%s\\n%s' "$SAIVAGE_CARD_PUBLIC_ROOT" "$SAIVAGE_CARD_SHELL_ROOT" "$@"; printf 'err' >&2; printf 'artifact' > result.txt; exit ${code}`, { artifacts: ['result.txt', 'missing.txt'], env });
-  f.args.inputs.args = ['$(not-a-command); "quoted"'] as never[];
+  const arg = 'token=fixture-only; $(not-a-command); "quoted"';
+  f.args.inputs.args = [arg] as never[];
   const value = await invokeOperation(f.args);
   expect(value.result).toMatchObject({ outcome: code ? 'failed' : 'passed', values: { exit_code: code } });
   const rows = readCardExecutions(f.projectRoot, 'project');
   expect(rows.map(({ kind }) => kind)).toEqual(['invocation_started', 'process_started', 'invocation_finished']);
-  expect(rows[0]).toMatchObject({ shell: { env, argv: ['bash', '--noprofile', '--norc', '-o', 'pipefail', '-c', expect.any(String), 'saivage-action', '$(not-a-command); "quoted"'] } });
+  expect(rows[0]).toMatchObject({
+    input: [{ name: 'args', type: 'strings', value: [arg] }],
+    shell: { env, argv: ['bash', '--noprofile', '--norc', '-o', 'pipefail', '-c', expect.any(String), 'saivage-action', arg] },
+  });
   const finish = rows.at(-1)!;
   if (finish.kind !== 'invocation_finished') throw new Error();
   expect(finish).toMatchObject({ disposition: 'returned', leader_exit: { exit_code: code, signal: null }, process: { group: 'absent', stdout: 'eof' }, absent_artifacts: ['missing.txt'] });
   const stdout = finish.files.find((file) => file.kind === 'capture' && file.stream === 'stdout')!;
-  expect(readFileSync(join(f.projectRoot, stdout.path), 'utf8')).toBe('configured-public-literal\ndifferent-configured-shell-literal\n$(not-a-command); "quoted"');
+  expect(readFileSync(join(f.projectRoot, stdout.path), 'utf8')).toBe(`configured-public-literal\ndifferent-configured-shell-literal\n${arg}`);
   expect(finish.files).toContainEqual(expect.objectContaining({ kind: 'artifact', path: 'result.txt', size: 8, source: 'current' }));
   expect(f.runner.list()).toEqual([]);
 });
@@ -118,7 +123,8 @@ it('uses the same finite body without a card or card-log append for returned tex
     },
   };
   const completed = await executeFiniteOperation({
-    invocationId, projectRoot: f.projectRoot, operation: definition, config: {}, inputs: {},
+    invocationId, projectRoot: f.projectRoot, selectedConfigPath: f.args.selectedConfigPath,
+    operation: definition, config: {}, inputs: {},
     collectOutput: true, processRunner: f.runner, parentScope: f.args.runtimeProcessRootScope,
     attribution: { category: 'runtime_card', cardId: null, ownerId: invocationId, ownerKind: 'runtime' },
     signal: f.controller.signal, retainSettlementFailure: f.args.retainSettlementFailure,
@@ -153,7 +159,8 @@ it.each(['missing', 'cancelled', 'blocked-alias'] as const)('preserves caller ar
     },
   };
   const invocation = executeFiniteOperation({
-    invocationId: randomUUID(), projectRoot: f.projectRoot, operation: definition, config: {}, inputs: {},
+    invocationId: randomUUID(), projectRoot: f.projectRoot, selectedConfigPath: f.args.selectedConfigPath,
+    operation: definition, config: {}, inputs: {},
     collectOutput: false, processRunner: f.runner, parentScope: f.args.runtimeProcessRootScope,
     attribution: { category: 'runtime_card', cardId: null, ownerId: 'fixture', ownerKind: 'runtime' },
     signal: f.controller.signal, retainSettlementFailure: f.args.retainSettlementFailure,

@@ -1,4 +1,5 @@
 import { agentExecution, directEdge } from '../../helpers/workflow-execution.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +28,6 @@ import { appendActivationMarker, buildGlobalAgentIngressRows, buildUserContextMe
 import { buildModelRepairMessage, buildSettledToolResult } from '../../../src/runtime/actors/llm-delivery-log.js';
 import { describeNodeResultContract } from '../../../src/runtime/runtime-api.js';
 import { formatVocabularySnippet } from '../../../src/tools/prompt-api.js';
-import { redactTextForOutbound } from '../../../src/redaction/index.js';
 import { OPERATIONAL_RESULT_POLICY_TEMPLATE, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../../src/tools/invocation.js';
 import { productionTestConfig, writeProductionConfig, initializeProject, startProductionApp, appOrigin, listen, closeServer } from '../../helpers/production-composition-e2e.js';
 import { publishThreeGenerationCompactedConversation } from '../../helpers/compacted-conversation-fixture.js';
@@ -38,7 +38,7 @@ import { cardHeadFile } from '../../../src/persistence/layout.js';
 import { bootstrapContextSupplier } from '../../../src/runtime/records/bootstrap-context.js';
 import { workspaceToolBinders } from '../../../src/tools/workspace-provider.js';
 import { readWorkspaceInputSchema } from '../../../src/contracts/index.js';
-import { WORKSPACE_ARGUMENT_CANARY, WORKSPACE_ARGUMENT_PATH, WORKSPACE_ARGUMENT_PUBLIC_PATH } from '../../helpers/workspace-argument-egress-fixture.js';
+import { WORKSPACE_ARGUMENT_PATH } from '../../helpers/workspace-argument-egress-fixture.js';
 
 // Reuse the existing smoke harness's asset build/preview bootstrap. Every page
 // navigation below targets the independently owned startApp origin, not preview.
@@ -218,7 +218,7 @@ async function seedRecordEvidence() {
   const initial = supplier({ inputId, conversation: readConversation(root, session) });
   appendConversationBatch({ projectRoot: root }, initial.rows);
   store.acceptRecord(card.id, 'brief.md', 'Accepted B token=record-egress-canary FINAL-RECORD-B-Z', { kind: 'agent', agent: 'analyst' });
-  const tool = workspaceToolBinders.find(tool => tool.name === 'read')!.bind({ projectRoot: root, store, agentName: 'executor', cardId: card.id, authority: { anchorCardId: card.id, tools: agentExecution(node).agent.tools } });
+  const tool = workspaceToolBinders.find(tool => tool.name === 'read')!.bind({ projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, agentName: 'executor', cardId: card.id, authority: { anchorCardId: card.id, tools: agentExecution(node).agent.tools } });
   const args = { path: `record:///brief.md?card=${card.id}`, metadata_only: true };
   const execution = await tool.executor(args, new AbortController().signal);
   const template = OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE;
@@ -232,7 +232,7 @@ async function seedRecordEvidence() {
   store.acceptRecord(card.id, 'brief.md', 'Accepted C', { kind: 'agent', agent: 'analyst' });
   const changed = supplier({ inputId, conversation: readConversation(root, session) });
   appendConversationBatch({ projectRoot: root }, changed.rows);
-  recordEvidence = { session, rows: [...initial.rows, call, result, ...knownB.rows, ...changed.rows].map(row => row.id), parent: redactTextForOutbound(parent) };
+  recordEvidence = { session, rows: [...initial.rows, call, result, ...knownB.rows, ...changed.rows].map(row => row.id), parent };
 }
 
 test('production timeline preserves conditional chronology, parent safe copy and descriptor-only record evidence', async ({ page }) => {
@@ -242,9 +242,9 @@ test('production timeline preserves conditional chronology, parent safe copy and
   const response = await page.request.get(`${origin}/api/agents/${encodeURIComponent(recordEvidence.session)}/conversation/versions/1`, { headers: { authorization: `Bearer ${token}` } });
   const dto = parseOperatorResponse('agents.conversationVersions.get', 200, await response.json());
   const current = parseOperatorResponse('agents.conversation', 200, await (await page.request.get(`${origin}/api/agents/${encodeURIComponent(recordEvidence.session)}/conversation`, { headers: { authorization: `Bearer ${token}` } })).json());
-  expect(JSON.stringify(current)).not.toContain('body-egress-canary');
+  expect(JSON.stringify(current)).toContain('body-egress-canary');
   expect(JSON.stringify(current)).toContain('FINAL-BODY-Z');
-  expect(JSON.stringify(dto)).not.toMatch(/egress-canary|content_sha256|template_sha256|result_content_sha256/);
+  expect(JSON.stringify(dto)).not.toMatch(/content_sha256|template_sha256|result_content_sha256/);
   const timeline = page.locator('.conversation-container .conversation-timeline');
   const parent = timeline.locator('.instruction-disclosure').filter({ has: page.locator('summary', { hasText: 'Parent activation direction' }) });
   await parent.locator('summary').click();
@@ -265,8 +265,7 @@ test('production timeline preserves conditional chronology, parent safe copy and
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(row.content);
     if (row.content.includes('FINAL-BODY-Z')) {
       expect(row.content).toContain('{{recordSelection}} {{> never-expand}}');
-      expect(row.content).toContain('\\napi_key: [REDACTED]\\n');
-      expect(await instruction.textContent()).not.toContain('body-egress-canary');
+      expect(row.content).toContain('\\napi_key: body-egress-canary\\n');
     }
   }
   const observationGroups = await timeline.getByTestId('record-observations').all();
@@ -300,7 +299,7 @@ test('production API historical prepared/workflow evidence stays source-local, s
     const response = await page.request.get(`${origin}/api/agents/${encodeURIComponent(session)}/conversation/versions/1`, { headers: { authorization: `Bearer ${token}` } });
     expect(response.status()).toBe(200);
     const dto = parseOperatorResponse('agents.conversationVersions.get', 200, await response.json());
-    expect(JSON.stringify(dto)).not.toMatch(/canary|UNACTIVATED DISK CONTENT|CURRENT-LOADED-ONLY-Z|producer_account_id|provider_projection/);
+    expect(JSON.stringify(dto)).not.toMatch(/UNACTIVATED DISK CONTENT|CURRENT-LOADED-ONLY-Z|producer_account_id|provider_projection/);
     const timeline = reader.locator('.conversation-timeline');
     await expect(timeline).toContainText('Historical instructions unavailable — not recorded');
     if (session === analyst) await expect(timeline).toContainText('No model invocation for this ingress');
@@ -392,10 +391,9 @@ test('compacted supplier record prompt keeps safe retained disclosure and full c
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   const response = await page.request.get(`${origin}/api/agents/${encodeURIComponent(planner)}/conversation`, { headers: { authorization: `Bearer ${token}` } });
   const dto = parseOperatorResponse('agents.conversation', 200, await response.json());
-  expect(JSON.stringify(dto)).not.toContain('body-egress-canary');
   const retained = dto.segment_context!.protected_prompts.find(entry => entry.message.id === protectedRecordId)!;
   expect(retained.message.content).toContain('FINAL-BODY-Z');
-  expect(retained.message.content).toContain('\\napi_key: [REDACTED]\\n');
+  expect(retained.message.content).toContain('\\napi_key: body-egress-canary\\n');
   expect(retained.message.instruction_origin).toBe('workflow_prompt');
   expect(retained.message.record_observations![0]!.observed.selection).toMatchObject({ kind: 'accepted', locator: expect.stringContaining('record:///status.md?card=project&v=') });
   const history = parseOperatorResponse('agents.conversationVersions.get', 200, await (await page.request.get(`${origin}/api/agents/${encodeURIComponent(planner)}/conversation/versions/${retained.source.segment_version}`, { headers: { authorization: `Bearer ${token}` } })).json());
@@ -411,7 +409,6 @@ test('compacted supplier record prompt keeps safe retained disclosure and full c
   await expect(record.locator('.instruction-disclosure pre')).toHaveText(retained.message.content);
   await record.getByRole('button', { name: 'copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(retained.message.content);
-  expect(await record.textContent()).not.toContain('body-egress-canary');
   expect(providerRequests).toEqual([]);
 });
 
@@ -432,11 +429,10 @@ test('rejected workspace request has public location bytes in Request, safe-orig
         const currentDto = parseOperatorResponse('agents.conversation', 200, responseJson);
         return { dto: currentDto, expectedOrientation: `Conversation · current segment ${currentDto.segment_version}` };
       })();
-      expect(JSON.stringify(dto)).not.toContain(WORKSPACE_ARGUMENT_CANARY);
       const id = `${inputId}:tool-call:failed-location`;
       const publicCall = dto.entries.find(row => row.id === id)!;
       const argumentsValue = JSON.parse(JSON.parse(publicCall.content).tool_calls[0].function.arguments);
-      expect(argumentsValue).toEqual({ path: WORKSPACE_ARGUMENT_PUBLIC_PATH, metadata_only: true });
+      expect(argumentsValue).toEqual({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true });
       expect(dto.entries.find(row => row.id === `${inputId}:tool-result:failed-location`)?.content).toContain('FINAL-RESULT-Z');
       await page.goto(`${origin}/agents/${session}${historical ? '?segment=1' : ''}`);
       const inspector = session === analyst ? page.locator('.global-session-reader') : page.getByTestId('facet-conversations');
@@ -456,8 +452,7 @@ test('rejected workspace request has public location bytes in Request, safe-orig
       await exchange.locator('.tool-chip-toggle').click();
       const request = exchange.locator('.tool-request');
       await expect(request).toContainText('Request');
-      await expect(request).toContainText(WORKSPACE_ARGUMENT_PUBLIC_PATH);
-      expect(await request.textContent()).not.toContain(WORKSPACE_ARGUMENT_CANARY);
+      await expect(request).toContainText(WORKSPACE_ARGUMENT_PATH);
       const safe = request.locator('.safe-original');
       await safe.locator('summary').click();
       await expect(safe.locator('pre')).toHaveText(publicCall.content);
@@ -466,7 +461,6 @@ test('rejected workspace request has public location bytes in Request, safe-orig
       const copied = await page.evaluate(() => navigator.clipboard.readText());
       expect(JSON.parse(JSON.parse(copied).tool_calls[0].function.arguments)).toEqual(argumentsValue);
       expect(copied).toContain('FINAL-PATH-Z');
-      expect(copied).not.toContain(WORKSPACE_ARGUMENT_CANARY);
     }
   }
   expect(providerRequests).toEqual([]);
@@ -552,13 +546,13 @@ test.afterAll(async () => {
 
 function expectedBindings(session: ConversationSessionId) {
   const registry = createPromptTemplateRegistry(workflows);
-  if (session === analyst) return [{ kind: 'global', instructions: redactTextForOutbound(registry.render(
-    { kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) })) }];
+  if (session === analyst) return [{ kind: 'global', instructions: registry.render(
+    { kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) }) }];
   const cardType = session === planner ? 'project' : 'code';
   const workflow = workflows.cardTypes.get(cardType)!;
   return [...workflow.states].flatMap(([id, state]) => state.kind === 'node' && agentExecution(state).agent.name === session.split(':')[1]
-    ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: redactTextForOutbound(registry.render(
-      { kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, { contractDescription: describeNodeResultContract(workflow, id) })) }] : []);
+    ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: registry.render(
+      { kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, { contractDescription: describeNodeResultContract(workflow, id) }) }] : []);
 }
 
 async function instructions(page: Page, reader: Locator, session: ConversationSessionId, historical: boolean) {
@@ -572,7 +566,6 @@ async function instructions(page: Page, reader: Locator, session: ConversationSe
   expect(response.status()).toBe(200);
   const dto = parseOperatorResponse('agents.currentInstructions', 200, await response.json());
   expect(dto.bindings).toEqual(expectedBindings(session));
-  expect(JSON.stringify(dto)).not.toContain('canary');
   if (historical) await expect(disclosure).toContainText('not the instructions recorded for this historical segment');
   const blocks = disclosure.locator('section .code-block');
   await expect(blocks).toHaveCount(dto.bindings.length);

@@ -1,6 +1,5 @@
 import { DebugGraphsResponseSchema, type DebugGraphsResponse } from '../../contracts/index.js';
 import { effectiveCardNodeToolReferences, toolCapabilityResources } from '../../tools/tool-api.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { workflowEdge, workflowEntryTarget } from './workflow-topology.js';
 import {
   type CardProcessEntry,
@@ -27,11 +26,11 @@ function projectedPrompt(
   return declaration === null
     ? null
     : {
-        reference: redactTextForOutbound(declaration.promptId),
+        reference: declaration.promptId,
         compactable: declaration.compactable,
         ...(declaration.compactionKey === undefined
           ? {}
-          : { compaction_key: redactTextForOutbound(declaration.compactionKey) }),
+          : { compaction_key: declaration.compactionKey }),
       };
 }
 
@@ -230,7 +229,7 @@ export function projectCompiledGraphs(workflows: CompiledRuntimeWorkflows): Debu
           schema,
           bootstrap,
           initialization: initialization
-            ? { format_version: 1, template: redactTextForOutbound(initialization.template) }
+            ? { format_version: 1, template: initialization.template }
             : null,
         }),
       ),

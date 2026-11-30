@@ -1,5 +1,6 @@
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { describe, expect, it, jest } from '@jest/globals';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -11,8 +12,8 @@ import { webToolBinders, type WebProviderContext } from '../../src/tools/web-too
 import { workspaceToolBinders, type WorkspaceProviderContext } from '../../src/tools/workspace-provider.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { WebfetchDataSchema, WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
-import { buildCardworkUrl, projectHistoricalToolResultForOutbound, settleToolActionOutcome, toolSucceeded } from '../../src/contracts/index.js';
-import { projectDynamicForOutbound } from '../../src/redaction/index.js';
+import { buildCardworkUrl, projectHistoricalToolResultForOutbound } from '../../src/contracts/index.js';
+import { canonicalJson } from '../../src/schemas/index.js';
 import { cardPublicWorkRoot, cardReposWorkRoot } from '../../src/persistence/layout.js';
 import { resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { CardService, initProjectTree, testAnalystMutationServices } from '../helpers/canonical-project.js';
@@ -23,6 +24,8 @@ import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { admitRecordMutation, mutateRecord } from '../../src/application/record-mutation-service.js';
 import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
+import { websearchDestinationArgs, websearchDestinationResult, withWebsearchDestinations } from '../helpers/websearch-destination-fixture.js';
 
 function recordBindings(cards: CardService, cardId:string) {
   return {authority:{anchorCardId:cardId,tools:cards.workflows.agents.get('planner')!.tools},recordMutations:{
@@ -32,10 +35,10 @@ function recordBindings(cards: CardService, cardId:string) {
 }
 
 const bindWeb = (context: WebProviderContext) => bindToolProvider('web', webToolBinders, { authority: testWorkspaceAuthority(context.cardId ?? null), ...context });
-const bindWorkspace = (context: WorkspaceProviderContext) => bindToolProvider('workspace', workspaceToolBinders, { authority: testWorkspaceAuthority(context.cardId ?? null), ...context });
+const bindWorkspace = (context: WorkspaceProviderContext) => bindToolProvider('workspace', workspaceToolBinders, { authority: testWorkspaceAuthority(context.cardId ?? null), ...context, selectedConfigPath: TEST_SELECTED_CONFIG_PATH });
 
 describe('WebProvider', () => {
-  it('returns reusable settled managed receipts and refuses names that outbound policy would change', async () => {
+  it('returns exact reusable managed receipts without classifying ordinary names or contents', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cardwork-receipts-'));
     const cardId = 'project';
     const area = 'public' as const;
@@ -43,48 +46,15 @@ describe('WebProvider', () => {
     const locator = (...pathSegments: string[]) => buildCardworkUrl({ cardId, area, pathSegments });
     const context = { projectRoot: root, cardId, agentName: 'executor' as const };
     const surface = buildInvocationSurfaceFixture('executor', [bindWorkspace(context), bindWeb(context)]);
-    const projectReceipt = (target: string) => settleToolActionOutcome(toolSucceeded({
-      destination_kind: 'cardwork_url', target, written: true, bytes: 7,
-    })).providerResult;
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('fetched café', { headers: { 'content-type': 'text/plain' } }),
     );
     const url = 'https://93.184.216.34';
     try {
       mkdirSync(publicRoot, { recursive: true });
-      const cases = ['tok_example_fixture.ts', 'token=example-fixture.ts'];
-      expect(projectDynamicForOutbound(locator(cases[0]!))).not.toBe(locator(cases[0]!));
-      expect(projectReceipt(locator(cases[0]!))).toMatchObject({
-        success: true, data: { target: expect.stringContaining('[REDACTED]') },
-      });
-      expect(projectDynamicForOutbound(cases[1]!)).not.toBe(cases[1]!);
-      expect(projectDynamicForOutbound(locator(cases[1]!))).toBe(locator(cases[1]!));
-      for (const name of cases) {
-        const existing = locator(name);
-        const absent = locator('missing-parent', name);
-        writeFileSync(join(publicRoot, name), 'needle unchanged');
-        mkdirSync(join(publicRoot, `${name}-dir`));
-        writeFileSync(join(publicRoot, `${name}-dir`, 'child.ts'), 'needle hidden');
-        const failure = { success: false, error: 'Cardwork address cannot be represented as an unchanged receipt.' };
-        for (const [tool, args] of [
-          ['write', { path: absent, content: 'must not write' }],
-          ['edit', { path: existing, old_string: 'unchanged', new_string: 'must not edit' }],
-          ['read', { path: existing }],
-          ['read', { path: locator(`${name}-dir`, 'child.ts') }],
-          ['glob', { directory: existing, pattern: '*' }],
-          ['grep', { path: existing, pattern: 'needle' }],
-          ['webfetch', { url, save_as: absent }],
-        ] as const) {
-          expect(await invokeTestTool(surface, tool, args)).toEqual(failure);
-          expect(existsSync(join(publicRoot, 'missing-parent'))).toBe(false);
-        }
-        expect(readFileSync(join(publicRoot, name), 'utf8')).toBe('needle unchanged');
-      }
-      expect(fetchSpy).not.toHaveBeenCalled();
-
-      const writeTarget = locator('case?.ts');
+      const writeTarget = locator('tok_case?.ts');
       const content = 'needle needle\ntoken=example-fixture-value';
-      expect(writeTarget).toBe('cardwork:///project/public/case%3F.ts');
+      expect(writeTarget).toBe('cardwork:///project/public/tok_case%3F.ts');
       const written = await invokeTestTool(surface, 'write', { path: writeTarget, content });
       expect(written).toMatchObject({
         success: true, data: { target: writeTarget, destination_kind: 'cardwork_url', bytes: Buffer.byteLength(content) },
@@ -92,10 +62,10 @@ describe('WebProvider', () => {
       if (!written.success) throw new Error(written.error);
       const file = (written.data as { target: string }).target;
       expect(await invokeTestTool(surface, 'read', { path: locator() })).toMatchObject({
-        success: true, data: { path: locator(), entries: { total: 1, items: [{ name: 'case?.ts', type: 'file' }] } },
+        success: true, data: { path: locator(), entries: { total: 1, items: [{ name: 'tok_case?.ts', type: 'file' }] } },
       });
       expect(await invokeTestTool(surface, 'read', { path: file })).toMatchObject({
-        success: true, data: { path: file, content: { content: 'needle needle\ntoken=[REDACTED]' } },
+        success: true, data: { path: file, content: { content } },
       });
       for (const directory of [locator(), file]) {
         expect(await invokeTestTool(surface, 'glob', { directory, pattern: '**/*.ts' })).toMatchObject({
@@ -110,10 +80,10 @@ describe('WebProvider', () => {
       expect(await invokeTestTool(surface, 'edit', { ...edit, replace_all: true })).toMatchObject({
         success: true, data: { path: file, replacements: 2 },
       });
-      expect(readFileSync(join(publicRoot, 'case?.ts'), 'utf8')).toBe('$& $&\ntoken=example-fixture-value');
+      expect(readFileSync(join(publicRoot, 'tok_case?.ts'), 'utf8')).toBe('$& $&\ntoken=example-fixture-value');
 
-      const save = locator('case*.ts');
-      expect(save).toBe('cardwork:///project/public/case%2A.ts');
+      const save = locator('token=case*.ts');
+      expect(save).toBe('cardwork:///project/public/token%3Dcase%2A.ts');
       const saved = await invokeTestTool(surface, 'webfetch', { url, save_as: save });
       expect(saved).toMatchObject({
         success: true, data: { saved_as: save, bytes: Buffer.byteLength('fetched café'),
@@ -125,23 +95,17 @@ describe('WebProvider', () => {
         success: true, data: { path: save, content: { content: 'fetched café' } },
       });
 
-      // This prefix is inert on its own; only the complete locator extends its
-      // shape into a redaction match. Checking each decoded basename is insufficient.
       const prefixOnly = 'tok_';
       const ordinaryName = 'fixture.ts';
       const combined = locator(prefixOnly, ordinaryName);
-      for (const name of [prefixOnly, ordinaryName])
-        expect(projectDynamicForOutbound(name)).toBe(name);
-      expect(projectReceipt(combined))
-        .toMatchObject({ success: true, data: { target: expect.stringContaining('[REDACTED]') } });
       mkdirSync(join(publicRoot, prefixOnly));
       writeFileSync(join(publicRoot, prefixOnly, ordinaryName), 'untouched');
       expect(await invokeTestTool(surface, 'read', { path: locator(prefixOnly) })).toMatchObject({
-        success: true, data: { entries: { total: 0 } },
+        success: true, data: { entries: { total: 1, items: [{ name: ordinaryName, type: 'file' }] } },
       });
-      expect(await invokeTestTool(surface, 'edit', { path: combined, old_string: 'untouched', new_string: 'denied' }))
-        .toEqual({ success: false, error: 'Cardwork address cannot be represented as an unchanged receipt.' });
-      expect(readFileSync(join(publicRoot, prefixOnly, ordinaryName), 'utf8')).toBe('untouched');
+      expect(await invokeTestTool(surface, 'edit', { path: combined, old_string: 'untouched', new_string: 'edited' }))
+        .toMatchObject({ success: true, data: { path: combined, replacements: 1 } });
+      expect(readFileSync(join(publicRoot, prefixOnly, ordinaryName), 'utf8')).toBe('edited');
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
@@ -237,6 +201,8 @@ describe('WebProvider', () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         expect(cards.readRecordCurrent('project', 'brief.md')).toMatchObject({ kind: 'found', value: { projection: { state: 'closed', accepted: { content: 'fetched correction', author: { kind: 'agent', agent: 'analyst' } } } } });
         expect(notify.mock.calls.map(([id]) => id)).toEqual(['project']);
+        expect(readAppLogEntries(root, 'control_action').map(({ data }) => data))
+          .toMatchObject([{ action: 'record.write', outcome: 'ok' }]);
       } else {
         expect(result).toMatchObject({ success: false, data: { code: condition === 'draft' ? 'record_open_conflict' : 'record_mutation_denied', ...(condition === 'draft' ? {} : { reason: 'tool_not_authorized' }) } });
         for (const spy of [fetchSpy, open, edit, close, notify]) expect(spy).not.toHaveBeenCalled();
@@ -306,6 +272,14 @@ describe('WebProvider', () => {
     expect([...surface.tools.keys()]).toEqual(['websearch', 'webfetch']);
   });
 
+  it('omits parsed Websearch destinations with userinfo before counting hits', async () => {
+    await withWebsearchDestinations('/unused', async (surface) => {
+      const { invokeTestTool: invokeInFixture } = await import('../helpers/invoke-test-tool.js');
+      expect(await invokeInFixture(surface, 'websearch', websearchDestinationArgs))
+        .toEqual(websearchDestinationResult);
+    });
+  });
+
   it('validates webfetch arguments before execution', async () => {
     const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: '/project', agentName: 'executor' })]);
     await expect(invokeTestTool(surface, 'webfetch', { url: 123 })).resolves.toMatchObject({ success: false, error: expect.stringContaining('url') });
@@ -345,6 +319,7 @@ describe('WebProvider', () => {
       expect(result).not.toHaveProperty('data.url');
       expect(getReaderSpy).not.toHaveBeenCalled();
       expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(existsSync(join(root, '.saivage/work/tmp/stash'))).toBe(false);
     } finally {
       fetchSpy.mockRestore();
       rmSync(root, { recursive: true, force: true });
@@ -620,11 +595,15 @@ describe('WebProvider', () => {
     }), { status: 200, headers: { 'content-type': 'text/plain' } });
     const fetchSpy = jest.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(response([[97, 98, 99, 100]], true))
+      .mockResolvedValueOnce(response([[0xe2, 0x82]], true))
       .mockResolvedValueOnce(response([[97, 98, 99, 100], [101]], false))
       .mockResolvedValueOnce(response([[0xe2, 0x82, 0xac]], false));
     try {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
       await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/exact', max_bytes: 4 })).resolves.toMatchObject({ success: true, data: { head: 'abcd', fetch_truncated: false } });
+      await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/natural-incomplete', max_bytes: 3 })).resolves.toMatchObject({
+        success: true, data: { head: '\uFFFD', head_utf8_bytes: 3, fetched_text_utf8_bytes: 3, redacted_text_utf8_bytes: 3, head_complete: true, fetch_truncated: false },
+      });
       let overflowSettled = false;
       const overflow = invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/overflow', max_bytes: 4 }).finally(() => { overflowSettled = true; });
       for (let attempt = 0; attempt < 200 && cancel.mock.calls.length < 1; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -749,64 +728,70 @@ describe('WebProvider', () => {
     }
   });
 
-  it('redacts complete text before choosing a certified head and omits a pointer only for certified completeness', async () => {
+  it('returns unchanged ordinary text with exact complete counts and no stash', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
-    const fetchSpy = jest.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response('prefix Bearer synthetic-secret tail', { status: 200, headers: { 'content-type': 'text/plain' } }))
-      .mockResolvedValueOnce(new Response('token: ${Bearer example}', { status: 200, headers: { 'content-type': 'text/plain' } }));
+    const text = '\uFEFF{"apiKey":"ordinary-example"}\n🚀';
+    const bytes = Buffer.byteLength(text);
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(text, { headers: { 'content-type': 'text/plain' } }),
+    );
     try {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
-      const redacted = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/redacted', max_inline_bytes: 20 });
-      expect(redacted).toMatchObject({ success: true, data: { head: 'prefix ', head_utf8_bytes: 7, head_complete: false, content_url: expect.any(String) } });
-      expect(JSON.stringify(redacted)).not.toContain('synthetic-secret');
-      const unstableFull = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/unstable' });
-      expect(unstableFull).toMatchObject({ success: true, data: { head: '', head_complete: false, content_url: expect.any(String) } });
-    } finally {
-      fetchSpy.mockRestore();
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it('reports distinct fetched, redacted, and head byte domains for redaction shrinkage and expansion', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
-    const shrinking = '{"apiKey":"a-very-long-synthetic-value"}';
-    const expanding = 'ghu_x';
-    const fetchSpy = jest.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(shrinking, { status: 200, headers: { 'content-type': 'text/plain' } }))
-      .mockResolvedValueOnce(new Response(expanding, { status: 200, headers: { 'content-type': 'text/plain' } }));
-    try {
-      const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
-      const shrunk = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/shrink', max_inline_bytes: 100 });
-      expect(shrunk).toMatchObject({ success: true, data: { head: '{"apiKey":"[REDACTED]"}', fetched_text_utf8_bytes: Buffer.byteLength(shrinking), redacted_text_utf8_bytes: 23, head_utf8_bytes: 23, head_complete: true } });
-      expect(shrunk).not.toHaveProperty('data.content_url');
-
-      const expanded = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/expand', max_bytes: 5, max_inline_bytes: 5 });
-      expect(expanded).toMatchObject({ success: true, data: { head: '', fetched_text_utf8_bytes: 5, redacted_text_utf8_bytes: 14, head_utf8_bytes: 0, head_complete: false, fetch_truncated: false, content_url: expect.any(String) } });
-      expect(JSON.stringify(expanded)).not.toContain(expanding);
-      expect(projectHistoricalToolResultForOutbound(expanded)).toEqual(expanded);
-    } finally {
-      fetchSpy.mockRestore();
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { cap: 13, head: '', complete: false },
-    { cap: 14, head: 'ghu-[REDACTED]', complete: false },
-    { cap: 15, head: 'ghu-[REDACTED]!', complete: true },
-  ])('keeps the expanded marker indivisible at an inline budget of $cap bytes', async ({ cap, head, complete }) => {
-    const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
-    const source = 'ghu_x!';
-    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(source, { status: 200, headers: { 'content-type': 'text/plain' } }));
-    try {
-      const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
-      const result = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/marker-boundary', max_inline_bytes: cap });
-      expect(result).toMatchObject({ success: true, data: { head, fetched_text_utf8_bytes: 6, redacted_text_utf8_bytes: 15, head_utf8_bytes: Buffer.byteLength(head), head_complete: complete, fetch_truncated: false } });
-      if (complete) expect(result).not.toHaveProperty('data.content_url');
-      else expect(result).toHaveProperty('data.content_url', expect.any(String));
-      expect(JSON.stringify(result)).not.toContain(source);
+      const result = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/complete', max_inline_bytes: bytes });
+      expect(result).toMatchObject({ success: true, data: {
+        head: text, head_utf8_bytes: bytes, redacted_text_utf8_bytes: bytes, fetched_text_utf8_bytes: bytes,
+        head_complete: true, fetch_truncated: false,
+      } });
+      expect(result).not.toHaveProperty('data.content_url');
+      expect(existsSync(join(root, '.saivage/work/tmp/stash'))).toBe(false);
       expect(projectHistoricalToolResultForOutbound(result)).toEqual(result);
     } finally {
+      fetchSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['inline', 'settled'] as const)('selects the largest proper scalar prefix at the %s boundary', async (boundary) => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
+    const url = 'https://93.184.216.34/boundary';
+    const prefix = '\uFEFFtoken=ordinary-example sk-[REDAC';
+    const grown = `${prefix}🚀`;
+    const text = `${grown}"${'after'.repeat(30)}`;
+    const total = Buffer.byteLength(text);
+    const timestamp = 1_800_000_000_000;
+    const filename = `webfetch-${timestamp}-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.txt`;
+    const expected = (head: string, etag: string) => ({
+      success: true,
+      data: {
+        kind: 'text', redacted_url: url, status: 200, headers: { 'content-type': 'text/plain', etag },
+        head, head_utf8_bytes: Buffer.byteLength(head), fetched_text_utf8_bytes: total,
+        redacted_text_utf8_bytes: total, head_complete: false, fetch_truncated: false,
+        content_url: `work:///tmp/stash/${filename}`,
+      },
+    });
+    const envelopeBytes = (value: unknown) => Buffer.byteLength(canonicalJson(value));
+    const cap = 1_000_000;
+    const fullEtag = boundary === 'settled' ? 'x'.repeat(cap - envelopeBytes(expected(grown, ''))) : 'fixture';
+    const lowerEtag = boundary === 'settled' ? `${fullEtag}x` : fullEtag;
+    const fetchSpy = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(text, { headers: { 'content-type': 'text/plain', etag: lowerEtag } }))
+      .mockResolvedValueOnce(new Response(text, { headers: { 'content-type': 'text/plain', etag: fullEtag } }));
+    const now = jest.spyOn(Date, 'now').mockReturnValue(timestamp);
+    try {
+      const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
+      const lowerInlineCap = boundary === 'inline' ? Buffer.byteLength(grown) - 1 : total;
+      const upperInlineCap = boundary === 'inline' ? Buffer.byteLength(grown) : total;
+      const lower = await invokeTestTool(surface, 'webfetch', { url, max_inline_bytes: lowerInlineCap });
+      const upper = await invokeTestTool(surface, 'webfetch', { url, max_inline_bytes: upperInlineCap });
+      expect(lower).toEqual(expected(prefix, lowerEtag));
+      expect(upper).toEqual(expected(grown, fullEtag));
+      if (boundary === 'settled') {
+        expect(envelopeBytes(expected(grown, lowerEtag))).toBe(cap + 1);
+        expect(envelopeBytes(upper)).toBe(cap);
+      }
+      expect(readFileSync(join(root, '.saivage/work/tmp/stash', filename), 'utf8')).toBe(text);
+    } finally {
+      now.mockRestore();
       fetchSpy.mockRestore();
       rmSync(root, { recursive: true, force: true });
     }

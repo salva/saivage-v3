@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../../../src/contracts/index.js';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -82,7 +83,7 @@ describe('sequential contextual refine accumulator', () => {
         serialize: input => realSerialization(input, 'openai-chat-completions'),
         completeTurn: async (input, admitted) => {
           sends.push(input); admittedRequests.push(admitted);
-          return { result: { kind: 'message', content: sends.length === 1 ? ' ' : 'Consequential history and unresolved gate; no new approval.' }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: sends.length === 1 ? ' ' : 'Consequential history and unresolved gate; no new approval.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         },
       }), budget: BUDGET, signal: new AbortController().signal,
     });
@@ -125,8 +126,9 @@ describe('sequential contextual refine accumulator', () => {
             sends.push({ input, admitted });
             return {
               result: { kind: 'message', content: `summary-${sends.length}` },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           },
         });
         const source = Array.from({ length: count }, (_, index) =>
@@ -217,14 +219,14 @@ describe('sequential contextual refine accumulator', () => {
   );
 
   it('carries full prepared orientation and the genuine returned accumulator while ranges reassemble multibyte source exactly', async () => {
+    const title = 'Project token=synthetic-orientation-secret';
     const snapshot = buildAnalystOrientationSnapshot([
-      { id: 'project', parent: null, type: 'project', status: 'backlog', title: 'Project token=synthetic-orientation-secret', version_seq: 1, children: [] },
+      { id: 'project', parent: null, type: 'project', status: 'backlog', title, version_seq: 1, children: [] },
     ], { status: 'stopped', currentCardId: null });
     const prepared = Object.freeze<ContextBlock>({ id: 'analyst.project_tree', role: 'system', content: snapshot.content, storage: 'activation_local', replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: snapshot.contentSha256 }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } });
     const primary = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [prepared], uncoveredRows: [] }));
     expect(primary.messages[0]).toMatchObject({ kind: 'synthetic_context', block_identity: prepared.id, content: snapshot.content });
-    expect(snapshot.content).toContain('Project token=[REDACTED]');
-    expect(snapshot.content).not.toContain('synthetic-orientation-secret');
+    expect(JSON.parse(snapshot.content).root.title).toBe(title);
     const source = `before\u0000${'🙂'.repeat(4_000)}after`;
     const sent: Parameters<SummarizerProviderPort['completeTurn']>[0][] = [];
     const providerResults: string[] = [];
@@ -259,7 +261,7 @@ describe('sequential contextual refine accumulator', () => {
       const orientation = messages.filter(({ label }) => label === '[kind=prepared_context source=analyst.project_tree]');
       expect(orientation).toHaveLength(1);
       expect(orientation[0]!.body).toBe(primary.messages[0]!.content);
-      expect(JSON.stringify(messages)).not.toContain('synthetic-orientation-secret');
+      expect(JSON.parse(orientation[0]!.body).root.title).toBe(title);
       expect(messages.filter(({ label }) => label === '[kind=prepared_context source=analyst.workspace_focus]').map(({ body }) => body)).toEqual(['{"focus":"no_focus"}']);
       expect(messages.filter(({ label }) => label.startsWith('[kind=new_source')).every(({ body }) => !body.includes('"focus":"no_focus"'))).toBe(true);
       expect(messages.reduce(
@@ -437,7 +439,7 @@ describe('sequential contextual refine accumulator', () => {
       },
       completeTurn: async (input, admitted) => {
         completed.push({ input, admitted });
-        return { result: { kind: 'message' as const, content: `summary-${completed.length}` }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: `summary-${completed.length}` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
     const rows = [activation(), text('source', 'abcdefghi')];
@@ -579,8 +581,9 @@ describe('sequential contextual refine accumulator', () => {
           completed.push({ input, admitted });
           return {
             result: { kind: 'message' as const, content: 'summary' },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         },
       });
       const source = 'abcdefgh'.slice(0, length);
@@ -621,7 +624,7 @@ describe('sequential contextual refine accumulator', () => {
   );
 
   it('allows sixteen logical calls and rejects a needed seventeenth before invoking it', async () => {
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'a' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'a' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = recordingProvider({
       contextWindowTokens: 10_000,
       serialize: (input) => serialization(input, sourceByteCount(input) > 1 ? 10_000 : 1),
@@ -641,7 +644,7 @@ describe('sequential contextual refine accumulator', () => {
       contextWindowTokens: 10_000,
       completeTurn: async (input) => {
         inputs.push(input);
-        return { result: { kind: 'message' as const, content: inputs.length === 1 ? '   ' : 'corrected' }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: inputs.length === 1 ? '   ' : 'corrected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
     const rows = [activation(), text('source', 'exact source')];
@@ -661,7 +664,7 @@ describe('sequential contextual refine accumulator', () => {
       contextWindowTokens: 10_000,
       completeTurn: async (input) => {
         inputs.push(input);
-        return { result: { kind: 'message' as const, content: inputs.length === 1 ? ' ' : 'corrected' }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: inputs.length === 1 ? ' ' : 'corrected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
     const rows = [activation(), text('source', 'Owner constraint and an unrecorded observed finding.')];
@@ -689,7 +692,7 @@ describe('sequential contextual refine accumulator', () => {
       contextWindowTokens: 10_000,
       completeTurn: async (input) => {
         inputs.push(input);
-        return { result: { kind: 'message' as const, content: inputs.length === 1 ? ' ' : 'corrected release' }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: inputs.length === 1 ? ' ' : 'corrected release' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
     const retained = protectedText('retained-instruction', 'CURRENT EXACT INSTRUCTION', 'workflow.rule');
@@ -728,7 +731,7 @@ describe('sequential contextual refine accumulator', () => {
       },
       completeTurn: async (input) => {
         sent.push(input);
-        return { result: { kind: 'message' as const, content: input.systemPrompt.includes('6000 UTF-8 bytes') ? 'short' : 'X'.repeat(100) }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: input.systemPrompt.includes('6000 UTF-8 bytes') ? 'short' : 'X'.repeat(100) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     });
     const rows = [activation(), text('source', 'ab')];
@@ -742,7 +745,7 @@ describe('sequential contextual refine accumulator', () => {
 
   it('counts fifteen normal folds plus one incomplete fold and blocks its correction before a seventeenth send', async () => {
     let calls = 0;
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: ++calls === 16 ? ' ' : `summary-${calls}` }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: ++calls === 16 ? ' ' : `summary-${calls}` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = recordingProvider({ contextWindowTokens: 10_000, serialize: (input) => serialization(input, sourceByteCount(input) > 1 ? 10_000 : 1), completeTurn });
     const rows = [activation(), text('source', 'abcdefghijklmnop')];
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
@@ -753,7 +756,7 @@ describe('sequential contextual refine accumulator', () => {
   });
 
   it('consumes the one correction but sends nothing when its fresh stronger request is not admitted', async () => {
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: ' ' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: ' ' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = recordingProvider({
       contextWindowTokens: 10_000,
       serialize: (input) => serialization(input, input.systemPrompt.includes('6000 UTF-8 bytes') ? 10_000 : 1),
@@ -768,7 +771,7 @@ describe('sequential contextual refine accumulator', () => {
   });
 
   it('reports request context capacity only after the concrete next code point fails and sends nothing', async () => {
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = recordingProvider({ contextWindowTokens: 10_000, serialize: (input) => serialization(input, 10_000), completeTurn });
     const rows = [activation(), text('source', '🙂rest')];
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
@@ -782,7 +785,7 @@ describe('sequential contextual refine accumulator', () => {
     const controller = new AbortController();
     controller.abort(reason);
     const serializeSummaryRequest = jest.fn((input: SummaryInput) => serialization(input, 10_000));
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const projectProviderExchanges = jest.fn();
     const foldStarted = jest.fn();
     const foldCompleted = jest.fn();
@@ -846,7 +849,7 @@ describe('sequential contextual refine accumulator', () => {
       input,
       capacityFailureEnabled || sourceByteCount(input) > 1 ? 10_000 : 1,
     ));
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'first summary' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'first summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const projectProviderExchanges = jest.fn();
     const foldStarted = jest.fn();
     let serializationCountAtAbort = -1;
@@ -883,7 +886,7 @@ describe('sequential contextual refine accumulator', () => {
     const serializeSummaryRequest = jest.fn((input: SummaryInput) => serialization(input, sourceByteCount(input) > 1 ? 10_000 : 1));
     let settleProvider!: () => void;
     const completeTurn = jest.fn(() => new Promise<Awaited<ReturnType<SummarizerProviderPort['completeTurn']>>>((resolve) => {
-      settleProvider = () => resolve({ result: { kind: 'message' as const, content: 'settled summary' }, provider_exchanges: [] });
+      settleProvider = () => resolve({ result: { kind: 'message' as const, content: 'settled summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion);
     }));
     const projectProviderExchanges = jest.fn();
     const foldStarted = jest.fn();
@@ -919,7 +922,7 @@ describe('sequential contextual refine accumulator', () => {
     const completedInputs: SummaryInput[] = [];
     const completeTurn = jest.fn(async (input: SummaryInput) => {
       completedInputs.push(input);
-      return { result: { kind: 'message' as const, content: 'genuine summary' }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: 'genuine summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const provider = recordingProvider({ contextWindowTokens: 10_000, completeTurn });
     const rows = [activation(), text('source', 'later source')];
@@ -950,7 +953,7 @@ function recordingProvider(args: {
     maxOutputTokens: 10_000,
     materializeImage: async () => { throw new Error('Unexpected image materialization.'); },
     serializeSummaryRequest: args.serialize ?? ((input) => serialization(input, Buffer.byteLength(JSON.stringify(input.providerConversation.messages), 'utf8') / 4)),
-    completeTurn: args.completeTurn ?? (async (input) => ({ result: { kind: 'message' as const, content: await args.complete!(input) }, provider_exchanges: [] })),
+    completeTurn: args.completeTurn ?? (async (input) => ({ result: { kind: 'message' as const, content: await args.complete!(input) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)),
     projectProviderExchanges: jest.fn(),
   };
 }

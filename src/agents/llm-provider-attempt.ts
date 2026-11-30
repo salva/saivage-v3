@@ -8,7 +8,9 @@ import {
   throwIfPublicationOutcomeUnknown,
   type CapabilityRequest,
   type CandidateRequestPlan,
+  type ChatFinishControl,
   type LlmCompleteOptions,
+  type ProviderOutcomePresentation,
   type ProviderTurnCompletion,
   type ProviderAttemptDiagnosticContext,
 } from '../contracts/index.js';
@@ -17,6 +19,7 @@ import { classifyTransportFailure } from './llm-failure-classifiers.js';
 import { createProviderExchangeRecorder } from './provider-exchange-recorder.js';
 import { resolveLlmTransportConfig } from './llm-transport.js';
 import { consumeProviderRequest, readBodyTextBestEffort } from './llm-request-inactivity.js';
+import { providerOutcomePresentation } from './provider-outcome-presentation.js';
 import type { FailedProviderRequestDiagnostics } from './failed-provider-request-diagnostics.js';
 import type { OutboundHttpEmitter, OutboundHttpObservation } from '../contracts/index.js';
 import {
@@ -82,6 +85,7 @@ export async function executeLlmProviderAttempt(args: {
     observation,
   );
   const wire = plan.adapter.deriveWire(plan.candidate, transport, plan.request.body, options);
+  const presentation = providerOutcomePresentation(transport.apiKey);
   const recorder = createProviderExchangeRecorder();
   const handle = await recorder.beginExchange({
     transport: wire.transport,
@@ -124,7 +128,10 @@ export async function executeLlmProviderAttempt(args: {
         failureKind: failure?.failure.kind ?? 'content_filter',
         providerCode: failure?.diagnostics?.providerCode ?? null,
         providerCodeTruncated: failure?.diagnostics?.providerCodeTruncated ?? false,
-        finishReason: observation === 'provider_refusal_finish_reason' ? 'content_filter' : null,
+        finishReason:
+          observation === 'provider_refusal_finish_reason'
+            ? presentation.text('content_filter')
+            : null,
         httpStatus,
         embeddedStatus: failure?.diagnostics?.embeddedStatus ?? null,
       },
@@ -150,6 +157,7 @@ export async function executeLlmProviderAttempt(args: {
             plan.request.body,
             options,
             plan.request.imageCount > 0,
+            presentation,
           );
         }
         const parsed = await plan.adapter.parseSuccess(
@@ -158,23 +166,50 @@ export async function executeLlmProviderAttempt(args: {
           options,
           consumption,
           plan.request.imageCount > 0,
+          presentation,
         );
+        if (transport.apiKey && containsIndivisibleMatch(parsed, presentation)) {
+          throw new LlmRequestError({
+            kind: 'provider_protocol_error',
+            provider: plan.candidate.provider,
+            status: response.status,
+            message: presentation.omitIfMatched(
+              'Provider response contains private data in retained replay or executable fields.',
+            ),
+          });
+        }
         return { response, parsed };
       },
       observation,
+      (error) =>
+        new LlmRequestError({
+          ...classifyTransportFailure(error, {
+            provider: plan.candidate.provider,
+            model: plan.candidate.model,
+          }),
+          message: 'Provider request dispatch failed.',
+        }),
     );
+    const originalReason = parsed.finishReason;
+    const result =
+      parsed.result.kind === 'message'
+        ? { ...parsed.result, content: presentation.text(parsed.result.content) }
+        : parsed.result;
+    const chatFinishControl =
+      wire.transport === 'generic' ? classifyChatFinish(originalReason) : 'absent';
     exchangeRecorded = true;
-    if (parsed.finishReason === 'content_filter') capture('provider_refusal_finish_reason', null);
+    if (chatFinishControl === 'policy_stop') capture('provider_refusal_finish_reason', null);
     await handle.recordResponse(
       {
         status: response.status,
-        token_usage: parsed.result.usage,
-        finish_reason: parsed.finishReason,
+        token_usage: result.usage,
+        finish_reason: presentation.matches(originalReason) ? null : originalReason,
       },
-      firedTerminal(parsed.result, options.terminalToolOffered),
+      firedTerminal(result, options.terminalToolOffered),
     );
     return {
-      result: parsed.result,
+      result,
+      chatFinishControl,
       provider_exchanges: recorder.settledAttempts(),
       ...(parsed.privateContext ? { provider_private_context: parsed.privateContext } : {}),
     };
@@ -187,15 +222,17 @@ export async function executeLlmProviderAttempt(args: {
       ? null
       : caught instanceof LlmRequestError
         ? caught
-        : new LlmRequestError(
-            classifyTransportFailure(caught, {
-              provider: plan.candidate.provider,
-              model: plan.candidate.model,
-            }),
-          );
+        : presentTransportFailure(caught, plan, presentation);
     if (classifiedFailure) capture('transport_failure', classifiedFailure);
     const evidence = rawErrorEvidence(caught);
-    await handle.recordError({ ...evidence, status: llmRequestStatus(caught) });
+    await handle.recordError({
+      errorName: presentation.text(evidence.errorName) || 'unknown',
+      message:
+        caught instanceof LlmRequestError && !ownerCancelled
+          ? caught.message
+          : presentation.text(evidence.message),
+      status: llmRequestStatus(caught),
+    });
     throw new ProviderTurnFailure({
       failure_phase: 'provider_attempt',
       provider_exchanges: recorder.settledAttempts(),
@@ -203,6 +240,78 @@ export async function executeLlmProviderAttempt(args: {
       candidate: plan.candidate,
     });
   }
+}
+
+function presentTransportFailure(
+  caught: unknown,
+  plan: CandidateRequestPlan,
+  presentation: ProviderOutcomePresentation,
+): LlmRequestError {
+  const failure = classifyTransportFailure(caught, {
+    provider: plan.candidate.provider,
+    model: plan.candidate.model,
+  });
+  return new LlmRequestError({ ...failure, message: presentation.text(failure.message) });
+}
+
+function classifyChatFinish(reason: string | null | undefined): ChatFinishControl {
+  switch (reason) {
+    case undefined:
+    case null:
+      return 'absent';
+    case 'stop':
+      return 'normal_stop';
+    case 'tool_calls':
+      return 'tool_stop';
+    case 'length':
+      return 'output_limit';
+    case 'content_filter':
+      return 'policy_stop';
+    default:
+      return 'other';
+  }
+}
+
+function containsIndivisibleMatch(
+  parsed: Awaited<ReturnType<CandidateRequestPlan['adapter']['parseSuccess']>>,
+  presentation: ProviderOutcomePresentation,
+): boolean {
+  if (
+    parsed.result.kind === 'tool_calls' &&
+    parsed.result.tool_calls.some(
+      (call) =>
+        presentation.matches(call.id) ||
+        presentation.matches(call.function?.name) ||
+        presentation.argumentsMatch(call.function?.arguments),
+    )
+  )
+    return true;
+  if (!parsed.privateContext) return false;
+  const { output } = parsed.privateContext;
+  return (
+    presentation.matches(parsed.nativeOutputText) ||
+    jsonValueContainsMatch(output, presentation) ||
+    presentation.matches(JSON.stringify(output)) ||
+    output.some((value) => {
+      const item = value as Record<string, unknown> | null | undefined;
+      return (
+        item?.type === 'function_call' &&
+        typeof item.arguments === 'string' &&
+        presentation.argumentsMatch(item.arguments)
+      );
+    })
+  );
+}
+
+function jsonValueContainsMatch(
+  value: unknown,
+  presentation: ProviderOutcomePresentation,
+): boolean {
+  if (value === null || typeof value !== 'object') return presentation.matches(value);
+  if (Array.isArray(value)) return value.some((item) => jsonValueContainsMatch(item, presentation));
+  return Object.entries(value).some(
+    ([key, child]) => presentation.matches(key) || jsonValueContainsMatch(child, presentation),
+  );
 }
 
 function rawErrorEvidence(caught: unknown): { errorName: string; message: string } {

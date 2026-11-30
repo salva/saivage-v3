@@ -10,9 +10,9 @@ import {
   type LlmTransportFailure,
 } from '../contracts/index.js';
 import { publishFreshFile } from '../persistence/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import {
   diagnosticProjectionCounts,
+  projectDiagnosticText,
   projectFailedProviderRequest,
 } from './failed-provider-request-projection.js';
 
@@ -29,14 +29,15 @@ const countsSchema = z
     data_urls: z.number().int().nonnegative(),
     tool_arguments_reencoded: z.number().int().nonnegative(),
     unprojectable_tool_arguments: z.number().int().nonnegative(),
+    tool_results_reencoded: z.number().int().nonnegative(),
+    unprojectable_tool_results: z.number().int().nonnegative(),
     text_redactions: z.number().int().nonnegative(),
-    structured_redactions: z.number().int().nonnegative(),
   })
   .strict();
 // This family is private advisory output, not canonical provider evidence.
 const diagnosticSchema = z
   .object({
-    format_version: z.literal(4),
+    format_version: z.literal(5),
     kind: z.literal('failed-provider-request-diagnostic'),
     diagnostic_id: z.string().uuid(),
     activation_id: z.string().uuid(),
@@ -79,13 +80,13 @@ const diagnosticSchema = z
     embedded_status: z.number().int().nullable(),
     raw_request_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     raw_request_utf8_bytes: z.number().int().nonnegative(),
-    body_disposition: z.enum(['exact', 'redacted', 'omitted']),
+    body_disposition: z.enum(['exact', 'reencoded', 'redacted', 'omitted']),
     stored_body: z.string().nullable(),
     stored_body_sha256: z.string().nullable(),
     stored_body_utf8_bytes: z.number().int().nonnegative().nullable(),
     counts: countsSchema,
     reencoded: z.boolean(),
-    privacy_policy: z.literal('failed-provider-request-privacy-2'),
+    privacy_policy: z.literal('failed-provider-request-privacy-3'),
     size_reason: z.enum(['raw_body_size_limit', 'stored_envelope_size_limit']).nullable(),
   })
   .strict();
@@ -108,14 +109,12 @@ interface Observation {
   embeddedStatus: number | null;
 }
 
-function presentation(raw: string, credential: string | undefined) {
-  const safe = redactTextForOutbound(credential ? raw.split(credential).join('[REDACTED]') : raw)
-    .replace(/https?:\/\/[^\s]+/gi, '[OMITTED_URL]')
-    .replace(/data:[^\s"'<>]*;base64,[A-Za-z0-9+/=]+/gi, '[OMITTED_DATA_URL]');
+function presentation(raw: string, credential: string | undefined, upstreamTruncated = false) {
+  const safe = projectDiagnosticText(raw, credential, true).value ?? '';
   return {
     value: safe.slice(0, SCALAR_LIMIT),
     redacted: safe !== raw,
-    truncated: safe.length > SCALAR_LIMIT,
+    truncated: upstreamTruncated || safe.length > SCALAR_LIMIT,
   };
 }
 
@@ -137,9 +136,19 @@ function projectObservation(
     );
   }
   const present = (value: string) => presentation(value, credential);
-  const document = {
-    format_version: 4 as const,
-    kind: 'failed-provider-request-diagnostic' as const,
+  const bodyChanged = stored !== null && stored !== observation.serializedBody;
+  const privacyChanged =
+    counts.structured_private +
+      counts.images +
+      counts.private_replay +
+      counts.data_urls +
+      counts.unprojectable_tool_arguments +
+      counts.unprojectable_tool_results +
+      counts.text_redactions >
+    0;
+  const document = diagnosticSchema.parse({
+    format_version: 5,
+    kind: 'failed-provider-request-diagnostic',
     diagnostic_id: diagnosticId,
     activation_id: activationId,
     source_session_id: observation.context.sourceSessionId,
@@ -158,11 +167,7 @@ function projectObservation(
     provider_code:
       observation.providerCode === null
         ? null
-        : {
-            ...present(observation.providerCode),
-            truncated:
-              observation.providerCodeTruncated || present(observation.providerCode).truncated,
-          },
+        : presentation(observation.providerCode, credential, observation.providerCodeTruncated),
     finish_reason: observation.finishReason === null ? null : present(observation.finishReason),
     http_status: observation.httpStatus,
     embedded_status: observation.embeddedStatus,
@@ -170,27 +175,27 @@ function projectObservation(
     raw_request_utf8_bytes: rawBytes,
     body_disposition:
       stored === null
-        ? ('omitted' as const)
-        : stored === observation.serializedBody
-          ? ('exact' as const)
-          : ('redacted' as const),
+        ? 'omitted'
+        : !bodyChanged
+          ? 'exact'
+          : privacyChanged
+            ? 'redacted'
+            : 'reencoded',
     stored_body: stored,
     stored_body_sha256: stored === null ? null : sha256Hex(stored),
     stored_body_utf8_bytes: stored === null ? null : Buffer.byteLength(stored, 'utf8'),
     counts,
-    reencoded: stored !== null && stored !== observation.serializedBody,
-    privacy_policy: 'failed-provider-request-privacy-2' as const,
-    size_reason:
-      rawBytes > MAX_BYTES
-        ? ('raw_body_size_limit' as const)
-        : (null as 'raw_body_size_limit' | 'stored_envelope_size_limit' | null),
-  };
-  let bytes = Buffer.from(JSON.stringify(diagnosticSchema.parse(document)) + '\n');
+    reencoded: bodyChanged,
+    privacy_policy: 'failed-provider-request-privacy-3',
+    size_reason: rawBytes > MAX_BYTES ? 'raw_body_size_limit' : null,
+  });
+  let bytes = Buffer.from(JSON.stringify(document) + '\n');
   if (bytes.length > MAX_BYTES) {
     document.body_disposition = 'omitted';
     document.stored_body = null;
     document.stored_body_sha256 = null;
     document.stored_body_utf8_bytes = null;
+    document.reencoded = false;
     document.size_reason = 'stored_envelope_size_limit';
     bytes = Buffer.from(JSON.stringify(diagnosticSchema.parse(document)) + '\n');
   }

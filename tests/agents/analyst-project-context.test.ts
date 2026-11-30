@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../src/retrieval/index.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,6 +31,7 @@ import { createAnalystOperationSurface } from '../../src/application/analyst-ope
 import { publishTestProjectRuntime } from '../helpers/initial-project-fixture.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import { CardService as ProductionCardService } from '../../src/cards/card-service.js';
+import { createTestConfigAuthority } from '../helpers/project-config.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -82,7 +84,9 @@ describe('Analyst project context', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-selected-composition-'));
     roots.push(projectRoot);
     const template = resolveSystemTemplate(profile);
-    const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)), {
+    const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
+    const configAuthority = createTestConfigAuthority(projectRoot, { config });
+    const workflows = compileProjectWorkflows(config, {
       projectRoot, defaultPromptRoot: template.promptRoot,
     });
     publishTestProjectRuntime(projectRoot, workflows);
@@ -100,7 +104,7 @@ describe('Analyst project context', () => {
       workflows, author: { kind: 'agent', agent: 'analyst' },
       allowedTools: workflows.analyst.tools.map(({ name }) => name),
       context: {
-        projectRoot, store, sessionId: 'agent:analyst:global',
+        projectRoot, configAuthority, store, sessionId: 'agent:analyst:global',
         retrieval: createObservedCollections(projectRoot),
         processRunner: {} as never,
         processScope: processes.createDirectScope(processes.rootScope, 'analyst-composition', 'operator_session'),
@@ -165,12 +169,13 @@ describe('Analyst project context', () => {
         result: { kind: 'tool_calls' as const, tool_calls: [{
           id: 'inspect-cards', type: 'function' as const,
           function: { name: 'list_cards', arguments: '{}' },
-        }] }, provider_exchanges: [],
-      };
+        }] }, chatFinishControl: 'absent', provider_exchanges: [],
+      } satisfies ProviderTurnCompletion;
       return {
         result: { kind: 'message' as const, content: 'Inspection complete.' },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const session = new AnalystSession({
       cardTypeVocabulary,
@@ -203,7 +208,7 @@ describe('Analyst project context', () => {
             kind: 'actual compactor execution with scripted summarizer; not model judgment',
             input,
           }, null, 2));
-          return { result: { kind: 'message', content: 'Inspection complete.' }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: 'Inspection complete.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         },
         projectProviderExchanges: () => {},
       } : unusedSummarizerProvider,
@@ -260,7 +265,7 @@ describe('Analyst project context', () => {
     const providerInputs: unknown[] = [];
     const completeTurn = jest.fn(async (input: unknown) => {
       providerInputs.push(input);
-      return { result: { kind: 'message' as const, content: 'done' }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const render = jest.fn(() => 'rendered prompt');
 
@@ -323,7 +328,7 @@ describe('Analyst project context', () => {
     const providerInputs: unknown[] = [];
     const completeTurn = jest.fn(async (input: unknown) => {
       providerInputs.push(input);
-      return { result: { kind: 'message' as const, content: 'done' }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
 
     await expect(
@@ -398,7 +403,7 @@ describe('Analyst project context', () => {
     const providerInputs: any[] = [];
     const completeTurn = jest.fn(async (input: unknown) => {
       providerInputs.push(input);
-      return { result: { kind: 'message' as const, content: 'done' }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const session = buildSession(
       projectRoot,

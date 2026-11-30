@@ -1,6 +1,5 @@
 import { WorkflowPresentationSchema, type WorkflowPresentation } from '../../contracts/index.js';
 import type { CompiledCardTypeWorkflow } from './card-process-config.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { workflowEdge, workflowEntryTarget } from './workflow-topology.js';
 
 /** Structural facts only, from exactly one immutable installed workflow. */
@@ -37,7 +36,7 @@ export function projectWorkflowPresentation(
       name,
       bootstrap,
       initialization: initialization
-        ? { format_version: 1, template: redactTextForOutbound(initialization.template) }
+        ? { format_version: 1, template: initialization.template }
         : null,
     })),
   });

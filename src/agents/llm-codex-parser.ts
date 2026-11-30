@@ -7,9 +7,13 @@ import {
   type LlmUsage,
   type ToolCall,
   type OutboundBodyDisposition,
+  type ProviderOutcomePresentation,
 } from '../contracts/index.js';
 import { extractResponsesUsage } from './llm-usage.js';
-import { redactTextForOutbound } from '../redaction/index.js';
+import {
+  providerCodePresentation,
+  providerOutcomePresentation,
+} from './provider-outcome-presentation.js';
 import {
   classifyDirectProviderFailure,
   parseFiniteRetryAfterMs,
@@ -25,6 +29,7 @@ export async function readOpenAICodexStream(
   onData: () => void = () => {},
   suppressBodyPreview = false,
   onBodyDisposition: (value: OutboundBodyDisposition) => void = () => {},
+  presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
 ): Promise<LlmCompleteResult> {
   const reader = body.getReader();
   onBodyDisposition('incomplete');
@@ -64,6 +69,7 @@ export async function readOpenAICodexStream(
             setUsage,
             onData,
             suppressBodyPreview,
+            presentation,
           )
         ) {
           return completedCodexResult(toolCalls, message, usage);
@@ -81,6 +87,7 @@ export async function readOpenAICodexStream(
           setUsage,
           onData,
           suppressBodyPreview,
+          presentation,
         )
       ) {
         onBodyDisposition('cancelled_by_policy');
@@ -165,6 +172,7 @@ function consumeCodexEvents(
   setUsage: (usage: LlmUsage | undefined) => void,
   onData: () => void,
   suppressBodyPreview: boolean,
+  presentation: ProviderOutcomePresentation,
 ): boolean {
   for (const output of outputs) {
     onData();
@@ -180,6 +188,7 @@ function consumeCodexEvents(
         setMessage,
         setUsage,
         suppressBodyPreview,
+        presentation,
       )
     )
       return true;
@@ -196,6 +205,7 @@ export function handleOpenAICodexEvent(
   setMessage: (content: string) => void,
   setUsage: (usage: LlmUsage | undefined) => void,
   suppressBodyPreview = false,
+  presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
 ): boolean {
   let event: Record<string, unknown>;
   try {
@@ -271,6 +281,7 @@ export function handleOpenAICodexEvent(
       responseStatus,
       dataText,
       suppressBodyPreview,
+      presentation,
     );
   } else if (type === 'error') {
     throw createCodexStreamError(
@@ -279,6 +290,7 @@ export function handleOpenAICodexEvent(
       responseStatus,
       dataText,
       suppressBodyPreview,
+      presentation,
     );
   } else if (type === 'response.completed') {
     const response = directObject(event['response']);
@@ -354,14 +366,20 @@ function createCodexStreamError(
   responseStatus: number,
   providerResponse: string,
   suppressBodyPreview: boolean,
+  presentation: ProviderOutcomePresentation,
 ): LlmRequestError {
   const error = codexDirectError(payload) ?? payload;
   const code = typeof error['code'] === 'string' ? error['code'] : '';
-  const rawMessage = String(error['message'] ?? payload['message'] ?? JSON.stringify(payload));
-  const codePrefix = code ? `${code}: ` : '';
+  const exactBody = suppressBodyPreview ? '' : providerResponse;
+  const publicBody = suppressBodyPreview ? '' : presentation.json(exactBody);
+  const rawMessage = error['message'] ?? payload['message'];
+  const displayedMessage =
+    rawMessage === undefined ? publicBody : presentation.text(String(rawMessage));
+  const displayedCode = presentation.text(code);
+  const codePrefix = displayedCode ? `${displayedCode}: ` : '';
   const message = suppressBodyPreview
     ? `${prefix} (provider diagnostics omitted for image input).`
-    : `${prefix}: ${codePrefix}${redactTextForOutbound(rawMessage)}`;
+    : presentation.omitIfMatched(`${prefix}: ${codePrefix}${displayedMessage}`);
   const embeddedStatus = statusFromCodexPayload(payload, error);
   const retryAfterMs = retryAfterMsFromCodexPayload(payload, error);
   const classified = classifyDirectProviderFailure({
@@ -370,21 +388,26 @@ function createCodexStreamError(
     error,
     allowedContextParams: ['input'],
     message,
-    providerResponse: suppressBodyPreview ? '' : providerResponse,
+    providerResponse: exactBody,
+    publicResponseOverride: publicBody === exactBody ? null : publicBody,
     retryAfterMs,
   });
   const diagnostics = {
-    ...(code ? { providerCode: code } : {}),
+    ...(code ? providerCodePresentation(code, presentation) : {}),
     ...(embeddedStatus === undefined ? {} : { embeddedStatus }),
   };
-  if (classified) return new LlmRequestError(classified, diagnostics);
+  if (classified)
+    return new LlmRequestError(
+      { ...classified, message: presentation.omitIfMatched(classified.message) },
+      diagnostics,
+    );
   return new LlmRequestError(
     {
       kind: 'provider_protocol_error',
       provider: 'openai-codex',
       status: responseStatus,
       message,
-      bodyPreview: suppressBodyPreview ? '' : JSON.stringify(payload).slice(0, 500),
+      bodyPreview: publicBody.slice(0, 500),
     },
     diagnostics,
   );

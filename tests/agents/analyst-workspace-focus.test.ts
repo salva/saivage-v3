@@ -4,7 +4,7 @@ import { ChatWorkspaceContextSchema, MAX_ANALYST_WORKSPACE_CONTEXT_BYTES } from 
 import type { CardService } from '../../src/cards/store-api.js';
 
 const cards = [{ id: 'card-a', type: 'goal', version_seq: 2, lifecycle: { status: 'backlog' }, title: '多\\"'.repeat(200), status_text: '🧭\\"'.repeat(400), status_text_updated_at: '2026-09-29T00:00:00.000Z' }] as unknown as ReturnType<CardService['list']>;
-function payload(context: Parameters<typeof buildAnalystWorkspaceFocus>[0]): { route: { entityId: string | null }; focus: any } {
+function payload(context: Parameters<typeof buildAnalystWorkspaceFocus>[0]): { route: { entityId: string | null; refinement: unknown }; focus: any } {
   const result = buildAnalystWorkspaceFocus(context, cards);
   expect(result.kind).toBe('rendered');
   if (result.kind !== 'rendered') throw new Error('Expected rendered focus');
@@ -22,16 +22,18 @@ describe('Analyst workspace focus', () => {
     expect(payload(undefined).focus).toBe('no_focus');
   });
 
-  it('keeps exact unredacted identities, sorts and escapes opaque metadata, and redacts before previewing', () => {
+  it('preserves exact identities and sorts and escapes opaque metadata', () => {
     const observation = payload({ view: 'cockpit', entityId: 'card-a', refinement: { z: '"\n', a: 'sk-a' } });
     expect(observation.route.entityId).toBe('card-a');
     expect(observation.focus.title.text).toContain('多');
     expect(observation.focus.title.truncated).toBe(true);
-    expect(JSON.stringify(observation)).not.toContain('sk-a');
-    expect(payload({ view: 'cockpit', entityId: 'sk-a', refinement: null }).focus).toBe('withheld');
+    expect(observation.route.refinement).toEqual([{ key: 'a', value: 'sk-a' }, { key: 'z', value: '"\n' }]);
+    expect(payload({ view: 'cockpit', entityId: 'sk-a', refinement: null })).toMatchObject({
+      route: { entityId: 'sk-a' }, focus: 'unavailable',
+    });
   });
 
-  it('admits the exact input byte boundary and returns a budget result on real redaction expansion', () => {
+  it('admits the exact input byte boundary and budgets the expanded refinement representation', () => {
     const base = { view: 'files' as const, entityId: '', refinement: null };
     const overhead = Buffer.byteLength(JSON.stringify(base), 'utf8');
     const accepted = { ...base, entityId: 'x'.repeat(MAX_ANALYST_WORKSPACE_CONTEXT_BYTES - overhead) };

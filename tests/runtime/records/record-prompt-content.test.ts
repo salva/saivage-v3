@@ -1,13 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
 import { prepareRecordPromptContent } from '../../../src/runtime/records/record-prompt-content.js';
 import { canonicalJson } from '../../../src/schemas/index.js';
-import { redactRecordPromptForOutbound } from '../../../src/redaction/index.js';
 
 const url = 'record:///status.md?card=card-a';
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
 describe('recordContent JSON-value preparation', () => {
-  it.each([null, '', 'a'.repeat(32767), 'a'.repeat(32768), '😀'.repeat(8192)])(
+  it.each([null, '', 'a'.repeat(32767), 'a'.repeat(32768), '"'.repeat(32768), '😀'.repeat(8192)])(
     'preserves small/null substitutions byte for byte (%#)',
     (body) => {
       expect(prepareRecordPromptContent(body, url)).toBe(canonicalJson(body));
@@ -22,8 +21,7 @@ describe('recordContent JSON-value preparation', () => {
   ])(
     'cuts the complete encoded display at scalar boundaries and freshly frames it (%#)',
     (body) => {
-      const source = body;
-      const display = redactRecordPromptForOutbound(canonicalJson(body));
+      const display = JSON.stringify(body);
       const substitution = prepareRecordPromptContent(body, url);
       const preview = JSON.parse(substitution) as string;
       expect(substitution).toBe(canonicalJson(preview));
@@ -36,25 +34,10 @@ describe('recordContent JSON-value preparation', () => {
       const omitted = bytes(display) - bytes(head!) - bytes(tail!);
       expect(notice).toContain(`Middle omitted: ${omitted} UTF-8 display bytes.`);
       expect(notice).toContain(url);
-      expect(notice).toContain('latest effective content');
+      expect(notice).toContain(`Read ${url} for the latest effective record; that versionless address may return a different selection.`);
       expect(bytes(substitution)).toBeGreaterThan(bytes(preview));
-      expect(body).toBe(source);
     },
   );
-
-  it.each([16383, 16384, 16385])('counts the actual post-redaction display at %i bytes', (size) => {
-    // Encoded JSON quotes (2), encoded LF (2), and the existing placeholder (18).
-    const body = `api_key=${'x'.repeat(40000)}\n${'b'.repeat(size - 22)}`;
-    const display = redactRecordPromptForOutbound(canonicalJson(body));
-    expect(bytes(display)).toBe(size);
-    const preview = JSON.parse(prepareRecordPromptContent(body, url)) as string;
-    if (size <= 16384) {
-      expect(preview.startsWith(`${display}\n\n`)).toBe(true);
-      expect(preview).toContain('No further middle elision was needed.');
-      expect(preview.split(display)).toHaveLength(2);
-      expect(preview).not.toContain('Middle omitted:');
-    } else expect(preview).toContain('Middle omitted: 1 UTF-8 display bytes.');
-  });
 
   it('retains the longest scalar-safe ends, not replacement characters or partial UTF-8', () => {
     const body = '😀'.repeat(10000);
@@ -75,21 +58,13 @@ describe('recordContent JSON-value preparation', () => {
     expect(JSON.parse(`{"payload": ${substitution}}`).payload).toBe(preview);
   });
 
-  it('counts middle-only secrets after full-body redaction and masks a value crossing a display cut', () => {
-    const body = `${'e'.repeat(9000)}\napi_key=${'x'.repeat(20000)}\n${'z'.repeat(9000)}`;
+  it('keeps ordinary assignment-shaped text crossing each display cut', () => {
+    const body = `api_key="${'x'.repeat(40000)}"\ntoken=example-tail`;
     const preview = JSON.parse(prepareRecordPromptContent(body, url)) as string;
     const [head, notice, tail] = preview.split('\n\n');
-    expect(head).toBe(`"${'e'.repeat(8191)}`);
-    expect(tail).toBe(`${'z'.repeat(8191)}"`);
-    // Two quotes, two encoded LF pairs, 18000 safe letters, and an 18-byte assignment.
-    expect(notice).toContain('Middle omitted: 1640 UTF-8 display bytes.');
-    expect(preview).not.toContain('xxx');
-
-    const crossing = `api_key="${'x'.repeat(40000)}"\n${'z'.repeat(9000)}`;
-    const complete = JSON.parse(prepareRecordPromptContent(crossing, url)) as string;
-    expect(complete.split('\n\n')[0]).toBe(`"api_key=[REDACTED]\\n${'z'.repeat(9000)}"`);
-    expect(complete).toContain('No further middle elision was needed.');
-    expect(complete).not.toContain('xxx');
+    expect(head).toBe(`"api_key=\\"${'x'.repeat(8181)}`);
+    expect(tail).toBe(`${'x'.repeat(8169)}\\"\\ntoken=example-tail"`);
+    expect(notice).toContain('Middle omitted: 23650 UTF-8 display bytes.');
   });
 
   it('retains opaque lone-surrogate spellings across display cuts without normalizing them', () => {

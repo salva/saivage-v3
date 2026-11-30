@@ -42,7 +42,6 @@ import type { ExecutingLlmSnapshot } from '../../runtime/runtime-api.js';
 import { describeNodeResultContract } from '../../runtime/runtime-api.js';
 import { createPromptTemplateRegistry } from '../../utils/prompt-api.js';
 import { formatVocabularySnippet } from '../../tools/prompt-api.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { readConversationImageBytes } from '../../persistence/session-api.js';
 
 export class ConversationImageNotFoundError extends Error {}
@@ -164,11 +163,9 @@ export class AgentOperatorReadModelService {
         ? [
             {
               kind: 'global' as const,
-              instructions: redactTextForOutbound(
-                templates.render({ kind: 'global-agent' }, agentName, {
-                  vocabularySnippet: formatVocabularySnippet(this.workflows.cardTypeVocabulary),
-                }),
-              ),
+              instructions: templates.render({ kind: 'global-agent' }, agentName, {
+                vocabularySnippet: formatVocabularySnippet(this.workflows.cardTypeVocabulary),
+              }),
             },
           ]
         : [...resolved.workflow.states].flatMap(([nodeId, state]) =>
@@ -180,17 +177,12 @@ export class AgentOperatorReadModelService {
                   {
                     kind: 'workflow_node' as const,
                     node_id: state.nodeId,
-                    instructions: redactTextForOutbound(
-                      templates.render(
-                        { kind: 'workflow-agent', cardType: resolved.workflow.cardType },
-                        agentName,
-                        {
-                          contractDescription: describeNodeResultContract(
-                            resolved.workflow,
-                            nodeId,
-                          ),
-                        },
-                      ),
+                    instructions: templates.render(
+                      { kind: 'workflow-agent', cardType: resolved.workflow.cardType },
+                      agentName,
+                      {
+                        contractDescription: describeNodeResultContract(resolved.workflow, nodeId),
+                      },
                     ),
                   },
                 ]

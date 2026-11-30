@@ -3,7 +3,6 @@ import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, smokeCardId, retainedInstructionContext, publicToolPolicies } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
-import { redactTextForOutbound } from '../../../src/redaction/index.js';
 import { MODEL_RECOVERY_NOTICE_TEXT } from '../../../src/schemas/context-policy.js';
 import type { ActivationInstructions } from '../../../src/schemas/activation-instructions.js';
 
@@ -20,10 +19,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     let mode = 0;
     let reads = 0;
     const context = retainedInstructionContext(executor);
-    context.summary_text = redactTextForOutbound(`${'Actual historical summary. '.repeat(150)} token=summary-egress-canary final-summary-Z`);
+    context.summary_text = `${'Actual historical summary. '.repeat(150)} token=ordinary-summary-canary final-summary-Z`;
     context.protected_prompts = Array.from({ length: 7 }, (_, index) => ({
       source: { segment_version: 1, row_index: index },
-      message: { ...context.protected_prompts[0]!.message, id: `protected-${index}`, content: redactTextForOutbound(`Instruction ${index} token=instruction-egress-canary final-instruction-Z`) },
+      message: { ...context.protected_prompts[0]!.message, id: `protected-${index}`, content: `Instruction ${index} token=ordinary-instruction-canary final-instruction-Z` },
     }));
     const inheritedContext = { ...context,
       required_model_facts: { latestRecordObservations: [], latestRecovery: { sourceMessageId: '11111111-1111-4111-8111-111111111111:model-recovered', activationInputId: '11111111-1111-4111-8111-111111111111' }, latestContentPolicyRefusal: { markerId: '33333333-3333-4333-8333-333333333333', activationInputId: '22222222-2222-4222-8222-222222222222' } },
@@ -55,7 +54,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
         session_id: executor, segment_id: identity(), segment_version: 2, segment_context: mode === 2 ? context : inheritedContext,
         entries: selectedRows, cursor: { segment_id: identity(), segment_version: 2, message_id: selectedRows.at(-1)!.id },
       });
-      expect(JSON.stringify(body)).not.toMatch(/summary-egress-canary|instruction-egress-canary/);
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
     await page.goto(`/agents/${executor}`);
@@ -88,7 +86,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     const instructions = genesis.getByTestId('retained-instruction-context');
     await instructions.locator(':scope > summary').click();
     await instructions.locator('li').last().locator('summary').click();
-    await expect(instructions.locator('li').last()).toContainText('Instruction 6 token=[REDACTED] final-instruction-Z');
+    await expect(instructions.locator('li').last()).toContainText('Instruction 6 token=ordinary-instruction-canary final-instruction-Z');
     await genesis.getByTestId('compacted-facts').locator('summary').click();
     await expect(genesis.getByTestId('compacted-facts')).toContainText('33333333-3333-4333-8333-333333333333');
     await genesis.getByTestId('compacted-source').locator('summary').click();
@@ -131,7 +129,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await page.goto(`/agents/${executor}?entry=recorded-system-row`);
     await expect(recorded).toBeFocused();
     await expect(recorded.locator('details')).toHaveAttribute('open', '');
-    expect(await page.locator('body').textContent()).not.toMatch(/summary-egress-canary|instruction-egress-canary/);
     expect(rest.unknown).toEqual([]);
   });
 }
@@ -186,9 +183,9 @@ for (const sessionId of [executor, analyst]) {
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     const rest = await setup(page);
     const global = sessionId === analyst;
-    const role = redactTextForOutbound(`${'Recorded historical role. '.repeat(100)} token=role-egress-canary FINAL-ROLE`);
-    const node = redactTextForOutbound('Recorded execute node token=node-egress-canary FINAL-NODE');
-    const parent = redactTextForOutbound('Exact activation advisory token=parent-egress-canary FINAL-PARENT');
+    const role = `${'Recorded historical role. '.repeat(100)} token=ordinary-role-canary FINAL-ROLE`;
+    const node = 'Recorded execute node token=ordinary-node-canary FINAL-NODE';
+    const parent = 'Exact activation advisory token=ordinary-parent-canary FINAL-PARENT';
     const instructions: ActivationInstructions = { kind: 'prepared', role_text: role,
       activation_id: global ? null : marker,
       caller: global ? { kind: 'global' } : { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project', sourceInputId: marker, toolCallId: 'recorded-parent-call', toolName: 'activate_card' },
@@ -268,7 +265,6 @@ for (const sessionId of [executor, analyst]) {
     await expect(owner.locator('.activation-marker')).toHaveCount(1);
     await owner.getByRole('button', { name: 'Current segment', exact: true }).click();
     await expect(owner.locator('.activation-marker')).toHaveCount(2);
-    expect(await page.locator('body').textContent()).not.toMatch(/role-egress-canary|node-egress-canary|parent-egress-canary/);
     expect(errors).toEqual([]);
     expect(rest.unknown).toEqual([]);
   });

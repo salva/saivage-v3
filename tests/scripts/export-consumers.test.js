@@ -895,7 +895,6 @@ describe('repository complete export boundary', () => {
       'web/src/utils/agent-timeline/index.ts::AgentTimeline',
       'web/src/utils/format-json.ts::formatJson',
       'web/src/utils/json-tokens.ts::jsonTokens',
-      'web/src/utils/sanitize-card-history.ts::sanitizeCardHistoryValue',
       'web/src/utils/status.ts::labelForCardType',
       'web/src/utils/status.ts::statusForCard',
       'web/src/utils/timestamp.ts::formatRecentTimestamp',
@@ -904,7 +903,7 @@ describe('repository complete export boundary', () => {
       'web/src/utils/tool-friendly.ts::buildToolDisplay',
       'web/src/utils/tool-friendly.ts::ToolDisplayModel',
     ];
-    expect(sfcReclassified).toHaveLength(21);
+    expect(sfcReclassified).toHaveLength(20);
     for (const key of sfcReclassified) {
       const separator = key.lastIndexOf('::');
       const item = record(result, key.slice(0, separator), key.slice(separator + 2));

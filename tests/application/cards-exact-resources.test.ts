@@ -13,7 +13,7 @@ import { testRecordDefinition, testRecordDefinitions } from '../helpers/record-d
 
 const roots:string[]=[];
 afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true});});
-const input=(parent:string,title:string,type:'goal'|'code'='goal')=>({type,parent,title,bootstrap_content:`${title} token=secret`,created_by:'analyst' as const,bootstrap_author:{kind:'agent' as const,agent:'analyst'},depends_on:[]});
+const input=(parent:string,title:string,type:'goal'|'code'='goal')=>({type,parent,title,bootstrap_content:`${title} token=ordinary-example`,created_by:'analyst' as const,bootstrap_author:{kind:'agent' as const,agent:'analyst'},depends_on:[]});
 const paths=()=>{const value:string[]=[];const instrumentation:CanonicalReadInstrumentation={onRead:(path)=>value.push(path)};return{value,instrumentation};};
 const cardPaths=(root:string,id:string)=>{const path=cardHeadFile(root,id);const head=JSON.parse(readFileSync(path,'utf8'));return[path,cardHistoryFile(root,id,head.ordinary.entry_id)];};
 
@@ -64,34 +64,43 @@ describe('exact Card operator resources',()=>{
     const recordPaths=descriptorRead.value.filter((path)=>/\/records\/record-/.test(path));
     expect(new Set(recordPaths)).toEqual(new Set(testRecordDefinitions('goal').map((definition)=>cardRecordHeadFile(root,card.id,definition))));
     const recordRead=paths();const record=model.getRecord(card.id,'brief.md',recordRead.instrumentation);
-    expect(record.body).toMatchObject({card_id:card.id,record:{name:'brief.md',revision:1,state:'closed',accepted:{content:'Target token=[REDACTED]'},effective_content_source:'accepted'}});
+    expect(record.body).toMatchObject({card_id:card.id,record:{name:'brief.md',revision:1,state:'closed',accepted:{content:'Target token=ordinary-example'},effective_content_source:'accepted'}});
     expect(recordRead.value.filter((path)=>path===cardRecordHeadFile(root,card.id,testRecordDefinition('brief.md','goal')))).toHaveLength(1);
+
+    const baseline='Starting point\npassword: ordinary-example';
+    cards.initializeRecord(card.id,'status.md',()=>baseline);
+    expect(model.getRecord(card.id,'status.md').body).toMatchObject({record:{baseline:{content:baseline},effective_content_source:'baseline'}});
   });
 
-  it('diffs projected record views without disclosing raw secret changes',()=>{
+  it('returns exact selected record content and diffs ordinary changes even on assignment-shaped lines',()=>{
     const root=mkdtempSync(join(tmpdir(),'saivage-card-api-'));roots.push(root);initProjectTree(root);const cards=new CardService(root);const card=cards.create(input('project','Target'));const model=new CardsReadModelService(root,cards,{getRuntimeState:()=>null});
-    const secrets=['sentinel-alpha-SEC1','sentinel-bravo-SEC1','sentinel-charlie-SEC1','sentinel-delta-SEC1'];
-    cards.acceptRecord(card.id,'status.md',`mode=steady\ntoken=${secrets[0]}`,{ kind: 'agent', agent: 'analyst' });
+    cards.acceptRecord(card.id,'status.md','mode=steady\ntoken=example-alpha',{ kind: 'agent', agent: 'analyst' });
     cards.openRecord(card.id,'status.md');
-    cards.editRecord(card.id,'status.md',`mode=steady\ntoken=${secrets[1]}`);
+    cards.editRecord(card.id,'status.md','mode=steady\ntoken=example-bravo');
+    expect(model.getRecord(card.id,'status.md').body).toMatchObject({record:{
+      accepted:{content:'mode=steady\ntoken=example-alpha'},
+      draft:{content:'mode=steady\ntoken=example-bravo'},
+      effective_content_source:'draft',
+    }});
     const draft=model.diffRecord(card.id,'status.md',{from:1,to:'current',view:'draft'});
     const effective=model.diffRecord(card.id,'status.md',{from:1,to:'current',view:'effective'});
     expect(draft).toMatchObject({statusCode:400,body:{error:'record_diff_view_unavailable',side:'from',view:'draft'}});
-    expect(effective.body).toMatchObject({view:'effective',hunks:[]});
+    expect(effective.body).toMatchObject({view:'effective',hunks:[{old_lines:2,new_lines:2,lines:['-mode=steady','-token=example-alpha','+mode=steady','+token=example-bravo']}]});
 
     cards.closeRecord(card.id,'status.md');
     cards.openRecord(card.id,'status.md');
-    cards.editRecord(card.id,'status.md',`mode=steady\ntoken=${secrets[2]}`);
+    cards.editRecord(card.id,'status.md','mode=steady\ntoken=example-charlie');
     cards.closeRecord(card.id,'status.md');
+    expect(model.getRecordVersion(card.id,'status.md',2).body).toMatchObject({
+      artifact:{accepted:{content:'mode=steady\ntoken=example-bravo'}},
+    });
     const accepted=model.diffRecord(card.id,'status.md',{from:2,to:3,view:'accepted'});
-    expect(accepted.body).toMatchObject({view:'accepted',hunks:[]});
+    expect(accepted.body).toMatchObject({view:'accepted',hunks:[{old_lines:2,new_lines:2,lines:['-mode=steady','-token=example-bravo','+mode=steady','+token=example-charlie']}]});
 
     cards.openRecord(card.id,'status.md');
-    cards.editRecord(card.id,'status.md',`mode=changed\ntoken=${secrets[3]}`);
-    const safeChange=model.diffRecord(card.id,'status.md',{from:3,to:'current',view:'effective'});
-    expect(safeChange.body).toMatchObject({view:'effective',hunks:[{old_lines:2,new_lines:2,lines:['-mode=steady','-token=[REDACTED]','+mode=changed','+token=[REDACTED]']}]});
-    const serialized=JSON.stringify([draft,effective,accepted,safeChange]);
-    for(const secret of secrets)expect(serialized).not.toContain(secret);
+    cards.editRecord(card.id,'status.md','mode=changed\ntoken=example-delta');
+    const changed=model.diffRecord(card.id,'status.md',{from:3,to:'current',view:'effective'});
+    expect(changed.body).toMatchObject({view:'effective',hunks:[{old_lines:2,new_lines:2,lines:['-mode=steady','-token=example-charlie','+mode=changed','+token=example-delta']}]});
   });
 
   it('projects ordinary multi-field history metadata and its genuine configured actor through catalog and selection', () => {

@@ -37,10 +37,10 @@ describe('ToolResult authority', () => {
     expect(settleToolActionOutcome(toolSucceeded({ nested: { success: false } })).providerResult).toEqual({ success: true, data: { nested: { success: false } } });
   });
 
-  it('returns the exact canonical post-redaction bytes', () => {
+  it('returns the exact canonical bytes of the settled ordinary data', () => {
     const settled = settleToolActionOutcome(toolFailed('failed', { token: 'sk-a' }));
     expect(settled.settledResultBytes).toBe(canonicalJson(settled.providerResult));
-    expect(settled.providerResult).toEqual({ success: false, error: 'failed', data: { token: '[REDACTED]' } });
-    expect(Buffer.byteLength(settled.settledResultBytes)).toBeGreaterThan(Buffer.byteLength(canonicalJson({ success: false, error: 'failed', data: { token: 'sk-a' } })));
+    expect(settled.providerResult).toEqual({ success: false, error: 'failed', data: { token: 'sk-a' } });
+    expect(settled.settledResultBytes).toBe('{"data":{"token":"sk-a"},"error":"failed","success":false}');
   });
 });

@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { APP_CLEANUP_LEAF_TIMEOUT_MS, createAppTerminalCoordinator } from '../../src/boot/app.js';
 import { mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
@@ -10,7 +12,7 @@ import { createObservedCollections } from '../../src/retrieval/index.js';
 const roots: string[] = [];
 function realHarness(provider: LLMProviderPort = scriptedAdmissionProvider(async (_input: unknown, signal: AbortSignal) => new Promise<never>((_r, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })))) {
   const root = mkdtempSync(join(tmpdir(), 'saivage-terminal-supervisor-')); roots.push(root); initProjectTree(root); const cards = new CardService(root); const processes = createTestProcessRunner(root); const runner = processes.processRunner;
-  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, retrieval: createObservedCollections(root), runtimeGate: new RuntimeGate(), projectRoot: root, processIdentity: { pid: 1, startedAt: 'now' }, actorStore: cards, provider, conversations: { projectRoot: root }, freshness: NO_FRESHNESS_EFFECTS, processRunner: runner, runtimeProcessRootScope: processes.runtimeProcessRootScope, promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort });
+  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, retrieval: createObservedCollections(root), runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, processIdentity: { pid: 1, startedAt: 'now' }, actorStore: cards, provider, conversations: { projectRoot: root }, freshness: NO_FRESHNESS_EFFECTS, processRunner: runner, runtimeProcessRootScope: processes.runtimeProcessRootScope, promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort });
   const terminal = createAppTerminalCoordinator(); terminal.registerAdmissionCloser('runtime', () => supervisor.closeApplicationAdmission()); terminal.registerCleanupLeaf('runtime', () => supervisor.cleanupForApplicationStop()); return { supervisor, terminal, cards, runner };
 }
 
@@ -30,7 +32,7 @@ describe('App terminal coordinator', () => {
   });
 
   it.each(['result', 'cancel'] as const)('contains an actual already-settled %s runtime without reviving ownership', async (winner) => {
-    let calls = 0; const provider = scriptedAdmissionProvider(async () => { calls += 1; return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: String(calls), type: 'function' as const, function: { name: calls % 2 === 1 ? 'write' : 'emit_result', arguments: calls % 2 === 1 ? JSON.stringify({ path: 'record:///status.md?card=project', content: calls === 1 ? 'Candidate complete.' : 'Finite objective fulfilled by current evidence; no continuing scope or outstanding acceptance.' }) : JSON.stringify({ outcome: calls === 2 ? 'assess_completion' : 'complete_direct', summary: 'done' }) } }] }, provider_exchanges: [] }; });
+    let calls = 0; const provider = scriptedAdmissionProvider(async () => { calls += 1; return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: String(calls), type: 'function' as const, function: { name: calls % 2 === 1 ? 'write' : 'emit_result', arguments: calls % 2 === 1 ? JSON.stringify({ path: 'record:///status.md?card=project', content: calls === 1 ? 'Candidate complete.' : 'Finite objective fulfilled by current evidence; no continuing scope or outstanding acceptance.' }) : JSON.stringify({ outcome: calls === 2 ? 'assess_completion' : 'complete_direct', summary: 'done' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; });
     const h = realHarness(provider); const started = await h.supervisor.startProject(); if (!started.started) throw new Error('rejected');
     if (winner === 'cancel') await h.supervisor.cancelCard('project', 'terminal shutdown');
     else for (let i = 0; i < 200 && h.supervisor.getStatus().status !== 'stopped'; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));

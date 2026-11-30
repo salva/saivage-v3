@@ -17,13 +17,14 @@ const scratch = process.env.SAIVAGE_QUALITY_TEST_SCRATCH;
 if (!tools || !scratch || process.env.NODE_DISABLE_COMPILE_CACHE !== '1') throw new Error('Explicit native prerequisites required.');
 const fatalChild = process.argv[2] === 'fatal-child';
 const root = fatalChild ? process.argv[3]! : mkdtempSync(join(scratch, 'quality-process-'));
+const selectedConfigPath = join(root, 'selected.yaml');
 const registry = new ManagedProcessGroupRegistry();
 const runner = new ProcessRunner(root, registry, { publicationOutcomeUnknown(): never { process.exit(73); } });
 const operation = compileProjectWorkflows(TEST_SAIVAGE_CONFIG).operations.get('code-quality.javascript.eslint')!;
 const config = { cwd: 'fixtures', native_config: 'fixtures/slow.mjs', source_paths: ['fixtures/clean.js'], exclusions: [],
   node_binary: process.execPath, eslint_module: 'node_modules/eslint', timeout_ms: 30000, terminate_grace_ms: 100 };
 const invoke = (signal: AbortSignal, timeout: number, observe?: Parameters<typeof executeFiniteOperation>[0]['observe']) => executeFiniteOperation({
-  projectRoot: root, invocationId: randomUUID(), operation, config: { ...config, timeout_ms: timeout }, inputs: {},
+  projectRoot: root, selectedConfigPath, invocationId: randomUUID(), operation, config: { ...config, timeout_ms: timeout }, inputs: {},
   processRunner: runner, parentScope: registry.rootScope,
   attribution: { category: 'operator_session', cardId: null, ownerKind: 'operator', ownerId: 'quality-process-fixture' },
   collectOutput: true, signal, observe,
@@ -50,6 +51,7 @@ if (fatalChild) {
   try {
     cpSync(join(tools, 'node_modules'), join(root, 'node_modules'), { recursive: true });
     cpSync(join(tools, 'fixtures'), join(root, 'fixtures'), { recursive: true });
+    writeFileSync(selectedConfigPath, '{}\n');
     // Native config is deliberately slow and creates a managed descendant. No
     // successful findings are synthesized. Real fixed helper and ESLint load it.
     writeFileSync(join(root, 'fixtures/slow.mjs'), `import assert from 'node:assert/strict';

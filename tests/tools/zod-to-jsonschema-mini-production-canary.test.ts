@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -119,6 +120,7 @@ describe('zodToJsonSchemaMini production surface canary', () => {
     const retrieval = createObservedCollections(projectRoot);
     const quality = { async invoke(): Promise<never> { throw new Error('Schema canary must not execute quality analysis.'); } };
     const globalContext: GlobalToolBindingContext = {
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       quality,
       retrieval,
       scope: 'global',
@@ -137,6 +139,7 @@ describe('zodToJsonSchemaMini production surface canary', () => {
       cardTypeVocabulary: vocabulary,
     };
     const cardContext: CardToolBindingContext = {
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       recordMutations: UNUSED_CARD_RECORD_MUTATIONS,
       quality,
       retrieval,

@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
@@ -46,7 +47,7 @@ afterEach(() => {
 });
 
 function complete(result: LlmCompleteResult): ProviderTurnCompletion {
-  return { result, provider_exchanges: [] };
+  return { result, chatFinishControl: 'absent', provider_exchanges: [] };
 }
 
 function tool(id: string, name: string, args: object): LlmCompleteResult {
@@ -245,7 +246,7 @@ describe('reviewer rework completion E2E', () => {
       const runtime = createSupervisorRuntimeApi({
         retrieval: createObservedCollections(projectRoot),
         fatalPort: testApplicationFatalPort, ...testAutonomousCompaction,
-        runtimeGate: new RuntimeGate(), projectRoot, actorStore: cards,
+        runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot, actorStore: cards,
         provider: scriptedAdmissionProvider(providerTurn), conversations: { projectRoot },
         freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
         processRunner: new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort),
@@ -479,7 +480,7 @@ describe('reviewer rework completion E2E', () => {
       fatalPort: testApplicationFatalPort,
       ...testAutonomousCompaction,
       runtimeGate: new RuntimeGate(),
-      projectRoot,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
       actorStore: cards,
       provider,
       conversations: { projectRoot },
@@ -846,7 +847,7 @@ describe('reviewer rework completion E2E', () => {
       fatalPort: testApplicationFatalPort,
       ...testAutonomousCompaction,
       runtimeGate: new RuntimeGate(),
-      projectRoot,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
       actorStore: cards,
       provider,
       conversations: { projectRoot },
@@ -1031,6 +1032,7 @@ describe('reviewer rework completion E2E', () => {
       ...testAutonomousCompaction,
       runtimeGate: new RuntimeGate(),
       projectRoot,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       actorStore: cards,
       provider: scriptedAdmissionProvider(providerTurn),
       conversations: { projectRoot },

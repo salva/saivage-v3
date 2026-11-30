@@ -8,7 +8,7 @@ import { ProviderRegistry } from '../../src/agents/provider.js';
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
-import { NO_FRESHNESS_EFFECTS, type Candidate } from '../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type Candidate } from '../../src/contracts/index.js';
 import { sha256Hex, STRUCTURAL_ROW_POLICY, type AgentMessage } from '../../src/schemas/index.js';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
@@ -37,7 +37,7 @@ function fixture(chain: Candidate[]) {
 }
 
 function success() {
-  return new Response(JSON.stringify({ status: 'completed', producer_account_id: 'untrusted-remote-identity', output: [{ type: 'reasoning', encrypted_content: 'new-ciphertext' }, { type: 'message', content: [{ type: 'output_text', text: 'B visible completion' }] }] }), { status: 200 });
+  return new Response(JSON.stringify({ status: 'completed', producer_account_id: 'untrusted-remote-identity', output: [{ type: 'reasoning', encrypted_content: 'new-ciphertext' }, { type: 'message', content: [{ type: 'output_text', text: 'B visible completion with test-c' }] }] }), { status: 200 });
 }
 
 describe('Responses producer through real ordinary invocation', () => {
@@ -81,9 +81,25 @@ describe('Responses producer through real ordinary invocation', () => {
     expect(readFileSync(currentConversationSegmentPath(root, SESSION))).toEqual(durableBefore);
     const sentInputs = fetch.mock.calls.map(call => JSON.parse(call[1]!.body as string).input);
     expect(sentInputs[1]).toEqual(sentInputs[0].filter((item: { type: string; encrypted_content?: string }) => !(item.type === 'reasoning' && Object.hasOwn(item, 'encrypted_content'))));
-    appendLlmTurnMessageBatch({ projectRoot: root }, { ...request, sessionId: SESSION, agentId: SESSION, compiledToolContracts: [] }, 'B visible completion', completion.provider_private_context);
+    if (completion.result.kind !== 'message') throw new Error('Expected message completion');
+    expect(completion.result.content).toBe('B visible completion with test-c');
+    appendLlmTurnMessageBatch({ projectRoot: root }, { ...request, sessionId: SESSION, agentId: SESSION, compiledToolContracts: [] }, completion.result.content, completion.provider_private_context);
     const rows = readCurrentConversationSegment(root, SESSION)!.rows;
     expect(JSON.parse(rows.filter(row => row.kind === 'provider_private').at(-1)!.content).producer_account_id).toBe(responsesProducerAccountId(RESPONSES_B));
+    expect(rows.find((row) => row.id === `${INPUT}:message`)?.content).toBe(completion.result.content);
+    const reopened = service.preparePrimaryRequestAdmission({
+      ...request,
+      inputId: '33333333-3333-4333-8333-333333333333',
+      providerConversation: providerConversationProjection(readConversation(root, SESSION), []),
+    });
+    if (reopened.kind !== 'admitted') throw new Error('reopened fixture admission failed');
+    const native = completion.provider_private_context!.output;
+    for (const candidate of reopened.candidates) {
+      if (candidate.kind !== 'admitted') throw new Error('reopened candidate not admitted');
+      const replay = JSON.parse(candidate.plan.request.serializedBody).input;
+      const selected = candidate.plan.candidate.account === 'b' ? native : native.slice(1);
+      expect(replay.slice(-selected.length)).toEqual(selected);
+    }
     service.projectProviderExchanges(SESSION, 'primary', INPUT, completion.provider_exchanges, { assistantOutputIds: [`${INPUT}:message`], terminalConversationOutputId: null });
     const evidence = readProviderExchangeEntries(root, SESSION);
     expect(evidence).toHaveLength(2);
@@ -96,6 +112,27 @@ describe('Responses producer through real ordinary invocation', () => {
       expect(JSON.stringify(data)).not.toContain('new-ciphertext');
     }
     expect(readAppLogEntries(root)).toEqual(appLogBefore);
+  });
+
+  it('refuses escaped native-only evidence alongside a call before publishing an accepted replay pair', async () => {
+    const { root, service, admission } = fixture([RESPONSES_B]);
+    const before = readFileSync(currentConversationSegmentPath(root, SESSION));
+    const body = String.raw`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"native text"}],"annotation":"test-\u0062"},{"type":"function_call","id":"item","call_id":"call","name":"done","arguments":"{}"}]}`;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body));
+    const result = await service.executeAdmittedWithRecovery(admission).catch((error: unknown) => {
+      if (error instanceof PublicationOutcomeUnknownError) {
+        roots.splice(roots.indexOf(root), 1);
+        throw error;
+      }
+      return error;
+    });
+    expect(result).toMatchObject({
+      originalFailure: { failure: { kind: 'provider_protocol_error', status: 200 } },
+      provider_exchanges: [{ status: 'error', account: 'b', attempt_index: 0, response_status: 200, terminal_tool_fired: null }],
+    });
+    expect(result).not.toHaveProperty('provider_private_context');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(readFileSync(currentConversationSegmentPath(root, SESSION))).toEqual(before);
   });
 
   it('keeps equal-account invalid_encrypted_content terminal with one request and unchanged durable history', async () => {

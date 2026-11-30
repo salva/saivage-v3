@@ -13,7 +13,6 @@ import { type AgentMessage, type ConversationSessionId } from '../../schemas/ind
 import type { ConversationSegmentContext } from '../../contracts/index.js';
 import type { AgentConversationEntry } from '../../contracts/index.js';
 import { projectToolInvocation } from '../../tools/tool-api.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { projectConversationDiagnostic } from './agent-conversation-diagnostics.js';
 
 export interface FoldedConversation {
@@ -157,7 +156,7 @@ export function segmentContext(genesis: ConversationSegmentGenesis): Conversatio
         kind: 'compacted',
         source_version: genesis.source.version,
         covered_through_message_id: genesis.source.covered_through_message_id,
-        summary_text: redactTextForOutbound(genesis.compaction.summaryText),
+        summary_text: genesis.compaction.summaryText,
         protected_prompts: genesis.compaction.protectedPrompts.map((entry) => {
           const message = projectCanonicalConversationRow(entry.message, projectToolInvocation);
           return {
@@ -165,24 +164,14 @@ export function segmentContext(genesis: ConversationSegmentGenesis): Conversatio
               segment_version: entry.source.segmentVersion,
               row_index: entry.source.rowIndex,
             },
-            message:
-              message.context_policy.kind === 'content' &&
-              message.context_policy.compaction_key !== undefined
-                ? {
-                    ...message,
-                    context_policy: {
-                      ...message.context_policy,
-                      compaction_key: redactTextForOutbound(message.context_policy.compaction_key),
-                    },
-                  }
-                : message,
+            message,
           };
         }),
         required_model_facts: {
           ...genesis.compaction.requiredModelFacts,
           latestRecordObservations:
             genesis.compaction.requiredModelFacts.latestRecordObservations.map((entry) => ({
-              source: { ...entry.source, messageId: redactTextForOutbound(entry.source.messageId) },
+              source: { ...entry.source },
               observation: projectRecordObservation(entry.observation),
             })),
         },

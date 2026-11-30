@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -35,7 +36,7 @@ it.each(['agent:executor:project', 'agent:analyst:global'] as const)(
       }));
       const binders = sessionId === 'agent:analyst:global' ? globalWorkspaceObservationToolBinders : workspaceToolBinders;
       const global = sessionId === 'agent:analyst:global';
-      const tool = binders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot: root, agentName: global ? 'analyst' : 'executor', ...(global ? {} : { cardId: 'project' }), authority: testWorkspaceAuthority(global ? null : 'project'), store: {} as CardService });
+      const tool = binders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: global ? 'analyst' : 'executor', ...(global ? {} : { cardId: 'project' }), authority: testWorkspaceAuthority(global ? null : 'project'), store: {} as CardService });
       const controller = new AbortController();
       const reason = new Error('exact invocation cancellation');
       const operation = tool.executor({ path: 'screen.png' }, controller.signal, { sessionId } as unknown as LlmToolInvocationContext);

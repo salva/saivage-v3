@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -69,7 +71,7 @@ function harness(
     ...testAutonomousCompaction,
     ...(compactor ? { compactor } : {}),
     runtimeGate: new RuntimeGate(),
-    projectRoot,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     actorStore: cards,
     provider,
     conversations: { projectRoot },
@@ -271,8 +273,9 @@ describe('real CardProcess actor-main fatal containment', () => {
               { id: `planner-call-${calls}`, type: 'function' as const, function: tool },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       });
       const h = harness(scriptedAdmissionProvider(complete));
       const create = jest.spyOn(h.cards, 'create');
@@ -465,8 +468,9 @@ describe('real CardProcess actor-main fatal containment', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -535,8 +539,9 @@ describe('real CardProcess actor-main fatal containment', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const notification = fatalNotificationSpy(h.supervisor);
@@ -582,8 +587,9 @@ describe('real CardProcess actor-main fatal containment', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     childId = h.cards.create({
@@ -672,8 +678,9 @@ describe('real CardProcess actor-main fatal containment', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           return {
             result: {
               kind: 'tool_calls',
@@ -688,8 +695,9 @@ describe('real CardProcess actor-main fatal containment', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         }
         if (input.sessionId === 'agent:reviewer:project') {
           reviewerStarted = true;

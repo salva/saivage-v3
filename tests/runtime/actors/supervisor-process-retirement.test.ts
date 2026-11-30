@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { expect, it } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +22,7 @@ it('repeated public Run/Stop and application teardown retire contained processes
   let entered!: () => void;
   const supervisor = createSupervisorRuntimeApi({
     retrieval: createObservedCollections(projectRoot),
-    ...testAutonomousCompaction, runtimeGate: new RuntimeGate(), projectRoot,
+    ...testAutonomousCompaction, runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     actorStore: new CardService(projectRoot), conversations: { projectRoot },
     provider: scriptedAdmissionProvider(async (_input, signal) => {
       entered();

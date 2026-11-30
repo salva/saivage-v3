@@ -26,7 +26,7 @@ import { responsesProducerAccountId } from '../../src/agents/llm-openai-response
 import { appendConversationBatch, readHistoricalConversationSegment } from '../../src/persistence/conversation-file.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
-import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_CANARY, WORKSPACE_ARGUMENT_PUBLIC_PATH, WORKSPACE_ARGUMENT_SOURCE } from '../helpers/workspace-argument-egress-fixture.js';
+import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_CANARY, WORKSPACE_ARGUMENT_PATH, WORKSPACE_ARGUMENT_SOURCE } from '../helpers/workspace-argument-egress-fixture.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
 
 const roots: string[] = [];
@@ -62,10 +62,9 @@ describe('mounted operator compacted Agent conversations', () => {
         expect(history.entry_id).toBe(stored.entry.entry_id);
         expect(current.entries).toEqual(history.entries);
         for (const dto of [current, history]) {
-          expect(JSON.stringify(dto)).not.toContain(WORKSPACE_ARGUMENT_CANARY);
           expect(dto.session_id).toBe(sessionId);
           expect(dto.entries.map(row => [row.id, row.tool_call_id, row.round_id, row.message_index])).toEqual(stored.rows.map(row => [row.id, row.tool_call_id, row.round_id, row.message_index]));
-          expect(JSON.parse(JSON.parse(dto.entries.find(row => row.kind === 'tool_call')!.content).tool_calls[0].function.arguments)).toEqual({ path: WORKSPACE_ARGUMENT_PUBLIC_PATH, metadata_only: true });
+          expect(JSON.parse(JSON.parse(dto.entries.find(row => row.kind === 'tool_call')!.content).tool_calls[0].function.arguments)).toEqual({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true });
           expect(dto.entries.filter(row => row.kind === 'tool_result')).toHaveLength(unmatched ? 0 : 1);
         }
         expect(readFileSync(segmentPath)).toEqual(bytes);
@@ -123,16 +122,17 @@ describe('mounted operator compacted Agent conversations', () => {
       expect(current.entries.filter(row => selectedIds.has(row.id))).toEqual(history[1]!.entries);
       for (const projected of [current, ...history]) {
         const serialized = JSON.stringify(projected);
-        for (const canary of ['summary-canary', 'old-segment-canary', 'request-canary', 'result-canary', 'structured-canary', 'prose-canary', 'private-model-canary', 'producer_account_id', 'provider_projection', 'ciphertext-']) {
+        for (const canary of ['request-canary', 'private-model-canary', 'producer_account_id', 'provider_projection', 'ciphertext-']) {
           expect(serialized).not.toContain(canary);
         }
       }
-      expect(current.segment_context?.summary_text).toContain('token=[REDACTED] final-safe-character-Z');
+      expect(current.segment_context?.summary_text).toBe('fixture summary token=summary-canary final-safe-character-Z');
       expect(history[1]!.segment_context?.summary_text).toBe(current.segment_context?.summary_text);
       const tail = current.entries.slice(-3);
       expect(tail.map(row => row.id)).toEqual([call!.id, 'interleaved-correction', result!.id]);
       expect(JSON.parse(JSON.parse(tail[0]!.content).tool_calls[0].function.arguments)).toEqual({ url: 'https://example.test/path?[REDACTED]' });
-      expect(JSON.parse(tail[2]!.content)).toEqual({ success: false, error: 'token=[REDACTED]', data: { partial_effect: 'retained', token: '[REDACTED]' } });
+      expect(tail[1]!.content).toBe('Correction token=prose-canary');
+      expect(tail[2]!.content).toBe(content);
       expect(tail[2]!.context_policy).toEqual({ kind: 'tool_result', settlement_origin: 'execution_failed' });
       expect(stored.map(segment => readHistoricalConversationSegment(projectRoot, sessionId, segment.entry.version).rows))
         .toEqual(stored.map(segment => segment.rows));
@@ -224,11 +224,9 @@ describe('mounted operator compacted Agent conversations', () => {
         expect(JSON.stringify(projected)).not.toContain('producer_account_id');
         expect(JSON.stringify(projected)).not.toContain(responsesProducerAccountId(RESPONSES_A));
         expect(JSON.stringify(projected)).not.toContain('ciphertext-');
-        const serialized = JSON.stringify(projected.segment_context);
-        expect(serialized).not.toContain('first-protected-secret');
-        expect(serialized).not.toContain('shared-key-secret');
-        expect(serialized).not.toContain('replacement-protected-secret');
       }
+      expect(historical[1]!.segment_context?.protected_prompts[0]?.message.content).toBe(firstProtected.content);
+      expect(current.segment_context?.protected_prompts[0]?.message.content).toBe(replacementProtected.content);
       expect(JSON.stringify(current.entries)).toContain('retained-tool');
       expect(JSON.stringify(current.entries)).toContain('read_file');
       expect(JSON.stringify(historical[0]!.entries)).toContain('covered-tool');
@@ -294,10 +292,10 @@ function assertCompactedContext(
     'summary_text',
   ]);
   for (const entry of context.protected_prompts) {
-    expect(entry.message.content).toContain('[REDACTED]');
+    expect(entry.message.content).toMatch(/^token=(?:first|replacement)-protected-secret$/);
     if (entry.message.context_policy.kind !== 'content') throw new Error('Expected protected content policy.');
     expect(entry.message.context_policy.compactable).toBe(false);
-    expect(entry.message.context_policy.compaction_key).toContain('[REDACTED]');
+    expect(entry.message.context_policy.compaction_key).toBe('api_key=shared-key-secret');
   }
   expect(Object.keys(context.required_model_facts).sort()).toEqual([
     'latestContentPolicyRefusal',

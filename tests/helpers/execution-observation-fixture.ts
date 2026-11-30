@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { z } from 'zod';
 import {
   compileOperations,
@@ -107,6 +108,7 @@ export async function invokeObservationPlugin(root: string) {
     const invocation = await invokeOperation({
       collectOutput: false,
       projectRoot: root,
+      selectedConfigPath: join(root, 'fixture.yaml'),
       cardId: 'project',
       execution,
       inputs,

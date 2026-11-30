@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -84,9 +86,9 @@ function fixture(profile: Profile, steps: Step[], hooks: Partial<Pick<Parameters
     expect(nodeOf(input)).toBe(step.node);
     await step.before?.(input, signal);
     return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: `step-${cursor}`, type: 'function' as const,
-      function: { name: step.tool, arguments: JSON.stringify(step.args) } }] }, provider_exchanges: [] };
+      function: { name: step.tool, arguments: JSON.stringify(step.args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
   });
-  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, ...hooks, workflows, projectRoot: root, actorStore: cards,
+  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, ...hooks, workflows, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: cards,
     retrieval: createObservedCollections(root),
     fatalPort: testApplicationFatalPort, runtimeGate: new RuntimeGate(), provider, conversations: { projectRoot: root },
     freshness: { runtimeChanged() {}, agentMembershipChanged() {} }, processRunner: processes.processRunner,
@@ -459,11 +461,11 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const compacted = await compact({ strategy: 'preventive', summaryRefusal: null, conversations: { projectRoot: f.root }, input,
       summarizerProvider: { candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
         materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: deterministicSummarySerialization,
-        completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Historical narrative summarized. Read actual accepted evidence for objective reconciliation.' }, provider_exchanges: [] }; }, projectProviderExchanges: () => undefined },
+        completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Historical narrative summarized. Read actual accepted evidence for objective reconciliation.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; }, projectProviderExchanges: () => undefined },
       signal: new AbortController().signal, progress: noCompactionProgress });
     expect(compacted.kind).toBe('compacted');
     const successor = readCurrentConversationSegment(f.root, session)!;
-    expect(successor.index.format_version).toBe(13); expect(successor.entry.version).toBe(source.entry.version + 1);
+    expect(successor.index.format_version).toBe(14); expect(successor.entry.version).toBe(source.entry.version + 1);
     expect(readHistoricalConversationSegment(f.root, session, source.entry.version).rows).toEqual(source.rows);
     const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext));
     const successorRequest = { ...input, providerConversation: primary };

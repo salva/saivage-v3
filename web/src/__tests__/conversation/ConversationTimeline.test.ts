@@ -37,7 +37,12 @@ describe('ordered shared ConversationTimeline', () => {
     const c = call('read', { path: 'one' });
     const system = { ...entry('recorded-node', 'text', 'Node-looking recorded prose final-Z'), role: 'system' as const };
     const diagnostic = { ...entry('diagnostic', 'model_issue', '{"message":"visible issue"}'), role: 'system' as const };
-    const refusal = { ...entry('refusal', 'content_policy_refusal', '{}'), role: 'system' as const };
+    const refusal = { ...entry('refusal', 'content_policy_refusal', JSON.stringify({
+      version: 2, type: 'content_policy_refusal',
+      source_input_id: '00000000-0000-4000-8000-000000000001',
+      candidate: { provider: 'test', model: 'test', account: null },
+      provider_response: 'public second body canary', public_response_override: null,
+    })), role: 'system' as const };
     const r = result('read', { metadata_only: true });
     const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline([c, system, diagnostic, refusal, r]), expandedIds: new Set([c.id]) } });
     expect(wrapper.findAll('[data-entry-id]').map(row => row.attributes('data-entry-id'))).toEqual([c.id, r.id, 'recorded-node', 'diagnostic', 'refusal']);
@@ -47,5 +52,9 @@ describe('ordered shared ConversationTimeline', () => {
     expect(details.text()).toContain(system.content);
     expect(wrapper.find('[data-entry-id="diagnostic"] details.recorded-system-context').exists()).toBe(false);
     expect(wrapper.find('[data-entry-id="refusal"] details').exists()).toBe(false);
+    const renderedRefusal = wrapper.get('[data-entry-id="refusal"]');
+    expect(renderedRefusal.text()).toContain('A prior activation ended after repeated provider content-policy refusal.');
+    expect(renderedRefusal.text()).toContain(`/agents/${encodeURIComponent(refusal.session_id)}?entry=${refusal.id}`);
+    expect(renderedRefusal.text()).not.toContain('public second body canary');
   });
 });

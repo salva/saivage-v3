@@ -121,14 +121,16 @@ test('Files view previews output files and renders preview safety states without
   await page.getByRole('button', { name: 'smoke-result.json' }).click();
   await expect(page.getByTestId('files-viewer')).toContainText('.saivage/work/smoke-result.json');
   await expect(page.getByText('synthetic output preview')).toBeVisible();
+  await expect(page.getByText('ordinary-files-canary')).toBeVisible();
+  await expect(page.locator('.viewer-redaction-notice')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'redacted-config.json' }).click();
-  await expect(page.getByText('Sensitive values were redacted by the server.')).toBeVisible();
+  await page.getByRole('button', { name: 'selected-config-alias.yaml' }).click();
+  await expect(page.getByText('This effective configuration view masks configured secret fields.')).toBeVisible();
   await expect(page.getByText('[REDACTED]')).toBeVisible();
 
-  await page.getByRole('button', { name: 'blocked-secret.json' }).click();
+  await page.getByRole('button', { name: 'blocked-config-alias.yaml' }).click();
   await expect(page.getByTestId('files-viewer').locator('strong', { hasText: 'Preview blocked' })).toBeVisible();
-  await expect(page.getByText('Synthetic preview blocked by content safety policy')).toBeVisible();
+  await expect(page.getByText('Synthetic preview blocked for unselected configuration')).toBeVisible();
 
   await page.getByRole('button', { name: 'missing-log.txt' }).click();
   await expect(page.getByTestId('files-viewer').locator('strong', { hasText: 'File not found' })).toBeVisible();

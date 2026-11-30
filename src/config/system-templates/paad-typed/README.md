@@ -22,6 +22,8 @@ scopes, including self bootstrap drafts. Workflow7/accepted-record6/conversation
 require separately authorized input/prompt and retained-state adoption; record-head3
 is unchanged and installation applicability remains unknown. No graph redesign is
 part of that authority cutover.
+Current source separately advances conversation 13→14; see
+[state adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
 
 Prior art: Curtis "Ovid" Poe's **PAAD — Pushback, Alignment, Architecture,
 Discipline**, pinned to

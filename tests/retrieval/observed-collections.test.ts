@@ -1,28 +1,50 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createObservedCollections } from '../../src/retrieval/observed-collections.js';
-import { queryObservedCollectionsInputSchema } from '../../src/contracts/observed-collections.js';
-import { XERJ_MODEL_FILES, XERJ_MODEL_REVISION } from '../../src/retrieval/collection-definitions.js';
+import { dirname, join } from 'node:path';
+import type { CardService } from '../../src/cards/store-api.js';
+
+const shapedMetadata = new Map<string, string>();
+jest.unstable_mockModule('node:fs', () => ({
+  ...fs,
+  realpathSync: (path: string) => shapedMetadata.get(path) ?? fs.realpathSync(path),
+}));
+const { createObservedCollections } = await import('../../src/retrieval/observed-collections.js');
+const { queryObservedCollectionsInputSchema } = await import('../../src/contracts/observed-collections.js');
+const { XERJ_MODEL_FILES, XERJ_MODEL_REVISION } = await import('../../src/retrieval/collection-definitions.js');
+const { retrievalToolBinders } = await import('../../src/tools/retrieval-provider.js');
+const { bindToolProvider } = await import('../helpers/bind-tool-provider.js');
+const { buildInvocationSurfaceFixture } = await import('../helpers/invocation-surface-fixture.js');
+const { invokeBoundObservation } = await import('../helpers/invoke-bound-observation.js');
 
 const roots: string[] = []; const servers: Server[] = [];
 afterEach(async () => {
+  shapedMetadata.clear();
   for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-const caller = { resolveReadablePath: (path: string) => path };
+const purpose = 'Useful references; api_key=INERT_PURPOSE';
+const excerptPrefix = 'api_key=synthetic-secret-canary\n';
+const signal = () => new AbortController().signal;
 async function fixture(options: {
   wrongRoot?: boolean; neural?: boolean; failNeural?: boolean; forbidden?: boolean; oversized?: boolean; stall?: boolean;
   carrier?: 'body' | 'text'; contents?: Record<string, unknown>[];
   properties?: Record<string, { type: string }>;
   destinations?: string[]; stallPhase?: 'catalog' | 'mapping' | 'search';
+  rootDirectory?: '.';
+  include?: string[];
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'observed-query-')); roots.push(root);
+  const directory = options.rootDirectory ?? 'docs';
+  const member = directory === '.' ? 'docs/allowed.md' : 'allowed.md';
+  const selectedConfigPath = join(root, 'selected.yaml');
+  const caller = { selectedConfigPath, resolveReadablePath: (path: string) => path };
   mkdirSync(join(root, '.saivage/config'), { recursive: true }); mkdirSync(join(root, 'docs'));
   writeFileSync(join(root, 'docs/allowed.md'), 'Current source, not reread for indexed excerpt.');
+  writeFileSync(selectedConfigPath, 'INERT_CONFIG');
   const requests: { path: string; authorization: string | undefined; body: any }[] = [];
   const prefix = `sv-v2-${'a'.repeat(32)}`;
   let stalled = false;
@@ -38,7 +60,7 @@ async function fixture(options: {
     let value: unknown;
     if (req.url === '/autoindex-catalog/_search') {
       const run = JSON.stringify(body.query).includes('"run"');
-      value = hits(run ? [{ run_id: 'run-1', prefix, root: options.wrongRoot ? '/another-project/docs' : join(root, 'docs') }]
+      value = hits(run ? [{ run_id: 'run-1', prefix, root: options.wrongRoot ? '/another-project/docs' : join(root, directory) }]
         : (options.destinations ?? ['native-nested-elected']).map(index_name => ({ index_name, run_id: 'run-1' })));
     } else if (req.url === '/metadata-failed/_mapping') {
       res.statusCode = 500; res.end('private mapping payload'); return;
@@ -52,29 +74,134 @@ async function fixture(options: {
       if (options.failNeural && JSON.stringify(body.query).includes('semantic')) {
         res.statusCode = 500; res.end('private native error token=do-not-expose'); return;
       }
-      value = hits((options.contents ?? [{ [options.carrier ?? 'body']: `api_key=synthetic-secret-canary\n${'Useful explanation. '.repeat(200)}` }]).map((content, i) => ({ ...content,
-        ax_path: 'excluded.md', ax_paths: options.forbidden ? ['.env'] : ['excluded.md', 'allowed.md'],
-        ax_file: `axf2-${'a'.repeat(32)}-123`, ax_locator: `b${i}`, start_line: 1, end_line: 9 })));
+      value = hits((options.contents ?? [{ [options.carrier ?? 'body']: `${excerptPrefix}${'🙂'.repeat(600)}` }]).map((content, i) => ({
+        ax_path: 'excluded.md', ax_paths: options.forbidden ? ['.env'] : ['excluded.md', member],
+        ax_file: `axf2-${'a'.repeat(32)}-123`, ax_locator: `b${i}`, start_line: 1, end_line: 9,
+        ...content,
+      })));
     } else { res.statusCode = 404; res.end(); return; }
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value));
   });
   servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Missing fixture listener');
   writeFileSync(join(root, '.saivage/config/observed-collections.json'), JSON.stringify({ format_version: 1, type: 'observed-collections',
-    collections: [{ name: 'docs', purpose: 'Useful references', kind: 'documentation', directory: 'docs', include: ['allowed.md'], exclude: [] }] }));
+    collections: [{ name: 'docs', purpose, kind: 'documentation', directory, include: options.include ?? [member], exclude: [] }] }));
   writeFileSync(join(root, '.saivage/config/observed-collections-native.json'), JSON.stringify({ format_version: 2, type: 'xerj-observed-deployment',
     endpoint: `http://127.0.0.1:${address.port}`, native: { executable: '/opt/xerj', release: null, source: 'a'.repeat(40) },
     model: { directory: '/opt/model', revision: XERJ_MODEL_REVISION, mode: 'neural', dimensions: 384, files: XERJ_MODEL_FILES },
-    roots: [{ directory: 'docs', prefix }] }));
+    roots: [{ directory, prefix }] }));
   writeFileSync(join(root, '.saivage/config/xerj.key'), 'synthetic-auth-key\n');
-  return { port: createObservedCollections(root), requests };
+  return { port: createObservedCollections(root), requests, root, caller };
 }
 const query = () => queryObservedCollectionsInputSchema.parse({ collections: ['docs'], query: 'stop request' });
 
 describe('observed source request-local protocol and projection', () => {
-  it.each([false, true])('selects and fetches text-only mapped carriers, semantic=%s, with unchanged safe projection', async neural => {
+  const cardStream = '.saivage/cards/project/conversations/executor/versions/inert.jsonl';
+  const shaped = '.ordinary.01234567-89ab-4cde-8fab-0123456789ab.saivage-tmp';
+  it.each([
+    ['auth representative', 'auth-profiles.json', 'representative'],
+    ['auth member', 'auth-profiles.json', 'member'],
+    ['auth alias', 'auth-profiles.json', 'link'],
+    ['selected representative', 'selected.yaml', 'representative'],
+    ['selected member', 'selected.yaml', 'member'],
+    ['selected alias', 'selected.yaml', 'link'],
+    ['default config', '.saivage/saivage.yaml', 'member'],
+    ['private MCP slot', '.saivage/config/mcp-servers.json', 'member'],
+    ['v2 descriptor', '.saivage/config/observed-collections-native.json', 'member'],
+    ['v2 descriptor alias', '.saivage/config/observed-collections-native.json', 'link'],
+    ['xerj key', '.saivage/config/xerj.key', 'member'],
+    ['xerj key alias', '.saivage/config/xerj.key', 'link'],
+    ['physical card representative', cardStream, 'representative'],
+    ['physical card member', cardStream, 'member'],
+    ['physical card alias', cardStream, 'link'],
+    ['shaped absent spelling', shaped, 'member'],
+    ['shaped alias metadata', shaped, 'shaped-metadata'],
+  ])('omits a whole attributed group for %s, not an independent identical excerpt', async (_label, path, slot) => {
+    const body = 'api_key=INERT_ATTRIBUTION_µ\n';
+    const ordinaryMember = 'docs/allowed.md';
+    const alias = 'docs/alias.md';
+    const attributed = slot === 'link' || slot === 'shaped-metadata' ? alias : path;
+    const f = await fixture({ rootDirectory: '.', contents: [
+      {
+        body,
+        ax_path: slot === 'representative' ? attributed : ordinaryMember,
+        ax_paths: slot === 'representative' ? [ordinaryMember] : [ordinaryMember, attributed],
+      },
+      { body, ax_path: ordinaryMember, ax_paths: [ordinaryMember] },
+    ] });
+    if (slot === 'link') {
+      const target = join(f.root, path);
+      if (path === 'auth-profiles.json' || path === cardStream) {
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, 'INERT_SOURCE');
+      }
+      symlinkSync(target, join(f.root, alias));
+    }
+    if (slot === 'shaped-metadata') {
+      writeFileSync(join(f.root, alias), 'INERT_METADATA_FIXTURE');
+      shapedMetadata.set(join(f.root, alias), join(f.root, path));
+    }
+    const args = queryObservedCollectionsInputSchema.parse({ ...query(), limit: 4 });
+    const scope = buildInvocationSurfaceFixture('analyst', [
+      bindToolProvider('retrieval', retrievalToolBinders, {
+        projectRoot: f.root, selectedConfigPath: f.caller.selectedConfigPath,
+        agentName: 'analyst', retrieval: f.port, store: {} as CardService,
+      }),
+    ]);
+    const direct = await f.port.query(args, f.caller, signal());
+    expect(direct.hits).toEqual([{
+      rank: 1, channels: ['lexical'], memberships: [{ collection: 'docs', path: ordinaryMember }],
+      excerpt: body, transformed: false, excerpt_truncated: false, location: 'unavailable',
+    }]);
+    expect(direct.coverage).toMatchObject({
+      postfilter_removals: true, output_truncated: false,
+      limitations: expect.arrayContaining(['eligible_results_may_be_starved']),
+    });
+    const bound = await invokeBoundObservation(scope, 'query_observed_collections', args);
+    expect(bound).toMatchObject({
+      success: true, data: {
+        hits: [{ memberships: [{ collection: 'docs', path: ordinaryMember }], transformed: false, excerpt_truncated: false }],
+        coverage: { postfilter_removals: true, output_truncated: false },
+      },
+    });
+    expect(bound).toEqual({ success: true, data: direct });
+  });
+
+  it('keeps an otherwise eligible ordinary path even if its spelling resembles an assignment', async () => {
+    const alias = 'api_key=INERT_PATH.md';
+    const f = await fixture({ include: ['**'], contents: [{ body: 'ordinary', ax_path: alias, ax_paths: [alias] }] });
+    writeFileSync(join(f.root, 'docs', alias), 'ordinary');
+    const result = await f.port.query(query(), f.caller, signal());
+    expect(result.hits.map(hit => hit.memberships)).toEqual([[{ collection: 'docs', path: `docs/${alias}` }]]);
+  });
+
+  it('keeps independent member admission for indeterminate and denied ordinary aliases, but requires selected identity', async () => {
+    const f = await fixture({ contents: [
+      { body: 'ordinary', ax_path: 'loop.md', ax_paths: ['loop.md', 'denied.md', 'allowed.md'] },
+    ] });
+    const loop = join(f.root, 'docs/loop.md');
+    symlinkSync('loop.md', loop);
+    writeFileSync(join(f.root, 'docs/denied.md'), 'not evidence');
+    const admit = {
+      ...f.caller,
+      resolveReadablePath(path: string) {
+        if (path.endsWith('/denied.md')) throw new Error('not permitted');
+        return path;
+      },
+    };
+    const result = await f.port.query(query(), admit, signal());
+    expect(result.hits).toEqual([expect.objectContaining({
+      memberships: [{ collection: 'docs', path: 'docs/allowed.md' }], excerpt: 'ordinary',
+    })]);
+    expect(result.coverage.postfilter_removals).toBe(false);
+    const unknown = await f.port.query(query(), { ...admit, selectedConfigPath: loop }, signal());
+    expect(unknown.hits).toEqual([]);
+    expect(unknown.coverage.postfilter_removals).toBe(true);
+  });
+
+  it.each([false, true])('selects and fetches text-only mapped carriers, semantic=%s, with exact UTF-8 clipping', async neural => {
     const f = await fixture({ carrier: 'text', neural });
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     const searches = f.requests.filter(r => r.path === '/native-nested-elected/_search');
     expect(searches[0]!.body.query).toEqual({ match: { text: 'stop request' } });
     expect(searches[0]!.body._source).toEqual(['body', 'impl', 'text', 'ax_path', 'ax_paths', 'ax_file', 'ax_run', 'ax_locator']);
@@ -83,10 +210,10 @@ describe('observed source request-local protocol and projection', () => {
     else expect(result.coverage.unavailable_channels).toEqual(['neural']);
     expect(result.hits).toHaveLength(1);
     expect(result.hits[0]).toMatchObject({ memberships: [{ collection: 'docs', path: 'docs/allowed.md' }],
-      transformed: true, excerpt_truncated: true, location: 'unavailable', channels: neural ? ['lexical', 'neural'] : ['lexical'] });
-    expect(result.hits[0]!.excerpt).toContain('Useful explanation.');
-    expect(Buffer.byteLength(result.hits[0]!.excerpt)).toBeLessThanOrEqual(2048);
-    expect(JSON.stringify(result)).not.toMatch(/synthetic-secret-canary|excluded\.md|start_line|end_line/);
+      transformed: false, excerpt_truncated: true, location: 'unavailable', channels: neural ? ['lexical', 'neural'] : ['lexical'] });
+    expect(result.hits[0]!.excerpt).toBe(excerptPrefix + '🙂'.repeat(Math.floor((2048 - Buffer.byteLength(excerptPrefix)) / 4)));
+    expect(result.collections[0]?.purpose).toBe(purpose);
+    expect(JSON.stringify(result)).not.toMatch(/excluded\.md|start_line|end_line/);
   });
   it('preserves impl then body then text precedence across mixed records and withholds arbitrary columns', async () => {
     const f = await fixture({ properties: { body: { type: 'text' }, impl: { type: 'text' }, text: { type: 'text' }, arbitrary: { type: 'text' } }, contents: [
@@ -95,7 +222,7 @@ describe('observed source request-local protocol and projection', () => {
       { impl: 7, body: false, text: 'string window' },
       { text: 5, arbitrary: 'private arbitrary column', title: 'not an excerpt' },
     ] });
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     expect(result.hits.map(hit => hit.excerpt)).toEqual(['implementation', 'document body', 'line window', 'string window']);
     expect(f.requests.find(r => r.path === '/native-nested-elected/_search')!.body.query).toEqual({ bool: {
       should: [{ match: { body: 'stop request' } }, { match: { impl: 'stop request' } }, { match: { text: 'stop request' } }], minimum_should_match: 1,
@@ -103,52 +230,52 @@ describe('observed source request-local protocol and projection', () => {
     expect(result.hits.every(hit => hit.location === 'unavailable')).toBe(true);
     expect(result.coverage.postfilter_removals).toBe(true);
     const forbidden = await fixture({ carrier: 'text', forbidden: true });
-    expect((await forbidden.port.query(query(), caller, new AbortController().signal)).hits).toEqual([]);
+    expect((await forbidden.port.query(query(), forbidden.caller, signal())).hits).toEqual([]);
   });
   it.each([['metadata-failed', 'native-nested-elected'], ['native-nested-elected', 'metadata-failed']])(
     'retains availability and explicit metadata loss in destination order %s, %s', async (first, second) => {
       const f = await fixture({ destinations: [first, second] });
-      for (const result of [await f.port.list(caller, new AbortController().signal), await f.port.query(query(), caller, new AbortController().signal)]) {
+      for (const result of [await f.port.list(f.caller, signal()), await f.port.query(query(), f.caller, signal())]) {
         expect(result.collections[0]).toMatchObject({ queryability: 'available', coverage: 'unknown', limitations: ['metadata_unavailable', 'semantic_fields_absent'] });
         expect(result.coverage.limitations).toContain('metadata_unavailable');
         expect(JSON.stringify(result)).not.toContain('private mapping payload');
       }
-      expect((await f.port.query(query(), caller, new AbortController().signal)).hits).toHaveLength(1);
+      expect((await f.port.query(query(), f.caller, signal())).hits).toHaveLength(1);
     },
   );
   it.each([['unsupported', 'native-nested-elected'], ['native-nested-elected', 'unsupported']])(
     'does not let unsupported destinations overwrite available ones: %s, %s', async (first, second) => {
       const f = await fixture({ destinations: [first, second] });
-      const result = await f.port.query(query(), caller, new AbortController().signal);
+      const result = await f.port.query(query(), f.caller, signal());
       expect(result.collections[0]?.queryability).toBe('available'); expect(result.hits).toHaveLength(1);
       expect(result.collections[0]?.limitations).toContain('lexical_fields_absent');
     },
   );
   it('does not turn all failed/unsupported destinations into known-empty success', async () => {
     const f = await fixture({ destinations: ['metadata-failed', 'unsupported'] });
-    const list = await f.port.list(caller, new AbortController().signal);
+    const list = await f.port.list(f.caller, signal());
     expect(list.collections[0]).toMatchObject({ queryability: 'unavailable', coverage: 'unknown' });
     expect(list.coverage.limitations).toContain('metadata_unavailable');
-    await expect(f.port.query(query(), caller, new AbortController().signal)).rejects.toThrow('Observed source query unavailable.');
+    await expect(f.port.query(query(), f.caller, signal())).rejects.toThrow('Observed source query unavailable.');
   });
   it.each(['catalog', 'mapping', 'search'] as const)('enforces the real whole 15s deadline on stalled %s without caller timeout', async stallPhase => {
     const f = await fixture({ stallPhase });
     const invocation = new AbortController();
     const started = performance.now();
-    await expect(f.port.query(query(), caller, invocation.signal)).rejects.toThrow('Observed source query unavailable.');
+    await expect(f.port.query(query(), f.caller, invocation.signal)).rejects.toThrow('Observed source query unavailable.');
     const elapsed = performance.now() - started;
     expect(invocation.signal.aborted).toBe(false);
     expect(elapsed).toBeGreaterThanOrEqual(14500);
     expect(elapsed).toBeLessThan(20000);
-    expect((await f.port.list(caller, new AbortController().signal)).collections[0]?.queryability).toBe('available');
+    expect((await f.port.list(f.caller, signal())).collections[0]?.queryability).toBe('available');
   }, 25000);
-  it('joins actual root/run/destination, retains permitted identical-content alias, redacts before caps and reports absent neural', async () => {
+  it('joins actual root/run/destination, retains permitted identical-content alias and reports absent neural', async () => {
     const f = await fixture();
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     expect(result.hits).toHaveLength(1);
-    expect(result.hits[0]).toMatchObject({ memberships: [{ collection: 'docs', path: 'docs/allowed.md' }], transformed: true, location: 'unavailable', channels: ['lexical'] });
+    expect(result.hits[0]).toMatchObject({ memberships: [{ collection: 'docs', path: 'docs/allowed.md' }], transformed: false, location: 'unavailable', channels: ['lexical'] });
     expect(Buffer.byteLength(result.hits[0]!.excerpt)).toBeLessThanOrEqual(2048);
-    expect(JSON.stringify(result)).not.toContain('synthetic-secret-canary');
+    expect(result.hits[0]!.excerpt.startsWith(excerptPrefix)).toBe(true);
     expect(JSON.stringify(result)).not.toContain('excluded.md');
     expect(result.coverage.unavailable_channels).toEqual(['neural']);
     expect(f.requests.every((r) => r.authorization === 'Bearer synthetic-auth-key')).toBe(true);
@@ -156,38 +283,38 @@ describe('observed source request-local protocol and projection', () => {
   });
   it('does not treat matching prefix as proof of root association', async () => {
     const f = await fixture({ wrongRoot: true });
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     expect(result.collections[0]?.queryability).toBe('initializing');
     expect(result.hits).toEqual([]);
     expect(f.requests).toHaveLength(1);
   });
   it('keeps lexical success when actual neural request fails without exporting native errors', async () => {
     const f = await fixture({ neural: true, failNeural: true });
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     expect(result.hits).toHaveLength(1); expect(result.coverage.failed_channels).toEqual(['neural']);
     expect(JSON.stringify(result)).not.toContain('do-not-expose');
     expect(result.coverage.limitations).toContain('embedding_coverage_unknown');
   });
   it('reports filtering starvation even when no permitted result remains and honors caller refusal', async () => {
     const f = await fixture({ forbidden: true });
-    const result = await f.port.query(query(), caller, new AbortController().signal);
+    const result = await f.port.query(query(), f.caller, signal());
     expect(result.hits).toEqual([]); expect(result.coverage.postfilter_removals).toBe(true);
     expect(result.coverage.limitations).toContain('eligible_results_may_be_starved');
-    await expect(f.port.query(query(), { resolveReadablePath() { throw new Error('private refusal'); } }, new AbortController().signal)).rejects.toThrow('not permitted');
+    await expect(f.port.query(query(), { ...f.caller, resolveReadablePath() { throw new Error('private refusal'); } }, signal())).rejects.toThrow('not permitted');
   });
   it('fails canceled queries with a fixed safe error', async () => {
     const f = await fixture(); const abort = new AbortController(); abort.abort('private reason');
-    await expect(f.port.query(query(), caller, abort.signal)).rejects.toThrow('Observed source query unavailable.');
+    await expect(f.port.query(query(), f.caller, abort.signal)).rejects.toThrow('Observed source query unavailable.');
     expect(f.requests).toEqual([]);
   });
   it('bounds streamed bodies and leaves the independently owned server usable after query failure', async () => {
     const f = await fixture({ oversized: true });
-    await expect(f.port.query(query(), caller, new AbortController().signal)).rejects.toThrow('Observed source query unavailable.');
-    expect((await f.port.list(caller, new AbortController().signal)).collections[0]?.queryability).toBe('available');
+    await expect(f.port.query(query(), f.caller, signal())).rejects.toThrow('Observed source query unavailable.');
+    expect((await f.port.list(f.caller, signal())).collections[0]?.queryability).toBe('available');
   });
   it('cancels an in-flight body without stopping native lifetime', async () => {
     const f = await fixture({ stall: true });
-    await expect(f.port.query(query(), caller, AbortSignal.timeout(100))).rejects.toThrow('Observed source query unavailable.');
-    expect((await f.port.list(caller, new AbortController().signal)).collections[0]?.queryability).toBe('available');
+    await expect(f.port.query(query(), f.caller, AbortSignal.timeout(100))).rejects.toThrow('Observed source query unavailable.');
+    expect((await f.port.list(f.caller, signal())).collections[0]?.queryability).toBe('available');
   });
 });

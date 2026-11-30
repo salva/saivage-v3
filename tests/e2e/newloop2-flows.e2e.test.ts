@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   newloop2Fixture,
@@ -493,7 +494,7 @@ describe('newloop2 real owner semantic flows', () => {
         serializeSummaryRequest: deterministicSummarySerialization,
         completeTurn: async request => {
           summaryRequests.push(request);
-          return { result: { kind: 'message', content: 'Historical narrative summarized; exact earlier acceptance must be read for applicability.' }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: 'Historical narrative summarized; exact earlier acceptance must be read for applicability.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         },
         projectProviderExchanges: () => undefined,
       },
@@ -1623,8 +1624,9 @@ describe('newloop2 real owner semantic flows', () => {
               content:
                 'Historical narrative summarized; exact earlier acceptance must be read for applicability.',
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         },
         projectProviderExchanges: () => undefined,
       },

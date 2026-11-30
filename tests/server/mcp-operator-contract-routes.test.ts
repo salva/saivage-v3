@@ -31,16 +31,25 @@ function mountRoutes(options: { mcpToolsProvider: McpToolsReadModelProvider }) {
 }
 
 describe('MCP operator contract routes', () => {
-  it('keeps actual discovery rejection an authenticated internal failure, not a lifecycle conflict or ToolResult', async () => {
+  it.each(['response', 'dispatch'])('keeps actual discovery %s rejection an authenticated internal failure, not a lifecycle conflict or ToolResult', async failure => {
     const originalFetch = globalThis.fetch;
     const terminate = jest.fn(async () => ({ failed: [] }));
-    const runtime = new McpServerRuntime({ name: 'browser', source: 'operator', config: { ...PROJECT_MCP_ENTRY_POLICY, transport: 'streamable-http', url: 'http://localhost/mcp', autostart: false, disabled: false }, revision: 'r', processRunner: { closeAndTerminateDirectScope: terminate } as never, processScope: {} as never, ids: { next: () => 1 }, invocationStats: {} as never });
+    const endpoint = failure === 'dispatch'
+      ? 'https://synthetic-user:synthetic-userinfo@mcp-test.invalid/synthetic-path?value=synthetic-query'
+      : 'https://mcp-test.invalid/mcp';
+    const runtime = new McpServerRuntime({ name: 'browser', source: 'operator', config: { ...PROJECT_MCP_ENTRY_POLICY, transport: 'streamable-http', url: endpoint, autostart: false, disabled: false }, revision: 'r', processRunner: { closeAndTerminateDirectScope: terminate } as never, processScope: {} as never, ids: { next: () => 1 }, invocationStats: {} as never });
     const fastify = Fastify({ logger: false }); fastifies.push(fastify);
-    const startServer = async (name: string) => { await runtime.start(); return { serverName: name, status: 'running' as const, toolCount: 0 }; };
+    const startServer = jest.fn(async (name: string) => { await runtime.start(); return { serverName: name, status: 'running' as const, toolCount: 0 }; });
     const handlers = buildMcpOperatorContractHandlers({ mcpToolsProvider: { getToolsReadModel: () => ({ servers: [] }) }, mcpLifecycle: { ...unusedLifecycle, startServer } });
     new ContractRuntime({ authPolicy: new AuthPolicy({ apiToken: 'test-token' }), eventLogger: { appendEventPrepared() {} } as never, fatalPort: testApplicationFatalPort }).mount(fastify, mcpOperatorApiContracts, handlers);
-    const fetchMock = jest.fn(async () => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32005, message: 'secret remote REST text' } })));
-    globalThis.fetch = fetchMock as typeof fetch;
+    const fetchMock = jest.fn<typeof fetch>(async (input, init) => {
+      if (failure === 'dispatch') {
+        new Request(input, init);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32005, message: 'secret remote REST text' } });
+    });
+    globalThis.fetch = fetchMock;
     try {
       const url = '/api/mcp/servers/browser/start';
       expect((await fastify.inject({ method: 'POST', url, payload: {} })).statusCode).toBe(401);
@@ -49,6 +58,18 @@ describe('MCP operator contract routes', () => {
       expect(response.statusCode).toBe(500);
       expect(response.json()).not.toHaveProperty('success');
       expect(response.body).not.toContain('secret remote REST text');
+      if (failure === 'dispatch') {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({
+          body: expect.stringContaining('"method":"initialize"'),
+        }));
+        await expect(fetchMock.mock.results[0]?.value).rejects.toThrow(endpoint);
+        await expect(startServer.mock.results[0]?.value).rejects.toMatchObject({
+          name: 'Error', message: 'initialize HTTP POST dispatch failed',
+        });
+        for (const marker of [endpoint, 'mcp-test.invalid', 'synthetic-user', 'synthetic-userinfo', 'synthetic-path', 'synthetic-query'])
+          expect(response.body).not.toContain(marker);
+      }
       expect(runtime.isContained()).toBe(true); expect(runtime.getTools()).toBeUndefined();
       expect(terminate).toHaveBeenCalledTimes(1);
     } finally { globalThis.fetch = originalFetch; }

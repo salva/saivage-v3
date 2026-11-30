@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { cardConversationVersionFile } from '../../src/persistence/layout.js';
@@ -66,7 +67,7 @@ function recordingSummarizer(calls: SummaryCall[]) {
         ? `merge[${markers.join('|') || previews.slice(0, 40)}]`
         : `round[${markers.join('|') || previews.slice(0, 40)}]`;
       calls.push({ systemPrompt: input.systemPrompt, contents: input.providerConversation.messages.map((row) => row.content), result });
-      return { result: { kind: 'message' as const, content: result }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: result }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
     projectProviderExchanges: jest.fn(),
   };
@@ -174,7 +175,7 @@ function recoveryNotice(ordinal: number): AgentMessage {
 
 function refusalMarker(ordinal: number): AgentMessage {
   const inputId = `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
-  const message = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: `RAW-REFUSAL-${ordinal}` });
+  const message = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: `RAW-REFUSAL-${ordinal}`, publicResponseOverride: null });
   return { ...message, timestamp: '2026-08-18T00:00:05.000Z' } as AgentMessage;
 }
 
@@ -194,7 +195,7 @@ describe('accumulated compaction history generations', () => {
       const preparedContext = buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction });
       const ordinary = readCurrentConversationSegment(root, SESSION)!;
       const firstProvider = recordingSummarizer([]);
-      firstProvider.completeTurn = async () => ({ result: { kind: 'message', content: 'LARGE INHERITED PROSE '.repeat(900) }, provider_exchanges: [] });
+      firstProvider.completeTurn = async () => ({ result: { kind: 'message', content: 'LARGE INHERITED PROSE '.repeat(900) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion);
       await expect(compact({ summaryRefusal: null, strategy: 'local_exact_admission', conversations: { projectRoot: root }, input: { ...invocation(ordinary.conversation), preparedCompaction, preparedContext }, summarizerProvider: firstProvider, signal: new AbortController().signal })).resolves.toMatchObject({ kind: 'compacted' });
       const first = readCurrentConversationSegment(root, SESSION)!;
       const inheritedAnonymous = first.conversation.effectiveCompactedHistory!.protectedPrompts.find(({ message }) => message.id === anonymous.id)!;
@@ -340,7 +341,7 @@ describe('accumulated compaction history generations', () => {
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       const conversation = readConversation(root, SESSION);
-      const completeTurn = jest.fn(async () => ({ result: malformedResult, provider_exchanges: [] }));
+      const completeTurn = jest.fn(async () => ({ result: malformedResult, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const operation = compact({ summaryRefusal: null,
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
         summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn, projectProviderExchanges: jest.fn() },
@@ -362,7 +363,7 @@ describe('accumulated compaction history generations', () => {
       const controller = new AbortController();
       const abortReason = new Error('stop compaction summary');
       controller.abort(abortReason);
-      const neverCalled = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, provider_exchanges: [] }));
+      const neverCalled = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       await expect(compact({ summaryRefusal: null,
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
         summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: neverCalled, projectProviderExchanges: jest.fn() }, signal: controller.signal,
@@ -374,7 +375,7 @@ describe('accumulated compaction history generations', () => {
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
         summarizerProvider: {
           materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization,
-          completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [] }),
+          completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion),
           projectProviderExchanges: () => { throw publicationFailure; },
         }, signal: new AbortController().signal,
       })).rejects.toMatchObject({ name: 'SummaryEvidencePublicationError', cause: publicationFailure });
@@ -388,7 +389,7 @@ describe('accumulated compaction history generations', () => {
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       const conversation = readConversation(root, SESSION);
-      const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, provider_exchanges: [] }));
+      const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const operation = compact({ summaryRefusal: null,
         strategy: 'local_exact_admission', conversations: { projectRoot: root }, input: invocation(conversation),
         summarizerProvider: {

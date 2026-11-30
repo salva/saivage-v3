@@ -1,4 +1,3 @@
-import { redactTextForOutbound } from '../redaction/index.js';
 import type { NotificationSubmissionResult } from '../runtime/runtime-api.js';
 
 type ProjectedNotificationSubmission =
@@ -16,7 +15,7 @@ export function projectNotificationSubmission(
         queued: true,
         card_id: result.cardId,
         notification_id: result.notificationId,
-        body: redactTextForOutbound(body),
+        body,
         interruption: result.interruption,
       },
     };

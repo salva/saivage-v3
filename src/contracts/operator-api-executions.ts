@@ -217,7 +217,6 @@ const content = z
   .object({
     content: z.string(),
     source: z.enum(['capture', 'current']),
-    redacted: z.literal(true),
   })
   .strict();
 const download = z.custom<Uint8Array<ArrayBufferLike>>(

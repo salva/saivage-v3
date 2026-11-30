@@ -72,12 +72,12 @@ async function submit(h: ReturnType<typeof harness>, name: string, args: unknown
   const abandon = jest.spyOn(ConversationLLMActor.prototype, 'abandonParkedTurn');
   let turns = 0;
   const completeTurn = jest.fn(async (_input: LlmInvocationInput): Promise<ProviderTurnCompletion> => {
-    if (++turns === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'admission-call', type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, provider_exchanges: [] };
+    if (++turns === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'admission-call', type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     // The failure/success is already paired before the next real provider entry.
     const history = readConversation(h.projectRoot, 'agent:analyst:global');
     expect(history.unmatchedCall).toBeNull();
     expect(history.sourceRows.filter((row) => row.kind === 'tool_result')).toHaveLength(1);
-    return { result: { kind: 'message', content: 'continued normally' }, provider_exchanges: [] };
+    return { result: { kind: 'message', content: 'continued normally' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
   });
   const session = new AnalystSession({
     cardTypeVocabulary: [...h.cards.workflows.cardTypes.keys()], fatalPort: testApplicationFatalPort, sessionId: 'agent:analyst:global', agentName: 'analyst',

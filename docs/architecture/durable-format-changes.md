@@ -23,6 +23,45 @@ baseline/change entries with implementation, recording evidence and honest unkno
 
 ## Current source baseline
 
+### Source-owned projection and retained conversation cutover
+
+Compared with source parent `b8a444b649df7611680b3dbd84c482dd2a8a0593`,
+conversation moves **13→14**: `format_version` on the current and previous
+indexes and ordinary/compacted genesis, and `version` on segment envelopes.
+`schemas/content-policy.ts` advances the nested refusal marker **1→2**: it keeps
+the exact selected second response and requires a nullable, attempt-computed
+`public_response_override`. Older marker bytes cannot establish identical
+private and public views. Independently, retained process results no longer require
+a certified text prefix. `tools/process-provider.ts` produces scalar-safe head cuts;
+retained admission does not certify scalar safety. `contracts/process-result-validation.ts`
+still checks the result schema (including head byte and line limits), the settled
+envelope byte limit and settlement equality. `runtime/actors/context/composition-projector.ts`
+revalidates those retained results at primary composition, so this change is not just display.
+
+`persistence/{canonical-conversation-artifacts,conversation-file}.ts` own strict
+current/indexed consumption and publication. The previous slot shares the
+same index discriminator. GC keeps its bounded current projection; repair
+keeps exact previous-slot and indexed-predecessor selection. Neither adapts old
+formats, broadens traversal or changes tail/publication-uncertainty rules.
+Selection IDs, segment ordinals and selected PNG bytes retain their meaning.
+
+Separately, private `failed-provider-request-diagnostic` publications move
+**4→5** and **`failed-provider-request-privacy-2`→`failed-provider-request-privacy-3`**
+at `agents/failed-provider-request-diagnostics.ts`. The retained dispatch body's
+projection now covers native settled result/metadata encodings with separate
+reencoding and omission counts, alongside existing argument slots and explicit
+private facts. `exact`, `reencoded`, `redacted` and `omitted` distinguish
+byte identity, serialization-only change, retained privacy change and no
+stored body. Older private captures remain untouched and unconsumed.
+
+Outside those families, changed ordinary prose and presentation do not change
+the retained shape or meaning of card/record, execution or shared app/provider
+rows. They are observations, not certified heads or nested refusal payloads;
+there is no historical rewrite or other discriminator bump. Source applicability
+does not establish any installed release. Old or mixed conversation selections
+remain a stopped blocker; binary-only upgrade/downgrade with incompatible retained
+state is unsupported. No deployment, adoption, migration or reset is authorized.
+
 **Minimal work-GC retention projection** — source parent
 `8b90171c622ed0cf3d354a2f4fe70233e6b1ed1a`; implementation is present in
 `persistence/current-generated-graph.ts`, its owner-local GC projections and
@@ -548,15 +587,15 @@ source-era values; they must not be read as today's accepted-version list.
 | Agent authority input | Agent YAML `capabilities`; `schemas/agent-capabilities.ts`, workflow compiler | `format_version:2`; singular ordered grants with scoped card/record and workspace clauses; MCP operations interpreted against trusted card/global scope; old input versions rejected. |
 | Operation selection | Explicit compiled definition; `runtime/card-process/operation-contract.ts`, `shell-operation.ts` | `contract_version:1` for `shell.run` and explicitly declared plugin contracts; retained in action results/execution observations, not package/shared-envelope version. |
 | Card execution evidence | Lazy `records/executions.jsonl`; `persistence/card-execution-log.ts`, action owner and `runtime/git-workflow.ts` | `version:3`, `type:card-execution`; strict action and native start/process/finish associations. Native step/binding, known effects/selections and exact captures/private-index artifacts; unchanged action meanings. Incomplete is valid, not resumable state; artifacts select mutable source. |
-| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:13`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts, excerpts and declared structural omission. |
-| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:13`, `type:conversation-segment`; strict messages/results including nonself `card_acceptance`, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
+| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:14`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts, excerpts and declared structural omission. |
+| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:14`, `type:conversation-segment`; strict messages/results, nested refusal marker version 2, process heads with byte and line limits but no certified-prefix check at composition, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
 | App log and session provider evidence | `.saivage/logs/app.jsonl`, session `provider-exchange.jsonl`; `contracts/{app-log,provider-exchange-log}.ts`, `persistence/{app-log,provider-exchange-log,growing-file}.ts` | Both use **shared** `version:2`, `type:rows`, with distinct strict row owners. App log includes event/control/external-receipt rows; provider grammar is unchanged by the attribution bump. Not independently numbered envelopes. |
 | Dynamic MCP definitions | `.saivage/config/mcp-servers.json`; `mcp/server-definitions.ts` | `format_version:2`, `type:mcp-server-definitions`; strict `{connection,policy}` map with required controller/exposure, absent means empty, preserved by reset, never autostart/shadow YAML. |
 | Operator MCP entry input | YAML `mcpServers.<name>`; `schemas/saivage-config.ts` | Initial per-entry `format_version:1`; transport/lifecycle fields plus required `{controllerCardId,exposure:card|subtree}` policy. Previously unversioned input, not a new label for the dynamic family. |
 | Observed definitions | `.saivage/config/observed-collections.json`; `retrieval/collection-definitions.ts` | `format_version:1`, `type:observed-collections`; strict logical names/purposes/kinds/roots and bounded slash patterns. Absent disables retrieval; reset preserves operator input. |
 | Private observed native deployment | `.saivage/config/observed-collections-native.json`; same schema owner, `retrieval/xerj-deployment.ts` producer | `format_version:2`, `type:xerj-observed-deployment`; loopback endpoint, canonical executable selection and descriptive release/source, exact model identity and root→`sv-v2-` prefix association. No executable digest, concrete destinations or progress. The fixed raw `xerj.key` contract is unchanged. |
 | Lifecycle lock | `.saivage/locks/runtime.lock`; `runtime/lock.ts` | `format_version:1`; exceptional lifecycle exclusion, outside generated-root replacement. |
-| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:4`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-2`; strict `failure_kind` includes `body_read_error`. Opt-in finite private observation, no retained runtime reader/index. |
+| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:5`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-3`; includes native result/metadata projection and counters. Opt-in finite private observation, no retained runtime reader/index. |
 
 ### Scoped dynamic MCP authority — 2026-11-11
 

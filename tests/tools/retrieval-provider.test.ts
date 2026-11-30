@@ -7,6 +7,7 @@ import { BoundAgentToolSet, effectiveCardNodeToolReferences, resolveRuntimeTool,
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { ToolResultSchema } from '../../src/contracts/index.js';
+import type { RetrievalCaller, RetrievalPort } from '../../src/contracts/index.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -30,8 +31,18 @@ describe('configured observed source tool surfaces', () => {
     const root = mkdtempSync(join(tmpdir(), 'retrieval-surface-')); roots.push(root);
     // Only the selected provider group is constructed; absent definitions exercise
     // the real disabled owner without a native server or synthetic data port.
+    const selectedConfigPath = join(root, 'nondefault-selected.yaml');
+    const port = createObservedCollections(root);
+    const observedCallers: RetrievalCaller[] = [];
+    const retrieval: RetrievalPort = {
+      list(caller, signal) {
+        observedCallers.push(caller);
+        return port.list(caller, signal);
+      },
+      query: port.query.bind(port),
+    };
     const runtime = { scope, agentName: scope === 'global' ? 'analyst' : 'executor', projectRoot: root,
-      retrieval: createObservedCollections(root), store: {} } as RuntimeToolBindingContext;
+      selectedConfigPath, retrieval, store: {} } as RuntimeToolBindingContext;
     const surface = new BoundAgentToolSet([resolveRuntimeTool(scope, 'list_observed_collections')]).bind(runtime);
     expect(new BoundAgentToolSet([]).bind(runtime).tools.has('list_observed_collections')).toBe(false);
     const tool = surface.tools.get('list_observed_collections')!;
@@ -42,6 +53,7 @@ describe('configured observed source tool surfaces', () => {
     expect(result.providerOutcome.kind).toBe('succeeded');
     expect(result.providerOutcome).not.toHaveProperty('record_observations');
     expect(result.evidence.kind).toBe('observational_result_bytes');
+    expect(observedCallers.map(caller => caller.selectedConfigPath)).toEqual([selectedConfigPath]);
     const retained = ToolResultSchema.parse({ success: true, data: result.providerOutcome.data });
     expect(retained.data).toMatchObject({ collections: [], hits: [], coverage: { exhaustive: false } });
   });

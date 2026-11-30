@@ -7,6 +7,9 @@ import {
   positiveSafeIntegerSchema,
   uuidV4Schema,
 } from '../schemas/index.js';
+
+export const CONVERSATION_FORMAT_VERSION = 14;
+
 const jsonlVersionFilenameSchema = z
   .string()
   .regex(
@@ -105,7 +108,7 @@ const conversationVersionEntrySchema = z
   .strict();
 export const conversationVersionIndexSchema = z
   .object({
-    format_version: z.literal(13),
+    format_version: z.literal(CONVERSATION_FORMAT_VERSION),
     kind: z.literal('conversation-version-index'),
     session_id: ConversationSessionIdSchema,
     created_at: z.string().datetime(),
@@ -141,7 +144,7 @@ export const conversationVersionIndexSchema = z
     }
   });
 const genesisBase = {
-  format_version: z.literal(13),
+  format_version: z.literal(CONVERSATION_FORMAT_VERSION),
   id: uuidV4Schema,
   entry_id: uuidV4Schema,
   session_id: ConversationSessionIdSchema,
@@ -176,7 +179,7 @@ const conversationSegmentRowSchema = z.union([
 ]);
 export const conversationSegmentEnvelopeSchema = z
   .object({
-    version: z.literal(13),
+    version: z.literal(CONVERSATION_FORMAT_VERSION),
     type: z.literal('conversation-segment'),
     rows: z.array(conversationSegmentRowSchema).min(1),
   })

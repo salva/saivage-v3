@@ -1,5 +1,4 @@
 import type { AgentName } from '../../schemas/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 
 interface AgentProtocolViolation {
   kind: 'agent_protocol_violation';
@@ -20,10 +19,9 @@ interface AgentProtocolViolation {
 const RAW_PREVIEW_LIMIT = 500;
 
 function rawProtocolPreview(raw: string): string {
-  const redacted = redactTextForOutbound(raw);
-  return redacted.length <= RAW_PREVIEW_LIMIT
-    ? redacted
-    : `${redacted.slice(0, RAW_PREVIEW_LIMIT)}...[truncated ${redacted.length - RAW_PREVIEW_LIMIT} chars]`;
+  return raw.length <= RAW_PREVIEW_LIMIT
+    ? raw
+    : `${raw.slice(0, RAW_PREVIEW_LIMIT)}...[truncated ${raw.length - RAW_PREVIEW_LIMIT} chars]`;
 }
 
 export function buildAgentProtocolViolation(

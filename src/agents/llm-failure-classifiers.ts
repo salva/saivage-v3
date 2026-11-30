@@ -1,5 +1,12 @@
-import type { LlmTransportFailure } from '../contracts/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
+import {
+  LlmRequestError,
+  type LlmTransportFailure,
+  type ProviderOutcomePresentation,
+} from '../contracts/index.js';
+import {
+  providerCodePresentation,
+  providerOutcomePresentation,
+} from './provider-outcome-presentation.js';
 import {
   ProviderInactivityTimeoutError,
   ProviderRequestDeadlineError,
@@ -13,12 +20,6 @@ interface ClassifierContext {
 
 export type LlmHttpTransport = 'chat' | 'responses' | 'codex';
 
-export function httpFailureDiagnosticMetadata(bodyText: string): { providerCode?: string } {
-  const body = parseJsonObject(bodyText);
-  const error = body === undefined ? undefined : directObject(body['error']);
-  return typeof error?.code === 'string' ? { providerCode: error.code } : {};
-}
-
 export function parseFiniteRetryAfterMs(
   value: unknown,
   millisecondsPerUnit: number,
@@ -30,7 +31,7 @@ export function parseFiniteRetryAfterMs(
 
 function detail(bodyText: string): string {
   if (!bodyText) return '';
-  return `: ${redactTextForOutbound(bodyText.slice(0, 500))}`;
+  return `: ${bodyText.slice(0, 500)}`;
 }
 
 export function parseRetryAfterMs(headers: Headers): number | undefined {
@@ -124,6 +125,7 @@ export function classifyDirectProviderFailure(args: {
   allowedContextParams: readonly string[];
   message: string;
   providerResponse: string;
+  publicResponseOverride: string | null;
   retryAfterMs?: number;
   resetsAt?: string;
 }): LlmTransportFailure | undefined {
@@ -167,13 +169,14 @@ export function classifyDirectProviderFailure(args: {
     error !== undefined &&
     isInputContextErrorObject(error, args.allowedContextParams);
   const content = error !== undefined && hasContentPolicyEvidence(error);
+  const publicBody = args.publicResponseOverride ?? args.providerResponse;
   if (context && content)
     return {
       kind: 'provider_protocol_error',
       provider,
       status: responseStatus,
       message: `Ambiguous provider failure contains both input-context and content-policy evidence.`,
-      bodyPreview: args.providerResponse.slice(0, 500),
+      bodyPreview: publicBody.slice(0, 500),
     };
   if (context)
     return {
@@ -189,6 +192,7 @@ export function classifyDirectProviderFailure(args: {
       status: responseStatus,
       message: args.message,
       providerResponse: args.providerResponse,
+      publicResponseOverride: args.publicResponseOverride,
     };
   if (
     responseStatus === 403 ||
@@ -207,7 +211,7 @@ export function classifyDirectProviderFailure(args: {
       provider,
       status: responseStatus,
       message: args.message,
-      bodyPreview: args.providerResponse.slice(0, 500),
+      bodyPreview: publicBody.slice(0, 500),
       reason: 'prompt_policy_rejection',
     };
   if (overloaded)
@@ -221,13 +225,22 @@ export function classifyHttpFailure(
   response: Response,
   bodyText: string,
   ctx: ClassifierContext,
-): LlmTransportFailure {
+  presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
+): LlmRequestError {
   if (response.ok) throw new Error('classifyHttpFailure requires a non-OK HTTP response.');
   const status = response.status;
   const provider = ctx.provider;
   // Consume structured error markers for classification, never echo submitted pixels.
   const diagnosticBody = ctx.suppressBodyPreview ? '' : bodyText;
-  const d = detail(diagnosticBody);
+  const isJson =
+    /(?:\/|\+)json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') ||
+    /^\s*(?:\{|\[)/.test(diagnosticBody);
+  const publicBody = !diagnosticBody
+    ? ''
+    : isJson
+      ? presentation.json(diagnosticBody)
+      : presentation.text(diagnosticBody);
+  const d = detail(publicBody);
   const body = parseJsonObject(bodyText);
   const error = body === undefined ? undefined : directObject(body['error']);
   const classified = classifyDirectProviderFailure({
@@ -237,17 +250,23 @@ export function classifyHttpFailure(
     allowedContextParams: transport === 'chat' ? ['input', 'messages'] : ['input'],
     message: `LLM request failed (HTTP ${status})${d}`,
     providerResponse: diagnosticBody,
+    publicResponseOverride: publicBody === diagnosticBody ? null : publicBody,
     retryAfterMs: parseRetryAfterMs(response.headers),
     resetsAt: parseResetsAt(response.headers),
   });
-  if (classified) return classified;
-  return {
+  const failure: LlmTransportFailure = classified ?? {
     kind: 'provider_protocol_error',
     provider,
     status,
     message: `LLM provider protocol error (HTTP ${status})${d}`,
-    bodyPreview: diagnosticBody.slice(0, 500),
+    bodyPreview: publicBody.slice(0, 500),
   };
+  return new LlmRequestError(
+    { ...failure, message: presentation.omitIfMatched(failure.message) },
+    typeof error?.code === 'string'
+      ? providerCodePresentation(error.code, presentation)
+      : undefined,
+  );
 }
 
 function isInputContextErrorObject(

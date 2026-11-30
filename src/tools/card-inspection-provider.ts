@@ -24,7 +24,6 @@ import {
 } from '../contracts/index.js';
 import type { CardDeclaredRecordMetadataResult, CardService } from '../cards/store-api.js';
 import { projectCardRecordForOutbound } from '../application/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import {
   boundedToolError,
   DISCOVERY_RESPONSE_MAX_BYTES,
@@ -58,7 +57,7 @@ export interface CardInspectionProviderContext {
 }
 
 const titlePreview = (title: string): string =>
-  utf8SafePreview(redactTextForOutbound(title), DISCOVERY_TEXT_PREVIEW_MAX_BYTES);
+  utf8SafePreview(title, DISCOVERY_TEXT_PREVIEW_MAX_BYTES);
 const COLLECTION_HELP =
   'Collection pages expose total, position, returned, next, and items. Copy a non-null page next position unchanged to continue over stable input. An oversized item is a JsonSlice with lowercase-hex content_hex of its complete outbound-projected canonical JSON plus decoded-byte utf8_bytes, offset_bytes, next_offset_bytes, and total_bytes; hex-decode content_hex and concatenate slices by decoded-byte position, then UTF-8 decode and JSON-parse the complete item.';
 

@@ -284,7 +284,7 @@ describe('workflow5 correction participant structural closure', () => {
     unlinkSync(cardConversationVersionIndexFile(root, 'project', 'executor'));
     expect(() => initializeAndValidateCurrentGeneratedState(root, workflows)).toThrow('Required conversation index');
   });
-  test('conversation12 grammar retains named executor identity and treats correction name as data', () => {
+  test('conversation grammar retains named executor identity and treats correction name as data', () => {
     const timestamp = new Date().toISOString();
     const payload = { event: 'activation_open', agent_name: 'executor', card_id: 'project', input_id: randomUUID(), timestamp,
       instructions: { kind: 'prepared', role_text: 'Executor', activation_id: randomUUID(), caller: { kind: 'root' },
@@ -301,7 +301,7 @@ describe('workflow5 correction participant structural closure', () => {
       round_id: `r-user-${'0'.repeat(32)}`, message_index: 1, block_index: 0, timestamp });
     appendConversationBatch({ projectRoot: root }, [row]);
     const segment = readCurrentConversationSegment(root, session)!;
-    expect(segment.genesis.format_version).toBe(13);
+    expect(segment.genesis.format_version).toBe(14);
     expect(segment.rows[0]!.content).toBe(row.content);
     const outbound = projectCanonicalConversationRow(segment.rows[0], () => { throw new Error('No tool invocation in activation marker'); });
     expect(JSON.parse(outbound.content)).toEqual(payload);

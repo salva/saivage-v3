@@ -7,7 +7,7 @@ import {
   type LlmProtocolAdapter,
   type ImageDescriptor,
 } from '../contracts/index.js';
-import { classifyHttpFailure, httpFailureDiagnosticMetadata } from './llm-failure-classifiers.js';
+import { classifyHttpFailure } from './llm-failure-classifiers.js';
 import { responsesInputFromProviderConversation } from './llm-openai-responses-mapper.js';
 import { responsesProducerAccountId } from './llm-openai-responses-account.js';
 import { parseOpenAIResponsesJson } from './llm-openai-responses-parser.js';
@@ -77,17 +77,16 @@ export const openAIResponsesAdapter: LlmProtocolAdapter = {
       },
     };
   },
-  classifyHttpFailure(candidate, response, bodyText, _body, _options, imageBearing) {
-    return new LlmRequestError(
-      classifyHttpFailure('responses', response, bodyText, {
-        suppressBodyPreview: imageBearing,
-        provider: candidate.provider,
-        model: candidate.model,
-      }),
-      httpFailureDiagnosticMetadata(bodyText),
+  classifyHttpFailure(candidate, response, bodyText, _body, _options, imageBearing, presentation) {
+    return classifyHttpFailure(
+      'responses',
+      response,
+      bodyText,
+      { provider: candidate.provider, model: candidate.model, suppressBodyPreview: imageBearing },
+      presentation,
     );
   },
-  async parseSuccess(candidate, response, options, consumption, imageBearing) {
+  async parseSuccess(candidate, response, options, consumption, imageBearing, presentation) {
     const context = {
       provider: candidate.provider,
       producerAccountId: responsesProducerAccountId(candidate),
@@ -96,10 +95,15 @@ export const openAIResponsesAdapter: LlmProtocolAdapter = {
       responseStatus: response.status,
       suppressBodyPreview: imageBearing,
     };
-    const parsed = parseOpenAIResponsesJson(await consumption.readText(response), context);
+    const parsed = parseOpenAIResponsesJson(
+      await consumption.readText(response),
+      context,
+      presentation,
+    );
     return {
       result: parsed.result,
       privateContext: parsed.privateContext,
+      nativeOutputText: parsed.nativeOutputText,
       finishReason: parsed.responseStatus,
     };
   },

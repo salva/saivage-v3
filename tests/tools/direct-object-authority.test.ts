@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ function fixture() {
   const bind = (name: string, scopes: CapabilityScope[], patterns?: string[]) => {
     const tool = resolveRuntimeTool('card', name, patterns
       ? [{ kind: 'record', scopes, patterns }] : [{ kind: 'card', scopes }]);
-    return new BoundAgentToolSet([tool]).bind({ scope: 'card', agentName: 'planner', projectRoot, store, cardId: parent.id,
+    return new BoundAgentToolSet([tool]).bind({ scope: 'card', agentName: 'planner', projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, cardId: parent.id,
       sessionId: `agent:planner:${parent.id}`, childCreationTypes: new Set(['goal', 'code']), childActivationTypes: new Set(['goal', 'code']),
       cardTypeVocabulary: store.workflows.cardTypeVocabulary, parentControl: { activateChild, cancelChild: async () => { throw new Error('Unexpected cancellation'); }, reopenChild: () => { throw new Error('Unexpected reopen'); } },
       recordMutations: UNUSED_CARD_RECORD_MUTATIONS,

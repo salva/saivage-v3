@@ -83,9 +83,10 @@ def main():
         bind(args.release / "package.json", "/release/package.json")
         for name in ("config.json", "tokenizer.json", "model.safetensors"):
             bind(args.model / name, "/input/model/" + name)
-        bind(Path(__file__).with_name("qualify.mjs"), "/fixture.mjs")
+        entry = "/release/tests/retrieval/native/qualify.mjs"
+        bind(Path(__file__).with_name("qualify.mjs"), entry)
         bind(Path(__file__).with_name("observe.py"), "/observe.py")
-        cmd.extend(("--chdir", "/fixture", "--", "/tools/node", "/fixture.mjs",
+        cmd.extend(("--chdir", "/fixture", "--", "/tools/node", entry,
                     "/browser/" + chromium.name))
         stage = "namespace launch"
         process = subprocess.Popen(cmd, env={}, stdin=subprocess.DEVNULL,

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { AgentName } from '../schemas/index.js';
 import {
   buildScopedPathUrl,
+  settledSuccessBytes,
   toolFailed,
   toolSucceeded,
   WebfetchDataSchema,
@@ -44,8 +45,7 @@ import {
   prepareAnalystRecordWebfetch,
   type PreparedFetchedRecord,
 } from '../application/index.js';
-import { redactTextWithStablePrefixesForOutbound, redactUrl } from '../redaction/index.js';
-import { settledSuccessBytes } from '../contracts/index.js';
+import { redactUrl } from '../redaction/index.js';
 import { beginOutboundHttp, projectOutboundSource } from '../observability/index.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -67,7 +67,7 @@ const websearchSchema = websearchInputSchema;
 const webfetchSchema = WebfetchInvocationSchema.extend({
   max_inline_bytes: describe(
     z.number().int().optional(),
-    'Maximum UTF-8 bytes in the redacted text head, also subject to max_bytes and the complete-result limit.',
+    'Maximum UTF-8 bytes in the no-save text head (default 100000), also bounded by max_bytes and the complete-result limit.',
   ),
   save_as: describe(z.string().optional(), 'Optional scoped path to save fetched text content.'),
 }).strict();
@@ -320,29 +320,26 @@ function packWebfetchText(
   fetchTruncated: boolean,
 ): { data: z.infer<typeof WebfetchTextDataSchema>; absoluteStash: string | null } {
   const fetchedTextUtf8Bytes = Buffer.byteLength(normalizedText, 'utf8');
-  const stable = redactTextWithStablePrefixesForOutbound(normalizedText);
-  const redactedTextUtf8Bytes = Buffer.byteLength(stable.text, 'utf8');
   const base = {
     ...metadata,
     kind: 'text' as const,
-    redacted_text_utf8_bytes: redactedTextUtf8Bytes,
+    redacted_text_utf8_bytes: fetchedTextUtf8Bytes,
     fetched_text_utf8_bytes: fetchedTextUtf8Bytes,
     fetch_truncated: fetchTruncated,
   };
   const resultBytes = (data: unknown): number =>
     Buffer.byteLength(settledSuccessBytes(data), 'utf8');
-  const fullEndpointCertified = stable.maxPrefixEnd === stable.text.length;
-  if (fullEndpointCertified && redactedTextUtf8Bytes <= inlineCap) {
+  if (fetchedTextUtf8Bytes <= inlineCap) {
     const complete = WebfetchTextDataSchema.parse({
       ...base,
-      head: stable.text,
-      head_utf8_bytes: redactedTextUtf8Bytes,
+      head: normalizedText,
+      head_utf8_bytes: fetchedTextUtf8Bytes,
       head_complete: true,
     });
     if (resultBytes(complete) <= WEBFETCH_TEXT_RESULT_MAX_BYTES)
       return { data: complete, absoluteStash: null };
   }
-  if (redactedTextUtf8Bytes === 0)
+  if (fetchedTextUtf8Bytes === 0)
     throw new Error('Webfetch text result exceeded the complete-result byte limit.');
 
   const hash = sha256Hex(normalizedText).slice(0, 16);
@@ -361,26 +358,16 @@ function packWebfetchText(
   const endpoints: Array<{ end: number; bytes: number }> = [{ end: 0, bytes: 0 }];
   let end = 0;
   let bytes = 0;
-  let spanIndex = 0;
-  for (const character of stable.text) {
+  for (const character of normalizedText) {
     end += character.length;
     bytes += Buffer.byteLength(character, 'utf8');
-    while (stable.indivisibleSpans[spanIndex] && stable.indivisibleSpans[spanIndex]!.end <= end)
-      spanIndex += 1;
-    const span = stable.indivisibleSpans[spanIndex];
-    const insideSpan = span !== undefined && span.start < end && end < span.end;
-    if (
-      end <= stable.maxPrefixEnd &&
-      bytes <= inlineCap &&
-      bytes < redactedTextUtf8Bytes &&
-      !insideSpan
-    )
-      endpoints.push({ end, bytes });
+    if (bytes > inlineCap || bytes === fetchedTextUtf8Bytes) break;
+    endpoints.push({ end, bytes });
   }
   const candidate = (index: number) =>
     WebfetchTextDataSchema.parse({
       ...base,
-      head: stable.text.slice(0, endpoints[index]!.end),
+      head: normalizedText.slice(0, endpoints[index]!.end),
       head_utf8_bytes: endpoints[index]!.bytes,
       head_complete: false,
       content_url: contentUrl,
@@ -419,6 +406,7 @@ function ddgResults(
       const uddg = href.searchParams.get('uddg');
       const url = uddg ? new URL(uddg) : href;
       if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+      if (url.username || url.password) continue;
       results.push({ title: stripHtml(match[2]), url: url.toString(), snippet: '' });
     } catch {
       // Skip malformed search results.
@@ -611,7 +599,8 @@ async function fetchAnalystRecord(
 export const webToolBinders: readonly ToolBinder<WebProviderContext, any>[] = Object.freeze([
   defineToolBinder({
     name: 'websearch',
-    description: 'Search the public web for documentation and data sources.',
+    description:
+      'Search the public web for documentation and data sources. Results omit destinations whose URLs contain a username or password.',
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     inputSchema: () => websearchSchema,
     executor: (ctx, args, signal, invocation) =>
@@ -634,7 +623,7 @@ export const webToolBinders: readonly ToolBinder<WebProviderContext, any>[] = Ob
   defineToolBinder({
     name: 'webfetch',
     description:
-      'Fetch a public HTTP(S) URL with bounded size and private-network protections. No-save fetch needs no destination grant. Use metadata_only without save_as. For save_as, both selected Webfetch and write grants on the destination are required before the request; the destination is checked again at save time. Record save_as requires record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. For a cardwork save use an exact canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> URL for a file below public or an existing named checkout of the bound card. A name that cannot be returned unchanged without exposing sensitive text is refused before the request, without echoing it. After a successful cardwork save, copy the whole saved_as or write.data.target URL unchanged as the exact address, not a preview or slice. work:/// is read-only evidence, not a save destination. Successful no-save text returns an always-present redacted head, exact fetched/redacted/head UTF-8 byte counts, independent head_complete and fetch_truncated flags, and a canonical content_url exactly when the head omits retained text. The complete settled result is limited to 1,000,000 UTF-8 bytes.',
+      'Fetch a public HTTP(S) URL with bounded size and private-network protections. Returned URL metadata hides userinfo and query values and drops the fragment. No-save fetch needs no destination grant. Use metadata_only without save_as. A successful no-save text result always includes head. fetched_text_utf8_bytes and redacted_text_utf8_bytes both count the full retained decoded text; head_utf8_bytes counts the inline head. head_complete means the whole retained text fits inline; fetch_truncated separately means the fetch was cut short. When head_complete is false, read content_url for the full retained text, not the remote remainder. The complete settled text result is capped at 1,000,000 UTF-8 bytes. A binary result reports size, not a body or save receipt. Using save_as requires both selected Webfetch and write grants before the request; admission is checked again at save time. A successful text save returns a write receipt, not an inline head. Record saves require record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. For own-card work use an exact canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> URL below public or an existing named checkout. Reuse the whole saved_as or write.data.target URL from a successful cardwork save, not a preview or slice. work:/// is read-only evidence, not a save destination.',
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     inputSchema: () => webfetchSchema,
     executor: (ctx, args, signal, invocation) =>

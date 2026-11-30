@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,10 +16,10 @@ import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-runtime-api.js';
 import { RuntimeGate } from '../../src/runtime/runtime-gate.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
-import { createTestProcessRunner } from '../helpers/test-process-runner.js';
+import { createTestDirectProcessScope, createTestProcessRunner } from '../helpers/test-process-runner.js';
 import { createTestPromptTemplateRegistry } from '../helpers/prompt-template-registry.js';
 import { testAutonomousCompaction } from '../helpers/llm-test-helpers.js';
-import { scriptedAdmissionProvider, testCompactionPolicy, unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
+import { scriptedAdmissionProvider, testCompactionPolicy, unusedMcpToolInvocation, unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { canonicalJson, parseActivationOpenPayload } from '../../src/schemas/index.js';
@@ -31,8 +32,20 @@ import { ConversationLLMActor } from '../../src/runtime/actors/llm-actor.js';
 import { ActivationOperationTracker } from '../../src/runtime/actors/invocation-lifecycle.js';
 import { deferred } from '../../src/runtime/actors/deferred.js';
 import { analystRuntimeToolBinders } from '../../src/tools/analyst-runtime-tools.js';
+import { analystMiscToolBinders } from '../../src/tools/analyst-misc-tools.js';
+import { createAnalystMutationServices } from '../../src/application/analyst-mutation-services.js';
+import { EventQueryService } from '../../src/application/event-query-service.js';
+import { listControlActions } from '../../src/persistence/control-action-audit.js';
+import { createTestConfigAuthority } from '../helpers/project-config.js';
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { runtimeFailure } from '../helpers/workflow-result.js';
+import { InvocationService } from '../../src/agents/invocation-service.js';
+import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
+import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
+import { NO_FRESHNESS_EFFECTS, type Candidate } from '../../src/contracts/index.js';
+import { chatSuccess, invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
+import { foldHistoricalConversationRows } from '../../src/application/read-models/agent-conversation-read-model.js';
+import { projectLiveToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
 
 const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -41,13 +54,14 @@ function toolCall(argumentsJson: string, toolName = 'demo'): ProviderTurnComplet
   return {
     result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: toolName, arguments: argumentsJson } }] },
     provider_exchanges: [],
+    chatFinishControl: 'tool_stop',
   };
 }
 
 function analyst(
   argumentsJson: string,
   executor: (args: { value: string }, signal: AbortSignal, context?: LlmToolInvocationContext) => Promise<ToolExecutionResult<'none'>>,
-  options: { toolCount?: number; runtimeProjectionChanged?: () => void; prepareSurface?: () => void; toolName?: string; requestedToolName?: string; restartCapability?: RestartCapability; beforeContinuation?: (projectRoot: string) => void; fatalPort?: ApplicationFatalPort; conversationChanged?: (target: { session_id: string; segment_id: string; segment_version: number; visible_message_id: string | null }) => void } = {},
+  options: { toolCount?: number; runtimeProjectionChanged?: () => void; prepareSurface?: () => void; toolName?: string; requestedToolName?: string; restartCapability?: RestartCapability; beforeContinuation?: (projectRoot: string) => void; fatalPort?: ApplicationFatalPort; conversationChanged?: (target: { session_id: string; segment_id: string; segment_version: number; visible_message_id: string | null }) => void; chat?: { candidate: Candidate; activeValue: string } } = {},
 ) {
   const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-tool-invocation-'));
   roots.push(projectRoot);
@@ -69,20 +83,28 @@ function analyst(
     turns += 1;
     if (turns <= (options.toolCount ?? 1)) return toolCall(argumentsJson, options.requestedToolName ?? options.toolName);
     options.beforeContinuation?.(projectRoot);
-    return { result: { kind: 'message', content: 'done' }, provider_exchanges: [] };
+    return { result: { kind: 'message', content: 'done' }, provider_exchanges: [], chatFinishControl: 'normal_stop' };
   });
   const cardStore = new CardService(projectRoot);
   const list = jest.spyOn(cardStore, 'list');
+  const provider = options.chat
+    ? createInvocationServiceProvider(new InvocationService({
+        projectRoot,
+        registry: invocationProviderRegistry([options.chat.candidate], {}, { [options.chat.candidate.provider]: options.chat.activeValue }),
+        candidateAvailability: new MemoryCandidateAvailability(),
+        freshness: NO_FRESHNESS_EFFECTS,
+      }), projectRoot)
+    : scriptedAdmissionProvider(completeTurn);
   const session = new AnalystSession({
     cardTypeVocabulary: ['project','goal','architecture','code','test','doc','data','research','ops'],
     fatalPort: options.fatalPort ?? testApplicationFatalPort,
     sessionId: 'agent:analyst:global',
     agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest,
-    candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
+    candidateChain: [options.chat?.candidate ?? { provider: 'test', account: null, model: 'test-model' }],
     routeUsableInputTokens: 80_000,
     promptTemplates: options.requestedToolName === 'start_project' ? createTestPromptTemplateRegistry() : { render: () => 'test analyst prompt' },
     restartCapability: options.restartCapability ?? { available: false },
-    provider: scriptedAdmissionProvider(completeTurn),
+    provider,
     conversations: options.conversationChanged ? { projectRoot, changes: { conversationChanged: options.conversationChanged, agentMembershipChanged() {} } } : { projectRoot },
     compactionPolicy: testCompactionPolicy,
     compactor: { shouldCompact: () => false, compact: () => Promise.reject(new Error('Unexpected compaction.')) },
@@ -99,6 +121,92 @@ function analyst(
 }
 
 describe('Analyst parsed tool invocation', () => {
+  it.each(['show_config', 'reconfigure'] as const)(
+    'settles the real %s selected-config failure without source content',
+    async name => {
+      const args = name === 'show_config' ? {} : { action: 'set_server_setting', key: 'port', value: 8181 };
+      const test = analyst(JSON.stringify(args), async () => { throw new Error('Demo must not run'); }, {
+        requestedToolName: name,
+      });
+      const configAuthority = createTestConfigAuthority(test.projectRoot, {
+        config: {
+          ...TEST_SAIVAGE_CONFIG,
+          providers: { 'inert-history-provider': { apiKey: { 'inert-history-key': 'inert-history-value' } } },
+        },
+      });
+      if (name === 'show_config') {
+        writeFileSync(configAuthority.path, 'providers: {test: {apiKey: inert-history-value, apiKey: inert-history-value}}\n');
+      }
+      const before = readFileSync(configAuthority.path);
+      const notUsed = (): never => { throw new Error('Unexpected card/runtime effect'); };
+      const processes = createTestProcessRunner(test.projectRoot);
+      const readiness = jest.fn();
+      const binder = analystMiscToolBinders.find(tool => tool.name === name)!;
+      const definition = binder.bind({
+        cardTypeVocabulary: test.cardStore.workflows.cardTypeVocabulary,
+        projectRoot: test.projectRoot,
+        policyAgentName: 'analyst',
+        actor: 'analyst',
+        surface: 'web-chat',
+        configAuthority,
+        interventionReadiness: { assertInterventionReady: readiness },
+        processRunner: processes.processRunner,
+        processScope: createTestDirectProcessScope(processes, 'operator_session'),
+        store: test.cardStore,
+        runtime: {
+          startProject: notUsed, pause: notUsed, resume: notUsed, stopProject: notUsed,
+          notifyCard: notUsed, getStatus: notUsed, hasWorkGcMaintenanceHold: notUsed,
+        },
+        mcpToolInvocation: unusedMcpToolInvocation,
+        restartCapability: { available: false },
+        eventQueries: new EventQueryService(test.projectRoot),
+        captureExecutingLlmSnapshots: notUsed,
+        analystMutations: createAnalystMutationServices({
+          author: { kind: 'agent', agent: 'analyst' },
+          authority: { anchorCardId: null, tools: test.cardStore.workflows.analyst.tools },
+          store: test.cardStore,
+          configAuthority, notifyCard: notUsed, submitNotification: notUsed, cancelCard: notUsed,
+        }),
+      });
+      test.setSurface({ agentName: 'analyst', tools: new Map([[name, definition]]), providers: [{ providerName: 'test', tools: [definition] }] });
+      const response = await test.runtime.submit({ userContent: 'Try the selected operation once.' });
+      await test.runtime.awaitNaturalTurnCompletion();
+      const history = readConversation(test.projectRoot, 'agent:analyst:global');
+      expect(history.unmatchedCall).toBeNull();
+      const results = history.sourceRows.filter(row => row.kind === 'tool_result');
+      expect(results).toHaveLength(1);
+      const [result] = results;
+      expect(result!.context_policy).toMatchObject({ settlement_origin: 'executed' });
+      const settled = JSON.parse(result!.content);
+      expect(response.toolInvocations).toHaveLength(1);
+      expect(response.toolInvocations![0]!.result).toEqual(settled);
+      expect(test.completeTurn).toHaveBeenCalledTimes(2);
+      expect(test.completeTurn.mock.calls[1]![0].providerConversation.messages.find(row => row.kind === 'tool_result'))
+        .toMatchObject({ tool: name, content: result!.content });
+      const audit = listControlActions(test.projectRoot);
+      if (name === 'show_config') {
+        expect(settled).toMatchObject({
+          success: false, error: expect.stringMatching(/^Configuration YAML syntax invalid at line 1, column \d+\.$/),
+        });
+        expect(readiness).not.toHaveBeenCalled();
+        expect(audit).toHaveLength(0);
+      } else {
+        const reason = 'Configuration validation failed: providers: invalid_type.';
+        expect(settled).toMatchObject({
+          success: false, error: expect.stringContaining(reason),
+          data: { code: 'analyst_mutation_denied', action: 'reconfigure.set_server_setting', reason },
+        });
+        expect(readiness).toHaveBeenCalledTimes(1);
+        expect(audit).toEqual([expect.objectContaining({
+          action: 'reconfigure.set_server_setting', outcome: 'denied',
+          outcome_summary: `application admission denied: ${reason}`,
+        })]);
+      }
+      expect(JSON.stringify({ settled, audit })).not.toMatch(/inert-history-(provider|key|value)/);
+      expect(readFileSync(configAuthority.path)).toEqual(before);
+    },
+  );
+
   it('settles real terminal-root Start refusal and continues the same Analyst turn', async () => {
     const test = analyst('{}', async () => { throw new Error('Demo must not run'); }, { requestedToolName: 'start_project' });
     test.cardStore.setStatus('project', 'running');
@@ -107,7 +215,7 @@ describe('Analyst parsed tool invocation', () => {
     const projectProvider = jest.fn(async (): Promise<ProviderTurnCompletion> => { throw new Error('No project launch'); });
     const supervisor = createSupervisorRuntimeApi({
       fatalPort: testApplicationFatalPort, ...testAutonomousCompaction,
-      runtimeGate: new RuntimeGate(), projectRoot: test.projectRoot, actorStore: test.cardStore,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, runtimeGate: new RuntimeGate(), projectRoot: test.projectRoot, actorStore: test.cardStore,
       provider: scriptedAdmissionProvider(projectProvider), conversations: { projectRoot: test.projectRoot },
       retrieval: createObservedCollections(test.projectRoot),
       freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
@@ -165,7 +273,7 @@ describe('Analyst parsed tool invocation', () => {
       const gate = new RuntimeGate();
       const supervisor = createSupervisorRuntimeApi({
         fatalPort: testApplicationFatalPort, ...testAutonomousCompaction,
-        runtimeGate: gate, projectRoot: test.projectRoot, actorStore: test.cardStore,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, runtimeGate: gate, projectRoot: test.projectRoot, actorStore: test.cardStore,
         provider: scriptedAdmissionProvider(async () => { throw new Error('Project provider must remain parked'); }),
         conversations: { projectRoot: test.projectRoot },
         retrieval: createObservedCollections(test.projectRoot),
@@ -401,6 +509,81 @@ describe('Analyst parsed tool invocation', () => {
     expect(JSON.parse(result.error)).toMatchObject({ kind: 'agent_protocol_violation', violation });
   });
 
+  const active = String.raw`analyst\literal-example`;
+  const escapedMatch = `{"value":${JSON.stringify(active)}`;
+  it.each([
+    { label: 'bare syntax with active value', activeValue: active, raw: '{' },
+    { label: 'escaped nonmatch with active value', activeValue: active, raw: String.raw`{"value":"analyst\\lookalike"` },
+    { label: 'bare syntax without active value', activeValue: '', raw: '{' },
+    { label: 'escaped nonmatch without active value', activeValue: '', raw: String.raw`{"value":"analyst\\lookalike"` },
+    { label: 'escaped exact value without active value', activeValue: '', raw: escapedMatch },
+    { label: 'escaped exact value with active value', activeValue: active, raw: escapedMatch, refused: true },
+    { label: 'broken Webfetch input', activeValue: active, raw: '{"url":"https://reader:inert-private-canary@example.test/a"', toolName: 'webfetch', marker: '[Invalid Webfetch input suppressed]' },
+    { label: 'broken MCP register input', activeValue: active, raw: '{"connection":{"env":{"CUSTOM":"inert-private-canary"}}', toolName: 'mcp_server_register', marker: '[Invalid MCP connection input suppressed]' },
+    { label: 'nonobject MCP replace input', activeValue: active, raw: '["inert-private-canary"]', toolName: 'mcp_server_replace', marker: '[Invalid MCP connection input suppressed]', nonobject: true },
+  ])('keeps actual Chat correction separate from refusal or private presentation: $label', async (fixture) => {
+    const { activeValue, raw, toolName = 'demo', marker, refused, nonobject } = fixture;
+    const candidate = { provider: 'analyst-chat-test', account: null, model: 'test-model' };
+    const executor = jest.fn(async () => executedToolOutcome('none', toolSucceeded('unexpected')));
+    const call = { id: 'call-1', type: 'function', function: { name: toolName, arguments: raw } };
+    const requests: Array<{ messages: Array<{ role: string; content: string; tool_call_id?: string }> }> = [];
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toBe('https://analyst-chat-test.example.test/v1/chat/completions');
+      const authorization = new Headers(init?.headers).get('authorization');
+      expect(authorization).toBe(activeValue ? `Bearer ${activeValue}` : null);
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length === 1) return new Response(JSON.stringify({
+        choices: [{ message: { role: 'assistant', tool_calls: [call] }, finish_reason: 'tool_calls' }],
+      }), { headers: { 'content-type': 'application/json' } });
+      return chatSuccess('Corrected answer.');
+    });
+    const test = analyst(raw, executor, { toolName, chat: { candidate, activeValue } });
+    const response = await test.runtime.submit({ userContent: 'Try the example tool.' });
+    await test.runtime.awaitNaturalTurnCompletion();
+    expect(executor).not.toHaveBeenCalled();
+    const conversation = readConversation(test.projectRoot, response.sessionId);
+    expect(conversation.unmatchedCall).toBeNull();
+    const rows = conversation.sourceRows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
+    if (refused) {
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(rows).toEqual([]);
+      expect(response.toolInvocations ?? []).toEqual([]);
+      expect(conversation.sourceRows.find(row => row.kind === 'model_issue')?.content)
+        .toContain('Provider response contains private data in retained replay or executable fields.');
+      return;
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(rows.map(row => [row.kind, row.tool, row.tool_call_id])).toEqual([
+      ['tool_call', toolName, 'call-1'], ['tool_result', toolName, 'call-1'],
+    ]);
+    expect(JSON.parse(rows[0]!.content).tool_calls[0].function.arguments).toBe(raw);
+    expect(rows[1]!.context_policy).toMatchObject({ settlement_origin: 'rejected_before_execution' });
+    const result = JSON.parse(rows[1]!.content);
+    expect(JSON.parse(result.error)).toEqual({
+      kind: 'agent_protocol_violation', session_id: response.sessionId, agent_name: 'analyst',
+      tool_call_id: 'call-1', tool_name: toolName,
+      violation: nonobject ? 'tool_args_not_object' : 'tool_args_invalid_json',
+      raw_preview: marker ?? raw,
+    });
+    expect(requests[1]!.messages.find(message => message.role === 'tool')).toMatchObject({
+      tool_call_id: 'call-1', content: rows[1]!.content,
+    });
+    expect(conversation.sourceRows.some(row => row.kind === 'text' && row.content === 'Corrected answer.')).toBe(true);
+    expect(response.toolInvocations).toHaveLength(1);
+    const invocation = response.toolInvocations![0]!;
+    const live = projectLiveToolInvocation({
+      shape: 'complete',
+      identity: { sessionId: response.sessionId, sourceInputId: invocation.sourceInputId, toolCallId: invocation.toolCallId, toolName },
+      arguments: invocation.params,
+      result: invocation.result,
+    });
+    expect(live.arguments).toEqual(marker ?? {});
+    expect(live.result).toEqual(result);
+    const [publicCall, publicResult] = foldHistoricalConversationRows(rows);
+    expect(JSON.parse(publicCall!.content).tool_calls[0].function.arguments).toBe(marker ?? raw);
+    expect(JSON.parse(publicResult!.content)).toEqual(result);
+  });
+
   it('passes a valid parsed object and complete actor-built context directly to the LLM invocation boundary', async () => {
     let receivedContext: LlmToolInvocationContext | undefined;
     const executor = jest.fn(async (args: { value: string }, _signal: AbortSignal, context?: LlmToolInvocationContext) => {
@@ -464,7 +647,7 @@ describe('Analyst parsed tool invocation', () => {
     expect(durableAtContinuation).toBeDefined();
     expect(durable?.content).toBe(durableAtContinuation);
     expect(canonicalJson(invocation.result)).toBe(durable!.content);
-    expect(invocation.result).toEqual({ success: false, error: 'denied token=[REDACTED]', data: { code: 'structured_denial', detail: 'sk-[REDACTED]' } });
+    expect(invocation.result).toEqual({ success: false, error: 'denied token=sk-a', data: { code: 'structured_denial', detail: 'sk-a' } });
   });
 
   it('durably settles restart success without entering an ordinary continuation', async () => {
@@ -656,5 +839,5 @@ describe('Analyst parsed tool invocation', () => {
 });
 
 function appendRaw(path: string, row: unknown): void {
-  appendFileSync(path, `${JSON.stringify({ version: 13, type: 'conversation-segment', rows: [row] })}\n`);
+  appendFileSync(path, `${JSON.stringify({ version: 14, type: 'conversation-segment', rows: [row] })}\n`);
 }

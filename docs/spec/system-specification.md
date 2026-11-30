@@ -68,11 +68,20 @@ do not become known-empty query success.
 Queries select1–8 unique names,1–4096 UTF-8 query bytes, balanced/conceptual/
 identifier intent and1–50 hits (default20). One15s deadline includes metadata and
 queries. At most32 destinations,200 candidates/destination/channel and1600 total
-candidates are admitted; native bodies are capped at8MiB. Excerpts are redacted
-before a2048-byte cap; safe results fit32KiB. Results disclose failed/unavailable
+candidates are admitted; native bodies are capped at8MiB. Admitted excerpts are
+clipped directly at a2048-byte UTF-8 cap; results fit32KiB. Results disclose failed/unavailable
 channels, candidate limits, postfilter starvation and output truncation, always
 `exhaustive:false`. Scores are ordinal fusion inputs only, not public confidence.
 
+Each native candidate has one shared body. If its representative `ax_path` or any
+bounded supplied `ax_paths` attribution identifies a protected raw source, the
+selected config, the physical card tree, or a reserved publication-shaped name,
+the whole candidate is omitted before member filtering, including when exact
+metadata resolves an attribution to such a source. An ordinary permitted member
+does not release that body. An independently attributed ordinary candidate is
+not suppressed because its text happens to be identical. This omission is
+postfilter loss, not output truncation. Surviving excerpts report `transformed:false`;
+`excerpt_truncated` reports clipping, not fidelity to an original source file.
 Each result admits paths through the caller's ordinary reader authority and
 current path metadata. Only attributable string excerpts elected in `impl`→`body`→`text`
 order and permitted same-content aliases survive. This includes native short-line
@@ -590,7 +599,7 @@ literally; normal safe outbound text/markdown projection still applies.
 
 Inspecting the physical capture through execution preview/download uses the shared
 [Files bounded UTF-8 rules](operator-ui-contracts.md#files-processes-and-evidence),
-including control-density refusal and outbound redaction. That inspection is
+including control-density refusal and protected-source admission. That inspection is
 independent of stdout record acceptance and retention: an accepted report does not
 guarantee an available or previewable capture, and a missing capture is not
 reconstructed from the record.
@@ -667,9 +676,10 @@ data, not a new instruction or capability.
 Nonempty selected inputs arrive once per actual entry, including lifecycle entry,
 STOPPED recovery, urgent re-entry and configured outcome/pending-notification edges,
 as one ordinary compactable quoted user message. Empty inputs add no message.
-Outbound projection classifies each original field name and filters each scalar
-or list element, preserving display shape without changing internal typed inputs
-or routing. Covered text survives only as ordinary summary material, not guaranteed
+Outbound projection preserves the selected typed values and their field names.
+Execution observations retain only fields selected by the compiled operation
+and its retention declaration; selection is not a credential-name rule.
+Covered text survives only as ordinary summary material, not guaranteed
 verbatim memory; a fresh entry resolves and delivers fresh inputs again.
 
 ### Retained execution evidence
@@ -686,7 +696,10 @@ are actual runner files; up to 16 exact generated artifact paths are observed
 after known settlement and remain mutable current-source references, never
 snapshots. Absent artifacts have no invented link and later missing files are
 unavailable. Authenticated execution list/detail/exact-reference files share
-Files privacy/alias/attic refusal and bounded redacted text downloads.
+Files source and alias restrictions, including attic refusal, apply to execution
+files. The strict preview returns only `source` (`capture` or `current`) and
+`content`; download is a bounded UTF-8 attachment of that same selected Files text,
+not a separate raw read.
 Public named inputs and retained values use their original names for secret-name
 neutralization while preserving declared types and list cardinality. Raw operation
 values and retained evidence remain unchanged. Private configuration and environment
@@ -771,8 +784,8 @@ normal/urgent admission and append-before-remove delivery remain. Historical Pla
 tool JSON is retained history, not a current supported public call.
 
 The selected retained conversation and actual compacted genesis are inspectable through
-the existing operator contracts. Shared source-owned outbound projection redacts summary
-prose and current/exact-history text and tool rows; protected instructions retain their
+the existing operator contracts. The public projection preserves ordinary summary
+prose and selected current/exact-history text and tool data; protected instructions retain their
 public coordinates and protection. Selection, cursors and strict consumption scopes are
 unchanged. The reader has one scroll surface and combines exact tool exchanges at the
 request position, with a later-result cue and both original anchors/coordinates/times;
@@ -971,9 +984,9 @@ It does not discover dynamic names.
 `GET /api/cards/:id/records/:name` validates both path grammars before file access, proves active linkage, resolves declared metadata, and reads the exact record head and selected acceptance, returning current effective content.
 A missing optional record head is exactly `card_record_not_found`; a missing bootstrap record head, a malformed record head or selected document, and every unreadable reached current authority are server failures.
 Publication uncertainty is rethrown before every ordinary absence mapping and reaches the existing fatal boundary.
-Titles, lifecycle summaries/errors, descriptor schemas, and record content are redacted before exact response validation.
+Ordinary titles, lifecycle summaries/errors, descriptor schemas, and record content retain their text within their exact projected response shapes.
 Current authored-record content, explicit record versions, and record diffs share the authored-record outbound artifact projection.
-Record-diff view selection, equality, line counts, and hunk construction operate on the redacted projected content, so raw secret-only differences that project identically emit no placeholder-only hunk.
+Record-diff view selection, equality, line counts, and hunk construction use the selected ordinary record text.
 
 Cards freshness frames are strict exact targets; the broad `{t:'invalidate',resource:'cards'}` frame is invalid.
 The complete wire union is:
@@ -1300,9 +1313,8 @@ Startup emits the successful environment load's warnings to stderr immediately
 after loading and before runtime construction/readiness. Offline CLI workflow
 loads report their own successful load's warnings before returning workflows.
 The static stderr prefix is `Configuration warning: `. Warning text contains no
-environment values and receives outbound text redaction, including for
-credential-shaped variable names. REST config warnings retain their string-array
-shape and receive text redaction without the stderr prefix. No warning delivery,
+environment values. REST config warnings retain their string-array shape
+without the stderr prefix. No warning delivery,
 deduplication, reload, or readiness guarantee is added; invalid configuration
 continues to reject normally.
 Template definitions contain complete card types, workflows, and record declarations only; agents, routes, providers, compaction, server, and MCP remain global and references from the resolved definitions are validated against them.
@@ -1516,6 +1528,11 @@ Omitted `name` lists only entries targeted to the caller and returns the complet
 Supplied `name` loads only an entry targeted to the caller and returns `{success:true,data:{skill_name,skill_content}}`, where `skill_content` is the exact UTF-8 file text.
 The result contains no target metadata, delimiter, or `loaded` flag.
 A missing exact index is an optional-capability case: listing succeeds with `{success:true,data:{skills:[]}}`, named loading returns the generic `{success:false,error:string}` unavailable result, and absence is not cached or replaced by a created file.
+A protected, selected-config, physical-card or publication-shaped index source
+is refused before opening, including through aliases, for both list and named
+lookup. Refusal is a content-free failure, not an empty catalog or unavailable
+name. Listing does not check targets. Named lookup applies the same source
+checks to its selected target before opening it.
 A present malformed index, old-schema entry, duplicate name, invalid path, missing selected skill file, or other read failure returns that same generic failed ToolResult shape with its actionable error; there is no fallback, normalization, or skill-specific failure projection.
 A name absent from the caller's filtered catalog and a name targeted only to another role are both unavailable.
 
@@ -1588,9 +1605,8 @@ missing content fails at use; optional absence is null, not invented version zer
 
 The closed host allows exactly one selection descriptor and optional JSON-quoted
 body without retokenization. At/below 32768 raw UTF-8 bytes it is ordinary source
-JSON. Larger bodies become marked JSON-quoted previews of complete supplier-encoded/
-redacted display text, at most 8192 display bytes at each end. A redaction-shrunken
-display of at most 16384 bytes appears once without middle elision. Final quoting,
+JSON. Larger bodies become marked JSON-quoted previews of the supplier-encoded
+display, at most 8192 display bytes at each end. Final quoting,
 notice and host add bytes outside that allocation. Versionless links read latest
 effective content through bounded reads, never omitted history. Oversized exposure
 is excerpt, not full body or contiguous source slice. Full accepted bootstrap,
@@ -1603,16 +1619,17 @@ Latest descriptor-only source/exposure facts remain internal bookkeeping, not an
 automatically injected primary or summary ledger. They establish neither recall,
 delivery, acceptance nor write authority. Actual prompt/tool content and explicitly
 requested observation inspection remain available. Public current/history/protected `record_prompt` uses one shared server
-projection through the supplier's JSON-string encoding. Quoted/template-looking
-data stays text. The oversized prepass records actual transformed text for primary,
+projection of the supplier's JSON-string encoding. Quoted/template-looking
+data stays text. The oversized prepass records the actual encoded excerpt for primary,
 summary and protection; source hashes identify source, not display-byte equality.
-Inline masking consumes complete escaped-double-quoted secret values without wider
-non-secret advancement. This is pattern-based defense, not arbitrary-encoding secret
-detection. See [prompt handling](../architecture/prompts.md).
+See [prompt handling](../architecture/prompts.md).
 
 ### Historical instruction evidence
 
-Format-12 `activation_open.instructions` is strict. Prepared evidence contains
+The current conversation contract strictly validates `activation_open.instructions`.
+Recorded instruction evidence was introduced in conversation format 8; format 9
+added the required activation identity, card orientation, caller and parent direction
+fields for prepared evidence. Prepared evidence contains
 `role_text`, nullable `node:{node_id,text}`, `activation_id`, `caller`, `card` and
 `parent_direction`. Card ingress records full frozen node text, actual activation
 and `{cardId,cardType,title}`; global preparation has null card/node/activation/
@@ -1649,7 +1666,7 @@ human-authored; summaries gain no invented provenance. No category parsing or
 template matching is permitted.
 
 Current/incremental/tail/exact-history share positive public projection and separate
-role/node text filtering. UI distinguishes privacy-filtered recorded instructions,
+selection of role/node text. UI distinguishes projected recorded instructions,
 unavailable recording, start outside segment and non-model ingress; current loaded
 configuration remains a different inspector. Old/mixed contracts block; source
 completion authorizes no [state adoption](../runbook/state-adoption.md).
@@ -1724,12 +1741,12 @@ app log, invocation preparation, provider/tool call or state publication is perf
 Composition reuses the loaded compiled prompt registry: global Analyst/Oversight substitute
 the actual `formatVocabularySnippet`; workflow agents substitute the actual
 `describeNodeResultContract`, including configured outcomes and record gates. Fragments
-and placeholders resolve before each complete string passes `redactTextForOutbound`.
+and placeholders resolve to complete ordinary strings.
 Loaded image guidance is ordinary instruction prose, not pixel materialization. No disk
 recompile, default-template fallback, dynamic card/tree/focus context, tool definitions,
-private replay, wire bodies, provider/auth/environment data, source paths, admission hashes,
-prompt snapshot/revision or unredacted alternative is exposed. Safe configured instruction
-prose is not a promise that redaction can classify arbitrary prose as confidential.
+private replay, wire bodies, provider/auth/environment data, source paths, admission hashes
+or prompt snapshot/revision is exposed. Ordinary configured instruction prose
+is not scanned for possible credentials.
 
 Invalid params/query return 400; absent/unconfigured scope returns 404
 `{error:'Agent session not found'}`; an exact required card-read failure returns 503
@@ -1784,16 +1801,23 @@ Successful `GET /api/agents/:id/llm-exchange` returns exactly `{session_id,excha
 `session_id` is the selected Agent-session identity, and `exchange` is the strict provider-exchange projection.
 
 Current providers and executors return only constructor-created nominal action outcomes; they do not construct wire ToolResults.
-One settlement authority validates the nominal token, outbound-projects/redacts the fields, creates the strict success/failure ToolResult, and returns that exact result together with its canonical JSON bytes.
+One settlement authority validates the nominal token, projects the fields, creates the strict success/failure ToolResult, and returns that exact result together with its canonical JSON bytes. Producers apply explicit private-slot omissions before generic settlement; ordinary own JSON members and text are preserved. Malformed arguments without a concrete active-credential match can still take normal tool rejection and correction; provider refusal of an indivisible call with such a match is a separate pre-acceptance failure.
 All failed outcomes receive no evidence.
 The shared LLM invocation boundary records unsupported names as `unsupported_tool` and malformed/schema-invalid or already-cancelled calls as `rejected_before_execution` without executor entry. A typed argument-validation or response-packing failure thrown after executor entry is instead an executed failed result with no evidence. A returned execution result remains executed even if cancellation arrived meanwhile; only an entered throw identical to the signal's exact cancellation reason becomes synthetic `execution_failed`. Publication uncertainty, missing MCP installation, unrelated I/O, canonical corruption, and every other unclassified rejection propagate unchanged.
 
 Known external MCP discovery rejection (explicit JSON-RPC rejection, unsuccessful HTTP discovery/startup status, or premature stdio response closure) becomes an executed failed `mcp_server_control(start)` result with evidence `none` only after successful local containment and the runtime stop join. Diagnostics contain fixed stage/reason text and numeric status or finite JSON-RPC code, not remote messages. Unknown errors and failed containment remain unclassified failures; failed containment blocks replacement. Correction requires a separately authored new start call, never automatic retry, replay or rewriting the prior mate. HTTP containment does not terminate the remote server or undo its effects.
 
+A local MCP HTTP Fetch dispatch failure reports the operation without the
+native rejection text, endpoint or private cause. Discovery dispatch failure is
+an internal failure; invocation retains the named server's transport-error
+classification. This is separate from a received discovery response or remote
+tool result, whose ordinary content follows its own delivery contract. A local
+failure is not proof of no remote effect.
+
 Current inspection admits `get_card.id`, `get_tree.rootId`, and optional `list_cards.parent` only under the [exact card identity contract](#exact-card-identity-contract): `project` or a valid hierarchical non-root ID. Omitted `parent` means unrestricted discovery. Malformed IDs reject before executor entry without trimming, aliasing or normalization; a syntactically valid absent card instead enters execution and returns an ordinary failed not-found result. Successful result publication and subsequent admission permit correction in the same activation, not guaranteed continuation or retry. Strict failures in consumed canonical card heads, records or conversation indexes, unrelated I/O and publication uncertainty retain their escaping boundaries; they are not argument failures.
 
 Planner create/edit titles reject empty or whitespace-only input in the argument schema without trimming meaningful title bytes. Analyst/Planner creation and Planner editing reject supplied `priority` or `urgency` keys; neither is a current card field. `edit_card` retains its optional-title input and existing no-editable-field admission, not an implicit reopen. These invalid arguments settle before executor entry and do not fail the activation. Analyst create's missing dependency and depth denials, and delete's missing/root/running-subtree denials, are executed failed results with one denied audit; multi-root running admission precedes all deletions, so a blocked later root leaves earlier roots intact. The model may continue after those denials. Strict store corruption, survivor-dependency failures, and other unclassified domain errors are not generalized into denials.
-Successful `list_agent_sessions` and `list_processes_tool` data contain byte-packed `sessions` and `processes` pages. Successful `read_runtime_events` and `read_runtime_errors` data contain byte-packed `events` and `errors` pages whose page total is the selected newest tail and whose separate `total_lines` is the full matching retained line count. `read_agent_session` selects one byte-packed section: omitted or `section:'messages'` returns `{session,ownership,segment_id,segment_version,section:'messages',has_segment_context,total_visible_entries,messages}`, where `messages.total` is the selected last-N tail count; `section:'context'` returns the same metadata with `section:'context'` and a zero-or-one-item `context` page containing the complete current projected segment-context object, using ordinary JSON slices when necessary. Context accepts no `last_n`. All pages are fresh stateless observations, redact before packing, and measure the complete settled success envelope against `response_bytes`. Continuation positions do not confer a snapshot; consumers compare the returned exact segment identity across pages rather than trusting equal numeric versions.
+Successful `list_agent_sessions` and `list_processes_tool` data contain byte-packed `sessions` and `processes` pages. Successful `read_runtime_events` and `read_runtime_errors` data contain byte-packed `events` and `errors` pages whose page total is the selected newest tail and whose separate `total_lines` is the full matching retained line count. `read_agent_session` selects one byte-packed section: omitted or `section:'messages'` returns `{session,ownership,segment_id,segment_version,section:'messages',has_segment_context,total_visible_entries,messages}`, where `messages.total` is the selected last-N tail count; `section:'context'` returns the same metadata with `section:'context'` and a zero-or-one-item `context` page containing the complete current projected segment-context object, using ordinary JSON slices when necessary. Context accepts no `last_n`. All pages are fresh stateless observations, project before packing, and measure the complete settled success envelope against `response_bytes`. Continuation positions do not confer a snapshot; consumers compare the returned exact segment identity across pages rather than trusting equal numeric versions.
 
 `section:'diagnostics'` uses the same admitted strict current-segment read and
 common metadata, with a whole-item `diagnostics` collection. Select actual rows
@@ -1805,9 +1829,9 @@ message identity, timestamp, kind, role, round and message/block coordinates wit
 `origin:'segment_row'`, plus recorded tool/call identity where present. Activation
 items expose event/input ID and instruction availability; prepared metadata adds
 activation/node ID and recorded caller linkage, omitting role/node/parent text and
-card title with `instructions_omitted:true`. Other items contain a redacted
+card title with `instructions_omitted:true`. Other items contain a public
 UTF-8-safe prefix of at most 512 bytes, `preview_utf8_bytes`,
-`content_utf8_bytes` and `preview_complete`. Stable redaction spans are not split.
+`content_utf8_bytes` and `preview_complete`. UTF-8 scalar boundaries are preserved.
 These counts describe the complete public preview source, not private stored
 bytes. Failed tool results preview the error, successful results the public result
 JSON; both expose factual `success` and recorded `settlement_origin`. Calls and
@@ -1828,7 +1852,7 @@ failure, never hex slicing or identifier truncation.
 
 `section:'message',message_id` resolves an exact ID across current visible entries,
 not merely the default tail, and rejects `last_n`. It returns common metadata and
-a one-item losslessly packed `message` page with the unchanged public/redacted
+a one-item losslessly packed `message` page with the same public
 entry. Outside that possibly sliced entry, `entry_origin` is `segment_row` or
 `carried_synthesized_notice`; the latter also supplies
 `original_event_metadata:'not_available'`. Its epoch/round/ordering fields are
@@ -1888,7 +1912,7 @@ The append owner writes the settlement authority's exact canonical bytes and ret
 Analyst stores that returned result only after durable append and passes it unchanged to immediate REST results, whose live projection outbound-projects arguments only. Conversation invalidations supply live observation to other clients without activity fan-out.
 Successful restart no-continuation settlement likewise returns the authority-created facts before confirmation handling.
 
-Every bounded tool response is admitted against canonical bytes of the final post-outbound settled ToolResult, not an inner pre-redaction payload estimate.
+Every bounded tool response is admitted against canonical bytes of the final settled ToolResult, not an inner payload estimate.
 Current and immutable card summaries use one shared summary projector and therefore apply the same truncation and byte-fit decisions. Neither surface has a notification section.
 
 Provider completion owns canonical conversation publication and all writer observers, mandatory provider-exchange evidence publication, synchronous enclosing-owner handoff carrying the exact terminal input, and only then direct promise delivery.
@@ -1970,7 +1994,7 @@ There is no transaction, recovery generation, graph cursor, old-node inference, 
 
 The durable notification target is one `card_id`, and `queue_notification` is the only public agent-facing notification tool. It requires `card_id`, `kind`, `body`, and exact lowercase `urgency:'normal'|'urgent'`; roles and session IDs are not targets and urgency is not stored in `CardNotification`. The card type's configured designated recipient receives context through its card-scoped session regardless of which agent runs the current node.
 
-The exact denial outcomes are missing `{queued:false,reason:'missing_card',card_id}`, persisted terminal `{queued:false,reason:'terminal_card',card_id,status:'done'|'failed'|'cancelled'}`, closed current activation `{queued:false,reason:'activation_closed',card_id}`, and Oversight planning-ineligible `{queued:false,reason:'planning_ineligible',card_id}`. Confirmed success is `{queued:true,card_id,notification_id,body,interruption}`; `body` is the submitting call's own outbound-redacted text, not a queue read. Interruption is `not_requested`, `not_applicable`, `interrupted` with exact completed `stopped_card_ids`, or `suppressed` for cancellation/runtime ineligibility/stale ownership with exact completed-prefix `stopped_card_ids`. The closed result carries no winner discriminator because durable status may still be running. Saivage neither retries nor redirects that invocation. Analyst notification and non-record write/edit use runtime cancellation admission rather than intervention readiness; cancel also has no intervention-readiness requirement. Create, reorder, reopen, delete, reconfigure, and record mutation retain their operation-specific intervention readiness and audited denials.
+The exact denial outcomes are missing `{queued:false,reason:'missing_card',card_id}`, persisted terminal `{queued:false,reason:'terminal_card',card_id,status:'done'|'failed'|'cancelled'}`, closed current activation `{queued:false,reason:'activation_closed',card_id}`, and Oversight planning-ineligible `{queued:false,reason:'planning_ineligible',card_id}`. Confirmed success is `{queued:true,card_id,notification_id,body,interruption}`; `body` is the submitting call's own text, not a queue read. Interruption is `not_requested`, `not_applicable`, `interrupted` with exact completed `stopped_card_ids`, or `suppressed` for cancellation/runtime ineligibility/stale ownership with exact completed-prefix `stopped_card_ids`. The closed result carries no winner discriminator because durable status may still be running. Saivage neither retries nor redirects that invocation. Analyst notification and non-record write/edit use runtime cancellation admission rather than intervention readiness; cancel also has no intervention-readiness requirement. Create, reorder, reopen, delete, reconfigure, and record mutation retain their operation-specific intervention readiness and audited denials.
 
 Successful queueing acknowledges durable enqueue, not delivery. Only a node run by the designated recipient uses the append-before-remove delivery path at entry, ordinary tool continuation, applicable plain-text correction, and same-node `emit_result` arbitration. Recipient entry appends selected bodies before exact selected-ID removal. At an otherwise accepted recipient terminal candidate, a non-empty ordered pending set defeats the candidate without claim: append the paired failed result with reason `pending_notifications`, append exactly those bodies in order, append the resolved correction and reconsider instruction, then remove exactly the selected IDs only after all appends succeed. Append failure removes nothing; a crash after append and before removal may duplicate visible context.
 
@@ -1994,7 +2018,9 @@ recording never proves provider delivery or perception.
 
 `view_image({path,max_dimension?})` inspects one explicit PNG/JPEG in an ordinary
 project-relative path, `project:///`, `work:///`, or the caller's own-card
-`tmp:///` namespace. Record/system URLs, directories, outside-resolved paths,
+`tmp:///` namespace. Selected configuration and publication-shaped names are
+not image sources (see [workspace content admission](#workspace-discovery-and-provider-facing-tool-evidence)).
+Record/system URLs, directories, outside-resolved paths,
 secret/hidden/internal/attic paths remain refused by workspace admission. `read`
 remains text/directory-only; commands mentioning image paths attach nothing.
 Custom named agents opt in rather than inheriting capabilities from their names.
@@ -2125,7 +2151,7 @@ and returns them unmodified. Displayed source dimensions describe fetched bytes.
 Limits are 32 MiB/40M source pixels, with unsupported/animated/corrupt input refused.
 Both Files operations preserve pre-read lexical/resolved-path/card boundaries;
 config/auth/private/conversation/attic aliases never become raw binary access.
-Text/JSON/Markdown redaction/copy remain unchanged. Bearer headers, bounded JSON
+Text/JSON/Markdown display and copy use the received view. Bearer headers, bounded JSON
 failures, abort/late-response handling and viewer-local revoked object URLs apply;
 no token URL, cache, persisted derivative or durable-format change is introduced.
 
@@ -2229,7 +2255,7 @@ Direct domain cancellation is for verified nonrunning/stopped work under lifecyc
 Analyst record mutation has a separate exhaustive `analystRecordEditEffect`: backlog, changed, running, and stopped preserve their status; blocked, done, and failed reopen to changed; cancelled rejects.
 For changed, stopped, and reopening targets, record-specific propagation shares one target-inclusive path through the first running card (inclusive), or through root if none is running. Only encountered blocked, done, or failed cards transition to changed; already-changed targets and ancestors receive no repeated changed transition. It attempts an ordinary change notification to the edited target and each ancestor whose compiled `permittedChildTypes` is nonempty, including the first running ancestor when child-capable, then stops there. Cancelled ancestors are not reopened; the runtime notification owner retains authority to refuse notification.
 Each genuinely accepted edit or whole-record write may add its own fresh advisory notice, even when earlier notices remain queued. Per-call recipients remain unique, with no cross-call deduplication, retry, delivery acknowledgement, or guaranteed delivery/action. Preserving lifecycle does not suppress record versions or notification card versions. Propagation creates no activation and retains ordinary refusal and partial-report semantics. Backlog still notifies only child-capable ancestors, not the edited target; running still notifies only the target.
-Analyst mutation owners supply a direct edit summary to generic or record-specific changed propagation. After lifecycle effects, propagation redacts and bounds that summary to 1000 characters and constructs `Card changed: …` notices with fresh UUIDs, timestamps, and `source: 'card_changed'`. Stored notification source strings remain opaque historical provenance; earlier source values remain readable and are not reinterpreted as current instructions or a separate correction API.
+Analyst mutation owners supply a direct edit summary to generic or record-specific changed propagation. After lifecycle effects, propagation masks protected paths, normalizes whitespace and bounds that summary to 1000 characters before constructing `Card changed: …` notices with fresh UUIDs, timestamps, and `source: 'card_changed'`. It does not guess secrets from assignments or ordinary text. Stored notification source strings remain opaque historical provenance; earlier source values remain readable and are not reinterpreted as current instructions or a separate correction API.
 Changed does not relax conjunctive record admission: stopped or settled-paused runtime intervention readiness, exact linked target, writer glob, every operation-required tool, applicable card-agent scope, and no existing workflow draft for Analyst mutations remain required. Cancelled targets and open workflow drafts remain denied without stealing or discarding the draft.
 The first-class Analyst `reopen_card` mutation is admitted only while intervention-ready for an existing target whose current status is exactly blocked, done, or failed.
 It edits no content and delegates target-to-ancestor reopening and notification to normal changed propagation.
@@ -2340,7 +2366,7 @@ Lost group authority (including EPERM or failed signal dispatch) is sticky. The 
 
 Current process evidence independently records group tracked/absent/unverifiable (tracked is not certified liveness), its first diagnostic, actual leader exit code/signal/time, and first leader error/time. Child error is not exit -1. Each stdout/stderr records open, EOF, or close without EOF; interactive streams are not_captured by the runner. First capture-error diagnostics are independent: EOF or an open stream can coexist with capture failure. Later actual events enrich copied snapshots without restoring authority or successful completion. Known capture errors retain their original rejection precedence; later errors remain visible to new waits. No uncertainty-driven stream destruction or drain timeout is added.
 
-Unavailable command tools return the existing bounded redacted failed result without successful data, identifying the process and known facts and directing operator service-level intervention, never ownership takeover. Unavailable wait rejection does not trigger automatic kill. Strict successful command status/payload remains unchanged. API and successful `list_processes_tool` queries share one redacted evidence projection; query success is not process success. Optional status filtering admits unavailable, complete/sliced pages remain byte bounded, and `get_status.runningProcesses` counts only running. Retained list data remains a generic recorded observation: omitted old evidence stays unrecorded; canonical readers/current-primary composition never reinterpret it through today's required API schema.
+Unavailable command tools return a bounded failed result without successful data, identifying the process and known facts and directing operator service-level intervention, never ownership takeover. Unavailable wait rejection does not trigger automatic kill. API and successful `list_processes_tool` queries share the typed evidence projection; ordinary observations are not scanned. Query success is not process success. Optional status filtering admits unavailable, complete/sliced pages remain byte bounded, and `get_status.runningProcesses` counts only running. Retained list data remains a generic recorded observation: omitted old evidence stays unrecorded; canonical readers/current-primary composition never reinterpret it through today's required API schema.
 There is no scope/group scan, tombstone, historical-ID set, retry, or repair path.
 
 Process presentation normally has one owner-visible lifetime: launch, live or unconsumed result, final owner consumption, then retirement. Foreground `run_command`, terminal `wait_process`, and confirmed `kill_process` copy the terminal record and form their result before retiring it; terminal capture failure is likewise consumed and then reported unchanged. `wait:false`, a running `timeout_ms:0` inspection, and a timed-out running wait do not retire the presentation: that outstanding result remains available for a later wait or kill. Closing the exact direct scope is the final consumer for all residual terminal presentations and joins every eligible settlement even when another rejects, retires eligible entries, and then propagates the first settlement rejection. Scope-tree containment joins confirmed group absence and both readable drains for exactly its successfully stopped selections, retires those presentations, then propagates the first ordinary terminal-settlement rejection. Failed or unconfirmed groups, unrelated scopes/categories, and previously naturally completed presentations outside that selection remain present. Already-entered waits and kills retain their captured terminal record and output despite retirement; publication uncertainty is fatal without retirement or follow-up.
@@ -2383,9 +2409,9 @@ Missing transport fields, cross-transport fields, unknown fields, relative or ma
 `timeout_ms` is its sole wait timeout; there is no inactivity-timeout input.
 Every successful `run_command`, `wait_process`, and `kill_process` has data exactly `{process_id,exit_code,status,stdout,stderr,stdout_complete,stderr_complete,stdout_url,stderr_url,stdout_bytes,stderr_bytes}`. `process_id` is exactly `proc-` plus twelve lowercase hexadecimal digits. Each URL is a canonical query/fragment-free `work:///processes/<process_id>/{stdout,stderr}.log` or `work:///cards/<card-id>/processes/<process_id>/{stdout,stderr}.log`; card IDs satisfy the current card grammar, the decoded process segment equals `process_id`, and both URLs name the same card/non-card directory. `stdout_bytes` and `stderr_bytes` count the exact raw captured buffers.
 
-Each stream is read once as one buffer. Streaming UTF-8 decoding preserves an initial BOM, omits an incomplete final code point, and otherwise uses ordinary replacement decoding. Complete decoded text is redacted before selecting the largest shared-certified code-point endpoint under both 2,048 UTF-8 bytes and 30 lines; newline terminates a line, a nonempty final segment is a line, the thirtieth newline is included, and CR in CRLF remains text. The two heads and flags are independent. A flag is true only when no raw suffix was buffered and the emitted prefix is the complete redacted decoded capture; redaction itself does not make a complete capture partial.
+Each stream is read once as one buffer. Streaming UTF-8 decoding preserves an initial BOM, omits an incomplete final code point, and otherwise uses ordinary replacement decoding. The head uses the largest scalar-safe endpoint under both 2,048 UTF-8 bytes and 30 lines; newline terminates a line, a nonempty final segment is a line, the thirtieth newline is included, and CR in CRLF remains text. The two heads and flags are independent. A flag is true only when no raw suffix was buffered and the emitted prefix is the complete decoded capture. The complete settled response budget still applies.
 
-`validateProcessToolResult()` in `src/contracts/process-result-validation.ts` is the singular producer/current-primary semantic acceptance owner. It strictly parses the data, requires both heads to be already stable complete outbound projections, and measures exactly one `settledSuccessBytes(data)` canonical successful provider envelope with both URLs; that complete pre-omission envelope must not exceed 32,768 UTF-8 bytes and its settled data must canonically equal the accepted data. A canonical identity or URL that makes fixed metadata too large fails rather than being shortened. This measurement is not a byte claim about the originally retained row serialization: the independent tool-row result hash still binds the original content, while harmless key order, escaping, and whitespace differences remain acceptable when current semantics pass.
+`validateProcessToolResult()` in `src/contracts/process-result-validation.ts` is the singular producer/current-primary semantic acceptance owner. It strictly parses the data, including each head's UTF-8 byte and line limits, and measures exactly one `settledSuccessBytes(data)` canonical successful provider envelope with both URLs; that complete pre-omission envelope must not exceed 32,768 UTF-8 bytes and its settled data must canonically equal the accepted data. Scalar-safe cuts are made when producing the heads; validation does not require a stable-prefix certificate. A canonical identity or URL that makes fixed metadata too large fails rather than being shortened. This measurement is not a byte claim about the originally retained row serialization: the independent tool-row result hash still binds the original content, while harmless key order, escaping, and whitespace differences remain acceptable when current semantics pass.
 A terminal result is consumed after result formation and its ID leaves current process observation; background and timed-out running results remain outstanding for later consumption or scope closure.
 A missing or empty cwd and canonical `project:///` select the project root; plain relative cwd values are project-relative and contained; native absolute cwd values resolve directly with the same execution authority as a system URL naming that destination; `project:///...` selects a contained project descendant; and `system:///` or `system:///...` selects the system root or descendant.
 Scoped URL classification precedes native filesystem resolution. Malformed scoped URLs, scoped URL query/fragment cwd values, unknown scoped schemes, and the `record`, `tmp`, `work`, and `cardwork` schemes fail before launch. Colon, percent, query and fragment characters in native absolute filenames are filesystem characters, not URL syntax. Relative and explicit project paths retain parent-segment and escaping-symlink rejection; native absolute paths use ordinary native normalization. OS accessibility failures retain ordinary runner behavior.
@@ -2410,16 +2436,20 @@ Raw output-readable `error` events and ordinary output append-open failures are 
 
 Workspace `read.read_mode` supports only `auto` and `text`; it controls the workspace tool's scoped text reads and is not the web fetch option.
 Separately, `webfetch.read_mode` also supports only `auto` and `text`.
-Ordinary web content fetches retain the 500,000-byte default and 1,000,000-byte hard `max_bytes` ceiling, existing text inference, binary metadata, and save behavior. Every path except a successful no-save text response fails immediately with the existing max-bytes error when a delivered byte beyond the ceiling is observed, before HTTP status or body classification can supersede it. A successful no-save text response instead retains at most the raw ceiling and sets `fetch_truncated:true` only after positively reading an additional body byte; equality, `Content-Length`, decoding, redaction, or head omission never imply fetch truncation.
+Ordinary web content fetches retain the 500,000-byte default and 1,000,000-byte hard `max_bytes` ceiling, existing text inference, binary metadata, and save behavior. Every path except a successful no-save text response fails immediately with the existing max-bytes error when a delivered byte beyond the ceiling is observed, before HTTP status or body classification can supersede it. A successful no-save text response instead retains at most the raw ceiling and sets `fetch_truncated:true` only after positively reading an additional body byte; equality, `Content-Length`, decoding or head omission never imply fetch truncation.
 `metadata_only` performs the same guarded GET, redirect validation, final-status, final-URL, and selected-header handling but never acquires or reads a response-body reader; it awaits cancellation of every discarded redirect body and the final body before returning metadata.
+Websearch skips final destination URLs (direct or decoded search redirects) with
+nonempty userinfo. Omitted hits do not consume the hit limit; retained hits keep
+their order, ordinary title/snippet text, and destination query and fragment.
+This is result selection, not Webfetch request admission.
 Every invocation URL removes userinfo, query values, and fragments through the typed URL projector.
 Every successful metadata-only, binary, no-save text, save, redirect-final, and Analyst brief-write result contains only `redacted_url`, never a raw `url`; durable call rows follow that same redaction.
 
-A successful no-save text result has exactly `{kind:'text',redacted_url,status,headers,head,head_utf8_bytes,redacted_text_utf8_bytes,fetched_text_utf8_bytes,head_complete,fetch_truncated,content_url?}`. `fetched_text_utf8_bytes` counts the complete normalized unredacted text retained by the fetch, `redacted_text_utf8_bytes` counts that text after one complete outbound text-redaction pass, and `head_utf8_bytes` counts the returned already-redacted head. All are safe nonnegative integers; the head count equals its actual UTF-8 bytes and cannot exceed the redacted total. `head_complete` is true exactly when those two counts are equal, in which case `content_url` is forbidden; an incomplete head has a strict smaller count and requires the exact canonical `work:///tmp/stash/webfetch-<positive-decimal-timestamp>-<16-lowercase-hex>.txt` URL. That file contains the complete normalized unredacted retained text and has exactly `fetched_text_utf8_bytes`; later work reads apply ordinary outbound text defense.
+A successful no-save text result has exactly `{kind:'text',redacted_url,status,headers,head,head_utf8_bytes,redacted_text_utf8_bytes,fetched_text_utf8_bytes,head_complete,fetch_truncated,content_url?}`. Both total byte fields count the same complete normalized retained text; `head_utf8_bytes` counts the returned prefix. All are safe nonnegative integers. `head_complete` is true exactly when the head count equals the total, in which case `content_url` is forbidden; an incomplete head has a strictly smaller count and requires the exact canonical `work:///tmp/stash/webfetch-<positive-decimal-timestamp>-<16-lowercase-hex>.txt` URL. The stash contains the complete normalized retained text, not the unfetched remote remainder.
 
-Normalization uses UTF-8 replacement decoding and preserves an initial BOM. At natural EOF, malformed or incomplete terminal input produces U+FFFD. At a positively observed artificial raw ceiling, streaming decode is deliberately not flushed, so an incomplete valid code point bisected by that ceiling is omitted rather than fabricated as U+FFFD. If replacement decoding expands normalized UTF-8 beyond effective `max_bytes`, the operation fails before publication. Complete normalized text is redacted once before slicing. The redaction owner certifies final-text prefix endpoints: recognized JSON, YAML, escaped-JSON, credential-literal, bearer, assignment, and URL-query matches are indivisible, a changing final-text match lowers the maximum stable endpoint to its start, and surrogate pairs are never bisected. The complete branch additionally requires a certified full endpoint; no repeated redaction or fixed-point interpretation exists. Consequently the longest permitted head can be empty while honestly incomplete.
+Normalization uses UTF-8 replacement decoding and preserves an initial BOM. At natural EOF, malformed or incomplete terminal input produces U+FFFD. At a positively observed artificial raw ceiling, streaming decode is deliberately not flushed, so an incomplete valid code point bisected by that ceiling is omitted rather than fabricated as U+FFFD. If replacement decoding expands normalized UTF-8 beyond effective `max_bytes`, the operation fails before publication. The head does not split a Unicode scalar.
 
-`max_inline_bytes` defaults to 100,000 and clamps to `1..effective max_bytes`; it limits redacted-head UTF-8 bytes and has no line-count limit. The actual head may be smaller for certification or envelope fit. The complete canonical settled success `ToolResult` is at most 1,000,000 UTF-8 bytes. Packing measures actual generic settlement, chooses the longest certified prefix fitting both limits, and fails before publication when fixed metadata cannot fit. A stash is published only for the admitted incomplete result. Status, selected headers, binary/save/write identities, generic result settlement, and opaque historical-result interpretation remain unchanged.
+`max_inline_bytes` defaults to 100,000 and clamps to `1..effective max_bytes`; it limits head UTF-8 bytes and has no line-count limit. The complete canonical settled text success `ToolResult` is at most 1,000,000 UTF-8 bytes. Packing measures actual settlement, chooses the longest scalar-safe prefix fitting both limits (possibly empty for an incomplete result), and fails before publishing a stash when fixed metadata cannot fit. A stash is published only for the admitted incomplete result. Status, selected headers, binary/save/write identities, generic result settlement, and opaque historical-result interpretation remain unchanged.
 
 Filesystem write, edit, and preauthorization share one resolved write gate.
 Plain, `project:///`, and `system:///` spellings cannot write into the project `.saivage` directory, including redirects through existing ancestor links to missing leaves. `work:///` remains read-only evidence. The narrow filesystem exceptions are `tmp:///` for the exact owned tmp area (without symlink redirects) and [`cardwork:///`](#managed-card-workspace-addresses) for admitted ordinary files in the bound card's workspace. Neither a native spelling nor a legacy alias carries that authority. Component-safe destination comparison does not block siblings such as `.saivage-other`. Record mutation rules, native source-write admission, exact edit matching, replacement counts and replace-all behavior, and project-only patch checks remain in force.
@@ -2739,15 +2769,17 @@ attempt uses the actor's actual preceding-attempt count, not pass-local zero. Ac
 HTTP status is null until a response is observed; any embedded status is separate.
 Structured provider codes are ephemeral, not inferred from error prose.
 
-The private `failed-provider-request-diagnostic` family uses `format_version:4`
-and `privacy_policy:failed-provider-request-privacy-2`. Its strict `failure_kind`
+The private `failed-provider-request-diagnostic` family uses `format_version:5`
+and `privacy_policy:failed-provider-request-privacy-3`. Its strict `failure_kind`
 enum includes `server_overloaded` and `body_read_error`; a native read code is
 not `provider_code`.
 It has no runtime reader/index; retained captures remain unconsumed. Its historical
 source change is recorded in the format reference, not a current conversation or
 shared-envelope version claim. Each document
 discloses raw/stored UTF-8 byte counts and SHA-256 hashes,
-`exact|redacted|omitted` body fidelity, reencoding and counted omissions. The stored
+`exact|reencoded|redacted|omitted` body fidelity: byte identity, serialization-only
+change, retained privacy change, or no body, respectively. `reencoded` is true
+for a retained changed representation. The stored
 hash covers the decoded `stored_body` string, not JSON escaping or the whole file.
 Projection explicitly selects Chat or Responses/Codex protocol positions. Native
 messages retain role/status and string content or ordered visible content blocks;
@@ -2757,23 +2789,32 @@ citations), unknown items/content and every other native extension are omitted.
 Unknown extension keys are not echoed: `_diagnostic_omitted_extensions` is a fixed
 aggregate marker. Omitted array subtrees keep their original positions. Native
 images become one fixed image placeholder without traversing pixels/references.
-Root Responses conversation/previous-response references are omitted explicitly.
+Root Responses/Codex `conversation` and `previous_response_id` references
+and the Codex root `prompt_cache_key` are omitted explicitly.
 Ordinary instructions, tool schemas and application JSON retain their shape/order;
 `type`, `id`, `file_id` and replay-shaped keys there have no native authority.
-Structured auth/header/cookie/environment/config and image-payload fields remain
-private; text receives data-URL and outbound redaction, including the active credential.
-Only protocol-known serialized tool arguments are decoded once, projected as ordinary
-JSON and reencoded once; invalid/non-string arguments are wholly omitted without raw
-fallback. JSON-looking prose and result strings are never decoded.
+Transport headers, config and auth profiles are not inputs to capture. Projection
+protects image/data-URL positions and matches the exact nonempty active credential
+in owned names and strings before clipping. An affected scalar or member is
+omitted if projection cannot remove the match. It does not classify ordinary
+JSON fields by name.
+Native serialized arguments are decoded once and projected by original tool
+identity: MCP register/replace applies its private connection rules; Webfetch
+applies its URL rule. Unprojectable slots are omitted without raw fallback.
+Native Chat tool `content` and Responses/Codex `function_call_output.output`
+strings (or the leading `input_text.text` metadata in typed output) likewise
+decode their settled object once and reserialize it. Other typed blocks project
+as content. Invalid metadata is omitted; unidentifiable framing omits the
+output. Ordinary JSON-looking prose is not decoded.
 `private_replay` counts each wholly omitted native subtree or extension/reference field
 once (an annotations array is one field); `images` counts each omitted native image or
 ordinary image-payload field once. Hidden descendants are not traversed or counted.
-Successful argument projection counts reencoding separately from invalid omissions;
-text/structured redaction counts actual changes without reprocessing leaves.
-Retained format-1 files remain untouched and do not satisfy policy-2 privacy; there
-is no automatic conversion, scan or disposal. Nonprivate order, instructions and
-labeled material remain. Redaction is not exhaustive secret
-certification: sensitive project/prompt text and unusual encoded secrets may remain.
+`tool_arguments_reencoded` and `tool_results_reencoded` count successful
+slot serialization separately from `unprojectable_tool_arguments`,
+`unprojectable_tool_results` and actual `text_redactions`. Projection counts
+are retained if the envelope cap later omits the body; no projection runs for
+raw-body overflow. Earlier captures remain under their own contracts without
+conversion, scan or disposal. Ordinary sensitive text can remain.
 Neither hashes nor transport submission prove provider receipt or a replayable request.
 
 Known diagnostic preparation/prepublication failures emit only fixed local notices
@@ -2801,7 +2842,7 @@ Conversation indexes and indexed segments remain their separate durable authorit
 Every exact consuming owner of app-log, provider-evidence and current-conversation JSONL validates the complete retained prefix before discarding an identifiable unterminated final physical suffix. A present empty file or a file without a complete prefix fails unchanged. The suffix may include interrupted UTF-8 or parseable JSON without its terminating newline; every complete malformed envelope, blank line, unsupported format, invalid row, identity/transition/duplicate-ID error, or independent row-policy hash mismatch prevents truncation and remains present. The owner truncates the exact file to the validated byte offset, fsyncs, closes once, and returns that already validated projection without rereading. Open failure is ordinary; failure from truncation onward is publication-unknown and fatal before any follow-up effect. This applies at ordinary API/tool use as well as existing selected startup consumption, not through a sweep or repair command. Card/record heads and immutable JSON documents gain no truncation permission.
 The shared conversation loader applies this rule to the indexed current version even when selected through a historical route. Older indexed segments are immutable strict reads: an unterminated historical segment is unavailable without mutation. Indexes, identity, configuration, process text logs, unlinked namespaces, and temporary files gain no truncation permission.
 First-segment and compaction publication use the shared first-envelope publisher: one `lstat` of the exact selected segment refuses every present object, including a dangling symlink, without inspecting it; only `ENOENT` admits publication. One fresh UUID same-directory temporary is exclusively opened, written/fsynced/closed, renamed to the exact segment, then its parent is opened/fsynced/closed. Successful segment directory synchronization precedes a separate cumulative-index replacement with its own fresh temporary; only successful index publication grants discoverability and permits freshness hints. Target admission, temporary allocation/open/write/zero-progress/fsync/close failures retain their ordinary exact errors. The segment rename attempt and every subsequent parent-sync failure are publication-outcome-unknown and reach the existing fatal boundary unchanged; index replacement retains the same phase distinction. Every failure ends that publication attempt immediately, without follow-up read, close-after-failure, retry, cleanup, or reconciliation. An unindexed allocation remains ignored forever. These ordered publications are not a transaction and provide no crash-loss guarantee. The publication alignment alone changes neither the current format nor adoption requirements for independently incompatible cutovers.
-Conversation index, ordinary/compacted genesis, and segment envelope all use strict format 13. Earlier formats and removed fields are rejected, not migrated. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
+Conversation current/previous index, ordinary/compacted genesis, and segment envelope all use strict format 14. It includes the nested refusal marker version 2 and the process-head grammar consumed again when composing primary input. Earlier or mixed formats are rejected, not migrated. GC projects only its existing required current selections; repair uses only its existing exact previous/indexed-predecessor scope. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
 Canonical JSON still recursively orders object keys by JavaScript string/code-unit comparison, preserves array order and ordinary JSON.stringify behavior including numeric integer-index enumeration, and performs no Unicode normalization or locale collation. Shared synchronous browser-safe SHA-256 and canonical-value hashing remain for independent contracts: tool-row `template_sha256`, `call_policy_sha256`, `result_content_sha256` and settled evidence; per-block replacement/evidence and orientation hashes; admitted request bytes/hash and capability/recovery bindings; identity generation, card/record artifacts, tool observations, MCP revisions, and external backup fingerprints. Their exact inputs and validation remain unchanged.
 Complete malformed or invalid canonical data remains unchanged and fails.
 There are no repositories, caches, queues, registries, transactions, scans, orphan adoption, or compatibility readers. Only explicit exact-canonical-path repair/wholesale own-root attic moves described above are permitted; normal orphan handling remains forbidden.
@@ -2810,7 +2851,7 @@ The application log `.saivage/logs/app.jsonl` contains event, control-action and
 body-free external-tool-call rows under the [exact app-log vocabularies](#exact-app-log-vocabularies).
 Identity and time exist only in each lane payload. Error membership is explicitly `runtime_diagnostic`, `runtime_actionable_error`, and failed `mcp_tool_invocation`; informational `operator_runtime_control` rows, including rejections, are not Errors.
 The writer's sole boundary accepts the project root, lane, and synchronous preparation closure.
-It first performs identity/time construction, centralized outbound redaction or audit projection, authoritative validation, and serialization.
+It first performs identity/time construction, source-owned outbound or audit projection, authoritative validation, and serialization.
 It then reads exact bytes for tail admission: on a clean newline-terminated stream only the final envelope is validated, without a whole-history uniqueness preflight. A torn tail instead requires the owner's full retained-prefix semantic validation and permitted truncation before append; present empty or no-prefix files fail unchanged. A missing target is admissible.
 Explicit reads validate the complete app-log sequence, including external receipts,
 before optional lane filtering. Duplicate logical IDs across all row types fail
@@ -2928,7 +2969,7 @@ Non-record Analyst `write` and `edit` use this runner with ordinary runtime canc
 Control-action append failure propagates directly without read, retry, repair, or a second append attempt.
 This Analyst settlement runner is the only current production control-action producer.
 `/api/control-actions` strictly validates the complete stream before optional `card_id` and `since` narrowing and newest-first sorting; it applies no actor or validity filtering.
-Valid historical rows, including rows whose actor is `planner`, remain readable and are returned unchanged apart from the shared outbound redaction projection.
+Valid historical rows, including rows whose actor is `planner`, remain readable through the normal public projection.
 
 Agent identity is configuration-defined.
 Each `agents.<name>.model_route` references one `models.routes` entry; temperature and maximum output tokens belong to that route.
@@ -3031,8 +3072,11 @@ All non-prefix LLM context is one typed `ContextBlock` with four orthogonal axes
 The axes never encode one another and there is no visibility flag.
 Latest-snapshot selection is by last composition order per key.
 The Analyst project orientation is exactly one `activation_local` `latest_snapshot` block keyed `analyst.project_tree`: a deterministic bounded compact tree rendered under the orientation and title-preview byte limits in the [exact context and compaction limits](#exact-context-and-compaction-limits) as compact JSON serialization with UTF-8-safe title previews, running-branch expansion, the exact active path, deterministic wide-parent aggregates, an explicit fresh-observation query marker, and a mandatory root/active-path skeleton whose overflow rejects preparation with `AnalystOrientationBudgetError`; its constants are sized so the mandatory skeleton of the maximal structural running chain — the project root plus the full depth in the [exact card identity contract](#exact-card-identity-contract) — fits at allocation-derived identifiers, schema-bounded type-name length, and ordinary config-defined type cardinality. Valid wide type aggregates may still exceed that budget. This typed overflow permits a later explicit fresh submission, not more omission or truncation; topology/current-card inconsistencies and a final rendered-budget invariant failure remain strict poisoning failures.
-The builder applies existing outbound text redaction to each complete title before its UTF-8-safe preview. `title_bytes` counts the displayed redacted prefix's UTF-8 bytes, and `title_truncated` compares that prefix with the full redacted title. Title previews remain limited to 128 bytes and the complete rendered JSON to 8192 bytes; optional-child admission measures the actual redacted rendering, so redaction can change which children fit. Canonical card titles remain unchanged.
-Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{card_id,version_seq}` pairs for the complete strict observation, including omitted cards, plus runtime `{status,current_card_id}`. This unchanged identity/version/runtime commitment contains no title bytes and remains version-sensitive. Separately, the composer-verifiable `contentSha256` hashes the actual final redacted JSON bytes; callers supply neither hash.
+The UTF-8-safe title preview uses ordinary title text. `title_bytes` counts
+the displayed prefix bytes and `title_truncated` compares that prefix with
+the complete title. Title previews remain limited to 128 bytes and the complete
+rendered JSON to 8192 bytes; optional-child admission measures the actual rendering.
+Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{card_id,version_seq}` pairs for the complete strict observation, including omitted cards, plus runtime `{status,current_card_id}`. This unchanged identity/version/runtime commitment contains no title bytes and remains version-sensitive. Separately, the composer-verifiable `contentSha256` hashes the actual final JSON bytes; callers supply neither hash.
 
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
 `text` and `model_repair` are direct primary-and-summarizer content; a non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` is a model-facing synthetic system notice, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
@@ -3043,14 +3087,24 @@ Each new Responses private row records the successful candidate's required `prod
 
 Before canonical request serialization, hash, measurement and admission, each Responses candidate compares every private row's producer independently. Equal identity replays all original native items unchanged. Different identity omits only a whole `reasoning` object with its own `encrypted_content` property, including that item's summary; nonencrypted reasoning and all other native items remain unchanged and ordered. Native assistant text coexisting with a function call, function name/arguments/call ID, and the later matching result survive exactly once. Generic and synthetic history remain unchanged. Normal routing/failover remains available; successful alternate output records the alternate's identity. Requests and retries do not mutate durable rows or reuse another candidate's projection.
 
+Before accepting a completion, the attempt refuses an exact nonempty active
+credential match in indivisible native replay material or selected executable
+call IDs, names or arguments. Checks include native JSON names/string values,
+the selected serialization and assembled visible text for native replay, and
+raw argument strings and individually decodable JSON string tokens in the
+argument encoding, even in malformed input. No syntax error alone establishes a
+match. Refusal is `provider_protocol_error` with one failed exchange and no
+accepted call, assistant row or replay mate; no tool runs. Accepted native
+material retains the original replay contract without patching or dropping items.
+
 Retained private tail rows preserve exact content/producer, including mixed producers.
 Covered bundles follow ordinary summary/declared omission; private bytes/producer
 metadata enter no summary source/prose. The identifier is absent from public
 transcript/context/tools, request metadata/headers, exchange evidence and app logs.
-Before public hiding, strict consumption rejects absent/non-string/invalid producer
-identity even in otherwise format12 data from that historical producer-identity
-cutover. Current conversation format13 is recorded in the
-[format reference](../architecture/durable-format-changes.md). This independent incompatible payload
+Before public hiding, strict consumption rejects absent, non-string or invalid producer
+identity. The earlier producer-identity incompatibility also affected otherwise
+format12 data; the [current source baseline](../architecture/durable-format-changes.md#current-source-baseline)
+records today's conversation format. This independent incompatible payload
 needs the [external-adoption decision](../runbook/state-adoption.md#explicit-external-offline-migration),
 never runtime inference/backfill. External conversion must establish provenance or block.
 
@@ -3170,9 +3224,11 @@ cancellation remains request-local and does not prove remote execution stopped.
 
 MCP lifecycle uses `mcp_server_control({serverName,action:'start'|'stop'|'restart'})`
 and read-only `mcp_tools({serverName,toolName?})`, strict nonempty names and no extra
-fields. Discovery returns current names/descriptions and exact input schemas through
-outbound redaction and runtime connection `bindingId`/catalog `catalogId` together from one snapshot; optional exact tool selection avoids catalog overflow. If redaction would alter an input schema, discovery fails rather than advertising altered validation. More than
-1 MiB fails explicitly, including a single oversize schema; no schema truncation.
+fields. Discovery returns current names/descriptions, exact input schemas and
+runtime connection `bindingId`/catalog `catalogId` from one snapshot. Optional
+exact tool selection avoids catalog overflow. Ordinary own schema members are
+preserved. A result above 1 MiB fails explicitly, including a single oversize
+schema; there is no schema truncation.
 Discovery grants neither invocation nor control. Unknown owners/config entries fail
 explicitly; stopped/not-ready discovery exposes no phantom capabilities.
 
@@ -3264,7 +3320,7 @@ after refresh. Remote schemas remain discovery data, not native prepared tools;
 the model must discover and author a new call after a stale rejection. Notifications,
 native projection and atomic remote-catalog guarantees remain out of scope.
 
-Stdio `processId` correlates with the shared runner's `mcp:<name>` runtime-owned `service_infrastructure` launch, not an OS PID or transferable capability. Protocol streams are `not_captured`; ordinary activation/session-owned `wait_process` and `kill_process` remain denied. MCP stop/unregister and application cleanup own settlement and termination. Natural terminal consumption retires the ID. HTTP has no local process ID; disconnect contains local requests only, not the remote target. Arbitrary already-running process attachment is unsupported. Env values are structurally suppressed and URL/command secrets redacted in supported observations; Files refuses the connection-definition file and resolved aliases.
+Stdio `processId` correlates with the shared runner's `mcp:<name>` runtime-owned `service_infrastructure` launch, not an OS PID or transferable capability. Protocol streams are `not_captured`; ordinary activation/session-owned `wait_process` and `kill_process` remain denied. MCP stop/unregister and application cleanup own settlement and termination. Natural terminal consumption retires the ID. HTTP has no local process ID; disconnect contains local requests only, not the remote target. Arbitrary already-running process attachment is unsupported. Supported projections protect connection env values and the HTTP URL slot; Files refuses the connection-definition file and resolved aliases.
 
 Authenticated `POST /api/mcp/servers/:name/start` and `/stop` have strict empty object
 bodies, no commands/args/env, and successful `{serverName,status:'running'|'stopped',toolCount}`.
@@ -3302,7 +3358,7 @@ received schema, including declarations and extensions; discovery does not prune
 The negotiated protocol remains `2025-06-18`; this boundary adopts the explicit
 schema-language rule clarified in MCP `2025-11-25`, not a claim that June specified it.
 
-Native MCP production reuses the strict format-13 ordered-content contract
+Native MCP production reuses the strict conversation contract for ordered content
 without changing descriptor/layout or retained-data interpretation. Historical
 ordinary MCP data stays opaque, never normalized into native content. Configured
 runtime lifecycle/discovery uses the same retained owners; the pinned browser recipe
@@ -3310,25 +3366,44 @@ is in the runbook. Neither native production nor recorded descriptors prove mode
 
 ## Workspace discovery and provider-facing tool evidence
 
+Raw workspace content and projected configuration are separate routes.
+The selected Saivage config, including a custom path or alias, is identified
+from its admitted lexical or real path, not extension or file content. An
+indeterminate required identity does not authorize opening it. `read` retains
+normal path and type dispatch and refuses its regular-file content; direct
+`grep` refuses a matched protected file after scope, type and include handling,
+and recursive grep skips the file without scanning. The reserved publication
+basename follows the same typed-file decisions. Missing and directory behavior
+is not changed; metadata-only read and glob can still report admitted names.
+If a search needs `.saivage-search-ignore` and that source is refused, the
+search fails before opening it. `edit` refuses protected existing content before
+reading it; this is not a blanket change to write-only admission.
+
+`view_image` refuses a lexically admitted publication-shaped basename before
+candidate filesystem access, even for an absent path or directory. Otherwise
+normal containment and alias checks apply, and selected config and reserved
+resolved targets are refused before loading or decoding. Authorized config
+views remain `config.get`, `show_config` and the Files effective projection.
+
 ### Managed card workspace addresses
 
 `cardwork:///<cardId>/public/<path>` and `cardwork:///<cardId>/repos/<checkout>/<path>` address ordinary files in the owning card's workspace. Read, search, write and edit require both the actual bound card identity and the selected tool's workspace direct-object grant; a URL, cwd or target record cannot supply that binding. An area can be read or searched as a directory. `repos` exposes ordinary named checkout directories, not files directly under the area. A write or edit needs a file below `public` or an existing ordinary checkout in `repos`. An admitted write can create missing parents below that boundary; checkout creation is command work and does not require Git discovery or registration by workspace tools.
 
 Each segment uses UTF-8 with only URI unreserved characters raw and uppercase percent escapes otherwise. Parsing splits before decoding once and requires canonical re-encoding. Queries, fragments, traversal, empty segments, raw or encoded segment separators within a name, and NUL are rejected. `cardwork:///card-n/public/case%3F.ts` is one file, not a wildcard. For example, `glob` takes `directory: "cardwork:///card-n/public"` and a separate relative `pattern: "case?.ts"` to match names. For `grep`, the exact file or directory URL goes in `path`, the text regex in `pattern`, and any separate filename glob in `include`.
 
-The resolver rejects symlink components, including existing ancestors of missing leaves, `.git` and nested `.saivage`, blocked or secret paths, and nonregular file targets. Ordinary names such as `.gitignore` are not rejected by the `.git` rule. Escaping is not redaction: each decoded name and the complete canonical address, including component prefixes, must survive outbound projection unchanged. An unrepresentable direct address fails with a fixed input error that echoes neither the original nor its masked form, before filesystem access or parent creation. A Webfetch save checks both Webfetch and write grants and the destination before any HTTP request, then freshly admits the write at save time. Commands can still produce names the managed tools cannot address; refusal neither renames nor removes them.
+The resolver rejects symlink components, including existing ancestors of missing leaves, `.git` and nested `.saivage`, blocked or secret paths, and nonregular file targets. Ordinary names such as `.gitignore` are not rejected by the `.git` rule. Canonical encoding and UTF-8 round trips are required. A Webfetch save checks both Webfetch and write grants and the destination before any HTTP request, then freshly admits the write at save time. Commands can still produce names the managed tools cannot address; refusal neither renames nor removes them.
 
-The reusable locator is the complete admitted `path` returned by an ordinary `read`, a whole glob match string, grep match `path`, write `target`, edit `path`, or both `saved_as` and `write.data.target` in a successful Webfetch save. Directory entries are `{name,type}`, not URLs. Metadata-only path text slices, collection JSON fragments, previews and separately projected call arguments carry no whole-locator or precise GC-reference guarantee. Work content continues to receive outbound redaction. These addresses add no operator Files, image or capture-descriptor form; `card:///` remains immutable card version evidence.
+The reusable locator is the complete admitted `path` returned by an ordinary `read`, a whole glob match string, grep match `path`, write `target`, edit `path`, or both `saved_as` and `write.data.target` in a successful Webfetch save. Directory entries are `{name,type}`, not URLs. Metadata-only path text slices, collection JSON fragments, previews and separately projected call arguments carry no whole-locator or precise GC-reference guarantee. These addresses add no operator Files, image or capture-descriptor form; `card:///` remains immutable card version evidence.
 
 ### Process results at actual primary use
 
-At the direct canonical branch of primary provider conversion, successful current process rows are strictly parsed and pass through `validateProcessToolResult()` before copying. For a done process (`status !== 'running'`), each URL is omitted independently only when its corresponding stream is complete; running and partial streams retain their references. Every successful process copy is canonically serialized even when neither URL is omitted, and only that copy's `result_content_sha256` is recomputed before `agentMessageSchema` acceptance. Failed results and other tools pass unchanged. Durable history, live/operator activity, and summarizer source retain both URLs and the original exact row bytes; prepared blocks, retained instructions, and protected-prompt order are untouched. Chat, Responses, and Codex build and measure their actual candidate requests only after this copy. Structurally current hash-consistent retained data can therefore fail at actual primary use for invalid identity, URL, head stability, or canonical-envelope size, but formatting differences alone do not fail and no startup audit or durable normalization occurs.
+At the direct canonical branch of primary provider conversion, successful current process rows are strictly parsed and pass through `validateProcessToolResult()` before copying. For a done process (`status !== 'running'`), each URL is omitted independently only when its corresponding stream is complete; running and partial streams retain their references. Every successful process copy is canonically serialized even when neither URL is omitted, and only that copy's `result_content_sha256` is recomputed before `agentMessageSchema` acceptance. Failed results and other tools pass unchanged. Durable history, live/operator activity, and summarizer source retain both URLs and the original exact row bytes; prepared blocks, retained instructions, and protected-prompt order are untouched. Chat, Responses, and Codex build and measure their actual candidate requests only after this copy. Structurally current hash-consistent retained data can therefore fail at actual primary use for invalid identity or URL, exceeded head byte or line limits, an oversized canonical envelope, or changed data during settlement, but formatting differences alone do not fail and no startup audit or durable normalization occurs.
 
 Agent `read`, `glob.directory` and `grep.path` accept native absolute filesystem paths, including ordinary process-accessible files outside the project. Native relative paths default to the project root and still reject parent segments; explicitly named ordinary symlinks may resolve outside it. Native filenames retain colon, percent, question-mark and hash punctuation. Filesystem scoped URLs encode native segments: literal `#` and `?` become `%23` and `%3F`, while literal `%23` becomes `%2523`. Parsing separates raw query/fragment syntax before decoding each segment exactly once; decoded punctuation is filename data, not URL syntax. Filesystem resolvers reject raw query/fragment components, including empty `?` or `#`, and retain exact dot-segment, separator, malformed-escape and authority restrictions. Logical record queries and record/card identity grammars remain separate and unchanged. Native and `system:///` spellings apply identical secret/private-source admission to lexical and resolved identities before content access. Known credential sources and generic `.saivage` namespaces remain refused; explicit contained `project:///`, owning `tmp:///`, read-only `work:///` and logical `record:///` retain their resource contracts. Physical paths never manufacture record observations. [Managed card workspace addresses](#managed-card-workspace-addresses) have their own admission; image selection and operator Files gain no corresponding scope.
 
 Direct ordinary build/dependency files are readable. Recursive discovery and directory listings exclude fixed dependency/build/cache and `.git` entries independently of secret-path refusal. Recursive traversal does not follow encountered directory symlinks; explicit symlink roots resolve only where the scheme permits them, never under `cardwork:///`. External native search results are reusable absolute paths; project-native results remain project-relative and explicit URL scopes keep their display forms. Glob matches relative to its selected root or displayed path; grep retains include filtering. Missing/permission errors, metadata/directory behavior, binary refusal, inline size bounds and UTF-8 continuation remain the owning tool outcomes. Work text is projected before packing; settlement projects data/errors before both provider delivery and durable tool-result publication.
 
-Cardwork listings and recursive searches enumerate each visited directory once as raw names only. They omit entries and whole subtrees whose native basenames do not round-trip as UTF-8 cardwork segments or whose decoded names or prospective addresses would change under outbound projection. A genuine U+FFFD name is not a substitute for invalid bytes. Rejected names are not joined, classified, read or emitted. Admitted names passing visibility checks are classified without following symlinks; enumeration and admitted metadata errors fail the operation rather than reporting partial success. Match paths are separate from result locators, which are built from the exact admitted native components.
+Cardwork listings and recursive searches enumerate each visited directory once as raw names only. They omit entries and subtrees whose native basenames do not round-trip as UTF-8 or cannot be encoded as canonical Cardwork segments. A genuine U+FFFD name is not a substitute for invalid bytes. Names rejected by encoding are not joined, classified, read or emitted. Encodable names still pass visibility checks and are classified without following symlinks; enumeration and admitted metadata errors fail the operation rather than reporting partial success. Match paths are separate from result locators, which are built from the exact admitted native components. Listing or matching a name does not waive raw-file content admission.
 
 `glob` and `grep` accept strict optional `position:{item_index,item_byte_offset}`, `response_bytes` from 512 through 32,768 (default 32,768), and `max_results` from 1 through 1,000 (default 200). Each call performs one complete fresh read-only traversal of its eligible discovery domain, counts the exact total, retains only the contiguous candidate window beginning at `item_index`, and returns `matches:{total,position,returned,next,items}`; it writes no stash or other result artifact. Copy `matches.next` unchanged for the same query and stable input. A consumed nonzero item offset must name an existing item, be strictly below its complete projected canonical-JSON byte length, and lie on a UTF-8 boundary; terminal zero-offset positions return a measured empty page. Filesystem traversal is depth-first with sibling names ordered by explicit JavaScript string comparison, and declared record filenames use that same order. Record scope reads only effective current declared records; work scope reads supported process/stash/work paths. Glob data is `{matches}`. Grep data is `{matches,content_truncated,max_line_chars:2000}`; `content_truncated` concerns only eligible line suffixes beyond the searched 2,000-character prefix, previews remain at most 500 characters, and it does not describe collection completion. Stable-input continuation is not a snapshot guarantee, and current search bounding does not promise that compaction will never occur.
 
@@ -3425,11 +3500,11 @@ constant.compaction-refine-max-invocations = {"unit":"logical invocations","valu
 
 Compaction configuration, endpoint choice, estimates, prepared static context and
 call-local refusal metadata are not persisted in genesis. Composed record facts
-belong to conversation12, not the provider-evidence envelope. Their historical
-introducing contracts/source parent are in the
+belong to the strict conversation contract, not the separate provider-evidence
+envelope. The introducing contracts and source parent are in the historical
 [record document0 format entry](../architecture/durable-format-changes.md#record-document-0-and-selected-node-templates-2026-10-18).
-The current format reference, not those historical introducing numbers, determines
-today's baseline. Old/mixed data blocks. Adoption requires the separately authorized
+See the [current source baseline](../architecture/durable-format-changes.md#current-source-baseline)
+for today's formats. Old/mixed data blocks. Adoption requires the separately authorized
 complete reset or external offline workflow; equal text proves neither origin nor
 authorship, acceptance or observation. No converter/backfill or binary-only downgrade
 is supported. Configurable record initialization is delivered through
@@ -3461,7 +3536,7 @@ The Codex parser rethrows the exact caught effective request-signal reason or an
 On ordinary exits the parser releases its reader lock. Before natural EOF it requests cancellation with rejection handled immediately, without awaiting cancellation or draining the stream. Pending or rejected cancellation never delays or replaces a known completion or original failure; natural EOF does not request cancellation. Publication uncertainty escapes by identity before further classification, observation, retry or reader cleanup.
 For owner cancellation, a direct Invocation Service caller performs no retry or availability mutation and retains the indexed raw exchange.
 Once an ordinary or pinned attempt returns known success, racing abort does not erase that completion, private context, or indexed attempts. No late availability success update occurs after abort. A retained graceful owner persists known output and publishes evidence through its normal path, matching cancelled tool calls without executing or continuing them; there is no alternate publication path or completeness guarantee.
-In contained production, normal actor output persistence and per-attempt redacted owner-session evidence publication execute inside the admitted raw lifecycle callback before wrapper settlement and consumer delivery.
+In contained production, normal actor output persistence and per-attempt projected owner-session evidence publication execute inside the admitted raw lifecycle callback before wrapper settlement and consumer delivery.
 Immediate wrapper abort may abandon unresolved work; later runner settlement and Invocation Service aggregation remain possible internally, but currentness fences every late outcome from actor persistence, provider-exchange publication, read-model hints, actor-level retry/reconciliation, and delivery.
 
 ### Provider failure classification and transport completion
@@ -3475,6 +3550,21 @@ These direct provider failure classifications retain the actual HTTP response st
 The durable lifecycle `blocker_cause: 'token_budget_exceeded'` is an independent current card-result value and remains unchanged.
 
 Direct provider failure classification has one explicit source boundary and one precedence across non-OK HTTP responses, Codex `error`/`response.failed` terminals, and public Responses failed terminals, including terminals delivered after HTTP 200: HTTP or embedded 401 is permanent authentication; HTTP or embedded 429, exact rate-limit evidence, and exact `usage_limit_reached` are rate limit, retaining valid timing metadata; HTTP or embedded 5xx and exact transient markers are server transient; eligible simultaneous exact input-context and explicit content evidence is a fail-closed provider-protocol ambiguity; eligible exact input context follows; then direct content-policy evidence; then remaining HTTP or embedded 403/direct auth; then the existing opened-200 prompt-policy rejection; then valid retry/reset metadata alone is rate limit; then the path's existing unmatched failure. Thus 503 plus Retry-After uses transient cooling, residual 403 plus timing remains terminal auth, and explicit 429 retains its timing horizon.
+
+Direct provider Fetch rejection is classified locally from the original
+transport evidence. The exchange and terminal failure use a fixed diagnostic
+without the native rejection text or cause; cancellation and
+publication-uncertainty precedence remain unchanged. A received response is
+classified separately from its original evidence, with attempt-local exact
+active-credential protection for outward failure displays before clipping.
+
+On accepted ordinary output the attempt projects visible message text before
+recording and publishing the completion. It matches only the exact nonempty
+active credential, and omits affected display text if replacement cannot safely
+remove it. A matched exchange finish reason becomes null. Summary control uses
+the original Chat reason classified into an in-memory tag, not the projected
+exchange value; a hidden `length` still allows correction and a hidden
+`content_filter` still selects the existing refusal behavior.
 Exact HTTP 400 gates context eligibility only at the non-OK HTTP boundary; typed opened-terminal context evidence remains eligible after HTTP 200.
 Direct content-policy evidence precedes residual embedded-403 authentication evidence, and every classified result reports the actual HTTP response status rather than an embedded terminal status.
 Exact direct lower-cased `code` or `type` tokens `server_is_overloaded` and `overloaded` classify as `server_overloaded`, including supported Codex `error` and `response.failed` events received after an HTTP 200 stream opens; the exchange retains truthful response status 200. For objects containing either alias, HTTP/embedded 401 or 403 and recognized direct auth take precedence, then 429/exact rate limit, then eligible context/content ambiguity, exact context, content policy and opened-200 prompt-policy rejection. Only unambiguous remaining overload gains unlimited retry authority; generic 5xx/transient evidence is compatible. Objects without an overload alias retain the precedence above. Retry hints alone, prose, nested values and bare 503/529 never establish overload.
@@ -3594,16 +3684,22 @@ It preserves the frozen prepared context and rereads canonical history, includin
 Pinned preflight rejection or any failure other than overload remains terminal for that invocation, with no ordinary fallback.
 
 If the pinned call also refuses, the actor combines and reindexes all original/pinned error attempts under the original source input, appends one strict system `content_policy_refusal` marker, publishes the combined safe exchanges exactly once, then hands off typed BLOCKED.
-The marker contains only version/type, source input, candidate, and the second terminal refusal's exact `provider_response`; it contains no request conversation, first response, generated paraphrase, tool input, or partial output.
+The version-2 marker contains version/type, source input, candidate, the second terminal refusal's exact parser-selected `provider_response`, and a required nullable `public_response_override` computed at that attempt. The selected body is the complete HTTP or Responses JSON body or Codex terminal SSE data JSON, not the entire stream; existing image suppression remains. The marker contains no request conversation, first response, generated paraphrase, tool input, or partial output.
 Physical marker content never enters provider/summarizer input.
 Projection replaces it once, including across compaction, with fixed generic replanning/safety text and its exact `/agents/<session>?entry=<marker>` locator.
 A final marker is clean recovery state; malformed/colliding rows or rows after it fail.
-Raw Agent API projection preserves marker structure while redacting terminal response text; rendered views show only synthetic text.
+The public Agent projection, including after reopen, selects
+`public_response_override ?? provider_response` as `provider_response` and returns a
+null override. An explicit null in canonical evidence means identical views;
+an empty override is an omission. Projection of the selected body uses the
+actual attempt's credential, including decoded JSON string tokens where applicable;
+unprojectable structured text is omitted rather than exposed. Readers do not
+look up credentials. Rendered and model-facing views show only synthetic text.
 The first raw response is intentionally absent from the marker and UI.
 
 Provider-exchange success and error identities are disjoint.
 Success has `assistant_output_ids` and no terminal-error identity.
-A transport-successful attempt whose output later fails local validation remains a success and links the resulting assistant `model_issue` through `assistant_output_ids`.
+A transport-successful attempt whose accepted output later fails local validation remains a success and links the resulting assistant `model_issue` through `assistant_output_ids`. An HTTP 200 whose indivisible output fails the provider-attempt admission check is instead a failed exchange with the actual HTTP status.
 Every provider error attempt has required nullable `terminal_conversation_output_id` and no assistant IDs.
 Both repeated-refusal attempts use the marker ID; ordinary provider-error attempts use their model-issue row ID; direct summarizer errors use null.
 Marker append precedes one combined exchange publication, which precedes handoff; any uncertain append permits no retry, inspection, handoff, or fallback settlement.
@@ -3614,7 +3710,7 @@ Every compiled node has a code-owned `execution:blocked` edge beside `execution:
 The waiting parent's successful `activate_card` result has `data:{card_id,outcome:'blocked',result}`, with the summary and refusal evidence in the typed result and no duplicated evidence fields or provider prose.
 The parent remains active and may re-scope work; there is no replanning cap.
 
-For an ordinary Analyst submission, successful preparation precedes one physical `[activation_open marker, user text]` append and publication. Optional strict `{view,entityId,refinement}` workspace context is at most 2048 serialized UTF-8 bytes; views are `cockpit`, `files`, `system`, or null, and refinements are opaque route metadata. Null view requires null entity and refinement. The submitting client copies the route at Send; the server reads the same strict active linked-card list used for orientation once during preparation. The `analyst.workspace_focus` activation-local latest-snapshot block (primary and summarizer) is complete on each ordinary invocation, frozen through continuations and compaction, and at most 4096 serialized UTF-8 bytes. It includes exact matched card or card-session owning-card ID, type, version, lifecycle, bounded title and nullable card status-text preview/update time; global sessions, Files and System provide identity only. Missing active matches are unavailable, not proven nonexistent. The block is advisory observation of this submission only, not evidence of viewed content, authorization, continuous or cross-tab focus, or a historical compaction source. Explicit user targets win; no focus implies no target. Route redaction expansion or mandatory block size beyond budget produces only a fixed safe pre-effect recoverable HTTP 400 with issue `workspaceContext`, before unmatched settlement or ingress; strict card-list, orientation, and canonical failures remain exact-or-throwing, not HTTP 400. Existing history and assistant replies can still mention earlier focus.
+For an ordinary Analyst submission, successful preparation precedes one physical `[activation_open marker, user text]` append and publication. Optional strict `{view,entityId,refinement}` workspace context is at most 2048 serialized UTF-8 bytes; views are `cockpit`, `files`, `system`, or null, and refinements are opaque route metadata. Null view requires null entity and refinement. The submitting client copies the route at Send; the server reads the same strict active linked-card list used for orientation once during preparation. The `analyst.workspace_focus` activation-local latest-snapshot block (primary and summarizer) is complete on each ordinary invocation, frozen through continuations and compaction, and at most 4096 serialized UTF-8 bytes. It includes exact matched card or card-session owning-card ID, type, version, lifecycle, bounded title and nullable card status-text preview/update time; global sessions, Files and System provide identity only. Missing active matches are unavailable, not proven nonexistent. The block is advisory observation of this submission only, not evidence of viewed content, authorization, continuous or cross-tab focus, or a historical compaction source. Explicit user targets win; no focus implies no target. A projected route or mandatory block beyond its byte budget produces only a fixed safe pre-effect recoverable HTTP 400 with issue `workspaceContext`, before unmatched settlement or ingress; strict card-list, orientation, and canonical failures remain exact-or-throwing, not HTTP 400. Existing history and assistant replies can still mention earlier focus.
 Construction of the bounded Analyst orientation snapshot is part of that preparation and is exact-or-throwing: failure produces no substitute context, ingress, context diagnostic, provider call, or tool effect.
 Orientation and prepared-static capacity rejection use the existing generic operator error response, not the focus-specific HTTP 400. The retained owner permits a later explicit fresh send after normal settlement; unchanged pressure can reject freshly again. Busy remains HTTP 409. A rejected initial/continuation capacity request is not a success acknowledgement or proof of no prior effects/history, and is never automatically resent.
 The session then rereads its canonical conversation once and constructs the sole source-identified provider projection; there is no pending-row concatenation or second projection owner.
@@ -3634,7 +3730,7 @@ Request parameters are one closed transport variant: `generic` has the common en
 The HTTP(S) endpoint preserves scheme, host, port, and path while replacing nonempty userinfo, redacting the query as a whole, and removing the fragment.
 Error name and numeric status remain exact; only error message is classified prose.
 Unknown transport members and invalid endpoints fail rather than entering generic recursion.
-Logged events and control actions likewise pass through their discriminated projectors before app-log append and again on public read: event/action/target/actor/surface and contract-state identities remain exact, event/control prose redacts, `contract_response_violation` directly preserves operation/status/failure-code, and `invalid_enum_value` preserves field while projecting only its rejected value as opaque.
+Logged events and control actions likewise pass through their discriminated projectors before app-log append and again on public read: event/action/target/actor/surface and contract-state identities remain exact, ordinary event/control prose is preserved, `contract_response_violation` directly preserves operation/status/failure-code, and `invalid_enum_value` preserves field while projecting only its rejected value as opaque.
 This publication projection does not mutate in-process attempts or effects, and generic app-log persistence selects no redaction behavior.
 
 ## API and safe operator projection
@@ -3701,7 +3797,7 @@ Card-version history is separate: `GET /api/cards/:id/history` returns ascending
 History listing traverses committed ordinary predecessors; selected content/diff follows exact selectors—sparse ordinary card versions or consecutive accepted record document versions—and never substitutes another version. Loaded card/record catalogs do not veto exact version requests: the server determines success or missing selection, and selection-local errors preserve current detail. Current diffs use tagged current projection rather than treating current mutation revision as an immutable entry.
 Current authored Records are a separate exact resource and do not expose authored-record history through card-version routes.
 
-Every public history `change` slot is required and nullable. Non-null change is exactly `{summary,changed_fields,actor}`: nonempty redacted ordinary summary, finite ordinary fields `title`, `git`, `lifecycle`, `status_text`, `status_text_updated_at`, `child_membership`, `active_child_order`, `deleted`, and recorded update/delete agent or null. Initial change is null; queue-only mutations have no history entry. Terminal publication exposes only ordinary metadata, rebuilding summary from ordinary changed fields with result prose in the queue-free snapshot. No durable reason/kind/surface, terminal-summary object or repeated identity/time is projected. Legal generic updates are title-only. `list_card_versions` lists actual sparse entries with nullable change; immutable `get_card_version` emits exact entry/version/time/hash/section locators. Artifact hashes cover queue-free `{kind,card,change}` or `{kind,final_card,change}`. Current diffs have tagged mutable target metadata without a fabricated immutable target UUID; no public diff row names `pending_notifications`.
+Every public history `change` slot is required and nullable. Non-null change is exactly `{summary,changed_fields,actor}`: nonempty ordinary summary, finite ordinary fields `title`, `git`, `lifecycle`, `status_text`, `status_text_updated_at`, `child_membership`, `active_child_order`, `deleted`, and recorded update/delete agent or null. Initial change is null; queue-only mutations have no history entry. Terminal publication exposes only ordinary metadata, rebuilding summary from ordinary changed fields with result prose in the queue-free snapshot. No durable reason/kind/surface, terminal-summary object or repeated identity/time is projected. Legal generic updates are title-only. `list_card_versions` lists actual sparse entries with nullable change; immutable `get_card_version` emits exact entry/version/time/hash/section locators. Artifact hashes cover queue-free `{kind,card,change}` or `{kind,final_card,change}`. Current diffs have tagged mutable target metadata without a fabricated immutable target UUID; no public diff row names `pending_notifications`.
 
 Ordinary card query surfaces provide no explicit queue collection, count, membership, IDs/bodies, availability field, direction discriminator, or delivery receipt. Generic version/time/diff/invalidation observations may signal or support inference of hidden queue activity and are not a supported queue query. This structural guarantee includes current/history/version, card diffs, Analyst create/reopen results, Planner reopen results, and Files; explicit enqueue attempts/results, delivered context, and opaque retained conversation evidence are excluded.
 
@@ -3724,18 +3820,16 @@ secret containers, URLs and opaque values. Confidentiality is unchanged.
 
 The invocation owner recognizes the identities and relations in the architecture's [exact shipped tool identities](../architecture/system-architecture.md#exact-shipped-tool-identities).
 Each retains direct valid-argument classification for complete live invocations and canonical call rows.
-Public workspace call locations (`path` for read/image/write/edit, glob `directory`,
-grep `path`, command `cwd`, and webfetch `save_as`) receive complete outbound text
-defense against recognized credentials. Strict valid record selections, including
-`&v=...`, retain exact spelling; safe ordinary paths and canonical work locators remain
-usable. A record/work scheme prefix alone grants no exemption. Webfetch `url` keeps
-its existing URL filtering. Skill names retain lookup-key aliases but filter explicit
-secret assignments and query values. Argument schema acceptance is not confidentiality
-admission: public filtering applies even to failed or final unmatched calls, without
-changing execution arguments, canonical bytes or execution-target admission. It is not
-an arbitrary-secret detection guarantee.
+Public workspace locations and skill lookup names retain ordinary spelling;
+valid resource locations keep their independent schema projection. Actual Webfetch
+`url` and MCP private connection slots project even when sibling arguments fail
+validation. Malformed private values or unprojectable private argument containers
+are omitted in presentation, including the Analyst synthetic violation preview;
+ordinary malformed arguments keep their bounded preview where applicable.
+The policy applies to live, failed, retained and final unmatched calls without
+changing canonical call bytes or granting execution authority.
 Call rows never gain a result and result rows never gain arguments.
-A structurally valid failed call remains readable when its identity is unsupported, its argument string is malformed JSON, or a known tool's parsed arguments fail its schema: unsupported/schema-rejected values project only that opaque value, malformed raw arguments receive text defense, and exact invocation identities remain unchanged.
+A structurally valid failed call remains readable when its identity is unsupported, its argument string is malformed JSON, or a known tool's parsed arguments fail its schema. Exact invocation identities remain unchanged.
 
 Durable tool results have one strict generic union:
 `{success:true,data?:unknown,content?:[text|image,...]}` or
@@ -3743,7 +3837,7 @@ Durable tool results have one strict generic union:
 ordered typed block array specified under image observations, never arbitrary data
 promoted to pixels. Failure error is nonempty and failure has no content field.
 The optional data is opaque persisted JSON and historical projection never validates it against the current named tool implementation.
-Known and unsupported result rows use the same shape-independent recursive outbound redaction for data and error; there is no result-side tool-name switch.
+Known and unsupported result rows preserve opaque data and ordinary error text without a result-side tool-name switch. Outbound traversal preserves own JSON members, including names that resemble private fields.
 Historical Analyst list arrays, bounded session wrappers, earlier raw glob/grep match arrays, plaintext collection JsonSlice bodies, and earlier `emit_result` data therefore remain valid because they satisfy the current `unknown` field, not because of a compatibility reader or legacy-shape branch. They are not rewritten, decoded, retroactively bounded, or granted the current hex reconstruction guarantee.
 Current producer correctness is separate and source-owned; this does not add output schemas to `ToolDefinition`, ordinary invocation, MCP, or provider contracts.
 Navigation is an executable browser effect over that opaque data: only a successful `navigate_workspace` or `navigate_back` result whose data strictly satisfies the shared workspace-navigation intent contract and whose intent exactly matches the invoking tool is admitted to route application.
@@ -3755,20 +3849,28 @@ The complete edited candidate is schema-validated and structurally compiled befo
 Success returns `requires_restart:true` and does not mutate current workflows, routing, tools, MCP, or listener state.
 Deleted role, runtime, and MCP mutation actions are schema-invalid.
 
-Outbound text defense recognizes the existing `sk-`, `tid=`, `ghu_`, `rt_`,
-`tok_`, and Bearer forms, plus `ghp_`, `github_pat_`, shaped `AKIA` access-key
-IDs (sixteen uppercase ASCII alphanumeric characters after the prefix), and
-Slack `xoxb-`/`xoxp-`/`xoxa-`/`xoxr-`/`xoxs-` token forms. Family placeholders
-are stable and expose no credential suffix. Certified text prefixes treat
-these placeholders as indivisible spans. This incremental defense does not
-claim exhaustive credential detection.
+Ordinary prose, values and property names are not scanned for possible secrets.
+Credentials not otherwise identified can remain in conversations, logs and
+operator views. Source owners still protect declared private fields, protected
+paths, and identified credentials; authorization and those protections do not
+make ordinary outbound text safe to publish.
 
 Effective configuration has distinct strict internal and outbound contracts.
 Source YAML carries the optional `card_types` map; after `ResolvedConfigAuthority` resolves it, internal and outbound contracts contain the complete effective `card_types` map and no source-only form.
 The one typed outbound projection preserves namespace keys and ordinary model/profile/failover/provider/account/capability/process/auth-reference values, structurally omits provider and account `baseUrl`, replaces provider and account `apiKey` values, replaces every stdio MCP `env` value regardless of key spelling, and retains each streamable-HTTP MCP `url` only after `redactUrl` removes userinfo credentials, query contents, and fragments.
 REST config, `show_config`, invocation results, and Files selected-config preview share that effective projection; none merges source and effective shapes or exposes a set-selection API.
 Files identifies the startup-selected config by admitted lexical path or resolved real target, including custom paths and aliases, loads the effective config, and serializes it without a second text pass.
-Every other admitted `work:///` text preview, including process logs and webfetch `content_url` output, receives text defense and sensitive-redacted metadata; normal denial, containment, binary, size, listing, and card behavior is unchanged.
+The config authority reports short source-free read, syntax, mapping, schema and
+compile failures. Available syntax location and fixed schema field/code may be
+reported; source lines, received values and raw causes are not. Invalid
+reconfiguration does not replace the file; publication uncertainty remains fatal.
+If a different config is selected, the protected default YAML and its aliases
+are refused before content read, not parsed or replaced by the selected view.
+Strict Files metadata pairs (`redacted/sensitivity`) are `false/normal` for
+ordinary admitted text including work and records, `false/virtual-card` for
+virtual card JSON, `true/sensitive-redacted` for projected effective config,
+and `false/ordinary-image` for admitted images. The true flag denotes explicit
+source projection, not a text scan or proof of a change.
 
 `GET /api/mcp/tools` returns the one displayed hierarchy: ordered servers with name, transport, status, tool count, and ordered tools carrying name and direct invocation statistics.
 It omits integration errors, descriptions, schemas, annotations, `_meta`, duplicate flat tool/server arrays, and a duplicate keyed statistics map.
@@ -3819,7 +3921,15 @@ A conclusively non-card result enters the generic resolver, which still applies 
 Thus a generic alias to a blocked real target remains 403 or omitted.
 After those policy decisions, the generic resolver performs one direct metadata stat of the requested target: exact `ENOENT` alone is the existing 404, while every other metadata error reaches the ordinary opaque server-failure boundary.
 During listing, child admission, reservation, containment, and blocked checks likewise precede metadata; exact `ENOENT` from a reached child's stat is the sole disappearance-race omission, and every other reached-child metadata error fails the request rather than returning a partial snapshot.
-Direct outbound redaction remains post-read and applies when either admitted identity is explicitly redacted.
+The raw-content decision reserves basenames of the form `.<target>.<lowercase-v4-UUID>.saivage-tmp`
+with a nonempty target. This is a spelling rule, not evidence of a leftover
+publication. After lexical admission, a raw-only image request with that basename
+is refused before candidate filesystem I/O, even if missing or a directory.
+Otherwise normal containment and alias checks apply before loading pixels.
+Files text still dispatches virtual content and the effective selected config
+(even through an admitted shaped alias). It retains ordinary missing (404) and
+directory (400) results. Other regular-file text with a reserved lexical or
+resolved basename is refused (403) before sample or load. Listing is independent.
 Canonical `work:///` response spelling and VFS behavior remain unchanged.
 
 The virtual grammar is closed:
@@ -3853,8 +3963,13 @@ wrappers retain publication identity/time and ordinary nullable change, never
 pending fields. Current retained tombstones return their terminal historical wrapper.
 Record URLs use mutable current or exact accepted document `v=N` selection; accepted document versions are consecutive from 1, independent of mutable revision, and drafts have no immutable locators.
 For either current or historical `record:///` content, an absent owning card returns HTTP 404 with exactly `{error:'workspace_card_not_found',path,card_id}`. Files classifies the existing record-read result before record/content or historical-selection absence, without a second card lookup. Existing-card record/content misses and exact accepted-document version misses retain their own 404 forms; consumed corruption remains a server error, never card-not-found.
-Files applies backend outbound text redaction to the complete selected record-URL content, preferring the current draft when open and selecting only an exact accepted document version for `v=N`. It reports `redacted:true` and `sensitivity:'sensitive-redacted'` even when prose is unchanged. Canonical authored content and hashes remain unchanged; absent accepted document versions remain exact not-found.
-The three preview size/admission branches are distinct: `record:///` reports raw effective-source UTF-8 bytes and has no Files preview cap; the physical-spelling virtual record preview (`.saivage/cards/.../<record>`) admits raw source content up to 1 MiB but reports the redacted preview's UTF-8 byte length; virtual `card.json[?v=N]` admits and reports the selected serialized virtual document's UTF-8 bytes with the 1 MiB cap. Record namespace listing retains source-byte sizes, so its size need not equal a physical-spelling record preview's projected size.
+Files returns complete selected record prose, preferring the current draft when open and selecting only the exact accepted document for record URL `v=N`. Both spellings report `false/normal`. Canonical authored content and hashes are unchanged.
+The size branches remain distinct: `record:///` reports effective-source UTF-8
+bytes with no Files preview cap; the physical-spelling virtual record preview
+admits source content up to 1 MiB and reports returned UTF-8 bytes; virtual
+`card.json[?v=N]` admits and reports the sorted serialized virtual document
+(not physical bytes) with the 1 MiB cap. Physical work and selected config retain
+source-size admission and metadata; config text is the effective projection.
 Record-URL identity stays current or exact `&v=N`, and its version is the mutable current revision or selected accepted revision respectively. Current record `modifiedAt` uses draft updated time or accepted committed time; exact acceptance uses its committed time. Current card `modifiedAt` uses head `updated_at`; historical card uses immutable publication time. Publishing unrelated history cannot change older selected virtual bytes or their admission outcome. Current card listing and preview agree; their metadata derives from the head's time and current virtual bytes, not historical source time.
 Physical heads, history/mailbox documents and remaining JSONL bytes/mtimes are opaque to Files.
 Malformed or unreadable consumed card/record state fails through the server-error boundary; only established absent numeric selection is exact not-found. No scan, semantic correction, cache, repository or physical fallback exists. Card/record JSON documents gain no torn-suffix truncation permission.
@@ -3863,7 +3978,7 @@ The UI displays title/hierarchy labels and preserves immutable hierarchical card
 Project start/stop and pause/resume are requested through the Analyst conversation, not direct UI controls.
 The sole direct UI runtime mutation, Restart server, appears only when required `restart_server_available` is true and requires confirmation; it does not start project work.
 No UI action optimistically writes a running card cancelled.
-Public conversation reads project compacted genesis separately from entries rather than returning durable compaction JSON verbatim. The checksum-free context shape specified above retains explicit protected-message projection and outbound redaction. Projected protected extraction coordinates use `segment_version` and `row_index`; required-model-fact members retain their declared camelCase keys, and inherited-continuation activation uses its declared snake_case keys. Projection is explicit at this owner boundary; no recursive key conversion occurs.
+Public conversation reads project compacted genesis separately from entries rather than returning durable compaction JSON verbatim. The checksum-free context shape specified above retains explicit protected-message projection. Projected protected extraction coordinates use `segment_version` and `row_index`; required-model-fact members retain their declared camelCase keys, and inherited-continuation activation uses its declared snake_case keys. Projection is explicit at this owner boundary; no recursive key conversion occurs.
 Files authorization remains unchanged; canonical card traversal is the virtual behavior above rather than generic physical browsing. The typed missing-card record-preview response is presented as **Card not found**.
 
 ## Repair, reset and adoption
@@ -4493,6 +4608,10 @@ With no eligible real running ancestor, even if inactive ancestors can accept no
 
 ### Privacy and failure containment
 
-Pending queue state stays private. Authenticated/redacted sender body/result evidence and context actually appended to the recipient conversation remain normal inspectable transcript facts; they prove neither queue membership, receipt, model consideration, nor action.
-There is no queue browser, count/body projection, delivery inference, or separate report store. Existing file, history, redaction, and fatal-publication policies remain unchanged.
+Pending queue state stays private. Authenticated views retain the sender body/result
+evidence and context actually appended to the recipient conversation as ordinary
+inspectable transcript facts; they prove neither queue membership, receipt,
+model consideration, nor action. There is no queue browser, count/body projection,
+delivery inference, or separate report store. File, history and fatal-publication
+policies still apply.
 Expected provider, refusal, context-admission, and investigation failures settle as process-local `failed` attempts and allow a later full interval. Publication uncertainty enters the existing nonreturning publication-fatal boundary. Other impossible owner/protocol, malformed-data, or required-settlement failures synchronously close application admission, run bounded existing cleanup, emit only a fixed safe Oversight owner-failure diagnostic plus safe shutdown warnings, and exit 1. No poisoned-health latch, report store, schedule persistence, retry queue, or feature-specific recovery exists.

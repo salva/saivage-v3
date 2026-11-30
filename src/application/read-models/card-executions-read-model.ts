@@ -3,10 +3,7 @@ import {
   readCardExecutions,
   type CardExecutionRow,
   type CardExecutionStart,
-  type CardExecutionObservation,
-  type CardExecutionBinding,
 } from '../../persistence/index.js';
-import { isSecretKey, neutralSecretValue, redactTextForOutbound } from '../../redaction/index.js';
 import type { OperatorApiHandlerResult, OperatorApiSuccess } from '../../contracts/index.js';
 import type { WorkspaceFileReadModelService } from './workspace-file-read-model.js';
 import type { CardNativeExecutionStart } from '../../persistence/index.js';
@@ -14,68 +11,6 @@ import type { CardNativeExecutionStart } from '../../persistence/index.js';
 type ExecutionDetail = Extract<OperatorApiSuccess<'cards.executions.get'>, { family: 'action' }>;
 type NativeDetail = Extract<OperatorApiSuccess<'cards.executions.get'>, { family: 'native' }>;
 
-function projectNativeFacts(facts: NativeDetail['facts']): NativeDetail['facts'] {
-  if (!facts) return null;
-  return {
-    ...facts,
-    source: facts.source
-      ? { ...facts.source, branch_ref: redactTextForOutbound(facts.source.branch_ref) }
-      : null,
-    parent: facts.parent
-      ? { ...facts.parent, branch_ref: redactTextForOutbound(facts.parent.branch_ref) }
-      : null,
-    retained_original_ref: redactNullable(facts.retained_original_ref),
-    preserved_source: facts.preserved_source
-      ? { ...facts.preserved_source, ref: redactTextForOutbound(facts.preserved_source.ref) }
-      : null,
-  };
-}
-
-// Classify the original name, not its display projection or the unrelated key "value".
-function projectObservation(
-  observation: CardExecutionObservation,
-): ExecutionDetail['input'][number] {
-  const secret = isSecretKey(observation.name);
-  const name = redactTextForOutbound(observation.name);
-  switch (observation.type) {
-    case 'string':
-      return {
-        name,
-        type: 'string',
-        value: secret
-          ? neutralSecretValue(observation.value)
-          : redactTextForOutbound(observation.value),
-      };
-    case 'integer':
-      return {
-        name,
-        type: 'integer',
-        value: secret ? neutralSecretValue(observation.value) : observation.value,
-      };
-    case 'boolean':
-      return {
-        name,
-        type: 'boolean',
-        value: secret ? neutralSecretValue(observation.value) : observation.value,
-      };
-    case 'strings':
-      return {
-        name,
-        type: 'strings',
-        value: observation.value.map((value) =>
-          secret ? neutralSecretValue(value) : redactTextForOutbound(value),
-        ),
-      };
-  }
-}
-function projectBinding(binding: CardExecutionBinding): ExecutionDetail['binding'] {
-  return binding.kind === 'node'
-    ? { ...binding, node_id: redactTextForOutbound(binding.node_id) }
-    : binding;
-}
-function redactNullable(value: string | null): string | null {
-  return value === null ? null : redactTextForOutbound(value);
-}
 const notFound = { statusCode: 404 as const, body: { error: 'Execution evidence unavailable.' } };
 type FileResult =
   | Exclude<OperatorApiHandlerResult<'cards.executions.file'>, { statusCode?: 200 }>
@@ -150,9 +85,9 @@ export class CardExecutionsReadModel {
             invocation_id: row.invocation_id,
             timestamp: row.timestamp,
             kind: row.kind,
-            operation: redactTextForOutbound(start.operation),
+            operation: start.operation,
             contract_version: start.contract_version,
-            binding: projectBinding(start.binding),
+            binding: start.binding,
             disposition: row.kind === 'invocation_finished' ? row.disposition : null,
           } satisfies OperatorApiSuccess<'cards.executions.list'>['rows'][number];
         }),
@@ -175,13 +110,13 @@ export class CardExecutionsReadModel {
       body: {
         family: 'action',
         invocation_id: invocationId,
-        operation: redactTextForOutbound(start.operation),
+        operation: start.operation,
         contract_version: start.contract_version,
-        provider: { kind: start.provider.kind, name: redactTextForOutbound(start.provider.name) },
+        provider: start.provider,
         output_source: start.output_source,
-        artifact_paths: start.artifact_paths.map(redactTextForOutbound),
+        artifact_paths: start.artifact_paths,
         output: finish?.output ?? null,
-        binding: projectBinding(start.binding),
+        binding: start.binding,
         started_at: start.timestamp,
         finished_at: finish?.timestamp ?? null,
         completion: finish
@@ -189,49 +124,35 @@ export class CardExecutionsReadModel {
           : ('no completion retained; effects unknown' as const),
         shell: start.shell
           ? {
-              script: redactTextForOutbound(start.shell.script),
-              cwd: redactTextForOutbound(start.shell.cwd),
-              argv: start.shell.argv.map(redactTextForOutbound),
+              script: start.shell.script,
+              cwd: start.shell.cwd,
+              argv: start.shell.argv,
             }
           : null,
-        input: start.input.map(projectObservation),
+        input: start.input,
         disposition: finish?.disposition ?? null,
-        summary: redactNullable(finish?.summary ?? null),
-        outcome: redactNullable(finish?.outcome ?? null),
-        leader_exit: finish?.leader_exit
-          ? { ...finish.leader_exit, signal: redactNullable(finish.leader_exit.signal) }
-          : null,
-        leader_error: finish?.leader_error
-          ? {
-              ...finish.leader_error,
-              diagnostic: redactTextForOutbound(finish.leader_error.diagnostic),
-            }
-          : null,
-        interruption: redactNullable(finish?.interruption ?? null),
-        timeout_reason: redactNullable(finish?.timeout_reason ?? null),
-        process: finish?.process
-          ? {
-              ...finish.process,
-              group_diagnostic: redactNullable(finish.process.group_diagnostic),
-              stdout_error: redactNullable(finish.process.stdout_error),
-              stderr_error: redactNullable(finish.process.stderr_error),
-            }
-          : null,
+        summary: finish?.summary ?? null,
+        outcome: finish?.outcome ?? null,
+        leader_exit: finish?.leader_exit ?? null,
+        leader_error: finish?.leader_error ?? null,
+        interruption: finish?.interruption ?? null,
+        timeout_reason: finish?.timeout_reason ?? null,
+        process: finish?.process ?? null,
         processes: processes
           .slice(0, 100)
           .map((row) => ({ process_id: row.process_id, timestamp: row.timestamp })),
         processes_truncated: processes.length > 100,
-        values: finish?.values.map(projectObservation) ?? [],
+        values: finish?.values ?? [],
         files: selectedRows.flatMap((row) =>
           row.files.map((file, ordinal) => ({
             key: `${row.row_id}:${ordinal}`,
-            label: file.kind === 'capture' ? file.stream : redactTextForOutbound(file.path),
+            label: file.kind === 'capture' ? file.stream : file.path,
             source: file.kind === 'capture' ? ('capture' as const) : ('current' as const),
             observed_at: file.kind === 'artifact' ? file.observed_at : null,
             size: file.kind === 'artifact' ? file.size : null,
           })),
         ),
-        absent_artifacts: finish?.absent_artifacts.map(redactTextForOutbound) ?? [],
+        absent_artifacts: finish?.absent_artifacts ?? [],
         external_effects: 'unknown' as const,
       } satisfies ExecutionDetail,
     };
@@ -251,18 +172,18 @@ export class CardExecutionsReadModel {
         invocation_id: start.invocation_id,
         step: start.step,
         binding: start.binding,
-        artifact_paths: start.artifact_paths.map(redactTextForOutbound),
+        artifact_paths: start.artifact_paths,
         started_at: start.timestamp,
         finished_at: finish?.timestamp ?? null,
         completion: finish ? 'retained' : 'no completion retained; effects unknown',
         disposition: finish?.disposition ?? null,
-        summary: redactNullable(finish?.summary ?? null),
+        summary: finish?.summary ?? null,
         outcome: finish?.outcome ?? null,
         effects: finish?.effects ?? [],
-        facts: projectNativeFacts(finish?.facts ?? null),
+        facts: finish?.facts ?? null,
         source_return: finish?.source_return ?? 'unknown',
-        interruption: redactNullable(finish?.interruption ?? null),
-        timeout_reason: redactNullable(finish?.timeout_reason ?? null),
+        interruption: finish?.interruption ?? null,
+        timeout_reason: finish?.timeout_reason ?? null,
         commands: visible.map((row) => {
           const end = rows.find(
             (item) => item.kind === 'native_process_finished' && item.process_id === row.process_id,
@@ -276,38 +197,24 @@ export class CardExecutionsReadModel {
             finished_at: end?.timestamp ?? null,
             status: end?.status ?? null,
             disposition: end?.disposition ?? null,
-            leader_exit: end?.leader_exit
-              ? { ...end.leader_exit, signal: redactNullable(end.leader_exit.signal) }
-              : null,
-            leader_error: end?.leader_error
-              ? {
-                  ...end.leader_error,
-                  diagnostic: redactTextForOutbound(end.leader_error.diagnostic),
-                }
-              : null,
-            process: end?.process
-              ? {
-                  ...end.process,
-                  group_diagnostic: redactNullable(end.process.group_diagnostic),
-                  stdout_error: redactNullable(end.process.stdout_error),
-                  stderr_error: redactNullable(end.process.stderr_error),
-                }
-              : null,
-            interruption: redactNullable(end?.interruption ?? null),
-            timeout_reason: redactNullable(end?.timeout_reason ?? null),
+            leader_exit: end?.leader_exit ?? null,
+            leader_error: end?.leader_error ?? null,
+            process: end?.process ?? null,
+            interruption: end?.interruption ?? null,
+            timeout_reason: end?.timeout_reason ?? null,
           };
         }),
         processes_truncated: processes.length > visible.length,
         files: selectedRows.flatMap((row) =>
           row.files.map((file, ordinal) => ({
             key: `${row.row_id}:${ordinal}`,
-            label: file.kind === 'capture' ? file.stream : redactTextForOutbound(file.path),
+            label: file.kind === 'capture' ? file.stream : file.path,
             source: file.kind === 'capture' ? ('capture' as const) : ('current' as const),
             observed_at: file.kind === 'artifact' ? file.observed_at : null,
             size: file.kind === 'artifact' ? file.size : null,
           })),
         ),
-        absent_artifacts: finish?.absent_artifacts.map(redactTextForOutbound) ?? [],
+        absent_artifacts: finish?.absent_artifacts ?? [],
         external_effects: 'unknown',
       } satisfies NativeDetail,
     };
@@ -343,9 +250,8 @@ export class CardExecutionsReadModel {
     return {
       statusCode: 200,
       body: {
-        content: redactTextForOutbound(result.body.content),
+        content: result.body.content,
         source: file.kind === 'capture' ? 'capture' : 'current',
-        redacted: true,
       },
     };
   }

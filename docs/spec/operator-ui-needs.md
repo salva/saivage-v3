@@ -237,7 +237,7 @@ anchors, activation jumps, provider details and follow behavior.
 
 Conditional record instructions appear in source order. Separate metadata, slice,
 full-body preparation, reference-only and excerpt exposure. Oversized instructions
-disclose encoded/redacted display previews and display-byte omissions, not source
+disclose encoded display previews and display-byte omissions, not source
 offsets or complete bodies. Versionless links read latest effective content, possibly
 a newer draft; they do not reconstruct omitted history or waive requirements. The
 accepted bootstrap remains full. Latest compacted descriptors retain original
@@ -735,7 +735,7 @@ Private opt-in failed-provider diagnostics are outside the UI's evidence scope.
 Files must omit/refuse `.saivage/diagnostics`, including project/work aliases and
 resolved symlinks, before directory, content or image inspection. There is no
 diagnostic inspector/export or enablement control. Project/prompt text remains
-sensitive after projection; neither redaction nor hashes certify secret-free,
+sensitive after projection; neither explicit omissions nor hashes certify secret-free,
 complete, replayable or provider-received input. Canonical request metadata and
 historical refusal counts do not establish completeness of internal-summary
 refusal observation. Accumulated summary may show a code-owned notice declaring active
@@ -758,11 +758,14 @@ API, persistence and publication-fatal contracts.
   (trusted host-local/LXC access). Backend bearer-auth capability remains unchanged;
   bearer-configured deployments receive the honest unauthorized state without an in-browser
   remedy. Future user authentication is separately scoped; outbound secret non-disclosure
-  and redaction constraints remain unchanged.
+   and explicit private-source protections remain in force.
 - Agent-owned cards, records, notifications, processes, routes, and settings gain no
   direct mutation affordance. Displayed permissions do not reserve invocation-time admission.
 - Backend-owned safe projections and outbound secret non-disclosure govern every view,
-  copied value, and link. Provider exchange metadata is not raw provider content.
+   copied value, and link. Provider exchange metadata is not raw provider content.
+   Ordinary received text is not screened for unknown credentials. Files must
+   distinguish projected effective configuration from ordinary text, virtual
+   card documents and images; a masking notice describes only the config policy.
 - Canonical file reads own durable truth; process-local runtime/routing observations
   have different lifetimes. Browser caches and lossy hints never become durable authority.
 - Current segment and explicitly selected historical segment remain distinct; no raw

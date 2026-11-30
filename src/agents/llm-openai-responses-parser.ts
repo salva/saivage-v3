@@ -2,14 +2,20 @@ import {
   LlmRequestError,
   type LlmCompleteResult,
   type OpenAIResponsesPrivateContext,
+  type ProviderOutcomePresentation,
   type ToolCall,
 } from '../contracts/index.js';
 import { classifyDirectProviderFailure } from './llm-failure-classifiers.js';
 import { extractResponsesUsage } from './llm-usage.js';
+import {
+  providerCodePresentation,
+  providerOutcomePresentation,
+} from './provider-outcome-presentation.js';
 
 interface ParsedOpenAIResponsesCompletion {
   result: LlmCompleteResult;
   privateContext: OpenAIResponsesPrivateContext;
+  nativeOutputText: string;
   assistantOutputIds: string[];
   responseStatus: string;
 }
@@ -35,27 +41,32 @@ const KNOWN_STATUSES = new Set([
 export function parseOpenAIResponsesJson(
   text: string,
   ctx: ParserContext,
+  presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
 ): ParsedOpenAIResponsesCompletion {
   let response: Record<string, unknown>;
   try {
     response = JSON.parse(text) as Record<string, unknown>;
-  } catch (error) {
+  } catch {
     throw new LlmRequestError({
       kind: 'parse_error',
       provider: ctx.provider,
-      message: ctx.suppressBodyPreview
-        ? 'Failed to parse OpenAI Responses payload.'
-        : `Failed to parse OpenAI Responses payload: ${error instanceof Error ? error.message : String(error)}`,
-      bodyPreview: ctx.suppressBodyPreview ? '' : text.slice(0, 500),
+      message: 'Failed to parse OpenAI Responses payload.',
+      bodyPreview: ctx.suppressBodyPreview ? '' : presentation.json(text).slice(0, 500),
     });
   }
-  return parseOpenAIResponsesObject(response, ctx, ctx.suppressBodyPreview ? '' : text);
+  return parseOpenAIResponsesObject(
+    response,
+    ctx,
+    ctx.suppressBodyPreview ? '' : text,
+    presentation,
+  );
 }
 
 function parseOpenAIResponsesObject(
   response: Record<string, unknown>,
   ctx: ParserContext,
   providerResponse: string,
+  presentation: ProviderOutcomePresentation,
 ): ParsedOpenAIResponsesCompletion {
   const status = response.status;
   if (typeof status !== 'string' || !KNOWN_STATUSES.has(status))
@@ -63,16 +74,17 @@ function parseOpenAIResponsesObject(
       kind: 'parse_error',
       provider: ctx.provider,
       message: 'OpenAI Responses payload has missing or unknown status.',
-      bodyPreview: providerResponse.slice(0, 500),
+      bodyPreview: providerResponse ? presentation.json(providerResponse).slice(0, 500) : '',
     });
-  if (status !== 'completed') throw nonCompletedFailure(response, ctx, status, providerResponse);
+  if (status !== 'completed')
+    throw nonCompletedFailure(response, ctx, status, providerResponse, presentation);
   const output = response.output;
   if (!Array.isArray(output))
     throw new LlmRequestError({
       kind: 'parse_error',
       provider: ctx.provider,
       message: 'OpenAI Responses completed payload is missing output array.',
-      bodyPreview: providerResponse.slice(0, 500),
+      bodyPreview: providerResponse ? presentation.json(providerResponse).slice(0, 500) : '',
     });
 
   const toolCalls: ToolCall[] = [];
@@ -96,12 +108,14 @@ function parseOpenAIResponsesObject(
     collectOutputText(item, textParts);
   }
   const usage = extractResponsesUsage(response.usage, ctx.provider);
+  const nativeOutputText = textParts.join('');
   const result: LlmCompleteResult =
     toolCalls.length > 0
       ? { kind: 'tool_calls', tool_calls: toolCalls, usage }
-      : { kind: 'message', content: textParts.join(''), usage };
+      : { kind: 'message', content: nativeOutputText, usage };
   return {
     result,
+    nativeOutputText,
     privateContext: {
       kind: 'openai_responses',
       producer_account_id: ctx.producerAccountId,
@@ -120,7 +134,9 @@ function nonCompletedFailure(
   ctx: ParserContext,
   status: string,
   providerResponse: string,
+  presentation: ProviderOutcomePresentation,
 ): LlmRequestError {
+  const publicBody = providerResponse ? presentation.json(providerResponse) : '';
   if (status === 'incomplete') {
     const reason = incompleteReason(response);
     if (ctx.responseStatus === 200 && reason === 'max_output_tokens')
@@ -134,8 +150,10 @@ function nonCompletedFailure(
       kind: 'provider_protocol_error',
       provider: ctx.provider,
       status: ctx.responseStatus,
-      message: `OpenAI Responses returned incomplete status${reason && !ctx.suppressBodyPreview ? ` (${reason})` : ''}.`,
-      bodyPreview: providerResponse.slice(0, 500),
+      message: presentation.omitIfMatched(
+        `OpenAI Responses returned incomplete status${reason && !ctx.suppressBodyPreview ? ` (${presentation.text(reason)})` : ''}.`,
+      ),
+      bodyPreview: publicBody.slice(0, 500),
     });
   }
   if (status === 'cancelled')
@@ -147,7 +165,13 @@ function nonCompletedFailure(
     });
   if (status === 'failed') {
     const error = objectField(response, 'error');
-    const diagnostics = typeof error?.code === 'string' ? { providerCode: error.code } : {};
+    const diagnostics =
+      typeof error?.code === 'string'
+        ? providerCodePresentation(error.code, presentation)
+        : undefined;
+    const message = ctx.suppressBodyPreview
+      ? 'OpenAI Responses provider failed response before completion.'
+      : providerErrorMessage(error, presentation);
     const classified = classifyDirectProviderFailure({
       provider: ctx.provider,
       source: {
@@ -157,20 +181,21 @@ function nonCompletedFailure(
       },
       error: ctx.responseStatus === 200 ? error : undefined,
       allowedContextParams: ['input'],
-      message: ctx.suppressBodyPreview
-        ? 'OpenAI Responses provider failed response before completion.'
-        : providerErrorMessage(response),
+      message,
       providerResponse,
+      publicResponseOverride: publicBody === providerResponse ? null : publicBody,
     });
-    if (classified) return new LlmRequestError(classified, diagnostics);
+    if (classified)
+      return new LlmRequestError(
+        { ...classified, message: presentation.omitIfMatched(classified.message) },
+        diagnostics,
+      );
     return new LlmRequestError(
       {
         kind: 'server_transient',
         provider: ctx.provider,
         status: ctx.responseStatus,
-        message: ctx.suppressBodyPreview
-          ? 'OpenAI Responses provider failed response before completion.'
-          : providerErrorMessage(response),
+        message,
       },
       diagnostics,
     );
@@ -180,7 +205,7 @@ function nonCompletedFailure(
     provider: ctx.provider,
     status: ctx.responseStatus,
     message: `OpenAI Responses terminal parser received nonterminal status '${status}'.`,
-    bodyPreview: providerResponse.slice(0, 500),
+    bodyPreview: publicBody.slice(0, 500),
   });
 }
 
@@ -193,14 +218,17 @@ function incompleteReason(response: Record<string, unknown>): string | undefined
     : undefined;
 }
 
-function providerErrorMessage(response: Record<string, unknown>): string {
-  const error = response.error;
-  if (error !== null && typeof error === 'object') {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message.length > 0)
-      return `OpenAI Responses provider failed response before completion: ${message}`;
-  }
-  return 'OpenAI Responses provider failed response before completion';
+function providerErrorMessage(
+  error: Record<string, unknown> | undefined,
+  presentation: ProviderOutcomePresentation,
+): string {
+  const prefix = 'OpenAI Responses provider failed response before completion';
+  const message = error?.message;
+  return presentation.omitIfMatched(
+    typeof message === 'string' && message.length > 0
+      ? `${prefix}: ${presentation.text(message)}`
+      : prefix,
+  );
 }
 
 function isFunctionCall(

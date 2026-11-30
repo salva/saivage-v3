@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,14 +26,23 @@ import { parseCanonicalContentPolicyRefusal } from '../../src/schemas/index.js';
 import { buildContentPolicyReadModel } from '../../src/application/read-models/content-policy-read-model.js';
 import { RuntimeGate } from '../../src/runtime/runtime-gate.js';
 import { sha256Hex } from '../../src/schemas/index.js';
+import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
+import { InvocationService } from '../../src/agents/invocation-service.js';
+import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
+import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
+import { invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
+import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
+import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
+import { AgentOperatorReadModelService } from '../../src/application/read-models/agent-operator-read-model.js';
 
 const roots: string[] = [];
 afterEach(() => {
+  jest.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
 function complete(result: LlmCompleteResult): ProviderTurnCompletion {
-  return { result, provider_exchanges: [] };
+  return { result, provider_exchanges: [], chatFinishControl: 'absent' };
 }
 function tool(id: string, name: string, args: object): LlmCompleteResult {
   return {
@@ -84,7 +94,7 @@ function runtime(
     fatalPort: testApplicationFatalPort,
     ...testAutonomousCompaction,
     runtimeGate: new RuntimeGate(),
-    projectRoot,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     actorStore: cards,
     provider,
     conversations: { projectRoot },
@@ -133,52 +143,6 @@ function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
     candidate: null,
   });
 }
-function contentPolicyFailure(
-  input: LlmInvocationInput,
-  providerResponse: string,
-): ProviderTurnFailure {
-  const candidate =
-    input.routePass.kind === 'ordinary'
-      ? input.routePass.candidateChain[0]!
-      : input.routePass.candidate;
-  const originalFailure = new LlmRequestError({
-    kind: 'content_policy',
-    provider: candidate.provider,
-    message: 'Provider content policy refusal.',
-    providerResponse,
-  });
-  const exchange: ProviderExchangeAttempt = {
-    contract_id: 'test-contract',
-    contract_name: 'test contract',
-    transport: 'generic',
-    provider: candidate.provider,
-    ...(candidate.account === null ? {} : { account: candidate.account }),
-    model: candidate.model,
-    source_input_id: input.inputId,
-    attempt_index: 0,
-    request_params: {
-      endpoint: 'https://provider.example.test/v1/chat/completions',
-      method: 'POST',
-      stream: false,
-      offered_tools_count: input.tools.length,
-      temperature: 0,
-      max_tokens: 256,
-    },
-    started_at: '2026-07-26T00:00:00.000Z',
-    completed_at: '2026-07-26T00:00:00.001Z',
-    status: 'error',
-    response_status: 400,
-    terminal_tool_fired: null,
-    error: { name: 'LlmRequestError', message: 'Provider content policy refusal.', status: 400 },
-  };
-  return new ProviderTurnFailure({
-    failure_phase: 'provider_attempt',
-    provider_exchanges: [exchange],
-    originalFailure,
-    candidate,
-  });
-}
-
 describe('failed child activation lifecycle E2E', () => {
   it('pins one autonomous safety reframing, blocks on a second refusal, and returns only nested safe parent evidence', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-content-policy-child-'));
@@ -195,14 +159,29 @@ describe('failed child activation lifecycle E2E', () => {
     });
     cards.setStatus('project', 'running');
     let plannerCalls = 0;
-    let childCalls = 0;
     let parentResult: unknown;
     let parentResultContent: string | undefined;
-    const childInputs: LlmInvocationInput[] = [];
+    const childInputs: PreparedLlmInvocationInput[] = [];
+    const sessionId = `agent:executor:${child.id}` as const;
+    const active = 'fixture-body-alpha';
+    const firstBody = '{"error":{"code":"content_filter","message":"first body only"}}';
+    const secondBody = String.raw`{ "error":{"code":"content_filter","message":"second fixture-body-\u0061lpha and fixture-body-beta"} }`;
+    const publicSecond = secondBody.replace(String.raw`fixture-body-\u0061lpha`, '[REDACTED]');
+    let childWireCalls = 0;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(new URL(String(url)).hostname).toBe('child-provider.example.test');
+      expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${active}`);
+      const body = [firstBody, secondBody][childWireCalls++];
+      if (body === undefined) throw new Error('Unexpected third child request');
+      return new Response(body, { status: 400, headers: { 'content-type': 'application/json' } });
+    });
+    let childPort: ReturnType<typeof createInvocationServiceProvider> | undefined;
     const provider = {
-      projectProviderExchanges: jest.fn(),
+      projectProviderExchanges: (...args: Parameters<NonNullable<ReturnType<typeof createInvocationServiceProvider>['projectProviderExchanges']>>) => {
+        if (args[0] === sessionId) childPort!.projectProviderExchanges!(...args);
+      },
       ...scriptedAdmissionProvider(
-        jest.fn(async (input: LlmInvocationInput): Promise<ProviderTurnCompletion> => {
+        jest.fn(async (input: PreparedLlmInvocationInput, signal: AbortSignal): Promise<ProviderTurnCompletion> => {
           if (input.sessionId === 'agent:planner:project') {
             plannerCalls += 1;
             if (plannerCalls === 1)
@@ -233,15 +212,24 @@ describe('failed child activation lifecycle E2E', () => {
               }),
             );
           }
-          if (input.sessionId === `agent:executor:${child.id}`) {
-            childCalls += 1;
+          if (input.sessionId === sessionId) {
             childInputs.push(input);
-            throw contentPolicyFailure(
-              input,
-              childCalls === 1
-                ? '{"error":{"code":"content_filter","message":"first"}}'
-                : '{"error":{"code":"content_filter","message":"second"}}',
-            );
+            if (input.routePass.kind === 'ordinary') {
+              const candidate = input.routePass.candidateChain[0]!;
+              childPort = createInvocationServiceProvider(new InvocationService({
+                projectRoot,
+                registry: invocationProviderRegistry([candidate], {}, { [candidate.provider]: active },
+                  { [candidate.provider]: 'https://child-provider.example.test' }),
+                candidateAvailability: new MemoryCandidateAvailability(),
+                freshness: NO_FRESHNESS_EFFECTS,
+              }), projectRoot);
+              const admission = await childPort.preparePrimaryRequestAdmission(input, signal);
+              if (admission.kind !== 'admitted') throw new Error('Expected ordinary child request admission');
+              return childPort.executeAdmittedWithRecovery(admission, signal);
+            }
+            const preflight = await childPort!.preflightPinnedContentPolicyRequest(input, signal);
+            if (preflight.kind !== 'admitted') throw new Error('Expected pinned child request admission');
+            return childPort!.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 }, signal);
           }
           throw new Error(`Unexpected provider session '${input.sessionId}'.`);
         }),
@@ -251,7 +239,8 @@ describe('failed child activation lifecycle E2E', () => {
     const started = await supervisor.startProject();
     if (!started.started) throw new Error('Run was not accepted.');
     await waitUntil(() => supervisor.getStatus().status === 'stopped');
-    expect(childCalls).toBe(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(childInputs).toHaveLength(2);
     expect(childInputs[0]!.routePass.kind).toBe('ordinary');
     expect(childInputs[1]!.routePass).toEqual({
       kind: 'pinned-content-policy-retry',
@@ -271,15 +260,28 @@ describe('failed child activation lifecycle E2E', () => {
         input.providerConversation.messages.every((row) => row.kind !== 'content_policy_refusal'),
       ),
     ).toBe(true);
-    const sourceRows = readConversation(projectRoot, `agent:executor:${child.id}`).sourceRows;
+    const sourceRows = readConversation(projectRoot, sessionId).sourceRows;
     expect(sourceRows.filter((row) => row.kind === 'content_policy_retry')).toHaveLength(1);
     const marker = sourceRows.find((row) => row.kind === 'content_policy_refusal')!;
-    expect(parseCanonicalContentPolicyRefusal(marker.content)).toEqual({
-      version: 1,
+    const privateMarker = parseCanonicalContentPolicyRefusal(marker.content);
+    expect(privateMarker).toEqual({
+      version: 2,
       type: 'content_policy_refusal',
-      source_input_id: expect.any(String),
-      candidate: expect.any(Object),
-      provider_response: '{"error":{"code":"content_filter","message":"second"}}',
+      source_input_id: childInputs[0]!.inputId,
+      candidate: childInputs[1]!.routePass.kind === 'pinned-content-policy-retry' && childInputs[1]!.routePass.candidate,
+      provider_response: secondBody,
+      public_response_override: publicSecond,
+    });
+    expect(readProviderExchangeEntries(projectRoot, sessionId).map(({ data }) => data)).toMatchObject(
+      [0, 1].map((attempt_index) => ({
+        attempt_index, source_input_id: childInputs[0]!.inputId,
+        payload: { status: 'error', terminal_conversation_output_id: marker.id, response_status: 400 },
+      })),
+    );
+    const reopened = new AgentOperatorReadModelService(projectRoot, testAutonomousCompaction.workflows, () => new Map());
+    const publicEntry = reopened.getConversation(sessionId).entries.find(({ id }) => id === marker.id)!;
+    expect(parseCanonicalContentPolicyRefusal(publicEntry.content)).toEqual({
+      ...privateMarker, provider_response: publicSecond, public_response_override: null,
     });
     expect(parentResult).toEqual({
       success: true,

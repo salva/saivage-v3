@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
 import {
@@ -26,17 +29,27 @@ import {
 import { sha256Hex } from '../../../../src/schemas/index.js';
 import { type ContextBlock } from '../../../../src/contracts/index.js';
 import { buildContentPolicyRefusalMessage } from '../../../../src/runtime/actors/content-policy-messages.js';
-import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
+import { invokeToolForLlm, llmToolDefinition, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
 import { toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
 import { settledSuccessBytes } from '../../../../src/contracts/index.js';
 import { buildAnalystOrientationSnapshot } from '../../../../src/application/read-models/analyst-orientation.js';
 import { deriveRequiredModelFacts, selectConversationProtection, validateConversation, validateCompactedHistorySuccessor } from '../../../../src/contracts/conversation-validation.js';
-import { providerConversationProjection } from '../../../../src/runtime/actors/conversation-session.js';
+import { buildGlobalAgentIngressRows, providerConversationProjection } from '../../../../src/runtime/actors/conversation-session.js';
 import { formatActivateCardResult } from '../../../../src/contracts/tool-api.js';
 import { settleToolActionOutcome } from '../../../../src/contracts/tool-result-projection.js';
 import { workflowResult } from '../../../helpers/workflow-result.js';
 import { projectCanonicalConversationRow } from '../../../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../../../src/tools/tool-invocation-outbound.js';
+import { appendConversationBatch, readCurrentConversationSegment } from '../../../../src/persistence/conversation-file.js';
+import { appendLlmTurnToolCallBatch, appendToolResult } from '../../../../src/runtime/actors/llm-delivery-log.js';
+import { compileInvocationToolContract } from '../../../../src/runtime/actors/context/context-blocks.js';
+import { processToolBinders } from '../../../../src/tools/process-provider.js';
+import { bindToolProvider } from '../../../helpers/bind-tool-provider.js';
+import { quoteBashWord } from '../../../helpers/bash-word.js';
+import { initProjectTree } from '../../../helpers/canonical-project.js';
+import { buildInvocationSurfaceFixture } from '../../../helpers/invocation-surface-fixture.js';
+import { testLlmToolInvocationContext } from '../../../helpers/llm-test-helpers.js';
+import { cleanupTestProcessRunners, createTestDirectProcessScope, createTestProcessRunner } from '../../../helpers/test-process-runner.js';
 
 const SESSION: ConversationSessionId = 'agent:planner:project';
 const INPUT_A = '11111111-1111-4111-8111-111111111111';
@@ -89,7 +102,7 @@ const recoveryRow = (inputId: string): AgentMessage =>
   row({ id: `${inputId}:model-recovered`, role: 'system', kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT, context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, round_id: `r-pre-${'1'.repeat(32)}`, block_index: 1 });
 
 const refusalRow = (inputId: string): AgentMessage =>
-  buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: `RAW-REFUSAL-${inputId}` });
+  buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: `RAW-REFUSAL-${inputId}`, publicResponseOverride: null });
 
 it('frames a structural-only cutoff by its source coordinates, not the genesis creation time', () => {
   const marker = agentMessageSchema.parse(row({ id: 'structural-cutoff', role: 'system', kind: 'activity', context_policy: STRUCTURAL_ROW_POLICY.activation_boundary,
@@ -236,8 +249,7 @@ describe('composition projector selection pass', () => {
     expect(provider.messages[1]).toMatchObject({ kind: 'synthetic_context', role: 'system', origin: 'context_boundary' });
     expect(provider.messages[1].content).not.toHaveLength(0);
     expect(provider.messages[0]).toMatchObject({ kind: 'synthetic_context', block_identity: orientation.id, content: snapshot.content });
-    expect(provider.messages[0]!.content).toContain('Project token=[REDACTED]');
-    expect(JSON.stringify(provider)).not.toContain('synthetic-orientation-secret');
+    expect(JSON.parse(provider.messages[0]!.content).root.title).toBe('Project token=synthetic-orientation-secret');
     expect(JSON.stringify(provider.messages)).not.toContain('node-activation:');
   });
 
@@ -460,6 +472,65 @@ describe('tool bundle indivisibility', () => {
 });
 
 describe('primary process-result projection', () => {
+  it('composes the exact bounded stdout from a bound producer after settlement and reopening', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'primary-process-result-'));
+    const sessionId = 'agent:analyst:global';
+    const toolName = 'run_command';
+    const toolCallId = 'run-fixture';
+    const suffix = ' token=ordinary-example sk-[REDAC';
+    const head = `${'a'.repeat(2_045 - suffix.length)}${suffix}`;
+    const output = `${head}🚀after`;
+    const script = `process.stdout.write(${JSON.stringify(output)});`;
+    const args = { command: `${quoteBashWord(process.execPath)} -e ${quoteBashWord(script)}`, timeout_ms: 5_000 };
+    try {
+      initProjectTree(projectRoot);
+      const processes = createTestProcessRunner(projectRoot);
+      const surface = buildInvocationSurfaceFixture('analyst', [
+        bindToolProvider('process', processToolBinders, {
+          projectRoot, processRunner: processes.processRunner,
+          directScope: createTestDirectProcessScope(processes, 'operator_session'),
+          category: 'operator_session', ownerId: sessionId, ownerKind: 'operator',
+        }),
+      ]);
+      const tool = surface.tools.get(toolName)!;
+      const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
+      appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+        sessionId, INPUT_A, 'Run the inert output fixture.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+      ));
+      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+        id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(args) },
+      }, resultPolicy);
+      const settlement = await invokeToolForLlm(surface, toolName, args,
+        testLlmToolInvocationContext({ sessionId, sourceInputId: INPUT_A, toolCallId, toolName }));
+      const facts = appendToolResult({ projectRoot }, {
+        session_id: sessionId, source_input_id: INPUT_A, tool_call_id: toolCallId,
+        tool_name: toolName, resultPolicy, settlement,
+      });
+      expect(facts.settlementOrigin).toBe('executed');
+      expect(facts.providerResult).toMatchObject({
+        success: true,
+        data: {
+          status: 'exited', exit_code: 0,
+          stdout: head, stdout_complete: false, stdout_bytes: Buffer.byteLength(output),
+          stderr: '', stderr_complete: true, stderr_bytes: 0,
+        },
+      });
+      if (!facts.providerResult.success) throw new Error('Expected successful fixture output.');
+      const settledData = facts.providerResult.data as ProcessToolResult;
+      const { stderr_url: _omitted, ...primaryData } = settledData;
+      const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
+      expect(reopened.index.format_version).toBe(14);
+      expect(reopened.genesis.format_version).toBe(14);
+      const retained = reopened.rows.filter(message => message.kind === 'tool_result');
+      expect(retained.map(message => message.content)).toEqual([settledSuccessBytes(settledData)]);
+      const primary = providerConversationProjection(reopened.conversation, []).messages.filter(message => message.kind === 'tool_result');
+      expect(primary.map(message => message.content)).toEqual([settledSuccessBytes(primaryData)]);
+    } finally {
+      await cleanupTestProcessRunners(projectRoot);
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it.each(['run_command', 'wait_process', 'kill_process'] as const)('omits each eligible URL independently for %s without changing durable or summarizer bytes', (tool) => {
     const data = processData();
     const equivalentDataJson = JSON.stringify(data).replace('"output"', '"\\u006futput"');
@@ -558,7 +629,7 @@ describe('primary process-result projection', () => {
     ['oversized stdout lines', () => processData({ stdout: 'x\n'.repeat(31) })],
     ['oversized stderr', () => processData({ stderr: 'x'.repeat(2_049) })],
     ['oversized stderr lines', () => processData({ stderr: 'x\n'.repeat(31) })],
-    ['unstable head', () => processData({ stdout: 'token=synthetic-secret-value' })],
+    ['invalid byte count', () => processData({ stdout_bytes: -1 })],
     ['missing URL', () => { const { stdout_url: _removed, ...data } = processData({ stderr_complete: true }); return data; }],
     ['mismatched URL', () => processData({ stderr_complete: true, stdout_url: 'work:///processes/proc-aaaaaaaaaaaa/stdout.log' })],
     ['inconsistent URL directories', () => processData({ stderr_complete: true, stderr_url: `work:///cards/card-a/processes/${PROCESS_ID}/stderr.log` })],

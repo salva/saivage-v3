@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { outboundEffectiveSaivageConfigSchema } from '../../src/schemas/index.js';
@@ -9,6 +9,23 @@ import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 
 describe('show_config outbound projection', () => {
+  it('returns only a safe failure instead of the invalid selected YAML', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-show-config-'));
+    try {
+      const configAuthority = createTestConfigAuthority(root);
+      const source = 'providers: {test: {apiKey: inert-tool-value, apiKey: inert-tool-value}}\n';
+      writeFileSync(configAuthority.path, source);
+      const result = await show_config({ configAuthority } as ToolContext);
+      expect(result).toEqual({
+        kind: 'failed', error: expect.stringMatching(/^Configuration YAML syntax invalid at line 1, column \d+\.$/),
+      });
+      expect(JSON.stringify(result)).not.toContain('inert-tool-value');
+      expect(readFileSync(configAuthority.path, 'utf8')).toBe(source);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('returns the shared safe effective config shape', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-show-config-'));
     try {

@@ -6,7 +6,6 @@ import { createResolvedConfigAuthority } from '../../src/config/index.js';
 import { join } from 'node:path';
 import { quoteBashWord } from './bash-word.js';
 import { qualityToolBindingsSchema } from '../../src/schemas/quality-operation-config.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { readCardExecutions } from '../../src/persistence/card-execution-log.js';
 import {
   appOrigin,
@@ -54,7 +53,7 @@ export async function executionProductionFixture(exitCode = 0, deadline = false,
     const body = await readJsonRequest(request);
     providerCalls++;
     if (quality) {
-      recentProviderRequests.push(redactTextForOutbound(JSON.stringify(body)).slice(0, 32768));
+      recentProviderRequests.push(JSON.stringify(body).slice(0, 32768));
       if (recentProviderRequests.length > 4) recentProviderRequests.shift();
     }
     const evidence = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
@@ -276,7 +275,7 @@ setInterval(()=>{},1000); await new Promise(()=>{}); export default [];\n`);
     captureFailure(error: unknown) {
       const diagnostic = {
         root, quality: quality ? { language: quality.language, fixture: quality.fixture } : null,
-        error: redactTextForOutbound(error instanceof Error ? error.message : String(error)).slice(0, 2000),
+        error: (error instanceof Error ? error.message : String(error)).slice(0, 2000),
         workflowCalls, providerCalls, reviewerStep, cardToolRequested,
         assessmentReached: assessmentRequest !== null,
         reviewerReadReached: reviewerReadRequest !== null,
@@ -284,9 +283,9 @@ setInterval(()=>{},1000); await new Promise(()=>{}); export default [];\n`);
         card: cards.read('project'),
         executions: readCardExecutions(root, 'project').slice(-8),
         recentProviderRequests,
-        limits: 'Last four provider requests, redacted then capped at 32768 characters each; last eight execution rows. Full owning history remains in preserved test root.',
+        limits: 'Last four mock-provider test requests, capped at 32768 characters each; last eight execution rows. Full owning history remains in preserved test root.',
       };
-      writeFileSync(join(root, 'quality-failure-diagnostic.json'), redactTextForOutbound(JSON.stringify(diagnostic, null, 2)));
+      writeFileSync(join(root, 'quality-failure-diagnostic.json'), JSON.stringify(diagnostic, null, 2));
       console.error(`Quality fixture failed; retained evidence: ${join(root, 'quality-failure-diagnostic.json')}`);
     },
     async reopen() {

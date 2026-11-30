@@ -19,6 +19,7 @@ import {
   type ConversationSessionId,
 } from '../schemas/index.js';
 import {
+  CONVERSATION_FORMAT_VERSION,
   conversationSegmentEnvelopeSchema,
   conversationVersionIndexSchema,
   versionFilename,
@@ -65,7 +66,7 @@ export function readWorkGcConversation(
   }
   const index = z
     .object({
-      format_version: z.literal(13),
+      format_version: z.literal(CONVERSATION_FORMAT_VERSION),
       kind: z.literal('conversation-version-index'),
       session_id: z.literal(sessionId),
       versions: z.custom<unknown[]>(Array.isArray),
@@ -95,7 +96,7 @@ export function readWorkGcConversation(
     for (const line of text.slice(0, -1).split('\n')) {
       const envelope = z
         .object({
-          version: z.literal(13),
+          version: z.literal(CONVERSATION_FORMAT_VERSION),
           type: z.literal('conversation-segment'),
           rows: z.custom<unknown[]>(Array.isArray).refine((rows) => rows.length > 0),
         })
@@ -106,7 +107,7 @@ export function readWorkGcConversation(
   const source = rows();
   const genesis = z
     .object({
-      format_version: z.literal(13),
+      format_version: z.literal(CONVERSATION_FORMAT_VERSION),
       kind: z.enum(['ordinary_segment_genesis', 'compacted_segment_genesis']),
       id: uuidV4Schema,
       entry_id: z.literal(entry.entry_id),
@@ -356,7 +357,7 @@ function parseSegment(
 }
 function emptyIndex(sessionId: ConversationSessionId): ConversationVersionIndex {
   return conversationVersionIndexSchema.parse({
-    format_version: 13,
+    format_version: CONVERSATION_FORMAT_VERSION,
     kind: 'conversation-version-index',
     session_id: sessionId,
     created_at: new Date().toISOString(),
@@ -563,7 +564,9 @@ function validateBatch(messages: readonly AgentMessage[]): AgentMessage[] {
 }
 function segmentEnvelope(rows: readonly (ConversationSegmentGenesis | AgentMessage)[]): Buffer {
   if (!rows.length) throw new Error('Conversation envelope requires at least one row.');
-  return Buffer.from(`${JSON.stringify({ version: 13, type: 'conversation-segment', rows })}\n`);
+  return Buffer.from(
+    `${JSON.stringify({ version: CONVERSATION_FORMAT_VERSION, type: 'conversation-segment', rows })}\n`,
+  );
 }
 function serializeStrictJson(value: unknown): Buffer {
   return Buffer.from(`${JSON.stringify(value)}\n`);
@@ -592,7 +595,7 @@ export function appendConversationBatch(
     const filename = versionFilename(1, randomUUID());
     const timestamp = new Date().toISOString();
     const genesis = {
-      format_version: 13,
+      format_version: CONVERSATION_FORMAT_VERSION,
       kind: 'ordinary_segment_genesis',
       id: randomUUID(),
       entry_id: entryId,
@@ -732,7 +735,7 @@ export function publishCompactedConversationSegment(
   const timestamp = compaction.identity.timestamp;
   const filename = compaction.identity.filename;
   const genesis = {
-    format_version: 13,
+    format_version: CONVERSATION_FORMAT_VERSION,
     kind: 'compacted_segment_genesis',
     id: compaction.identity.genesisId,
     entry_id: entryId,

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -10,6 +10,10 @@ import {
   sha256Hex,
 } from '../../schemas/index.js';
 import {
+  assertNotReplacementTemp,
+  assertQualityContentPath,
+  nativePackageEntries,
+  nativePackageMetadata,
   qualityHelperRequestSchema,
   qualityHelperResultSchema,
   selectQualityScope,
@@ -75,15 +79,57 @@ function operation(language: keyof typeof schemas): OperationDefinition {
       const root = capabilities.projectRoot;
       const scope = selectQualityScope({
         root,
+        selectedConfigPath: capabilities.selectedConfigPath,
         language,
         sourcePaths: config.source_paths,
         exclusions: config.exclusions,
         resolveReadablePath: capabilities.resolveReadablePath,
       });
-      const nativeConfig = scope.admit(config.native_config);
+      const admitExact = (path: string): string => {
+        assertNotReplacementTemp(join(root, path));
+        return scope.admit(path);
+      };
+      const nativeConfig = admitExact(config.native_config);
       const cwd = scope.admit(config.cwd);
       if (!statSync(cwd).isDirectory() || !statSync(nativeConfig).isFile())
         throw new Error('Quality cwd/config must select a directory and a regular file.');
+      const checkExactInput = (absolute: string): boolean => {
+        assertNotReplacementTemp(absolute);
+        let actual: string;
+        try {
+          actual = realpathSync(absolute);
+        } catch (error) {
+          // No file to protect. Native inputs retain their own missing-file
+          // handling; the host hash reader skips a genuinely absent input.
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+          throw error;
+        }
+        assertQualityContentPath(absolute, actual, capabilities.selectedConfigPath);
+        return true;
+      };
+      const admitPackage = (path: string, entry: string): string => {
+        const directory = scope.admit(path);
+        checkExactInput(join(directory, nativePackageMetadata));
+        checkExactInput(join(directory, entry));
+        return directory;
+      };
+      checkExactInput(nativeConfig);
+      const executable = 'node_binary' in config ? config.node_binary : config.ruff_binary;
+      const helperExecutable = 'node_binary' in config ? executable : process.execPath;
+      checkExactInput(executable);
+      if (helperExecutable !== executable) checkExactInput(helperExecutable);
+      const tsconfig = typedConfig ? admitExact(typedConfig.tsconfig) : null;
+      if (tsconfig !== null) checkExactInput(tsconfig);
+      const eslintModule =
+        'eslint_module' in config
+          ? admitPackage(config.eslint_module, nativePackageEntries.eslint)
+          : null;
+      const typescriptEslintModule = typedConfig
+        ? admitPackage(typedConfig.typescript_eslint_module, nativePackageEntries.typescriptEslint)
+        : null;
+      const typescriptModule = typedConfig
+        ? admitPackage(typedConfig.typescript_module, nativePackageEntries.typescript)
+        : null;
       const artifactRoot = rootFor(capabilities.invocationId);
       // Fresh owner-local work only. No collision retry or cleanup; never borrow a retained directory.
       mkdirSync(join(root, '.saivage/work/quality'), { recursive: true });
@@ -98,12 +144,10 @@ function operation(language: keyof typeof schemas): OperationDefinition {
           native_config: nativeConfig,
           files: scope.files,
           cache: join(root, artifactRoot, 'unused-eslint-cache'),
-          eslint_module: 'eslint_module' in config ? scope.admit(config.eslint_module) : null,
-          typescript_eslint_module: typedConfig
-            ? scope.admit(typedConfig.typescript_eslint_module)
-            : null,
-          typescript_module: typedConfig ? scope.admit(typedConfig.typescript_module) : null,
-          tsconfig: typedConfig ? scope.admit(typedConfig.tsconfig) : null,
+          eslint_module: eslintModule,
+          typescript_eslint_module: typescriptEslintModule,
+          typescript_module: typescriptModule,
+          tsconfig,
         },
       });
       const publish = (name: (typeof artifactNames)[number], content: string) =>
@@ -116,11 +160,7 @@ function operation(language: keyof typeof schemas): OperationDefinition {
       const native = await capabilities.command(
         {
           script: 'exec "$1" "$2" "$3"',
-          args: [
-            'node_binary' in config ? config.node_binary : process.execPath,
-            helperFile,
-            join(root, artifactRoot, 'request.json'),
-          ],
+          args: [helperExecutable, helperFile, join(root, artifactRoot, 'request.json')],
           cwd: config.cwd,
           env: { NODE_DISABLE_COMPILE_CACHE: '1' },
           timeoutMs: config.timeout_ms,
@@ -203,9 +243,17 @@ function operation(language: keyof typeof schemas): OperationDefinition {
         'uv.lock',
         'requirements.txt',
       ]) {
+        let absolute: string;
+        try {
+          absolute = admitExact(path);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+          throw error;
+        }
+        if (!checkExactInput(absolute)) continue;
         let body: Buffer;
         try {
-          body = readFileSync(scope.admit(path));
+          body = readFileSync(absolute);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
           throw error;

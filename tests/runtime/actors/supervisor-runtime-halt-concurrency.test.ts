@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testPlannerAuthority } from '../../helpers/capability-grants.js';
 import { resolveRuntimeTool } from '../../../src/tools/runtime-tool-catalog.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
@@ -628,7 +629,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
         fatalPort: testApplicationFatalPort,
         ...testAutonomousCompaction,
         runtimeGate: new RuntimeGate(),
-        projectRoot,
+        selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
         actorStore: cards,
         provider: scriptedAdmissionProvider(async () => new Promise<never>(() => undefined)),
         conversations: { projectRoot },
@@ -1142,7 +1143,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
         fatalPort: testApplicationFatalPort,
         ...testAutonomousCompaction,
         runtimeGate: new RuntimeGate(),
-        projectRoot,
+        selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
         processIdentity: { pid: 1, startedAt: 'now' },
         retrieval: createObservedCollections(projectRoot),
         actorStore: cards,

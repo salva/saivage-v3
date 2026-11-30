@@ -15,10 +15,9 @@ import {
   isWriteBlocked,
   looksLikeSecretPath,
   resolveContainedProjectPath,
+  resolveLexicalProjectPath,
 } from './file-access-security.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
 import {
-  buildCardworkUrl,
   buildScopedPathUrl,
   encodeCardworkSegment,
   parseCardworkUrl,
@@ -108,8 +107,10 @@ function resolveContained(
   ctx: ResolveScopedPathContext,
   rel: string,
   label: string,
+  lexicalOnly: boolean,
 ): { absolutePath: string; relativePath: string } {
-  const resolved = resolveContainedProjectPath(ctx.projectRoot, rel);
+  const resolvePath = lexicalOnly ? resolveLexicalProjectPath : resolveContainedProjectPath;
+  const resolved = resolvePath(ctx.projectRoot, rel);
   if (!resolved.safe || !resolved.relativePath)
     throw ctx.fail(resolved.reason ?? `${label} must resolve inside the project root.`);
   return { absolutePath: resolved.absolutePath, relativePath: resolved.relativePath };
@@ -141,12 +142,6 @@ function checkOrdinaryPath(
   }
 }
 
-const CARDWORK_UNREPRESENTABLE = 'Cardwork address cannot be represented as an unchanged receipt.';
-
-function unchangedForOutbound(value: string): boolean {
-  return projectDynamicForOutbound(value) === value;
-}
-
 export function isCardworkComponentVisible(name: string, absolutePath: string): boolean {
   return (
     name !== '.git' &&
@@ -158,15 +153,13 @@ export function isCardworkComponentVisible(name: string, absolutePath: string): 
 }
 
 function admittedChildLocator(name: string, parentLocator: string): string | null {
-  if (!unchangedForOutbound(name)) return null;
   let encoded: string;
   try {
     encoded = encodeCardworkSegment(name);
   } catch {
     return null;
   }
-  const locator = `${parentLocator}/${encoded}`;
-  return unchangedForOutbound(locator) ? locator : null;
+  return `${parentLocator}/${encoded}`;
 }
 
 export function admitCardworkChild(
@@ -195,13 +188,6 @@ function resolveCardworkPath(
   if (agent.cardId !== cardId || ctx.selection?.authority.anchorCardId !== cardId)
     throw ctx.fail('Cardwork paths require the owning card binding.');
   assertReachedObjectAuthority(ctx.selection.authority, ctx.selection.tool, { kind: 'workspace' });
-  if (!unchangedForOutbound(raw)) throw ctx.fail(CARDWORK_UNREPRESENTABLE);
-  let prefix = buildCardworkUrl({ cardId, area, pathSegments: [] });
-  for (const name of pathSegments) {
-    const child = admittedChildLocator(name, prefix);
-    if (!child) throw ctx.fail(CARDWORK_UNREPRESENTABLE);
-    prefix = child;
-  }
   const writing = mode === 'write';
   const directory = pathSegments.length < (area === 'repos' ? 2 : 1);
   if (writing && directory)
@@ -313,13 +299,20 @@ export function resolveRecordReadTarget(
 
 export const scopedPathResolvers = {
   cardwork: resolveCardworkPath,
-  project(ctx: ResolveScopedPathContext, raw: string, mode: ScopedPathMode): ResolvedScopedPath {
+  project(
+    ctx: ResolveScopedPathContext,
+    raw: string,
+    mode: ScopedPathMode | 'lexical',
+  ): ResolvedScopedPath {
     const parsed = parseScopedPathUrl(raw, 'project');
     rejectQueryAndFragment(raw, 'project', parsed, ctx.fail);
     const relativePath = parsed.segments.join('/');
     return mode === 'write'
       ? { kind: 'project', absolutePath: resolve(ctx.projectRoot, relativePath), relativePath }
-      : { kind: 'project', ...resolveContained(ctx, relativePath, 'project path') };
+      : {
+          kind: 'project',
+          ...resolveContained(ctx, relativePath, 'project path', mode === 'lexical'),
+        };
   },
   system(ctx: ResolveScopedPathContext, raw: string): ResolvedScopedPath {
     const parsed = parseScopedPathUrl(raw, 'system');
@@ -330,7 +323,11 @@ export const scopedPathResolvers = {
       relativePath: buildScopedPathUrl('system', parsed.segments),
     };
   },
-  tmp(ctx: ResolveScopedPathContext, raw: string, mode: ScopedPathMode): ResolvedScopedPath {
+  tmp(
+    ctx: ResolveScopedPathContext,
+    raw: string,
+    mode: ScopedPathMode | 'lexical',
+  ): ResolvedScopedPath {
     const agent = requireAgent(ctx, 'tmp:///');
     const parsed = parseScopedPathUrl(raw, 'tmp');
     rejectQueryAndFragment(raw, 'tmp', parsed, ctx.fail);
@@ -342,7 +339,7 @@ export const scopedPathResolvers = {
     if (mode === 'write') checkOrdinaryPath(ctx, resolve(ctx.projectRoot, rel), 'file', 0);
     return {
       kind: 'tmp',
-      ...resolveContained(ctx, rel, 'tmp path'),
+      ...resolveContained(ctx, rel, 'tmp path', mode === 'lexical'),
     };
   },
   record(ctx: ResolveScopedPathContext, raw: string, mode: ScopedPathMode): ResolvedScopedPath {
@@ -353,14 +350,23 @@ export const scopedPathResolvers = {
     }
     return { kind: 'record', ...resolveRecordReadTarget(ctx, raw) };
   },
-  work(ctx: ResolveScopedPathContext, raw: string, mode: ScopedPathMode): ResolvedScopedPath {
+  work(
+    ctx: ResolveScopedPathContext,
+    raw: string,
+    mode: ScopedPathMode | 'lexical',
+  ): ResolvedScopedPath {
     if (mode === 'write') throw ctx.fail('work:/// paths are read-only.');
     const parsed = parseScopedPathUrl(raw, 'work');
     rejectQueryAndFragment(raw, 'work', parsed, ctx.fail);
     const workRoot = saivageWorkRoot(ctx.projectRoot);
     return {
       kind: 'work',
-      ...resolveContained(ctx, saivageWorkRelativePath(...parsed.segments), 'work path'),
+      ...resolveContained(
+        ctx,
+        saivageWorkRelativePath(...parsed.segments),
+        'work path',
+        mode === 'lexical',
+      ),
       workRoot,
     };
   },

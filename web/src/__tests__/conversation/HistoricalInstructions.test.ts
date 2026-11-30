@@ -10,7 +10,6 @@ import { compilePromptTemplate, renderCompiledPrompt, type PromptHost } from '..
 import { projectCanonicalConversationRow } from '../../../../src/application/read-models/canonical-conversation-outbound';
 import { agentMessageSchema, STRUCTURAL_ROW_POLICY, type ActivationInstructions } from '../../../../src/schemas/index';
 import { entry } from '../tool-presenters/fixtures';
-import { redactTextForOutbound } from '../../../../src/redaction';
 import type { ConversationSessionId } from '../../../../src/schemas/conversation-session-id';
 
 const inputId = '44444444-4444-4444-8444-444444444444';
@@ -24,9 +23,9 @@ const parentInstructions: ActivationInstructions = {
   kind: 'prepared', activation_id: inputId,
   caller: { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project', sourceInputId: inputId, toolCallId: 'parent-call', toolName: 'activate_card' },
   card: { cardId: 'card-a', cardType: 'code', title: 'Recorded card title' },
-  role_text: redactTextForOutbound(`${'Historical role full text. '.repeat(150)} token=role-private-canary FINAL-ROLE`),
-  node: { node_id: 'execute', text: redactTextForOutbound('Recorded node token=node-private-canary FINAL-NODE') },
-  parent_direction: { text: redactTextForOutbound('Exact advisory token=parent-private-canary FINAL-PARENT') },
+  role_text: `${'Historical role full text. '.repeat(150)} token=ordinary-role-canary FINAL-ROLE`,
+  node: { node_id: 'execute', text: 'Recorded node token=ordinary-node-canary FINAL-NODE' },
+  parent_direction: { text: 'Exact advisory token=ordinary-parent-canary FINAL-PARENT' },
 };
 
 
@@ -58,7 +57,7 @@ describe('shared historical instruction presentation from source compiler/public
     expect(raw.text()).toContain(`system · ${prepared.timestamp} · ${prepared.id} · source ${prepared.round_id}, message 0, block 0`);
     expect(wrapper.findAll('[data-entry-id]').map(row => row.attributes('data-entry-id'))).toEqual(rows.map(row => row.id));
     expect(wrapper.text()).toContain('repeated provider content-policy refusal');
-    expect(wrapper.text()).not.toMatch(/private-canary|outside this displayed/);
+    expect(wrapper.text()).not.toContain('outside this displayed');
     await wrapper.setProps({ timeline: entriesToTimeline([unavailable]) });
     expect(wrapper.findAll('.activation-marker')).toHaveLength(1);
     expect(wrapper.findAll('.instruction-disclosure')).toHaveLength(0);

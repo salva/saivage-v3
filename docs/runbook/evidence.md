@@ -171,10 +171,10 @@ records; retries/maintenance preserve that operation's frozen selection.
 
 Expand **Recorded record observations** for actual recorded current/historical
 selection and metadata/slice/full/reference/excerpt exposure. An excerpt is neither
-a contiguous source slice nor full body. Oversized notices disclose encoded/redacted
+a contiguous source slice nor full body. Oversized notices disclose encoded
 display and omitted display bytes, plus a versionless latest-effective pointer
 that may now return newer content/draft. Safe JSON-string quoting is retained;
-public text/metadata are independently filtered, never decoded into a raw secret body.
+public evidence selects supported text and metadata, not raw private storage.
 
 Prepared-bootstrap descriptors do not retain historical full-body text. The accepted
 bootstrap supplied to the model stays complete and can dominate capacity. Compacted
@@ -202,9 +202,11 @@ Conversations. Entry does not prove spawn. An unmatched start means **no complet
 retained; effects unknown**, not “running”; absent evidence does not mean never ran.
 Captured runner stdout/stderr is distinct from declared artifact paths, which are
 mutable **current workspace sources**, not historical snapshots. Missing files stay
-unavailable; absent artifacts have no invented link. Bounded redacted preview/file
-access keeps Files confidentiality and resolved-alias/attic refusal, never a raw-byte
-bypass. Never replay invocation logs or infer a verdict from capture presence.
+unavailable; absent artifacts have no invented link. Preview selects bounded Files
+text; **Download text** returns the same text encoded as UTF-8. Both keep Files
+source protections, including resolved-alias and attic refusal, with no raw-byte
+bypass. Ordinary output can contain sensitive text; do not copy it into a report
+without checking it. Never replay logs or infer a verdict from capture presence.
 
 Native Git detail groups sequential command starts and finishes under one logical
 step. Each command has its own process/captures and allowed exit codes. A killed

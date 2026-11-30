@@ -481,6 +481,7 @@ describe('OpenAI Codex stream parser', () => {
       status: 200,
       message: 'OpenAI Codex stream error: content_filter: blocked by policy',
       providerResponse,
+      publicResponseOverride: null,
     });
   });
 

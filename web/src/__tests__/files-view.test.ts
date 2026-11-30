@@ -247,23 +247,47 @@ describe('FilesView', () => {
     fileStore.$dispose();
   });
 
-  it('renders the strict Files v4 card document as ordinary JSON without a special policy surface', async () => {
-    const path = '.saivage/cards/card-a/card.json';
+  it.each(['', '?v=2'])('renders virtual card documents (%s) without a masking notice', async (selector) => {
+    const cardPath = '.saivage/cards/card-a/card.json';
+    const path = `${cardPath}${selector}`;
+    const card = { lifecycle: { status: 'blocked' }, title: 'api_key: ordinary-card-canary' };
+    const content = JSON.stringify(selector
+      ? { card, card_id: 'card-a', change: null, entry_id: '00000000-0000-4000-8000-000000000001', format_version: 7, kind: 'card-version', published_at: '2026-09-21T00:00:00.000Z', version: 2 }
+      : { card, card_id: 'card-a', head_id: '00000000-0000-4000-8000-000000000002', history_version: 2, kind: 'card-current', updated_at: '2026-09-21T00:00:00.000Z', version_seq: 4 }, null, 2);
+    const size = new TextEncoder().encode(content).length;
     vi.mocked(getFileContent).mockResolvedValue({
-      path, size: 128, contentType: 'application/json', redacted: false, sensitivity: 'normal',
-      content: JSON.stringify({ format_version: 5, kind: 'card-version', entry_id: '00000000-0000-4000-8000-000000000001', card_id: 'card-a', version: 2, published_at: '2026-09-21T00:00:00.000Z', card: { lifecycle: { status: 'blocked' } }, change: { summary: 'lifecycle updated', changed_fields: ['lifecycle'], actor: null } }),
+      path, size, contentType: 'application/json', content, redacted: false, sensitivity: 'virtual-card',
     });
     const { wrapper } = await mountFilesView({
       initialRoute: `/files?root=meta&path=${encodeURIComponent(path)}`,
       listFilesImpl: async (requested) => {
-        if (requested === path) throw new OperatorApiError('files.list', 400, { error: 'ValidationError', message: 'Path is not a directory', issues: [] });
+        if (requested === path || requested === cardPath) throw new OperatorApiError('files.list', 400, { error: 'ValidationError', message: 'Path is not a directory', issues: [] });
         return requested === '.saivage/cards/card-a'
           ? { path: requested, files: [{ name: 'card.json', path, type: 'file', size: 128, modifiedAt: '2026-09-21T00:00:00.000Z' }] }
           : { path: requested ?? '', files: [] };
       },
     });
-    expect(wrapper.text()).toContain('"format_version":5');
+    expect(wrapper.get('code').element.textContent).toBe(content);
+    expect(wrapper.find('.viewer-redaction-notice').exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/refusal badge|policy evidence|evidence browser/i);
+    wrapper.unmount();
+  });
+
+  it.each([
+    'record:///status.md?card=card-b',
+    'record:///status.md?card=card-b&v=7',
+    '.saivage/cards/project/children/b/status.md',
+  ])('keeps exact admitted record text and no masking notice for %s', async (path) => {
+    const content = 'api_key: ordinary-record-canary Ω';
+    const size = new TextEncoder().encode(content).length;
+    const response = { path, size, contentType: 'text/markdown', content, redacted: false, sensitivity: 'normal' } as const;
+    vi.mocked(getFileContent).mockResolvedValue(response);
+    const { wrapper, fileStore } = await mountFilesView();
+    await fileStore.fetchFileContent(path);
+    await flushPromises();
+    expect(fileStore.viewedFile).toEqual(response);
+    expect(wrapper.get('[data-testid="files-viewer"]').text()).toContain(content);
+    expect(wrapper.find('.viewer-redaction-notice').exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -633,48 +657,43 @@ describe('FilesView', () => {
   });
 
   it('displays and copies exact received JSON without reserializing or interpreting markup', async () => {
-    const content = ' \r\n{\t"dup":1,"dup":900719925474099312345, "markup":"</code><img src=x onerror=alert(1)>&", "escaped":"\\u0041", "n":-0.00e+2}\n\t';
+    const content = ' \r\n{\t"dup":1,"dup":900719925474099312345, "token":"ordinary-work-canary", "markup":"</code><img src=x onerror=alert(1)>&", "escaped":"\\u0041", "n":-0.00e+2}\n\t';
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
-    vi.mocked(getFileContent).mockResolvedValue({ ...jsonContent, content, redacted: true });
-    const { wrapper } = await mountFilesView();
-    await wrapper.findAll('.file-list')[0].findAll('.file-entry')[1].trigger('click');
+    const path = '.saivage/work/output.json';
+    const response = { path, size: new TextEncoder().encode(content).length, contentType: 'application/json', content, redacted: false, sensitivity: 'normal' } as const;
+    vi.mocked(getFileContent).mockResolvedValue(response);
+    const { wrapper, fileStore } = await mountFilesView();
+    await fileStore.fetchFileContent(path);
     await flushPromises();
     expect(wrapper.find('code').element.textContent).toBe(content);
     expect(wrapper.find('.json-token-key').exists()).toBe(true);
     expect(wrapper.find('img').exists()).toBe(false);
-    expect(wrapper.text()).toContain('Sensitive values were redacted by the server.');
+    expect(fileStore.viewedFile).toEqual(response);
+    expect(wrapper.find('.viewer-redaction-notice').exists()).toBe(false);
     await wrapper.find('.code-block__copy').trigger('click');
     expect(writeText).toHaveBeenCalledWith(content);
     wrapper.unmount();
   });
 
-  it('shows redaction notice for successful redacted preview', async () => {
-    vi.mocked(getFileContent).mockResolvedValue({
-      path: '.saivage/saivage.yaml',
+  it.each(['.saivage/saivage.yaml', '.saivage/work/selected-config-alias.yaml'])('shows the projection policy for the selected config at %s', async (path) => {
+    const response = {
+      path,
       size: 100,
       contentType: 'application/yaml',
       content: 'apiKey: "[REDACTED]"',
       redacted: true,
       sensitivity: 'sensitive-redacted',
-    });
-    const { wrapper } = await mountFilesView({
-      listFilesImpl: async (path?: string) => {
-        if (path === '.saivage') {
-          return {
-            path: '.saivage',
-            files: [{ name: 'saivage.yaml', path: '.saivage/saivage.yaml', type: 'file', size: 100, modifiedAt: '2025-06-01T12:00:00Z' }],
-          };
-        }
-        if (path === '.saivage/work') return mockOutputRootFiles;
-        return { path: path ?? '', files: [] };
-      },
-    });
-
-    await wrapper.findAll('.file-list')[0].findAll('.file-entry')[0].trigger('click');
+    } as const;
+    vi.mocked(getFileContent).mockResolvedValue(response);
+    const { wrapper, fileStore } = await mountFilesView();
+    await fileStore.fetchFileContent(path);
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Sensitive values were redacted by the server.');
+    expect(fileStore.viewedFile).toEqual(response);
+    expect(wrapper.get('code').element.textContent).toBe(response.content);
+    expect(wrapper.get('.viewer-redaction-notice').text()).toBe('This effective configuration view masks configured secret fields.');
+    wrapper.unmount();
   });
 
   it('clears the active preview when navigating to another folder and renders jsonl/ndjson with JSON icons', async () => {

@@ -265,6 +265,7 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     cancelWorkGc,
     outboundHttp: services.outboundHttp,
     projectRoot,
+    selectedConfigPath: services.configAuthority.path,
     processIdentity: services.processIdentity,
     actorStore: cardStore,
     provider: createInvocationServiceProvider(invocationService, projectRoot),
@@ -440,6 +441,7 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
       };
       const surface = oversightBinding.toolSet.bind({
         outboundHttp: services.outboundHttp,
+        selectedConfigPath: services.configAuthority.path,
         scope: 'global',
         nativeGit: workflows.gitPolicy !== null,
         assertGlobalSourceWrite: runtimeApi.assertGlobalSourceWrite.bind(runtimeApi),

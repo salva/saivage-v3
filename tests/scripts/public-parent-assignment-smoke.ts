@@ -1,4 +1,6 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { expect } from 'expect';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -68,7 +70,7 @@ async function run(native: boolean, configure: (config: EffectiveSaivageConfig) 
   const trace: string[] = [];
   let stopped = new Promise<void>(resolve => { finish = resolve; });
   let stopping: Promise<unknown> | undefined;
-  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows, projectRoot: root,
+  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root,
     actorStore: cards, conversations: { projectRoot: root }, retrieval: createObservedCollections(root), runtimeGate: new RuntimeGate(),
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
     promptTemplates: createPromptTemplateRegistry(workflows), fatalPort: testApplicationFatalPort, freshness: NO_FRESHNESS_EFFECTS,
@@ -83,7 +85,7 @@ async function run(native: boolean, configure: (config: EffectiveSaivageConfig) 
           queueMicrotask(() => { stopping = supervisor.stopProject(); });
           return await new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
         }
-        return { result: { kind: 'tool_calls', tool_calls: [{ id: `public-${turns}`, type: 'function', function: { name: next.name, arguments: JSON.stringify(next.args) } }] }, provider_exchanges: [] };
+        return { result: { kind: 'tool_calls', tool_calls: [{ id: `public-${turns}`, type: 'function', function: { name: next.name, arguments: JSON.stringify(next.args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       } catch (failure) { error = failure; throw failure; }
     }),
   });

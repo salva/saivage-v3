@@ -8,7 +8,8 @@ const detail = { family: 'action', invocation_id: 'invocation', operation: 'shel
 describe('card execution reader', () => {
   beforeEach(() => { vi.resetAllMocks(); api.listCardExecutions.mockResolvedValue({ rows: [row], next_cursor: null }); api.getCardExecution.mockResolvedValue(detail); });
   it('shows unknown completion without inventing live status; file content stays escaped and absent artifact has no link', async () => {
-    api.getCardExecutionFile.mockResolvedValue({ content: '<img src=x onerror=alert(1)>', source: 'capture', redacted: true });
+    const content = '\uFEFFapi_key: ordinary-execution-canary\r\n<img src=x onerror=alert(1)>\r\n';
+    api.getCardExecutionFile.mockResolvedValue({ content, source: 'capture' });
     const wrapper = mount(CardExecutionsFacet, { props: { cardId: 'project' } });
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text().includes('invocation_started'))!.trigger('click'); await flushPromises();
@@ -16,7 +17,9 @@ describe('card execution reader', () => {
     expect(wrapper.text()).not.toContain('running');
     expect(wrapper.findAll('button').some(button => button.text() === 'absent.txt')).toBe(false);
     await wrapper.findAll('button').find(button => button.text() === 'stdout')!.trigger('click'); await flushPromises();
-    expect(wrapper.get('[data-testid="execution-file-preview"]').text()).toContain('<img'); expect(wrapper.findAll('img')).toHaveLength(0);
+    expect(wrapper.get('[data-testid="execution-file-preview"]').element.textContent).toBe(content);
+    expect(wrapper.findAll('img')).toHaveLength(0);
+    expect(wrapper.findAll('button').some(button => button.text() === 'Download text')).toBe(true);
     expect(api.getCardExecutionFile).toHaveBeenCalledWith('project', 'invocation', 'row:0', expect.any(AbortSignal));
     wrapper.unmount();
   });

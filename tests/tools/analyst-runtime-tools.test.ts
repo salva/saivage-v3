@@ -213,14 +213,13 @@ describe('analyst runtime tools', () => {
           card_id: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa',
           owner_kind: 'agent',
           owner_id: 'agent-1',
-          command: expect.stringContaining('[REDACTED]'),
+          command: `echo token=${rawSecret}`,
           cwd: 'subdir',
           logs: {
             stdout: `work:///cards/card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa/processes/${process.id}/stdout.log`,
             stderr: `work:///cards/card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa/processes/${process.id}/stderr.log`,
           },
         })] }) });
-        expect(JSON.stringify(result.data)).not.toContain(rawSecret);
       }
       await processRunner.waitForSettlement(process.id);
     } finally {

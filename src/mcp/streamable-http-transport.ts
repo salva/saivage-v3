@@ -27,14 +27,21 @@ interface HttpObservationOptions {
   observationSource?: OutboundObservationSource;
 }
 type HttpObservation = ReturnType<typeof beginOutboundHttp>;
+type McpHttpPurpose = Extract<OutboundHttpContext['purpose'], `mcp-${string}`>;
+const MCP_HTTP_OPERATIONS: Record<McpHttpPurpose, string> = {
+  'mcp-initialize': 'initialize',
+  'mcp-notification': 'notifications/initialized',
+  'mcp-list': 'tools/list',
+  'mcp-invoke': 'tools/call',
+};
+
 async function consumeMcpHttp<T>(
   url: string,
   init: RequestInit,
-  options: HttpObservationOptions,
-  purpose: OutboundHttpContext['purpose'],
+  options: HttpObservationOptions & { serverName: string },
+  purpose: McpHttpPurpose,
   method: 'POST' | 'HEAD' | 'GET',
   consume: (response: Response, http: HttpObservation) => Promise<T>,
-  fetchFailure?: (error: unknown) => never,
   isProtocolFailure?: (value: T) => boolean,
 ): Promise<T> {
   init.signal?.throwIfAborted();
@@ -55,8 +62,10 @@ async function consumeMcpHttp<T>(
       response = await fetch(url, init);
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
-      if (fetchFailure) fetchFailure(error);
-      throw error;
+      init.signal?.throwIfAborted();
+      const detail = `${MCP_HTTP_OPERATIONS[purpose]} HTTP ${method} dispatch failed`;
+      if (purpose === 'mcp-invoke') throw new TransportError(options.serverName, detail);
+      throw new Error(detail);
     }
     http.headers(response);
     http.body('not_consumed');
@@ -552,14 +561,6 @@ export async function invokeStreamableHttpTool(
           http,
         });
         return mapToolsCallResponse(body, serverName, toolName);
-      },
-      (err) => {
-        throwIfPublicationOutcomeUnknown(err);
-        if (invokeAbort.signal.aborted) throw invokeAbort.signal.reason;
-        throw new TransportError(
-          serverName,
-          `HTTP POST failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
       },
       (value) => value.isError === true,
     ).catch((err) => {

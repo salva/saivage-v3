@@ -24,6 +24,7 @@ import {
   selectOperationRoute,
 } from '../../../src/runtime/card-process/operation-routing.js';
 
+const PARTIAL_STATUS = 'token=partial-fixture';
 const inspect: OperationDefinition = {
   id: 'acme-analysis.inspect',
   provider: { kind: 'plugin', name: 'acme-analysis' },
@@ -33,7 +34,7 @@ const inspect: OperationDefinition = {
   inputs: { scope: { type: 'string', enum: ['project'], workflow: true } },
   outcomes: {
     finished: {
-      status: { type: 'string', enum: ['complete', 'partial'], workflow: true },
+      status: { type: 'string', enum: ['complete', PARTIAL_STATUS], workflow: true },
       count: { type: 'integer', min: 0, max: 1000, workflow: true },
       paths: { type: 'strings', workflow: false },
     },
@@ -46,7 +47,7 @@ const inspect: OperationDefinition = {
       result: {
         outcome: 'finished',
         summary: 'Inspected.',
-        values: { status: 'partial', count: 3, paths: ['private'] },
+        values: { status: PARTIAL_STATUS, count: 3, paths: ['private'] },
       },
       output: null,
     };
@@ -76,7 +77,7 @@ function fixture() {
           cases: [
             {
               id: 'partial',
-              when: { field: 'status', op: 'eq', value: 'partial' },
+              when: { field: 'status', op: 'eq', value: PARTIAL_STATUS },
               target: { node: 'assess' },
               inputs: { findings: { output: 'count' } },
             },
@@ -219,7 +220,7 @@ describe('workflow4 typed action compilation', () => {
       'finished:case:findings',
       'finished:otherwise',
     ]);
-    expect(edges[0]!.test).toEqual({ field: 'status', op: 'eq', value: 'partial' });
+    expect(edges[0]!.test).toEqual({ field: 'status', op: 'eq', value: PARTIAL_STATUS });
     expect(edges[1]!.test).toEqual({ field: 'count', op: 'gt', value: 0 });
     expect(edges[2]!.test).toBeNull();
     expect(
@@ -232,11 +233,12 @@ describe('workflow4 typed action compilation', () => {
       Object.keys(graph.nodes.find(({ node_id }) => node_id === 'inspect')!.execution),
     ).not.toContain('config');
   });
-  it('redacts public case literals without changing the compiled route decision', () => {
+  it('preserves exact ordinary case literals in public projections and route selection', () => {
     const config = fixture();
     const edge = config.card_types.code!.workflow.nodes.inspect!.edges.finished!;
     if (!('cases' in edge)) throw new Error('Expected cases.');
-    edge.cases[0]!.when.value = 'api_key=projection-canary';
+    const caseValue = 'api_key=projection-canary';
+    edge.cases[0]!.when.value = caseValue;
     const definition: OperationDefinition = {
       ...inspect,
       outcomes: {
@@ -249,7 +251,17 @@ describe('workflow4 typed action compilation', () => {
     const workflow = compiled.cardTypes.get('code')!;
     expect(
       workflow.states.get('node:inspect')!.on.get('result:finished:case:partial')!.semantic,
-    ).toMatchObject({ test: { value: 'api_key=projection-canary' } });
+    ).toMatchObject({ test: { value: caseValue } });
+    const node = workflow.states.get('node:inspect')!;
+    if (node.kind !== 'node' || node.execution.kind !== 'action') throw new Error('Expected action.');
+    const routes = [...node.on.values()].flatMap(({ semantic }) =>
+      semantic.kind === 'configured-outcome' ? [semantic] : [],
+    );
+    expect(selectOperationRoute(node.execution, routes, {
+      outcome: 'finished',
+      summary: 'Observed.',
+      values: { status: caseValue, count: 3, paths: ['private'] },
+    }).routeId).toBe('finished:case:partial');
     const registry = new ProviderRegistry(config);
     const graphs = projectCompiledGraphs(
       bindRuntimeWorkflows(
@@ -259,10 +271,13 @@ describe('workflow4 typed action compilation', () => {
         config.compaction.context_utilization_fraction, { internalAnalystEnabled: true },
       ),
     );
-    expect(JSON.stringify(graphs)).not.toContain('projection-canary');
-    expect(JSON.stringify(projectWorkflowPresentation(workflow))).not.toContain(
-      'projection-canary',
-    );
+    const graph = graphs.graphs.find(({ card_type }) => card_type === 'code')!;
+    const presentation = projectWorkflowPresentation(workflow);
+    for (const { edges } of [graph, presentation]) {
+      expect(edges.find(({ source_node_id, route_id }) =>
+        source_node_id === 'inspect' && route_id === 'finished:case:partial',
+      )?.test).toEqual({ field: 'status', op: 'eq', value: caseValue });
+    }
   });
   it('compiles real plugin cases into distinct events while preserving outcomes and binding selected values', () => {
     const compiled = compile();
@@ -278,7 +293,7 @@ describe('workflow4 typed action compilation', () => {
     const selected = selectOperationRoute(node.execution, routes, {
       outcome: 'finished',
       summary: 'Observed.',
-      values: { status: 'partial', count: 3, paths: ['private'] },
+      values: { status: PARTIAL_STATUS, count: 3, paths: ['private'] },
     });
     expect(selected.routeId).toBe('finished:case:partial');
     const target = workflow.states.get('node:assess')!;
@@ -539,7 +554,7 @@ describe('workflow4 typed action compilation', () => {
         {
           outcome: 'finished',
           summary: 'Effect happened.',
-          values: { status: 'partial', paths: [] },
+          values: { status: PARTIAL_STATUS, paths: [] },
         },
       ),
     ).toThrow();

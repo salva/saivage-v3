@@ -1,5 +1,25 @@
 # State adoption, repair and reset
 
+## Current conversation cutover
+
+Old or mixed conversation indexes, genesis or segment envelopes remain a
+stopped blocker. The previous index uses the same current contract, and neither
+repair nor work GC is a converter or fallback. Version 14 includes the nested
+pinned refusal marker version 2 and changed process-head admission at primary
+composition. A prior refusal marker cannot establish that its private and
+public views were identical. See the [format reference](../architecture/durable-format-changes.md#source-owned-projection-and-retained-conversation-cutover).
+
+Installed applicability is unknown. Keep incompatible state stopped; there
+is no automatic conversion, reset or binary-only upgrade/downgrade with
+incompatible retained state. External offline migration and destructive
+reset require their separate explicit authorization and gates below.
+
+## Historical adoption notes
+
+The format numbers below describe their named source boundaries, not the
+current release or any installed state. Use the current conversation cutover
+above for the conversation format required by this source.
+
 **Own-assignment review applicability — workflow7**
 
 From source parent `678c0536487d65a9adda1a4e78a335cbbbb9a995`, workflow input
@@ -16,18 +36,20 @@ migration follows all gates below, while destructive reset requires separate con
 This change supplies no converter or automatic reset and authorizes no deployment,
 service action or Run. Historical results remain past facts, not retrospective
 certificates of current assignment acceptance. Binary-only rollback with incompatible
-inputs is unsupported. Card7/head1, accepted-record6/head3, conversation13,
-execution3, shared evidence2, capabilities1, mailbox1, initializer1 and native policy1
-remain unchanged. See the [format reference](../architecture/durable-format-changes.md#current-source-baseline).
+inputs is unsupported. At the workflow6→7 source boundary, card7/head1,
+accepted-record6/head3, conversation13, execution3, shared evidence2,
+capabilities1, mailbox1, initializer1 and native policy1 were unchanged.
+See the [format reference](../architecture/durable-format-changes.md#current-source-baseline).
 
 **Card priority/urgency removal**
 
 The source change from parent `887ecd07a69e5f5fc84d9bb86296e8c6aac9a813`
 advances ordinary/tombstone card history **6→7**, removing card `priority` and
 `urgency` and their update grammar. Initial project/child and synthetic repair
-cards use the same reduced shape. Card head/mailbox1, record-head3/accepted6,
+cards use the same reduced shape. At the card6→7 source boundary, card
+head/mailbox1, record-head3/accepted6,
 conversation13, execution3, shared provider/app envelope2, workflow6, capabilities1
-and initializer1 remain unchanged. See the [format reference](../architecture/durable-format-changes.md#current-source-baseline)
+and initializer1 were unchanged. See the [format reference](../architecture/durable-format-changes.md#current-source-baseline)
 for source evidence and limits; deployed applicability is unknown.
 
 Old/mixed card history is rejected at consumption, with no automatic conversion,
@@ -50,9 +72,9 @@ not already converted. This is not a durable discriminator change and does not
 establish whole-release compatibility or installed applicability. See the
 [format reference](../architecture/durable-format-changes.md).
 
-The configured direct-object authority source cutover from `e1307b9b` requires
+The configured direct-object authority source cutover from `e1307b9b` required
 capabilities1/workflow6, accepted-record6 and conversation13 together; record-head3
-is unchanged. New card-agent record origins identify the actual author card, not
+was unchanged at that boundary. New card-agent record origins identify the actual author card, not
 the target. Historical agent authors are not relabeled. Strict nonself mutation
 results use `card_acceptance`. Installed applicability is unknown. Old/mixed
 inputs/state remain a stopped blocker: source completion authorizes no conversion,
@@ -238,9 +260,10 @@ different identities even when the source environment bound that variable to
 `expanded-name`. Keeping old rows unchanged can retain both protected occurrences;
 a later literal occurrence supersedes only that literal key. Do not relabel old
 expanded keys as authored names or promise continuity, release, supersession or
-losslessness without evidence. At this historical workflow2→3 cutover, conversation
-format12 and its exact stored-key comparison were unchanged; current conversation
-format13 is recorded in the [format reference](../architecture/durable-format-changes.md).
+losslessness without evidence. The workflow2→3 cutover left conversation format12
+and its exact stored-key comparison unchanged. See the
+[current source baseline](../architecture/durable-format-changes.md#current-source-baseline)
+for the current conversation format.
 Bundled current templates declare no environment-generated
 protection keys; that says nothing about installed customizations.
 

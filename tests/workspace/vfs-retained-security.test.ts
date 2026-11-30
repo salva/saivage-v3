@@ -3,6 +3,7 @@ import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSy
 import fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, parse, relative, resolve, sep } from 'node:path';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 // Jest snapshots named built-in exports; forward these four calls to the
 // original modules so operation-local spies observe actual filesystem use.
@@ -18,7 +19,7 @@ jest.unstable_mockModule('node:fs/promises', () => ({
 }));
 
 const { CardService, initProjectTree } = await import('../helpers/canonical-project.js');
-const { displayPathForResolved, listScopedPath, resolveScopedPath, visitFiles, visitScopedFiles } = await import('../../src/workspace/vfs.js');
+const { displayPathForResolved, listScopedPath, resolveAgentReadPath, resolveScopedPath, visitFiles, visitScopedFiles } = await import('../../src/workspace/vfs.js');
 const { authorizeWriteProject, editProject, globProject, grepProject, readProject: readWithObservations, writeProject } = await import('../../src/tools/project-file-tools.js');
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
 const readProject = async (...args: Parameters<typeof readWithObservations>) => (await readWithObservations(...args)).data;
@@ -28,6 +29,12 @@ const { cardNamespace, cardPublicWorkRoot, cardReposWorkRoot } = await import('.
 const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 function fail(message: string): Error { return new Error(message); }
+const visit = (
+  ctx: Parameters<typeof resolveAgentReadPath>[0],
+  path: string,
+  visitor: Parameters<typeof visitScopedFiles>[2],
+) => visitScopedFiles({ ...ctx, selectedConfigPath: TEST_SELECTED_CONFIG_PATH }, resolveAgentReadPath(ctx, path, 'search'), visitor);
+const workspace = (projectRoot: string) => ({ authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH });
 function systemUrl(absolutePath: string): string {
   const normalized = resolve(absolutePath);
   return buildScopedPathUrl('system', relative(parse(normalized).root, normalized).split(sep).filter(Boolean));
@@ -37,7 +44,7 @@ describe('workspace VFS and project-file security', () => {
   it('keeps managed writes inside ordinary owned destinations without granting legacy aliases', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cardwork-authored-destinations-'));
     roots.push(root);
-    const ctx = { projectRoot: root, cardId: 'card-a', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-a') };
+    const ctx = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'card-a', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-a') };
     const publicRoot = cardPublicWorkRoot(root, ctx.cardId);
     const repos = cardReposWorkRoot(root, ctx.cardId);
     const work = 'cardwork:///card-a';
@@ -90,7 +97,7 @@ describe('workspace VFS and project-file security', () => {
     roots.push(root);
     const base = cardPublicWorkRoot(root, 'card-a');
     const locator = 'cardwork:///card-a/public';
-    const ctx = { projectRoot: root, cardId: 'card-a', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-a') };
+    const ctx = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'card-a', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-a') };
     mkdirSync(join(base, 'a'), { recursive: true });
     mkdirSync(join(base, 'bad\\dir'));
     const invalid = Buffer.concat([Buffer.from(`${base}/a`), Buffer.from([0xff]), Buffer.from('.ts')]);
@@ -215,12 +222,12 @@ describe('workspace VFS and project-file security', () => {
     }
     for (const [url, expected] of fixtures) {
       const visited: string[] = [];
-      await visitScopedFiles({ projectRoot: root, agent: { cardId: 'card-a', agentName: 'executor' }, fail }, url, async ({ displayPath }) => { visited.push(displayPath); });
+      await visit({ projectRoot: root, agent: { cardId: 'card-a', agentName: 'executor' }, fail }, url, async ({ displayPath }) => { visited.push(displayPath); });
       expect(visited).toEqual(expected);
     }
 
     const systemVisited: string[] = [];
-    await visitScopedFiles({ projectRoot: root, fail }, systemUrl(ordinary), async ({ displayPath }) => { systemVisited.push(displayPath); });
+    await visit({ projectRoot: root, fail }, systemUrl(ordinary), async ({ displayPath }) => { systemVisited.push(displayPath); });
     expect(systemVisited).toEqual([
       systemUrl(join(ordinary, 'A-dir', 'a.txt')),
       systemUrl(join(ordinary, 'b-dir', 'b.txt')),
@@ -241,7 +248,7 @@ describe('workspace VFS and project-file security', () => {
     writeFileSync(join(cardNamespace(root, child.id), 'record-undiscoverable-orphan.jsonl'), 'needle orphan');
 
     const visited: string[] = [];
-    await visitScopedFiles({ projectRoot: root, records: cards, fail }, `record:///${child.id}`, async ({ displayPath }) => { visited.push(displayPath); });
+    await visit({ projectRoot: root, records: cards, fail }, `record:///${child.id}`, async ({ displayPath }) => { visited.push(displayPath); });
     expect(visited).toEqual(['brief.md', 'review.md', 'status.md'].map((name) => `record:///${name}?card=${encodeURIComponent(child.id)}`));
     expect(visited.join('\n')).not.toContain('undiscoverable-orphan');
   });
@@ -256,7 +263,7 @@ describe('workspace VFS and project-file security', () => {
     writeFileSync(join(root, '.env'), 'SECRET=hidden');
     writeFileSync(join(root, 'node_modules', 'pkg', 'hidden.md'), 'hidden');
     const visited: string[] = [];
-    await visitScopedFiles({ projectRoot: root, fail }, 'project:///', async ({ displayPath }) => { visited.push(displayPath); });
+    await visit({ projectRoot: root, fail }, 'project:///', async ({ displayPath }) => { visited.push(displayPath); });
     expect(await listScopedPath({ projectRoot: root, fail }, 'project:///')).toEqual({ kind: 'entries', entries: [{ name: 'docs', type: 'dir' }] });
     expect(visited).toEqual(['docs/SPEC.md']);
   });
@@ -268,8 +275,8 @@ describe('workspace VFS and project-file security', () => {
     writeFileSync(join(root, '.env'), 'SECRET=hidden');
     writeFileSync(join(root, 'target.txt'), 'safe');
     symlinkSync(join(root, 'target.txt'), join(root, 'link.txt'));
-    await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: '../outside' })).rejects.toThrow(/inside the project root|escapes|traversal/);
-    await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: '.env' })).rejects.toThrow(/blocked for security/);
+    await expect(readProject(workspace(root), { path: '../outside' })).rejects.toThrow(/inside the project root|escapes|traversal/);
+    await expect(readProject(workspace(root), { path: '.env' })).rejects.toThrow(/blocked for security/);
     await expect(writeProject({ authority: testWorkspaceAuthority(), projectRoot: root, agentName: 'executor' }, { path: '.saivage/state.json', content: 'x' })).rejects.toThrow(/internal state/);
     await expect(writeProject({ authority: testWorkspaceAuthority(), projectRoot: root, agentName: 'executor' }, { path: 'project:///.saivage/state.json', content: 'x' })).rejects.toThrow(/internal state/);
     await expect(writeProject({ authority: testWorkspaceAuthority(), projectRoot: root, agentName: 'executor' }, { path: 'link.txt', content: 'x' })).rejects.toThrow(/symlink/);
@@ -279,7 +286,7 @@ describe('workspace VFS and project-file security', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-vfs-security-'));
     roots.push(root);
     initProjectTree(root);
-    const ctx = { authority: testWorkspaceAuthority('card-a'), projectRoot: root, agentName: 'executor' as const, cardId: 'card-a' };
+    const ctx = { authority: testWorkspaceAuthority('card-a'), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'executor' as const, cardId: 'card-a' };
     const internalRoot = resolve(root, '.saivage');
     const internalFile = resolve(internalRoot, 'state.json');
     writeFileSync(internalFile, 'retained-state');
@@ -301,7 +308,7 @@ describe('workspace VFS and project-file security', () => {
     expect(readFileSync(tmpFile, 'utf8')).toBe('tmp-content');
   });
 
-  it('redacts outbound work-file content while preserving ordinary project source text', async () => {
+  it('preserves exact ordinary work-file and project source content', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-vfs-security-'));
     roots.push(root);
     initProjectTree(root);
@@ -309,11 +316,10 @@ describe('workspace VFS and project-file security', () => {
     const secret = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890';
     writeFileSync(join(root, '.saivage', 'work', 'processes', 'run.log'), `token=${secret}`);
     writeFileSync(join(root, 'example.txt'), `documentation=${secret}`);
-    const work = await readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: 'work:///processes/run.log' }) as { content: { content: string } };
-    const project = await readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: 'example.txt' }) as { content: { content: string } };
-    expect(work.content.content).not.toContain(secret);
-    expect(work.content.content).toContain('[REDACTED]');
-    expect(project.content.content).toContain(secret);
+    const work = await readProject(workspace(root), { path: 'work:///processes/run.log' }) as { content: { content: string } };
+    const project = await readProject(workspace(root), { path: 'example.txt' }) as { content: { content: string } };
+    expect(work.content.content).toBe(`token=${secret}`);
+    expect(project.content.content).toBe(`documentation=${secret}`);
   });
 
   it('returns the canonical work root for directory and metadata reads', async () => {
@@ -324,8 +330,8 @@ describe('workspace VFS and project-file security', () => {
     expect(resolved).toMatchObject({ kind: 'work', isRoot: true });
     expect(displayPathForResolved(root, resolved!)).toBe('work:///');
     await expect(listScopedPath({ projectRoot: root, fail }, 'work:///')).resolves.toMatchObject({ kind: 'entries' });
-    await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: 'work:///' })).resolves.toMatchObject({ path: 'work:///', is_directory: true });
-    await expect(readProject({ authority: testWorkspaceAuthority(), projectRoot: root }, { path: 'work:///', metadata_only: true })).resolves.toMatchObject({
+    await expect(readProject(workspace(root), { path: 'work:///' })).resolves.toMatchObject({ path: 'work:///', is_directory: true });
+    await expect(readProject(workspace(root), { path: 'work:///', metadata_only: true })).resolves.toMatchObject({
       path: { content: 'work:///', offset_bytes: 0, next_offset_bytes: 8, utf8_bytes: 8 },
       metadata_only: true,
       is_directory: true,

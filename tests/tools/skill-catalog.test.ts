@@ -20,6 +20,12 @@ function writeIndex(skillsDir: string, entries: unknown): void {
   writeFileSync(join(skillsDir, 'index.json'), JSON.stringify(entries), 'utf8');
 }
 
+function ordinaryCatalog(root: string): SkillCatalog {
+  const selected = join(root, 'selected.yaml');
+  writeFileSync(selected, '');
+  return new SkillCatalog(root, selected);
+}
+
 describe('SkillCatalog', () => {
   it('lists names in index order for the requested role', () => temporaryProject((root, skillsDir) => {
     writeIndex(skillsDir, [
@@ -28,14 +34,14 @@ describe('SkillCatalog', () => {
       { name: 'second', file: 'nested/second.md', target_agents: ['executor'] },
     ]);
 
-    expect(new SkillCatalog(root).list('executor')).toEqual([{ name: 'shared' }, { name: 'second' }]);
+    expect(ordinaryCatalog(root).list('executor')).toEqual([{ name: 'shared' }, { name: 'second' }]);
   }));
 
   it('reads exact file text only for a targeted role', () => temporaryProject((root, skillsDir) => {
     writeIndex(skillsDir, [{ name: 'review', file: 'nested/review.md', target_agents: ['reviewer'] }]);
     mkdirSync(join(skillsDir, 'nested'));
     writeFileSync(join(skillsDir, 'nested', 'review.md'), '# Review\n\nExact text.\n', 'utf8');
-    const catalog = new SkillCatalog(root);
+    const catalog = ordinaryCatalog(root);
 
     expect(catalog.read('reviewer', 'review')).toEqual({ name: 'review', content: '# Review\n\nExact text.\n' });
     expect(() => catalog.read('executor', 'review')).toThrow("Skill 'review' is unavailable for agent 'executor'.");
@@ -43,11 +49,11 @@ describe('SkillCatalog', () => {
 
   it('accepts an empty index', () => temporaryProject((root, skillsDir) => {
     writeIndex(skillsDir, []);
-    expect(new SkillCatalog(root).list('analyst')).toEqual([]);
+    expect(ordinaryCatalog(root).list('analyst')).toEqual([]);
   }));
 
   it('does not cache an absent index', () => temporaryProject((root, skillsDir) => {
-    const catalog = new SkillCatalog(root);
+    const catalog = ordinaryCatalog(root);
     expect(catalog.list('executor')).toEqual([]);
 
     writeIndex(skillsDir, [{ name: 'later', file: 'later.md', target_agents: ['executor'] }]);
@@ -55,7 +61,7 @@ describe('SkillCatalog', () => {
   }));
 
   it('treats an absent index as unavailable for reads and reports a missing selected file', () => temporaryProject((root, skillsDir) => {
-    const catalog = new SkillCatalog(root);
+    const catalog = ordinaryCatalog(root);
     expect(() => catalog.read('analyst', 'missing')).toThrow("Skill 'missing' is unavailable for agent 'analyst'.");
 
     writeIndex(skillsDir, [{ name: 'present', file: 'missing.md', target_agents: ['analyst'] }]);
@@ -65,7 +71,7 @@ describe('SkillCatalog', () => {
   it('reports invalid JSON and rejects old fields strictly', () => temporaryProject((root, skillsDir) => {
     mkdirSync(skillsDir, { recursive: true });
     writeFileSync(join(skillsDir, 'index.json'), '{broken', 'utf8');
-    const catalog = new SkillCatalog(root);
+    const catalog = ordinaryCatalog(root);
     expect(() => catalog.list('executor')).toThrow(/Failed to parse skill index at .*index\.json/);
 
     writeIndex(skillsDir, [{
@@ -95,6 +101,6 @@ describe('SkillCatalog', () => {
     ['backslash separator', [{ name: 'one', file: 'nested\\one.md', target_agents: ['executor'] }]],
   ])('rejects %s', (_label, entries) => temporaryProject((root, skillsDir) => {
     writeIndex(skillsDir, entries);
-    expect(() => new SkillCatalog(root).list('executor')).toThrow(/Invalid skill index at .*index\.json/);
+    expect(() => ordinaryCatalog(root).list('executor')).toThrow(/Invalid skill index at .*index\.json/);
   }));
 });

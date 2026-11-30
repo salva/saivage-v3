@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 // Opt-in, offline characterization only. No providers, files, or runtime composition.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -248,8 +249,9 @@ async function characterize(
       waitWallMs += performance.now() - started;
       return {
         result: { kind: 'message', content: `synthetic summary ${folds}` },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     },
     projectProviderExchanges() {},
   };

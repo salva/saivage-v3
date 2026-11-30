@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { directEdge } from '../helpers/workflow-execution.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { spawn } from 'node:child_process';
@@ -344,8 +345,9 @@ async function compactFixture(root: string) {
       serializeSummaryRequest: deterministicSummarySerialization,
       completeTurn: async () => ({
         result: { kind: 'message' as const, content: 'summary' },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      }),
+      } satisfies ProviderTurnCompletion),
       projectProviderExchanges: jest.fn(),
     },
     signal: new AbortController().signal,

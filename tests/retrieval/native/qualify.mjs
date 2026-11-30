@@ -281,9 +281,10 @@ async function plantAliases(window, controlMarker) {
 }
 
 async function prepare() {
-  const formats = await import(`${release}/retrieval/collection-definitions.js`);
-  check(formats.XERJ_MODEL_REVISION === '1110a243fdf4706b3f48f1d95db1a4f5529b4d41', 'model-revision');
-  for (const [name, expected] of Object.entries(formats.XERJ_MODEL_FILES)) {
+  const { XERJ_MODEL_REVISION, XERJ_MODEL_FILES, OBSERVED_DEPLOYMENT, readObservedDeployment, XERJ_KEY } =
+    await import('../../../dist/src/retrieval/collection-definitions.js');
+  check(XERJ_MODEL_REVISION === '1110a243fdf4706b3f48f1d95db1a4f5529b4d41', 'model-revision');
+  for (const [name, expected] of Object.entries(XERJ_MODEL_FILES)) {
     const hash = createHash('sha256');
     for await (const part of createReadStream(join(model, name))) hash.update(part);
     check(hash.digest('hex') === expected, 'model-file-hash');
@@ -315,14 +316,14 @@ async function prepare() {
     '--native-release', nativeRelease, '--native-source', nativeSource, '--model-directory', model,
     '--data-directory', data, '--user', 'fixture', '--port', String(ports[0]),
     '--rest-port', String(ports[1]), '--grpc-port', String(ports[2])]);
-  await copyFile(join(bundle, basename(formats.OBSERVED_DEPLOYMENT)), join(project, formats.OBSERVED_DEPLOYMENT));
-  const descriptor = formats.readObservedDeployment(project);
+  await copyFile(join(bundle, basename(OBSERVED_DEPLOYMENT)), join(project, OBSERVED_DEPLOYMENT));
+  const descriptor = readObservedDeployment(project);
   check(descriptor.format_version === 2 && descriptor.endpoint === endpoint &&
     descriptor.native.source === nativeSource && descriptor.native.release === nativeRelease &&
     descriptor.native.executable === binary && descriptor.model.directory === model &&
-    descriptor.model.revision === formats.XERJ_MODEL_REVISION, 'prepared-descriptor-identity');
+    descriptor.model.revision === XERJ_MODEL_REVISION, 'prepared-descriptor-identity');
   const commands = JSON.parse(await text(join(bundle, 'commands.json')));
-  check(commands.credential === formats.XERJ_KEY && commands.engine_key.startsWith(`${data}/`) &&
+  check(commands.credential === XERJ_KEY && commands.engine_key.startsWith(`${data}/`) &&
     basename(commands.engine_key) === 'admin.key', 'prepared-key-binding');
   const key = randomBytes(32).toString('hex');
   await writeFile(join(project, commands.credential), `${key}\n`);
@@ -871,17 +872,18 @@ async function establishTxt(api, descriptor, path, query) {
 }
 
 async function bindProduct() {
-  const { createObservedCollections } = await import(`${release}/retrieval/observed-collections.js`);
-  const { XerjRetrieval } = await import(`${release}/retrieval/xerj-retrieval.js`);
-  const { BoundAgentToolSet, resolveRuntimeTool } = await import(`${release}/tools/runtime-tool-catalog.js`);
-  const { CardService } = await import(`${release}/cards/store-api.js`);
-  const { compileProjectWorkflows } = await import(`${release}/runtime/card-process/card-process-config.js`);
-  const { DEFAULT_SAIVAGE_CONFIG } = await import(`${release}/config/system-templates/registry.js`);
-  const { inspectAgentReadPath } = await import(`${release}/workspace/index.js`);
-  const { redactTextForOutbound } = await import(`${release}/redaction/index.js`);
+  const { createObservedCollections } = await import('../../../dist/src/retrieval/observed-collections.js');
+  const { XerjRetrieval } = await import('../../../dist/src/retrieval/xerj-retrieval.js');
+  const { BoundAgentToolSet, resolveRuntimeTool } = await import('../../../dist/src/tools/runtime-tool-catalog.js');
+  const { CardService } = await import('../../../dist/src/cards/store-api.js');
+  const { compileProjectWorkflows } = await import('../../../dist/src/runtime/card-process/card-process-config.js');
+  const { DEFAULT_SAIVAGE_CONFIG } = await import('../../../dist/src/config/system-templates/registry.js');
+  const { inspectAgentReadPath } = await import('../../../dist/src/workspace/index.js');
   const names = { list: 'list_observed_collections', query: 'query_observed_collections', read: 'read' };
   const store = new CardService(project, compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG));
-  const workspace = { agentName: 'analyst', projectRoot: project, store };
+  const selectedConfigPath = join(base, 'disposable-selected-config.yaml');
+  await writeFile(selectedConfigPath, '');
+  const workspace = { agentName: 'analyst', projectRoot: project, selectedConfigPath, store };
   const retrieval = createObservedCollections(project);
   const { tools } = new BoundAgentToolSet([
     resolveRuntimeTool('global', names.list),
@@ -971,7 +973,7 @@ async function bindProduct() {
       for (const undo of restore.reverse()) undo();
     }
   }
-  return { invoke, observe, inspectAgentReadPath, redactTextForOutbound };
+  return { invoke, observe, inspectAgentReadPath };
 }
 
 function requestPage(request, index) {
@@ -1116,12 +1118,12 @@ async function lexicalGate(product, api, target, requireStableWatch, term = mark
       directory === 'docs' && isDeepStrictEqual(include, ['**']) && !exclude.length);
   const projectedMember = projection.result ? member(projection.result, 'docs', original) : false;
   const excerpt = projection.result?.excerpt;
-  const expectedExcerpt = product.redactTextForOutbound(source.text);
-  const excerptExact = excerpt === expectedExcerpt && typeof excerpt === 'string' && excerpt.includes(term);
+  const excerptExact = typeof excerpt === 'string' && excerpt === source.text && excerpt.includes(term) &&
+    projection.result.transformed === false && projection.result.excerpt_truncated === false;
   report('Compiled projection', {
     axFile, locator, pathTyped: typeof source.ax_path === 'string', exactAlias, readable,
     containedRegularOriginal, logicalView, projectedMember,
-    textCarrier: typeof source.text === 'string', excerptExact, redacted: projection.result?.transformed ?? null,
+    textCarrier: typeof source.text === 'string', excerptExact, transformed: projection.result?.transformed ?? null,
     membershipCount: projection.result?.memberships.length ?? 0,
   });
   check(axFile, 'projected-ax-file-grammar');
@@ -1130,10 +1132,11 @@ async function lexicalGate(product, api, target, requireStableWatch, term = mark
   check(readable, 'project-caller-readability');
   check(containedRegularOriginal, 'project-original-containment-or-kind');
   check(logicalView && projectedMember, 'project-logical-membership');
-  check(excerptExact && projection.result.location === 'unavailable', 'project-excerpt-or-redaction');
+  check(excerptExact && projection.result.location === 'unavailable', 'project-excerpt-or-flags');
 
   const result = outcome.kind === 'succeeded' ? outcome.data : undefined;
   const hit = result?.hits.find((item) => member(item, 'docs', original) && item.excerpt === excerpt &&
+    item.transformed === false && item.excerpt_truncated === false &&
     isDeepStrictEqual(item.memberships, projection.result.memberships) && item.channels.includes('lexical'));
   report('Compiled output', {
     toolSucceeded: !!result, count: result?.hits.length ?? null,
@@ -1728,11 +1731,12 @@ async function explainBodyProbe(api, product, traces, collection, path, term) {
       isDeepStrictEqual(view.include, ['**']) && !view.exclude.length);
     const projectedMember = !!projection?.result && member(projection.result, collection, path);
     const markerInCarrier = typeof source?.[field] === 'string' && source[field].includes(term);
-    const safeCarrier = typeof source?.[field] === 'string' ? product.redactTextForOutbound(source[field]) : null;
-    const excerptExact = safeCarrier !== null && projection?.result?.excerpt === safeCarrier &&
-      !projection.result.excerpt_truncated;
+    const excerptExact = typeof source?.[field] === 'string' &&
+      projection?.result?.excerpt === source[field] &&
+      projection.result.transformed === false && projection.result.excerpt_truncated === false;
     const attributable = axFile && locator && alias && containedOriginal && logicalView && projectedMember &&
-      excerptExact && !!hit && hit.channels.includes('lexical');
+      excerptExact && !!hit && hit.excerpt === source[field] &&
+      hit.transformed === false && hit.excerpt_truncated === false && hit.channels.includes('lexical');
     const markerInExcerpt = hit?.excerpt.includes(term) ?? false;
     let decision = 'unknown';
     let boundary = null;
@@ -1893,7 +1897,7 @@ async function withConsole(commands, engine, callback) {
     !url.username && !url.password && !url.search && /^#token=[A-Za-z0-9_-]{43}$/u.test(url.hash),
   'console-claim-origin-path-or-fragment');
 
-  const { chromium } = await import('/release/node_modules/playwright/index.mjs');
+  const { chromium } = await import('playwright');
   browserSettled = false;
   let browser;
   try {
@@ -2269,7 +2273,8 @@ async function main() {
     // Playwright itself uses os.homedir/tmpdir; set only fixture-local values
     // after checking that bubblewrap supplied no inherited host environment.
     Object.assign(process.env, env);
-    ({ PublicationOutcomeUnknownError } = await import(`${release}/contracts/publication-outcome.js`));
+    PublicationOutcomeUnknownError =
+      (await import('../../../dist/src/contracts/publication-outcome.js')).PublicationOutcomeUnknownError;
     passed();
     report('Operator-confirmed source and build receipt (not executable attestation)', {
       release: nativeRelease, source: nativeSource,
@@ -2326,7 +2331,7 @@ async function main() {
   } catch (error) {
     if (PublicationOutcomeUnknownError && error instanceof PublicationOutcomeUnknownError) unknownPublication();
     const frame = typeof error?.stack === 'string' &&
-      /^\s*at (?:[^\n]*\()?file:\/\/\/fixture\.mjs:(\d+):\d+\)?$/mu.exec(error.stack);
+      /^\s*at (?:[^\n]*\()?file:\/\/\/release\/tests\/retrieval\/native\/qualify\.mjs:(\d+):\d+\)?$/mu.exec(error.stack);
     report('Blocked', { stage, reason: error instanceof Blocked ? error.message : 'operation-error',
       fixtureLine: frame ? Number(frame[1]) : null });
     const clean = await stopGroup([...owners].reverse());

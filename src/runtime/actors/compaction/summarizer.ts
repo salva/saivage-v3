@@ -290,12 +290,8 @@ function validateSummaryCompletion(
   completion: ProviderTurnCompletion,
   candidate: Candidate,
 ): string {
-  const finalExchange = completion.provider_exchanges.at(-1);
-  const finishReason =
-    finalExchange?.status === 'ok' && finalExchange.transport === 'generic'
-      ? finalExchange.finish_reason
-      : undefined;
-  if (finishReason === 'length') {
+  const finish = completion.chatFinishControl;
+  if (finish === 'output_limit') {
     const bytes =
       completion.result.kind === 'message'
         ? Buffer.byteLength(completion.result.content.trim(), 'utf8')
@@ -306,17 +302,17 @@ function validateSummaryCompletion(
       bytes,
     );
   }
-  if (finishReason === 'content_filter')
+  if (finish === 'policy_stop')
     throw rejectedChatCompletion(
       candidate,
       completion,
       'content_policy',
       'Summary provider refused the compaction request.',
     );
-  if (finishReason !== undefined && finishReason !== null) {
+  if (finish !== 'absent') {
     const consistent =
-      (finishReason === 'stop' && completion.result.kind === 'message') ||
-      (finishReason === 'tool_calls' && completion.result.kind === 'tool_calls');
+      (finish === 'normal_stop' && completion.result.kind === 'message') ||
+      (finish === 'tool_stop' && completion.result.kind === 'tool_calls');
     if (!consistent)
       throw rejectedChatCompletion(
         candidate,
@@ -343,6 +339,7 @@ function rejectedChatCompletion(
           status,
           message,
           providerResponse: '',
+          publicResponseOverride: null,
         })
       : new LlmRequestError({ kind, provider: candidate.provider, status, message });
   return new ProviderTurnFailure({

@@ -2,7 +2,6 @@ import type { McpStatusProvider } from '../mcp/manager-api.js';
 import { MCP_OPERATOR_CALLER } from '../mcp/manager-api.js';
 import type { RuntimeApplication } from '../application/index.js';
 import { redactOperatorErrorMessage } from '../workspace/index.js';
-import { redactSnippetForOutbound } from '../redaction/index.js';
 import type { ServerAvailability } from '../contracts/index.js';
 
 interface ServerAvailabilityInputs {
@@ -24,10 +23,7 @@ function boundedSummary(error: unknown, projectRoot: string): string {
 }
 
 function boundedValue(value: string, projectRoot: string, limit = 240): string {
-  return redactSnippetForOutbound(redactOperatorErrorMessage(value, projectRoot), limit)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, limit);
+  return redactOperatorErrorMessage(value, projectRoot).slice(0, limit).replace(/\s+/g, ' ').trim();
 }
 
 function diagnostic(code: string, error: unknown, projectRoot: string) {

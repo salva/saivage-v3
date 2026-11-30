@@ -64,7 +64,7 @@ export class CardProcessActor extends BaseActor {
   readonly #runner: NodeExecution;
   readonly #operationResources: Pick<
     import('./operation-execution.js').OperationInvocation,
-    'projectRoot' | 'processRunner' | 'runtimeProcessRootScope'
+    'projectRoot' | 'selectedConfigPath' | 'processRunner' | 'runtimeProcessRootScope'
   >;
   #result: Deferred<ProcessOutcome> | null = null;
   #activationInput: CardActivationInput | null = null;
@@ -99,6 +99,7 @@ export class CardProcessActor extends BaseActor {
 
   constructor(args: {
     projectRoot: string;
+    selectedConfigPath: string;
     cardId: string;
     process: CompiledCardTypeWorkflow;
     workflows: CompiledRuntimeWorkflows;
@@ -134,12 +135,14 @@ export class CardProcessActor extends BaseActor {
     this.#fatalPort = args.fatalPort;
     this.#operationResources = {
       projectRoot: args.projectRoot,
+      selectedConfigPath: args.selectedConfigPath,
       processRunner: args.processRunner,
       runtimeProcessRootScope: args.runtimeProcessRootScope,
     };
     this.#runner = new NodeExecution(
       {
         projectRoot: args.projectRoot,
+        selectedConfigPath: args.selectedConfigPath,
         cardId: args.cardId,
         store: args.store,
         parentControl: args.parentControl,

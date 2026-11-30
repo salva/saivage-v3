@@ -37,7 +37,7 @@ describe('OpenAI Responses request shape', () => {
   it('keeps non-OK HTTP failure classification owned by the Responses adapter', () => {
     const bodyText = JSON.stringify({ error: { code: 'context_length_exceeded', param: 'input', message: 'request too large' } });
     const options: LlmCompleteOptions = { providerSessionId: 'synthetic-provider-session', inputId: 'input-http-failure', temperature: 0, max_tokens: 100, contract_id: 'c', contractName: 'contract', terminalToolOffered: [], tools: [], tool_choice: 'auto' };
-    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 400 }), bodyText, {}, options);
+    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 400 }), bodyText, {}, options, false, providerOutcomePresentation());
 
     expect(error).toBeInstanceOf(LlmRequestError);
     expect(error.failure).toMatchObject({
@@ -136,3 +136,4 @@ describe('OpenAI Responses request shape', () => {
   });
 
 });
+import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';

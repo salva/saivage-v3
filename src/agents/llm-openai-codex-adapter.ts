@@ -9,7 +9,7 @@ import {
   type ProviderConversationProjection,
   type LlmProtocolAdapter,
 } from '../contracts/index.js';
-import { classifyHttpFailure, httpFailureDiagnosticMetadata } from './llm-failure-classifiers.js';
+import { classifyHttpFailure } from './llm-failure-classifiers.js';
 import { readOpenAICodexStream } from './llm-codex-parser.js';
 import { serializeToolsForCodex } from './tool-definition-serializer.js';
 import { openAIContentParts, openAIToolResultOutput } from './openai-content-serializer.js';
@@ -61,17 +61,16 @@ export const openAICodexAdapter: LlmProtocolAdapter = {
       requestParams: { stream: true, offered_tools_count: options.tools.length },
     };
   },
-  classifyHttpFailure(candidate, response, bodyText, _body, _options, imageBearing) {
-    return new LlmRequestError(
-      classifyHttpFailure('codex', response, bodyText, {
-        suppressBodyPreview: imageBearing,
-        provider: candidate.provider,
-        model: candidate.model,
-      }),
-      httpFailureDiagnosticMetadata(bodyText),
+  classifyHttpFailure(candidate, response, bodyText, _body, _options, imageBearing, presentation) {
+    return classifyHttpFailure(
+      'codex',
+      response,
+      bodyText,
+      { provider: candidate.provider, model: candidate.model, suppressBodyPreview: imageBearing },
+      presentation,
     );
   },
-  async parseSuccess(candidate, response, _options, consumption, imageBearing) {
+  async parseSuccess(candidate, response, _options, consumption, imageBearing, presentation) {
     if (!response.body)
       throw new LlmRequestError({
         kind: 'server_transient',
@@ -87,6 +86,7 @@ export const openAICodexAdapter: LlmProtocolAdapter = {
         consumption.onData,
         imageBearing,
         consumption.onBodyDisposition,
+        presentation,
       ),
     };
   },

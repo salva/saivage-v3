@@ -43,8 +43,6 @@ export const McpToolCallArgumentsSchema = z
   })
   .strict();
 
-export type McpToolCallArguments = z.infer<typeof McpToolCallArgumentsSchema>;
-
 export const McpCatalogRefreshArgumentsSchema = z
   .object({ serverName: z.string().min(1), bindingId: z.string().uuid() })
   .strict();

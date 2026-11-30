@@ -1,4 +1,6 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,8 +39,9 @@ function tool(id: string, name: string, args: object) {
         { id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } },
       ],
     },
+    chatFinishControl: 'absent',
     provider_exchanges: [],
-  };
+  } satisfies ProviderTurnCompletion;
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -116,7 +119,8 @@ describe('custom card type execution admission', () => {
       registry.rootScope,
       'runtime-cards',
     );
-    const supervisor = createSupervisorRuntimeApi({
+  const supervisor = createSupervisorRuntimeApi({
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       retrieval: createObservedCollections(root),
       ...testAutonomousCompaction,
       workflows,

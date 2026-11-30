@@ -78,6 +78,7 @@ export interface CardToolBindingContext {
   readonly retrieval?: RetrievalPort;
   readonly outboundHttp?: import('../contracts/index.js').OutboundHttpEmitter;
   readonly scope: 'card';
+  readonly selectedConfigPath: string;
   readonly agentName: AgentName;
   readonly projectRoot: string;
   readonly store: CardService;
@@ -103,6 +104,7 @@ export interface GlobalToolBindingContext {
   readonly retrieval?: RetrievalPort;
   readonly outboundHttp?: import('../contracts/index.js').OutboundHttpEmitter;
   readonly scope: 'global';
+  readonly selectedConfigPath: string;
   readonly agentName: AgentName;
   readonly projectRoot: string;
   readonly store: CardService;
@@ -295,7 +297,10 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
       binders: globalWorkspaceObservationToolBinders,
       context: (runtime) => {
         const analyst = global(runtime).analystToolContext;
-        return analyst ? { ...analyst, authority: runtime.authority } : observation(runtime);
+        return {
+          ...(analyst ? { ...analyst, authority: runtime.authority } : observation(runtime)),
+          selectedConfigPath: runtime.selectedConfigPath,
+        };
       },
     },
     {
@@ -312,7 +317,11 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
           throw new Error(
             `Agent '${runtime.agentName}' requested an Analyst-only workspace mutation tool.`,
           );
-        return { ...context, authority: runtime.authority };
+        return {
+          ...context,
+          authority: runtime.authority,
+          selectedConfigPath: runtime.selectedConfigPath,
+        };
       },
     },
     {
@@ -381,8 +390,10 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
               providerName: 'workspace',
               scope,
               binders: workspaceToolBinders,
-              context: (runtime: AuthorizedRuntimeContext) =>
-                workspace({ ...card(runtime), authority: runtime.authority }),
+              context: (runtime: AuthorizedRuntimeContext) => ({
+                ...workspace({ ...card(runtime), authority: runtime.authority }),
+                selectedConfigPath: runtime.selectedConfigPath,
+              }),
             },
           ]
         : []),
@@ -414,6 +425,7 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
           if (!runtime.retrieval) throw new Error('Observed source query owner not composed.');
           return {
             projectRoot: runtime.projectRoot,
+            selectedConfigPath: runtime.selectedConfigPath,
             agentName: runtime.agentName,
             store: runtime.store,
             retrieval: runtime.retrieval,
@@ -428,6 +440,7 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
         binders: skillToolBinders,
         context: (runtime): SkillProviderContext => ({
           projectRoot: runtime.projectRoot,
+          selectedConfigPath: runtime.selectedConfigPath,
           agentName: runtime.agentName,
         }),
       },

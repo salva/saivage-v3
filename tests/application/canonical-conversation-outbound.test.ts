@@ -1,7 +1,10 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { projectCanonicalConversationRow } from '../../src/application/read-models/canonical-conversation-outbound.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import type {
   ToolInvocationProjectionInput,
   ToolInvocationProjector,
@@ -15,7 +18,28 @@ import { responsesBundle, RESPONSES_A } from '../helpers/responses-producer-fixt
 import { agentMessageSchema, parseActivationOpenPayload, STRUCTURAL_ROW_POLICY } from '../../src/schemas/index.js';
 import { AgentConversationEntrySchema } from '../../src/contracts/operator-api-agents.js';
 import { OUTBOUND_URL, OUTBOUND_REDACTED_URL, OUTBOUND_RAW_MARKER } from '../helpers/outbound-identity-fixtures.js';
-import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_CANARY, WORKSPACE_ARGUMENT_PUBLIC_PATH } from '../helpers/workspace-argument-egress-fixture.js';
+import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_PATH } from '../helpers/workspace-argument-egress-fixture.js';
+import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
+import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
+import { appendLlmTurnToolCallBatch, appendToolResult } from '../../src/runtime/actors/llm-delivery-log.js';
+import { invokeToolForLlm, llmToolDefinition } from '../../src/tools/invocation.js';
+import { appendConversationBatch, readConversation } from '../../src/persistence/session-api.js';
+import { canonicalJson } from '../../src/schemas/index.js';
+import { CardService, initProjectTree } from '../helpers/canonical-project.js';
+import { testLlmToolInvocationContext, unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
+import { ProcessRunner } from '../../src/runtime/process-runner.js';
+import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
+import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
+import {
+  SKILL_EVIDENCE_NAMES, SKILL_EVIDENCE_TEXT, expectedSkillSourceEvidence, writeSkillSourceEvidence,
+} from '../helpers/skill-source-evidence.js';
+import { websearchDestinationArgs, websearchDestinationResult, withWebsearchDestinations } from '../helpers/websearch-destination-fixture.js';
+import { webToolBinders } from '../../src/tools/web-tools.js';
+import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
+import { buildGlobalAgentIngressRows, providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
+import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
+import { resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
+import { READY_PROJECT_MCP_STATUS } from '../helpers/mcp-fixture.js';
 
 const timestamp = '2026-07-22T10:00:00.000Z';
 const source = '11111111-1111-4111-8111-111111111111';
@@ -41,14 +65,258 @@ const classifiedProjector: ToolInvocationProjector = (input) => {
 };
 
 describe('canonical conversation outbound row projection', () => {
+  it.each([null, '', 'explicit public refusal'])('projects only the settled marker public response (%p)', publicResponseOverride => {
+    const providerResponse = 'Fixture prose token=ordinary-example';
+    const candidate = { provider: 'test', account: 'fixture-account', model: 'fixture-model' };
+    const marker = buildContentPolicyRefusalMessage({
+      sessionId, sourceInputId: source, candidate, providerResponse, publicResponseOverride,
+    });
+    const projected = projectCanonicalConversationRow(marker, identityProjector);
+    expect(projected.content).toBe(canonicalJson({
+      version: 2,
+      type: 'content_policy_refusal',
+      source_input_id: source,
+      candidate,
+      provider_response: publicResponseOverride ?? providerResponse,
+      public_response_override: null,
+    }));
+    expect(JSON.parse(marker.content).provider_response).toBe(providerResponse);
+  });
+
+  it('refuses an old nested marker instead of inferring that its public response is identical', () => {
+    const marker = buildContentPolicyRefusalMessage({
+      sessionId, sourceInputId: source, candidate: { provider: 'test', account: null, model: 'fixture' },
+      providerResponse: 'Fixture response', publicResponseOverride: null,
+    });
+    const { public_response_override: _removed, ...oldPayload } = JSON.parse(marker.content);
+    expect(() => projectCanonicalConversationRow({
+      ...marker, content: canonicalJson({ ...oldPayload, version: 1 }),
+    }, identityProjector)).toThrow();
+  });
+
+  it('delivers, appends and reopens the exact bound Websearch destination selection', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'canonical-bound-websearch-'));
+    try {
+      initProjectTree(projectRoot);
+      await withWebsearchDestinations(projectRoot, async (surface) => {
+        const { invokeToolForLlm, llmToolDefinition } = await import('../../src/tools/invocation.js');
+        const { appendLlmTurnToolCallBatch, appendToolResult } = await import('../../src/runtime/actors/llm-delivery-log.js');
+        const sessionId = 'agent:analyst:global' as const;
+        const toolName = 'websearch';
+        const inputId = randomUUID();
+        const toolCallId = 'search-destinations';
+        const tool = surface.tools.get(toolName)!;
+        const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
+        appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+          sessionId, inputId, 'Find the example links.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+        ));
+        const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
+        appendLlmTurnToolCallBatch({ projectRoot }, input, {
+          id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(websearchDestinationArgs) },
+        }, resultPolicy);
+        const settlement = await invokeToolForLlm(surface, toolName, websearchDestinationArgs,
+          testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
+        const facts = appendToolResult({ projectRoot }, {
+          session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+          tool_name: toolName, resultPolicy, settlement,
+        });
+        expect(facts.settlementOrigin).toBe('executed');
+        expect(facts.providerResult).toEqual(websearchDestinationResult);
+        const conversation = readConversation(projectRoot, sessionId);
+        for (const rows of [
+          conversation.physicalRows,
+          providerConversationProjection(conversation, []).messages,
+          foldHistoricalConversationRows(conversation.physicalRows),
+        ]) {
+          const results = rows.filter(row => row.kind === 'tool_result');
+          expect(results).toHaveLength(1);
+          expect(results[0]).toMatchObject({ tool: toolName, tool_call_id: toolCallId });
+          expect(JSON.parse(results[0]!.content)).toEqual(websearchDestinationResult);
+        }
+      });
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('settles and reopens the same own catalog schema entries, including __proto__', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'canonical-bound-mcp-tools-'));
+    try {
+      initProjectTree(projectRoot);
+      const bindingId = '11111111-1111-4111-8111-111111111111';
+      const catalogId = '22222222-2222-4222-8222-222222222222';
+      const serverName = 'one';
+      const args = { serverName, toolName: 'probe' };
+      const inputSchema = {
+        type: 'object' as const,
+        properties: JSON.parse('{"password":true,"__proto__":true}'),
+      };
+      const tools = [{ name: 'probe', description: 'probe description', inputSchema }];
+      const surface = new BoundAgentToolSet([resolveRuntimeTool('global', 'mcp_tools')]).bind({
+        scope: 'global', agentName: 'analyst', projectRoot,
+        mcpToolInvocation: {
+          ...unusedMcpToolInvocation,
+          getServerStatus: () => ({
+            ...READY_PROJECT_MCP_STATUS, name: serverName, transport: 'stdio', status: 'running',
+            bindingId, definitionSource: 'operator', processId: null,
+          }),
+          getServerCatalog: () => ({ serverName, bindingId, catalogId, tools }),
+        },
+      } as never);
+      const toolName = 'mcp_tools';
+      const tool = surface.tools.get(toolName)!;
+      const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
+      const sessionId = 'agent:analyst:global' as const;
+      const inputId = randomUUID();
+      const toolCallId = 'catalog-probe';
+      appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+        sessionId, inputId, 'Discover the catalog.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+      ));
+      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1],
+        { id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(args) } }, resultPolicy);
+      const settlement = await invokeToolForLlm(surface, toolName, args,
+        testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
+      const facts = appendToolResult({ projectRoot }, {
+        session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+        tool_name: toolName, resultPolicy, settlement,
+      });
+      const expected = `{"data":{"bindingId":"${bindingId}","catalogId":"${catalogId}","serverName":"one","tools":[{"description":"probe description","inputSchema":{"properties":{"__proto__":true,"password":true},"type":"object"},"name":"probe"}]},"success":true}`;
+      const check = (value: unknown) => {
+        expect(value).toStrictEqual(JSON.parse(expected));
+        expect(Object.hasOwn((value as { data: { tools: typeof tools } }).data.tools[0]!.inputSchema.properties, '__proto__')).toBe(true);
+      };
+      expect(facts.settlementOrigin).toBe('executed');
+      expect(facts.settledResultBytes).toBe(expected);
+      check(facts.providerResult);
+      const conversation = readConversation(projectRoot, sessionId);
+      for (const rows of [conversation.physicalRows, providerConversationProjection(conversation, []).messages]) {
+        const results = rows.filter(row => row.kind === 'tool_result');
+        expect(results).toHaveLength(1);
+        expect(results[0]!.content).toBe(expected);
+        check(JSON.parse(results[0]!.content));
+      }
+      const reopened = foldHistoricalConversationRows(conversation.physicalRows).find(row => row.kind === 'tool_result')!;
+      check(JSON.parse(reopened.content));
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('reopens real rejected and unmatched Webfetch calls without private URL or malformed container bytes', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'canonical-rejected-webfetch-'));
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected Webfetch dispatch'));
+    try {
+      initProjectTree(projectRoot);
+      const sessionId = 'agent:analyst:global' as const;
+      const toolName = 'webfetch';
+      const tool = webToolBinders.find(binder => binder.name === toolName)!.bind({
+        projectRoot, agentName: 'analyst', authority: testWorkspaceAuthority(),
+      });
+      const surface = { agentName: 'analyst' as const, tools: new Map([[toolName, tool]]), providers: [{ providerName: 'web', tools: [tool] }] };
+      const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
+      const siblings = { read_mode: 'invalid', save_as: 'record:///brief.md?card=project', note: 'ordinary inert-fetch-example' };
+      const cases = [
+        { arguments: { ...siblings, url: 'https://reader:inert-fetch-example@example.test/a?x=inert-query#inert-fragment' }, expected: { ...siblings, url: 'https://%5BREDACTED%5D:%5BREDACTED%5D@example.test/a?[REDACTED]' } },
+        { arguments: { ...siblings, url: { note: 'inert-malformed-slot' } }, expected: { ...siblings, url: '[REDACTED]' } },
+        { arguments: { ...siblings, url: 'not a URL with inert-invalid-string' }, expected: { ...siblings, url: '[INVALID_URL]' } },
+      ];
+      for (const [i, fixture] of cases.entries()) {
+        const inputId = randomUUID();
+        appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+          sessionId, inputId, 'Try the example fetch.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+        ));
+        const toolCallId = `webfetch-${i}`;
+        const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
+        appendLlmTurnToolCallBatch({ projectRoot }, input, {
+          id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(fixture.arguments) },
+        }, resultPolicy);
+        const settlement = await invokeToolForLlm(surface, toolName, fixture.arguments,
+          testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
+        const facts = appendToolResult({ projectRoot }, {
+          session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+          tool_name: toolName, resultPolicy, settlement,
+        });
+        expect(facts.settlementOrigin).toBe('rejected_before_execution');
+        expect(facts.providerResult.success).toBe(false);
+      }
+      const inputId = randomUUID();
+      appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+        sessionId, inputId, 'Try the example fetch.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+      ));
+      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+        id: 'unmatched-fetch', type: 'function', function: { name: toolName, arguments: '{"url":"inert-unmatched-input"' },
+      }, resultPolicy);
+      const conversation = readConversation(projectRoot, sessionId);
+      expect(conversation.unmatchedCall).not.toBeNull();
+      const calls = foldHistoricalConversationRows(conversation.physicalRows).filter(row => row.kind === 'tool_call');
+      expect(calls.map(row => JSON.parse(row.content).tool_calls[0].function.arguments)).toEqual([
+        ...cases.map(fixture => JSON.stringify(fixture.expected)), '[Invalid Webfetch input suppressed]',
+      ]);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('settles and reopens bound skill source refusals without replacing the independent ordinary line', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'canonical-bound-skill-'));
+    try {
+      initProjectTree(projectRoot);
+      const selectedConfigPath = join(projectRoot, 'configured-source.yaml');
+      writeFileSync(selectedConfigPath, SKILL_EVIDENCE_TEXT);
+      writeSkillSourceEvidence(projectRoot, selectedConfigPath, ['analyst']);
+      const store = new CardService(projectRoot);
+      const skillReferences = store.workflows.analyst.tools.filter(tool => tool.name === 'skill');
+      expect(skillReferences).toHaveLength(1);
+      const surface = new BoundAgentToolSet(skillReferences).bind({
+        scope: 'global', projectRoot, selectedConfigPath, agentName: 'analyst', store,
+        processRunner: new ProcessRunner(projectRoot, new ManagedProcessGroupRegistry(), testApplicationFatalPort),
+        mcpToolInvocation: unusedMcpToolInvocation,
+        cardTypeVocabulary: store.workflows.cardTypeVocabulary,
+      });
+      const definition = surface.tools.get('skill')!;
+      const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
+      const sessionId = 'agent:analyst:global' as const;
+      const providerResults = [];
+      for (const name of SKILL_EVIDENCE_NAMES) {
+        const inputId = randomUUID();
+        const toolCallId = randomUUID();
+        const args = { name };
+        appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+          sessionId, inputId, 'Read the selected skill.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+        ));
+        const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
+        appendLlmTurnToolCallBatch({ projectRoot }, input,
+          { id: toolCallId, type: 'function', function: { name: 'skill', arguments: JSON.stringify(args) } },
+          resultPolicy);
+        const settlement = await invokeToolForLlm(surface, 'skill', args,
+          testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: 'skill' }));
+        const facts = appendToolResult({ projectRoot }, {
+          session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+          tool_name: 'skill', resultPolicy, settlement,
+        });
+        expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
+        providerResults.push(facts.providerResult);
+      }
+      const rows = readConversation(projectRoot, sessionId).physicalRows;
+      const retained = rows.filter(row => row.kind === 'tool_result');
+      const reopened = foldHistoricalConversationRows(rows).filter(row => row.kind === 'tool_result');
+      const expected = SKILL_EVIDENCE_NAMES.map(expectedSkillSourceEvidence);
+      expect(providerResults).toEqual(expected);
+      expect(retained.map(row => JSON.parse(row.content))).toEqual(expected);
+      expect(reopened.map(row => JSON.parse(row.content))).toEqual(expected);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it('preserves Unicode-suffix consumption in mixed host and supplier spellings', () => {
     const content = String.raw`Host " unmatched: {"broken": Data: "\u001bapi_key=\"one two\"" tail token=synthetic`;
     const row = agentMessageSchema.parse({
       ...ordinary(), role: 'user', kind: 'record_prompt', content, ...recordContextMetadata(),
     });
-    expect(projectCanonicalConversationRow(row, identityProjector).content).toBe(
-      String.raw`Host " unmatched: {"broken": Data: "\u001bapi_key=[REDACTED] two\"" tail token=[REDACTED]`,
-    );
+    expect(projectCanonicalConversationRow(row, identityProjector).content).toBe(content);
     expect(row.content).toBe(content);
   });
   it.each(['agent:analyst:global', 'agent:planner:project'] as const)('projects failed and unmatched workspace calls in %s without changing canonical bytes or identity', (session) => {
@@ -56,8 +324,7 @@ describe('canonical conversation outbound row projection', () => {
       const rows = workspaceArgumentEgressRows(session, unmatched);
       const bytes = JSON.stringify(rows);
       const projected = foldHistoricalConversationRows(rows);
-      expect(JSON.stringify(projected)).not.toContain(WORKSPACE_ARGUMENT_CANARY);
-      expect(JSON.parse(JSON.parse(projected[0]!.content).tool_calls[0].function.arguments)).toEqual({ path: WORKSPACE_ARGUMENT_PUBLIC_PATH, metadata_only: true });
+      expect(JSON.parse(JSON.parse(projected[0]!.content).tool_calls[0].function.arguments)).toEqual({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true });
       expect(projected.map(row => [row.id, row.session_id, row.tool_call_id, row.round_id, row.message_index])).toEqual(rows.map(row => [row.id, row.session_id, row.tool_call_id, row.round_id, row.message_index]));
       expect(projected).toHaveLength(unmatched ? 1 : 2);
       expect(projected.filter(row => row.kind === 'tool_result')).toHaveLength(unmatched ? 0 : 1);
@@ -79,8 +346,7 @@ describe('canonical conversation outbound row projection', () => {
     "api_key='SYNTHETIC_CANARY'\nFINAL-SAFE-Z",
     'api_key=SYNTHETIC_CANARY\nFINAL-SAFE-Z',
     'https://example.test/?custom-token-key=SYNTHETIC_CANARY\nFINAL-SAFE-Z',
-  ])('preserves ordinary confidentiality through exactly one supplier layer: %s', (body) => {
-    expect(redactTextForOutbound(body)).not.toContain('SYNTHETIC_CANARY');
+  ])('preserves ordinary supplier text exactly: %s', (body) => {
     const content = `Data: ${JSON.stringify(body)}`;
     const row = agentMessageSchema.parse({
       ...ordinary(),
@@ -90,7 +356,7 @@ describe('canonical conversation outbound row projection', () => {
       ...recordContextMetadata(),
     });
     const projected = projectCanonicalConversationRow(row, identityProjector);
-    expect(projected.content).not.toContain('SYNTHETIC_CANARY');
+    expect(projected.content).toBe(content);
     expect(projected.content).toContain('FINAL-SAFE-Z');
     expect(() => JSON.parse(projected.content.slice('Data: '.length))).not.toThrow(
       projected.content,
@@ -122,7 +388,7 @@ describe('canonical conversation outbound row projection', () => {
     ).toContain('SYNTHETIC_CANARY');
   });
 
-  it('filters local descriptor string leaves while keeping safe identities and malformed surrounding prose as text', () => {
+  it('preserves rendered descriptor text and malformed surrounding prose exactly', () => {
     const descriptor = {
       current: {
         card_id: 'project',
@@ -142,7 +408,7 @@ describe('canonical conversation outbound row projection', () => {
       ...recordContextMetadata(),
     });
     const projected = projectCanonicalConversationRow(row, identityProjector);
-    expect(projected.content).not.toMatch(/SYNTHETIC_CANARY|prose-canary/);
+    expect(projected.content).toBe(content);
     expect(projected.content).toContain('Unmatched prose " and invalid JSON {');
     expect(projected.content).toContain('FINAL-PROSE-Z');
     const publicDescriptor = JSON.parse(
@@ -152,11 +418,11 @@ describe('canonical conversation outbound row projection', () => {
       card_id: 'project',
       entry_id: source,
       locator: descriptor.current.locator,
-      note: 'Notes\napi_key: [REDACTED]\nFINAL-SAFE-Z',
+      note: descriptor.current.note,
     });
     expect(row.content).toBe(content);
   });
-  it('keeps tool-owned safe URL projection while independently redacting embedded and row call identity metadata', () => {
+  it('keeps tool-owned safe URL projection without changing row and embedded call identity', () => {
     const callId = 'token=identity-canary';
     const row = agentMessageSchema.parse({ ...call(), id: `${source}:tool-call:${callId}`, tool_call_id: callId,
       content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: callId, type: 'function', function: { name: 'webfetch', arguments: JSON.stringify({ url: OUTBOUND_URL }) } }] }),
@@ -165,9 +431,8 @@ describe('canonical conversation outbound row projection', () => {
     const embedded = JSON.parse(projected.content).tool_calls[0];
     expect(JSON.parse(embedded.function.arguments).url).toBe(OUTBOUND_REDACTED_URL);
     expect(embedded.id).toBe(projected.tool_call_id);
-    expect(projected.tool_call_id).toBe('token=[REDACTED]');
+    expect(projected.tool_call_id).toBe(callId);
     expect(JSON.stringify(projected)).not.toContain(OUTBOUND_RAW_MARKER);
-    expect(JSON.stringify(projected)).not.toContain('identity-canary');
   });
   it('projects record prompt text and source metadata independently without exposing internal selection or policy hashes', () => {
     const reference = 'token=metadata-canary';
@@ -179,10 +444,10 @@ describe('canonical conversation outbound row projection', () => {
     });
     const before = structuredClone(row);
     const publicRow = projectCanonicalConversationRow(row, identityProjector);
-    expect(publicRow.content).toBe('Actual rendered instruction token=[REDACTED] FINAL-Z');
-    expect(publicRow.record_observations![0]!.source).toMatchObject({ reference: 'token=[REDACTED]' });
+    expect(publicRow.content).toBe(row.content);
+    expect(publicRow.record_observations![0]!.source).toMatchObject({ reference });
     expect(publicRow.record_observations![0]!.observed.selection).toEqual({ kind: 'draft', version: 2, target_version: 2, accepted_backing: { kind: 'accepted', entry_id: source, version: 1, locator: 'record:///status.md?card=project&v=1' } });
-    for (const hidden of ['canary', 'content_sha256', 'a'.repeat(64), 'b'.repeat(64)]) expect(JSON.stringify(publicRow)).not.toContain(hidden);
+    for (const hidden of ['content_sha256', 'a'.repeat(64), 'b'.repeat(64)]) expect(JSON.stringify(publicRow)).not.toContain(hidden);
     expect(row).toEqual(before);
     expect(() => AgentConversationEntrySchema.parse({ ...publicRow, record_observations: row.record_observations })).toThrow();
   });
@@ -194,8 +459,7 @@ describe('canonical conversation outbound row projection', () => {
     const marker = { ...ordinary(), role:'system', kind:'activity', context_policy:STRUCTURAL_ROW_POLICY.activation_boundary, content:JSON.stringify(payload) };
     const projected = projectCanonicalConversationRow(marker, identityProjector);
     const parsed = parseActivationOpenPayload(projected.content, sessionId, timestamp)!;
-    expect(parsed.instructions).toEqual({kind:'prepared',activation_id:'11111111-1111-4111-8111-111111111111',caller:{kind:'root'},card:{cardId:'project',cardType:'project',title:'token=[REDACTED]'},parent_direction:null,role_text:'ROLE-SENTINEL token=[REDACTED]',node:{node_id:'plan',text:'NODE-SENTINEL token=[REDACTED]'}});
-    expect(JSON.stringify(projected)).not.toContain('tok_secret');
+    expect(parsed.instructions).toEqual(payload.instructions);
     expect(projected).not.toHaveProperty('model_spec');
     for (const instructions of [
       {...payload.instructions, immutablePrefixBytes:'PRIVATE-PREFIX'},
@@ -223,12 +487,12 @@ describe('canonical conversation outbound row projection', () => {
     expect(projected.map(({ id, timestamp, round_id, message_index, block_index }) => ({ id, timestamp, round_id, message_index, block_index })))
       .toEqual(rows.slice(1).map(({ id, timestamp, round_id, message_index, block_index }) => ({ id, timestamp, round_id, message_index, block_index })));
     const serialized = JSON.stringify(projected);
-    for (const excluded of ['tok_secret', 'private-model', 'private-requested-model', 'producer_account_id', 'ciphertext-', 'provider_projection']) {
+    for (const excluded of ['private-model', 'private-requested-model', 'producer_account_id', 'ciphertext-', 'provider_projection']) {
       expect(serialized).not.toContain(excluded);
     }
     const argumentsJson = JSON.parse(projected[0]!.content).tool_calls[0].function.arguments;
     expect(JSON.parse(argumentsJson).url).toBe('https://example.test/?[REDACTED]');
-    expect(JSON.parse(projected[2]!.content)).toMatchObject({ success: false, error: 'failed tok-[REDACTED]' });
+    expect(JSON.parse(projected[2]!.content)).toMatchObject({ success: false, error: 'failed tok_secret' });
     expect(projected[2]!.context_policy).toEqual({ kind: 'tool_result', settlement_origin: 'executed' });
     expect(rows).toEqual(stored);
   });
@@ -238,7 +502,7 @@ describe('canonical conversation outbound row projection', () => {
     expect(() => foldHistoricalConversationRows([{ ...result(), content: '{' }])).toThrow(/tool_result/);
   });
 
-  it('redacts ordinary prose and removes provider/model decoration', () => {
+  it('preserves ordinary prose and removes provider/model decoration', () => {
     const projected = projectCanonicalConversationRow(ordinary(), identityProjector);
     expect(projected).toMatchObject({
       id: 'ordinary-row',
@@ -246,8 +510,8 @@ describe('canonical conversation outbound row projection', () => {
     });
     expect(projected).not.toHaveProperty('model_spec');
     expect(projected).not.toHaveProperty('requested_model_spec');
-    expect(projected.content).not.toContain('tok_secret');
-    expect(projected.links?.[0]?.label).not.toContain('tok_secret');
+    expect(projected.content).toContain('tok_secret');
+    expect(projected.links?.[0]?.label).toContain('tok_secret');
   });
 
   it('derives call identity from its row and invents no result', () => {
@@ -312,7 +576,7 @@ describe('canonical conversation outbound row projection', () => {
       const body = JSON.parse(projected.content);
       expect(row.content).toBe(content);
       expect(row.context_policy).toEqual(storedPolicy);
-      expect(JSON.stringify(body)).not.toContain('historical-secret');
+      expect(body).toEqual(fixture.result);
       const originalHex = content.match(/"content_hex":"([0-9a-f]+)"/u)?.[1];
       const projectedHex = projected.content.match(/"content_hex":"([0-9a-f]+)"/u)?.[1];
       expect(projectedHex).toBe(originalHex);

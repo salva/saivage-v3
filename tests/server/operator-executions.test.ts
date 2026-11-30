@@ -36,7 +36,6 @@ import {
 import { cardExecutionFile } from '../../src/persistence/layout.js';
 import { readCardExecutions } from '../../src/persistence/card-execution-log.js';
 import { parseOperatorResponse } from '../../src/contracts/index.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import {
   invokeObservationPlugin,
   observationCanaries,
@@ -128,7 +127,7 @@ describe('exact authenticated execution evidence APIs', () => {
   });
 
   it.each(['input', 'values'] as const)(
-    'neutralizes secret-named compiled plugin %s at the authenticated route, not in raw facts',
+    'returns selected typed plugin %s unchanged at the authenticated route',
     async (side) => {
       const { invocation, received, selected } = await invokeObservationPlugin(root);
       expect(received).toEqual([observationInputs]);
@@ -163,25 +162,7 @@ describe('exact authenticated execution evidence APIs', () => {
       expect(received).toEqual([observationInputs]);
       expect(detail).toMatchObject({ disposition: 'returned', outcome: 'observed', shell: null });
       expect(response.body).not.toMatch(/PRIVATE-OBSERVATION-CONFIG|"config"|"env"/u);
-      const original = side === 'input' ? observationInputs : observationOutputs;
-      expect(detail[side]).toEqual([
-        { name: 'api_token', type: 'string', value: '[REDACTED]' },
-        { name: 'access_token', type: 'strings', value: ['[REDACTED]', '[REDACTED]'] },
-        { name: 'count_secret', type: 'integer', value: 0 },
-        { name: 'enabled_secret', type: 'boolean', value: false },
-        { name: 'empty_secret', type: 'strings', value: [] },
-        { name: 'label', type: 'string', value: original.label },
-        { name: 'labels', type: 'strings', value: original.labels },
-        { name: 'count', type: 'integer', value: original.count },
-        { name: 'enabled', type: 'boolean', value: original.enabled },
-        { name: 'empty', type: 'strings', value: [] },
-        { name: 'note', type: 'string', value: redactTextForOutbound(original.note) },
-        { name: 'notes', type: 'strings', value: original.notes.map(redactTextForOutbound) },
-      ]);
-      for (const canary of [...observationCanaries.input, ...observationCanaries.output])
-        expect(response.body).not.toContain(canary);
-      expect(response.body).not.toContain('ordinary-input-text-canary');
-      expect(response.body).not.toContain('ordinary-output-list-canary');
+      expect(detail[side]).toEqual(side === 'input' ? input.input : output.values);
     },
   );
 
@@ -211,9 +192,8 @@ describe('exact authenticated execution evidence APIs', () => {
       expect((await get(path, false)).statusCode).toBe(401);
   });
 
-  it('keeps ordinary outbound filtering on known list/detail text fields and preserves identities', async () => {
+  it('preserves ordinary list/detail text fields and identities without exposing private invocation data', async () => {
     const text = 'api_key: known-field-canary';
-    const projected = redactTextForOutbound(text);
     const s = start([text]);
     s.provider.name = text;
     s.binding = { kind: 'node', activation_id: randomUUID(), node_id: text, ordinal: 0 };
@@ -237,26 +217,24 @@ describe('exact authenticated execution evidence APIs', () => {
     const detail = parseOperatorResponse('cards.executions.get', 200, response.json());
     expect(detail).toMatchObject({
       invocation_id: s.invocation_id,
-      provider: { kind: 'builtin', name: projected },
-      binding: { ...s.binding, node_id: projected },
+      provider: s.provider,
+      binding: s.binding,
       started_at: s.timestamp, finished_at: f.timestamp,
-      shell: { script: projected, cwd: projected, argv: [projected] },
-      summary: projected,
+      shell: { script: text, cwd: text, argv: [text] },
+      summary: text,
       output_source: 'command-stdout', output: null,
-      artifact_paths: s.artifact_paths.map(redactTextForOutbound),
-      leader_exit: { ...f.leader_exit, signal: projected },
-      leader_error: { ...f.leader_error, diagnostic: projected },
-      interruption: projected, timeout_reason: projected,
-      process: { ...f.process, group_diagnostic: projected, stdout_error: projected, stderr_error: projected },
-      files: [{ key: `${f.row_id}:0`, label: projected, source: 'current' }],
-      absent_artifacts: f.absent_artifacts.map(redactTextForOutbound),
+      artifact_paths: s.artifact_paths,
+      leader_exit: f.leader_exit,
+      leader_error: f.leader_error,
+      interruption: text, timeout_reason: text,
+      process: f.process,
+      files: [{ key: `${f.row_id}:0`, label: text, source: 'current' }],
+      absent_artifacts: f.absent_artifacts,
     });
     const listResponse = await get();
     const list = parseOperatorResponse('cards.executions.list', 200, listResponse.json());
-    expect(list.rows.map((row) => row.binding)).toEqual([
-      { ...s.binding, node_id: projected }, { ...s.binding, node_id: projected },
-    ]);
-    expect(response.body + listResponse.body).not.toMatch(/known-field-canary|PRIVATE-/u);
+    expect(list.rows.map((row) => row.binding)).toEqual([s.binding, s.binding]);
+    expect(response.body + listResponse.body).not.toMatch(/PRIVATE-|"env"|"config"/u);
     expect(readFileSync(cardExecutionFile(root, 'project'))).toEqual(bytes);
   });
 
@@ -338,11 +316,9 @@ describe('exact authenticated execution evidence APIs', () => {
     expect(readFileSync(path)).toEqual(corrupt);
   });
 
-  it('selects only exact logged row/reference ordinals, uses current mutable source and redacts preview and download', async () => {
-    writeFileSync(
-      join(root, 'safe.txt'),
-      'safe output\nAuthorization: Bearer fixture-secret-token-123456789\n',
-    );
+  it('returns exact selected current text in preview and attachment', async () => {
+    const content = '\uFEFFsafe output\r\napi_key: ordinary-current-lookalike\r\n🌍\r\n';
+    writeFileSync(join(root, 'safe.txt'), content);
     const s = start(['safe.txt', 'gone.txt']);
     const f = finish(s, ['safe.txt', 'gone.txt']);
     appendCardExecutions(root, 'project', [s, f]);
@@ -351,21 +327,52 @@ describe('exact authenticated execution evidence APIs', () => {
     expect(detail.files[0]).toMatchObject({ key: `${f.row_id}:0`, source: 'current' });
     expect(detail.absent_artifacts).toEqual(['absent.txt']);
     expect(detail.files.some((file: any) => file.label === 'absent.txt')).toBe(false);
-    for (const suffix of ['', '/download']) {
-      const response = await get(`/${s.invocation_id}/files/${f.row_id}:0${suffix}`);
-      expect(response.statusCode).toBe(200);
-      expect(response.body).toContain('safe output');
-      expect(response.body).not.toContain('fixture-secret-token');
-      if (suffix) expect(response.headers['content-disposition']).toContain('attachment');
-    }
+    const selected = `/${s.invocation_id}/files/${f.row_id}:0`;
+    const preview = await get(selected);
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toEqual({ source: 'current', content });
+    const download = await get(`${selected}/download`);
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(download.headers['content-disposition']).toBe('attachment; filename="execution-output.txt"');
+    expect(download.headers['cache-control']).toBe('no-store');
+    expect(download.rawPayload).toEqual(Buffer.from(content));
     writeFileSync(join(root, 'safe.txt'), 'new current source');
-    expect((await get(`/${s.invocation_id}/files/${f.row_id}:0`)).json().content).toBe(
-      'new current source',
-    );
-    expect((await get(`/${s.invocation_id}/files/${f.row_id}:1`)).statusCode).toBe(404);
-    expect((await get(`/${s.invocation_id}/files/${f.row_id}:2`)).statusCode).toBe(404);
-    expect((await get(`/${randomUUID()}/files/${f.row_id}:0`)).statusCode).toBe(404);
-    expect((await get(`/${s.invocation_id}/files/${randomUUID()}:0`)).statusCode).toBe(404);
+    expect((await get(selected)).json()).toEqual({ source: 'current', content: 'new current source' });
+    expect((await get(`${selected}/download`)).rawPayload).toEqual(Buffer.from('new current source'));
+    for (const invalid of [
+      `/${s.invocation_id}/files/${f.row_id}:1`,
+      `/${s.invocation_id}/files/${f.row_id}:2`,
+      `/${randomUUID()}/files/${f.row_id}:0`,
+      `/${s.invocation_id}/files/${randomUUID()}:0`,
+    ]) {
+      for (const suffix of ['', '/download']) {
+        const result = await get(`${invalid}${suffix}`);
+        expect(result.statusCode).toBe(404);
+        expect(result.headers['content-disposition']).toBeUndefined();
+      }
+    }
+  });
+
+  it('downloads the admitted Files projection for a selected config alias, never its raw bytes', async () => {
+    const alias = 'selected-config-alias.yaml';
+    symlinkSync('.saivage/config/files-test.yaml', join(root, alias));
+    const s = start([alias]);
+    const f = finish(s, [alias]);
+    appendCardExecutions(root, 'project', [s, f]);
+
+    const file = await server.inject({ method: 'GET', url: `/api/files/content?path=${alias}`, headers });
+    expect(file.statusCode).toBe(200);
+    const projected = file.json();
+    expect(projected).toMatchObject({ sensitivity: 'sensitive-redacted', redacted: true, contentType: 'application/json' });
+    const selected = `/${s.invocation_id}/files/${f.row_id}:0`;
+    const preview = await get(selected);
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toEqual({ source: 'current', content: projected.content });
+    const download = await get(`${selected}/download`);
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(download.rawPayload).toEqual(Buffer.from(projected.content));
   });
 
   it('refuses blocked secret and attic aliases before content and returns safe errors, with bounded text only', async () => {
@@ -404,6 +411,7 @@ describe('exact authenticated execution evidence APIs', () => {
       for (const suffix of ['', '/download']) {
         const result = await get(`/${s.invocation_id}/files/${f.row_id}:${ordinal}${suffix}`);
         expect(result.statusCode).toBe(testCase.status);
+        expect(result.headers['content-disposition']).toBeUndefined();
         expect(result.body).not.toMatch(/ATTIC-PRIVATE|private.txt|\.env/u);
         expect(result.body).not.toContain(testCase.path);
         expect(result.body).not.toContain(root);

@@ -15,9 +15,12 @@ import { createMcpToolInvocationInstallation } from '../../src/mcp/tool-invocati
 function surface(names:string[], port:McpToolInvocationPort) {
   return new BoundAgentToolSet(names.map(name => resolveRuntimeTool('card', name))).bind({ scope: 'card', cardId: 'project', agentName: 'reviewer', projectRoot: '/', mcpToolInvocation: port } as never);
 }
-async function call(names:string[], port:McpToolInvocationPort, toolName:string, args:unknown) {
+async function callSettled(names:string[], port:McpToolInvocationPort, toolName:string, args:unknown) {
   const settlement = await invokeToolForLlm(surface(names, port), toolName, args, testLlmToolInvocationContext({ sessionId: 'agent:reviewer:project', toolName }));
-  return settleToolActionOutcome(settlement.kind === 'executed' ? settlement.execution.providerOutcome : settlement.providerOutcome).providerResult;
+  return settleToolActionOutcome(settlement.kind === 'executed' ? settlement.execution.providerOutcome : settlement.providerOutcome);
+}
+async function call(names:string[], port:McpToolInvocationPort, toolName:string, args:unknown) {
+  return (await callSettled(names, port, toolName, args)).providerResult;
 }
 describe('independent configured MCP admissions', () => {
   it.each(['start', 'stop', 'restart'] as const)('preserves known %s success despite cancellation after return through the installed port', async action => {
@@ -57,12 +60,11 @@ describe('independent configured MCP admissions', () => {
     expect(refreshServerCatalog).toHaveBeenCalledTimes(1);
     const installation = createMcpToolInvocationInstallation();
     await expect(call(['mcp_catalog_refresh'], installation.port, 'mcp_catalog_refresh', args)).rejects.toThrow('not installed');
-    const failed = { ...port, refreshServerCatalog: async () => { throw new McpInvokeError('token=private-refresh-secret ' + 'X'.repeat(1000), 'TRANSPORT_ERROR', 502); } };
+    const prefix = 'token=ordinary-refresh-example ';
+    const diagnostic = prefix + 'X'.repeat(512 - Buffer.byteLength(prefix));
+    const failed = { ...port, refreshServerCatalog: async () => { throw new McpInvokeError(diagnostic + 'trailing', 'TRANSPORT_ERROR', 502); } };
     const refused = await call(['mcp_catalog_refresh'], failed, 'mcp_catalog_refresh', args);
-    expect(refused.success).toBe(false);
-    expect(JSON.stringify(refused)).not.toContain('private-refresh-secret');
-    if (refused.success) throw new Error('Expected refresh failure');
-    expect(Buffer.byteLength(refused.error)).toBeLessThanOrEqual(512);
+    expect(refused).toEqual({ success: false, error: diagnostic });
     const caller = new AbortController();
     const known = { ...port, refreshServerCatalog: async () => { caller.abort(new Error('after publication')); return { ...args, catalogId, toolCount: 0 }; } };
     const result = await invokeToolForLlm(surface(['mcp_catalog_refresh'], known), 'mcp_catalog_refresh', args, testLlmToolInvocationContext({ toolName: 'mcp_catalog_refresh' }), caller.signal);
@@ -89,7 +91,7 @@ describe('independent configured MCP admissions', () => {
       expect(terminate).toHaveBeenCalledTimes(1);
     } finally { globalThis.fetch = originalFetch; }
   });
-  it.each(['unknown', 'cancellation'] as const)('does not convert actual %s startup failure into an ordinary failed result', async mode => {
+  it.each(['dispatch rejection', 'cancellation'] as const)('keeps actual startup %s distinct from a settled tool result', async mode => {
     const originalFetch = globalThis.fetch;
     const caller = new AbortController(); const reason = new TypeError('exact unknown/caller failure');
     const runtime = new McpServerRuntime({ name: 'one', source: 'operator', config: { ...PROJECT_MCP_ENTRY_POLICY, transport: 'streamable-http', url: 'http://localhost/mcp', autostart: false, disabled: false }, revision: 'r', processRunner: { closeAndTerminateDirectScope: async () => ({ failed: [] }) } as never, processScope: {} as never, ids: { next: () => 1 }, invocationStats: {} as never });
@@ -97,7 +99,7 @@ describe('independent configured MCP admissions', () => {
     globalThis.fetch = jest.fn(async () => { if (mode === 'cancellation') caller.abort(reason); throw reason; }) as typeof fetch;
     try {
       const invoked = invokeToolForLlm(surface(['mcp_server_control'], port), 'mcp_server_control', { serverName: 'one', action: 'start' }, testLlmToolInvocationContext({ toolName: 'mcp_server_control' }), caller.signal);
-      if (mode === 'unknown') await expect(invoked).rejects.toBe(reason);
+      if (mode === 'dispatch rejection') await expect(invoked).rejects.toThrow(/^initialize HTTP POST dispatch failed$/);
       else await expect(invoked).resolves.toMatchObject({ kind: 'execution_failed' });
       expect(runtime.isContained()).toBe(true);
     } finally { globalThis.fetch = originalFetch; }
@@ -138,7 +140,7 @@ describe('independent configured MCP admissions', () => {
   });
   it('permits explicitly selected Reviewer discovery/control without granting invocation, and invocation alone grants neither', async () => {
     const startServer = jest.fn(async (_caller: McpCaller, serverName:string) => ({ serverName, status: 'running' as const, toolCount: 1 }));
-    const schema = { type: 'object' as const, $schema: 'https://json-schema.org/draft/2020-12/schema', properties: { scale: { enum: ['css'] } }, required: ['scale'], additionalProperties: false };
+    const schema = { type: 'object' as const, $schema: 'https://json-schema.org/draft/2020-12/schema', properties: JSON.parse('{"scale":{"enum":["css"]},"password":true,"__proto__":true}'), required: ['scale'], additionalProperties: false };
     const port = { ...unusedMcpToolInvocation, startServer,
       getServerStatus: () => ({
         name: 'one',
@@ -157,21 +159,48 @@ describe('independent configured MCP admissions', () => {
     expect(await call(['mcp_tools', 'mcp_server_control'], port, 'mcp_tool_call', { serverName: 'one', toolName: 'screenshot' })).toMatchObject({ success: false, error: expect.stringContaining('Unsupported tool') });
     expect(startServer).toHaveBeenCalledTimes(1);
   });
-  it('fails stopped/missing selection and an oversized schema explicitly without truncating', async () => {
+  it('counts the exact own schema members in the settled 1 MiB discovery cap', async () => {
     const name = 'mcp_tools';
-    const stopped = { ...unusedMcpToolInvocation, getServerCatalog: () => undefined };
-    expect(await call([name], stopped, name, { serverName: 'one' })).toMatchObject({ success: false, error: expect.stringContaining('stopped') });
-    const oversized = { ...unusedMcpToolInvocation,
-      getServerStatus: () => ({
-        name: 'one',
-        transport: 'stdio' as const,
-        status: 'running' as const,
-        bindingId: '11111111-1111-4111-8111-111111111111',
-        definitionSource: 'operator' as const,
-        ...READY_PROJECT_MCP_STATUS,
-        processId: null,
-       }), getServerCatalog: () => ({ serverName: 'one', bindingId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', tools: [{ name: 'huge', inputSchema: { type: 'object' as const, description: 'X'.repeat(1024 * 1024) } }] }) };
-    expect(await call([name], oversized, name, { serverName: 'one', toolName: 'huge' })).toMatchObject({ success: false, error: expect.stringContaining('exceeds 1 MiB') });
-    expect(await call([name], oversized, name, { serverName: 'one', toolName: 'missing' })).toMatchObject({ success: false, error: 'MCP tool not found.' });
+    const serverName = 'one';
+    const toolName = 'exact';
+    const bindingId = '11111111-1111-4111-8111-111111111111';
+    const catalogId = '22222222-2222-4222-8222-222222222222';
+    const args = { serverName, toolName };
+    const maxBytes = 1024 * 1024;
+    const expectedBytes = (description: string) =>
+      `{"data":{"bindingId":"${bindingId}","catalogId":"${catalogId}","serverName":"one","tools":[{"description":"Example tool","inputSchema":{"description":"${description}","properties":{"__proto__":true,"password":true},"type":"object"},"name":"exact"}]},"success":true}`;
+    const description = 'X'.repeat(maxBytes - Buffer.byteLength(expectedBytes('')));
+    const snapshot = (text: string) => ({
+      serverName, bindingId, catalogId,
+      tools: [{ name: toolName, description: 'Example tool', inputSchema: {
+        type: 'object' as const,
+        description: text,
+        properties: JSON.parse('{"password":true,"__proto__":true}'),
+      } }],
+    });
+    const ready = snapshot(description);
+    const getServerCatalog = jest.fn<McpToolInvocationPort['getServerCatalog']>().mockReturnValue(ready);
+    const port = { ...unusedMcpToolInvocation, getServerCatalog };
+    const settled = await callSettled([name], port, name, args);
+    expect(getServerCatalog).toHaveBeenCalledTimes(1);
+    expect(getServerCatalog).toHaveBeenCalledWith({
+      principal: { kind: 'card', cardId: 'project' }, operations: ['mcp_tools'],
+    }, serverName);
+    expect(settled.providerResult).toEqual({ success: true, data: ready });
+    if (!settled.providerResult.success) throw new Error('Expected exact catalog result');
+    const { tools } = settled.providerResult.data as typeof ready;
+    expect(Object.hasOwn(tools[0]!.inputSchema.properties, '__proto__')).toBe(true);
+    expect(tools[0]!.inputSchema.properties.__proto__).toBe(true);
+    expect(settled.settledResultBytes === expectedBytes(description)).toBe(true);
+    expect(Buffer.byteLength(settled.settledResultBytes)).toBe(maxBytes);
+
+    const over = expectedBytes(`${description}X`);
+    expect(Buffer.byteLength(over)).toBe(maxBytes + 1);
+    expect(Buffer.byteLength(over.replace('"__proto__":true,', ''))).toBeLessThanOrEqual(maxBytes);
+    getServerCatalog.mockReturnValue(snapshot(`${description}X`));
+    expect(await call([name], port, name, args)).toMatchObject({ success: false, error: expect.stringContaining('exceeds 1 MiB') });
+    expect(await call([name], port, name, { serverName, toolName: 'missing' })).toEqual({ success: false, error: 'MCP tool not found.' });
+    getServerCatalog.mockReturnValue(undefined);
+    expect(await call([name], port, name, args)).toMatchObject({ success: false, error: expect.stringContaining('stopped') });
   });
 });

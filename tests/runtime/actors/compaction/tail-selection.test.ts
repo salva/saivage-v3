@@ -12,8 +12,11 @@ import { appendConversationBatch, readConversation, readConversationCatalog, rea
 import { cardConversationVersionFile } from '../../../../src/persistence/layout.js';
 import { validateCompactedHistorySuccessor, type ValidatedConversation } from '../../../../src/contracts/conversation-validation.js';
 import { canonicalJson, type AgentMessage } from '../../../../src/schemas/index.js';
-import { SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../../src/runtime/actors/compaction/summarizer.js';
-import { ProviderTurnFailure, LlmRequestError } from '../../../../src/contracts/index.js';
+import { SUMMARY_COMPLETION_TOKENS, SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../../src/runtime/actors/compaction/summarizer.js';
+import { NO_FRESHNESS_EFFECTS, ProviderTurnFailure, LlmRequestError } from '../../../../src/contracts/index.js';
+import { InvocationService } from '../../../../src/agents/invocation-service.js';
+import { MemoryCandidateAvailability } from '../../../../src/agents/candidate-availability.js';
+import { invocationProviderRegistry } from '../../../helpers/invocation-provider-fixture.js';
 import { initProjectTree } from '../../../helpers/canonical-project.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../../../helpers/row-policy-fixtures.js';
 import { RESPONSES_A, responsesBundle } from '../../../helpers/responses-producer-fixture.js';
@@ -25,7 +28,10 @@ const CANDIDATE = { provider: 'test', account: null, model: 'test' } as const;
 const INPUT = '00000000-0000-4000-8000-000000000001';
 const timestamp = '2026-10-05T00:00:00.000Z';
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => {
+  jest.restoreAllMocks();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function fixture(rows: AgentMessage[]): string {
   const root = mkdtempSync(join(tmpdir(), 'compaction-tail-selection-'));
@@ -65,7 +71,7 @@ function recordingProvider(outputs: string[] = ['summary']): { provider: Summari
         calls.push({ contents: input.providerConversation.messages.map(row => row.content) });
         await Promise.resolve();
         inFlight--;
-        return { result: { kind: 'message', content: outputs[Math.min(calls.length - 1, outputs.length - 1)]! }, provider_exchanges: [] };
+        return { result: { kind: 'message', content: outputs[Math.min(calls.length - 1, outputs.length - 1)]! }, provider_exchanges: [], chatFinishControl: 'absent' };
       },
       projectProviderExchanges: jest.fn(),
     },
@@ -114,7 +120,7 @@ describe('last agent-round tail selection through real publication', () => {
   const refused = (): ReturnType<typeof recordingProvider> => {
     const recorded = recordingProvider();
     recorded.provider.completeTurn = jest.fn(async (input) => {
-      throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) });
+      throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) });
     });
     return recorded;
   };
@@ -150,6 +156,44 @@ describe('last agent-round tail selection through real publication', () => {
     const completed = await run(root, actualBudget, 'keep_straddler_verbatim', 'local_exact_admission', recorded);
     assertPublished(root, completed.conversation, 'prefix', []);
     expect(recorded.provider.completeTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes local omission after a real Chat refusal with a hidden finish reason, retaining its summary input ID', async () => {
+    const root = fixture([activation(1), body('prefix', 12_000), body('recent', 4_000)]);
+    const registry = invocationProviderRegistry([CANDIDATE], {}, { test: 'content_filter' });
+    const service = new InvocationService({
+      projectRoot: root, registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS,
+    });
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: 'REFUSED PROSE MUST NOT PERSIST' }, finish_reason: 'content_filter' }],
+    })));
+    const recorded = recordingProvider();
+    const complete = jest.fn<SummarizerProviderPort['completeTurn']>(async (input, _packed, signal) => {
+      if (input.preparedCompaction !== undefined) throw new Error('Expected an unprepared summary invocation.');
+      const admission = service.preparePrimaryRequestAdmission({
+        ...input,
+        modelParams: { temperature: input.modelParams.temperature, maxTokens: SUMMARY_COMPLETION_TOKENS },
+        routePass: { kind: 'ordinary', candidateChain: [CANDIDATE] },
+      });
+      if (admission.kind !== 'admitted') throw new Error('Expected real summary admission');
+      return service.executeSummaryWithRecovery(admission, signal);
+    });
+    const publication = jest.fn<SummarizerProviderPort['projectProviderExchanges']>();
+    recorded.provider.completeTurn = complete;
+    recorded.provider.projectProviderExchanges = publication;
+    const { result } = await run(root, 0, 'compact_straddler', 'preventive', recorded);
+    const summaryInputId = complete.mock.calls[0]![0].inputId;
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(publication).toHaveBeenCalledTimes(1);
+    expect(publication.mock.calls[0]?.[3]).toMatchObject([
+      { status: 'ok', response_status: 200, finish_reason: null, source_input_id: summaryInputId },
+    ]);
+    expect(result).toMatchObject({ kind: 'compacted', summaryRefusal: { summaryInputId } });
+    const segment = readCurrentConversationSegment(root, SESSION)!;
+    expect(segment.genesis).toMatchObject({
+      kind: 'compacted_segment_genesis', compaction: { summaryText: LOCAL_OMISSION_SUMMARY },
+    });
+    expect(JSON.stringify(segment.genesis)).not.toContain('REFUSED PROSE');
   });
 
   it('same-invocation refusal skips all summary serialization and construction while a later fresh turn may summarize', async () => {
@@ -190,7 +234,7 @@ describe('last agent-round tail selection through real publication', () => {
     const recorded = recordingProvider([outcome === 'invalid' ? ' ' : 'HUGE'.repeat(4_000)]);
     let providerFailure: ProviderTurnFailure | null = null;
     if (outcome === 'refusal' || outcome === 'capacity') {
-      providerFailure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: outcome === 'refusal' ? new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) : new LlmRequestError({ kind: 'input_context_exhausted', provider: 'test', status: 400, message: 'capacity' }) });
+      providerFailure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: outcome === 'refusal' ? new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) : new LlmRequestError({ kind: 'input_context_exhausted', provider: 'test', status: 400, message: 'capacity' }) });
       recorded.provider.completeTurn = async () => { throw providerFailure; };
     }
     const result = run(root, 0, 'compact_straddler', 'local_exact_admission', recorded);

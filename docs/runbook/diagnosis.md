@@ -201,7 +201,11 @@ Content-policy pin preflights only the refusing candidate; ineligible/oversize p
 terminates without local compaction, wait, substitution or I/O. Only confirmed
 overload repeats identical admitted bytes; every other pin failure, including
 context/timeout, is terminal without authoritative recovery/failover/third request.
-A second refusal yields typed BLOCKED. A later ordinarily authorized tool/plaintext
+A second refusal yields typed BLOCKED. Its marker selects the exact second
+response privately and carries the attempt-computed public view for later
+inspection; the displayed conversation uses synthetic text, not that body.
+Exchange rows retain safe attempt evidence and linkage, not private request
+or response bodies. A later ordinarily authorized tool/plaintext
 continuation is a fresh logical input with original ordinary chain, not another pin.
 
 Summary work is <=16 logical calls and one correction, not64 wire attempts. Confirmed
@@ -317,8 +321,8 @@ Exclusive activation mkdir consumes the UUID even on later failure; reuse disabl
 capture without opening old content. Normal canonical startup gates still apply.
 
 The source owner `src/agents/failed-provider-request-diagnostics.ts` emits
-`format_version:4` with unchanged `privacy_policy:failed-provider-request-privacy-2`.
-Format 4 admits `failure_kind:body_read_error`; the native read code is not
+`format_version:5` with `privacy_policy:failed-provider-request-privacy-3`.
+`failure_kind` includes `body_read_error`; the native read code is not
 `provider_code`. Older captures remain untouched. Primary and summary requests
 share 16 publication-attempt slots within one monotonic hour; eligibility is
 checked at completion, with no timer.
@@ -349,7 +353,7 @@ text, not permission to upload/paste. Session `.gitignore` containing `*` protec
 likely accidental staging, not forced add/root access. Diagnostic content/hashes/
 dynamic errors are not public reports/log output.
 
-Inspect disposition before fidelity claims:
+Inspect disposition before making fidelity claims:
 
 * Source is exact submitted serialized string, not reconstructed transcript.
   source_session is canonical owner; invocation_session/purpose identify summary;
@@ -357,21 +361,27 @@ Inspect disposition before fidelity claims:
   Actual opened http_status differs from embedded_status; code is not inferred from
   prose (`cyber_policy` is not automatically `cyber_attack`).
 * Raw hash/byte size includes omitted private/image data. Stored hash/bytes covers
-  decoded stored_body string, not outer escaping/file; null when omitted. exact,
-  redacted (including reencoding), omitted, reencoded/counts/size_reason matter.
+   decoded `stored_body` string, not outer escaping/file; null when omitted.
+   `exact` means byte identity, `reencoded` means serialization-only change,
+   `redacted` means a retained privacy change, and `omitted` means no stored body.
+   The `reencoded` boolean marks any retained changed representation.
 * Projection keeps native visible text/order/function correlation, omits native IDs,
   annotations/citations/unknown extensions, preserving array positions and fixed
   `_diagnostic_omitted_extensions`. `[OMITTED_PRIVATE_REPLAY]`, `[OMITTED_IMAGE]`,
-  data URLs and structured auth/header/cookie/env/config exclusions are protocol-
-  positional, not ordinary JSON type/ID keys granting native authority. Counts treat
+   data URLs, root Responses/Codex replay references and Codex `prompt_cache_key`
+   are explicit positions. Wire headers and configuration are not capture inputs.
+   Counts treat
   whole omitted subtree/annotation/extension once, not hidden descendants.
-* Only known argument strings decode once as ordinary JSON then reencode;
-  unprojectable_tool_arguments is wholly omitted, never raw fallback. Instruction/
-  description/result prose is not decoded. Remaining leaves use outbound redaction
-  plus active credential-literal removal. Not exhaustive secret certification:
-  unusual encoding/sensitive prose can remain. Even normal Codex often redacted
-  because cache key is private. Submission/hash proves neither delivery, provider
-  receipt, replayability nor the refusal-triggering passage.
+* Owned argument strings and native settled result/metadata strings decode once.
+  Tool identity selects MCP connection or Webfetch URL projection where applicable.
+  Unprojectable slots are omitted, never copied raw. Distinguish
+  `tool_arguments_reencoded` and `tool_results_reencoded` from their corresponding
+  `unprojectable_tool_arguments` and `unprojectable_tool_results` omissions and from
+  `text_redactions`. Counts describe the projected candidate even when the envelope
+  cap removes it; raw-size overflow skips projection. Ordinary prose is not decoded
+  or scanned for possible secrets. Exact active-value protection is not a guarantee
+  that text is safe to copy into a log or report. Submission/hash proves neither
+  provider receipt, replayability nor the refusal-triggering passage.
 
 Older privacy captures are historical, not retroactively current. No automatic reading,
 conversion, scan, rotation, selective temporary cleanup or disposal.

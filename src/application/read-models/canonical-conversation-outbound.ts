@@ -19,7 +19,6 @@ import {
   sourceInputIdFromToolCallMessageId,
   sourceInputIdFromToolResultMessageId,
 } from '../../schemas/index.js';
-import { redactRecordPromptForOutbound, redactTextForOutbound } from '../../redaction/index.js';
 import { publicRecordSelection, type RecordObservation } from '../../schemas/index.js';
 import {
   AgentConversationEntrySchema,
@@ -28,48 +27,27 @@ import {
 
 export function projectRecordObservation(value: RecordObservation) {
   const source = value.source;
-  const observed = publicRecordSelection(value.observed);
-  const accepted = (selection: Extract<typeof observed.selection, { kind: 'accepted' }>) => ({
-    ...selection,
-    locator: redactTextForOutbound(selection.locator),
-  });
   return {
-    observed: {
-      ...observed,
-      record_name: redactTextForOutbound(observed.record_name),
-      selection:
-        observed.selection.kind === 'accepted'
-          ? accepted(observed.selection)
-          : observed.selection.kind === 'draft'
-            ? {
-                kind: 'draft' as const,
-                version: observed.selection.version,
-                target_version: observed.selection.target_version,
-                accepted_backing: observed.selection.accepted_backing
-                  ? accepted(observed.selection.accepted_backing)
-                  : null,
-              }
-            : observed.selection,
-    },
+    observed: publicRecordSelection(value.observed),
     source:
       source.kind === 'preparation'
         ? {
             kind: source.kind,
             input_id: source.input_id,
-            node_id: redactTextForOutbound(source.node_id),
+            node_id: source.node_id,
           }
         : source.kind === 'prompt'
           ? {
               kind: source.kind,
               input_id: source.input_id,
-              node_id: redactTextForOutbound(source.node_id),
-              reference: redactTextForOutbound(source.reference),
+              node_id: source.node_id,
+              reference: source.reference,
             }
           : {
               kind: source.kind,
               input_id: source.input_id,
-              tool_call_id: redactTextForOutbound(source.tool_call_id),
-              tool_name: redactTextForOutbound(source.tool_name),
+              tool_call_id: source.tool_call_id,
+              tool_name: source.tool_name,
             },
   };
 }
@@ -82,9 +60,6 @@ export function projectCanonicalConversationRow(
   const policy = row.context_policy;
   return AgentConversationEntrySchema.parse({
     ...row,
-    id: redactTextForOutbound(row.id),
-    ...(row.tool ? { tool: redactTextForOutbound(row.tool) } : {}),
-    ...(row.tool_call_id ? { tool_call_id: redactTextForOutbound(row.tool_call_id) } : {}),
     context_policy:
       policy.kind === 'content'
         ? {
@@ -92,7 +67,7 @@ export function projectCanonicalConversationRow(
             compactable: policy.compactable,
             ...(policy.compaction_key === undefined
               ? {}
-              : { compaction_key: redactTextForOutbound(policy.compaction_key) }),
+              : { compaction_key: policy.compaction_key }),
           }
         : policy.kind === 'structural'
           ? { kind: policy.kind, behavior: policy.behavior }
@@ -101,15 +76,6 @@ export function projectCanonicalConversationRow(
             : { kind: policy.kind },
     ...(row.record_observations
       ? { record_observations: row.record_observations.map(projectRecordObservation) }
-      : {}),
-    ...(row.record_prompt
-      ? {
-          record_prompt: {
-            ...row.record_prompt,
-            node_id: redactTextForOutbound(row.record_prompt.node_id),
-            reference: redactTextForOutbound(row.record_prompt.reference),
-          },
-        }
       : {}),
   });
 }
@@ -122,14 +88,6 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
       const instructions = payload.instructions;
       return agentMessageSchema.parse({
         ...row,
-        ...(row.links
-          ? {
-              links: row.links.map((link) => ({
-                ...link,
-                ...(link.label === undefined ? {} : { label: redactTextForOutbound(link.label) }),
-              })),
-            }
-          : {}),
         content: canonicalJson({
           event: 'activation_open',
           agent_name: payload.agent_name,
@@ -140,7 +98,7 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
             instructions.kind === 'prepared'
               ? {
                   kind: 'prepared',
-                  role_text: redactTextForOutbound(instructions.role_text),
+                  role_text: instructions.role_text,
                   activation_id: instructions.activation_id,
                   caller:
                     instructions.caller.kind === 'parent'
@@ -149,7 +107,7 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
                           cardId: instructions.caller.cardId,
                           sessionId: instructions.caller.sessionId,
                           sourceInputId: instructions.caller.sourceInputId,
-                          toolCallId: redactTextForOutbound(instructions.caller.toolCallId),
+                          toolCallId: instructions.caller.toolCallId,
                           toolName: instructions.caller.toolName,
                         }
                       : { kind: instructions.caller.kind },
@@ -159,20 +117,20 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
                       : {
                           cardId: instructions.card.cardId,
                           cardType: instructions.card.cardType,
-                          title: redactTextForOutbound(instructions.card.title),
+                          title: instructions.card.title,
                         },
                   parent_direction:
                     instructions.parent_direction === null
                       ? null
                       : {
-                          text: redactTextForOutbound(instructions.parent_direction.text),
+                          text: instructions.parent_direction.text,
                         },
                   node:
                     instructions.node === null
                       ? null
                       : {
                           node_id: instructions.node.node_id,
-                          text: redactTextForOutbound(instructions.node.text),
+                          text: instructions.node.text,
                         },
                 }
               : { kind: instructions.kind, reason: instructions.reason },
@@ -187,26 +145,20 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
     return agentMessageSchema.parse({
       ...row,
       content: canonicalJson({
-        ...payload,
-        provider_response: redactTextForOutbound(payload.provider_response),
+        version: payload.version,
+        type: payload.type,
+        source_input_id: payload.source_input_id,
+        candidate: {
+          provider: payload.candidate.provider,
+          account: payload.candidate.account,
+          model: payload.candidate.model,
+        },
+        provider_response: payload.public_response_override ?? payload.provider_response,
+        public_response_override: null,
       }),
     });
   }
-  return agentMessageSchema.parse({
-    ...row,
-    content:
-      row.kind === 'record_prompt'
-        ? redactRecordPromptForOutbound(row.content)
-        : redactTextForOutbound(row.content),
-    ...(row.links
-      ? {
-          links: row.links.map((link) => ({
-            ...link,
-            ...(link.label === undefined ? {} : { label: redactTextForOutbound(link.label) }),
-          })),
-        }
-      : {}),
-  });
+  return row;
 }
 
 function stripModelDecoration(row: AgentMessage): AgentMessage {
@@ -249,10 +201,10 @@ function projectCallRow(
       role: 'assistant',
       tool_calls: [
         {
-          id: redactTextForOutbound(identity.toolCallId),
+          id: identity.toolCallId,
           type: 'function',
           function: {
-            name: redactTextForOutbound(identity.toolName),
+            name: identity.toolName,
             arguments: projected.arguments,
           },
         },

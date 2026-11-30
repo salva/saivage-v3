@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { jest } from '@jest/globals';
 import { AnalystSession } from '../../src/runtime/actors/analyst-session.js';
 import type { LLMProviderPort, CompactorPort } from '../../src/runtime/actors/llm-actor.js';
@@ -29,7 +30,7 @@ export function analystCapacityFixture(projectRoot: string, overrides: {
   render?: () => string; surface?: InvocationSurface; runtimeProjectionChanged?: () => void;
   candidateChain?: Candidate[];
 } = {}) {
-  const complete = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fresh success' }, provider_exchanges: [] }));
+  const complete = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fresh success' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
   const store = overrides.cardStore ?? new CardService(projectRoot);
   const session = new AnalystSession({
     cardTypeVocabulary: ['project'], sessionId: 'agent:analyst:global', agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: {},

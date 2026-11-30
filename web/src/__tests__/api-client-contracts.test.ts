@@ -71,6 +71,45 @@ describe('operator API client contracts after S06 mutation removal', () => {
     await expect(client.getAgentCurrentInstructions('agent:analyst:global')).rejects.toThrow();
   });
   afterEach(() => vi.unstubAllGlobals());
+  it('uses the shared execution preview shape and separately validates the bounded text attachment', async () => {
+    const preview = { source: 'capture', content: '\uFEFFapi_key: ordinary-execution-canary\r\n' };
+    const bytes = new TextEncoder().encode(preview.content);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(preview)))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...preview, redacted: true })))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { 'content-type': 'text/plain; charset=utf-8' } }))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
+      .mockResolvedValueOnce(new Response(new Uint8Array(4 * 1024 * 1024 + 1), { headers: { 'content-type': 'text/plain' } }));
+    vi.stubGlobal('fetch', fetch);
+    const controller = new AbortController();
+    const selection = ['project', 'invocation', 'row:0', controller.signal] as const;
+
+    await expect(client.getCardExecutionFile(...selection)).resolves.toEqual(preview);
+    await expect(client.getCardExecutionFile(...selection)).rejects.toThrow();
+    const download = await client.downloadCardExecutionFile(...selection);
+    expect(Array.from(new Uint8Array(await download.arrayBuffer()))).toEqual(Array.from(bytes));
+    await expect(client.downloadCardExecutionFile(...selection)).rejects.toThrow('Invalid execution download');
+    await expect(client.downloadCardExecutionFile(...selection)).rejects.toThrow('Invalid execution download');
+    expect(fetch.mock.calls.map(([url, init]) => [new URL(url).pathname, init.signal])).toEqual(
+      ['', '', '/download', '/download', '/download'].map(suffix => [
+        `/api/cards/project/executions/invocation/files/row%3A0${suffix}`, controller.signal,
+      ]),
+    );
+  });
+
+  it.each([
+    { redacted: true, sensitivity: 'normal' },
+    { redacted: true, sensitivity: 'virtual-card' },
+    { redacted: false, sensitivity: 'sensitive-redacted' },
+    { redacted: false, sensitivity: 'ordinary-image' },
+  ])('rejects impossible standalone Files text metadata %j', async (metadata) => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      path: 'ordinary.txt', content: 'x', size: 1, contentType: 'text/plain', ...metadata,
+    })));
+    vi.stubGlobal('fetch', fetch);
+    await expect(client.getFileContent('ordinary.txt')).rejects.toThrow();
+  });
+
   it('does not export removed operator-side mutation helpers', () => {
     for (const name of removedMutationExports) {
       expect(client).not.toHaveProperty(name);

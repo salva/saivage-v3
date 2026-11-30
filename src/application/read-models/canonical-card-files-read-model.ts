@@ -1,7 +1,6 @@
 import type { WorkspaceFilesListResponse } from '../../contracts/index.js';
 import type { CardService, CanonicalCardFileSlot } from '../../cards/store-api.js';
 import { cardIdSchema, childCardId, MAX_CARD_DEPTH } from '../../schemas/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import type {
   WorkspaceTextFileContentResult as WorkspaceFileContentResult,
   WorkspaceFilesListResult,
@@ -156,8 +155,8 @@ function cardContent(
       size,
       contentType: 'application/json',
       content,
-      redacted: true,
-      sensitivity: 'sensitive-redacted',
+      redacted: false,
+      sensitivity: 'virtual-card',
       version:
         'artifact' in value
           ? value.artifact.kind === 'card-tombstone'
@@ -273,15 +272,15 @@ export class CanonicalCardFilesReadModel {
               maxSize: MAX_FILE_SIZE_BYTES,
             },
           };
-        const content = redactTextForOutbound(effective.content);
+        const content = effective.content;
         return {
           body: {
             path,
             size: Buffer.byteLength(content),
             contentType: 'text/markdown',
             content,
-            redacted: true,
-            sensitivity: 'sensitive-redacted',
+            redacted: false,
+            sensitivity: 'normal',
             version: effective.version,
             modifiedAt: effective.modifiedAt,
           },

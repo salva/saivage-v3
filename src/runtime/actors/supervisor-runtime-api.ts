@@ -86,6 +86,7 @@ interface SupervisorRuntimeApiOptions {
   cancelWorkGc?(reason: Error): void;
   outboundHttp?: import('../../contracts/index.js').OutboundHttpEmitter;
   projectRoot: string;
+  selectedConfigPath: string;
   now?: () => string;
   actorStore: CardService;
   provider: LLMProviderPort;
@@ -1244,6 +1245,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     if (!process) throw new Error(`No compiled workflow for card type '${card.type}'.`);
     const processor = new CardProcessActor({
       projectRoot: this.behavior.projectRoot,
+      selectedConfigPath: this.behavior.selectedConfigPath,
       cardId: card.id,
       process,
       workflows: this.behavior.workflows,

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { qualityHelperResultSchema } from './helper-contract.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import { buildScopedPathUrl } from '../contracts/index.js';
 
 /** The full normalized/native artifacts remain authoritative when this view omits rows. */
@@ -39,9 +38,7 @@ export function renderQualityReport(args: {
   const rows: string[] = [];
   let bytes = 0;
   for (const finding of findings) {
-    const row = redactTextForOutbound(
-      `- ${finding.severity} ${finding.file}:${finding.start?.line ?? '?'}:${finding.start?.column ?? '?'} ${finding.rule ?? '(native)'} — ${finding.message}`,
-    );
+    const row = `- ${finding.severity} ${finding.file}:${finding.start?.line ?? '?'}:${finding.start?.column ?? '?'} ${finding.rule ?? '(native)'} — ${finding.message}`;
     if (bytes + Buffer.byteLength(row) > 24000) break;
     rows.push(row);
     bytes += Buffer.byteLength(row);
@@ -56,7 +53,7 @@ export function renderQualityReport(args: {
     '- Configured exclusions, skipped paths and complete typed-rule observations are retained in metadata.json.',
   ];
   // Metadata/diagnostics can also be large; cap the display without pretending it is complete.
-  const text = redactTextForOutbound([...header, ...rows, ...footer].join('\n'));
+  const text = [...header, ...rows, ...footer].join('\n');
   if (Buffer.byteLength(text) <= 48000) return `${text}\n`;
-  return `${redactTextForOutbound(header.slice(0, 6).join('\n'))}\n\nReport details omitted because display metadata exceeded48000 bytes. Full findings:${findings.length}; omitted from this view:${findings.length}.\nFull mutable artifacts: ${link('native.json')}, ${link('findings.json')}, ${link('metadata.json')}\nNot product acceptance; coverage and attribution limitations remain in metadata.json.\n`;
+  return `${header.slice(0, 6).join('\n')}\n\nReport details omitted because display metadata exceeded48000 bytes. Full findings:${findings.length}; omitted from this view:${findings.length}.\nFull mutable artifacts: ${link('native.json')}, ${link('findings.json')}, ${link('metadata.json')}\nNot product acceptance; coverage and attribution limitations remain in metadata.json.\n`;
 }

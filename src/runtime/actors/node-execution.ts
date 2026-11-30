@@ -68,6 +68,7 @@ export interface NodeExecutionHost {
 }
 export interface NodeExecutionDeps {
   projectRoot: string;
+  selectedConfigPath: string;
   cardId: string;
   store: CardService;
   parentControl: PlannerChildControlPort;
@@ -298,6 +299,7 @@ export class NodeExecution {
     try {
       invocation = await invokeOperation({
         projectRoot: this.deps.projectRoot,
+        selectedConfigPath: this.deps.selectedConfigPath,
         cardId: this.deps.cardId,
         execution: node.execution,
         inputs,

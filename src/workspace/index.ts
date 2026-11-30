@@ -5,13 +5,14 @@ export {
   WorkGcInterruptedError,
   WorkGcReferenceScopeError,
 } from './work-garbage-collector.js';
-export { inspectAgentReadPath } from './agent-read-path.js';
+export { inspectAgentReadPath, isSelectedConfigPath, isWithinReadRoot } from './agent-read-path.js';
+export { classifyCardPathAlias, isReservedCardPath } from './physical-card-path.js';
 export {
   hasParentPathSegment,
   isReadBlocked,
   isRedacted,
+  isReplacementTempPath,
   isWriteBlocked,
-  redactCommandForOperator,
   redactOperatorErrorMessage,
   resolveContainedProjectPath,
   toContainedRelativePath,
@@ -25,6 +26,7 @@ export {
   listVisibleDirectoryEntries,
   resolveScopedPath,
   resolveAgentReadPath,
+  resolveLexicalImagePath,
   visitScopedFiles,
   type VfsResolved,
 } from './vfs.js';

@@ -197,7 +197,7 @@ describe('global agent-session observation tools', () => {
   });
   it('keeps non-activation activity ordinary and exposes canonical refusal kind without invented activation', async () => {
     const root = setup();
-    const refusal = buildContentPolicyRefusalMessage({ sessionId: 'agent:planner:project', sourceInputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'Refused token=synthetic-refusal-secret' });
+    const refusal = buildContentPolicyRefusalMessage({ sessionId: 'agent:planner:project', sourceInputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'Refused token=synthetic-refusal-secret', publicResponseOverride: 'Refused token=[REDACTED]' });
     appendConversationBatch({ projectRoot: root }, [rows()[0]!, { ...rows()[0]!, id: 'ordinary-activity', content: JSON.stringify({ event: 'ordinary_event', detail: 'small activity' }) }, refusal]);
     const data = await diagnosticData(root, 'agent:planner:project');
     expect(data.diagnostics.items[1]).toMatchObject({ kind: 'activity', preview: JSON.stringify({ event: 'ordinary_event', detail: 'small activity' }), preview_complete: true });
@@ -207,19 +207,19 @@ describe('global agent-session observation tools', () => {
     expect(JSON.parse(data.diagnostics.items[2].preview).provider_response).toBe('Refused token=[REDACTED]');
     expect(JSON.stringify(data)).not.toContain('synthetic-refusal-secret');
   });
-  it('backs a diagnostic cut up to the original unchanged inline candidate start', async () => {
+  it('clips diagnostic content at the UTF-8 byte bound without reinterpreting an ordinary inline value', async () => {
     const root = setup();
     const session = 'agent:planner:project';
     const prefix = `${'p'.repeat(500)} `;
-    const content = `${prefix}note="${'q'.repeat(100)}"`;
+    const content = `${prefix}note="${'q'.repeat(4)}🙂${'q'.repeat(100)}"`;
     appendConversationBatch({ projectRoot: root }, [
       rows()[0]!, issue(session, 'long-inline-issue', timestamp, content),
     ]);
     const data = await diagnosticData(root, session);
     expect(data.diagnostics.items[1]).toMatchObject({
-      preview: prefix,
-      preview_utf8_bytes: 501,
-      content_utf8_bytes: 608,
+      preview: `${prefix}note="qqqq`,
+      preview_utf8_bytes: 511,
+      content_utf8_bytes: Buffer.byteLength(content),
       preview_complete: false,
     });
   });
@@ -317,7 +317,7 @@ describe('global agent-session observation tools', () => {
     await expect(invokeAgentObservation(root, 'read_agent_session', { session_id: session, section: 'message', message_id: history[0]!.id, last_n: 1 })).rejects.toThrow();
   });
 
-  it('redacts whole Unicode failures before stable previews and reconstructs exact public message slices', async () => {
+  it('takes a scalar-safe preview of unchanged ordinary failure prose and reconstructs exact public message slices', async () => {
     const root = setup();
     const content = `${'é'.repeat(248)} token=secret-spanning-cutoff ${'🚀"\\\n'.repeat(600)}`;
     appendConversationBatch({ projectRoot: root }, [rows()[0]!, callRow('agent:planner:project', 'webfetch', 'call-1', timestamp, {}), resultRow('agent:planner:project', 'webfetch', 'call-1', timestamp, { success: false, error: content })]);
@@ -325,12 +325,11 @@ describe('global agent-session observation tools', () => {
     const preview = data.diagnostics.items[0];
     const original = new AgentOperatorReadModelService(root, TEST_WORKFLOWS, () => new Map()).getConversation('agent:planner:project').entries.at(-1)!;
     const publicError = JSON.parse(original.content).error;
-    expect(publicError).not.toContain('secret-spanning-cutoff');
-    expect(publicError).toContain('[REDACTED]');
+    expect(publicError).toBe(content);
     expect(publicError.startsWith(preview.preview)).toBe(true);
     expect(preview).toMatchObject({ preview_complete: false, content_utf8_bytes: Buffer.byteLength(publicError), preview_utf8_bytes: Buffer.byteLength(preview.preview) });
     expect(preview.preview_utf8_bytes).toBeLessThanOrEqual(512);
-    expect(preview.preview).toBe(`${'é'.repeat(248)} `);
+    expect(preview.preview).toBe(Buffer.from(content).subarray(0, 512).toString('utf8'));
     expect(preview.preview).not.toContain('\uFFFD');
     const chunks: Buffer[] = [];
     let position: any;
@@ -441,8 +440,7 @@ describe('global agent-session observation tools', () => {
     const contextData=contextExecution.providerOutcome.data as any;
     expect(contextData).toMatchObject({section:'context',has_segment_context:true,context:{total:1,returned:1}});
     const segmentContext = contextData.context.items[0];
-    expect(segmentContext.summary_text).toBe('fixture compacted summary token=[REDACTED] final-summary-Z');
-    expect(JSON.stringify(contextData)).not.toContain('tool-summary-canary');
+    expect(segmentContext.summary_text).toBe('fixture compacted summary token=tool-summary-canary final-summary-Z');
     expect(Object.keys(segmentContext).sort()).toEqual([
       'continuation',
       'covered_through_message_id',
@@ -457,13 +455,11 @@ describe('global agent-session observation tools', () => {
       source: { segment_version: 2, row_index: 2 },
       message: {
         id: 'protected-2',
-        content: 'token=[REDACTED]',
-        context_policy: { kind: 'content', compactable: false, compaction_key: 'api_key=[REDACTED]' },
+        content: 'token=current-tool-context-secret',
+        context_policy: { kind: 'content', compactable: false, compaction_key: 'api_key=tool-context-key-secret' },
       },
     });
     expect(JSON.stringify(contextData)).not.toContain('obsolete-tool-context-secret');
-    expect(JSON.stringify(contextData)).not.toContain('current-tool-context-secret');
-    expect(JSON.stringify(contextData)).not.toContain('tool-context-key-secret');
     expect(Object.keys(segmentContext.required_model_facts).sort()).toEqual([
       'latestContentPolicyRefusal',
       'latestRecordObservations',
@@ -565,7 +561,7 @@ describe('global agent-session observation tools', () => {
     expect(direct).toMatchObject({ kind: 'succeeded', data: { total_visible_entries: 4, messages: { total: 1, returned: 1 } } });
     if (direct.kind !== 'succeeded') throw new Error(direct.error);
     expect((direct.data as any).messages.items[0]!.kind).toBe('tool_result');
-    expect(JSON.stringify(direct)).not.toContain('synthetic-result-secret');
+    expect(JSON.stringify(direct)).toContain('synthetic-result-secret');
 
     const nested = projectToolInvocation({
       shape: 'result-row',
@@ -585,7 +581,7 @@ describe('global agent-session observation tools', () => {
     });
     const nestedMessage = (nested.result.data as any).messages.items[0]!;
     expect(() => JSON.parse(nestedMessage.content)).not.toThrow();
-    expect(nestedMessage.content).not.toContain('synthetic-result-secret');
+    expect(nestedMessage.content).toBe((direct.data as any).messages.items[0]!.content);
   });
 
   it('keeps complete-pair tail boundaries, totals, ordering, and parse counts exact', async () => {
@@ -632,7 +628,7 @@ describe('global agent-session observation tools', () => {
     expect(Buffer.byteLength(settledSuccessBytes(second.data),'utf8')).toBeLessThanOrEqual(1024);
   });
 
-  it('pages a complete oversized compacted context independently without leaking secret text',async()=>{
+  it('pages a complete oversized compacted context independently without changing ordinary text',async()=>{
     const projectRoot=setup();
     const marker='context-secret-token';
     const sessionId=await publishThreeGenerationCompactedConversation(projectRoot,`token=${marker} ${'history '.repeat(300)}`);
@@ -654,8 +650,7 @@ describe('global agent-session observation tools', () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(Buffer.byteLength(reconstructed,'utf8')).toBeGreaterThan(1024);
     expect(()=>JSON.parse(reconstructed)).not.toThrow();
-    expect(reconstructed).not.toContain(marker);
-    expect(reconstructed).toContain('[REDACTED]');
+    expect(JSON.parse(reconstructed).summary_text).toBe(`token=${marker} ${'history '.repeat(300)}`.trimEnd());
     await expect(invokeAgentObservation(projectRoot,'read_agent_session',{session_id:sessionId,section:'context',last_n:1})).rejects.toThrow();
   });
 

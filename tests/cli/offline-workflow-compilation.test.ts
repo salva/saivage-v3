@@ -127,7 +127,7 @@ describe('offline workflow compilation and publication', () => {
     expect(readCard(projectRoot, 'project')).toMatchObject({ id: 'project' });
     expect(diagnostics.mock.calls).toEqual([
       ["Configuration warning: Environment variable 'BATCH_F_MISSING' is not set."],
-      ["Configuration warning: Environment variable 'ghp-[REDACTED]' is not set."],
+      ["Configuration warning: Environment variable 'ghp_SyntheticWarningName123' is not set."],
     ]);
     expect(JSON.stringify(diagnostics.mock.calls)).not.toContain(
       'distinctive-synthetic-cli-env-value',

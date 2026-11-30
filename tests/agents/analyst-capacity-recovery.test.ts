@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,8 +41,8 @@ describe('retained Analyst primary-local capacity rejection', () => {
     const complete = jest.fn(async () => {
       calls++;
       return calls === 1 && pass === 'continuation'
-        ? { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'capacity-call', type: 'function' as const, function: { name: tool.name, arguments: '{}' } }] }, provider_exchanges: [] }
-        : { result: { kind: 'message' as const, content: 'fresh success' }, provider_exchanges: [] };
+        ? { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'capacity-call', type: 'function' as const, function: { name: tool.name, arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion
+        : { result: { kind: 'message' as const, content: 'fresh success' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const base = scriptedAdmissionProvider(complete);
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async (input, signal) => reject && (pass === 'initial' || calls === 1) ? capacityAdmission() : base.preparePrimaryRequestAdmission(input, signal));
@@ -66,7 +67,7 @@ describe('retained Analyst primary-local capacity rejection', () => {
     let reject = true;
     let observedBusy: Promise<unknown> | undefined;
     let clearing = false;
-    const base = scriptedAdmissionProvider(async () => ({ result: { kind: 'message', content: 'fresh' }, provider_exchanges: [] }));
+    const base = scriptedAdmissionProvider(async () => ({ result: { kind: 'message', content: 'fresh' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const compact: CompactorPort['compact'] = async ({ progress }) => {
       progress?.foldStarted();
       started.resolve();

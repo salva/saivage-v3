@@ -50,6 +50,7 @@ export function createAnalystOperationSurface(input: {
       ? {
           quality: bindQualityToolExecution({
             projectRoot: context.projectRoot,
+            selectedConfigPath: context.configAuthority.path,
             bindings: workflows.analyst.qualityTools,
             operations: workflows.operations,
             processRunner: context.processRunner,
@@ -65,6 +66,7 @@ export function createAnalystOperationSurface(input: {
     assertGlobalSourceWrite: context.assertGlobalSourceWrite,
     agentName: workflows.analyst.name,
     projectRoot: context.projectRoot,
+    selectedConfigPath: context.configAuthority.path,
     store: context.store,
     processRunner: context.processRunner,
     processScope: context.processScope,

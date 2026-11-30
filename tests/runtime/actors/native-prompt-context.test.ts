@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { expect, test } from '@jest/globals';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,7 +44,7 @@ test.each(['native-direct','native-reviewed','native-replan','off-direct','off-r
   let finish!:()=>void, running=false;
   const stopped=new Promise<void>(resolve=>{finish=resolve;});
   const prior=Object.fromEntries(Object.keys(nativeIdentity).map(k=>[k,process.env[k]])); Object.assign(process.env,nativeIdentity);
-  const supervisor=createSupervisorRuntimeApi({...testAutonomousCompaction,workflows,retrieval:createObservedCollections(root),projectRoot:root,
+  const supervisor=createSupervisorRuntimeApi({...testAutonomousCompaction,workflows,retrieval:createObservedCollections(root),selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot:root,
     actorStore:cards,conversations:{projectRoot:root},runtimeGate:new RuntimeGate(),processRunner:processes.processRunner,
     runtimeProcessRootScope:processes.runtimeProcessRootScope,promptTemplates:createPromptTemplateRegistry(workflows),fatalPort:testApplicationFatalPort,
     freshness:NO_FRESHNESS_EFFECTS,runtimeStatusChanged:status=>{if(status==='running')running=true;if(status==='stopped'&&running)finish();},
@@ -53,7 +55,7 @@ test.each(['native-direct','native-reviewed','native-replan','off-direct','off-r
       renders.push({key,turn:n,systemPrompt:input.systemPrompt,tools:input.tools,providerConversation:input.providerConversation});
       expect(input.systemPrompt).toContain('preserve the documented test oracle');
       expect(input.tools.some(t=>t.function.name==='checkpoint_source')).toBe(native&&input.sessionId.startsWith('agent:executor:'));
-      const call=(name:string,args:object)=>({result:{kind:'tool_calls' as const,tool_calls:[{id:`${card}-${node}-${n}`,type:'function' as const,function:{name,arguments:JSON.stringify(args)}}]},provider_exchanges:[]});
+      const call=(name:string,args:object)=>({result:{kind:'tool_calls' as const,tool_calls:[{id:`${card}-${node}-${n}`,type:'function' as const,function:{name,arguments:JSON.stringify(args)}}]},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion);
       if(native&&node==='execute'&&n===1)return call('checkpoint_source',{});
       if(native&&node==='execute'&&n===2) {
         const checkpoint=input.providerConversation.messages.find(m=>m.kind==='tool_result'&&m.tool_call_id===`${card}-${node}-1`);

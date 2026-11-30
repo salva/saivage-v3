@@ -50,12 +50,14 @@ export async function consumeProviderRequest<T>(
   ownerSignal: AbortSignal | undefined,
   consume: (response: Response, context: LlmResponseConsumption) => Promise<T>,
   observation?: OutboundHttpObservation,
+  mapFetchRejection?: (error: unknown) => Error,
 ): Promise<T> {
   ownerSignal?.throwIfAborted();
   const controller = new AbortController();
   let active = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let http: ReturnType<typeof beginOutboundHttp> | undefined;
+  let awaitingFetch = false;
   let responseOk: boolean | undefined;
   let publicationUnknown = false;
   const clear = (): void => {
@@ -123,7 +125,10 @@ export async function consumeProviderRequest<T>(
   };
   try {
     http = observation ? beginOutboundHttp(observation) : undefined;
-    const response = await fetch(input, { ...init, signal: controller.signal });
+    const requestInit = { ...init, signal: controller.signal };
+    awaitingFetch = true;
+    const response = await fetch(input, requestInit);
+    awaitingFetch = false;
     responseOk = response.ok;
     http?.headers(response);
     http?.body('not_consumed');
@@ -166,7 +171,7 @@ export async function consumeProviderRequest<T>(
             ? 'network'
             : 'protocol',
     );
-    throw error;
+    throw awaitingFetch && mapFetchRejection ? mapFetchRejection(error) : error;
   } finally {
     if (!publicationUnknown) {
       active = false;

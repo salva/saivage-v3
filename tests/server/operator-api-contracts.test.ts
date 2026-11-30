@@ -15,7 +15,29 @@ import {
 } from '../../src/contracts/historical-version-not-found.js';
 import { WorkspaceHistoricalVersionNotFoundSchema } from '../../src/contracts/operator-api-files-debug.js';
 
+it('admits only selected text and its source in an execution preview', () => {
+  for (const source of ['capture', 'current'] as const) {
+    const preview = { source, content: '\uFEFFoutput\r\napi_key: ordinary-fixture-lookalike\r\n' };
+    expect(parseOperatorResponse('cards.executions.file', 200, preview)).toEqual(preview);
+    expect(() =>
+      parseOperatorResponse('cards.executions.file', 200, { ...preview, redacted: true }),
+    ).toThrow();
+  }
+});
+
 const timestamp = '2026-01-01T00:00:00.000Z';
+it('pairs standalone Files text sensitivity with its explicit masking policy', () => {
+  const schema = operatorApiContracts['files.content'].response[200];
+  const base = { path: 'inert', size: 5, contentType: 'text/plain', content: 'exact' };
+  for (const [sensitivity, redacted] of [
+    ['normal', false], ['virtual-card', false], ['sensitive-redacted', true],
+  ] as const) {
+    expect(schema.parse({ ...base, sensitivity, redacted })).toEqual({ ...base, sensitivity, redacted });
+    expect(schema.safeParse({ ...base, sensitivity, redacted: !redacted }).success).toBe(false);
+  }
+  for (const sensitivity of ['unknown', 'ordinary-image'])
+    expect(schema.safeParse({ ...base, sensitivity, redacted: false }).success).toBe(false);
+});
 const serverAvailability = {
   generatedAt: timestamp,
   components: {

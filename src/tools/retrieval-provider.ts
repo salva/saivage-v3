@@ -4,6 +4,7 @@ import { toolFailed, toolSucceeded } from '../contracts/index.js';
 import {
   listObservedCollectionsInputSchema,
   queryObservedCollectionsInputSchema,
+  type RetrievalCaller,
   type RetrievalPort,
 } from '../contracts/index.js';
 import { resolveAgentReadPath } from '../workspace/index.js';
@@ -16,13 +17,15 @@ import {
 
 export interface RetrievalProviderContext {
   projectRoot: string;
+  selectedConfigPath: string;
   agentName: AgentName;
   store: CardService;
   cardId?: string;
   retrieval: RetrievalPort;
 }
-function caller(ctx: RetrievalProviderContext) {
+function caller(ctx: RetrievalProviderContext): RetrievalCaller {
   return {
+    selectedConfigPath: ctx.selectedConfigPath,
     resolveReadablePath(path: string): string {
       const resolved = resolveAgentReadPath(
         {

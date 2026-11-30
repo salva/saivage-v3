@@ -188,8 +188,13 @@ text carriers (`body`, `impl`, `text`, plus lexical `name`/`title`) and actual
 inferred semantic mappings select channels, not a
 remembered inventory or universal embedding promise. `observed-collections.ts`
 owns logical filtering, ordinary-reader admission, same-content alias projection,
-redaction-before-caps and ordinal reciprocal-rank fusion (constant60; weights1:1,
+direct excerpt capping and ordinal reciprocal-rank fusion (constant60; weights1:1,
 1:2 or2:1). No original-source body reread or independent content mirror is added.
+Before membership filtering, a protected, selected-config, physical-card or
+publication-shaped representative or member attribution omits the shared body.
+Exact alias metadata participates; Files and retrieval share the physical-card
+reservation. Ordinary per-member admission still applies. This is postfilter
+loss, not clipping, and a permitted alias or native ignore cannot override it.
 Excerpts select string `impl` then `body` then `text`; arbitrary inferred columns
 are withheld. Native line-window `text` can join/cap lines, so coordinates remain
 unavailable. Availability is aggregated across destinations; successful metadata
@@ -324,7 +329,7 @@ old model shapes fail, not normalize. The same decoder serves mutation
 preconditions without compiling current graphs; a correcting candidate is fully
 compiled before replacement. Reconfigure publishes next-start YAML and returns
 `requires_restart:true`, never installs it into this process. Load warnings are
-immutable advisory strings; boot/offline CLI own redacted stderr output, REST its
+immutable advisory strings without environment values; boot/offline CLI own stderr output, REST its
 warning array, without diagnostic reload or probes.
 
 Compilation has no credentials, network, MCP, process or generated-state effects.
@@ -490,7 +495,7 @@ strict durable chain `[project]` before publication, with no post-publication sc
 The Planner control provider passes the child outcome to
 `formatActivateCardResult`, which owns the compact outward activation payload.
 The internal outcome and actor lifecycle settlement remain separate and unchanged.
-Ordinary tool settlement redacts and canonically serializes that payload; the
+Ordinary tool settlement projects and canonically serializes that payload; the
 conversation result stores the settled content and its hash under the durable
 operational result policy. See the [activation result contract](../spec/system-specification.md#activation-admission-outcomes-and-cancellation)
 for outcome and summary locations and the meaning of tool success.
@@ -702,16 +707,17 @@ record identities and queries keep their own grammar.
 
 `contracts/scoped-path-url.ts` owns the stricter exact `cardwork:///` codec shared
 by VFS and work GC. The codec identifies the card, area and native components;
-it grants no access. `workspace/scoped-path-schemes.ts` checks the actual card
-binding and selected workspace grant, ordinary path components, and unchanged
-outbound projection of decoded names and the complete locator. `workspace/vfs.ts`
-uses the same name admission for raw names-only listing and traversal, before
-metadata or content access for a rejected name. It constructs whole result
-locators from admitted components, separate from relative match paths.
+it grants no access. `workspace/scoped-path-schemes.ts` checks the owning card
+binding and selected workspace grant, component visibility, and ordinary file or
+directory admission without symlinks. `workspace/vfs.ts` shares the raw-name
+admission for listing and traversal: names must round-trip as UTF-8 and encode
+as canonical segments before joining; visibility and no-follow type checks are
+separate. Whole result locators use the exact admitted components, independently
+of relative match paths. Raw content admission remains separate from discovery.
 `tools/project-file-tools.ts` owns write/edit effects and preserves the admitted
 locator in their receipts. Webfetch checks the destination before network access
 and re-enters the write gate at save time. GC uses the codec for reference
-interpretation, not the VFS grant or outbound admission checks.
+interpretation, not VFS grant or content admission.
 
 Card record tools carry those exact references through a bound activation-local
 record-mutation port. Supervisor consumes the actual live node ordinal, agent and
@@ -723,7 +729,7 @@ halt, GC collection and native operations remain admission blockers. Only a know
 nonself acceptance can change target BLOCKED to CHANGED; other eligible resting
 statuses remain. Known later lifecycle failure returns partial propagation, while
 publication uncertainty permits no follow-up. Accepted-record6 records factual
-card-agent origin; conversation13 carries strict `card_acceptance` results. Record
+card-agent origin; the current conversation contract carries strict `card_acceptance` results. Record
 head3, global OperationAuthor, app/provider evidence and action/internal publishers
 remain distinct and unchanged.
 
@@ -1065,7 +1071,7 @@ Publication uncertainty instead reaches the fatal boundary without follow-up.
 Analyst record-edit propagation is distinct from the Planner callback and from
 generic Analyst reopen. For Analyst record edits, target and ancestor reopening and
 notices depend on precise source status and stop at the first running ancestor.
-Fresh sanitized 1000-character summaries become ordinary `card_changed` notices;
+Fresh 1000-character summaries with protected paths masked become ordinary `card_changed` notices;
 no dedup/retry or delivery guarantee is introduced.
 
 ### Internal and external Analyst callers
@@ -1127,7 +1133,7 @@ tool parking/result, child lease and terminal handoff each retain exact owning
 input/currentness; no mutable latest-input registry exists.
 
 Privately tokened nominal tool outcomes cross one settlement owner which projects,
-redacts, constructs strict success/failure (optional ordered success content) and
+projects, constructs strict success/failure (optional ordered success content) and
 serializes exact canonical bytes. Domain applied/rejected maps once; Webfetch write
 data does not nest a second envelope. Corrective continuation builds result plus
 fresh-input continuation rows in one append; only post-append callbacks remove
@@ -1345,7 +1351,7 @@ consumed and ignored. Tombstones retain membership/order and terminate traversal
 | `runtime/lock.ts` | Exceptional process exclusion, not durable application state coordination. |
 
 Current family labels are card ordinary/tombstone 7, head/mailbox 1, accepted 6,
-record-head 3, conversation 13 and shared app/provider rows 2. Versions are change
+record-head 3, conversation 14 and shared app/provider rows 2. Versions are change
 labels, not revisions, segment ordinals, currentness or whole-project compatibility.
 The [format reference](./durable-format-changes.md#current-source-baseline) owns
 complete baseline/history; equal-number historical incompatibilities stay historical.
@@ -1500,8 +1506,8 @@ project-owned, default cwd stays the project root, and HOME, TMPDIR and caches
 are not redirected. This organization gives neither a sandbox nor exclusive write
 ownership.
 
-Process result owner reads captures once, normalizes valid UTF-8 prefix/redacts then
-selects certified 2048-byte/30-line heads, raw counts/completeness and fallback URLs.
+Process result owner reads captures once, decodes the UTF-8 prefix and selects
+scalar-safe 2048-byte/30-line heads, raw counts/completeness and fallback URLs.
 Strict successful run/wait/kill envelope is at most 32768 canonical bytes; generic
 historical list data is not backfilled to today's ProcessView. Primary-only URL
 omission happens after strict successful result validation; durable/history/summary
@@ -1512,9 +1518,18 @@ Agent read/glob/grep use native absolute or project-relative paths via
 Files. Explicit ordinary aliases may read external targets; secrets/internal
 namespaces remain excluded before content/enumeration. Discovery skips fixed
 build/cache/dependency/.git directories and does not recursively follow directory
-symlinks. Project recursive search reads strict `.saivage-search-ignore` once per
+symlinks. Once a regular file is selected for raw content, read, direct grep and
+existing-content edit refuse the selected config identity or the reserved
+`.<target>.<lowercase-v4-UUID>.saivage-tmp` basename, including admitted aliases.
+Recursive grep skips such files; metadata reads, directory dispatch and glob
+name matching do not impose this raw-content decision. Images refuse a lexical
+publication-shaped address before candidate I/O after lexical admission and
+refuse protected or reserved resolved targets before loading. Project recursive
+search reads strict `.saivage-search-ignore` once per
 invocation, before directory traversal; explicit files/external roots/nonproject
-schemes do not load it. This is pruning, not confidentiality or permission.
+schemes do not load it. If that policy file is itself a refused source, the
+search fails instead of treating the policy as absent. This is pruning, not
+authority to read otherwise protected content.
 One fresh deterministic traversal computes total and requested window; no snapshot,
 index or stash. Record search reads effective declared logical records, not physical
 head files. Current reads are observations; immutable version tools alone emit
@@ -1526,7 +1541,7 @@ and lowercase-hex JSON byte slices for complete projected items. The global
 item byte offsets reject, and an item that cannot fit refuses the budget rather
 than producing hex. Its conversation owner strictly reads the admitted current
 segment once and projects actual diagnostic rows before last-N selection. Typed
-activation metadata omits prepared instruction text; redacted UTF-8 previews
+activation metadata omits prepared instruction text; bounded public UTF-8 previews
 remain excerpts. Counts and source-order endpoints disclose selected-tail scope,
 not lifetime coverage or a snapshot. Inherited synthesized notices never enter
 diagnostics; exact `message_id` lookup can inspect either an actual row or a
@@ -1536,9 +1551,10 @@ UI/full transcripts and strict consumed-state validation are unchanged. Scalar s
 workflow rejects position; historical children page stored carrier without live-child
 claims. Plain text/diffs use their own slices. These tool pages do not change
 process/MCP/session/diagnostic/control operator-API pagination. Bounded webfetch owns one reader; metadata GET
-discards bodies by awaited cancellation. Only successful no-save text overflow can
-retain normalized raw source to exact stash and return certified redacted head/count/
-pointer under final-envelope budget. Binary/non-2xx/save paths fail max bytes.
+discards bodies by awaited cancellation. Successful
+no-save text can return a scalar-safe head/count/pointer under the settled envelope
+budget and stash the full normalized retained text when it does not fit inline.
+Binary/non-2xx/save paths fail max bytes.
 Webfetch itself performs no stash discovery/GC/retry; only explicit work GC may
 collect eligible stashes, even if a current `content_url` still names one.
 Write/edit admission distinguishes lexical tmp capability
@@ -1715,11 +1731,12 @@ it as terminal `cancelled`/`abort`.
 Opt-in `FailedProviderRequestDiagnostics` observes actual serialized failed requests
 after canonical admission/exclusion. Exclusive activation UUID and self-ignore
 precede finite 16 slots/one hour, 8 MiB documents or 16 KiB metadata; reuse disables
-without inspecting retained data. The strict private diagnostic `format_version:4`
-admits `body_read_error` in `failure_kind`; `failed-provider-request-privacy-2`
-is unchanged. Its native-position projection distinguishes exact/redacted/omitted/reencoded
-fidelity, drops extensions/images/credentials and reports hashes/counts without
-a general secret-free claim.
+without inspecting retained data. The strict private diagnostic `format_version:5`
+uses `failed-provider-request-privacy-3`. Its native-position projection
+distinguishes `exact`, `reencoded`, `redacted` and `omitted`, projects owned
+argument and result encodings, and drops explicit private slots, image content
+and exact active matches in affected strings. Counts and hashes describe the
+capture, not a general secret-free claim.
 It is sensitive private text, no replay fixture/provider receipt/canonical evidence
 or UI export. Publication uncertainty is fatal before notices/retry/cleanup. Files
 excludes lexical/resolved namespace; diagnostics stay outside reset and have no
@@ -1826,8 +1843,8 @@ pixels, selected PNG 16 MiB, shared max dimension default 1600.
 
 Transient produced content crosses exact invoking-signal fence before real LLM
 settlement publishes `images/<UUID>.png` via fresh-file primitive and canonical result
-descriptors. External calls return call-local bytes instead. Descriptors select raw
-PNG under conversation format 13, no image index/family wrapper/scan/GC. Physical Files
+descriptors. External calls return call-local bytes instead. The conversation
+descriptors select raw PNGs without a separate image index, family wrapper, scan or GC. Physical Files
 excludes this subtree. Source/session ownership and repeated occurrence order survive.
 
 `conversation-image-materialization.ts` follows selected original-source descriptors,
@@ -1866,39 +1883,29 @@ ticket-or-disabled observation WS are separate boundaries; no socket submits wor
 
 ### Source-adjacent egress
 
-Owners project classified fields directly: agents provider exchange, observability
-events, persistence control action, config effective input, application cards/processes,
-tools invocation and MCP catalog. `redaction/index.ts` exports primitive text/URL/
-dynamic filtering only, not a generic dispatcher. Strict known outputs never enter an
-opaque fallback. Config omits provider/account base URLs, masks keys/env, filters MCP
-URL; tool arguments filter locations independently from execution, while valid record
-URLs retain exact spelling. Generic old result data stays opaque; strict successful
-typed content/selected images retain their owners. Record/card diff projection occurs
-**before** comparison, sharing artifact projection with REST/tools/Files/hashes.
-Text defense has finite credential families/placeholders, no exhaustive detection or
-fixed-point guarantee. Record prompt redaction lifts rules through exactly one JSON
-string layer, never recursively reconstructs body/template. Browser message ingress
-is not an egress projector.
+Each owner projects its declared fields and private slots. Generic projection
+preserves ordinary text and own JSON members; neither settlement, historical
+reads nor browser rendering guesses which strings or names are secrets.
+Card/process, event and control shapes still omit their private containers.
+Record/card projections still precede comparison. Protected path checks,
+authentication and URL-slot projection remain separate from ordinary data.
 
-The shared `isSecretKey` classifier recognizes finite name alternatives and suffix
-occurrences directly, without repeating an arbitrary-prefix search for suffixes.
-Its existing boolean language is unchanged for arbitrary keys: finite names retain
-their initial boundary, all alternatives retain their terminal boundary, and
-case-insensitive matching retains non-Unicode semantics.
+Effective config omits provider/account base URLs, masks keys and MCP environment
+values and projects HTTP MCP URLs. The configuration authority owns source-free
+read and validation errors. Invocation presentation projects actual private
+connection and Webfetch URL slots independently of execution, even on rejected
+calls. Local MCP HTTP dispatch failures are replaced at the transport, not at
+the config presenter; remote result prose follows its own contract.
 
-Encoded YAML and inline assignments and ordinary inline assignments use call-local
-forward key-candidate discovery with their existing grammars matched at sticky starts. Encoded
-start eligibility tracks the parity of the immediately preceding raw backslashes;
-it is not a represented-unit tokenizer, so eligible suffix letters in Unicode
-spellings remain candidates. Failed key runs share a delimiter/value tail and can
-be skipped; YAML indentation keeps suffix starts with distinct tails reachable.
-Rejected starts consume nothing, while an eligible match consumes its original
-range even if a subsequent represented boundary rejects masking.
-Ordinary inline transformation and stable-prefix certification share discovery,
-but certification uses original candidate spans on the final redacted text, not
-the secret-only quoted-value extension used by transformation. Other encoded
-searches retain their existing path; pass order and the final ordinary pass remain
-unchanged.
+The provider attempt classifies a direct Fetch rejection before replacing the
+diagnostic for exchange and terminal delivery. Received response classification
+uses original evidence. Attempt-local exact active-credential protection
+projects ordinary visible output; indivisible replay or executable material
+with a concrete match is refused before acceptance, not edited. Chat summary
+control keeps a transient classification separate from the exchange display.
+Only the actor's pinned second refusal marker selects the exact private
+response, with its attempt-computed public override; reopened readers use that
+view without credentials. Rendered/model views use fixed synthetic text.
 
 Successful navigation data is independently parsed against the strict shared
 target/intent contract immediately before browser route effects, requiring exact
@@ -2009,8 +2016,14 @@ route resolution, then represented listing/preview, never default-root replaceme
 Listing age 30 s resets only accepted listing, not preview or callback time. Lexical and
 resolved privacy/card reservation precedes generic stat/content; exact ENOENT alone
 is absence and indeterminate classifier fails closed. Card aliases never fall through.
-Selected-config aliases use effective projection. Text reads check raw 1 MiB cap,
-whole-buffer UTF8/NUL/control ratio before one decode/redaction, preserving BOM/CRLF;
+Selected-config aliases use effective projection; another protected default YAML
+has no raw or substituted config view. Text keeps missing, directory and virtual
+dispatch before refusing remaining physical regular-file content with a reserved
+publication basename on either admitted spelling. Raw-only image routes refuse
+the lexical basename before candidate I/O; the alias target check still precedes
+load. This does not classify leftovers or filter directory listings.
+Physical text reads check raw 1 MiB cap,
+whole-buffer UTF8/NUL/control ratio before one decode, preserving BOM/CRLF;
 images are separate fresh ordinary raster admission. Direct record URLs and virtual
 physical previews retain their own caps/metadata. No raw capture/config/attic bypass.
 
@@ -2120,8 +2133,8 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 | `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:569` |
 | `GET /api/cards/:id/executions` | Bounded chronological non-LLM execution rows. | `src/contracts/operator-api-executions.ts:139` |
 | `GET /api/cards/:id/executions/:invocationId` | Exact invocation evidence, not liveness. | `src/contracts/operator-api-executions.ts:163` |
-| `GET /api/cards/:id/executions/:invocationId/files/:fileKey` | Selected bounded redacted text. | `src/contracts/operator-api-executions.ts:181` |
-| `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download` | Same confidential text as attachment. | `src/contracts/operator-api-executions.ts:199` |
+| `GET /api/cards/:id/executions/:invocationId/files/:fileKey` | Selected bounded Files text and source; the attachment uses the same text. | `src/contracts/operator-api-executions.ts:268` |
+| `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download` | Same confidential text as attachment. | `src/contracts/operator-api-executions.ts:286` |
 | `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:585` |
 | `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:484` |
 | `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:530` |

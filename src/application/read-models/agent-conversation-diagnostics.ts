@@ -1,7 +1,6 @@
 import { canonicalJson, parseActivationOpenPayload } from '../../schemas/index.js';
 import { ToolResultSchema, type AgentConversationEntry } from '../../contracts/index.js';
 import { utf8SafeSlice } from '../../utils/index.js';
-import { redactTextWithStablePrefixesForOutbound } from '../../redaction/index.js';
 
 const diagnosticKinds = new Set([
   'activity',
@@ -53,14 +52,8 @@ export function projectConversationDiagnostic(entry: AgentConversationEntry) {
   const settlement = result === null ? {} : toolSettlementMetadata(entry, result.success);
   const content =
     result === null ? entry.content : result.success ? canonicalJson(result) : result.error;
-  const stable = redactTextWithStablePrefixesForOutbound(content);
-  let end = utf8SafeSlice(stable.text, 0, 512).content.length;
-  end = Math.min(end, stable.maxPrefixEnd);
-  const crossing = stable.indivisibleSpans.find((span) => span.start < end && end < span.end);
-  if (crossing) end = crossing.start;
-  const preview = stable.text.slice(0, end);
-  const previewBytes = Buffer.byteLength(preview, 'utf8');
-  const contentBytes = Buffer.byteLength(stable.text, 'utf8');
+  const { content: preview, bytes: previewBytes } = utf8SafeSlice(content, 0, 512);
+  const contentBytes = Buffer.byteLength(content, 'utf8');
   return {
     ...metadata,
     ...settlement,

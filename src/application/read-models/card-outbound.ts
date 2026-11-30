@@ -12,27 +12,10 @@ import {
   type OutboundCardVersionChange,
 } from '../../schemas/index.js';
 import type { CardArtifact } from '../../persistence/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { cardGitFactsSchema, type CardGitFacts } from '../../schemas/index.js';
 
 export function projectGitFacts(value: unknown): CardGitFacts | null {
-  const facts = cardGitFactsSchema.nullable().parse(value);
-  if (!facts) return null;
-  const result = structuredClone(facts);
-  result.branch_ref = redactTextForOutbound(result.branch_ref);
-  result.parent.branch_ref = redactTextForOutbound(result.parent.branch_ref);
-  if (result.correction) {
-    result.correction.branch_ref = redactTextForOutbound(result.correction.branch_ref);
-    result.correction.onto.branch_ref = redactTextForOutbound(result.correction.onto.branch_ref);
-    result.correction.retained_original_ref = redactTextForOutbound(
-      result.correction.retained_original_ref,
-    );
-    if (result.correction.preserved_source)
-      result.correction.preserved_source.ref = redactTextForOutbound(
-        result.correction.preserved_source.ref,
-      );
-  }
-  return result;
+  return cardGitFactsSchema.nullable().parse(value);
 }
 
 export function projectCardRecordForOutbound(card: CardRecord): OutboundCardRecord {
@@ -43,14 +26,14 @@ export function projectCardRecordForOutbound(card: CardRecord): OutboundCardReco
     type: parsed.type,
     child_membership: [...parsed.child_membership],
     active_child_order: [...parsed.active_child_order],
-    title: redactTextForOutbound(parsed.title),
-    lifecycle: projectLifecycle(parsed.lifecycle),
+    title: parsed.title,
+    lifecycle: parsed.lifecycle,
     created_by: parsed.created_by,
     created_at: parsed.created_at,
     updated_at: parsed.updated_at,
     version_seq: parsed.version_seq,
     depends_on: [...parsed.depends_on],
-    status_text: redactNullableText(parsed.status_text),
+    status_text: parsed.status_text,
     status_text_updated_at: parsed.status_text_updated_at,
   });
 }
@@ -114,53 +97,16 @@ export function projectCardDiff(diff: CardDiffEntry[]): CardDiffEntry[] {
     }));
 }
 
-function projectLifecycle(value: CardRecord['lifecycle']): CardRecord['lifecycle'] {
-  const lifecycle = cardLifecycleStateSchema.parse(value);
-  switch (lifecycle.status) {
-    case 'backlog':
-    case 'running':
-    case 'changed':
-    case 'stopped':
-    case 'cancelled':
-      return { ...lifecycle };
-    case 'done':
-      return { ...lifecycle, result: projectTerminalResult(lifecycle.result) };
-    case 'failed':
-      return {
-        ...lifecycle,
-        result: projectTerminalResult(lifecycle.result),
-        error: redactTextForOutbound(lifecycle.error),
-      };
-    case 'blocked':
-      return {
-        ...lifecycle,
-        result: projectTerminalResult(lifecycle.result),
-        error: redactTextForOutbound(lifecycle.error),
-      };
-  }
-}
-function projectTerminalResult<T extends import('../../schemas/index.js').CardResult>(
-  result: T,
-): T {
-  if (result.kind === 'content-policy-refusal' || result.kind === 'compaction-summary-blocked')
-    return { ...result };
-  return { ...result, summary: redactTextForOutbound(result.summary) };
-}
-
 function projectDiffValue(field: string, value: unknown): unknown {
   switch (field) {
     case 'git':
       return projectGitFacts(value);
     case 'title':
-      return typeof value === 'string' ? redactTextForOutbound(value) : failDiffType(field);
+      return typeof value === 'string' ? value : failDiffType(field);
     case 'status_text':
-      return value === null
-        ? null
-        : typeof value === 'string'
-          ? redactTextForOutbound(value)
-          : failDiffType(field);
+      return value === null || typeof value === 'string' ? value : failDiffType(field);
     case 'lifecycle':
-      return projectLifecycle(cardLifecycleStateSchema.parse(value));
+      return cardLifecycleStateSchema.parse(value);
     case 'id':
     case 'type':
     case 'child_membership':
@@ -175,10 +121,6 @@ function projectDiffValue(field: string, value: unknown): unknown {
     default:
       throw new Error(`Unknown card diff field '${field}'.`);
   }
-}
-
-function redactNullableText(value: string | null): string | null {
-  return value === null ? null : redactTextForOutbound(value);
 }
 
 function failDiffType(field: string): never {
@@ -202,7 +144,7 @@ function parseOutboundChange(
   actor: OutboundCardVersionChange['actor'],
 ): OutboundCardVersionChange {
   return outboundCardVersionChangeSchema.parse({
-    summary: redactTextForOutbound(summary),
+    summary,
     changed_fields: changedFields,
     actor,
   });

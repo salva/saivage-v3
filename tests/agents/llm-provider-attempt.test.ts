@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { CandidateRequestPlanIntegrityError } from '../../src/agents/candidate-request.js';
-import { type CandidateRequestPlan } from '../../src/contracts/index.js';
-import { AdmissionIntegrityError } from '../../src/contracts/index.js';
+import { AdmissionIntegrityError, ProviderTurnFailure, type CandidateRequestPlan } from '../../src/contracts/index.js';
 import { executeLlmProviderAttempt } from '../../src/agents/llm-provider-attempt.js';
 import type { LlmCompleteOptions } from '../../src/contracts/index.js';
 import type { LlmProtocolAdapter } from '../../src/contracts/index.js';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import { controlledResponse } from '../helpers/provider-inactivity.js';
+import { capturedHttp } from '../helpers/http-lifecycle.js';
 
 const candidate = { provider: 'test', account: null, model: 'model' } as const;
 const options = (signal?: AbortSignal): LlmCompleteOptions => ({ providerSessionId: 'synthetic-provider-session', inputId: 'input', temperature: 0.2, max_tokens: 321, contract_id: 'planner.v1', contractName: 'planner', terminalToolOffered: ['done'], tools: [], tool_choice: 'auto', signal });
@@ -17,7 +20,14 @@ const capabilityRequest = { requiresTools: false, requiresExclusiveToolChoice: t
 
 const attemptContext = { sourceSessionId: null, invocationSessionId: 'internal:provider-attempt-test', inputId: 'input', purpose: 'primary' as const, attemptIndex: 0 };
 
-function fixture(overrides: Partial<LlmProtocolAdapter> = {}): { plan: CandidateRequestPlan; registry: never; trace: string[] } {
+const inertUserinfo = 'fixture-user:fixture-password';
+const overrideBaseUrl = `https://${inertUserinfo}@provider.test`;
+const dispatchMessage = 'Provider request dispatch failed.';
+
+function fixture(
+  overrides: Partial<LlmProtocolAdapter> = {},
+  credentials: { baseUrl: string; apiKey?: string } = { baseUrl: 'https://provider.test', apiKey: 'key' },
+): { plan: CandidateRequestPlan; registry: never; trace: string[] } {
   const trace: string[] = [];
   const adapter: LlmProtocolAdapter = {
     credentialRequirement: 'standard',
@@ -30,9 +40,25 @@ function fixture(overrides: Partial<LlmProtocolAdapter> = {}): { plan: Candidate
   const serializedBody = '{"value":1}';
   const plan: CandidateRequestPlan = { candidate, capabilities, adapter, request: { body: { value: 1 }, serializedBody, imageCount: 0, estimatedWireInputTokens: 3, requestHash: createHash('sha256').update(serializedBody).digest('hex') } };
   const account = { name: '_implicit', models: ['model'] };
-  const provider = { name: 'test', models: ['model'], baseUrl: 'https://provider.test', apiKey: 'key', implicitAccount: account, getAllAccounts: () => [] };
+  const provider = { name: 'test', models: ['model'], ...credentials, implicitAccount: account, getAllAccounts: () => [] };
   const registry = { get: () => { trace.push('credentials'); return provider; }, getEffectiveCapabilities: () => { throw new Error('must not rediscover capabilities'); } } as never;
   return { plan, registry, trace };
+}
+
+function realFixture(protocol: typeof capabilities['transportProtocol'] | 'openai-responses' | 'openai-codex-backend', apiKey?: string) {
+  const adapter = selectLlmProtocolAdapter(protocol);
+  const value = fixture(adapter, { baseUrl: 'https://provider.test', apiKey });
+  value.plan.capabilities = { ...value.plan.capabilities, transportProtocol: protocol };
+  if (protocol === 'openai-codex-backend') {
+    value.plan.adapter = {
+      ...adapter,
+      deriveWire: (candidate, config, body, options) => adapter.deriveWire(
+        candidate, { ...config, openAICodexAccountId: 'fixture-account' },
+        { ...body, prompt_cache_key: 'fixture-session' }, options,
+      ),
+    };
+  }
+  return value;
 }
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
@@ -75,6 +101,198 @@ describe('shared LLM provider attempt', () => {
     expect(failure.provider_exchanges[0]).not.toHaveProperty('token_usage');
     expect(JSON.stringify(failure.provider_exchanges)).not.toContain('private-secret');
   });
+
+  it.each([
+    ['sample-alpha', 'sample-alpha and sample-beta', 'stop', '[REDACTED] and sample-beta', 'stop', 'normal_stop'],
+    ['content_filter', 'content_filter and content_notice', 'content_filter', '[REDACTED] and content_notice', null, 'policy_stop'],
+    ['REDACTED', 'a REDACTED echo', 'REDACTED', '', null, 'other'],
+    ['D]x', 'D]xx', 'stop', '', 'stop', 'normal_stop'],
+  ] as const)('admits only safe Chat content and finish presentation %#', async (apiKey, content, finish_reason, safe, displayedFinish, control) => {
+    const value = realFixture('openai-chat-completions', apiKey);
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason }], usage: { total_tokens: 9 } })));
+    const completion = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext });
+    expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe(`Bearer ${apiKey}`);
+    expect(completion).toMatchObject({
+      result: { kind: 'message', content: safe },
+      chatFinishControl: control,
+      provider_exchanges: [{ status: 'ok', response_status: 200, finish_reason: displayedFinish, token_usage: { total_tokens: 9 } }],
+    });
+  });
+
+  it.each([
+    [String.raw`{"fixture-\u0061lpha":1, "fixture-\u0061lpha":2}`, true, 'fixture-alpha'],
+    [String.raw`{"value":"fixture-\u0061lpha",`, true, 'fixture-alpha'],
+    [String.raw`{"value":"fixture-\u0062eta",`, false, 'fixture-alpha'],
+    [String.raw`{"value":"fixture-\\u0061lpha",`, false, 'fixture-alpha'],
+    ['{', false, 'fixture-alpha'],
+    ['fixture-alpha{', true, 'fixture-alpha'],
+    [String.raw`{"value":"fixture-\u0061lpha",`, false, undefined],
+  ] as const)('uses only concrete encoded Chat argument evidence before acceptance %#', async (argumentsJson, refused, apiKey) => {
+    const value = realFixture('openai-chat-completions', apiKey);
+    const call = { id: 'example-call', type: 'function', function: { name: 'done', arguments: argumentsJson } };
+    const http = capturedHttp();
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { tool_calls: [call] }, finish_reason: 'content_filter' }] })));
+    const pending = executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext, outboundHttp: http.sink });
+    if (refused) {
+      const failure = await pending.catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ProviderTurnFailure);
+      expect(failure).toMatchObject({
+        originalFailure: { failure: { kind: 'provider_protocol_error', status: 200 } },
+        provider_exchanges: [{ status: 'error', response_status: 200, terminal_tool_fired: null }],
+      });
+      expect(JSON.stringify((failure as ProviderTurnFailure).provider_exchanges)).not.toContain(apiKey);
+      expect(http.records.at(-1)).toMatchObject({ outcome: 'failed', error_code: 'provider_failure', status: 200 });
+    } else {
+      expect((await pending).result).toMatchObject({ kind: 'tool_calls', tool_calls: [call] });
+    }
+  });
+
+  it('admits only safe completed Codex text, not its streamed provisional delta', async () => {
+    const value = realFixture('openai-codex-backend', 'example-alpha');
+    const event = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+      event({ type: 'response.output_text.delta', delta: 'provisional' }) +
+      event({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [
+        { type: 'output_text', text: 'example-al' }, { type: 'output_text', text: 'pha and example-beta' },
+      ] } }) +
+      event({ type: 'response.completed', response: { id: 'fixture-response' } }),
+    ));
+    const completion = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext });
+    expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe('Bearer example-alpha');
+    expect(completion).toMatchObject({
+      result: { kind: 'message', content: '[REDACTED] and example-beta' },
+      provider_exchanges: [{ status: 'ok', response_status: 200 }],
+      chatFinishControl: 'absent',
+    });
+  });
+
+  it.each([
+    ['native member name', String.raw`{"type":"reasoning","example-\u0061lpha":"trace"},`],
+    ['assembled text', '{"type":"message","content":[{"type":"output_text","text":"example-al"},{"type":"output_text","text":"pha"}]},'],
+    ['native argument', String.raw`{"type":"function_call","arguments":"{\"key\":\"example-\\u0061lpha\","},`],
+    ['safe control', String.raw`{"type":"reasoning","example-\u0062eta":"trace"},`],
+  ] as const)('evaluates exact replay eligibility for %s alongside a safe executable call', async (witness, native) => {
+    const value = realFixture('openai-responses', 'example-alpha');
+    const serialized = `{ "status":"completed","output":[${native}{"type":"function_call","id":"item","call_id":"next","name":"done","arguments":"{}"}] }`;
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(serialized, { status: 200 }));
+    const pending = executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext });
+    if (witness === 'safe control') {
+      const success = await pending;
+      expect(success.provider_private_context?.output).toEqual(JSON.parse(serialized).output);
+      expect(success).toMatchObject({
+        chatFinishControl: 'absent',
+        result: { kind: 'tool_calls', tool_calls: [{ id: 'next', function: { name: 'done', arguments: '{}' } }] },
+        provider_exchanges: [{ status: 'ok', response_status: 200, terminal_tool_fired: 'done' }],
+      });
+    } else {
+      await expect(pending).rejects.toMatchObject({
+        originalFailure: { failure: { kind: 'provider_protocol_error', status: 200 } },
+        provider_exchanges: [{ status: 'error', response_status: 200, terminal_tool_fired: null }],
+      });
+    }
+  });
+
+  it.each(['http', 'responses', 'codex'] as const)('preserves exact %s refusal evidence with separately projected public body', async (transport) => {
+    const apiKey = 'example-alpha';
+    const escaped = String.raw`example-\u0061lpha`;
+    const lookalike = String.raw`example-\u0062eta`;
+    const fields = `"error": { "code":"content_filter", "message":"keep:${escaped}/${lookalike}" }, "${escaped}":"raw ${apiKey}", "duplicate":"${escaped}", "duplicate":"${lookalike}"`;
+    const exact = transport === 'http' ? `{ ${fields} }`
+      : transport === 'responses' ? `{ "status":"failed", ${fields} }`
+        : `{ "type":"error", ${fields} }`;
+    const protocol = transport === 'http' ? 'openai-chat-completions'
+      : transport === 'responses' ? 'openai-responses' : 'openai-codex-backend';
+    const value = realFixture(protocol, apiKey);
+    const status = transport === 'http' ? 403 : 200;
+    const observed = capturedHttp();
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(transport === 'codex' ? `data: ${exact}\n\n` : exact, { status }));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext, outboundHttp: observed.sink }).catch((error: unknown) => error);
+    if (!(error instanceof ProviderTurnFailure) || !(error.originalFailure instanceof LlmRequestError))
+      throw new Error('Expected classified refusal');
+    const failure = error.originalFailure.failure;
+    if (failure.kind !== 'content_policy') throw new Error('Expected content policy refusal');
+    expect(failure.status).toBe(status);
+    expect(failure.providerResponse).toBe(exact);
+    expect(failure.publicResponseOverride).toBe(exact
+      .replace(`keep:${escaped}/${lookalike}`, 'keep:[REDACTED]/example-beta')
+      .replaceAll(escaped, '[REDACTED]').replaceAll(apiKey, '[REDACTED]'));
+    expect(JSON.parse(failure.publicResponseOverride!).error.message).toBe('keep:[REDACTED]/example-beta');
+    expect(error.provider_exchanges).toMatchObject([{ status: 'error', response_status: status, error: { message: error.originalFailure.message } }]);
+    expect(JSON.stringify(error.provider_exchanges)).not.toContain(apiKey);
+    expect(JSON.stringify(observed.records)).not.toContain(apiKey);
+  });
+
+  it('omits a Codex formatted error whose separator recreates a matched code', async () => {
+    const value = realFixture('openai-codex-backend', ': Q');
+    const data = String.raw`{ "type":"error", "error":{ "code":"\u003a Q", "message":"Q ordinary message" } }`;
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(`data: ${data}\n\n`));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      message: '',
+      originalFailure: { message: '', failure: { kind: 'provider_protocol_error', status: 200, message: '', bodyPreview: data.replace(String.raw`\u003a Q`, '[REDACTED]') }, diagnostics: { providerCode: '[REDACTED]' } },
+      provider_exchanges: [{ status: 'error', response_status: 200, error: { message: '' } }],
+    });
+  });
+
+  it.each([['example-alpha', null], ['[', '']] as const)(
+    'distinguishes exact public assent from a response omitted even after the fallback',
+    async (apiKey, publicResponseOverride) => {
+      const value = realFixture('openai-chat-completions', apiKey);
+      const exact = String.raw`{ "error":{"code":"content_filter","message":"example-\u0062eta"}, "other":[] }`;
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(exact, { status: 403 }));
+      const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+      expect(error).toMatchObject({
+        originalFailure: { failure: { kind: 'content_policy', status: 403, providerResponse: exact, publicResponseOverride } },
+      });
+      if (publicResponseOverride === '') expect((error as Error).message).toBe('LLM request failed (HTTP 403)');
+    },
+  );
+
+  it.each([
+    ['plain output example-alpha and example-beta', 'text/plain', 'plain output [REDACTED] and example-beta'],
+    [String.raw`{ "lost":"example-\u0061lpha"`, 'application/json', '[OMITTED_PROVIDER_RESPONSE]'],
+    [String.raw`{ "note":"example-\u0061lpha and example-\u0062eta" }`, 'application/json', String.raw`{ "note":"[REDACTED] and example-beta" }`],
+  ] as const)('uses the complete safe body before HTTP failure detail and preview clipping %#', async (body, contentType, safeBody) => {
+    const value = fixture(selectLlmProtocolAdapter('openai-chat-completions'), { baseUrl: 'https://provider.test', apiKey: 'example-alpha' });
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { status: 400, headers: { 'content-type': contentType } }));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      originalFailure: { failure: { kind: 'provider_protocol_error', status: 400, bodyPreview: safeBody, message: `LLM provider protocol error (HTTP 400): ${safeBody}` } },
+      provider_exchanges: [{ status: 'error', response_status: 400, error: { message: `LLM provider protocol error (HTTP 400): ${safeBody}` } }],
+    });
+  });
+
+  it('projects HTTP JSON before preview and diagnostic code bounds', async () => {
+    const value = realFixture('openai-chat-completions', 'example-alpha');
+    const prefix = `{ "note":"${'n'.repeat(480)}`;
+    const raw = `${prefix}example-\\u0061lpha", "error":{"code":"${'c'.repeat(504)}example-\\u0061lpha"}}`;
+    const display = `${prefix}[REDACTED]", "error":{"code":"${'c'.repeat(504)}[REDACTED]"}}`.slice(0, 500);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(raw, { status: 400 }));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      originalFailure: {
+        failure: { kind: 'provider_protocol_error', status: 400, bodyPreview: display, message: `LLM provider protocol error (HTTP 400): ${display}` },
+        diagnostics: { providerCode: '[OMITTED_OVERSIZE_PROVIDER_CODE]', providerCodeTruncated: true },
+      },
+    });
+  });
+
+  it('projects escaped Responses failure message and code without changing the HTTP 200 classification', async () => {
+    const value = realFixture('openai-responses', 'example-alpha');
+    const raw = String.raw`{"status":"failed","error":{"code":"example-\u0061lpha","message":"example-\u0061lpha and example-\u0062eta"}}`;
+    const message = 'OpenAI Responses provider failed response before completion: [REDACTED] and example-beta';
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(raw));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      originalFailure: {
+        message,
+        failure: { kind: 'server_transient', status: 200, message },
+        diagnostics: { providerCode: '[REDACTED]', providerCodeTruncated: false },
+      },
+      provider_exchanges: [{ status: 'error', response_status: 200, error: { message } }],
+    });
+  });
+
   it.each(['openai-chat-completions', 'openai-responses', 'openai-codex-backend', 'error-body'] as const)('keeps exact owner body abort evidence for %s', async protocol => {
     jest.useFakeTimers();
     const owner = new AbortController(); const reason = new Error('body owner stopped');
@@ -284,18 +502,90 @@ describe('shared LLM provider attempt', () => {
     expect(value.trace).toEqual(['credentials', 'wire', 'fetch']);
   });
 
-  it('records a raw fetch error before generic recovery classification', async () => {
-    const value = fixture(); jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('socket closed'));
-    await expect(executeLlmProviderAttempt({ projectRoot: '.', registry: value.registry, plan: value.plan, capabilityRequest, options: options(), attemptContext })).rejects.toMatchObject({ provider_exchanges: [{ status: 'error', error: { name: 'TypeError', message: 'socket closed' } }], originalFailure: { failure: { kind: 'unknown' } } });
+  it.each([undefined, 'fixture-distinct-bearer'])('bounds native Chat dispatch failure with bearer %p', async apiKey => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-chat-dispatch-'));
+    try {
+      const { plan, registry } = fixture(selectLlmProtocolAdapter('openai-chat-completions'), {
+        baseUrl: overrideBaseUrl, apiKey,
+      });
+      let nativeRejection: unknown;
+      const fetchStub = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        try {
+          new Request(input, init);
+        } catch (error) {
+          nativeRejection = error;
+          throw error;
+        }
+        throw new Error('Expected Request construction to reject');
+      });
+      const { records: observed, sink } = capturedHttp();
+      const failure: unknown = await executeLlmProviderAttempt({
+        projectRoot, registry, plan, capabilityRequest, options: options(), attemptContext,
+        outboundHttp: sink,
+      }).catch(error => error);
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      const [input, init] = fetchStub.mock.calls[0]!;
+      expect(input).toBe(`${overrideBaseUrl}/v1/chat/completions`);
+      expect(new Headers(init?.headers).get('authorization')).toBe(apiKey ? `Bearer ${apiKey}` : null);
+      expect(String(nativeRejection)).toContain(inertUserinfo);
+      expect(observed.map(event => event.event)).toEqual(['outbound_http_dispatch', 'outbound_http_terminal']);
+      expect(observed[1]).toMatchObject({ outcome: 'failed', error_code: 'network' });
+      expect(observed[1]).not.toHaveProperty('status');
+      if (!(failure instanceof ProviderTurnFailure) || !(failure.originalFailure instanceof LlmRequestError))
+        throw new Error('Expected a classified provider attempt failure');
+      const safe = failure.originalFailure;
+      expect(failure.message).toBe(dispatchMessage);
+      expect(failure.cause).toBe(safe);
+      expect(safe).not.toBe(nativeRejection);
+      expect(safe).not.toHaveProperty('cause');
+      expect(safe.failure).toEqual({ kind: 'unknown', provider: candidate.provider, message: dispatchMessage });
+      const [exchange] = failure.provider_exchanges;
+      expect(failure.provider_exchanges).toHaveLength(1);
+      expect(exchange?.response_status).toBeUndefined();
+      expect(exchange).toMatchObject({ status: 'error', error: { name: 'LlmRequestError', message: dispatchMessage } });
+      expect(exchange).not.toHaveProperty('error.status');
+      const diagnostics = JSON.stringify([observed, failure.message, failure.stack, safe.stack, safe.failure, exchange?.status === 'error' && exchange.error]);
+      for (const privateSpelling of ['fixture-user', 'fixture-password', 'fixture-distinct-bearer'])
+        expect(diagnostics).not.toContain(privateSpelling);
+    } finally {
+      rmSync(projectRoot, { recursive: true });
+    }
   });
 
-  it('records a non-Error throw with ordinary evidence before classifying it', async () => {
-    const value = fixture();
-    jest.spyOn(globalThis, 'fetch').mockRejectedValue('socket closed');
-    await expect(executeLlmProviderAttempt({ projectRoot: '.', registry: value.registry, plan: value.plan, capabilityRequest, options: options(), attemptContext })).rejects.toMatchObject({
-      provider_exchanges: [{ status: 'error', error: { name: 'Error', message: 'socket closed' } }],
-      originalFailure: { failure: { kind: 'unknown', message: 'socket closed' } },
+  it('does not apply dispatch mapping to separately received Chat prose', async () => {
+    const { plan, registry } = fixture(selectLlmProtocolAdapter('openai-chat-completions'), {
+      baseUrl: overrideBaseUrl, apiKey: 'fixture-distinct-bearer',
     });
+    const content = `The example is ${overrideBaseUrl}.`;
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content }, finish_reason: 'stop' }],
+    })));
+    await expect(executeLlmProviderAttempt({
+      projectRoot: '.', registry, plan, capabilityRequest, options: options(), attemptContext,
+    })).resolves.toMatchObject({ result: { kind: 'message', content }, provider_exchanges: [{ status: 'ok' }] });
+  });
+
+  it.each([
+    { error: 'socket closed', classification: { kind: 'unknown' } },
+    {
+      error: Object.assign(new Error('native detail', { cause: new Error('nested detail') }), { code: 'ECONNRESET' }),
+      classification: { kind: 'timeout' },
+    },
+    {
+      error: Object.assign(new Error('native abort detail'), { name: 'AbortError' }),
+      classification: { kind: 'cancelled', reason: 'abort' },
+    },
+  ])('classifies original dispatch evidence as $classification.kind before replacing its message', async ({ error, classification }) => {
+    const value = fixture();
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(error);
+    const failure: unknown = await executeLlmProviderAttempt({
+      projectRoot: '.', registry: value.registry, plan: value.plan, capabilityRequest, options: options(), attemptContext,
+    }).catch(caught => caught);
+    if (!(failure instanceof ProviderTurnFailure) || !(failure.originalFailure instanceof LlmRequestError))
+      throw new Error('Expected a classified provider attempt failure');
+    expect(failure.provider_exchanges).toMatchObject([{ status: 'error', error: { name: 'LlmRequestError', message: dispatchMessage } }]);
+    expect(failure.originalFailure.failure).toEqual({ ...classification, provider: candidate.provider, message: dispatchMessage });
+    expect(failure.originalFailure).not.toHaveProperty('cause');
   });
 
   it('records and retains an identity-equal custom owner reason without generic classification', async () => {

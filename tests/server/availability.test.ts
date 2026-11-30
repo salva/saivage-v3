@@ -6,9 +6,8 @@ import { buildServerAvailability } from '../../src/server/availability.js';
 type ServerAvailabilityInputs = Parameters<typeof buildServerAvailability>[0];
 
 describe('buildServerAvailability', () => {
-  it('publishes a bounded normalized redacted runtime failure diagnostic', () => {
-    const secret = 'synthetic_availability_status_secret';
-    const failure = new Error(`  runtime status failed\nwith    repeated whitespace apiKey=${secret} ${'safe-detail-'.repeat(30)}  `);
+  it('publishes a bounded normalized runtime failure diagnostic with paths masked', () => {
+    const failure = new Error(`  runtime status failed\nat   /inert/private/location apiKey=ordinary-note ${'safe-detail-'.repeat(30)}  `);
     failure.name = 'RuntimeAvailabilityStatusReadFailure';
     const runtimeApplication = {
       runtimeApi: {
@@ -29,8 +28,8 @@ describe('buildServerAvailability', () => {
       diagnostic: { code: 'runtime-status-read-failed' },
     });
     const summary = runtime.diagnostic?.summary ?? '';
-    expect(summary.startsWith('RuntimeAvailabilityStatusReadFailure: runtime status failed with repeated whitespace apiKey=[REDACTED]')).toBe(true);
-    expect(summary).not.toContain(secret);
+    expect(summary.startsWith('RuntimeAvailabilityStatusReadFailure: runtime status failed at [PATH_REDACTED] apiKey=ordinary-note')).toBe(true);
+    expect(summary).not.toContain('/inert/private/location');
     expect(summary).not.toMatch(/\s{2,}|[\r\n]/);
     expect(summary).toBe(summary.trim());
     expect(summary.length).toBeLessThanOrEqual(180);

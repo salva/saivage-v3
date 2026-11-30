@@ -25,4 +25,8 @@ export type { DirectObjectAuthority } from './direct-object-authority.js';
 export type { QueueNotificationToolInput } from './notification-tool.js';
 export { submitNotificationTool } from './notification-tool.js';
 export { queue_notification } from './analyst-misc-tools.js';
-export { projectToolInvocation, projectLiveToolInvocation } from './tool-invocation-outbound.js';
+export {
+  malformedPrivateToolArguments,
+  projectToolInvocation,
+  projectLiveToolInvocation,
+} from './tool-invocation-outbound.js';

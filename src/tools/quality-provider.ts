@@ -4,6 +4,7 @@ import {
   toolSucceeded,
   toolFailed,
   qualityToolInputSchema,
+  QualityInputUnavailableError,
   buildScopedPathUrl,
   type QualityToolPort,
 } from '../contracts/index.js';
@@ -30,35 +31,40 @@ export const qualityToolBinders = qualityToolNames.map((name) =>
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     executor: (ctx: QualityProviderContext, _input, signal) =>
       executeToolAction('none', async () => {
-        const result = await ctx.quality.invoke(
-          name,
-          {
-            resolveReadablePath(path) {
-              // The finite owner selects exact work artifacts; use normal work-resource
-              // admission rather than granting native reads of private .saivage paths.
-              const resource = path.startsWith('.saivage/work/')
-                ? buildScopedPathUrl('work', path.slice('.saivage/work/'.length).split('/'))
-                : path;
-              const selected = resolveAgentReadPath(
-                {
-                  projectRoot: ctx.projectRoot,
-                  records: ctx.store,
-                  agent: { agentName: ctx.agentName, cardId: ctx.cardId },
-                  fail: () => new Error('Quality input is not readable by this caller.'),
-                },
-                resource,
-                'read',
-              );
-              if (selected.kind === 'record')
-                throw new Error('Quality input must be a workspace file.');
-              return selected.absolutePath;
+        try {
+          const result = await ctx.quality.invoke(
+            name,
+            {
+              resolveReadablePath(path) {
+                // The finite owner selects exact work artifacts; use normal work-resource
+                // admission rather than granting native reads of private .saivage paths.
+                const resource = path.startsWith('.saivage/work/')
+                  ? buildScopedPathUrl('work', path.slice('.saivage/work/'.length).split('/'))
+                  : path;
+                const selected = resolveAgentReadPath(
+                  {
+                    projectRoot: ctx.projectRoot,
+                    records: ctx.store,
+                    agent: { agentName: ctx.agentName, cardId: ctx.cardId },
+                    fail: () => new Error('Quality input is not readable by this caller.'),
+                  },
+                  resource,
+                  'read',
+                );
+                if (selected.kind === 'record')
+                  throw new Error('Quality input must be a workspace file.');
+                return selected.absolutePath;
+              },
             },
-          },
-          signal,
-        );
-        return result.outcome === 'clean' || result.outcome === 'findings'
-          ? toolSucceeded(result)
-          : toolFailed(result.summary, result);
+            signal,
+          );
+          return result.outcome === 'clean' || result.outcome === 'findings'
+            ? toolSucceeded(result)
+            : toolFailed(result.summary, result);
+        } catch (error) {
+          if (!(error instanceof QualityInputUnavailableError)) throw error;
+          return toolFailed(error.message);
+        }
       }),
   }),
 );

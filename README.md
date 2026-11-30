@@ -53,7 +53,9 @@ promotion to the reviewed card's accepted bootstrap and refuses simultaneous
 bootstrap acceptance under an older review; legitimate self authorship remains
 available through ordinary nonterminal acceptance and fresh review. The incompatible capabilities1/workflow7,
 accepted-record6/conversation13 cutover needs separate [input/state adoption](docs/runbook/state-adoption.md);
-record-head3 is unchanged and installed applicability is unknown.
+record-head3 is unchanged. Current source separately advances conversation
+13→14; old or mixed selections remain a stopped blocker. No installed
+applicability or adoption is established by this source change.
 Explicit [JS/typed-TS/Python quality actions](docs/reference/configuration.md#quality-actions)
 require preprovisioned pinned native tools; they are not enabled by default.
 Optional per-agent quality tools use the same engines with strict empty requests

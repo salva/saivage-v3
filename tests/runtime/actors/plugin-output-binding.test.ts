@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -141,7 +142,7 @@ it.each([0, 3, -1])(
       workflows,
       fatalPort: testApplicationFatalPort,
       runtimeGate: new RuntimeGate(),
-      projectRoot: root,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root,
       actorStore: cards,
       provider: scriptedAdmissionProvider(provider),
       conversations: { projectRoot: root },

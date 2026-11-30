@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -299,7 +300,7 @@ it.each(['agent:planner:project', 'agent:analyst:global'] as const)(
       expect(wire.some((item) => item.type === 'function_call_output')).toBe(false);
       const multimodal = wire.find((item) => item.role === 'user' && Array.isArray(item.content) && (item.content as Array<Record<string, unknown>>).some((part) => part.type === 'input_image'))!;
       expect((multimodal.content as Array<Record<string, unknown>>).map((part) => part.type)).toEqual(['input_text', 'input_text', 'input_image', 'input_text', 'input_image', 'input_text']);
-      return { result: { kind: 'message', content: 'ordered visual summary' }, provider_exchanges: [] };
+      return { result: { kind: 'message', content: 'ordered visual summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const accumulator = createSequentialRefineAccumulator({ conversation, inheritedHistory: null, preparedBlocks: [], summarizerProvider: { ...base, completeTurn }, budget: { contextUtilizationFraction: 0.8 }, signal: new AbortController().signal, progress: noCompactionProgress });
     await expect(accumulator.materializeThrough(conversation.sourceRows.length)).resolves.toBe('ordered visual summary');
@@ -414,7 +415,7 @@ function summaryProvider(
       for (const item of input.providerConversation.messages)
         if (item.kind === 'synthetic_context')
           for (const block of item.contentBlocks ?? []) if (block.type === 'image') seen.push(block.image.dataUrl);
-      return { result: { kind: 'message', content: output }, provider_exchanges: [] };
+      return { result: { kind: 'message', content: output }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
     projectProviderExchanges: jest.fn(),
   };
@@ -888,7 +889,7 @@ it.each(['openai-responses', 'openai-codex-backend'] as const)(
           admitted.requestSha256,
         );
         completed.push(input);
-        return { result: { kind: 'message', content: 'summary' }, provider_exchanges: [] };
+        return { result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
     };
     await createSequentialRefineAccumulator({

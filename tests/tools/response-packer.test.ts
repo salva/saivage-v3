@@ -4,7 +4,6 @@ import { canonicalValueSha256 } from '../../src/schemas/index.js';
 import { canonicalJson } from '../../src/schemas/index.js';
 import {
   boundedToolError,
-  certifiedPrefixEndpoints,
   DiscoveryBudgetTooSmallError,
   DiscoveryCollectionPositionError,
   DISCOVERY_RESPONSE_MAX_BYTES,
@@ -16,8 +15,6 @@ import {
 } from '../../src/tools/response-packer.js';
 import { utf8SafeSlice } from '../../src/utils/index.js';
 import { settledSuccessBytes } from '../../src/contracts/index.js';
-import { projectDynamicForOutbound } from '../../src/redaction/dynamic.js';
-import { redactTextForOutbound, redactTextWithStablePrefixesForOutbound } from '../../src/redaction/index.js';
 
 const envelope = (data: unknown): number => Buffer.byteLength(canonicalJson({ success: true, data }), 'utf8');
 
@@ -39,37 +36,6 @@ describe('response packer primitives', () => {
     // Existing callers still get lossless JSON slicing at the same small budget.
     expect(packCollectionData({ ...input, wholeItems: false, cap: 512, item: () => ({ id: 'oversized', preview: 'é'.repeat(1000) }) }).page.items[0]).toHaveProperty('content_hex');
   });
-  it.each([
-    ['sk-synthetic123', 'sk'], ['tid=synthetic123', 'tid'],
-    ['ghu_synthetic123', 'ghu'], ['rt_synthetic123', 'rt'], ['tok_synthetic123', 'tok'],
-    ['ghp_Synthetic123ABC', 'ghp'], ['github_pat_Synthetic123_ABC', 'github_pat'],
-    ['AKIA1234567890ABCDEF', 'AKIA'],
-    ['xoxb-123-456-SyntheticABC', 'xox'], ['xoxp-123-456-SyntheticABC', 'xox'],
-    ['xoxa-123-SyntheticABC', 'xox'], ['xoxr-123-SyntheticABC', 'xox'], ['xoxs-123-SyntheticABC', 'xox'],
-  ])('selects whole stable credential markers around every byte boundary for %s', (secret, label) => {
-    const marker = `${label}-[REDACTED]`;
-    const stable = redactTextWithStablePrefixesForOutbound(`before ${secret} after`);
-    const start = 'before '.length;
-    const end = start + marker.length;
-    expect(stable.text).toBe(`before ${marker} after`);
-    for (let cap = 0; cap <= Buffer.byteLength(stable.text, 'utf8'); cap += 1) {
-      const cut = certifiedPrefixEndpoints(stable, stable.text.length, cap).at(-1)!;
-      const head = stable.text.slice(0, cut);
-      expect(Buffer.byteLength(head, 'utf8')).toBeLessThanOrEqual(cap);
-      expect(cut <= start || cut >= end).toBe(true);
-      expect(redactTextForOutbound(head)).toBe(head);
-      if (start < cap && cap < end) expect(head).toBe('before ');
-      if (cap === end) expect(head).toBe(`before ${marker}`);
-    }
-  });
-
-  it('enumerates certified code-point endpoints without crossing byte, source, or indivisible-span bounds', () => {
-    const stable = { text: 'a🚀[REDACTED]z', maxPrefixEnd: 14, indivisibleSpans: [{ start: 3, end: 13 }] };
-    expect(certifiedPrefixEndpoints(stable, stable.text.length, 100)).toEqual([0, 1, 3, 13, 14]);
-    expect(certifiedPrefixEndpoints(stable, 12, 100)).toEqual([0, 1, 3]);
-    expect(certifiedPrefixEndpoints(stable, stable.text.length, 4)).toEqual([0, 1]);
-  });
-
   it('slices text on UTF-8 boundaries and never splits a code point', () => {
     const text = 'héllo wörld 🚀 éè';
     for (let max = 1; max <= utf8ByteLength(text); max += 1) {
@@ -87,19 +53,20 @@ describe('response packer primitives', () => {
     expect(boundedToolError('short')).toBe('short');
   });
 
-  it('packs the maximal text slice that keeps the exact envelope within the cap', () => {
-    const text = 'ä'.repeat(4000);
-    const { data, slice } = packTextSliceData({
-      text,
-      byteOffset: 0,
-      cap: 900,
-      render: (candidate) => ({ total_bytes: utf8ByteLength(text), content: candidate }),
-    });
-    expect(envelope(data)).toBeLessThanOrEqual(900);
-    expect(slice.utf8_bytes % 2).toBe(0);
-    expect(slice.next_offset_bytes).toBe(slice.utf8_bytes);
-    const grew = packTextSliceData({ text, byteOffset: 0, cap: 901, render: (candidate) => ({ total_bytes: utf8ByteLength(text), content: candidate }) });
-    expect(grew.slice.utf8_bytes).toBeGreaterThanOrEqual(slice.utf8_bytes);
+  it('packs the maximal scalar-safe slice within the exact settled envelope cap', () => {
+    const head = '\uFEFF token=ordinary-example sk-[REDAC';
+    const text = `${head}🚀"after`;
+    const render = (candidate: unknown) => ({ total_bytes: utf8ByteLength(text), content: candidate });
+    const bytes = utf8ByteLength(head);
+    const expected = { content: head, utf8_bytes: bytes, offset_bytes: 0, next_offset_bytes: bytes };
+    const grown = { ...expected, content: `${head}🚀`, utf8_bytes: bytes + 4, next_offset_bytes: bytes + 4 };
+    const grownCap = envelope(render(grown));
+    const packed = packTextSliceData({ text, byteOffset: 0, cap: grownCap - 1, render });
+    expect(packed.slice).toEqual(expected);
+    expect(utf8ByteLength(settledSuccessBytes(packed.data))).toBe(envelope(render(expected)));
+    expect(packTextSliceData({ text, byteOffset: 0, cap: grownCap, render }).slice).toEqual(grown);
+    expect(packTextSliceData({ text, byteOffset: bytes, cap: DISCOVERY_RESPONSE_MIN_BYTES, render }).slice)
+      .toEqual({ content: '🚀"after', utf8_bytes: 10, offset_bytes: bytes, next_offset_bytes: bytes + 10 });
   });
 
   it('rejects a cap that cannot hold the fixed text envelope', () => {
@@ -176,19 +143,13 @@ describe('response packer primitives', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe(canonicalJson(huge));
   });
 
-  it('hex-slices the explicit complete outbound projection across changing budgets without exposing contextual secrets', () => {
+  it('hex-slices the exact item across changing budgets without changing ordinary values or keys', () => {
     const item = {
       benign: `ask-secret-tail art_secret_tail atok_secret_tail aghu_secret_tail ${'🚀 quoted " text \\ '.repeat(3000)}`,
-      api_key: 'synthetic-secret-value',
-      assignment: 'token=synthetic-token-value',
+      api_key: 'ordinary-example',
+      assignment: 'token=ordinary-example',
     };
-    const explicitProjected = {
-      benign: item.benign,
-      api_key: '[REDACTED]',
-      assignment: 'token=[REDACTED]',
-    };
-    expect(projectDynamicForOutbound(item)).toEqual(explicitProjected);
-    const expected = canonicalJson(explicitProjected);
+    const expected = canonicalJson(item);
     let position = { item_index: 0, item_byte_offset: 0 };
     const chunks: Buffer[] = [];
     const caps = [DISCOVERY_RESPONSE_MIN_BYTES, 777, 1024, DISCOVERY_RESPONSE_MAX_BYTES];
@@ -216,69 +177,31 @@ describe('response packer primitives', () => {
       position = packed.page.next;
       pageNumber += 1;
     }
-    const reconstructed = Buffer.concat(chunks).toString('utf8');
-    expect(reconstructed).toBe(expected);
-    expect(reconstructed).toContain('ask-secret-tail');
-    expect(reconstructed).toContain('[REDACTED]');
-    expect(reconstructed).not.toContain('synthetic-secret-value');
-    expect(reconstructed).not.toContain('synthetic-token-value');
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(expected);
   });
 
-  it('emits context-stable hex at plaintext-redaction-sensitive boundaries and uses the maximal proper UTF-8 prefix', () => {
-    const contextItem = {
-      value: `${'prefix🚀'.repeat(70)}ask-secret-tail ${'middle'.repeat(80)} token=synthetic-token-value ${'suffix'.repeat(120)}`,
-      api_key: 'synthetic-api-value',
-    };
-    const contextProjected = { value: `${'prefix🚀'.repeat(70)}ask-secret-tail ${'middle'.repeat(80)} token=[REDACTED] ${'suffix'.repeat(120)}`, api_key: '[REDACTED]' };
-    expect(projectDynamicForOutbound(contextItem)).toEqual(contextProjected);
-    const contextBytes = Buffer.from(canonicalJson(contextProjected), 'utf8');
-    let exposedCredentialBoundary: { packed: ReturnType<typeof packCollectionData>; bytes: Buffer; item: unknown } | null = null;
-    for (let cap = 512; cap <= 3600; cap += 1) {
-      const packed = packCollectionData({ cap, total: 1, position: { item_index: 0, item_byte_offset: 0 }, item: () => contextItem, render: (page) => ({ matches: page }) });
-      if (packed.page.next === null) continue;
-      const end = packed.page.next.item_byte_offset;
-      const remaining = contextBytes.subarray(end).toString('utf8');
-      if (remaining.startsWith('sk-secret-tail') && redactTextForOutbound(remaining) !== remaining) { exposedCredentialBoundary = { packed, bytes: contextBytes, item: contextItem }; break; }
-    }
-
-    const placeholderItem = { values: Array.from({ length: 180 }, () => 'token=synthetic-array-value'), suffix: 'x'.repeat(1000) };
-    const placeholderProjected = { values: Array.from({ length: 180 }, () => 'token=[REDACTED]'), suffix: 'x'.repeat(1000) };
-    expect(projectDynamicForOutbound(placeholderItem)).toEqual(placeholderProjected);
-    const placeholderBytes = Buffer.from(canonicalJson(placeholderProjected), 'utf8');
-    const marker = Buffer.from('[REDACTED]', 'utf8');
-    let redactedPlaceholderBoundary: { packed: ReturnType<typeof packCollectionData>; bytes: Buffer; item: unknown } | null = null;
-    for (let cap = 512; cap <= 8000; cap += 1) {
-      const packed = packCollectionData({ cap, total: 1, position: { item_index: 0, item_byte_offset: 0 }, item: () => placeholderItem, render: (page) => ({ matches: page }) });
-      if (packed.page.next === null) continue;
-      const end = packed.page.next.item_byte_offset;
-      for (let placeholder = placeholderBytes.indexOf(marker); placeholder >= 0; placeholder = placeholderBytes.indexOf(marker, placeholder + 1)) {
-        if (end > placeholder && end < placeholder + marker.length) { redactedPlaceholderBoundary = { packed, bytes: placeholderBytes, item: placeholderItem }; break; }
-      }
-      if (redactedPlaceholderBoundary) break;
-    }
-    expect(exposedCredentialBoundary).not.toBeNull();
-    expect(redactedPlaceholderBoundary).not.toBeNull();
-
-    for (const fixture of [exposedCredentialBoundary!, redactedPlaceholderBoundary!]) {
-      const { packed, bytes, item } = fixture;
-      const slice = packed.page.items[0] as { content_hex: string; utf8_bytes: number; offset_bytes: number; next_offset_bytes: number; total_bytes: number };
-      const decoded = Buffer.from(slice.content_hex, 'hex');
-      expect(decoded).toEqual(bytes.subarray(slice.offset_bytes, slice.next_offset_bytes));
-      expect(slice.content_hex).toMatch(/^(?:[0-9a-f]{2})+$/u);
-      expect(slice.total_bytes).toBe(bytes.length);
-      const nextCodePoint = bytes.subarray(slice.next_offset_bytes).toString('utf8')[Symbol.iterator]().next().value;
-      if (nextCodePoint === undefined) throw new Error('Expected a proper-prefix slice.');
-      const nextCodePointBytes = Buffer.from(nextCodePoint, 'utf8').length;
-      const grownEnd = slice.next_offset_bytes + nextCodePointBytes;
-      const grownSlice = { ...slice, content_hex: bytes.subarray(0, grownEnd).toString('hex'), utf8_bytes: grownEnd, next_offset_bytes: grownEnd };
-      const grownPage = { ...packed.page, next: { item_index: 0, item_byte_offset: grownEnd }, items: [grownSlice] };
-      expect(Buffer.byteLength(settledSuccessBytes({ matches: grownPage }), 'utf8')).toBeGreaterThan(Buffer.byteLength(settledSuccessBytes(packed.data), 'utf8'));
-      const cap = Buffer.byteLength(settledSuccessBytes(packed.data), 'utf8');
-      const exact = packCollectionData({ cap, total: 1, position: { item_index: 0, item_byte_offset: 0 }, item: () => item, render: (page) => ({ matches: page }) });
-      expect(Buffer.byteLength(settledSuccessBytes(exact.data), 'utf8')).toBe(cap);
-      expect((exact.page.items[0] as { next_offset_bytes: number }).next_offset_bytes).toBe(slice.next_offset_bytes);
-      expect(Buffer.byteLength(settledSuccessBytes({ matches: grownPage }), 'utf8')).toBeGreaterThan(cap);
-    }
+  it('chooses the maximal proper UTF-8 collection prefix at an exact settled cap', () => {
+    const head = `${'prefix'.repeat(60)} sk-[REDAC`;
+    const item = { value: `${head}🚀${'suffix'.repeat(1_000)}` };
+    const bytes = Buffer.from(canonicalJson(item));
+    const prefixEnd = bytes.indexOf(Buffer.from('🚀'));
+    const position = { item_index: 0, item_byte_offset: 0 };
+    const render = (page: unknown) => ({ matches: page });
+    const pageAt = (end: number) => ({
+      total: 1, position, returned: 1, next: { item_index: 0, item_byte_offset: end },
+      items: [{
+        content_hex: bytes.subarray(0, end).toString('hex'),
+        utf8_bytes: end, offset_bytes: 0, next_offset_bytes: end, total_bytes: bytes.length,
+      }],
+    });
+    const expected = pageAt(prefixEnd);
+    const grown = pageAt(prefixEnd + 4);
+    const cap = envelope(render(grown)) - 1;
+    const input = { total: 1, position, item: () => item, render };
+    const packed = packCollectionData({ ...input, cap });
+    expect(packed.page).toEqual(expected);
+    expect(utf8ByteLength(settledSuccessBytes(packed.data))).toBe(envelope(render(expected)));
+    expect(packCollectionData({ ...input, cap: cap + 1 }).page).toEqual(grown);
   });
 
   it('uses a global maxItems window and returns its next global position', () => {
@@ -337,7 +260,7 @@ describe('response packer primitives', () => {
 
   it('rejects collection positions that are not strict consumed-item UTF-8 boundaries', () => {
     const item = { value: 'a🚀b' };
-    const bytes = Buffer.from(canonicalJson(projectDynamicForOutbound(item)), 'utf8');
+    const bytes = Buffer.from(canonicalJson(item), 'utf8');
     const astralStart = bytes.indexOf(Buffer.from('🚀', 'utf8'));
     const packAt = (item_index: number, item_byte_offset: number) => packCollectionData({
       cap: 2048,

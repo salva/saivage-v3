@@ -133,8 +133,8 @@ const outputRoot = {
     { name: 'reports', path: '.saivage/work/reports', type: 'directory', modifiedAt: now },
     { name: 'smoke-result.json', path: '.saivage/work/smoke-result.json', type: 'file', size: 64, modifiedAt: now },
     { name: 'LICENSE', path: '.saivage/work/LICENSE', type: 'file', size: 48, modifiedAt: now },
-    { name: 'redacted-config.json', path: '.saivage/work/redacted-config.json', type: 'file', size: 96, modifiedAt: now },
-    { name: 'blocked-secret.json', path: '.saivage/work/blocked-secret.json', type: 'file', size: 96, modifiedAt: now },
+    { name: 'selected-config-alias.yaml', path: '.saivage/work/selected-config-alias.yaml', type: 'file', size: 96, modifiedAt: now },
+    { name: 'blocked-config-alias.yaml', path: '.saivage/work/blocked-config-alias.yaml', type: 'file', size: 96, modifiedAt: now },
     { name: 'missing-log.txt', path: '.saivage/work/missing-log.txt', type: 'file', size: 16, modifiedAt: now },
     { name: 'binary.bin', path: '.saivage/work/binary.bin', type: 'file', size: 4096, modifiedAt: now },
     { name: 'huge.log', path: '.saivage/work/huge.log', type: 'file', size: 5242880, modifiedAt: now },
@@ -325,8 +325,8 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
     }
     if (request.method() === 'GET' && url.pathname === '/api/files/content') {
       const path = url.searchParams.get('path') ?? '.saivage/plan.json';
-      if (path === '.saivage/work/blocked-secret.json') {
-        return filesJson(route, 'files.content', 403, { error: 'Synthetic preview blocked by content safety policy', path });
+      if (path === '.saivage/work/blocked-config-alias.yaml') {
+        return filesJson(route, 'files.content', 403, { error: 'Synthetic preview blocked for unselected configuration', path });
       }
       if (path === '.saivage/work/missing-log.txt' || path === '.saivage/work/stale/missing-log.txt') {
         return filesJson(route, 'files.content', 404, { error: 'Synthetic file no longer exists', path });
@@ -337,12 +337,12 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
       if (path === '.saivage/work/huge.log') {
         return filesJson(route, 'files.content', 413, { error: 'Synthetic file is too large for inline preview', path, size: 5_242_880, maxSize: 1_048_576 });
       }
-      if (path === '.saivage/work/redacted-config.json') {
+      if (path === '.saivage/work/selected-config-alias.yaml') {
         return filesJson(route, 'files.content', 200, {
           path,
           size: 96,
-          contentType: 'application/json',
-          content: JSON.stringify({ provider: 'synthetic', token: '[REDACTED]' }),
+          contentType: 'application/yaml',
+          content: 'provider: synthetic\napiKey: "[REDACTED]"\n',
           redacted: true,
           sensitivity: 'sensitive-redacted',
         });
@@ -372,7 +372,7 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
           path,
           size: 64,
           contentType: 'application/json',
-          content: JSON.stringify({ result: 'synthetic output preview', ok: true }),
+          content: JSON.stringify({ result: 'synthetic output preview', token: 'ordinary-files-canary' }),
           redacted: false,
           sensitivity: 'normal',
         });

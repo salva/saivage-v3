@@ -1,12 +1,6 @@
+export { SECRET_REDACTION_PLACEHOLDER, redactUrl } from './url.js';
+export { projectDynamicForOutbound } from './dynamic.js';
 export {
-  SECRET_REDACTION_PLACEHOLDER,
-  redactSnippetForOutbound,
-  redactTextForOutbound,
-  redactSecretAssignmentsForOutbound,
-  redactRecordPromptForOutbound,
-  redactTextWithStablePrefixesForOutbound,
-  redactUrl,
-} from './text.js';
-
-export { neutralSecretValue, projectDynamicForOutbound } from './dynamic.js';
-export { isSecretKey } from './secret-key.js';
+  projectMcpConnectionDefinitionSlots,
+  projectPrivateToolUrl,
+} from './tool-private-slots.js';

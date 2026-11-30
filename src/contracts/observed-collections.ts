@@ -50,6 +50,7 @@ export interface ObservedResult {
 }
 /** The binder supplies its existing ordinary reader authority, not native credentials. */
 export interface RetrievalCaller {
+  readonly selectedConfigPath: string;
   resolveReadablePath(path: string): string;
 }
 export interface RetrievalPort {

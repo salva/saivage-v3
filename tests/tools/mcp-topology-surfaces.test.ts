@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { invokeToolForLlm } from '../../src/tools/invocation.js';
 import { settleToolActionOutcome } from '../../src/contracts/index.js';
-import { projectMcpConnectionDefinitionForOutbound } from '../../src/tools/mcp-invocation-outbound.js';
+import { projectMcpConnectionDefinitionSlots } from '../../src/redaction/index.js';
 import {
   testLlmToolInvocationContext,
   unusedMcpToolInvocation,
@@ -223,17 +223,17 @@ describe('dynamic MCP ordinary surfaces', () => {
     );
   });
 
-  it('suppresses arbitrary env values even in rejected registration input and redacts URL/command text', () => {
+  it('suppresses arbitrary env and private URL values in rejected registration input', () => {
     for (const malformed of [
       'opaque-env-secret', [{ connection: { env: { CUSTOM: 'opaque-env-secret' } } }],
       { serverName: 'one', connection: 'opaque-env-secret' },
       { serverName: 'one', connection: [{ env: { CUSTOM: 'opaque-env-secret' } }] },
-    ]) expect(JSON.stringify(projectMcpConnectionDefinitionForOutbound(malformed))).not.toContain('opaque-env-secret');
+    ]) expect(JSON.stringify(projectMcpConnectionDefinitionSlots(malformed))).not.toContain('opaque-env-secret');
     for (const env of [
       { CUSTOM: 'opaque-env-secret', OBJECT: { value: 'opaque-env-secret' } },
       'opaque-env-secret',
     ]) {
-      const result = projectMcpConnectionDefinitionForOutbound({
+      const result = projectMcpConnectionDefinitionSlots({
         serverName: 'one',
         connection: {
           transport: 'stdio',
@@ -244,12 +244,13 @@ describe('dynamic MCP ordinary surfaces', () => {
         },
       });
       const text = JSON.stringify(result);
-      for (const secret of ['opaque-env-secret', 'command-secret', 'arg-secret'])
-        expect(text).not.toContain(secret);
+      expect(text).not.toContain('opaque-env-secret');
+      expect(text).toContain('command-secret');
+      expect(text).toContain('arg-secret');
     }
     expect(
       JSON.stringify(
-        projectMcpConnectionDefinitionForOutbound({
+        projectMcpConnectionDefinitionSlots({
           connection: {
             transport: 'streamable-http',
             url: 'https://user:password@host.invalid/mcp?token=query-secret',
@@ -268,7 +269,7 @@ describe('dynamic MCP ordinary surfaces', () => {
     ).toBe(false);
   });
 
-  it('fails oversized server observations and refuses altered discovery schemas rather than advertising them', async () => {
+  it('fails oversized server observations and preserves exact selected discovery schemas', async () => {
     const status = {
       name: 'one',
       transport: 'stdio' as const,
@@ -298,10 +299,9 @@ describe('dynamic MCP ordinary surfaces', () => {
     });
     const discovery = await invoke(['mcp_tools'], port, 'mcp_tools', { serverName: 'one' });
     expect(discovery).toMatchObject({
-      success: false,
-      error: expect.stringContaining('without alteration'),
+      success: true,
+      data: { tools: [{ name: 'ping', inputSchema: { properties: { apiKey: { const: 'token=opaque-schema-secret' } } } }] },
     });
-    expect(JSON.stringify(discovery)).not.toContain('opaque-schema-secret');
   });
 
   it('refuses exact definition Files reads and resolved aliases before parsing malformed secret bytes', async () => {

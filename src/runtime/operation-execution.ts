@@ -15,7 +15,6 @@ import {
   type CardExecutionObservation,
 } from '../persistence/index.js';
 import { isReadBlocked, resolveContainedProjectPath } from '../workspace/index.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 import {
   ProcessEvidenceUnavailableError,
   type ManagedProcessScope,
@@ -42,6 +41,7 @@ type OperationEvidenceRow = WithoutCard<
 interface FiniteOperationInvocation {
   invocationId: string;
   projectRoot: string;
+  selectedConfigPath: string;
   operation: OperationDefinition;
   config: unknown;
   inputs: OperationValues;
@@ -141,8 +141,6 @@ export async function executeFiniteOperation(
         ...(inputs.args as readonly string[]),
       ]
     : null;
-  if (shell && redactTextForOutbound(JSON.stringify(inputs.args)) !== JSON.stringify(inputs.args))
-    throw new Error('Shell arguments are not a secret delivery channel.');
   const cwd = shell ? args.resolveReadablePath(shell.cwd) : null;
   observe({
     ...identity(),
@@ -180,6 +178,7 @@ export async function executeFiniteOperation(
       {
         invocationId,
         projectRoot,
+        selectedConfigPath: args.selectedConfigPath,
         resolveReadablePath: args.resolveReadablePath,
         readCommandStdout: () => {
           const completed = record as ProcessRecord | null;

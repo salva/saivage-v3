@@ -1,5 +1,4 @@
 import type { WorkflowPresentation } from '../../contracts/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import type {
   CardProcessEntry,
   CompiledCardTypeWorkflow,
@@ -67,13 +66,7 @@ export function workflowEdge(
         : outcome,
     test:
       route.semantic.kind === 'configured-outcome' && route.semantic.test
-        ? {
-            ...route.semantic.test,
-            value:
-              typeof route.semantic.test.value === 'string'
-                ? redactTextForOutbound(route.semantic.test.value)
-                : route.semantic.test.value,
-          }
+        ? { ...route.semantic.test }
         : null,
     condition,
     target:

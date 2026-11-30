@@ -5,7 +5,6 @@ import { dirname, resolve } from 'node:path';
 import pino from 'pino';
 import ThreadStream from 'thread-stream';
 import type { Environment } from '../../src/config/index.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { createFastifyApp } from '../../src/server/composition/fastify-app.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 
@@ -15,7 +14,7 @@ const message = `LOGGER-MESSAGE-BEGIN ordinary\ttext\nsecond-line ${controls} LO
 const property = `LOGGER-KEY-BEGIN property-${controls} LOGGER-KEY-END`;
 const errorMessage = `LOGGER-ERR-MESSAGE-BEGIN synthetic-error ${controls} LOGGER-ERR-MESSAGE-END`;
 const stack = `Error: LOGGER-STACK-BEGIN synthetic-error ${controls}\n    at synthetic-frame\tLOGGER-STACK-END`;
-const redacted = redactTextForOutbound('safe prose token=LOGGER-SYNTHETIC-SECRET\nmore safe prose');
+const ordinary = 'safe prose token=LOGGER-ORDINARY-TEXT\nmore safe prose';
 
 function report(value: object): void {
   if (!process.send) throw new Error('Logger fixture requires IPC');
@@ -71,7 +70,7 @@ async function loggerSmoke(nodeEnv: 'development' | 'production'): Promise<void>
   const error = new Error(errorMessage);
   error.stack = stack;
   app.log.info({ [property]: 'property-value', err: error }, message);
-  app.log.info(redacted);
+  app.log.info(ordinary);
   const routed = await app.inject({
     method: 'GET', url: '/logger-probe?ticket=LOGGER-QUERY-CREDENTIAL&query_marker=present',
     headers: { authorization: 'Bearer LOGGER-HEADER-CREDENTIAL', host: 'operator.example' },

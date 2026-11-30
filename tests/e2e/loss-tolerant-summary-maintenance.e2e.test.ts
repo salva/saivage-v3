@@ -910,7 +910,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       expect(f.terminal).toHaveBeenCalledTimes(1);
       const current = readCurrentConversationSegment(f.root, f.session)!;
       expect(current.entry.version).toBe(2);
-      expect(current.index.format_version).toBe(13);
+      expect(current.index.format_version).toBe(14);
       expect(current.conversation.effectiveCompactedHistory!.summaryText).toBe(
         LOCAL_OMISSION_SUMMARY,
       );
@@ -1206,6 +1206,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
         provider: SUMMARY.provider,
         message: 'misleading evidence error',
         providerResponse: '',
+        publicResponseOverride: null,
       }),
     });
     jest.spyOn(f.service, 'projectProviderExchanges').mockImplementation(() => {

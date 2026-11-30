@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { appendFileSync, closeSync, fstatSync, fsyncSync, mkdtempSync, openSync, renameSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -142,9 +144,9 @@ if (mode === 'native-source-head' || mode === 'native-parent-delivery-head' || m
     (processes.processRunner as any)[name] = (...args: any[]) => { forbid(`runner:${name}`); return original(...args); };
   }
   const call = (id: string, name: string, args: object) => ({ result: { kind: 'tool_calls' as const,
-    tool_calls: [{ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } }] }, provider_exchanges: [] });
+    tool_calls: [{ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion);
   let parentTurns = 0, childTurns = 0;
-  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows, projectRoot: root,
+  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root,
     retrieval: createObservedCollections(root), actorStore: cards, conversations: { projectRoot: root }, runtimeGate: gate,
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
     processIdentity: { pid: process.pid, startedAt: new Date().toISOString() },
@@ -328,7 +330,7 @@ if (mode === 'action-node-publication' || mode === 'card-hook-publication' || mo
     };
   }
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows, fatalPort,
-    runtimeGate: new RuntimeGate(), projectRoot: root, actorStore: cards,
+    runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: cards,
     provider: scriptedAdmissionProvider(async () => { mark('provider'); throw new Error('forbidden provider'); }),
     conversations: { projectRoot: root }, freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
@@ -433,7 +435,7 @@ if (mode === 'card-node-task' || mode === 'card-node-task-late') {
   };
   const supervisor = createSupervisorRuntimeApi({
     fatalPort, ...testAutonomousCompaction, runtimeGate: new RuntimeGate(),
-    projectRoot: root, actorStore: new CardService(root),
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: new CardService(root),
     provider: scriptedAdmissionProvider(async () => { mark('provider'); throw new Error('must not enter provider'); }),
     conversations: { projectRoot: root },
     freshness: { runtimeChanged() { if (uncertain) mark('projection-after-uncertainty'); }, agentMembershipChanged() { if (uncertain) mark('membership-after-uncertainty'); } },
@@ -502,7 +504,7 @@ if (mode === 'llm-conversation' || mode === 'llm-segment-compaction') {
         publishHeadFile: () => { appendFileSync(path, 'index'); throw new Error('not reached'); },
       } } }),
     },
-    summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [] }), projectProviderExchanges() { if (uncertain) appendFileSync(path, 'summary'); } },
+    summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion), projectProviderExchanges() { if (uncertain) appendFileSync(path, 'summary'); } },
   });
   const policy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' as const };
   const preparedCompaction = prepareCompaction(policy, 'system', [], 8_000, 2_000);

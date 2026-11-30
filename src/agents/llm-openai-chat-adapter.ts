@@ -12,7 +12,7 @@ import {
   type ToolCall,
   type LlmProtocolAdapter,
 } from '../contracts/index.js';
-import { classifyHttpFailure, httpFailureDiagnosticMetadata } from './llm-failure-classifiers.js';
+import { classifyHttpFailure } from './llm-failure-classifiers.js';
 import { extractChatUsage } from './llm-usage.js';
 import {
   serializeToolsForChat,
@@ -78,24 +78,26 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
       },
     };
   },
-  classifyHttpFailure(candidate, response, bodyText) {
-    const failure = classifyHttpFailure('chat', response, bodyText, {
-      provider: candidate.provider,
-      model: candidate.model,
-    });
-    return new LlmRequestError(failure, httpFailureDiagnosticMetadata(bodyText));
+  classifyHttpFailure(candidate, response, bodyText, _body, _options, imageBearing, presentation) {
+    return classifyHttpFailure(
+      'chat',
+      response,
+      bodyText,
+      { provider: candidate.provider, model: candidate.model, suppressBodyPreview: imageBearing },
+      presentation,
+    );
   },
-  async parseSuccess(candidate, response, _options, consumption) {
+  async parseSuccess(candidate, response, _options, consumption, _imageBearing, presentation) {
     const rawText = await consumption.readText(response);
     let parsed: ChatCompletionResponse;
     try {
       parsed = JSON.parse(rawText) as ChatCompletionResponse;
-    } catch (error) {
+    } catch {
       throw new LlmRequestError({
         kind: 'parse_error',
         provider: candidate.provider,
-        message: `Failed to parse chat completions response: ${error instanceof Error ? error.message : String(error)}`,
-        bodyPreview: rawText.slice(0, 500),
+        message: 'Failed to parse chat completions response.',
+        bodyPreview: presentation.json(rawText).slice(0, 500),
       });
     }
     if (!parsed.choices?.length)
@@ -103,7 +105,7 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
         kind: 'parse_error',
         provider: candidate.provider,
         message: 'Chat completions response contains no choices',
-        bodyPreview: rawText.slice(0, 500),
+        bodyPreview: presentation.json(rawText).slice(0, 500),
       });
     const choice = parsed.choices[0]!;
     const toolCalls = choice.message?.tool_calls ?? [];

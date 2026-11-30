@@ -1,4 +1,6 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -230,7 +232,7 @@ describe('shipped project Planner semantic composition', () => {
            input,
         }, null, 2));
       }
-      if (phaseCalls === 1) return { result: { kind: 'message', content: 'plain text' }, provider_exchanges: [] };
+      if (phaseCalls === 1) return { result: { kind: 'message', content: 'plain text' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       throw end;
     });
     const actor = new ConversationLLMActor({
@@ -242,7 +244,7 @@ describe('shipped project Planner semantic composition', () => {
     });
     let activationId = randomUUID();
     const execution = new NodeExecution({
-      projectRoot, cardId: card.id, store, workflows, promptTemplates: prompts,
+      projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: card.id, store, workflows, promptTemplates: prompts,
       conversations: { projectRoot }, compactionConfig: testAutonomousCompaction.compactionConfig,
       processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
       mcpToolInvocation: unusedMcpToolInvocation, retrieval: createObservedCollections(projectRoot),

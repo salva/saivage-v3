@@ -3,7 +3,6 @@ import type { QualityToolPort } from '../contracts/index.js';
 import type { QualityToolBindings, QualityToolName } from '../schemas/index.js';
 import { workUrlFromAbsolutePath } from '../workspace/index.js';
 import { join } from 'node:path';
-import { redactTextForOutbound } from '../redaction/index.js';
 import { executeFiniteOperation } from './operation-execution.js';
 import type { OperationDefinition } from './card-process/operation-contract.js';
 import type { ManagedProcessScope, ProcessRunner } from './process-runner.js';
@@ -15,6 +14,7 @@ const operationIds: Record<QualityToolName, string> = {
 };
 export function bindQualityToolExecution(args: {
   projectRoot: string;
+  selectedConfigPath: string;
   bindings?: Readonly<QualityToolBindings>;
   operations: ReadonlyMap<string, OperationDefinition>;
   processRunner: ProcessRunner;
@@ -34,6 +34,7 @@ export function bindQualityToolExecution(args: {
       const completed = await executeFiniteOperation({
         invocationId: randomUUID(),
         projectRoot: args.projectRoot,
+        selectedConfigPath: args.selectedConfigPath,
         operation,
         config,
         inputs: {},
@@ -62,9 +63,9 @@ export function bindQualityToolExecution(args: {
         contract_version: 1,
         invocation_id: completed.invocationId,
         outcome: completed.result.outcome,
-        summary: redactTextForOutbound(completed.result.summary),
+        summary: completed.result.summary,
         values: completed.result.values,
-        report: redactTextForOutbound(completed.completedOutput.content),
+        report: completed.completedOutput.content,
         artifacts: completed.evidence.files.flatMap((file) =>
           file.kind === 'artifact'
             ? [

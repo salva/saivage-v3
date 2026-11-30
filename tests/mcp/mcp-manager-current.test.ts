@@ -206,14 +206,17 @@ describe('current named-agent MCP manager contract',()=>{
       }
     } finally { globalThis.fetch = originalFetch; }
   });
-  it('preserves unknown startup fetch failure identity and fails autostart on classified discovery rejection', async () => {
+  it('reports a safe initialize dispatch failure and fails autostart on classified discovery rejection', async () => {
     const projectRoot = root(); writeConfig(projectRoot, { one: { transport: 'streamable-http', url: 'http://localhost/mcp' } });
     const originalFetch = globalThis.fetch;
     try {
       const failure = new TypeError('unknown fetch rejection');
       globalThis.fetch = jest.fn(async () => { throw failure; }) as typeof fetch;
       const first = manager(projectRoot);
-      await expect(first.value.startServer('one')).rejects.toBe(failure);
+      const start = first.value.startServer('one');
+      await expect(start).rejects.toHaveProperty('message', 'initialize HTTP POST dispatch failed');
+      await expect(start).rejects.not.toBe(failure);
+      await expect(start).rejects.not.toHaveProperty('cause');
       await first.value.cleanupForApplicationStop();
       globalThis.fetch = jest.fn(async () => new Response(null, { status: 503 })) as typeof fetch;
       const second = manager(projectRoot);

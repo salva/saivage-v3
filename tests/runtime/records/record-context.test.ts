@@ -1,4 +1,5 @@
 import { agentExecution } from '../../helpers/workflow-execution.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ import {
   type AgentMessage,
 } from '../../../src/schemas/index.js';
 import { workspaceToolBinders } from '../../../src/tools/workspace-provider.js';
+import { settleToolActionOutcome } from '../../../src/contracts/index.js';
 import { buildSettledToolResult } from '../../../src/runtime/actors/llm-delivery-log.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../../src/tools/invocation.js';
 import { providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
@@ -40,7 +42,6 @@ import {
 } from '../../../src/application/read-models/agent-conversation-read-model.js';
 import { projectCanonicalConversationRow } from '../../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../../src/tools/tool-invocation-outbound.js';
-import { redactTextForOutbound } from '../../../src/redaction/index.js';
 import { publishThreeGenerationCompactedConversation } from '../../helpers/compacted-conversation-fixture.js';
 import {
   globalObservationToolBinders,
@@ -152,7 +153,7 @@ async function readIntoConversation(
     hash = sha256Hex(bytes);
   const execution = await workspaceToolBinders
     .find((t) => t.name === 'read')!
-    .bind({ projectRoot: f.root, store: f.store, agentName: 'planner', cardId: 'project', authority: { anchorCardId: 'project', tools: agentExecution(f.node()).agent.tools } })
+    .bind({ projectRoot: f.root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store: f.store, agentName: 'planner', cardId: 'project', authority: { anchorCardId: 'project', tools: agentExecution(f.node()).agent.tools } })
     .executor({ path, ...options }, new AbortController().signal);
   const call = agentMessageSchema.parse({
     id: `${id}:tool-call:${callId}`,
@@ -278,7 +279,6 @@ describe('closed record-context compiler and same-read supplier', () => {
       '{"api_key":"${NAME} ${OTHER}"}',
       'Safe "quotes" \\ path {{recordSelection}} {{> never-expand}}\n\u0000\ud800\udfff\t\b\f\r\n😀',
     ]) {
-      expect(redactTextForOutbound(body)).toBe(body);
       f.store.editRecord('project', 'status.md', body);
       const prepared = f.prepare();
       const row = prompts(prepared.rows)[0]!;
@@ -298,8 +298,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     String.raw`\"api_key\": \"SYNTHETIC_CANARY\"` + '\nFINAL-SAFE-Z',
     '\tapi_key="SYNTHETIC_CANARY"\nFINAL-SAFE-Z',
     'https://example.test/?api_key=SYNTHETIC_CANARY\nFINAL-SAFE-Z',
-  ])('filters shipped supplier output without changing accepted/private bytes: %s', (body) => {
-    expect(redactTextForOutbound(body)).not.toContain('SYNTHETIC_CANARY');
+  ])('preserves exact ordinary record text in the shipped supplier and public projection: %s', (body) => {
     const f = fixture([input('brief.md', 'accepted', 'required')]);
     f.store.acceptRecord('project', 'brief.md', body, { kind: 'agent', agent: 'analyst' });
     const prepared = f.prepare();
@@ -307,12 +306,11 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(row.content).toContain(canonicalJson(body));
     expect(prepared.recordBlocks[0]!.content).toContain(canonicalJson(body));
     const publicRow = projectCanonicalConversationRow(row, projectToolInvocation);
-    expect(publicRow.content).not.toContain('SYNTHETIC_CANARY');
-    expect(publicRow.content).toContain('FINAL-SAFE-Z');
+    expect(publicRow.content).toBe(row.content);
     const encodedBody = publicRow.content
       .split('\n')[1]!
       .slice('Selected record data (JSON string, possibly a marked encoded display preview, or null): '.length);
-    expect(JSON.parse(encodedBody)).toContain('FINAL-SAFE-Z');
+    expect(JSON.parse(encodedBody)).toBe(body);
     expect(publicRow.content).toContain('record:///brief.md?card=project&v=');
     f.publish(prepared.rows);
     expect(readConversation(f.root, SESSION).sourceRows.find((r) => r.id === row.id)).toEqual(row);
@@ -326,7 +324,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     ['R5', '{{recordContent}}', `${'a'.repeat(40000)}"api_key: Q9vX2mR7p\n${'b'.repeat(8181)}`],
     ['R6', '{"api_key": {{recordContent}}}', `${'a'.repeat(40000)}"Q9vX2mR7p${'b'.repeat(8181)}`],
     ['R7', 'api_key={{recordContent}}', `${'a'.repeat(40000)}Q9vX2mR7p${'b'.repeat(8181)}`],
-  ])('keeps %s confidential through real supplier, model text and public projection', async (regression, host, body) => {
+  ])('keeps the encoded excerpt exact through supplier, model and public projection (%s)', async (regression, host, body) => {
     const declaration = input('status.md', 'effective');
     declaration.prompt.compactable = false;
     const f = fixture([declaration]);
@@ -353,7 +351,12 @@ describe('closed record-context compiler and same-read supplier', () => {
     });
     const substitution = prepareRecordPromptContent(body, 'record:///status.md?card=project');
     expect(row.content.endsWith(host.replace('{{recordContent}}', substitution))).toBe(true);
-    expect(JSON.parse(substitution)).toContain('Oversized record preview:');
+    const encoded = JSON.stringify(body);
+    const [head, notice, tail] = (JSON.parse(substitution) as string).split('\n\n');
+    // These fixtures encode to ASCII, so byte and string offsets agree even at an escape boundary.
+    expect(head).toBe(encoded.slice(0, 8192));
+    expect(tail).toBe(encoded.slice(-8192));
+    expect(notice).toContain('record:///status.md?card=project');
     if (regression === 'R6') expect(JSON.parse(row.content.split('Payload: ')[1]!).api_key)
       .toBe(JSON.parse(substitution));
     const intact = { ...row, content: renderCompiledPrompt(
@@ -361,14 +364,13 @@ describe('closed record-context compiler and same-read supplier', () => {
       { cardType: 'project', recordSelection: '{}', recordContent: canonicalJson(body) },
     ) };
     const projected = projectCanonicalConversationRow(row, projectToolInvocation);
-    expect(projectCanonicalConversationRow(intact, projectToolInvocation).content).not.toContain('Q9vX2mR7p');
-    expect(projected.content).not.toContain('Q9vX2mR7p');
-    if (regression === 'R7') expect(projected.content.split('Payload: ')[1]).toBe('api_key=[REDACTED]');
+    expect(projectCanonicalConversationRow(intact, projectToolInvocation).content).toBe(intact.content);
+    expect(projected.content).toBe(row.content);
     f.publish(prepared.rows);
     const conversation = readConversation(f.root, SESSION);
     expect(conversation.sourceRows.find(r => r.id === row.id)!.content).toBe(row.content);
     expect(providerConversationProjection(conversation, prepared.recordBlocks).messages.some(message =>
-      typeof message.content === 'string' && message.content.includes('Oversized record preview:'))).toBe(true);
+      message.content === row.content)).toBe(true);
     read.mockClear();
     expect(foldConversation(f.root, SESSION).entries.find(r => r.id === row.id)).toEqual(projected);
     if (regression === 'R3') {
@@ -391,7 +393,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     const first = f.prepare();
     expect(read).toHaveBeenCalledTimes(1);
     const row = prompts(first.rows)[0]!;
-    expect(row.content).toContain('Oversized record preview:');
+    expect(row.content).toContain('record:///brief.md?card=project');
     expect(row.content).not.toContain('OMITTED REQUIREMENT');
     expect(row.record_observations![0]!.observed.exposure).toEqual({ kind: 'excerpt' });
     expect(first.recordBlocks[0]!.content).toContain(canonicalJson(body));
@@ -416,12 +418,12 @@ describe('closed record-context compiler and same-read supplier', () => {
     const prepared = f.prepare();
     const row = prompts(prepared.rows)[0]!;
     const pointer = 'record:///status.md?card=project';
-    expect(row.content).toContain(`Read the current record: ${pointer}.`);
+    expect(row.content).toContain(pointer);
     expect(row.content).not.toContain('A-OMITTED-REQUIREMENT');
     f.publish(prepared.rows);
     expect(selectedFiles.map(path => readFileSync(path))).toEqual(before);
 
-    const b = `B-START${'b'.repeat(40000)}B-OMITTED-REQUIREMENT${'b'.repeat(40000)}B-END`;
+    const b = `B-START${'b'.repeat(40000)}B-OMITTED-REQUIREMENT\ntoken=ordinary-example\n${'b'.repeat(40000)}B-END`;
     f.store.openRecord('project', 'status.md');
     f.store.editRecord('project', 'status.md', b);
     const latest = await readIntoConversation(f, pointer);
@@ -441,16 +443,17 @@ describe('closed record-context compiler and same-read supplier', () => {
     const publicMiddle = projectCanonicalConversationRow(middle, projectToolInvocation);
     const data = JSON.parse(publicMiddle.content).data;
     expect(data.content.content.startsWith('B-OMITTED-REQUIREMENT')).toBe(true);
+    expect(data.content.content).toContain('token=ordinary-example');
+    expect(data.content.content).toBe(b.slice(offset, data.content.next_offset_bytes));
     expect(data.content.offset_bytes).toBe(offset);
     expect(Buffer.byteLength(publicMiddle.content)).toBeLessThanOrEqual(1200);
-    expect(publicMiddle.content).not.toContain('Oversized record preview:');
     const historical = await readIntoConversation(f, `${pointer}&v=${accepted.accepted!.source_version}`);
     expect(JSON.parse(historical.content).data.content.content).toContain('A-START');
     expect(historical.record_observations![0]!.observed.selection_kind).toBe('historical');
     expect(readFileSync(selectedFiles[2]!)).toEqual(before[2]);
   });
 
-  it('keeps excerpt exposure when redaction alone fits, then fires only for a changed oversized selection', () => {
+  it('keeps excerpt exposure and fires only for a changed oversized selection', () => {
     const f = fixture([input('status.md', 'effective')]);
     f.store.openRecord('project', 'status.md');
     f.store.editRecord('project', 'status.md', `api_key=${'x'.repeat(40000)}\nEND-A`);
@@ -458,7 +461,8 @@ describe('closed record-context compiler and same-read supplier', () => {
     const row = prompts(first.rows)[0]!;
     expect(row.record_prompt!.reason).toBe('initial');
     expect(row.record_observations![0]!.observed.exposure).toEqual({ kind: 'excerpt' });
-    expect(row.content).toContain('No further middle elision was needed.');
+    expect(row.content).toContain('api_key=');
+    expect(row.content).toContain('Middle omitted: 23633 UTF-8 display bytes.');
     expect(row.content).toContain('END-A');
     f.publish(first.rows);
     expect(prompts(f.prepare().rows)).toEqual([]);
@@ -471,7 +475,7 @@ describe('closed record-context compiler and same-read supplier', () => {
   });
 
   it.each([0, 1, 2, 3, 'unmatched-quote'] as const)(
-    'keeps compiler literal adjacency %s opaque and confidential for initial/changed draft bodies',
+    'keeps compiler literal adjacency %s opaque for initial/changed draft bodies',
     (adjacency) => {
       const f = fixture([input('status.md', 'effective')]);
       const body = `${adjacency === 'unmatched-quote' ? '' : 'Notes\n'}api_key: SYNTHETIC_CANARY\nSafe "quote" \\ path \\n {{recordSelection}} {{> never-expand}}\nFINAL-SAFE-Z`;
@@ -508,15 +512,12 @@ describe('closed record-context compiler and same-read supplier', () => {
         expect(row.record_prompt!.reason).toBe(reason);
         const original = structuredClone(prepared);
         const projected = projectCanonicalConversationRow(row, projectToolInvocation);
-        expect(projected.content).not.toContain('SYNTHETIC_CANARY');
-        expect(projected.content).toContain('FINAL-SAFE-Z');
-        expect(projected.content).toContain('{{recordSelection}} {{> never-expand}}');
+        expect(projected.content).toBe(row.content);
         const prefix = text.slice(text.indexOf('Data: '), text.indexOf('{{recordContent}}'));
         const quoted = projected.content.slice(projected.content.indexOf(prefix) + prefix.length);
-        expect(JSON.parse(quoted)).toContain('FINAL-SAFE-Z');
-        expect(
-          row.content.endsWith(canonicalJson(reason === 'initial' ? body : `${body}\nchanged`)),
-        ).toBe(true);
+        const selected = reason === 'initial' ? body : `${body}\nchanged`;
+        expect(quoted).toBe(canonicalJson(selected));
+        expect(JSON.parse(quoted)).toBe(selected);
         expect(prepared).toEqual(original);
         f.publish(prepared.rows);
         if (reason === 'initial') f.store.editRecord('project', 'status.md', `${body}\nchanged`);
@@ -535,7 +536,8 @@ describe('closed record-context compiler and same-read supplier', () => {
     const row = prompts(prepared.rows)[0]!;
     const before = structuredClone(row);
     f.publish(prepared.rows);
-    const safe = projectCanonicalConversationRow(row, projectToolInvocation);
+    const projected = projectCanonicalConversationRow(row, projectToolInvocation);
+    expect(projected.content).toBe(row.content);
     const binder = globalObservationToolBinders.find((tool) => tool.name === 'read_agent_session')!;
     const bound = binder.bind({
       projectRoot: f.root,
@@ -546,11 +548,13 @@ describe('closed record-context compiler and same-read supplier', () => {
       bound.inputSchema.parse({ session_id: SESSION, section: 'messages', last_n: 10 }),
       new AbortController().signal,
     );
-    expect(JSON.stringify(tail)).not.toContain('SYNTHETIC_CANARY');
-    expect(JSON.stringify(tail)).toContain('FINAL-SAFE-Z');
+    expect(settleToolActionOutcome(tail.providerOutcome).providerResult).toMatchObject({
+      success: true,
+      data: { messages: { items: expect.arrayContaining([projected]) } },
+    });
     await publishThreeGenerationCompactedConversation(f.root);
     const history = readHistoricalConversationSegment(f.root, SESSION, 1);
-    expect(foldHistoricalConversationRows(history.rows).find((r) => r.id === row.id)).toEqual(safe);
+    expect(foldHistoricalConversationRows(history.rows).find((r) => r.id === row.id)).toEqual(projected);
     expect(history.rows.find((r) => r.id === row.id)).toEqual(before);
     const current = foldConversation(f.root, SESSION);
     if (current.segmentContext?.kind !== 'compacted')
@@ -558,7 +562,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     const retained = current.segmentContext.protected_prompts.find(
       (entry) => entry.message.id === row.id,
     )!;
-    expect(retained.message).toEqual(safe);
+    expect(retained.message).toEqual(projected);
     expect(retained.source.segment_version).toBe(1);
     expect(retained.source.row_index).toBe(history.rows.findIndex((r) => r.id === row.id));
     expect(retained.message.record_observations![0]!.observed.selection).toMatchObject({
@@ -602,7 +606,7 @@ describe('closed record-context compiler and same-read supplier', () => {
       .trimEnd()
       .split('\n');
     const envelope = JSON.parse(physical.at(-1)!);
-    expect(envelope).toMatchObject({ version: 13, type: 'conversation-segment' });
+    expect(envelope).toMatchObject({ version: 14, type: 'conversation-segment' });
     expect(envelope.rows[0].kind).toBe('ordinary_segment_genesis');
     expect(envelope.rows.slice(1)).toEqual(prepared.rows);
     expect(f.prepare().rows).toEqual([]);

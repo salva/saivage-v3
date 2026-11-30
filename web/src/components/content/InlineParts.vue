@@ -11,7 +11,7 @@
         v-else-if="part.kind === 'source-file'"
         class="inline-part inline-part-file"
         :title="part.path"
-        :to="{ name: 'files', query: { preview: 'source', path: part.path } }"
+        :to="{ name: 'files', query: { path: part.path, preview: 'source' } }"
       >{{ part.path }}</RouterLink>
       <RouterLink
         v-else-if="part.kind === 'card'"

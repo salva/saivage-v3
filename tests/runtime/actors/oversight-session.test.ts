@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,6 +99,7 @@ function session(
 
 const finalMessage = (): ProviderTurnCompletion => ({
   result: { kind: 'message', content: 'No action needed.' },
+  chatFinishControl: 'absent',
   provider_exchanges: [],
 });
 
@@ -136,6 +138,7 @@ describe('OversightSession owned check settlement', () => {
       const prompts = createPromptTemplateRegistry(workflows);
       const store = new CardService(root, workflows);
       const surface = new BoundAgentToolSet(workflows.oversight.tools).bind({
+        selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
         scope: 'global',
         agentName: workflows.oversight.name,
         projectRoot: root,
@@ -241,8 +244,8 @@ describe('OversightSession owned check settlement', () => {
           result: { kind: 'tool_calls', tool_calls: [{
             id: 'inspect-cards', type: 'function',
             function: { name: 'list_cards', arguments: '{}' },
-          }] }, provider_exchanges: [],
-        };
+          }] }, chatFinishControl: 'absent', provider_exchanges: [],
+        } satisfies ProviderTurnCompletion;
         return finalMessage();
       });
       const createCheck = () =>
@@ -625,8 +628,9 @@ describe('OversightSession owned check settlement', () => {
             { id: 'probe-1', type: 'function', function: { name: 'probe', arguments: '{}' } },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     check = session(root, provider, () => {}, surface);
     await expect(check.run()).resolves.toBe('cancelled');

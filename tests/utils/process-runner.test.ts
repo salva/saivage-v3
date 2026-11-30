@@ -193,9 +193,9 @@ describe('ProcessRunner managed process groups', () => {
     expect(runner.workGcProtection()).toEqual({ retainAll: false, capturePaths: [] });
   });
 
-  it('projects redacted command text while executing the original command', async () => {
+  it('preserves the observed command and executes the same original command', async () => {
     const record = launch('token=synthetic-command-secret ; test "${#token}" -eq 24');
-    expect(record.command).toBe('token=[REDACTED] ; test "${#token}" -eq 24');
+    expect(record.command).toBe('token=synthetic-command-secret ; test "${#token}" -eq 24');
     await expect(runner.waitForSettlement(record.id)).resolves.toMatchObject({ status: 'exited', exitCode: 0 });
     expect(runner.get(record.id)?.command).toBe(record.command);
   });

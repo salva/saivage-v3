@@ -1,4 +1,6 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, expect, it } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { MCP_OPERATOR_CALLER as mcpCaller } from '../../src/mcp/manager-api.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -415,8 +417,9 @@ it('pins a historical selection across real compaction and current advancement, 
       serializeSummaryRequest: deterministicSummarySerialization,
       completeTurn: async () => ({
         result: { kind: 'message', content: 'Covered image and prior text; no delivery proof.' },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      }),
+      } satisfies ProviderTurnCompletion),
       projectProviderExchanges: () => [],
     },
     signal: new AbortController().signal,
@@ -524,7 +527,7 @@ it('uses actual view_image snapshot after mutable source replacement/deletion an
   writeFileSync(join(root, 'source.png'), await png());
   const tool = globalWorkspaceObservationToolBinders
     .find((binder) => binder.name === 'view_image')!
-    .bind({ projectRoot: root, agentName: 'analyst', store: cards, authority: testWorkspaceAuthority() });
+    .bind({ projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst', store: cards, authority: testWorkspaceAuthority() });
   const context = testLlmToolInvocationContext({ sessionId: session, toolName: 'view_image' });
   const produced = await tool.executor(
     { path: 'source.png' },

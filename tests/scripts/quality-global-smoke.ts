@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -14,6 +14,7 @@ const tools = process.env.SAIVAGE_QUALITY_NATIVE_ROOT;
 const scratch = process.env.SAIVAGE_QUALITY_TEST_SCRATCH;
 if (!tools || !scratch || process.env.NODE_DISABLE_COMPILE_CACHE !== '1') throw new Error('Explicit native prerequisites required.');
 const root = mkdtempSync(join(scratch, 'quality-global-'));
+const selectedConfigPath = join(root, 'fixtures/selected-runtime.yaml');
 const toolName = 'code_quality_javascript_eslint';
 const providerRequests: unknown[] = [];
 function captureComposition(name: string, value: unknown) {
@@ -36,7 +37,7 @@ const config = productionTestConfig(providerPort, (config) => {
   const analyst = config.agents[config.analyst_agent]!;
   analyst.capabilities.grants.push({ tools: [toolName, 'code_quality_python_ruff'] });
   analyst.quality_tools = { format_version: 1,
-    [toolName]: { cwd: 'fixtures', native_config: 'fixtures/eslint.config.mjs', source_paths: ['fixtures/defect.js'],
+    [toolName]: { cwd: 'fixtures', native_config: 'fixtures/native-alias.mjs', source_paths: ['fixtures/source-alias.js'],
       exclusions: [], node_binary: process.execPath, eslint_module: 'node_modules/eslint', timeout_ms: 30000, terminate_grace_ms: 100 },
     code_quality_python_ruff: { cwd: 'fixtures', native_config: 'fixtures/ruff.toml', source_paths: ['fixtures/clean.py'],
       exclusions: [], ruff_binary: join(tools, 'venv/bin/ruff'), timeout_ms: 30000, terminate_grace_ms: 100 },
@@ -47,9 +48,14 @@ const config = productionTestConfig(providerPort, (config) => {
 });
 cpSync(join(tools, 'node_modules'), join(root, 'node_modules'), { recursive: true });
 cpSync(join(tools, 'fixtures'), join(root, 'fixtures'), { recursive: true });
+const sourceAlias = join(root, 'fixtures/source-alias.js');
+const nativeAlias = join(root, 'fixtures/native-alias.mjs');
+symlinkSync('defect.js', sourceAlias);
+symlinkSync('eslint.config.mjs', nativeAlias);
 writeProductionConfig(root, config);
 initializeProject(root);
-const app = await startApp({ projectRoot: root, createRuntime: false, analystMode: 'both',
+cpSync(join(root, '.saivage', 'saivage.yaml'), selectedConfigPath);
+const app = await startApp({ projectRoot: root, config: selectedConfigPath, createRuntime: false, analystMode: 'both',
   analystMcpPort: String(mcpPort), analystMcpPrincipal: 'quality-external', analystMcpTools: toolName,
   env: { NODE_ENV: 'test', LOG_LEVEL: 'silent', SAIVAGE_HOST: '127.0.0.1', SAIVAGE_PORT: '0',
     SAIVAGE_API_TOKEN: 'quality-rest-token', SAIVAGE_ANALYST_MCP_TOKEN: 'quality-mcp-token' } });
@@ -114,6 +120,16 @@ try {
   if (noReport.kind !== 'found') throw new Error('Fixture project unavailable');
   assert.equal(noReport.value.projection, null);
   assert.equal(runtime.runtimeApi.getStatus().status, 'stopped');
+  for (const [alias, original] of [[sourceAlias, 'defect.js'], [nativeAlias, 'eslint.config.mjs']] as const) {
+    unlinkSync(alias);
+    symlinkSync(selectedConfigPath, alias);
+    const denied = await client.callTool({ name: toolName, arguments: {} });
+    assert.equal(denied.isError, true);
+    assert.match(JSON.stringify(denied), /unavailable for raw content/);
+    assert.equal(launches, 2, 'Selected-config aliases must not reach the helper.');
+    unlinkSync(alias);
+    symlinkSync(original, alias);
+  }
   writeFileSync(join(root, 'fixtures/eslint.config.mjs'), `import {writeFileSync} from 'node:fs';
 writeFileSync(new URL('./disconnect-entered',import.meta.url),'entered');
 await new Promise(resolve=>setTimeout(resolve,500));

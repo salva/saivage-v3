@@ -13,7 +13,6 @@ import { versionFilename } from '../../src/persistence/canonical-conversation-ar
 import { deriveRequiredModelFacts, selectConversationProtection } from '../../src/contracts/conversation-validation.js';
 import { parseActivationOpenPayload } from '../../src/schemas/index.js';
 import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import {
   appOrigin, closeServer, createServer, initializeProject, listen, offeredToolNames,
   postStartProject, productionTestConfig, readJsonRequest, sendFinalMessage,
@@ -239,8 +238,8 @@ describe('process inline output production composition', () => {
 
       const durableRows = readConversation(projectRoot, 'agent:executor:project').physicalRows;
       const segment = readCurrentConversationSegment(projectRoot, 'agent:executor:project')!;
-      expect(segment.index.format_version).toBe(13);
-      expect(segment.genesis.format_version).toBe(13);
+      expect(segment.index.format_version).toBe(14);
+      expect(segment.genesis.format_version).toBe(14);
       expect(readHistoricalConversationSegment(projectRoot, 'agent:executor:project', 1).rows).toEqual(segment.rows);
       const markers = durableRows.filter(row => row.kind === 'activity' && parseActivationOpenPayload(row.content,row.session_id,row.timestamp));
       expect(markers).toHaveLength(1);
@@ -288,10 +287,10 @@ describe('process inline output production composition', () => {
       expect(JSON.stringify(conversationResponse.body)).not.toContain(`http://127.0.0.1:${providerPort}`);
       expect(conversationResponse.body.entries.find((row: any) => row.id === entryPrompt.id).instruction_origin).toBe('workflow_prompt');
        expect(JSON.parse(conversationResponse.body.entries.find((row: any) => row.id === marker.id).content).instructions).toMatchObject({
-        kind:'prepared',role_text:redactTextForOutbound(firstRequest.messages[0]!.content),node:{node_id:'execute',text:redactTextForOutbound(nodeText)},
+        kind:'prepared',role_text:firstRequest.messages[0]!.content,node:{node_id:'execute',text:nodeText},
       });
       for(const sentinel of ['tok_role_private','tok_node_private']) {
-        expect(JSON.stringify(conversationResponse.body)).not.toContain(sentinel);
+        expect(JSON.stringify(conversationResponse.body)).toContain(sentinel);
         expect(marker.content).toContain(sentinel);
       }
       expect(JSON.stringify(conversationResponse.body)).toContain('ROLE-PUBLIC-SENTINEL');
@@ -346,7 +345,7 @@ describe('process inline output production composition', () => {
         cutoffSourceIndex: rows.length - 1, cutoffMessageId: rows.at(-1)!.id, continuation: { kind: 'between_rounds' },
       });
       expect(readHistoricalConversationSegment(projectRoot, session, 1).rows).toEqual(rows);
-      expect(readCurrentConversationSegment(projectRoot, session)!.genesis.format_version).toBe(13);
+      expect(readCurrentConversationSegment(projectRoot, session)!.genesis.format_version).toBe(14);
       expect(readConversation(projectRoot, session).effectiveRequiredModelFacts).toEqual(facts);
     } finally {
       jest.restoreAllMocks(); syncBuiltinESMExports();

@@ -32,6 +32,7 @@ import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
 import { settleToolResultForConversation } from '../../src/runtime/actors/llm-delivery-log.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 const roots: string[] = [];
 afterEach(() => { while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -40,7 +41,7 @@ const envelopeBytes = (data: unknown): number => Buffer.byteLength(canonicalJson
 const UNICODE = 'Ünïcödé-ßtrïng-🚀-';
 
 function analystSurface(cards: CardService, projectRoot: string, cardTypeVocabulary: readonly string[] = ['project', 'goal', 'code']) {
-  const context = { authority: testWorkspaceAuthority(), cardTypeVocabulary, store: cards, projectRoot, cardId: 'project', sessionId: 'agent:analyst:global', actor: 'analyst', policyAgentName: 'analyst', runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext;
+  const context = { authority: testWorkspaceAuthority(), cardTypeVocabulary, store: cards, projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', sessionId: 'agent:analyst:global', actor: 'analyst', policyAgentName: 'analyst', runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext;
   return buildInvocationSurfaceFixture('analyst', [
     bindToolProvider('card-inspection', cardInspectionToolBinders, { store: cards, authority: broadInspectionAuthority(), cardTypeVocabulary }),
     bindToolProvider('card-version', cardVersionToolBinders, { store: cards, authority: broadInspectionAuthority() }),
@@ -156,7 +157,7 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
     expect(cardSlice).not.toHaveProperty('content');
   });
 
-  it('measures outbound redaction before paging work file content', async () => {
+  it('measures the settled envelope while paging exact work file content', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-work-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -167,11 +168,10 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
 
     const result = await invokeTestTool(surface, 'read', { path: 'work:///tmp/stash/output.log', response_bytes: 2048 });
     expect(envelopeBytes(result.data)).toBeLessThanOrEqual(2048);
-    expect(JSON.stringify(result.data)).not.toContain('secret-token-value');
-    expect(JSON.stringify(result.data)).toContain('[REDACTED]');
+    expect(JSON.stringify(result.data)).toContain('Authorization: Bearer secret-token-value');
   });
 
-  it('bounds a project read by the final post-redaction settled ToolResult bytes', async () => {
+  it('bounds a project read by the final settled ToolResult bytes', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-project-redaction-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -193,8 +193,7 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
 
     expect(Buffer.byteLength(facts.settledResultBytes, 'utf8')).toBeLessThanOrEqual(responseBytes);
     expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
-    expect(facts.settledResultBytes).not.toContain('sk-a');
-    expect(facts.settledResultBytes).toContain('[REDACTED]');
+    expect(facts.settledResultBytes).toContain('sk-a');
   });
 
   it('rejects caps below the documented minimum as input validation', async () => {
@@ -245,16 +244,20 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
     }
     const workspaceContext = { authority: testWorkspaceAuthority(), projectRoot: root, cardId: 'project', actor: 'analyst', policyAgentName: 'analyst', store: new CardService(root), runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext;
     const workspaceSurface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('workspace', analystWorkspaceToolBinders, workspaceContext)]);
-    for (const name of ['read', 'glob', 'grep']) {
+    for (const name of ['glob', 'grep']) {
       const binder = analystWorkspaceToolBinders.find((candidate) => candidate.name === name)!;
       expect(binder).toBeDefined();
       const description = llmToolDefinition(workspaceSurface.tools.get(name)!).function.description;
       expect(description).toContain('lowercase-hex content_hex');
       expect(description).toContain('complete outbound-projected canonical JSON');
+      expect(description).toContain('Copy a non-null page next exactly into position');
+      expect(description).not.toContain('kind:"collection"');
     }
     const readHelp = llmToolDefinition(workspaceSurface.tools.get('read')!).function.description;
-    expect(readHelp).toContain('plaintext UTF-8 TextSlice');
-    expect(readHelp).toContain('TextSlice content is not hex');
+    expect(readHelp).toContain('plaintext UTF-8 TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes}');
+    expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
+    expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
+    expect(readHelp).toContain('complete outbound-projected canonical JSON item. An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}: hex-decode content_hex');
   });
 
   it('observes fresh state between pages without a cursor registry', async () => {

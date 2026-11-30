@@ -112,9 +112,11 @@ Exact command authority is `src/cli.ts`; startup selection is
 `NODE_ENV`, `LOG_LEVEL`, `SAIVAGE_API_TOKEN` are independent environment-only
 inputs. Unset API token intentionally disables auth; set-but-blank or padded token
 fails startup. In [expandable YAML values](../reference/configuration.md#owners-and-selected-input),
-missing `${ENV_VAR}` interpolation becomes empty with redacted
-`Configuration warning: ` diagnostics, not necessarily fatal validation. Correct
-the actual service environment; warnings neither test credentials nor reload config.
+an unset `${ENV_VAR}` expands to an empty string. If configuration loading
+succeeds, `Configuration warning: ` diagnostics name the missing variable
+without printing environment values. Validation can still reject the resulting
+configuration. Correct the actual service environment; warnings neither test
+credentials nor reload config.
 
 ### Child command environment
 

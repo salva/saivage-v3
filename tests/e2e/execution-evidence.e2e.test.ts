@@ -1,10 +1,10 @@
 import { expect, it } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { executionProductionFixture, executionReport } from '../helpers/execution-production-fixture.js';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readProject } from '../../src/tools/project-file-tools.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { cardAcceptedRecordFile } from '../../src/persistence/layout.js';
 import { authoredRecordVersionArtifactSchema } from '../../src/persistence/canonical-record-artifacts.js';
 import { parseOperatorResponse } from '../../src/contracts/operator-api.js';
@@ -53,29 +53,63 @@ it.each([0, 9])(
         });
         const stdout = detail.files.find((file) => file.label === 'stdout')!;
         expect(stdout.source).toBe('capture');
-        const expected =
-          index === 0 ? redactTextForOutbound(executionReport) : 'ACTUAL-HOOK-OUTPUT\n';
+        const expected = index === 0 ? executionReport : 'ACTUAL-HOOK-OUTPUT\n';
         const preview = await request(
           `/api/cards/project/executions/${invocation}/files/${stdout.key}`,
         );
         expect(preview.status).toBe(200);
-        const previewBody = await preview.json();
-        expect(previewBody.content).toBe(expected);
+        const previewBody = parseOperatorResponse('cards.executions.file', 200, await preview.json());
+        expect(previewBody).toEqual({ source: 'capture', content: expected });
         expect(previewBody.content).toContain(marker);
-        expect(previewBody.content).not.toContain('stdout-record-private-canary');
-        if (index === 0) {
-          expect(previewBody.content.startsWith('\uFEFF')).toBe(true);
-          expect(previewBody.content).toContain('\r\n你好\r\n你好世界🌍🚀😀\r\n');
-        }
         const download = await request(
           `/api/cards/project/executions/${invocation}/files/${stdout.key}/download`,
         );
         expect(download.status).toBe(200);
-        expect(download.headers.get('content-disposition')).toContain('attachment');
+        expect(download.headers.get('content-disposition')).toBe('attachment; filename="execution-output.txt"');
+        expect(download.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+        expect(download.headers.get('cache-control')).toBe('no-store');
         // Fetch.text() strips a leading BOM; inspect the actual transmitted bytes instead.
         const downloaded = Buffer.from(await download.arrayBuffer());
         expect(downloaded).toEqual(Buffer.from(expected));
-        expect(downloaded.toString('utf8')).not.toContain('stdout-record-private-canary');
+        if (index !== 0) continue;
+
+        const base = `/api/cards/project/executions/${invocation}/files`;
+        const current = detail.files.find((file) => file.label === 'action-report.txt')!;
+        expect(current.source).toBe('current');
+        const selected = `${base}/${current.key}`;
+        const currentPreview = await request(selected);
+        expect(currentPreview.status).toBe(200);
+        expect(await currentPreview.json()).toEqual({ source: 'current', content: 'mutable action report' });
+        const currentDownload = await request(`${selected}/download`);
+        expect(currentDownload.status).toBe(200);
+        expect(Buffer.from(await currentDownload.arrayBuffer())).toEqual(Buffer.from('mutable action report'));
+
+        const expectRefusal = async (path: string, status: number) => {
+          for (const suffix of ['', '/download']) {
+            const denied = await request(`${path}${suffix}`);
+            expect(denied.status).toBe(status);
+            expect(denied.headers.get('content-disposition')).toBeNull();
+            expect(await denied.text()).not.toContain('PROTECTED-FIXTURE-CONTENT');
+          }
+        };
+        for (const suffix of ['', '/download']) {
+          const unauthorized = await fetch(`${fixture.origin}${selected}${suffix}`);
+          expect(unauthorized.status).toBe(401);
+          expect(unauthorized.headers.get('content-disposition')).toBeNull();
+        }
+        await expectRefusal(`${base}/${list.rows[4]!.row_id}:0`, 404);
+        const currentPath = join(fixture.root, 'action-report.txt');
+        writeFileSync(currentPath, Buffer.alloc(1_048_577, 0x61));
+        await expectRefusal(selected, 413);
+        writeFileSync(currentPath, Buffer.from([0xff, 0x00]));
+        await expectRefusal(selected, 415);
+        unlinkSync(currentPath);
+        const attic = join(fixture.root, '.saivage/repair-attic');
+        mkdirSync(attic, { recursive: true });
+        const protectedPath = join(attic, 'disposable-fixture.txt');
+        writeFileSync(protectedPath, 'PROTECTED-FIXTURE-CONTENT');
+        symlinkSync(protectedPath, currentPath);
+        await expectRefusal(selected, 403);
       }
       expect(fixture.counts().workflowCalls).toBe(2);
       const conversation = readConversation(fixture.root, 'agent:planner:project').physicalRows;
@@ -121,14 +155,12 @@ it.each([['passed', 0, false], ['failed', 9, false], ['timed_out', 0, true]] as 
       expect(readFileSync(capture)).toEqual(Buffer.from(executionReport));
       const current = await get(prefix);
       expect(current.record.accepted.author).toEqual(accepted.author);
-      expect(current.record.accepted.content).toBe(redactTextForOutbound(executionReport));
-      expect(JSON.stringify(current)).not.toContain('stdout-record-private-canary');
+      expect(current.record.accepted.content).toBe(executionReport);
       const file = await get(`/api/files/content?path=${encodeURIComponent('.saivage/cards/project/check-report.md')}`);
-      expect(file.content).toBe(redactTextForOutbound(executionReport));
-      expect(JSON.stringify(file)).not.toContain('stdout-record-private-canary');
+      expect(file.content).toBe(executionReport);
       const history = await get(`${prefix}/versions/1`);
       const diff = await get(`${prefix}/diff?from=1&to=current`);
-      const context = { authority: testWorkspaceAuthority('project'), projectRoot: fixture.root, store: fixture.cards, agentName: 'planner', cardId: 'project' };
+      const context = { authority: testWorkspaceAuthority('project'), projectRoot: fixture.root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store: fixture.cards, agentName: 'planner', cardId: 'project' };
       for (const path of ['record:///check-report.md?card=project', 'record:///check-report.md?card=project&v=1']) {
         expect((await readProject(context, { path })).data).toMatchObject({ content_author: accepted.author });
       }

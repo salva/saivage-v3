@@ -41,20 +41,19 @@ describe('process tool result semantic acceptance', () => {
     expect(() => validateProcessToolResult(result({ [stream]: 'x\n'.repeat(31) }))).toThrow(/30 lines/u);
   });
 
-  it('rejects unstable heads instead of redacting or repairing them', () => {
-    const value = result({ stdout: 'token=synthetic-secret-value' });
-    expect(() => validateProcessToolResult(value)).toThrow(/stdout head is not a complete certified/u);
-    expect(value.stdout).toBe('token=synthetic-secret-value');
-  });
-
-  it.each([
-    'sk-synthetic-secret-value',
-    'token=synthetic-secret-value',
-    'prefix sk-[REDAC',
-  ])('rejects nonstable or uncertified head %p without repair', (stdout) => {
-    const value = result({ stdout });
-    expect(() => validateProcessToolResult(value)).toThrow(/stdout head is not a complete certified/u);
-    expect(value.stdout).toBe(stdout);
+  it('accepts ordinary lookalike text and a formerly unstable suffix unchanged through settlement', () => {
+    const stdout = '\uFEFF🚀 token=ordinary-example sk-[REDAC';
+    const stderr = 'ordinary stderr';
+    const value = result({
+      stdout, stderr, stdout_complete: false,
+      stdout_bytes: Buffer.byteLength(`${stdout} remainder`),
+      stderr_bytes: Buffer.byteLength(stderr),
+    });
+    const validated = validateProcessToolResult(value);
+    expect(validated).toEqual(value);
+    expect(JSON.parse(settledSuccessBytes(validated))).toEqual({ success: true, data: value });
+    expect(() => validateProcessToolResult({ ...value, stdout_complete: 'false' })).toThrow();
+    expect(() => validateProcessToolResult({ ...value, stdout_bytes: String(value.stdout_bytes) })).toThrow();
   });
 
   it.each([
@@ -68,6 +67,8 @@ describe('process tool result semantic acceptance', () => {
     result({ stdout_url: `work:///processes/${ID}/stdout%23.log` }),
     result({ stdout_url: `work:///processes/${ID}%3F/stdout.log` }),
     result({ stdout_url: `work:///cards/card-a%23/processes/${ID}/stdout.log` }),
+    result({ stdout_bytes: -1 }),
+    result({ stderr_bytes: 1.5 }),
   ])('rejects invalid or untruthful process identity/reference data', (value) => {
     expect(() => validateProcessToolResult(value)).toThrow();
   });

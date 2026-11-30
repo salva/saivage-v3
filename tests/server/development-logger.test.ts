@@ -53,10 +53,9 @@ function expectRequestSemantics(report: LoggerReport): void {
 }
 
 function expectSourceSafety(output: string): void {
-  expect(output).toContain('[REDACTED]');
   expect(output).toContain('safe prose');
   expect(output).toContain('more safe prose');
-  for (const marker of ['LOGGER-SYNTHETIC-SECRET', 'LOGGER-QUERY-CREDENTIAL', 'LOGGER-HEADER-CREDENTIAL', 'query_marker']) {
+  for (const marker of ['LOGGER-QUERY-CREDENTIAL', 'LOGGER-HEADER-CREDENTIAL', 'query_marker']) {
     expect(output).not.toContain(marker);
   }
 }
@@ -95,7 +94,7 @@ describe('real server console logger', () => {
     // or a blanket control assertion over nested metadata / all stdout.
     expect(region(visible, field)).toBe(expected);
     expect(visible).toContain('LOGGER-KEY-END: "property-value"');
-    expect(visible).toContain('safe prose token=[REDACTED]\nmore safe prose');
+    expect(visible).toContain('safe prose token=LOGGER-ORDINARY-TEXT\nmore safe prose');
     expectSourceSafety(visible);
   }, 20_000);
 
@@ -121,7 +120,7 @@ describe('real server console logger', () => {
     expect(entries[0][`LOGGER-KEY-BEGIN property-${controls} LOGGER-KEY-END`]).toBe('property-value');
     expect(entries[0].err.message).toBe(`LOGGER-ERR-MESSAGE-BEGIN synthetic-error ${controls} LOGGER-ERR-MESSAGE-END`);
     expect(entries[0].err.stack).toBe(`Error: LOGGER-STACK-BEGIN synthetic-error ${controls}\n    at synthetic-frame\tLOGGER-STACK-END`);
-    expect(entries[1].msg).toBe('safe prose token=[REDACTED]\nmore safe prose');
+    expect(entries[1].msg).toBe('safe prose token=LOGGER-ORDINARY-TEXT\nmore safe prose');
     const incoming = entries.filter((entry) => entry.msg === 'incoming request');
     expect(incoming.map((entry) => entry.req.url)).toEqual(['/logger-probe', '/logger-json', '/logger-error']);
     expect(incoming[0].req).toMatchObject({ method: 'GET', host: 'operator.example' });

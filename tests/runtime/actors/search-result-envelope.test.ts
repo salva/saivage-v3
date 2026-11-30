@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ describe('search result actor/provider envelope', () => {
       writeFileSync(join(root, 'match.txt'), `${contextual} ${'dense '.repeat(90)} needle`, 'utf8');
     }
 
-    const provider = bindToolProvider('workspace', workspaceToolBinders, { authority: testWorkspaceAuthority('project'), projectRoot: root, cardId: 'project', agentName: 'planner', store: new CardService(root) });
+    const provider = bindToolProvider('workspace', workspaceToolBinders, { authority: testWorkspaceAuthority('project'), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: new CardService(root) });
     const surface = buildInvocationSurfaceFixture('planner', [provider]);
     const definition = surface.tools.get(toolName)!;
     const contract = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);

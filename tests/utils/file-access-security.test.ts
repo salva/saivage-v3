@@ -2,14 +2,29 @@ import { describe, expect, it } from '@jest/globals';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { inspectAgentReadPath } from '../../src/workspace/agent-read-path.js';
+import { replacementTempPath } from '../../src/persistence/replace-file.js';
 import {
+  isReplacementTempPath,
   isWriteBlocked,
-  redactCommandForOperator,
   redactOperatorErrorMessage,
   resolveContainedProjectPath,
 } from '../../src/workspace/file-access-security.js';
+
+it('recognizes only the exact replacement basename produced for a v4 UUID', () => {
+  const id = '12345678-1234-4abc-8def-123456789abc';
+  const path = replacementTempPath('/inert/settings.dotted\nname.yaml', id);
+  expect(isReplacementTempPath(path)).toBe(true);
+  for (const ordinary of [
+    '/inert/settings.saivage-tmp',
+    path.replace('-4abc-', '-5abc-'),
+    path.replace('-8def-', '-7def-'),
+    path.replace(id, id.toUpperCase()),
+    `${path}\n`,
+    `${path}/child`,
+    `/inert/..${id}.saivage-tmp`,
+  ]) expect(isReplacementTempPath(ordinary)).toBe(false);
+});
 
 describe('resolveContainedProjectPath', () => {
   it('blocks private observed authority via ordinary agent aliases', () => {
@@ -69,36 +84,6 @@ describe('isWriteBlocked', () => {
     expect(isWriteBlocked('./.saivage/locks/runtime.lock')).toBe(true);
     expect(isWriteBlocked('.saivage/locks')).toBe(false);
     expect(isWriteBlocked('src/app.ts')).toBe(false);
-  });
-});
-
-describe('redaction file-safety behavior', () => {
-  it('redacts synthetic secrets from operator command text', () => {
-    const redacted = redactCommandForOperator('echo token=synthetic-command-secret');
-    expect(redacted).toBe('echo token=[REDACTED]');
-  });
-
-  it('redacts token-shaped literals in arbitrary plain text', () => {
-    const content = 'tokens: sk-live-secret tid=abc123 ghu_deadbeef rt_refresh tok_live_123456';
-    const redacted = redactTextForOutbound(content);
-    expect(redacted).toContain('sk-[REDACTED]');
-    expect(redacted).toContain('tid-[REDACTED]');
-    expect(redacted).toContain('ghu-[REDACTED]');
-    expect(redacted).toContain('rt-[REDACTED]');
-    expect(redacted).toContain('tok-[REDACTED]');
-    expect(redacted).not.toContain('sk-live-secret');
-    expect(redacted).not.toContain('tid=abc123');
-    expect(redacted).not.toContain('ghu_deadbeef');
-    expect(redacted).not.toContain('rt_refresh');
-    expect(redacted).not.toContain('tok_live_123456');
-  });
-
-  it('preserves existing json key redaction behavior', () => {
-    const content = '{"apiKey":"secret","nestedToken":"another","template":"${KEEP_ME}"}';
-    const redacted = redactTextForOutbound(content);
-    expect(redacted).toContain('"apiKey":"[REDACTED]"');
-    expect(redacted).toContain('"nestedToken":"[REDACTED]"');
-    expect(redacted).toContain('"template":"${KEEP_ME}"');
   });
 });
 

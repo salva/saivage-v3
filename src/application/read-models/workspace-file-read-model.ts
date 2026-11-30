@@ -1,14 +1,6 @@
 import { isUtf8 } from 'node:buffer';
-import {
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  realpathSync,
-  statSync,
-  type Stats,
-} from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import {
   buildScopedPathUrl,
   parseScopedPathUrl,
@@ -23,14 +15,18 @@ import {
   isRasterDecodeInputError,
 } from '../../utils/index.js';
 import {
+  classifyCardPathAlias,
   hasParentPathSegment,
   isReadBlocked,
   isRedacted,
+  isReplacementTempPath,
+  isReservedCardPath,
+  isSelectedConfigPath,
+  isWithinReadRoot,
   resolveContainedProjectPath,
   workUrlFromAbsolutePath,
 } from '../../workspace/index.js';
 import { projectEffectiveConfigForOutbound } from '../../config/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import {
   effectiveRecordContent,
   SAIVAGE_CARDS_RELATIVE_DIR,
@@ -63,13 +59,14 @@ interface ResolvedRequestPathBase {
   kind: 'project' | 'work';
   policyRelativePath?: string;
   realTargetProjectRelativePath?: string;
+  realTargetAbsolutePath?: string;
 }
 type ResolvedRequestPath =
   | (ResolvedRequestPathBase & { safe: true; policyRelativePath: string })
   | (ResolvedRequestPathBase & { safe: false; reason: string });
 
 type FilesAdmission =
-  | { kind: 'generic' }
+  | { kind: 'generic'; absolutePath: string; responsePath: string; pathKind: 'project' | 'work' }
   | { kind: 'reserved-card' }
   | { kind: 'rejected'; reason: string; responsePath: string; blockedSource?: true };
 
@@ -78,7 +75,6 @@ type RecordContentRequest =
   | { kind: 'invalid'; error: string };
 
 const CANNOT_RESOLVE_REASON = 'Path cannot be resolved.';
-const MAX_CLASSIFIER_SYMLINK_EXPANSIONS = 40;
 
 function statIfPresent(path: string): Stats | null {
   try {
@@ -92,19 +88,6 @@ function statIfPresent(path: string): Stats | null {
       return null;
     throw error;
   }
-}
-
-function isContainedPath(parent: string, candidate: string): boolean {
-  const rel = relative(parent, candidate);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-function isReservedCardPath(
-  candidate: string,
-  lexicalCardRoot: string,
-  realCardRoot: string,
-): boolean {
-  return isContainedPath(lexicalCardRoot, candidate) || isContainedPath(realCardRoot, candidate);
 }
 
 function decodeTextBuffer(buffer: Buffer): string | null {
@@ -169,86 +152,31 @@ export class WorkspaceFileReadModelService {
     this.canonicalCards = new CanonicalCardFilesReadModel(records);
   }
 
-  private isSelectedConfig(absolutePath: string): boolean {
-    const authorityPath = resolve(this.configAuthority.path);
-    return (
-      absolutePath === authorityPath || realpathSync(absolutePath) === realpathSync(authorityPath)
-    );
+  private isSelectedConfig(absolutePath: string, realPath?: string): boolean {
+    return isSelectedConfigPath(absolutePath, this.configAuthority.path, realPath);
   }
 
-  private resolveRequestedPath(requestedPath: string): ResolvedRequestPath {
-    if (requestedPath.startsWith('work:///')) {
-      let parsed;
-      try {
-        parsed = parseScopedPathUrl(requestedPath, 'work');
-      } catch (err) {
-        return {
-          safe: false,
-          absolutePath: '',
-          responsePath: requestedPath,
-          reason: err instanceof Error ? err.message : String(err),
-          kind: 'work',
-        };
-      }
-      if (
-        parsed.query !== null ||
-        parsed.hadFragment ||
-        buildScopedPathUrl('work', parsed.segments) !== requestedPath
-      )
-        return {
-          safe: false,
-          absolutePath: '',
-          responsePath: requestedPath,
-          reason: 'Invalid work URL.',
-          kind: 'work',
-        };
-      const resolved = resolveContainedProjectPath(
-        this.projectRoot,
-        `${SAIVAGE_WORK_RELATIVE_DIR}/${parsed.segments.join('/')}`,
-      );
-      if (!resolved.safe) {
-        if (!resolved.reason)
-          throw new Error('Unsafe contained path is missing its rejection reason.');
-        return {
-          safe: false,
-          absolutePath: resolved.absolutePath,
-          responsePath: requestedPath,
-          reason: resolved.reason,
-          kind: 'work',
-        };
-      }
-      if (!resolved.relativePath)
-        throw new Error('Safe contained path is missing its project-relative identity.');
-      return {
-        safe: true,
-        absolutePath: resolved.absolutePath,
-        responsePath: requestedPath,
-        policyRelativePath: resolved.relativePath,
-        realTargetProjectRelativePath: resolved.realTargetProjectRelativePath,
-        kind: 'work',
-      };
-    }
-    const resolved = resolveContainedProjectPath(this.projectRoot, requestedPath);
-    if (!resolved.safe) {
-      if (!resolved.reason)
-        throw new Error('Unsafe contained path is missing its rejection reason.');
+  private resolveRequestedPath(
+    admission: Extract<FilesAdmission, { kind: 'generic' }>,
+  ): ResolvedRequestPath {
+    const { responsePath, pathKind: kind } = admission;
+    const resolved = resolveContainedProjectPath(this.projectRoot, admission.absolutePath);
+    if (!resolved.safe)
       return {
         safe: false,
         absolutePath: resolved.absolutePath,
-        responsePath: resolved.relativePath ?? requestedPath,
+        responsePath,
         reason: resolved.reason,
-        kind: 'project',
+        kind,
       };
-    }
-    if (!resolved.relativePath)
-      throw new Error('Safe contained path is missing its project-relative identity.');
     return {
       safe: true,
       absolutePath: resolved.absolutePath,
-      responsePath: resolved.relativePath,
+      responsePath,
       policyRelativePath: resolved.relativePath,
       realTargetProjectRelativePath: resolved.realTargetProjectRelativePath,
-      kind: 'project',
+      realTargetAbsolutePath: resolved.realTargetAbsolutePath,
+      kind,
     };
   }
 
@@ -274,117 +202,25 @@ export class WorkspaceFileReadModelService {
     );
   }
 
-  private isWorkPath(path: {
-    kind: 'project' | 'work';
-    policyRelativePath: string;
-    realTargetProjectRelativePath?: string;
-  }): boolean {
-    const inWorkNamespace = (candidate: string): boolean =>
-      candidate === SAIVAGE_WORK_RELATIVE_DIR ||
-      candidate.startsWith(`${SAIVAGE_WORK_RELATIVE_DIR}/`);
-    return (
-      path.kind === 'work' ||
-      inWorkNamespace(path.policyRelativePath) ||
-      (path.realTargetProjectRelativePath !== undefined &&
-        inWorkNamespace(path.realTargetProjectRelativePath))
-    );
-  }
-
-  private classifyAllowedNonCardAlias(
-    policyRelativePath: string,
-  ): 'generic' | 'reserved-card' | 'indeterminate' {
-    const lexicalProjectRoot = resolve(this.projectRoot);
-    let realProjectRoot: string;
-    try {
-      realProjectRoot = realpathSync(lexicalProjectRoot);
-    } catch {
-      return 'indeterminate';
-    }
-
-    const lexicalCardRoot = resolve(lexicalProjectRoot, SAIVAGE_CARDS_RELATIVE_DIR);
-    const realCardRoot = resolve(realProjectRoot, SAIVAGE_CARDS_RELATIVE_DIR);
-    let expandedPath = resolve(lexicalProjectRoot, policyRelativePath);
-    const expandedPaths = new Set<string>([expandedPath]);
-    const followedLinks = new Set<string>();
-    let expansions = 0;
-
-    for (;;) {
-      if (isReservedCardPath(expandedPath, lexicalCardRoot, realCardRoot)) return 'reserved-card';
-
-      const root = parse(expandedPath).root;
-      const components = relative(root, expandedPath)
-        .split(sep)
-        .filter((component) => component.length > 0);
-      let prefix = root;
-      let restarted = false;
-
-      for (let index = 0; index < components.length; index += 1) {
-        const componentPath = join(prefix, components[index]!);
-        let stat;
-        try {
-          stat = lstatSync(componentPath);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'generic';
-          return 'indeterminate';
-        }
-
-        if (!stat.isSymbolicLink()) {
-          prefix = componentPath;
-          continue;
-        }
-
-        if (expansions >= MAX_CLASSIFIER_SYMLINK_EXPANSIONS || followedLinks.has(componentPath))
-          return 'indeterminate';
-        followedLinks.add(componentPath);
-        expansions += 1;
-
-        let linkDestination: string;
-        try {
-          linkDestination = readlinkSync(componentPath);
-        } catch {
-          return 'indeterminate';
-        }
-        const destination = isAbsolute(linkDestination)
-          ? resolve(linkDestination)
-          : resolve(dirname(componentPath), linkDestination);
-        expandedPath = resolve(destination, ...components.slice(index + 1));
-        if (isReservedCardPath(expandedPath, lexicalCardRoot, realCardRoot)) return 'reserved-card';
-        if (expandedPaths.has(expandedPath)) return 'indeterminate';
-        expandedPaths.add(expandedPath);
-        restarted = true;
-        break;
-      }
-
-      if (!restarted) return 'generic';
-    }
-  }
-
   private admitLexicalProjectPath(
     requestedLexicalPath: string,
     responsePath: string,
-    allowCanonicalCardDispatch: boolean,
+    pathKind: 'project' | 'work',
   ): FilesAdmission {
     if (!requestedLexicalPath)
       return { kind: 'rejected', reason: 'Path is required.', responsePath };
-    if (hasParentPathSegment(requestedLexicalPath)) {
+    if (hasParentPathSegment(requestedLexicalPath))
       return {
         kind: 'rejected',
         reason: 'Path traversal detected. Use of ".." is not allowed.',
         responsePath,
       };
-    }
-
     const projectRoot = resolve(this.projectRoot);
-    const absolutePath = resolve(
-      requestedLexicalPath.startsWith('/')
-        ? requestedLexicalPath
-        : resolve(projectRoot, requestedLexicalPath),
-    );
-    if (!isContainedPath(projectRoot, absolutePath)) {
+    const absolutePath = resolve(projectRoot, requestedLexicalPath);
+    if (!isWithinReadRoot(projectRoot, absolutePath))
       return { kind: 'rejected', reason: 'Path is outside the project root.', responsePath };
-    }
     const rel = relative(projectRoot, absolutePath).split(sep).join('/') || '.';
-    const admittedResponsePath = allowCanonicalCardDispatch ? rel : responsePath;
+    const admittedResponsePath = pathKind === 'project' ? rel : responsePath;
     if (isReadBlocked(rel)) {
       return {
         kind: 'rejected',
@@ -394,20 +230,28 @@ export class WorkspaceFileReadModelService {
       };
     }
 
-    if (rel === SAIVAGE_CARDS_RELATIVE_DIR || rel.startsWith(`${SAIVAGE_CARDS_RELATIVE_DIR}/`)) {
+    if (isReservedCardPath(this.projectRoot, absolutePath)) {
       return { kind: 'reserved-card' };
     }
 
-    const aliasClassification = this.classifyAllowedNonCardAlias(rel);
+    return { kind: 'generic', absolutePath, responsePath: admittedResponsePath, pathKind };
+  }
+
+  private admitAlias(admission: Extract<FilesAdmission, { kind: 'generic' }>): FilesAdmission {
+    const aliasClassification = classifyCardPathAlias(this.projectRoot, admission.absolutePath);
     if (aliasClassification === 'reserved-card') return { kind: 'reserved-card' };
     if (aliasClassification === 'indeterminate')
-      return { kind: 'rejected', reason: CANNOT_RESOLVE_REASON, responsePath };
-    return { kind: 'generic' };
+      return {
+        kind: 'rejected',
+        reason: CANNOT_RESOLVE_REASON,
+        responsePath: admission.responsePath,
+      };
+    return admission;
   }
 
   private admitRequestedPath(requestedPath: string): FilesAdmission {
     if (!requestedPath.startsWith('work:///'))
-      return this.admitLexicalProjectPath(requestedPath, requestedPath, true);
+      return this.admitLexicalProjectPath(requestedPath, requestedPath, 'project');
 
     let parsed;
     try {
@@ -427,7 +271,7 @@ export class WorkspaceFileReadModelService {
       return { kind: 'rejected', reason: 'Invalid work URL.', responsePath: requestedPath };
     }
     const derivedProjectPath = `${SAIVAGE_WORK_RELATIVE_DIR}/${parsed.segments.join('/')}`;
-    return this.admitLexicalProjectPath(derivedProjectPath, requestedPath, false);
+    return this.admitLexicalProjectPath(derivedProjectPath, requestedPath, 'work');
   }
 
   private reservedListResult(requestedPath: string): WorkspaceFilesListResult {
@@ -439,11 +283,12 @@ export class WorkspaceFileReadModelService {
   }
 
   listFiles(requestedPath = '.'): WorkspaceFilesListResult {
-    const admission = this.admitRequestedPath(requestedPath);
+    const lexical = this.admitRequestedPath(requestedPath);
+    const admission = lexical.kind === 'generic' ? this.admitAlias(lexical) : lexical;
     if (admission.kind === 'rejected')
       return { statusCode: 403, body: { error: admission.reason } };
     if (admission.kind === 'reserved-card') return this.reservedListResult(requestedPath);
-    const resolvedPath = this.resolveRequestedPath(requestedPath);
+    const resolvedPath = this.resolveRequestedPath(admission);
     if (!resolvedPath.safe) return { statusCode: 403, body: { error: resolvedPath.reason } };
     if (this.isBlockedPath(resolvedPath))
       return {
@@ -476,9 +321,10 @@ export class WorkspaceFileReadModelService {
         const childAdmission = this.admitLexicalProjectPath(
           lexicalEntryPath,
           lexicalEntryPath,
-          false,
+          'project',
         );
-        if (childAdmission.kind !== 'generic') return [];
+        if (childAdmission.kind !== 'generic' || this.admitAlias(childAdmission).kind !== 'generic')
+          return [];
         const containedEntry = resolveContainedProjectPath(this.projectRoot, lexicalEntryPath);
         if (!containedEntry.safe || !containedEntry.relativePath) return [];
         const entryPolicyPath = {
@@ -579,16 +425,19 @@ export class WorkspaceFileReadModelService {
                 : `${record.currentUrl}&v=${request.version}`,
             size: Buffer.byteLength(effective.content),
             contentType: 'text/markdown',
-            content: redactTextForOutbound(effective.content),
-            redacted: true,
-            sensitivity: 'sensitive-redacted',
+            content: effective.content,
+            redacted: false,
+            sensitivity: 'normal',
             version: effective.version,
             modifiedAt: effective.modifiedAt,
           },
         };
       }
     }
-    const admission = this.admitRequestedPath(requestedPath);
+    const lexical = this.admitRequestedPath(requestedPath);
+    if (imageOnly && lexical.kind === 'generic' && isReplacementTempPath(lexical.absolutePath))
+      return { statusCode: 403, body: { error: 'Raw file content is unavailable.' } };
+    const admission = lexical.kind === 'generic' ? this.admitAlias(lexical) : lexical;
     if (admission.kind === 'rejected') {
       return admission.blockedSource
         ? { statusCode: 403, body: { error: admission.reason, path: admission.responsePath } }
@@ -598,7 +447,7 @@ export class WorkspaceFileReadModelService {
       return imageOnly
         ? { statusCode: 403, body: { error: 'Physical card image access is unavailable.' } }
         : this.reservedContentResult(requestedPath);
-    const resolvedPath = this.resolveRequestedPath(requestedPath);
+    const resolvedPath = this.resolveRequestedPath(admission);
     if (!resolvedPath.safe) return { statusCode: 403, body: { error: resolvedPath.reason } };
     if (this.isBlockedPath(resolvedPath))
       return {
@@ -614,10 +463,17 @@ export class WorkspaceFileReadModelService {
       return { statusCode: 404, body: { error: 'File not found', path: responsePath } };
     if (fileStat.isDirectory())
       return { statusCode: 400, body: { error: 'Path is a directory', path: responsePath } };
-    const textOnly = this.isRedactedPath(resolvedPath) || this.isSelectedConfig(absolutePath);
-    if (imageOnly && textOnly)
-      return { statusCode: 403, body: { error: 'Redacted files are text-only.' } };
-    const maxSize = textOnly ? MAX_FILE_SIZE_BYTES : MAX_IMAGE_SOURCE_BYTES;
+    const shaped =
+      isReplacementTempPath(absolutePath) ||
+      (resolvedPath.realTargetProjectRelativePath !== undefined &&
+        isReplacementTempPath(resolvedPath.realTargetProjectRelativePath));
+    const redactedPath = this.isRedactedPath(resolvedPath);
+    if (imageOnly && shaped)
+      return { statusCode: 403, body: { error: 'Raw file content is unavailable.' } };
+    const selected = this.isSelectedConfig(absolutePath, resolvedPath.realTargetAbsolutePath);
+    if ((imageOnly && selected) || (!selected && (shaped || redactedPath)))
+      return { statusCode: 403, body: { error: 'Raw file content is unavailable.' } };
+    const maxSize = selected ? MAX_FILE_SIZE_BYTES : MAX_IMAGE_SOURCE_BYTES;
     if (fileStat.size > maxSize)
       return {
         statusCode: 413,
@@ -628,8 +484,9 @@ export class WorkspaceFileReadModelService {
           maxSize,
         },
       };
+    if (selected && shaped) return this.selectedConfigContent(responsePath, fileStat.size);
     const rawBuffer = readFileSync(absolutePath);
-    if (!textOnly) {
+    if (!selected) {
       let image;
       try {
         image = await inspectStaticRaster(rawBuffer);
@@ -673,29 +530,30 @@ export class WorkspaceFileReadModelService {
         statusCode: 415,
         body: { error: 'Binary or non-text file cannot be previewed.', path: responsePath },
       };
-    if (this.isSelectedConfig(absolutePath)) {
-      const effective = this.configAuthority.loadEffective();
-      const projected = projectEffectiveConfigForOutbound(effective.config);
-      return {
-        body: {
-          path: responsePath,
-          size: fileStat.size,
-          contentType: 'application/json',
-          content: `${JSON.stringify(projected, null, 2)}\n`,
-          redacted: true,
-          sensitivity: 'sensitive-redacted',
-        },
-      };
-    }
-    const redacted = this.isWorkPath(resolvedPath) || this.isRedactedPath(resolvedPath);
+    if (selected) return this.selectedConfigContent(responsePath, fileStat.size);
     return {
       body: {
         path: responsePath,
         size: fileStat.size,
         contentType: 'text/plain',
-        content: redacted ? redactTextForOutbound(content) : content,
-        redacted,
-        sensitivity: redacted ? 'sensitive-redacted' : 'normal',
+        content,
+        redacted: false,
+        sensitivity: 'normal',
+      },
+    };
+  }
+
+  private selectedConfigContent(path: string, size: number): WorkspaceTextFileContentResult {
+    const effective = this.configAuthority.loadEffective();
+    const projected = projectEffectiveConfigForOutbound(effective.config);
+    return {
+      body: {
+        path,
+        size,
+        contentType: 'application/json',
+        content: `${JSON.stringify(projected, null, 2)}\n`,
+        redacted: true,
+        sensitivity: 'sensitive-redacted',
       },
     };
   }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createServer } from 'node:http';
 import { consumeProviderRequest, ProviderInactivityTimeoutError, ProviderRequestDeadlineError, readBodyTextBestEffort } from '../../src/agents/llm-request-inactivity.js';
+import { PublicationOutcomeUnknownError, type OutboundHttpEvent } from '../../src/contracts/index.js';
 import { controlledResponse, pendingHeaders } from '../helpers/provider-inactivity.js';
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
@@ -93,6 +94,8 @@ describe('request-local inactivity scope', () => {
     const owner = new AbortController();
     const remove = jest.spyOn(owner.signal, 'removeEventListener');
     const failure = new TypeError('independent failure');
+    const mapped = new Error('mapped dispatch failure');
+    const map = jest.fn((_error: unknown) => mapped);
     let effective!: AbortSignal;
     let activity: (() => void) | undefined;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -104,9 +107,13 @@ describe('request-local inactivity scope', () => {
       activity = context.onData;
       if (outcome === 'callback failure') throw failure;
       return context.readText(response);
-    });
+    }, undefined, map);
     if (outcome === 'success') await expect(pending).resolves.toBe('');
-    else await expect(pending).rejects.toBe(failure);
+    else await expect(pending).rejects.toBe(outcome === 'fetch failure' ? mapped : failure);
+    if (outcome === 'fetch failure') {
+      expect(map).toHaveBeenCalledTimes(1);
+      expect(map).toHaveBeenCalledWith(failure);
+    } else expect(map).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledTimes(1);
     activity?.();
     await jest.advanceTimersByTimeAsync(240000);
@@ -165,19 +172,60 @@ describe('request-local inactivity scope', () => {
     jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
       init!.signal!.addEventListener('abort', () => { owner.abort(reason); reject(init!.signal!.reason); }, { once: true });
     }));
-    const pending = consumeProviderRequest('https://test.invalid', {}, owner.signal, async () => '').catch(error => error);
+    const mapped = new Error('mapped dispatch failure');
+    const events: OutboundHttpEvent[] = [];
+    const map = jest.fn((_error: unknown) => {
+      expect(events.at(-1)).toMatchObject({ event: 'outbound_http_terminal', outcome: 'failed', error_code: 'network' });
+      return mapped;
+    });
+    const observation = {
+      context: { service: 'provider', purpose: 'primary', endpoint: 'provider.chat', method: 'POST' } as const,
+      emitter: (event: OutboundHttpEvent) => { events.push(event); },
+    };
+    const pending = consumeProviderRequest('https://test.invalid', {}, owner.signal, async () => '', observation, map).catch(error => error);
     try {
       await jest.advanceTimersByTimeAsync(120000);
       expect(await pending).toBe(reason);
+      expect(map).not.toHaveBeenCalled();
+      expect(events.at(-1)).toMatchObject({ event: 'outbound_http_terminal', outcome: 'cancelled', error_code: 'owner_abort' });
       const otherOwner = new AbortController();
       const unrelated = new TypeError('network fault');
       jest.mocked(fetch).mockImplementation(async () => { otherOwner.abort(reason); throw unrelated; });
-      await expect(consumeProviderRequest('https://test.invalid', {}, otherOwner.signal, async () => '')).rejects.toBe(unrelated);
+      await expect(consumeProviderRequest('https://test.invalid', {}, otherOwner.signal, async () => '', observation, map)).rejects.toBe(mapped);
+      expect(map).toHaveBeenCalledTimes(1);
+      expect(map).toHaveBeenCalledWith(unrelated);
       expect(jest.getTimerCount()).toBe(0);
     } finally {
       owner.abort(new Error('test cleanup'));
       await pending;
     }
+  });
+
+  it.each(['fetch', 'terminal'] as const)('propagates fatal uncertainty from %s before mapping and without cleanup', async stage => {
+    jest.useFakeTimers();
+    const owner = new AbortController();
+    const remove = jest.spyOn(owner.signal, 'removeEventListener');
+    const fatal = new PublicationOutcomeUnknownError();
+    const map = jest.fn((_error: unknown) => new Error('mapped dispatch failure'));
+    const consume = jest.fn(async () => 'unused');
+    const onFinished = jest.fn();
+    const emitter = jest.fn((event: OutboundHttpEvent) => {
+      if (event.event === 'outbound_http_terminal') throw fatal;
+    });
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(stage === 'fetch' ? fatal : new TypeError('network failure'));
+    await expect(consumeProviderRequest('https://test.invalid', {}, owner.signal, consume, {
+      context: { service: 'provider', purpose: 'primary', endpoint: 'provider.chat', method: 'POST' },
+      emitter,
+      onFinished,
+    }, map)).rejects.toBe(fatal);
+    expect(emitter.mock.calls.map(([event]) => event.event)).toEqual(stage === 'fetch'
+      ? ['outbound_http_dispatch']
+      : ['outbound_http_dispatch', 'outbound_http_terminal']);
+    expect(map).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    // Do not advance the virtual clock after injected publication uncertainty.
   });
 
   it('consumes bytes over several windows with Response.text UTF-8/BOM semantics and releases its reader', async () => {

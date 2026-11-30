@@ -30,7 +30,7 @@ Canonical `work:///` Markdown links in current and historical report bodies navi
 to the ordinary Files output view. The renderer validates the scoped URL and maps
 it to a same-origin Files route before HTML sanitization; it does not allow custom
 schemes through the sanitizer. Files still owns authentication, path admission,
-redaction and availability. Invalid/noncanonical work links are not navigable.
+source protection and availability. Invalid/noncanonical work links are not navigable.
 Canonical work links in Markdown and tool presentation preserve filename identity
 by decoding scoped segments once into the native `.saivage/work` path, then encoding
 that path in the Files route query. Encoded filename `#`/`?` never become route
@@ -50,9 +50,11 @@ unchanged. Refresh/reconnect refresh only the current selected source (joining a
 in-flight route read); navigation/unmount cancel superseded preview requests.
 Metadata/Output buttons return to those existing browsers. Current source may
 differ from the indexed excerpt or be missing, blocked, oversized, non-text or
-unauthorized; clicking never refreshes indexing. Source content retains its existing
-read/redaction policy, not arbitrary-secret certification or a promise of retrieval
-excerpt redaction. Generic historical path strings remain unchanged; only
+unauthorized; clicking never refreshes indexing. Protected attribution omits a
+whole shared candidate before membership selection; such loss can starve
+results without output truncation. Admitted new excerpts have `transformed:false`;
+`excerpt_truncated` separately reports clipping. Neither certifies original
+source bytes. Files applies its own source admission. Generic historical path strings remain unchanged; only
 observed-result memberships gain this explicit navigation. Show `exhaustive:false`,
 failed/unavailable channels, candidate/output limits and filtering starvation;
 never display raw native IDs, endpoints, scores, vectors or error payloads.
@@ -95,7 +97,7 @@ Shared JSON and legibility contracts apply across them without changing wire dat
 
 Dedicated JSON data displays share lossless lexical decoration: keys, strings,
 numbers, booleans and null are visually distinguishable, while punctuation and
-plain text retain the normal foreground. The renderer consumes an already safe
+plain text retain the normal foreground. The renderer consumes the received
 public string, never parses, validates, reformats, decodes embedded JSON strings,
 or redacts it. Incomplete or malformed display text remains fully visible.
 Escaped text nodes, not content-derived HTML, classes, links or event handlers,
@@ -108,7 +110,7 @@ structured fields. Decoration is not the sole carrier of value, type or status.
 Above 1,000,000 UTF-16 code units, rendering is exact plain text without tokens;
 this is a highlighting cost bound, not a transport limit or copy truncation.
 Native disclosures, initial open/closed state, focus, labels, owner scrolling,
-redaction and existing copy availability remain unchanged. Noncopyable inspectors
+and existing copy availability remain unchanged. Noncopyable inspectors
 do not gain copy controls.
 
 This contract covers conversation safe-original request/result envelopes and
@@ -246,9 +248,10 @@ result that explicitly reports `unregistered:true` with a containment failure sh
 The `mcp_server_replace` presenter shows the requested server and safely projected
 connection, then recorded `serverName`, `replaced` and `status`: **Definition replaced ·
 not launched** is a definition-publication fact, not readiness or target termination.
-Both registration and replacement suppress arbitrary env values structurally, including
-malformed rejected inputs, and redact URL/command secrets before live or historical
-presentation. Raw definition reads remain denied; no topology editor is added.
+Both registration and replacement suppress declared env values and project the
+HTTP URL slot before live or historical presentation. An unprojectable private
+slot is omitted even on rejected calls. Raw definition reads remain denied;
+no topology editor is added.
 Authenticated strict POST `/api/mcp/servers/:name/scope` (`mcp.scope`) accepts
 `{policy}` and returns `{serverName,policy,updated:true}` through existing GC busy,
 auth and publication-fatal boundaries. It edits dynamic policy only, not YAML.
@@ -437,16 +440,17 @@ work continues; Stop is containment, not evidence that every effect was undone.
   activation, node/ordinal or postcommit hook and committed artifact selection,
   entry/finish times, safe command/cwd/argv, retained inputs/fields, disposition,
   outcome, leader exit/signal/error, timeout/interruption and group/capture facts.
-  Private configuration and environment are not public fields. Text is escaped
-  and outbound-redacted. Detail bounds process starts to 100 and explicitly marks
+  Private configuration and environment are not public fields. Ordinary received
+  text is escaped, not scanned for possible credentials. Detail bounds process starts to 100 and explicitly marks
   omitted starts; it does not infer live invocation status from retained rows.
 - Execution files are selected only by source-row UUID plus reference ordinal:
   `GET /api/cards/:id/executions/:invocationId/files/:fileKey` and
   `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download`.
   No caller-chosen path is admitted. The existing Files owner applies containment,
   alias/attic refusal, confidentiality and bounded UTF-8 text consumption before
-  either preview or download. Both return the same redacted text, never a raw
-  secret/configuration download. Malformed UTF-8, NUL, control-dominated content
+  either preview or download. Preview returns only `source` (`capture` or
+  `current`) and `content`. **Download text** returns the same selected content
+  as a UTF-8 `text/plain` attachment, not a separate raw read. Malformed UTF-8, NUL, control-dominated content
   and images are refused, including otherwise supported ordinary Files rasters;
   missing selected content is unavailable, with no replacement search. Declared
   absent artifacts have no link. Generated artifacts are labeled **mutable current workspace source (not
@@ -700,7 +704,7 @@ configuration, not evidence that a report was published or a verdict accepted.
   sequence, and neither measures work completed. When displayed, record head
   revision and accepted source revision remain distinct.
 - Catalogs contain only retained ordinary card or accepted record entries; totals count entries, not maximum revisions. Current revision need not have a selectable artifact. Loaded catalogs do not veto exact card/record version requests: success or missing selection comes from the server, with selection-local errors preserving current detail. Explicit absent selectors show a local error, never a first-entry/nearest fallback. Current draft is not synthesized into history and has no immutable locator; current record URLs remain reusable, with nullable `accepted_version_url` separately linking latest acceptance.
-- Card diffs tag their target as `{kind:'version',version}` or `{kind:'current',head_id,version_seq,history_version}`. Record current-side diffs tag `head_id` and mutable revision separately from immutable accepted sides. Card detail and current record metadata/content require the exact published head UUID; numeric revisions alone are not current selection identity. Accepted browser resource scopes retain that identity without inventing an immutable draft locator or a new verdict from old reviewer text. Redaction precedes comparison. Files `card.json` projects current head identity/metadata and selected ordinary content; `card.json?v=N` projects exact immutable history. Sizes/hashes/times describe those virtual bytes, never physical heads/history/mailbox files. Previous slots have no UI/browser or ordinary read API and are never a fallback.
+- Card diffs tag their target as `{kind:'version',version}` or `{kind:'current',head_id,version_seq,history_version}`. Record current-side diffs tag `head_id` and mutable revision separately from immutable accepted sides. Card detail and current record metadata/content require the exact published head UUID; numeric revisions alone are not current selection identity. Accepted browser resource scopes retain that identity without inventing an immutable draft locator or a new verdict from old reviewer text. Source-owned projection precedes comparison; ordinary text is not masked. Files `card.json` projects current head identity/metadata and selected ordinary content; `card.json?v=N` projects exact immutable history. Sizes/hashes/times describe those virtual bytes, never physical heads/history/mailbox files. Previous slots have no UI/browser or ordinary read API and are never a fallback.
 - Card history `card`/`final_card` uses the strict minimal outbound card shape: no card `priority`/`urgency` and no nine null-only placeholders (`subtype`, `assigned_to`, `metrics`, `estimate`, `started_at`, `duration_ms`, `status_text_author_session_id`, `latest_self_report`, `metadata`). Lifecycle workflow results identify the actual agent/action executor. Files historical ordinary/tombstone wrappers use format7; current `card-current` remains versionless. Current card presentation and curated tool inspection expose no scheduling priority/urgency controls or fields. Historical opaque tool arguments/results remain recorded facts in safe-original/raw disclosure, not current card objects or inputs re-admitted under current schemas. Provider priority and notification urgency remain separate operational concepts.
 - Accepted provenance displays observed `card_version_seq` separately from `card_history_version` and its immutable ordinary locator. Queue-only current revisions never become fabricated historical URLs. Current draft and latest accepted content remain visibly distinct. Pending-only mailbox reachability promises neither a queue audit nor physical erasure; delivered conversation text remains independently readable, and private mailbox paths/bodies never leak through Files.
 - A lifecycle result is neutrally labeled **Recorded result**, with its summary
@@ -726,22 +730,25 @@ pivot.ui-cards-diff-current-request = {"currentness":{"abortPreviousOwner":true,
 
 ### Recorded preparation and record observations
 
-Prepared format-13 activation evidence uses `activation_id`, `caller`, `card`,
+Prepared activation evidence uses `activation_id`, `caller`, `card`,
 `parent_direction`, `role_text` and `node`. Card ingress records actual activation
 and stable orientation. Globals have null activation/card/parent and a global
 caller. Parent callers retain exact card/session/source-input/call/tool provenance
-and rendered direction. Independently filter text and metadata. Non-model ingress
-is `not_applicable`; missing recording is `unavailable`, never current configuration.
+and rendered direction. The server selects public metadata and returns the selected
+role, node and direction text without scanning it. The **privacy-filtered** label
+refers to field selection and omissions, not screening of retained prose.
+Non-model ingress is `not_applicable`; missing recording is `unavailable`, never
+current configuration.
 
 At the prepared boundary, **Parent activation direction** and **Caller and card
-orientation** disclose complete safe values with full copy. Root/global explicitly
+orientation** disclose complete public values with full copy. Root/global explicitly
 have no parent direction. Source-ordered `record_prompt` is **Recorded workflow
 instruction**, with initial/changed provenance. **Recorded record observations**
 names the owning read/mutation/preparation/prompt, selection/view, accepted/draft/
 absence, and metadata/slice/full_body/reference_only/excerpt exposure. Slice
 coordinates are exact; excerpt is not complete body or a contiguous source interval.
 
-Oversized prompt JSON contains a marked encoded/redacted display preview. Its notice
+Oversized prompt JSON contains a marked encoded display preview. Its notice
 counts omitted display bytes, not source offsets; a versionless link reads latest
 effective content, possibly a newer draft. Decode no fragments and reconstruct no
 omitted history. Full APIs, pagination and immutable links retain their existing
@@ -751,10 +758,10 @@ Compacted descriptors retain original coordinates/time, not fresh timeline entri
 **Inspect immutable record evidence** selects only the recorded accepted locator,
 including backing, not today's record/template or request bytes. Preparation
 descriptors explicitly say full prepared text was not recorded. Public policy omits
-internal hashes, templates and evidence arguments, independently of prose redaction,
+internal hashes, templates and evidence arguments,
 including protected copies/facts. Current/history/protected copy preserves the same
-server-filtered JSON-quoted string, not decoded/raw originals. The browser neither
-decodes nor becomes a redaction owner; canonical history remains unchanged.
+server-projected JSON-quoted string, not decoded/raw originals. The browser
+does not decode or rescan it; canonical history remains unchanged.
 
 ### Segment selection, reading and tool exchanges
 
@@ -925,10 +932,12 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   received public strings through the final character, not reserialized summaries,
   private durable bytes or provider wire. All content and supported links use the
   same source-owned public projection for current and selected history.
-  Recorded workspace locations in Request, safe-original JSON and full copy are
-  server-filtered independently of execution outcome, including rejected calls and
-  calls with no recorded result. These are not unsanitized execution arguments;
-  strict valid record selections and exact evidence/source identities remain usable.
+  Ordinary recorded workspace locations in Request, safe-original JSON and full
+  copy are not scanned for private text. The server explicitly projects private
+  input slots such as `webfetch.url`, including on rejected calls and calls with
+  no recorded result. **Safe original** refers to this public projection, not a
+  guarantee that ordinary values are safe to share. Strict valid record selections
+  and exact evidence/source identities remain usable.
 - `read_agent_session` has a dedicated Result projection for its four returned
   sections. Request names only the supplied `session_id`, `section`, `last_n`,
   `position`, `response_bytes` and, for exact lookup, the complete supplied
@@ -946,7 +955,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   scope flags verbatim; null endpoints, false flags and zero counts stay visible. The
   page **recorded coverage** (`total`, `position`, `returned`, `next`) covers only the
   selected tail transport page. Each diagnostic item is complete JSON; a preview
-  is a redacted UTF-8-safe prefix whose `preview_complete` may be false. The outcome
+  is a UTF-8-safe prefix of the public entry whose `preview_complete` may be false. The outcome
   adds **N earlier diagnostics omitted** when the supplied omitted count is positive
   and **Incomplete previews** when a shown preview is incomplete, even when `next` is
   null. `next:null` exhausts only the selected tail, and an empty selection means zero
@@ -1000,7 +1009,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   without replacing retained history. Copy is the complete safe received instruction
   string. There is no dynamic context, tool definition, private replay, wire body,
   provider/auth configuration, raw original escape hatch, polling or cross-visit cache.
-  Existing operator authentication and post-composition outbound redaction apply.
+  Existing operator authentication and explicit output selection apply.
 - Current content, compacted summary context, retained instructions, and an
   explicitly selected historical segment remain separate; no stitched
   cross-segment transcript. Summary prose is inspectable historical context, not
@@ -1011,7 +1020,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 - Ordinary segments return `segment_context:null`. Compacted current/history REST
   reads and `read_agent_session` share exactly `{kind,source_version,
   covered_through_message_id,summary_text,protected_prompts,required_model_facts,
-  continuation}`. Protected messages retain explicit outbound projection/redaction;
+  continuation}`. Protected messages retain explicit outbound projection;
   their projected extraction coordinates use `segment_version` and `row_index`,
   required-model-fact members retain camelCase, and inherited-continuation
   activation retains snake_case. No recursive key
@@ -1056,7 +1065,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 - The Analyst is shared, not a private browser task. Busy denial preserves
   newer draft edits, is not queued or retried, and browser closure is not
   cancellation. Identity comes from `GET /api/chat`.
-- A local UTF-8 context-limit failure or server redaction-budget HTTP 400 keeps the unsent draft and displays the ordinary send error; neither retries nor submits a no-focus substitute. A newly accepted request by another client captures that client's own route independently.
+- A local UTF-8 context-limit failure or server workspace-context budget HTTP 400 keeps the unsent draft and displays the ordinary send error; neither retries nor submits a no-focus substitute. A newly accepted request by another client captures that client's own route independently.
 - Readiness explanations distinguish settled paused/stopped from other
   lifecycles and never act as HTTP health, a reservation, or an
   operation-specific admission gate.
@@ -1078,8 +1087,8 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 
 - Physical text previews consume complete UTF-8 files up to 1,048,576 raw bytes
   (1 MiB), without truncation. CJK, emoji and other Unicode text are supported;
-  BOM, CRLF, whitespace and trailing newline are preserved subject to outbound
-  redaction. Empty text is valid. Malformed UTF-8, NUL and control-dominated
+  BOM, CRLF, whitespace and trailing newline are preserved in ordinary text.
+  Empty text is valid. Malformed UTF-8, NUL and control-dominated
   content return 415; oversized text returns 413. This is a bounded text heuristic,
   not a promise to recognize every binary format. Canonical virtual card/record
   projections and `record:///` reads retain their separate projection and cap rules.
@@ -1092,6 +1101,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   provided. Canonical exchange evidence remains metadata-only; a private explicit
   `content_filter` observation may coexist with canonical `ok`. Content-policy
   historical refusal counts are not a complete census of internal-summary refusals.
+  A pinned second refusal has a server-computed public marker view, including
+  after reopen; rendered conversation shows fixed synthetic text. The exact
+  private response is not retrieved by the browser.
 
 - Eligible ordinary static PNG/JPEG/WebP are recognized by content and successful
   decode, not extension. `files.content` returns strict image metadata without
@@ -1099,25 +1111,29 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   decodes current bytes and returns their unmodified detected MIME. The shared
   dialog says **Current source**, path and fetched decoded natural dimensions,
   never stale metadata dimensions. Source is bounded to 32 MiB/40M pixels;
-  unsupported/animated/corrupt input has no substitute preview. Existing text,
-  Markdown, JSON and copy/redaction behavior remains unchanged.
+  unsupported/animated/corrupt input has no substitute preview.
 - Both Files reads preserve lexical/resolved-path and canonical-card dispatch
   admission before inspection. Physical conversations, config/auth/private paths,
-  attic and aliases remain refused; redacted credential/config surfaces cannot
+  attic and aliases remain refused as raw sources; credential/config surfaces cannot
   become raw binary. There is no internal storage browser or pixel-redaction promise.
+  After lexical admission, the raw image route refuses a publication-shaped
+  basename before candidate I/O, even for an absent file or directory. Text
+  keeps virtual/config dispatch and ordinary missing/directory outcomes; other
+  selected physical files with a reserved lexical or resolved basename are
+  refused before reading bytes. This is not an existence or listing filter.
 
-- Files JSON display and copy use the exact received safe `content` string under
+- Files JSON display and copy use the exact received `content` string under
   the [shared JSON data-display contract](#shared-json-data-display), not a parsed
   and pretty-printed reconstruction. Whitespace, duplicate keys, escapes and number
-  spelling/precision are preserved. This is projected/redacted received text, not
+  spelling/precision are preserved. This is the received text, not
   a claim to expose private original file bytes. Existing JSON content type,
   `+json` or `.json` path classification is unchanged; text logs remain text.
 
 ### Listing freshness and virtual records
 
 - Files is the canonical virtual-file read-only browser (metadata/output
-  roots, breadcrumbs, `card.json[?v=N]` format reads, typed failures, safe
-  redaction notice). Physical persistence paths are never disclosed. Files
+  roots, breadcrumbs, `card.json[?v=N]` format reads and typed failures).
+  Physical persistence paths are never disclosed. Files
   and previews expose explicit Refresh and permitted resource-local Retry;
   a failed historical read preserves usable listing/current state.
 - Metadata and Output each retain one independent listing observation and a
@@ -1136,11 +1152,18 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   success cannot clear listing error/age. Neither connection nor absence of an
   age warning certifies current file contents or live filesystem watching.
 - Current and historical `record:///` preview HTTP 404 `{error:'workspace_card_not_found',path,card_id}` displays **Card not found**, retaining the requested identity. Existing-card record/content and historical-version misses keep their distinct failures; corruption is not presented as missing-card.
-- Current and exact accepted `record:///` previews receive backend text
-  redaction, including current drafts; authenticated Files access is not a
-  raw-record escape hatch. Redaction flags mean the policy was applied, even
-  when ordinary prose is unchanged. Record-URL size describes source bytes,
-  not necessarily the displayed projected text length.
+- Strict `redacted/sensitivity` pairs are `false/normal` for ordinary text and
+  both record spellings, `false/virtual-card` for structural card JSON,
+  `true/sensitive-redacted` for the selected effective config, and
+  `false/ordinary-image` for images. Only the config pair shows **This effective
+  configuration view masks configured secret fields.** A different protected
+  default YAML is refused, not shown as raw text or substituted with the selected
+  config. The flag identifies the policy, not a text scan.
+- Current and exact accepted `record:///` previews show selected prose; size is
+  source UTF-8 bytes without a Files preview cap. Virtual record spelling admits
+  up to 1 MiB of source and reports returned UTF-8 bytes. Virtual card JSON
+  admits and reports sorted serialized view bytes up to 1 MiB. Card views retain
+  structural omissions rather than displaying physical bytes.
 - Read-only presentation is not a promise of non-mutating backend consumption:
   exact owners may discard a current growing file's proven torn final suffix
   only after full retained-prefix validation. Older conversation segments stay

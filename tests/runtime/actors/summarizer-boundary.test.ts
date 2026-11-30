@@ -1,4 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { validateConversation } from '../../../src/contracts/conversation-validation.js';
 import { agentMessageSchema, type AgentMessage, type ConversationSessionId } from '../../../src/schemas/index.js';
@@ -20,11 +23,16 @@ import {
 } from '../../../src/runtime/actors/compaction/summarizer.js';
 import { internalCompactionSummarySessionId } from '../../../src/contracts/provider-exchange-log.js';
 import { createSequentialRefineAccumulator as createAccumulatorWithoutProgress } from '../../../src/runtime/actors/compaction/refine-accumulator.js';
-import { ProviderTurnFailure, PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, ProviderTurnFailure, PublicationOutcomeUnknownError, throwIfPublicationOutcomeUnknown, type ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { LlmRequestError } from '../../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../../src/contracts/provider-exchange.js';
 import { noCompactionProgress } from '../../helpers/executing-llm-snapshot.js';
 import { openAIResponsesAdapter } from '../../../src/agents/llm-openai-responses-adapter.js';
+import { providerOutcomePresentation } from '../../../src/agents/provider-outcome-presentation.js';
+import { InvocationService } from '../../../src/agents/invocation-service.js';
+import { ProviderRegistry } from '../../../src/agents/provider.js';
+import { MemoryCandidateAvailability } from '../../../src/agents/candidate-availability.js';
+import { DEFAULT_SAIVAGE_CONFIG } from '../../../src/config/system-templates/registry.js';
 
 const createSequentialRefineAccumulator = (args: Omit<Parameters<typeof createAccumulatorWithoutProgress>[0], 'progress'>) => createAccumulatorWithoutProgress({ ...args, progress: noCompactionProgress });
 
@@ -79,11 +87,11 @@ describe('compaction summarizer projection boundary', () => {
     const input = buildSummaryRequestInput({ candidate: CANDIDATE, sourceSessionId: SESSION, instruction: 'summarize', items: [] });
     const admitted = admitSummaryRequest({ serialization: deterministicSummarySerialization(input), ...BUDGET, contextWindowTokens: 100_000, maxOutputTokens: 10_000 });
     if (admitted.kind !== 'admitted') throw new Error('Expected admission');
-    const originalFailure = kind === 'prompt_flag' ? promptPolicyFailure(input.inputId) : new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [errorAttempt(input.inputId)], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) });
+    const originalFailure = kind === 'prompt_flag' ? promptPolicyFailure(input.inputId) : new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [errorAttempt(input.inputId)], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) });
     const exchanges = kind === 'content_filter' ? [okAttempt(input.inputId, 'content_filter')] : originalFailure.provider_exchanges;
     const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
       if (kind !== 'content_filter') throw originalFailure;
-      return { result: { kind: 'message', content: 'FILTERED SENTINEL' }, provider_exchanges: exchanges };
+      return { result: { kind: 'message', content: 'FILTERED SENTINEL' }, provider_exchanges: exchanges, chatFinishControl: 'policy_stop' };
     });
     const projected = jest.fn<SummarizerProviderPort['projectProviderExchanges']>();
     const failure = await invokeSummaryRequest({ input, admitted, signal: new AbortController().signal, summarizerProvider: { ...summarizerProvider(completeTurn), projectProviderExchanges: projected } }).catch((error: unknown) => error);
@@ -103,7 +111,7 @@ describe('compaction summarizer projection boundary', () => {
       const publisher = jest.fn<SummarizerProviderPort['projectProviderExchanges']>(() => { throw misleading; });
       const completeTurn: SummarizerProviderPort['completeTurn'] = async () => {
         if (outcome === 'provider_failure') throw promptPolicyFailure(input.inputId);
-        return { result: { kind: 'message', content: 'summary' }, provider_exchanges: [okAttempt(input.inputId, 'content_filter')] };
+        return { result: { kind: 'message', content: 'summary' }, provider_exchanges: [okAttempt(input.inputId, 'content_filter')], chatFinishControl: 'policy_stop' };
       };
       const failure = await invokeSummaryRequest({ input, admitted, signal: new AbortController().signal, summarizerProvider: { ...summarizerProvider(completeTurn), projectProviderExchanges: publisher } }).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(SummaryEvidencePublicationError);
@@ -119,9 +127,9 @@ describe('compaction summarizer projection boundary', () => {
     const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async (input) => {
       const parsed = await openAIResponsesAdapter.parseSuccess(CANDIDATE, new Response(JSON.stringify({
         id: 'resp-summary', status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
-      }), { status: 200 }), { providerSessionId: 'synthetic-provider-session', inputId: input.inputId, temperature: 0, max_tokens: 2000, contract_id: 'test.v1', contractName: 'test', terminalToolOffered: [], tools: [], tool_choice: 'auto' }, { signal: new AbortController().signal, onData: () => {}, onBodyDisposition: () => {}, readText: (response) => response.text() });
+      }), { status: 200 }), { providerSessionId: 'synthetic-provider-session', inputId: input.inputId, temperature: 0, max_tokens: 2000, contract_id: 'test.v1', contractName: 'test', terminalToolOffered: [], tools: [], tool_choice: 'auto' }, { signal: new AbortController().signal, onData: () => {}, onBodyDisposition: () => {}, readText: (response) => response.text() }, false, providerOutcomePresentation());
       expect(parsed.finishReason).toBe('completed');
-      return { result: parsed.result, provider_exchanges: [errorAttempt(input.inputId), { ...okAttempt(input.inputId, parsed.finishReason), transport: 'openai-responses', attempt_index: 1 }] };
+      return { result: parsed.result, provider_exchanges: [errorAttempt(input.inputId), { ...okAttempt(input.inputId, parsed.finishReason), transport: 'openai-responses', attempt_index: 1 }], chatFinishControl: 'absent' };
     });
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: { ...summarizerProvider(completeTurn), projectProviderExchanges: projected }, budget: BUDGET, signal: new AbortController().signal });
     await expect(accumulator.materializeThrough(rows.length)).resolves.toBe(text);
@@ -137,7 +145,7 @@ describe('compaction summarizer projection boundary', () => {
     const admitted = admitSummaryRequest({ serialization: deterministicSummarySerialization(input), ...BUDGET, contextWindowTokens: 100_000, maxOutputTokens: 10_000 });
     if (admitted.kind !== 'admitted') throw new Error('Test summary request must fit.');
     for (const result of [{ kind: 'message' as const, content: '  native prose  ' }, { kind: 'message' as const, content: '   ' }, { kind: 'tool_calls' as const, tool_calls: [] }]) {
-      const provider = summarizerProvider(async () => ({ result, provider_exchanges: [{ ...okAttempt(input.inputId, transport === 'openai-responses' ? 'completed' : undefined), transport }] }));
+      const provider = summarizerProvider(async () => ({ result, provider_exchanges: [{ ...okAttempt(input.inputId, transport === 'openai-responses' ? 'completed' : undefined), transport }], chatFinishControl: 'absent' }));
       const invocation = invokeSummaryRequest({ input, admitted, summarizerProvider: provider, signal: new AbortController().signal });
       if (result.kind === 'message' && result.content.trim()) await expect(invocation).resolves.toBe('native prose');
       else {
@@ -153,7 +161,7 @@ describe('compaction summarizer projection boundary', () => {
     const admitted = admitSummaryRequest({ serialization: deterministicSummarySerialization(input), ...BUDGET, contextWindowTokens: 100_000, maxOutputTokens: 10_000 });
     if (admitted.kind !== 'admitted') throw new Error('Test summary request must fit.');
     for (const result of [{ kind: 'message' as const, content: '  Chat prose  ' }, { kind: 'message' as const, content: ' ' }, { kind: 'tool_calls' as const, tool_calls: [] }]) {
-      const invocation = invokeSummaryRequest({ input, admitted, summarizerProvider: summarizerProvider(async () => ({ result, provider_exchanges: [okAttempt(input.inputId, finish)] })), signal: new AbortController().signal });
+      const invocation = invokeSummaryRequest({ input, admitted, summarizerProvider: summarizerProvider(async () => ({ result, provider_exchanges: [okAttempt(input.inputId, finish)], chatFinishControl: 'absent' })), signal: new AbortController().signal });
       if (result.kind === 'message' && result.content.trim()) await expect(invocation).resolves.toBe('Chat prose');
       else await expect(invocation).rejects.toBeInstanceOf(SummaryResultValidationError);
     }
@@ -168,7 +176,7 @@ describe('compaction summarizer projection boundary', () => {
   it('delivers every settled result body unchanged to the summarizer under the internal summary identity', async () => {
     const rows = durableRound(SESSION, SOURCE_INPUT_ID);
     const conversation = validateConversation(SESSION, rows);
-    const completeTurn = jest.fn(async (input: Parameters<SummarizerProviderPort['completeTurn']>[0]) => ({ result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [] }));
+    const completeTurn = jest.fn(async (input: Parameters<SummarizerProviderPort['completeTurn']>[0]): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'summary' }, provider_exchanges: [], chatFinishControl: 'absent' }));
     const provider: SummarizerProviderPort = { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn, projectProviderExchanges: jest.fn() };
     await expect(createSequentialRefineAccumulator({
       conversation,
@@ -205,7 +213,7 @@ describe('compaction summarizer projection boundary', () => {
       completeTurn: async (input, admitted) => {
         expect(deterministicSummarySerialization(input).requestSha256).toBe(admitted.requestSha256);
         expect(admitted.serializedRequest).toBe(serializations.at(-1)!.serializedRequest);
-        return { result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [] };
+        return { result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [], chatFinishControl: 'absent' };
       },
       projectProviderExchanges: jest.fn(),
     };
@@ -219,7 +227,7 @@ describe('compaction summarizer projection boundary', () => {
     const conversation = validateConversation(SESSION, rows);
     const providerFailure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [attempt('summary-input')], originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 200, message: 'overloaded' }), candidate: CANDIDATE });
     const projected = jest.fn<SummarizerProviderPort['projectProviderExchanges']>();
-    const emptyCalls = jest.fn(async () => ({ result: { kind: 'message' as const, content: '   ' }, provider_exchanges: [] }));
+    const emptyCalls = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: '   ' }, provider_exchanges: [], chatFinishControl: 'absent' }));
     await expect(createSequentialRefineAccumulator({
       conversation,
       inheritedHistory: null,
@@ -236,7 +244,7 @@ describe('compaction summarizer projection boundary', () => {
       conversation,
       inheritedHistory: null,
       preparedBlocks: [],
-      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [attempt('summary-input')] }), projectProviderExchanges: () => { throw publicationFailure; } },
+      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, provider_exchanges: [attempt('summary-input')], chatFinishControl: 'absent' }), projectProviderExchanges: () => { throw publicationFailure; } },
       budget: BUDGET,
       signal: new AbortController().signal,
     }).materializeThrough(rows.length)).rejects.toMatchObject({ name: 'SummaryEvidencePublicationError', cause: publicationFailure });
@@ -269,7 +277,7 @@ describe('compaction summarizer projection boundary', () => {
       conversation,
       inheritedHistory: null,
       preparedBlocks: [],
-      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: `  ${'x'.repeat(12_001)}  ` }, provider_exchanges: [] }), projectProviderExchanges: jest.fn() },
+      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: `  ${'x'.repeat(12_001)}  ` }, provider_exchanges: [], chatFinishControl: 'absent' }), projectProviderExchanges: jest.fn() },
       budget: BUDGET,
       signal: new AbortController().signal,
     }).materializeThrough(rows.length)).resolves.toBe('x'.repeat(12_001));
@@ -308,7 +316,7 @@ describe('compaction summarizer projection boundary', () => {
 
   it('treats the byte value as a prompt target and accepts complete prose and ordinary phrase use above it', async () => {
     const text = `Recoverable evidence is discussed as ordinary history. ${'é'.repeat(SUMMARY_OUTPUT_TARGET_BYTES)}`;
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: text }, provider_exchanges: [okAttempt('summary-input', 'stop')] }));
+    const completeTurn = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: text }, provider_exchanges: [okAttempt('summary-input', 'stop')], chatFinishControl: 'normal_stop' }));
     const rows = durableRound(SESSION, SOURCE_INPUT_ID);
     const result = await createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn, projectProviderExchanges: jest.fn() }, budget: BUDGET, signal: new AbortController().signal }).materializeThrough(rows.length);
     expect(Buffer.byteLength(result, 'utf8')).toBeGreaterThan(SUMMARY_OUTPUT_TARGET_BYTES);
@@ -324,7 +332,7 @@ describe('compaction summarizer projection boundary', () => {
       { finish: 'tool_calls', kind: 'provider_protocol_error' },
     ] as const;
     for (const entry of cases) {
-      const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'SENTINEL MUST NOT BE USED' }, provider_exchanges: [errorAttempt('transient'), okAttempt('summary-input', entry.finish)] }));
+      const completeTurn = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'SENTINEL MUST NOT BE USED' }, provider_exchanges: [errorAttempt('transient'), okAttempt('summary-input', entry.finish)], chatFinishControl: entry.finish === 'content_filter' ? 'policy_stop' : entry.finish === 'tool_calls' ? 'tool_stop' : 'other' }));
       const failure = await createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: summarizerProvider(completeTurn), budget: BUDGET, signal: new AbortController().signal }).materializeThrough(rows.length).catch((error: unknown) => error);
       if (entry.finish === 'content_filter') {
         expect(failure).toBeInstanceOf(SummaryPolicyRefusalError);
@@ -339,8 +347,8 @@ describe('compaction summarizer projection boundary', () => {
 
     let calls = 0;
     const length = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ++calls === 1
-      ? { result: { kind: 'message' as const, content: 'INCOMPLETE SENTINEL' }, provider_exchanges: [okAttempt('summary-input', 'length')] }
-      : { result: { kind: 'message' as const, content: 'complete corrected summary' }, provider_exchanges: [okAttempt('summary-input-2', 'stop')] });
+      ? { result: { kind: 'message' as const, content: 'INCOMPLETE SENTINEL' }, provider_exchanges: [okAttempt('summary-input', 'length')], chatFinishControl: 'output_limit' }
+      : { result: { kind: 'message' as const, content: 'complete corrected summary' }, provider_exchanges: [okAttempt('summary-input-2', 'stop')], chatFinishControl: 'normal_stop' });
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: summarizerProvider(length), budget: BUDGET, signal: new AbortController().signal });
     await expect(accumulator.materializeThrough(rows.length)).resolves.toBe('complete corrected summary');
     expect(accumulator.correctionCount).toBe(1);
@@ -349,6 +357,94 @@ describe('compaction summarizer projection boundary', () => {
     expect(length.mock.calls[1]![0].inputId).not.toBe(length.mock.calls[0]![0].inputId);
     expect(length.mock.calls[1]![0].providerConversation.messages).toEqual(length.mock.calls[0]![0].providerConversation.messages);
   });
+
+  it.each(['length', 'content_filter', 'unknown-finish', 'tool_calls', 'stop'] as const)(
+    'uses original Chat control when the recorded %s is unavailable',
+    async (finish) => {
+      const root = mkdtempSync(join(tmpdir(), 'redact-summary-'));
+      const diagnosticId = '11111111-1111-4111-8111-111111111122';
+      let publicationUnknown = false;
+      try {
+        mkdirSync(join(root, '.saivage'));
+        const registry = new ProviderRegistry({ ...structuredClone(DEFAULT_SAIVAGE_CONFIG), providers: {
+          test: {
+            models: [CANDIDATE.model], apiKey: finish, baseUrl: 'https://summary.example.test',
+            capabilities: { transportProtocol: 'openai-chat-completions', contextWindowTokens: 100_000, maxOutputTokens: 10_000 },
+          },
+        } });
+        const service = new InvocationService({
+          projectRoot: root, registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS,
+          failedProviderDiagnostics: diagnosticId,
+        });
+        const first = finish === 'stop'
+          ? { tool_calls: [{ id: 'inconsistent-call', type: 'function', function: { name: 'fixture', arguments: '{}' } }] }
+          : { content: `discarded ${finish} prose` };
+        const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+          choices: [{ finish_reason: finish, message: first }], usage: { total_tokens: 17 },
+        }))).mockResolvedValueOnce(new Response(JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { content: 'a fresh correction' } }],
+        })));
+        const publisher = jest.fn<SummarizerProviderPort['projectProviderExchanges']>();
+        const complete = jest.fn<SummarizerProviderPort['completeTurn']>(async (input, _packed, signal) => {
+          if (input.preparedCompaction !== undefined) throw new Error('Expected an unprepared summary invocation.');
+          const admission = service.preparePrimaryRequestAdmission({
+            ...input,
+            modelParams: { temperature: input.modelParams.temperature, maxTokens: SUMMARY_COMPLETION_TOKENS },
+            routePass: { kind: 'ordinary', candidateChain: [CANDIDATE] },
+          });
+          if (admission.kind !== 'admitted') throw new Error('Summary fixture admission failed');
+          return service.executeSummaryWithRecovery(admission, signal);
+        });
+        const rows = durableRound(SESSION, SOURCE_INPUT_ID);
+        const accumulator = createSequentialRefineAccumulator({
+          conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [],
+          summarizerProvider: { ...summarizerProvider(complete), projectProviderExchanges: publisher },
+          budget: BUDGET, signal: new AbortController().signal,
+        });
+        const outcome = await accumulator.materializeThrough(rows.length).catch((error: unknown) => {
+          throwIfPublicationOutcomeUnknown(error);
+          return error;
+        });
+        const inputId = complete.mock.calls[0]![0].inputId;
+        expect(publisher.mock.calls[0]?.[3]).toMatchObject([{
+          status: 'ok', response_status: 200, transport: 'generic', provider: 'test',
+          source_input_id: inputId, attempt_index: 0, finish_reason: null, token_usage: { total_tokens: 17 },
+        }]);
+        const directory = join(root, '.saivage', 'diagnostics', 'failed-provider-requests', diagnosticId);
+        const captures = readdirSync(directory).filter((name) => name.endsWith('.json'));
+        const sent = fetch.mock.calls.map((call) => JSON.parse(call[1]!.body as string));
+        if (finish === 'length') {
+          expect(outcome).toBe('a fresh correction');
+          expect(complete.mock.calls[1]?.[0].inputId).not.toBe(inputId);
+          expect(sent[1].messages[0].content).toContain('6000 UTF-8 bytes');
+          expect(sent[1].messages).not.toContainEqual(expect.objectContaining({ content: 'discarded length prose' }));
+          expect(accumulator.correctionCount).toBe(1);
+          expect(publisher).toHaveBeenCalledTimes(2);
+          expect(captures).toHaveLength(0);
+        } else if (finish === 'content_filter') {
+          expect(outcome).toBeInstanceOf(SummaryPolicyRefusalError);
+          expect(outcome).toMatchObject({ summaryInputId: inputId, cause: { failure: { kind: 'content_policy', providerResponse: '', publicResponseOverride: null } } });
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(publisher).toHaveBeenCalledTimes(1);
+          expect(captures).toHaveLength(1);
+          const capture = JSON.parse(readFileSync(join(directory, captures[0]!), 'utf8'));
+          expect(capture).toMatchObject({ observation: 'provider_refusal_finish_reason', finish_reason: { value: '[REDACTED]' }, http_status: 200 });
+        } else {
+          expect(outcome).toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error', status: 200 } } });
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captures).toHaveLength(0);
+        }
+      } catch (error) {
+        publicationUnknown = error instanceof PublicationOutcomeUnknownError;
+        throw error;
+      } finally {
+        if (!publicationUnknown) {
+          jest.restoreAllMocks();
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    },
+  );
 });
 
 function durableRound(sessionId: ConversationSessionId, sourceInputId: string): AgentMessage[] {

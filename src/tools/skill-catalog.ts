@@ -1,7 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
 import { skillIndexSchema, type SkillIndexEntry, type AgentName } from '../schemas/index.js';
+import {
+  classifyCardPathAlias,
+  isReadBlocked,
+  isRedacted,
+  isReplacementTempPath,
+  isReservedCardPath,
+  isSelectedConfigPath,
+  isWithinReadRoot,
+  looksLikeSecretPath,
+} from '../workspace/index.js';
 
 interface SkillCatalogItem {
   readonly name: string;
@@ -16,7 +26,10 @@ export class SkillCatalog {
   private readonly skillsPath: string;
   private readonly indexPath: string;
 
-  constructor(projectRoot: string) {
+  constructor(
+    private readonly projectRoot: string,
+    private readonly selectedConfigPath: string,
+  ) {
     this.skillsPath = resolve(projectRoot, '.saivage', 'skills');
     this.indexPath = join(this.skillsPath, 'index.json');
   }
@@ -44,8 +57,9 @@ export class SkillCatalog {
     }
 
     try {
-      return { name: entry.name, content: readFileSync(filePath, 'utf8') };
+      return { name: entry.name, content: this.readSource(filePath) };
     } catch (error) {
+      if (error instanceof SkillSourceRefusal) throw error;
       throw new Error(
         `Failed to read skill '${name}' file at ${filePath}: ${errorMessage(error)}`,
         { cause: error },
@@ -56,8 +70,9 @@ export class SkillCatalog {
   private loadIndex(): SkillIndexEntry[] {
     let text: string;
     try {
-      text = readFileSync(this.indexPath, 'utf8');
+      text = this.readSource(this.indexPath);
     } catch (error) {
+      if (error instanceof SkillSourceRefusal) throw error;
       if (isEnoent(error)) return [];
       throw new Error(`Failed to read skill index at ${this.indexPath}: ${errorMessage(error)}`, {
         cause: error,
@@ -79,6 +94,42 @@ export class SkillCatalog {
         cause: parsed.error,
       });
     return parsed.data;
+  }
+
+  private readSource(path: string): string {
+    const protectedPath = (root: string, spelling: string) =>
+      isReplacementTempPath(spelling) ||
+      looksLikeSecretPath(spelling) ||
+      isReservedCardPath(root, spelling) ||
+      (isWithinReadRoot(root, spelling) &&
+        (isReadBlocked(relative(root, spelling)) || isRedacted(relative(root, spelling))));
+    if (path === resolve(this.selectedConfigPath) || protectedPath(this.projectRoot, path))
+      throw new SkillSourceRefusal();
+    if (classifyCardPathAlias(this.projectRoot, path) !== 'generic') throw new SkillSourceRefusal();
+
+    let actual: string;
+    try {
+      actual = realpathSync(path);
+    } catch (error) {
+      if (isEnoent(error)) throw error;
+      throw new SkillSourceRefusal();
+    }
+    let protectedSource: boolean;
+    try {
+      protectedSource =
+        protectedPath(realpathSync(this.projectRoot), actual) ||
+        isSelectedConfigPath(path, this.selectedConfigPath, actual);
+    } catch {
+      throw new SkillSourceRefusal();
+    }
+    if (protectedSource) throw new SkillSourceRefusal();
+    return readFileSync(actual, 'utf8');
+  }
+}
+
+class SkillSourceRefusal extends Error {
+  constructor() {
+    super('Skill source is not permitted.');
   }
 }
 

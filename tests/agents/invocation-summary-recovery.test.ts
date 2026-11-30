@@ -105,7 +105,7 @@ describe('InvocationService internal-summary recovery', () => {
   it.each(['prompt_flag', 'cyber_policy'] as const)('terminates first %s with actual classifier evidence and no second request', async (kind) => {
     const availability = new MemoryCandidateAvailability();
     const markFailed = jest.spyOn(availability, 'markFailed');
-    const original = kind === 'prompt_flag' ? promptPolicyFailure() : providerFailure(new LlmRequestError({ kind: 'content_policy', provider: CANDIDATE.provider, status: 200, message: 'cyber_policy', providerResponse: '' }));
+    const original = kind === 'prompt_flag' ? promptPolicyFailure() : providerFailure(new LlmRequestError({ kind: 'content_policy', provider: CANDIDATE.provider, status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }));
     const service = scriptedService([original, success('summary')], availability);
     const admission = admitted(service);
 
@@ -244,7 +244,7 @@ function providerFailure(originalFailure: LlmRequestError): ProviderTurnFailure 
 }
 
 function success(content: string): ProviderTurnCompletion {
-  return { result: { kind: 'message', content }, provider_exchanges: [attempt('ok')] };
+  return { result: { kind: 'message', content }, chatFinishControl: 'absent', provider_exchanges: [attempt('ok')] };
 }
 
 function attempt(status: 'ok' | 'error'): ProviderExchangeAttempt {

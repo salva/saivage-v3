@@ -29,7 +29,7 @@ import {
   surfaceToolDefinitions,
   type ToolSettlementInput,
 } from '../tools/tool-api.js';
-import { redactTextForOutbound, projectDynamicForOutbound } from '../redaction/index.js';
+import { projectDynamicForOutbound } from '../redaction/index.js';
 import { parseBearer, safeTokenEquals } from './auth-policy.js';
 
 const ANALYST_MCP_PROTOCOL = '2025-11-25';
@@ -75,10 +75,7 @@ export function createAnalystMcpServer(input: {
   onOwnerFailure(error: unknown): void;
 }) {
   const http = Fastify({ logger: false, bodyLimit: BODY_LIMIT });
-  const binding = {
-    ...input.binding,
-    project_name: redactTextForOutbound(input.binding.project_name),
-  };
+  const { binding } = input;
   const path = `/mcp/analyst/${input.binding.project_identity_digest}`;
   const urlHost = input.startup.host.includes(':') ? `[${input.startup.host}]` : input.startup.host;
   const url = new URL(`http://${urlHost}:${input.startup.port}${path}`);

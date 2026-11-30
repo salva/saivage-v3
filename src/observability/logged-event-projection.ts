@@ -1,29 +1,19 @@
 import { loggedEventSchema, type LoggedEvent } from '../schemas/index.js';
-import { projectDynamicForOutbound, redactTextForOutbound } from '../redaction/index.js';
+import { projectDynamicForOutbound } from '../redaction/index.js';
 
 export function projectLoggedEvent(event: LoggedEvent): LoggedEvent {
   const parsed = loggedEventSchema.parse(event);
   switch (parsed.kind) {
     case 'operator_runtime_control':
-      return parsed;
     case 'runtime_diagnostic':
-      return loggedEventSchema.parse({
-        ...parsed,
-        error_message: redactTextForOutbound(parsed.error_message),
-      });
     case 'mcp_tool_invocation':
-      return loggedEventSchema.parse({
-        ...parsed,
-        ...(parsed.error !== undefined ? { error: redactTextForOutbound(parsed.error) } : {}),
-      });
+      return parsed;
     case 'runtime_actionable_error': {
       const actionable = parsed.actionable_error;
       return loggedEventSchema.parse({
         ...parsed,
         actionable_error: {
           ...actionable,
-          message: redactTextForOutbound(actionable.message),
-          nextAction: redactTextForOutbound(actionable.nextAction),
           ...(actionable.currentState !== undefined
             ? { currentState: projectCurrentState(actionable.code, actionable.currentState) }
             : {}),

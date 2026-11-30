@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { providerExchangePayloadSchema, type ProviderExchangePayload } from '../contracts/index.js';
-import { redactTextForOutbound, redactUrl } from '../redaction/index.js';
+import { redactUrl } from '../redaction/index.js';
 
 const commonRequestShape = {
   endpoint: z.string().url(),
@@ -63,7 +63,7 @@ export function projectProviderExchange(
           terminal_conversation_output_id: parsed.terminal_conversation_output_id,
           error: {
             name: parsed.error.name,
-            message: redactTextForOutbound(parsed.error.message),
+            message: parsed.error.message,
             ...(parsed.error.status !== undefined ? { status: parsed.error.status } : {}),
           },
         },

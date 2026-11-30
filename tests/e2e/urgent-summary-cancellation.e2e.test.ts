@@ -303,7 +303,10 @@ describe('offline urgent cancellation through summary, Analyst and HTTP owners',
           expect(stopped).toEqual([]);
           expect(primaryCalls).toBe(2);
           expect(cards.read(leaf.id)!.lifecycle.status).toBe('running');
-          expect(evidence[0]!.data.payload).toMatchObject({ error: { message: actual.message } });
+          expect(evidence[0]!.data.payload).toMatchObject({
+            error: { message: 'Provider request dispatch failed.' },
+          });
+          expect(JSON.stringify(evidence)).not.toContain(actual.message);
           const audits = listControlActions(projectRoot).filter(
             (event) => event.action === 'notification.queue',
           );

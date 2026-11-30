@@ -28,6 +28,43 @@ const sessionId = parseConversationSessionId('agent:planner:project');
 const sourceInputId = '11111111-1111-4111-8111-111111111111';
 const marker = `Authorization: Bearer ${OUTBOUND_RAW_MARKER}`;
 
+it('projects the Webfetch URL and save location independently of admission in complete and retained calls', () => {
+  const siblings = {
+    read_mode: 'not-a-mode',
+    save_as: 'record:///brief.md?card=project',
+    note: 'Independent apiKey: inert-webfetch-value example',
+  };
+  for (const [url, expected] of [
+    ['https://reader:inert-webfetch-value@example.test/path?mode=private#hidden', 'https://%5BREDACTED%5D:%5BREDACTED%5D@example.test/path?[REDACTED]'],
+    ['not a URL with inert-webfetch-value', '[INVALID_URL]'],
+    [{ unexpected: 'inert-webfetch-value' }, '[REDACTED]'],
+  ] as const) {
+    const args = { ...siblings, url };
+    const expectedArgs = { ...siblings, url: expected };
+    const result = { success: false as const, error: 'Rejected' };
+    const complete = { shape: 'complete' as const, identity: identity('webfetch'), arguments: args, result };
+    expect(projectLiveToolInvocation(complete)).toEqual({ ...complete, arguments: expectedArgs });
+    expect(projectToolInvocation(complete)).toEqual({ ...complete, arguments: expectedArgs });
+    const retained = { shape: 'call-row' as const, identity: callIdentity('webfetch'), arguments: JSON.stringify(args) };
+    expect(projectToolInvocation(retained)).toEqual({ ...retained, arguments: JSON.stringify(expectedArgs) });
+  }
+});
+
+it.each([
+  ['webfetch', '[Invalid Webfetch input suppressed]'],
+  ['mcp_server_register', '[Invalid MCP connection input suppressed]'],
+  ['mcp_server_replace', '[Invalid MCP connection input suppressed]'],
+])('omits nonobject and broken %s argument containers without exposing their contents', (toolName, expected) => {
+  for (const value of ['inert-private-argument', ['inert-private-argument'], null]) {
+    const complete = { shape: 'complete' as const, identity: identity(toolName), arguments: value, result: { success: false as const, error: 'Rejected' } };
+    expect(projectLiveToolInvocation(complete)).toEqual({ ...complete, arguments: expected });
+    const retained = { shape: 'call-row' as const, identity: callIdentity(toolName), arguments: JSON.stringify(value) };
+    expect(projectToolInvocation(retained)).toEqual({ ...retained, arguments: expected });
+  }
+  const broken = { shape: 'call-row' as const, identity: callIdentity(toolName), arguments: '{"connection":"inert-private-argument"' };
+  expect(projectToolInvocation(broken)).toEqual({ ...broken, arguments: expected });
+});
+
 it('still projects cardwork call locations separately from an exact settled result receipt', () => {
   const input: ToolInvocationProjectionInput = {
     shape: 'complete',
@@ -39,7 +76,7 @@ it('still projects cardwork call locations separately from an exact settled resu
   };
   for (const project of [projectToolInvocation, projectLiveToolInvocation]) {
     const output = project(input);
-    expect(JSON.stringify(output.arguments)).not.toContain('tok_example_fixture');
+    expect(output.arguments).toEqual(input.arguments);
     expect(output.result).toEqual(input.result);
   }
 });
@@ -71,9 +108,7 @@ it('projects historical and current opaque Start results without reclassifying h
     { success: false, error: 'Root failed', data: { started: false, refusal: { reason: 'root_not_startable', card_id: 'project', card_status: 'failed' }, note: marker } },
   ] as ToolResult[]) {
     const projected = projectToolInvocation({ shape: 'complete', identity: { sessionId, sourceInputId, toolCallId: 'old-start', toolName: 'start_project' }, arguments: {}, result });
-    expect(JSON.stringify(projected)).not.toContain(OUTBOUND_RAW_MARKER);
-    expect(projected.result!.success).toBe(result.success);
-    expect(projected.result!.data).toEqual(JSON.parse(JSON.stringify(result.data).replaceAll(marker, 'Authorization: [REDACTED]')));
+    expect(projected.result).toEqual(result);
     expect(projectToolInvocation(projected)).toEqual(projected);
   }
 });
@@ -98,8 +133,7 @@ it('redacts exact-message query text in live and historical call arguments witho
   const historical = projectToolInvocation(input);
   const live = projectLiveToolInvocation(input);
   expect(historical).toEqual(live);
-  expect(historical).toMatchObject({ arguments: { session_id: sessionId, section: 'message', message_id: 'id token=[REDACTED]' } });
-  expect(JSON.stringify(historical)).not.toContain(OUTBOUND_RAW_MARKER);
+  expect(historical.arguments).toEqual(input.arguments);
   expect(projectToolInvocation(historical)).toEqual(historical);
 });
 
@@ -174,7 +208,7 @@ const validArguments: Record<KnownToolInvocationName, unknown> = {
 
 describe('projectToolInvocation exhaustive identity switch', () => {
   it.each(['code_quality_javascript_eslint', 'code_quality_typescript_eslint', 'code_quality_python_ruff'] as const)(
-    'preserves empty %s requests and evidence links while filtering report/diagnostic secrets', (toolName) => {
+    'preserves empty %s requests, evidence links and exact report/diagnostic text', (toolName) => {
       const path = 'work:///quality/11111111-1111-4111-8111-111111111111/findings.json';
       for (const success of [true, false]) {
         const data = {
@@ -190,22 +224,18 @@ describe('projectToolInvocation exhaustive identity switch', () => {
         const before = JSON.stringify(result);
         const input = { shape: 'complete' as const, identity: identity(toolName), arguments: {}, result };
         // AnalystSession supplies settled.providerResult to the live route.
-        // Exercise the owning redactor rather than feeding raw native data into
-        // a projection whose live input is already settled outbound evidence.
         const settled = settleToolActionOutcome(success ? toolSucceeded(data) : toolFailed(marker, data));
-        expect(settled.settledResultBytes).not.toContain(OUTBOUND_RAW_MARKER);
+        expect(settled.providerResult).toEqual(result);
         expect(settled.settledResultBytes).toContain('omitted findings:2');
         expect(settled.settledResultBytes).toContain(path);
         for (const projected of [projectToolInvocation(input), projectLiveToolInvocation({ ...input, result: settled.providerResult })]) {
           expect(projected).toMatchObject({ arguments: {}, result: { success, data: {
             values: { finding_count: 3, coverage_complete: success }, artifacts: [{ path, size_bytes: 1200 }],
           } } });
-          expect(JSON.stringify(projected)).not.toContain(OUTBOUND_RAW_MARKER);
-          expect(JSON.stringify(projected)).toContain('omitted findings:2');
-          expect(JSON.stringify(projected)).toContain('[REDACTED]');
+          expect(projected.result).toEqual(result);
         }
         const retained = projectToolInvocation({ shape: 'result-row', identity: identity(toolName), result });
-        expect(JSON.stringify(retained)).not.toContain(OUTBOUND_RAW_MARKER);
+        expect(retained.result).toEqual(result);
         expect(JSON.stringify(retained)).toContain(path);
         expect(JSON.stringify(result)).toBe(before);
       }
@@ -218,7 +248,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     const args={collections:['docs'],query:`Locate Authorization: Bearer ${OUTBOUND_RAW_MARKER}`,intent:'balanced',limit:20};
     const input={shape:'complete' as const,identity:identity('query_observed_collections'),arguments:args,result:{success:true as const,data:{collections:[],hits:[],coverage:{exhaustive:false}}}};
     for(const projected of [projectToolInvocation(input),projectLiveToolInvocation(input)]) {
-      expect(JSON.stringify(projected)).not.toContain(OUTBOUND_RAW_MARKER);
+      expect(projected.arguments).toEqual(args);
       expect(JSON.stringify(projected)).toContain('query_observed_collections');
       expect(JSON.stringify(projected)).toContain('exhaustive');
     }
@@ -230,7 +260,9 @@ describe('projectToolInvocation exhaustive identity switch', () => {
         const complete = { shape: 'complete' as const, identity: identity(toolName), arguments: args, result };
         const historical = { shape: 'call-row' as const, identity: callIdentity(toolName), arguments: JSON.stringify(args) };
         for (const projected of [projectToolInvocation(complete), projectLiveToolInvocation(complete), projectToolInvocation(historical)]) {
-          for (const secret of ['opaque-environment-canary', 'command-canary', 'argument-canary', 'password-canary', 'query-canary']) expect(JSON.stringify(projected)).not.toContain(secret);
+          const text = JSON.stringify(projected);
+          for (const secret of ['opaque-environment-canary', 'password-canary', 'query-canary']) expect(text).not.toContain(secret);
+          for (const ordinary of ['command-canary', 'argument-canary']) expect(text).toContain(ordinary);
         }
       }
     }
@@ -246,7 +278,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     ['webfetch', 'save_as', WebfetchInvocationSchema],
   ] as const;
 
-  it.each(locations)('filters valid %s locations independently of outcome and call shape', (toolName, key, schema) => {
+  it.each(locations)('preserves %s location spelling independently of outcome and call shape', (toolName, key, schema) => {
     for (const location of [
       'https://example.invalid/report?access_token=SYNTHETIC_PATH_CANARY',
       'tmp/access_token=SYNTHETIC_PATH_CANARY FINAL-PATH-Z',
@@ -256,10 +288,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       const args = { ...(validArguments[toolName] as object), [key]: location };
       const admitted = schema.parse(args);
       const before = JSON.stringify(args);
-      const expected = { ...admitted, [key]: location.replace('SYNTHETIC_PATH_CANARY', '[REDACTED]') };
-      // Other text fields retain their existing filtering.
-      for (const field of ['content', 'old_string', 'new_string', 'pattern', 'command'])
-        if (field in expected) (expected as Record<string, unknown>)[field] = 'Authorization: [REDACTED]';
+      const expected = { ...admitted, [key]: location };
       if (toolName === 'webfetch') (expected as Record<string, unknown>)['url'] = OUTBOUND_REDACTED_URL;
       for (const result of [{ success: false as const, error: 'Synthetic rejection' }, { success: true as const, data: null }]) {
         const input = { shape: 'complete' as const, identity: identity(toolName), arguments: args, result };
@@ -292,25 +321,24 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     }
   });
 
-  it('filters skill assignments but preserves exact lookup aliases and optional absence', () => {
+  it('preserves exact skill lookup names and optional absence', () => {
     for (const name of ['tok_primary', 'sk-notes', 'access_token=SYNTHETIC_PATH_CANARY FINAL-KEY-Z', 'https://example.invalid/?access_token=SYNTHETIC_PATH_CANARY']) {
       const args = skillInputSchema.parse({ name });
       const input = { shape: 'complete' as const, identity: identity('skill'), arguments: args, result: { success: false as const, error: 'Synthetic missing skill' } };
-      expect(projectLiveToolInvocation(input).arguments).toEqual({ name: name.replace('SYNTHETIC_PATH_CANARY', '[REDACTED]') });
-      expect(projectToolInvocation(input)).toMatchObject({ arguments: name.includes('CANARY') ? { name: name.replace('SYNTHETIC_PATH_CANARY', '[REDACTED]') } : args });
+      expect(projectLiveToolInvocation(input).arguments).toEqual(args);
+      expect(projectToolInvocation(input)).toMatchObject({ arguments: args });
       const call = projectToolInvocation({ shape: 'call-row', identity: callIdentity('skill'), arguments: JSON.stringify(args) });
       if (call.shape !== 'call-row') throw new Error('unexpected shape');
-      expect(JSON.parse(call.arguments)).toEqual({ name: name.replace('SYNTHETIC_PATH_CANARY', '[REDACTED]') });
+      expect(JSON.parse(call.arguments)).toEqual(args);
     }
     expect(projectLiveToolInvocation({ shape: 'complete', identity: identity('skill'), arguments: skillInputSchema.parse({}), result: { success: true } }).arguments).toEqual({});
   });
 
-  it('does not exempt arbitrary work/record schemes or credential-shaped free-form filenames', () => {
+  it('leaves rejected read suggestions unchanged without admitting them as locators', () => {
     for (const path of ['work:///tmp/sk-SYNTHETIC_PATH_CANARY', 'record:///sk-SYNTHETIC_PATH_CANARY?card=not-a-card', 'tmp/sk-SYNTHETIC_PATH_CANARY']) {
       const args = readWorkspaceInputSchema.parse({ path });
       const projected = projectLiveToolInvocation({ shape: 'complete', identity: identity('read'), arguments: args, result: { success: false, error: 'Synthetic rejection' } });
-      expect(JSON.stringify(projected.arguments)).not.toContain('SYNTHETIC_PATH_CANARY');
-      expect(JSON.stringify(projected.arguments)).toContain('sk-[REDACTED]');
+      expect(projected.arguments).toEqual(args);
       expect(args.path).toBe(path);
     }
   });
@@ -325,7 +353,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     for (const toolName of KNOWN_TOOL_INVOCATION_NAMES) {
       const complete = projectToolInvocation({ shape: 'complete', identity: identity(toolName), arguments: validArguments[toolName], result: { success: false, error: marker } });
       expect(complete).toMatchObject({ shape: 'complete', identity: identity(toolName), result: { success: false } });
-      expect(JSON.stringify(complete)).not.toContain(OUTBOUND_RAW_MARKER);
+      expect(complete.result).toEqual({ success: false, error: marker });
 
       const call = projectToolInvocation({ shape: 'call-row', identity: callIdentity(toolName), arguments: JSON.stringify(validArguments[toolName]) });
       expect(call).toMatchObject({ shape: 'call-row', identity: callIdentity(toolName) });
@@ -334,7 +362,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       const result = projectToolInvocation({ shape: 'result-row', identity: identity(toolName), result: { success: false, error: marker } });
       expect(result).toMatchObject({ shape: 'result-row', identity: identity(toolName), result: { success: false } });
       expect(result).not.toHaveProperty('arguments');
-      expect(JSON.stringify(result)).not.toContain(OUTBOUND_RAW_MARKER);
+      expect(result.result).toEqual({ success: false, error: marker });
     }
   });
 
@@ -348,9 +376,8 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     const plannerReopenCall = projectToolInvocation({ shape: 'call-row', identity: callIdentity('reopen_card'), arguments: JSON.stringify({ card_id: 'card-b' }) });
     expect(JSON.parse((plannerReopenCall as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ card_id: 'card-b' });
     expect(complete('reconfigure').arguments).toEqual({ action: 'set_server_setting', key: 'host', value: 'tok_primary' });
-    expect(JSON.stringify(complete('create_card').arguments)).not.toContain(OUTBOUND_RAW_MARKER);
-    expect(JSON.stringify(complete('write').arguments)).not.toContain(OUTBOUND_RAW_MARKER);
-    expect(JSON.stringify(complete('run_command').arguments)).not.toContain(OUTBOUND_RAW_MARKER);
+    for (const name of ['create_card', 'write', 'run_command'] as const)
+      expect(complete(name).arguments).toEqual(validArguments[name]);
     expect(complete('webfetch').arguments).toEqual({
       url: OUTBOUND_REDACTED_URL,
       read_mode: 'text',
@@ -360,9 +387,9 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       save_as: 'record:///brief.md?card=project',
     });
     expect(complete('mcp_tool_call').arguments).toEqual({ serverName: 'ghu_server',
-      bindingId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', toolName: 'rt_tool', args: { apiKey: '[REDACTED]', identity: 'stable_value' } });
+      bindingId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', toolName: 'rt_tool', args: { apiKey: OUTBOUND_RAW_MARKER, identity: 'stable_value' } });
     expect(complete('emit_result').arguments).toMatchObject({ outcome: 'tok_primary' });
-    expect(JSON.stringify(complete('emit_result').arguments)).not.toContain(OUTBOUND_RAW_MARKER);
+    expect(complete('emit_result').arguments).toEqual(validArguments.emit_result);
   });
 
   it('classifies every reconfigure action/key/value branch without rewriting identities', () => {
@@ -383,13 +410,13 @@ describe('projectToolInvocation exhaustive identity switch', () => {
 
   it('keeps unsupported, malformed-JSON, and schema-invalid-known calls readable on distinct paths', () => {
     const unsupported = projectToolInvocation({ shape: 'call-row', identity: callIdentity('future_tool'), arguments: JSON.stringify({ apiKey: 'synthetic-secret-value', id: 'stable_value' }) });
-    expect(JSON.parse((unsupported as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: '[REDACTED]', id: 'stable_value' });
+    expect(JSON.parse((unsupported as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: 'synthetic-secret-value', id: 'stable_value' });
 
     const malformed = projectToolInvocation({ shape: 'call-row', identity: callIdentity('webfetch'), arguments: `{${marker}` });
-    expect((malformed as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments).not.toContain('synthetic-secret-value');
+    expect((malformed as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments).toBe('[Invalid Webfetch input suppressed]');
 
     const invalid = projectToolInvocation({ shape: 'call-row', identity: callIdentity('webfetch'), arguments: JSON.stringify({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' }) });
-    expect(JSON.parse((invalid as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: '[REDACTED]', unexpected: 'stable_value' });
+    expect(JSON.parse((invalid as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' });
     for (const projected of [unsupported, malformed, invalid]) expect(projected).not.toHaveProperty('result');
   });
 
@@ -398,18 +425,18 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       shape: 'result-row', identity: identity('webfetch'),
       result: { success: true, data: { kind: 'text', redacted_url: 'https://tok_primary.example/path?[REDACTED]', status: 200, headers: { etag: 'tok_primary' }, head: 'token=[REDACTED]', head_utf8_bytes: 16, redacted_text_utf8_bytes: 16, fetched_text_utf8_bytes: 42, head_complete: true, fetch_truncated: false, opaque_extension: { apiKey: OUTBOUND_RAW_MARKER, identity: 'stable_value' } } },
     });
-    expect(webfetch).toMatchObject({ result: { success: true, data: { head: 'token=[REDACTED]', head_utf8_bytes: 16, redacted_text_utf8_bytes: 16, fetched_text_utf8_bytes: 42, head_complete: true, fetch_truncated: false, opaque_extension: { apiKey: '[REDACTED]', identity: 'stable_value' } } } });
+    expect(webfetch).toMatchObject({ result: { success: true, data: { head: 'token=[REDACTED]', head_utf8_bytes: 16, redacted_text_utf8_bytes: 16, fetched_text_utf8_bytes: 42, head_complete: true, fetch_truncated: false, opaque_extension: { apiKey: OUTBOUND_RAW_MARKER, identity: 'stable_value' } } } });
     expect(JSON.stringify(webfetch)).not.toContain('synthetic-secret-value');
     expect(webfetch).not.toHaveProperty('arguments');
 
     const mcp = projectToolInvocation({ shape: 'result-row', identity: identity('mcp_tool_call'), result: { success: true, data: { result: { structuredContent: { apiKey: 'synthetic-secret-value', id: 'stable_value' } } } } });
-    expect(mcp).toMatchObject({ result: { success: true, data: { result: { structuredContent: { apiKey: '[REDACTED]', id: 'stable_value' } } } } });
+    expect(mcp).toMatchObject({ result: { success: true, data: { result: { structuredContent: { apiKey: 'synthetic-secret-value', id: 'stable_value' } } } } });
 
     const terminalFailure = projectToolInvocation({ shape: 'result-row', identity: identity('emit_result'), result: { success: false, error: marker, data: { apiKey: 'synthetic-secret-value', reason: 'stable_value' } } });
-    expect(terminalFailure).toMatchObject({ result: { success: false, data: { apiKey: '[REDACTED]', reason: 'stable_value' } } });
+    expect(terminalFailure).toMatchObject({ result: { success: false, error: marker, data: { apiKey: 'synthetic-secret-value', reason: 'stable_value' } } });
 
     const workspace = projectToolInvocation({ shape: 'result-row', identity: identity('read'), result: { success: true, data: { path: 'project:///tok_primary', content: marker, total_lines: 1, truncated: false } } });
-    expect(workspace).toMatchObject({ result: { success: true, data: { path: 'project:///tok-[REDACTED]' } } });
+    expect(workspace).toMatchObject({ result: { success: true, data: { path: 'project:///tok_primary', content: marker } } });
     expect(JSON.stringify(workspace)).not.toContain('synthetic-secret-value');
   });
 
@@ -422,7 +449,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       });
       expect(projected.shape).toBe('result-row');
       expect(projected).not.toHaveProperty('arguments');
-      expect(JSON.stringify(projected)).not.toContain('historical-secret');
+      expect(projected.result).toEqual(fixture.result);
       expect(Array.isArray((projected as Extract<ToolInvocationProjectionInput, { shape: 'result-row' }>).result.data)).toBe(Array.isArray(fixture.result.data));
       if (fixture.toolName === 'glob' || fixture.toolName === 'grep') {
         const originalHex = JSON.stringify(fixture.result).match(/"content_hex":"([0-9a-f]+)"/u)?.[1];
@@ -432,11 +459,11 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     }
   });
 
-  it('uses the same recursive redaction for known and unknown result identities', () => {
+  it('preserves the same opaque data for known and unknown result identities', () => {
     const data = { apiKey: OUTBOUND_RAW_MARKER, nested: [{ prose: marker, stable: 7 }] };
     const known = projectToolInvocation({ shape: 'result-row', identity: identity('emit_result'), result: { success: false, error: marker, data } });
     const unknown = projectToolInvocation({ shape: 'result-row', identity: identity('future_tool'), result: { success: false, error: marker, data } });
-    expect(known).toMatchObject({ result: { success: false, data: { apiKey: '[REDACTED]', nested: [{ stable: 7 }] } } });
+    expect(known).toMatchObject({ result: { success: false, error: marker, data } });
     expect(known.result).toEqual(unknown.result);
   });
 
@@ -448,9 +475,8 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     });
     expect(completeProjection).toMatchObject({
       arguments: { parent: OUTBOUND_IDENTITY },
-      result: { success: true, data: [{ id: 'card-token', title: 'title token=[REDACTED]' }] },
+      result: { success: true, data: [{ id: 'card-token', title: card.title }] },
     });
-    expect(JSON.stringify(completeProjection)).not.toContain(OUTBOUND_RAW_MARKER);
 
     const callProjection = projectToolInvocation({
       shape: 'call-row', identity: callIdentity('list_cards'), arguments: JSON.stringify({ parent: OUTBOUND_IDENTITY }),
@@ -461,15 +487,14 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     const resultProjection = projectToolInvocation({
       shape: 'result-row', identity: identity('list_cards'), result: { success: true, data: [card] },
     });
-    expect(resultProjection).toMatchObject({ result: { data: [{ id: 'card-token', title: 'title token=[REDACTED]' }] } });
+    expect(resultProjection).toMatchObject({ result: { data: [card] } });
     expect(resultProjection).not.toHaveProperty('arguments');
-    expect(JSON.stringify(resultProjection)).not.toContain(OUTBOUND_RAW_MARKER);
   });
 
   it('keeps all rejected call forms shape-independent and never invents the absent side', () => {
     const cases = [
       { toolName: 'unsupported_tok_primary', arguments: { apiKey: OUTBOUND_RAW_MARKER, identity: OUTBOUND_IDENTITY } },
-      { toolName: 'webfetch', arguments: { url: 7, apiKey: OUTBOUND_RAW_MARKER } },
+      { toolName: 'webfetch', arguments: { url: { unexpected: OUTBOUND_RAW_MARKER }, note: 'neighbor' } },
     ] as const;
     for (const fixture of cases) {
       const completeProjection = projectToolInvocation({
@@ -477,19 +502,21 @@ describe('projectToolInvocation exhaustive identity switch', () => {
         result: { success: false, error: OUTBOUND_TEXT_MARKER },
       });
       expect(completeProjection).toMatchObject({ shape: 'complete', identity: { toolName: fixture.toolName }, result: { success: false } });
-      expect(JSON.stringify(completeProjection)).not.toContain(OUTBOUND_RAW_MARKER);
+      const expected = fixture.toolName === 'webfetch' ? { url: '[REDACTED]', note: 'neighbor' } : fixture.arguments;
+      expect(completeProjection.arguments).toEqual(expected);
 
       const callProjection = projectToolInvocation({
         shape: 'call-row', identity: callIdentity(fixture.toolName), arguments: JSON.stringify(fixture.arguments),
       });
       expect(callProjection).not.toHaveProperty('result');
-      expect(JSON.stringify(callProjection)).not.toContain(OUTBOUND_RAW_MARKER);
+      if (callProjection.shape !== 'call-row') throw new Error('Unexpected call shape.');
+      expect(JSON.parse(callProjection.arguments)).toEqual(expected);
 
       const resultProjection = projectToolInvocation({
         shape: 'result-row', identity: identity(fixture.toolName), result: { success: false, error: OUTBOUND_TEXT_MARKER },
       });
       expect(resultProjection).not.toHaveProperty('arguments');
-      expect(JSON.stringify(resultProjection)).not.toContain(OUTBOUND_RAW_MARKER);
+      expect(resultProjection.result).toEqual({ success: false, error: OUTBOUND_TEXT_MARKER });
     }
 
     const malformed = projectToolInvocation({
@@ -499,7 +526,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     expect(JSON.stringify(malformed)).not.toContain(OUTBOUND_RAW_MARKER);
   });
 
-  it('keeps a historical bounded read_agent_session wrapper opaque while recursively redacting it', () => {
+  it('keeps historical read_agent_session wrappers and their serialized contents opaque', () => {
     const projected = projectToolInvocation({
       shape: 'result-row', identity: identity('read_agent_session'), result: { success: true, data: {
         session: { id: 'agent:planner:project', agent_name: 'planner', session_scope: 'card', card_id: 'project', status: 'inactive', started_at: '2026-07-22T10:00:00.000Z', model: 'sk-model' },
@@ -511,7 +538,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
         }],
       } },
     });
-    expect(JSON.stringify(projected)).not.toContain('synthetic-secret-value');
+    expect(JSON.stringify(projected)).toContain('synthetic-secret-value');
     expect(JSON.stringify(projected)).toContain('stable_value');
   });
 });

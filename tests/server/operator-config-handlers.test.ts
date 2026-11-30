@@ -4,12 +4,48 @@ import { buildConfigOperatorContractHandlers } from '../../src/server/routes/ope
 import { recordControlAction } from '../../src/persistence/control-action-audit.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Fastify from 'fastify';
+import { createEventLog } from '../../src/observability/index.js';
+import { AuthPolicy } from '../../src/server/auth-policy.js';
+import { ContractRuntime } from '../../src/server/contract-runtime.js';
+import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 
 describe('config.get outbound projection', () => {
-  it('redacts credential-shaped missing names and env values without console side effects', () => {
+  it('fails closed on selected YAML syntax without exposing the faulty line', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-config-handler-'));
+    const fastify = Fastify({ logger: false });
+    try {
+      const configAuthority = createTestConfigAuthority(root);
+      const source = 'providers: {test: {apiKey: inert-rest-value, apiKey: inert-rest-value}}\n';
+      writeFileSync(configAuthority.path, source);
+      const handler = buildConfigOperatorContractHandlers({
+        projectRoot: root,
+        configAuthority,
+        providerRoutingReadModelProvider: () => { throw new Error('providers.list is not under test'); },
+      })['config.get'];
+      expect(() => handler({} as never)).toThrow(/^Configuration YAML syntax invalid at line 1, column \d+\.$/);
+      new ContractRuntime({
+        authPolicy: new AuthPolicy({ apiToken: 'inert-config-route-test' }),
+        eventLogger: createEventLog(root),
+        fatalPort: testApplicationFatalPort,
+      }).mount(fastify, { 'config.get': configOperatorApiContracts['config.get'] }, { 'config.get': handler });
+      const response = await fastify.inject({
+        method: 'GET', url: '/api/config', headers: { authorization: 'Bearer inert-config-route-test' },
+      });
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ error: 'InternalServerError', message: 'Internal server error' });
+      expect(response.body).not.toContain('inert-rest-value');
+      expect(readFileSync(configAuthority.path, 'utf8')).toBe(source);
+    } finally {
+      await fastify.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reports only missing names and omits selected env values without console side effects', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-config-warning-'));
     const diagnostics = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -27,14 +63,12 @@ describe('config.get outbound projection', () => {
       const parsed = ConfigGetResponseSchema.parse(response.body);
       expect(parsed.warnings).toEqual([
         "Environment variable 'MISSING_VALUE' is not set.",
-        "Environment variable 'ghp-[REDACTED]' is not set.",
-        "Environment variable 'github_pat-[REDACTED]' is not set.",
-        "Environment variable 'AKIA-[REDACTED]' is not set.",
+        "Environment variable 'ghp_SyntheticWarningName123' is not set.",
+        "Environment variable 'github_pat_SyntheticWarningName123' is not set.",
+        "Environment variable 'AKIA1234567890ABCDEF' is not set.",
       ]);
       const outbound = JSON.stringify(parsed);
-      for (const secret of ['distinctive-synthetic-rest-env-value', 'ghp_SyntheticWarningName123', 'github_pat_SyntheticWarningName123', 'AKIA1234567890ABCDEF']) {
-        expect(outbound).not.toContain(secret);
-      }
+      expect(outbound).not.toContain('distinctive-synthetic-rest-env-value');
       expect(diagnostics).not.toHaveBeenCalled();
     } finally {
       diagnostics.mockRestore();

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +26,7 @@ afterEach(() => {
 });
 
 function complete(result: LlmCompleteResult): ProviderTurnCompletion {
-  return { result, provider_exchanges: [] };
+  return { result, chatFinishControl: 'absent', provider_exchanges: [] };
 }
 function tool(id: string, name: string, args: object): LlmCompleteResult {
   return {
@@ -71,6 +72,7 @@ function runtime(
   provider: import('../../src/runtime/actors/llm-actor.js').LLMProviderPort,
 ): ReturnType<typeof createSupervisorRuntimeApi> {
   return createSupervisorRuntimeApi({
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
     retrieval: createObservedCollections(projectRoot),
     fatalPort: testApplicationFatalPort,
     ...testAutonomousCompaction,

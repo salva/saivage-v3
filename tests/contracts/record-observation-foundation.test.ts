@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,7 +37,7 @@ function project() {
   const projectRoot = mkdtempSync(join(tmpdir(), 'record-observation-foundation-'));
   roots.push(projectRoot); initProjectTree(projectRoot);
   const store = new CardService(projectRoot);
-  return { authority: testWorkspaceAuthority('project'), projectRoot, store, agentName: 'planner' as const, cardId: 'project' };
+  return { authority: testWorkspaceAuthority('project'), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, agentName: 'planner' as const, cardId: 'project' };
 }
 function policy() {
   const resultPolicyTemplate = OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE;
@@ -57,7 +58,7 @@ function prompt(id: string, observed: RecordSelectionObservation, key?: string):
 }
 
 describe('owning record observations', () => {
-  it('retains actual stdout-author reads and old opaque writer facts through conversation12 history, public/provider projection and compaction', async () => {
+  it('retains actual stdout-author reads and old opaque writer facts through conversation14 history, public/provider projection and compaction', async () => {
     const ctx = project();
     const content = 'Factual captured output\napi_key: nested-private-canary';
     const author = { kind: 'action-output' as const, operation: 'shell.run', contract_version: 1 as const,
@@ -91,15 +92,17 @@ describe('owning record observations', () => {
     ] as const) {
       const args = { path, metadata_only };
       const row = add(id, args, { kind: 'executed', execution: await binder.executor(args, new AbortController().signal) });
-      expect(JSON.parse(row.content).data.content_author).toEqual(author);
-      expect(row.content).not.toContain('nested-private-canary');
+      const { data } = JSON.parse(row.content);
+      expect(data.content_author).toEqual(author);
+      if (metadata_only) expect(data).not.toHaveProperty('content');
+      else expect(data.content.content).toBe(content);
       expect(row.record_observations![0]!.observed).toMatchObject({ selection_kind: id.startsWith('historical') ? 'historical' : 'current', selection: { kind: 'accepted', version: 1 } });
       expect(row.record_observations![0]!.observed).not.toHaveProperty('author');
     }
     appendConversationBatch({ projectRoot: ctx.projectRoot }, rows);
     const source = readConversation(ctx.projectRoot, SESSION);
     expect(source.physicalRows).toEqual(rows);
-    expect(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 1).genesis.format_version).toBe(13);
+    expect(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 1).genesis.format_version).toBe(14);
     const request = openAIChatAdapter.buildRequestBody({ candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, systemPrompt: 'Record facts.',
       providerConversation: providerConversationProjection(source, []),
       options: { providerSessionId: 'record-proof', inputId: INPUT, temperature: 0, max_tokens: 512, contract_id: 'record-proof', contractName: 'record-proof', terminalToolOffered: [], tools: [], tool_choice: 'auto' },
@@ -120,7 +123,7 @@ describe('owning record observations', () => {
     expect(retained.rows).toEqual(rows);
     expect(JSON.parse(foldHistoricalConversationRows(retained.rows)[1]!.content).data).toEqual(oldData);
     const genesis = readHistoricalConversationSegment(ctx.projectRoot, SESSION, 2).genesis;
-    expect(genesis.format_version).toBe(13);
+    expect(genesis.format_version).toBe(14);
     expect(segmentContext(genesis)!.required_model_facts.latestRecordObservations).toHaveLength(facts.latestRecordObservations.length);
     expect(() => providerConversationProjection(compacted, [])).not.toThrow();
   });
@@ -144,14 +147,14 @@ describe('owning record observations', () => {
     expect(ctx.store.diffRecordVersions('project', 'status.md', { from: 1, to: 2 })).toMatchObject({ kind: 'found', value: { from: { revision: null, headId: null }, to: { revision: null, headId: null }, target: { kind: 'version', version: 2 } } });
     expect(ctx.store.diffRecordVersions('project', 'status.md', { from: 1, to: 'current' })).toMatchObject({ kind: 'found', value: { target: { kind: 'current', revision: second.revision, head_id: second.headId } } });
   });
-  it('carries baseline0 and draft0/target1 through real reads, nested results and compacted latest facts at conversation12', async () => {
+  it('carries baseline0 and draft0/target1 through real reads, nested results and compacted latest facts at conversation14', async () => {
     const ctx = project(); ctx.store.initializeRecord('project', 'status.md', () => 'Non-authored starter');
     const binder = workspaceToolBinders.find(t => t.name === 'read')!.bind(ctx);
     const execution = await binder.executor({ path: 'record:///status.md?card=project' }, new AbortController().signal);
     const nested = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: 'baseline-read', tool_name: 'read', resultPolicy: policy(), settlement: { kind: 'executed', execution } });
     expect(nested.message.record_observations![0]!.observed.selection).toMatchObject({ kind: 'baseline', version: 0 });
     expect(() => conversationSegmentEnvelopeSchema.parse({ version: 11, type: 'conversation-segment', rows: [nested.message] })).toThrow();
-    expect(conversationSegmentEnvelopeSchema.parse({ version: 13, type: 'conversation-segment', rows: [nested.message] }).version).toBe(13);
+    expect(conversationSegmentEnvelopeSchema.parse({ version: 14, type: 'conversation-segment', rows: [nested.message] }).version).toBe(14);
     ctx.store.openRecord('project', 'status.md');
     const read = await readProject(ctx, { path: 'record:///status.md?card=project', metadata_only: true });
     const observed = read.record_observations[0]!;
@@ -165,16 +168,16 @@ describe('owning record observations', () => {
     publishCompactedConversationSegment({ projectRoot: ctx.projectRoot }, SESSION, { identity: { genesisId: randomUUID(), entryId, segmentVersion: 2, timestamp: TS, filename: versionFilename(2, entryId) }, history, cutoffSourceIndex: 0, cutoffMessageId: row.id, continuation: { kind: 'between_rounds' } });
     expect(readConversation(ctx.projectRoot, SESSION).effectiveRequiredModelFacts.latestRecordObservations[0]!.observation.observed.selection).toEqual(observed.selection);
     const genesis = readHistoricalConversationSegment(ctx.projectRoot, SESSION, 2).genesis;
-    expect(conversationSegmentEnvelopeSchema.parse({ version: 13, type: 'conversation-segment', rows: [genesis] }).version).toBe(13);
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 13, type: 'conversation-segment', rows: [{ ...genesis, format_version: 12 }] })).toThrow();
+    expect(conversationSegmentEnvelopeSchema.parse({ version: 14, type: 'conversation-segment', rows: [genesis] }).version).toBe(14);
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 14, type: 'conversation-segment', rows: [{ ...genesis, format_version: 13 }] })).toThrow();
     expect(() => conversationSegmentEnvelopeSchema.parse({ version: 12, type: 'conversation-segment', rows: [genesis] })).toThrow();
     if (genesis.kind !== 'compacted_segment_genesis') throw new Error('Missing compacted genesis');
     const oldGenesis = { ...genesis, compaction: { ...genesis.compaction, requiredModelFacts: { ...genesis.compaction.requiredModelFacts,
       latestRecordObservations: genesis.compaction.requiredModelFacts.latestRecordObservations.map(item => ({ ...item, observation: { ...item.observation, observed: { ...item.observation.observed, selection: { ...item.observation.observed.selection, unfilled: true } } } })),
     } } };
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 13, type: 'conversation-segment', rows: [oldGenesis] })).toThrow();
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 14, type: 'conversation-segment', rows: [oldGenesis] })).toThrow();
     const old = { ...row, record_observations: row.record_observations!.map(item => ({ ...item, observed: { ...item.observed, selection: { ...item.observed.selection, unfilled: true } } })) };
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 13, type: 'conversation-segment', rows: [old] })).toThrow();
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 14, type: 'conversation-segment', rows: [old] })).toThrow();
   });
   it('admits excerpt only for a selected body, independently of source identity', () => {
     const source = { kind: 'prompt', input_id: INPUT, node_id: 'plan', reference: 'changed-record' };

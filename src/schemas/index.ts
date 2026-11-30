@@ -106,7 +106,6 @@ export type {
   ContentPolicyRefusalBlockedResult,
   RuntimeOwnedBlockedResult,
   CardLifecycleState,
-  CardResult,
   DoneResult,
   FailedResult,
   WorkflowExecutor,

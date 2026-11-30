@@ -39,6 +39,7 @@ interface OperationRunResult {
 /** Capabilities are supplied explicitly by the invocation owner, never a service bag. */
 interface OperationCapabilities {
   readonly invocationId: string;
+  readonly selectedConfigPath: string;
   readonly projectRoot?: string;
   readonly resolveReadablePath?: (projectRelativePath: string) => string;
   /** Exact host-selected settled capture, not a caller-supplied file path. */

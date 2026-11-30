@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import * as YAML from 'yaml';
+import { z } from 'zod';
 
 import {
   effectiveSaivageConfigSchema,
@@ -60,14 +61,73 @@ function isRecord(value: unknown): value is RawConfig {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function documentObject(document: ConfigDocument): RawConfig {
-  const value = document.toJS() as unknown;
-  if (!isRecord(value)) throw new Error('Configuration root must be a mapping.');
+class ConfigAuthorityError extends Error {
+  constructor(
+    message: string,
+    readonly fieldPath?: string,
+  ) {
+    super(message);
+  }
+}
+
+function configStage<T>(message: string, operation: () => T): T {
+  try {
+    return operation();
+  } catch (error) {
+    throwIfPublicationOutcomeUnknown(error);
+    throw new ConfigAuthorityError(message);
+  }
+}
+
+function documentObject(document: ConfigDocument, lines?: YAML.LineCounter): RawConfig {
+  const diagnostic = document.errors[0];
+  if (diagnostic) {
+    const location = lines?.linePos(diagnostic.pos[0]) ?? diagnostic.linePos?.[0];
+    const suffix = location ? ` at line ${location.line}, column ${location.col}` : '';
+    throw new ConfigAuthorityError(`Configuration YAML syntax invalid${suffix}.`);
+  }
+  const value = configStage('Configuration YAML conversion failed.', () => {
+    // YAML can emit collection keys during conversion, outside its thrown diagnostics.
+    if (document.options.logLevel === 'warn' || document.options.logLevel === 'debug') {
+      const quiet = document.clone();
+      quiet.options.logLevel = 'error';
+      return quiet.toJS() as unknown;
+    }
+    return document.toJS() as unknown;
+  });
+  if (!isRecord(value)) throw new ConfigAuthorityError('Configuration root must be a mapping.');
   return value;
 }
 
-function fieldPath(path: readonly PropertyKey[]): string {
-  return path.map(String).join('/');
+function parseConfig<T extends z.ZodTypeAny>(
+  schema: T,
+  value: unknown,
+  section: readonly string[] = [],
+): z.output<T> {
+  const parsed = configStage('Configuration validation failed.', () => schema.safeParse(value));
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0]!;
+  const path = [...section];
+  let field: z.ZodTypeAny = schema;
+  for (const part of issue.path) {
+    while (field instanceof z.ZodDefault || field instanceof z.ZodOptional) {
+      field = field instanceof z.ZodDefault ? field.removeDefault() : field.unwrap();
+    }
+    // Only fixed object fields are reportable, not record keys or array indices.
+    if (
+      !(field instanceof z.ZodObject) ||
+      typeof part !== 'string' ||
+      !Object.hasOwn(field.shape, part)
+    )
+      break;
+    path.push(part);
+    field = field.shape[part];
+  }
+  const fieldPath = path.join('/');
+  throw new ConfigAuthorityError(
+    `Configuration validation failed: ${fieldPath || '<root>'}: ${issue.code}.`,
+    fieldPath || '/',
+  );
 }
 
 class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
@@ -91,16 +151,16 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     try {
       source = readFileSync(this.path, 'utf8');
     } catch (error) {
+      throwIfPublicationOutcomeUnknown(error);
       if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-        throw new Error(`Configuration not found at ${this.path}`);
-      throw error;
+        throw new ConfigAuthorityError('Configuration not found.');
+      throw new ConfigAuthorityError('Configuration could not be read.');
     }
-    const document = YAML.parseDocument(source) as ConfigDocument;
-    if (document.errors.length > 0)
-      throw new Error(
-        `Failed to parse configuration at ${this.path}: ${document.errors[0]!.message}`,
-      );
-    documentObject(document);
+    const lines = new YAML.LineCounter();
+    const document = configStage('Configuration YAML syntax invalid.', () =>
+      YAML.parseDocument(source, { prettyErrors: false, lineCounter: lines, logLevel: 'error' }),
+    );
+    documentObject(document, lines);
     return document;
   }
 
@@ -112,7 +172,9 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     const { config, warnings } = this.decodeDocument(document);
     return {
       config,
-      workflows: compileProjectWorkflows(config, this.#compileOptions),
+      workflows: configStage('Configuration workflow compilation failed.', () =>
+        compileProjectWorkflows(config, this.#compileOptions),
+      ),
       warnings,
     };
   }
@@ -121,30 +183,24 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     config: SaivageConfig;
     warnings: readonly string[];
   } {
-    const { value, warnings } = interpolateValue(
-      documentObject(document),
-      this.#interpolationEnvironment,
-    );
-    const parsed = saivageConfigSchema.safeParse(value);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0]!;
-      const path = fieldPath(issue.path);
-      const error = new Error(
-        `Configuration validation failed: ${path || '<root>'}: ${issue.message}`,
-      ) as Error & { fieldPath?: string };
-      error.fieldPath = path;
-      throw error;
-    }
-    const config = effectiveSaivageConfigSchema.parse({
-      ...parsed.data,
+    const { value, warnings } = this.interpolate(documentObject(document));
+    const source = parseConfig(saivageConfigSchema, value);
+    const config = parseConfig(effectiveSaivageConfigSchema, {
+      ...source,
       card_types:
-        parsed.data.card_types ??
+        source.card_types ??
         structuredClone(resolveSystemTemplate(DEFAULT_SYSTEM_TEMPLATE).config.card_types),
     });
     return {
       config,
       warnings: Object.freeze([...warnings]),
     };
+  }
+
+  private interpolate(value: unknown) {
+    return configStage('Configuration interpolation failed.', () =>
+      interpolateValue(value, this.#interpolationEnvironment),
+    );
   }
 
   loadEffective(): {
@@ -158,29 +214,39 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
   loadMcpServer(name: string): McpServerConfig | undefined {
     const servers = this.readDocument().get('mcpServers', true);
     if (servers === undefined) return undefined;
-    if (!YAML.isMap(servers)) throw new Error('mcpServers must be a mapping.');
+    if (!YAML.isMap(servers))
+      throw new ConfigAuthorityError('mcpServers must be a mapping.', 'mcpServers');
     const selected = servers.get(name, true) as YAML.Node | undefined;
     if (selected === undefined) return undefined;
-    const { value } = interpolateValue(selected.toJSON(), this.#interpolationEnvironment);
-    return mcpServerEntrySchema.parse(value);
+    const node = configStage('Configuration YAML conversion failed.', () => selected.toJSON());
+    return parseConfig(mcpServerEntrySchema, this.interpolate(node).value, ['mcpServers']);
   }
 
   loadMcpServers(): Record<string, McpServerConfig> {
     const servers = this.readDocument().get('mcpServers', true);
     if (servers === undefined) return {};
-    if (!YAML.isMap(servers)) throw new Error('mcpServers must be a mapping.');
-    const { value } = interpolateValue(servers.toJSON(), this.#interpolationEnvironment);
-    return saivageConfigSchema.shape.mcpServers.unwrap().parse(value);
+    if (!YAML.isMap(servers))
+      throw new ConfigAuthorityError('mcpServers must be a mapping.', 'mcpServers');
+    const node = configStage('Configuration YAML conversion failed.', () => servers.toJSON());
+    return parseConfig(
+      saivageConfigSchema.shape.mcpServers.unwrap(),
+      this.interpolate(node).value,
+      ['mcpServers'],
+    );
   }
 
   applyChange(mutation: ConfigMutation): ConfigMutationResult {
     try {
       const document = this.readDocument();
       const current = this.decodeDocument(document).config;
-      const precondition = this.applyMutation(document, mutation, current);
+      const precondition = configStage('Configuration YAML edit failed.', () =>
+        this.applyMutation(document, mutation, current),
+      );
       if (precondition) return precondition;
       const effective = this.validateDocument(document);
-      replaceConfigYaml(this.path, document);
+      configStage('Configuration could not be written.', () =>
+        replaceConfigYaml(this.path, document),
+      );
       return {
         success: true as const,
         config: effective.config,
@@ -189,11 +255,11 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
       };
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
-      const failure = error as Error & { fieldPath?: string };
+      if (!(error instanceof ConfigAuthorityError)) throw error;
       return {
         success: false as const,
-        fieldPath: failure.fieldPath ?? '/',
-        message: failure.message,
+        fieldPath: error.fieldPath ?? '/',
+        message: error.message,
       };
     }
   }

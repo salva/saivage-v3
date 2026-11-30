@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ import type { CardProcessActor } from '../../src/runtime/actors/card-process-act
 const roots: string[] = [];
 afterEach(() => { while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
-function complete(result: LlmCompleteResult): ProviderTurnCompletion { return { result, provider_exchanges: [] }; }
+function complete(result: LlmCompleteResult): ProviderTurnCompletion { return { result, chatFinishControl: 'absent', provider_exchanges: [] }; }
 function tool(id: string, name: string, args: object): LlmCompleteResult { return { kind: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }; }
 async function waitUntil(predicate: () => boolean): Promise<void> { for (let attempt = 0; attempt < 500; attempt += 1) { if (predicate()) return; await new Promise((resolve) => setTimeout(resolve, 2)); } throw new Error('condition not reached'); }
 
@@ -39,7 +40,7 @@ function supervisor(projectRoot: string, cards: CardService, provider: import('.
     fatalPort: testApplicationFatalPort,
     ...testAutonomousCompaction,
     runtimeGate: new RuntimeGate(),
-    projectRoot,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     actorStore: cards,
     provider,
     conversations: { projectRoot },

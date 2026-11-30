@@ -1,5 +1,4 @@
 import { settleToolActionOutcome } from '../contracts/index.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
 import type { ToolExecutionResult } from './invocation.js';
 
 /** Safe MCP-shaped projection of transient output; never serialized into a conversation. */
@@ -12,7 +11,7 @@ export function projectExternalToolResult(
     content: execution.producedContent
       ? execution.producedContent.blocks.map((block) =>
           block.type === 'text'
-            ? { type: 'text' as const, text: projectDynamicForOutbound(block.text) as string }
+            ? { type: 'text' as const, text: block.text }
             : {
                 type: 'image' as const,
                 mimeType: 'image/png' as const,

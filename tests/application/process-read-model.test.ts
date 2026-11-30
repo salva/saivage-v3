@@ -52,15 +52,16 @@ describe('process operator view projection', () => {
     });
   });
 
-  it('redacts sensitive commands and preserves missing log paths as null', async () => {
+  it('preserves exact ordinary command text and missing log paths as null', async () => {
+    const command = 'curl https://example.test --header "Authorization: Bearer secret-token"';
     const view = await processView(record({
-      command: 'curl https://example.test --header "Authorization: Bearer secret-token"',
+      command,
       cwd: '/workspace/project/subdir',
       stdout_path: null as unknown as string,
       stderr_path: null as unknown as string,
     }));
 
-    expect(view.command).not.toContain('secret-token');
+    expect(view.command).toBe(command);
     expect(view.cwd).toBe('subdir');
     expect(view.logs).toEqual({ stdout: null, stderr: null });
   });

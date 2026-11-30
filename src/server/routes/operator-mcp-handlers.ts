@@ -2,7 +2,6 @@ import type { OperatorApiSuccess } from '../../contracts/index.js';
 import type { OperatorMcpProviderContext } from './operator-handler-context.js';
 import { defineOperatorContractHandlers } from './operator-handler-context.js';
 import { McpLifecycleError, projectMcpToolsForOutbound } from '../../mcp/tool-api.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import { MCP_OPERATOR_CALLER } from '../../mcp/manager-api.js';
 
 export function buildMcpOperatorContractHandlers(options: OperatorMcpProviderContext) {
@@ -16,7 +15,7 @@ export function buildMcpOperatorContractHandlers(options: OperatorMcpProviderCon
           statusCode: error.statusCode as 404 | 409,
           body: {
             error: error.code as 'MCP_NOT_FOUND' | 'MCP_CONFLICT',
-            message: redactTextForOutbound(error.message),
+            message: error.message,
           },
         };
       }
@@ -30,7 +29,7 @@ export function buildMcpOperatorContractHandlers(options: OperatorMcpProviderCon
           statusCode: error.statusCode as 404 | 409,
           body: {
             error: error.code as 'MCP_NOT_FOUND' | 'MCP_CONFLICT',
-            message: redactTextForOutbound(error.message),
+            message: error.message,
           },
         };
       }
@@ -44,7 +43,7 @@ export function buildMcpOperatorContractHandlers(options: OperatorMcpProviderCon
           statusCode: error.statusCode as 404 | 409,
           body: {
             error: error.code as 'MCP_NOT_FOUND' | 'MCP_CONFLICT',
-            message: redactTextForOutbound(error.message),
+            message: error.message,
           },
         };
       }
@@ -58,7 +57,7 @@ export function buildMcpOperatorContractHandlers(options: OperatorMcpProviderCon
           statusCode: error.statusCode as 404 | 409,
           body: {
             error: error.code as 'MCP_NOT_FOUND' | 'MCP_CONFLICT',
-            message: redactTextForOutbound(error.message),
+            message: error.message,
           },
         };
       }

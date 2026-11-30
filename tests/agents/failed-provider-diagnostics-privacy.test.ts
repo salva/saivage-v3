@@ -27,6 +27,7 @@ function fixture() {
     body: string,
     protocol = 'openai-responses',
     overrides: Partial<Parameters<typeof owner.capture>[0]> = {},
+    credential = 'active-fixture-literal',
   ) =>
     owner.capture(
       {
@@ -47,7 +48,7 @@ function fixture() {
         embeddedStatus: null,
         ...overrides,
       },
-      'active-fixture-literal',
+      credential,
     );
   const documents = () =>
     readdirSync(directory)
@@ -68,24 +69,166 @@ afterEach(() => {
 });
 
 describe('private diagnostic wire-derived projection and finite activation', () => {
-  it('suppresses embedded and non-ASCII-delimited secret keys with exact counts', () => {
+  it('keeps ordinary names, resembling credentials and own JSON members unchanged', () => {
     const f = fixture();
+    const ordinary = JSON.parse('{"__proto__":{"safe":true},"monkey":17,"ésecret":false,"headers":"Bearer synthetic","displayConfig":{"token":"sk-example"}}');
     f.capture(JSON.stringify({
       input: [{
         type: 'function_call',
         call_id: 'call-1',
         name: 'lookup',
-        arguments: JSON.stringify({ monkey: 17, 'ésecret': false, '1key': 'visible', aKeyZ: true }),
+        arguments: JSON.stringify(ordinary),
       }],
     }));
     const [{ document }] = f.documents();
-    expect(JSON.parse(JSON.parse(document.stored_body).input[0].arguments)).toEqual({
-      monkey: '[REDACTED]', 'ésecret': '[REDACTED]', '1key': 'visible', aKeyZ: true,
-    });
+    expect(JSON.parse(JSON.parse(document.stored_body).input[0].arguments)).toEqual(ordinary);
+    expect(document.body_disposition).toBe('exact');
     expect(document.counts).toEqual({
-      structured_private: 2, structured_redactions: 2, images: 0, private_replay: 0,
+      structured_private: 0, images: 0, private_replay: 0,
       data_urls: 0, tool_arguments_reencoded: 1, unprojectable_tool_arguments: 0, text_redactions: 0,
+      tool_results_reencoded: 0, unprojectable_tool_results: 0,
     });
+  });
+
+  it.each(['openai-responses', 'openai-codex-backend', 'openai-chat-completions'])(
+    'projects actual private argument slots without interpreting ordinary lookalikes in %s',
+    (protocol) => {
+      const f = fixture();
+      const url = 'https://invented:detail@example.test/source?v=synthetic#tail';
+      const safeUrl = 'https://%5BREDACTED%5D:%5BREDACTED%5D@example.test/source?[REDACTED]';
+      const controls = {
+        headers: 'Bearer fixture-canary',
+        displayConfig: { url, fixture: 'synthetic' },
+        connection: { env: { LABEL: 'synthetic' }, url },
+        prompt_cache_key: 'ordinary',
+      };
+      const calls = [
+        ['mcp_server_register', { ...controls, connection: { ...controls.connection, env: { LABEL: 'synthetic', OTHER: 17 } } }],
+        ['mcp_server_replace', { connection: { env: 'synthetic', url: { hidden: 'synthetic' } } }],
+        ['mcp_server_replace', { connection: ['synthetic'] }],
+        ['mcp_server_replace', []],
+        ['mcp_tool_call', { args: controls }],
+        ['webfetch', { url, save_as: 17, note: url }],
+        ['webfetch', { url: ['synthetic'], note: 'synthetic' }],
+        ['webfetch', { url: 'malformed synthetic', note: 'synthetic' }],
+      ].map(([name, args]) => ({ name, arguments: JSON.stringify(args) }));
+      const chat = protocol === 'openai-chat-completions';
+      const codex = protocol === 'openai-codex-backend';
+      const submitted = JSON.stringify({
+        prompt_cache_key: 'native-cache-id',
+        ...(chat
+          ? { messages: [{ role: 'assistant', tool_calls: calls.map((fn) => ({ function: fn })) }] }
+          : { input: calls.map((fn) => ({ ...fn, type: 'function_call' })) }),
+      });
+      f.capture(submitted, protocol, {}, 'mcp_server');
+      const [{ document }] = f.documents();
+      const stored = JSON.parse(document.stored_body);
+      expect(Object.hasOwn(stored, 'prompt_cache_key')).toBe(!codex);
+      const storedCalls = chat
+        ? stored.messages[0].tool_calls.map((call: { function: unknown }) => call.function)
+        : stored.input;
+      expect(storedCalls[0].name).toBe('[REDACTED]_register');
+      expect(storedCalls[3].arguments).toBe('[OMITTED_TOOL_ARGUMENTS]');
+      expect(storedCalls.filter((_: unknown, i: number) => i !== 3).map(
+        (call: { arguments: string }) => JSON.parse(call.arguments),
+      )).toEqual([
+        { ...controls, connection: { env: { LABEL: '[REDACTED]', OTHER: '[REDACTED]' }, url: safeUrl } },
+        { connection: { env: '[REDACTED]', url: '[REDACTED]' } },
+        { connection: '[REDACTED]' },
+        { args: controls },
+        { url: safeUrl, save_as: 17, note: url },
+        { url: '[REDACTED]', note: 'synthetic' },
+        { url: '[INVALID_URL]', note: 'synthetic' },
+      ]);
+      expect(document.counts).toEqual({
+        structured_private: codex ? 10 : 9,
+        images: 0, private_replay: 0, data_urls: 0,
+        tool_arguments_reencoded: 7, unprojectable_tool_arguments: 1,
+        tool_results_reencoded: 0, unprojectable_tool_results: 0,
+        text_redactions: 4,
+      });
+    },
+  );
+
+  it('keeps an independent key on a collision and counts unsafe encoded re-creation as an omission', () => {
+    const f = fixture();
+    f.capture(JSON.stringify({ input: [
+      { type: 'function_call', name: 'ordinary', arguments: '{"xx":"matched","[REDACTED]":"independent"}' },
+    ] }), 'openai-responses', {}, 'xx');
+    const [{ document }] = f.documents();
+    expect(JSON.parse(JSON.parse(document.stored_body).input[0].arguments)).toEqual({
+      '[REDACTED]': 'independent',
+    });
+    expect(document.counts.text_redactions).toBe(1);
+
+    const other = fixture();
+    const output = String.raw`{"active":"a\\b","independent":"a\u0008"}`;
+    const submitted = JSON.stringify({ input: [
+      { type: 'function_call_output', output },
+      { type: 'function_call', name: 'ordinary', arguments: output },
+    ] });
+    other.capture(submitted, 'openai-responses', {}, String.raw`a\b`);
+    const [{ document: encoded }] = other.documents();
+    expect(JSON.parse(encoded.stored_body).input[0].output).toBe('');
+    expect(JSON.parse(encoded.stored_body).input[1].arguments).toBe('');
+    expect(encoded.counts).toMatchObject({
+      text_redactions: 4,
+      tool_results_reencoded: 0, unprojectable_tool_results: 0,
+      tool_arguments_reencoded: 0, unprojectable_tool_arguments: 0,
+    });
+    expect(encoded.body_disposition).toBe('redacted');
+  });
+
+  it('omits a scalar if substitution recreates the matched literal across a join', () => {
+    const f = fixture();
+    f.capture(
+      '{"instructions":"aa[REDACTED]","neighbor":"[REDACTED]"}',
+      'openai-responses',
+      { provider: 'aa[REDACTED]' },
+      'a[REDACTED]',
+    );
+    const [{ document }] = f.documents();
+    expect(document.provider).toEqual({ value: '', redacted: true, truncated: false });
+    expect(JSON.parse(document.stored_body)).toEqual({ instructions: '', neighbor: '[REDACTED]' });
+    expect(document.counts.text_redactions).toBe(1);
+  });
+
+  it('omits unsafe affected contents without corrupting descriptive or encoded slot types', () => {
+    const f = fixture();
+    const values = { REDACTED: 'affected key', subject: 'before REDACTED after', independent: 'Bearer fixture' };
+    const body = JSON.stringify({
+      input: [
+        { type: 'function_call', name: 'ordinary', call_id: 'correlation', arguments: JSON.stringify(values) },
+        { type: 'function_call_output', call_id: 'correlation', output: JSON.stringify({ success: true, data: values }) },
+      ],
+    });
+    f.capture(body, 'openai-responses', {
+      providerCode: 'REDACTED'.padStart(514, 'x'),
+      providerCodeTruncated: true,
+      contractId: 'REDACTED',
+    }, 'REDACTED');
+    const [{ document }] = f.documents();
+    expect(document).toMatchObject({
+      provider_code: { value: '', redacted: true, truncated: true },
+      contract_id: { value: '', redacted: true, truncated: false },
+      body_disposition: 'redacted',
+      reencoded: true,
+      raw_request_sha256: hash(body),
+      raw_request_utf8_bytes: Buffer.byteLength(body),
+      stored_body_sha256: hash(document.stored_body),
+      stored_body_utf8_bytes: Buffer.byteLength(document.stored_body),
+      counts: {
+        tool_arguments_reencoded: 1, tool_results_reencoded: 1,
+        unprojectable_tool_results: 0, unprojectable_tool_arguments: 0, text_redactions: 4,
+      },
+    });
+    const [call, result] = JSON.parse(document.stored_body).input;
+    expect(call.call_id).toBe('correlation');
+    expect(result.call_id).toBe('correlation');
+    const safe = { subject: '', independent: values.independent };
+    expect(JSON.parse(call.arguments)).toEqual(safe);
+    expect(JSON.parse(result.output)).toEqual({ success: true, data: safe });
+    expect(document.stored_body).not.toContain('REDACTED');
   });
 
   it.each(['openai-responses', 'openai-codex-backend', 'openai-chat-completions'])(
@@ -105,11 +248,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const prose = JSON.stringify(application);
       const args = JSON.stringify({
         application,
-        auth: { value: 'hidden-auth' },
-        config: { value: 'hidden-config' },
+        auth: { value: 'visible-auth' },
+        config: { value: 'visible-config' },
         image_data: 'hidden-pixels',
         label: 'active-fixture-literal',
-        nested: [{ auth: { value: 'hidden-nested' } }],
+        nested: [{ auth: { value: 'visible-nested' } }],
         prose,
       });
       const isChat = protocol === 'openai-chat-completions';
@@ -189,8 +332,8 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const [{ document }] = f.documents();
       const stored = JSON.parse(document.stored_body);
       expect(document).toMatchObject({
-        format_version: 4,
-        privacy_policy: 'failed-provider-request-privacy-2',
+        format_version: 5,
+        privacy_policy: 'failed-provider-request-privacy-3',
         body_disposition: 'redacted',
         raw_request_sha256: hash(submitted),
         raw_request_utf8_bytes: Buffer.byteLength(submitted),
@@ -199,11 +342,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         counts: {
           private_replay: isChat ? 4 : 10,
           images: 2,
-          structured_private: 3,
-          structured_redactions: 2,
+          structured_private: 0,
           text_redactions: 1,
           tool_arguments_reencoded: 1,
           unprojectable_tool_arguments: 0,
+          tool_results_reencoded: 1,
           data_urls: 0,
         },
       });
@@ -213,11 +356,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       expect(call.name).toBe('lookup');
       expect(JSON.parse(call.arguments)).toEqual({
         application,
-        auth: '[REDACTED]',
-        config: '[OMITTED_PRIVATE_FIELD]',
+        auth: { value: 'visible-auth' },
+        config: { value: 'visible-config' },
         image_data: '[OMITTED_IMAGE]',
         label: '[REDACTED]',
-        nested: [{ auth: '[REDACTED]' }],
+        nested: [{ auth: { value: 'visible-nested' } }],
         prose,
       });
       const parts = isChat ? stored.messages[0].content : stored.input[0].content;
@@ -306,6 +449,12 @@ describe('private diagnostic wire-derived projection and finite activation', () 
               call_id: 'call-structured',
               output: { 'hidden-output-key': 'hidden-output' },
             },
+            { type: 'function_call_output', output: [{ type: 'input_image', image_url: 'hidden-no-metadata' }] },
+            { type: 'function_call_output', output: '{"before":"active-fixture-literal","number":1e400}' },
+            { type: 'function_call_output', output: [
+              { type: 'input_text', text: '{"broken":"hidden-malformed"' },
+              { type: 'input_text', text: 'preserved second block' },
+            ] },
           ],
         }),
         protocol,
@@ -313,12 +462,13 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const [{ document }] = f.documents();
       expect(document.counts).toEqual({
         structured_private: 0,
-        structured_redactions: 0,
         images: 1,
-        private_replay: 4,
+        private_replay: 3,
         data_urls: 0,
         tool_arguments_reencoded: 0,
         unprojectable_tool_arguments: 0,
+        tool_results_reencoded: 1,
+        unprojectable_tool_results: 4,
         text_redactions: 0,
       });
       expect(JSON.parse(document.stored_body).input).toEqual([
@@ -340,8 +490,14 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         {
           type: 'function_call_output',
           call_id: 'call-structured',
-          output: '[OMITTED_PRIVATE_REPLAY]',
+          output: '[OMITTED_TOOL_RESULT]',
         },
+        { type: 'function_call_output', output: '[OMITTED_TOOL_RESULT]' },
+        { type: 'function_call_output', output: '[OMITTED_TOOL_RESULT]' },
+        { type: 'function_call_output', output: [
+          { type: 'input_text', text: '[OMITTED_TOOL_RESULT]' },
+          { type: 'input_text', text: 'preserved second block' },
+        ] },
       ]);
       expect(document.stored_body).not.toContain('hidden-');
     },
@@ -487,10 +643,6 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       f.capture(submitted, protocol);
       const [{ text, document }] = f.documents();
       for (const secret of [
-        'fixture-credential',
-        'array-private-config',
-        'array-private-header',
-        'cookie-fixture-credential',
         'invalid-private-secret',
         'private-image.test',
         'active-fixture-literal',
@@ -525,15 +677,7 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         protocol === 'openai-chat-completions'
           ? projected.messages[0].tool_calls.map((call: { function: unknown }) => call.function)
           : projected.input;
-      expect(JSON.parse(calls[0].arguments)).toEqual({
-        auth: '[REDACTED]',
-        cookies: '[OMITTED_PRIVATE_FIELD]',
-        rows: [
-          { config: '[OMITTED_PRIVATE_FIELD]', label: args.rows[0]!.label, values: [3, 1] },
-          { headers: '[OMITTED_PRIVATE_FIELD]' },
-        ],
-        safe: 'kept',
-      });
+      expect(JSON.parse(calls[0].arguments)).toEqual(args);
       expect(calls[1].arguments).toBe('[OMITTED_TOOL_ARGUMENTS]');
       expect(projected.unrelated.arguments).toBe(body.unrelated.arguments);
       expect(submitted).toBe(JSON.stringify(body));
@@ -545,7 +689,10 @@ describe('private diagnostic wire-derived projection and finite activation', () 
     f.capture('{"input":[{"role":"user","content":"ordinary text"}]}');
     f.capture(
       JSON.stringify(
-        { input: [{ type: 'function_call', arguments: '{ "safe": [2,1] }' }] },
+        { input: [
+          { type: 'function_call', name: 'ordinary', arguments: '{ "safe": [2,1] }' },
+          { type: 'function_call_output', output: '{ "success": true }' },
+        ] },
         null,
         2,
       ),
@@ -553,9 +700,10 @@ describe('private diagnostic wire-derived projection and finite activation', () 
     const documents = f.documents().map((value) => value.document);
     const exact = documents.find((value) => value.body_disposition === 'exact');
     expect(exact.stored_body_sha256).toBe(exact.raw_request_sha256);
-    const changed = documents.find((value) => value.body_disposition === 'redacted');
+    const changed = documents.find((value) => value.body_disposition === 'reencoded');
     expect(changed.reencoded).toBe(true);
     expect(changed.stored_body_sha256).not.toBe(changed.raw_request_sha256);
+    expect(changed.counts.tool_results_reencoded).toBe(1);
   });
 
   it.each(['raw_body_size_limit', 'stored_envelope_size_limit'])(
@@ -564,8 +712,8 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const f = fixture();
       const raw =
         reason === 'raw_body_size_limit'
-          ? JSON.stringify({ text: 'x'.repeat(8 * 1024 * 1024) })
-          : JSON.stringify({ text: '"'.repeat(3 * 1024 * 1024) });
+          ? JSON.stringify({ text: 'x'.repeat(8 * 1024 * 1024), input: [{ type: 'function_call_output', output: '{}' }] })
+          : JSON.stringify({ text: '"'.repeat(3 * 1024 * 1024), input: [{ type: 'function_call_output', output: '{}' }] });
       f.capture(raw);
       const [{ text, document }] = f.documents();
       expect(document).toMatchObject({
@@ -574,6 +722,8 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         stored_body: null,
         stored_body_sha256: null,
         stored_body_utf8_bytes: null,
+        reencoded: false,
+        counts: { tool_results_reencoded: reason === 'raw_body_size_limit' ? 0 : 1 },
         raw_request_sha256: hash(raw),
         raw_request_utf8_bytes: Buffer.byteLength(raw),
       });

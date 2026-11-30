@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority, testPlannerAuthority, setRecordWriteGrants } from '../../helpers/capability-grants.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -119,7 +121,7 @@ function harness(
     ...(summary ? { summarizerProvider: summary(projectRoot) } : {}),
     ...(workflows ? { workflows } : {}),
     runtimeGate: new RuntimeGate(),
-    projectRoot,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     processIdentity: { pid: 1, startedAt: '2026-09-09T00:00:00.000Z' },
     actorStore: cards,
     provider,
@@ -186,7 +188,7 @@ describe('bound runtime record acceptance',()=>{
     const settled=deferred();let childId='';let calls=0;
     const h=harness(scriptedAdmissionProvider(async(_input,signal)=>{
       calls+=1;
-      if(calls<=2)return {result:{kind:'tool_calls',tool_calls:[{id:`amend-${calls}`,type:'function',function:{name:calls===1?'write':'edit',arguments:JSON.stringify(calls===1?{path:`record:///brief.md?card=${childId}`,content:'Updated requirements'}:{path:`record:///brief.md?card=${childId}`,old_string:'Updated',new_string:'Final'})}}]},provider_exchanges:[]};
+      if(calls<=2)return {result:{kind:'tool_calls',tool_calls:[{id:`amend-${calls}`,type:'function',function:{name:calls===1?'write':'edit',arguments:JSON.stringify(calls===1?{path:`record:///brief.md?card=${childId}`,content:'Updated requirements'}:{path:`record:///brief.md?card=${childId}`,old_string:'Updated',new_string:'Final'})}}]},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;
       settled.resolve();return await new Promise<never>((_resolve,reject)=>{
         if(signal.aborted)reject(signal.reason);else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
       });
@@ -320,6 +322,7 @@ function refusal(inputId: string, raw: string): ProviderTurnFailure {
       provider: 'test',
       message: 'refused',
       providerResponse: raw,
+      publicResponseOverride: null,
     }),
   });
 }
@@ -337,7 +340,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     const provider = scriptedAdmissionProvider(async (input, signal) => {
       const root = input.sessionId === 'agent:planner:project';
       const calls = root ? ++rootCalls : ++goalCalls;
-      if (calls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: root ? 'dispatch-goal' : 'dispatch-leaf', type: 'function', function: { name: 'activate_card', arguments: JSON.stringify({ card_id: root ? goalId : leafId, instructions: 'Complete this scoped work.' }) } }] }, provider_exchanges: [] };
+      if (calls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: root ? 'dispatch-goal' : 'dispatch-leaf', type: 'function', function: { name: 'activate_card', arguments: JSON.stringify({ card_id: root ? goalId : leafId, instructions: 'Complete this scoped work.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       replacement.resolve();
       return await new Promise<never>((_resolve, reject) => {
         if (signal.aborted) reject(signal.reason);
@@ -510,7 +513,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       ).bind({
         scope: 'global',
         agentName: selected.name,
-        projectRoot: h.projectRoot,
+        selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: h.projectRoot,
         store: h.cards,
         processRunner: {} as never,
         mcpToolInvocation: {} as never,
@@ -611,8 +614,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
       } else {
         childCalls++;
         const parent = input.preparedContext!.stableBlocks.find((block) =>
@@ -638,8 +642,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         }
         if (childCalls === 4)
           return {
@@ -659,8 +664,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
       }
       return await new Promise<never>((_resolve, reject) => {
         if (signal.aborted) reject(signal.reason);
@@ -851,8 +857,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
       );
@@ -1011,8 +1018,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
           { id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } },
         ],
       },
+      chatFinishControl: 'absent',
       provider_exchanges: [],
-    });
+    } satisfies ProviderTurnCompletion);
     const provider = scriptedAdmissionProvider(async (input, signal) => {
       if (input.sessionId === 'agent:planner:project') {
         rootCalls++;
@@ -1152,8 +1160,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           rootInput = JSON.stringify(input.providerConversation.messages);
           rootRecovered.resolve();
         } else if (input.sessionId === `agent:planner:${goalId}`) {
@@ -1189,8 +1198,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               kind: 'tool_calls' as const,
               tool_calls: [{ id: `goal-${goalCalls}`, type: 'function' as const, function: call }],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         } else competitorEntered.resolve();
         return await new Promise<never>((_resolve, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -1286,8 +1296,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
       } else if (input.sessionId === `agent:planner:${goalId}`) {
         goalCalls += 1;
         return {
@@ -1307,8 +1318,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       } else {
         targetInput = JSON.stringify(input.providerConversation.messages);
         targetEntered.resolve();
@@ -1389,8 +1401,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
       } else {
         leafCalls += 1;
         if (leafCalls === 1) firstLeafEntered.resolve();
@@ -1627,8 +1640,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         replacementInput = JSON.stringify(input.providerConversation.messages);
         replacementEntered.resolve();
       } else childEntered.resolve();
@@ -1887,8 +1901,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         throw new Error('Higher root provider continued despite goal boundary.');
       }
       if (input.sessionId === `agent:planner:${goalId}`) {
@@ -1911,8 +1926,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         recipientInput = JSON.stringify(
           input.providerConversation.messages.map((message) =>
             'content' in message ? message.content : '',
@@ -2020,8 +2036,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const child = h.cards.create({
@@ -2093,8 +2110,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           recoveryInput = JSON.stringify(
             input.providerConversation.messages.map((message) =>
               'content' in message ? message.content : '',
@@ -2120,8 +2138,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           }
           return await new Promise<never>((_resolve, reject) =>
             signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -2402,8 +2421,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           recoveryEntered.resolve();
           if (choice === 'reopen' && rootCalls === 2)
             return {
@@ -2420,8 +2440,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           if (choice === 'reopen' && rootCalls === 3)
             return {
               result: {
@@ -2440,8 +2461,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                   },
                 ],
               },
+              chatFinishControl: 'absent',
               provider_exchanges: [],
-            };
+            } satisfies ProviderTurnCompletion;
           return await new Promise<never>((_resolve, reject) =>
             signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
           );
@@ -2600,8 +2622,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       }
       continued.resolve();
       return await new Promise<never>((_resolve, reject) =>
@@ -3100,8 +3123,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         childEntered.resolve();
         return await new Promise<never>((_resolve, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3175,8 +3199,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       if (input.agentName === 'executor') childEntered.resolve();
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3237,8 +3262,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         rootContinued.resolve();
         return await new Promise<never>((_resolve, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3334,8 +3360,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         }
         if (input.sessionId !== 'agent:planner:project')
           throw new Error(
@@ -3430,8 +3457,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         return await new Promise<never>((_resolve, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
         );
@@ -3453,8 +3481,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const changes = {
       conversationChanged(
@@ -3530,8 +3559,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       childProviderEntered.resolve();
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3611,8 +3641,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       childProviderEntered.resolve();
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3692,8 +3723,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       childProviderEntered.resolve();
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3763,8 +3795,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         return await new Promise<never>((_resolve, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
         );
@@ -3784,8 +3817,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       childWaiting.resolve();
       return await new Promise<never>((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -3862,8 +3896,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
                 },
               ],
             },
+            chatFinishControl: 'absent',
             provider_exchanges: [],
-          };
+          } satisfies ProviderTurnCompletion;
         throw new Error('Target Planner continued after runtime halt takeover.');
       }
       childProviderEntered.resolve();
@@ -4010,8 +4045,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const started = await h.supervisor.startProject();
@@ -4118,8 +4154,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
             },
           ],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const started = await h.supervisor.startProject();
@@ -4196,8 +4233,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
           kind: 'tool_calls' as const,
           tool_calls: [{ id: `${agent}-${call}`, type: 'function' as const, function: definition }],
         },
+        chatFinishControl: 'absent',
         provider_exchanges: [],
-      };
+      } satisfies ProviderTurnCompletion;
     });
     const h = harness(provider);
     const started = await h.supervisor.startProject();
@@ -4268,7 +4306,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       const definition = write
         ? { name: 'write', arguments: JSON.stringify({ path: `record:///${agent === 'reviewer' ? 'review' : 'status'}.md?card=project`, content: `${agent} evidence ${call}` }) }
         : { name: 'emit_result', arguments: JSON.stringify({ outcome: agent === 'reviewer' ? 'approved' : [2, 5].includes(call) ? 'admit_review' : 'complete_reviewed', summary: `${agent} result ${call}` }) };
-      return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: `${agent}-${call}`, type: 'function' as const, function: definition }] }, provider_exchanges: [] };
+      return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: `${agent}-${call}`, type: 'function' as const, function: definition }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     h = harness(provider);
     childId = h.cards.create({ parent: 'project', type: 'goal', title: 'Reviewed child', bootstrap_content: 'Original brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'}, depends_on: [] }).id;

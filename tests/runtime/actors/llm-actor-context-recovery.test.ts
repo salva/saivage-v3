@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -158,7 +159,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
       const failure = await fixture.actor.turn(fixture.input, undefined, jest.fn()).catch((error: unknown) => { order.push('public rejection'); return error; });
       expect(failure).toMatchObject({ source: 'primary_local', reason: 'capacity' });
       expect(order).toEqual(['lease settled', 'completion observer', 'public rejection']);
-      fixture.execute.mockResolvedValue({ result: { kind: 'message', content: 'fresh turn' }, provider_exchanges: [] });
+      fixture.execute.mockResolvedValue({ result: { kind: 'message', content: 'fresh turn' }, chatFinishControl: 'absent', provider_exchanges: [] });
       await expect(fixture.actor.turn({ ...fixture.input, inputId: '00000000-0000-4000-8000-000000000003' }, undefined, jest.fn())).resolves.toMatchObject({ type: 'result' });
       fixture.actor.suppressContinuation(new Error('end of test, not a reuse barrier'));
       await expect(fixture.actor.join()).resolves.toEqual({ status: 'joined' });
@@ -208,7 +209,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
         return result;
       },
     };
-    const summaryCompletion = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message' as const, content: 'stable canonical summary '.repeat(8).trim() }, provider_exchanges: [] }));
+    const summaryCompletion = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message' as const, content: 'stable canonical summary '.repeat(8).trim() }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const summaryProjection = jest.fn();
     const sentBodies: string[] = [];
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -265,7 +266,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const compactedProjection = distinctProjection(fixture.input, 'local-p1');
     fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 });
     fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission()).mockResolvedValueOnce(scriptedOrdinaryAdmission());
-    fixture.execute.mockImplementation(async () => ({ result: { kind: 'message' as const, content: 'post-compaction answer' }, provider_exchanges: [attempt(fixture.input.inputId, 'ok', 0)] }));
+    fixture.execute.mockImplementation(async () => ({ result: { kind: 'message' as const, content: 'post-compaction answer' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'ok', 0)] } satisfies ProviderTurnCompletion));
     const terminal = jest.fn<LlmTerminalHandoff>();
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
     expect(outcome.type).toBe('result');
@@ -338,7 +339,7 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     fixture.compact.mockImplementation(async ({ input, summaryRefusal, strategy }) => ({ kind: 'compacted', summaryRefusal: strategy === 'preventive' ? refusal : summaryRefusal, providerConversation: distinctProjection(input, strategy), estimatedProviderMessageTokens: 1 }));
     fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission()).mockResolvedValueOnce(scriptedOrdinaryAdmission());
     fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
-    fixture.resume.mockResolvedValue({ result: { kind: 'message', content: 'ordinary benign continuation' }, provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] });
+    fixture.resume.mockResolvedValue({ result: { kind: 'message', content: 'ordinary benign continuation' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] });
     await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).resolves.toMatchObject({ type: 'result', result: { content: 'ordinary benign continuation' } });
     expect(fixture.compact.mock.calls.map(([args]) => [args.strategy, args.summaryRefusal])).toEqual([
       ['preventive', null], ['local_exact_admission', refusal], ['authoritative_context_recovery', refusal],
@@ -366,7 +367,7 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const compactedProjection = distinctProjection(fixture.input, 'authoritative-p2');
     const compacted = { kind: 'compacted' as const, summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 };
     fixture.compact.mockResolvedValue(compacted);
-    const resumeCompletion = { result: { kind: 'message' as const, content: 'recovered' }, provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] };
+    const resumeCompletion = { result: { kind: 'message' as const, content: 'recovered' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] } satisfies ProviderTurnCompletion;
     fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
     fixture.resume.mockResolvedValue(resumeCompletion);
     const terminal = jest.fn<LlmTerminalHandoff>();
@@ -441,7 +442,7 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 });
     fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
     const attempts = [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)];
-    fixture.resume.mockResolvedValue({ result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"query":"x"}' } }] }, provider_exchanges: attempts });
+    fixture.resume.mockResolvedValue({ result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"query":"x"}' } }] }, chatFinishControl: 'absent', provider_exchanges: attempts });
     const terminal = jest.fn<LlmTerminalHandoff>();
 
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
@@ -628,8 +629,8 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     const terminal = jest.fn<LlmTerminalHandoff>();
     f.execute.mockResolvedValueOnce({ result: continuation === 'tool'
       ? { kind: 'tool_calls', tool_calls: [{ id: 'call-new', type: 'function', function: { name: 'lookup', arguments: '{"query":"x"}' } }] }
-      : { kind: 'message', content: 'needs correction' }, provider_exchanges: [] });
-    f.execute.mockResolvedValueOnce({ result: { kind: 'message', content: 'second logical result' }, provider_exchanges: [] });
+      : { kind: 'message', content: 'needs correction' }, chatFinishControl: 'absent', provider_exchanges: [] });
+    f.execute.mockResolvedValueOnce({ result: { kind: 'message', content: 'second logical result' }, chatFinishControl: 'absent', provider_exchanges: [] });
     try {
       await f.actor.turn(f.input, undefined, terminal, supplier);
       const first = f.prepare.mock.calls[0]![0];
@@ -679,9 +680,9 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     if (strategy === 'preventive') f.shouldCompact.mockReturnValue(true);
     if (strategy === 'local_exact_admission') f.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
     if (strategy !== 'authoritative_context_recovery')
-      f.execute.mockResolvedValue({ result: { kind: 'message', content: 'ordinary result' }, provider_exchanges: [] });
+      f.execute.mockResolvedValue({ result: { kind: 'message', content: 'ordinary result' }, chatFinishControl: 'absent', provider_exchanges: [] });
     f.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
-    f.resume.mockResolvedValue({ result: { kind: 'message', content: 'recovered result' }, provider_exchanges: [] });
+    f.resume.mockResolvedValue({ result: { kind: 'message', content: 'recovered result' }, chatFinishControl: 'absent', provider_exchanges: [] });
     f.compact.mockImplementation(async ({ input }) => {
       store.acceptRecord('project', 'brief.md', 'LATER B', { kind: 'agent', agent: 'analyst' });
       // Real canonical composition with the operation's exact captured blocks.

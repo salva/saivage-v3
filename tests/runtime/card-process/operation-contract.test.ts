@@ -74,13 +74,16 @@ describe('explicit compiled operation contracts', () => {
       'signalled',
       'timed_out',
     ]);
-    const config = shellOperationConfigSchema.parse({ script: 'printf "%s" "$@"; echo "${NAME}"' });
+    const script = 'printf "%s" "$@"; echo "token=fixture-only"';
+    const env = { NAME: 'password=fixture-only' };
+    const config = shellOperationConfigSchema.parse({ script, env });
     let selected: unknown;
     const returned = await definition.run(
       config,
       { args: ['$(not-code)', 'a b'] },
       {
         invocationId: '11111111-1111-4111-8111-111111111111',
+        selectedConfigPath: '/synthetic/fixture.yaml',
         command: async (input) => {
           selected = input;
           return { outcome: 'passed', summary: 'Exited', values: { exit_code: 0 } };
@@ -89,10 +92,10 @@ describe('explicit compiled operation contracts', () => {
       new AbortController().signal,
     );
     expect(selected).toEqual({
-      script: config.script,
+      script,
       args: ['$(not-code)', 'a b'],
       cwd: '.',
-      env: {},
+      env,
       timeoutMs: 120000,
       terminateGraceMs: 2000,
     });
@@ -112,7 +115,10 @@ describe('explicit compiled operation contracts', () => {
       { cwd: '/outside' },
       { cwd: '../outside' },
       { env: { API_TOKEN: 'private' } },
+      { env: { PROJECT_ROOT: 'other' } },
       { env: { SAIVAGE_ROOT: 'other' } },
+      { env: { NAME: 'é'.repeat(2049) } },
+      { script: 'é'.repeat(2049) },
       { artifacts: ['reports/*.txt'] },
     ])
       expect(() => shellOperationConfigSchema.parse({ script: 'true', ...change })).toThrow();
@@ -133,7 +139,7 @@ describe('explicit compiled operation contracts', () => {
     const input = validateOperationValues(definition.inputs, { scope: 'project' });
     const result = validateOperationRunResult(
       definition,
-      await definition.run({}, input, { invocationId: '11111111-1111-4111-8111-111111111111' }, new AbortController().signal),
+      await definition.run({}, input, { invocationId: '11111111-1111-4111-8111-111111111111', selectedConfigPath: '/synthetic/fixture.yaml' }, new AbortController().signal),
     ).result;
     expect(result).toEqual({
       outcome: 'finished',

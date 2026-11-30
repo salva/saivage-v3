@@ -22,7 +22,6 @@ import {
   isRedacted,
   resolveContainedProjectPath,
 } from '../../src/workspace/file-access-security.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 
 // ── Helpers ───────────────────────────────────────────────────
 
@@ -78,28 +77,4 @@ describe('integration edge cases', () => {
     expect(mod.isWriteBlocked('.saivage/locks/runtime.lock')).toBe(true);
   });
 
-  it('redaction does not modify non-secret keys', () => {
-    const json = JSON.stringify({
-      name: 'my-project',
-      description: 'a test project',
-      card_count: 5,
-    });
-
-    const result = redactTextForOutbound(json);
-    expect(result).toContain('my-project');
-    expect(result).toContain('a test project');
-    expect(result).not.toContain('[REDACTED]');
-  });
-
-  it('redaction preserves env var references', () => {
-    const json = JSON.stringify({
-      apiKey: '${GITHUB_TOKEN}',
-      name: 'test',
-    });
-
-    const result = redactTextForOutbound(json);
-    // Env var references should NOT be redacted
-    expect(result).toContain('${GITHUB_TOKEN}');
-    expect(result).not.toContain('[REDACTED]');
-  });
 });

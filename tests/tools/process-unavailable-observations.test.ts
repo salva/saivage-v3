@@ -20,6 +20,8 @@ import { initProjectTree } from '../helpers/canonical-project.js';
 import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import type { CollectionPage, CollectionPosition } from '../../src/tools/response-packer.js';
 
+const groupProbeError = 'EPERM token=synthetic-group-secret';
+const groupDiagnostic = `Process-group probe failed: ${groupProbeError}`;
 const fixtures: Array<{ root: string; platform: SyntheticProcessPlatform }> = [];
 afterEach(() => { for (const f of fixtures.splice(0)) { f.platform.destroy(); rmSync(f.root, { recursive: true, force: true }); } });
 function fixture() {
@@ -31,7 +33,7 @@ function fixture() {
   const scope = registry.createDirectScope(registry.rootScope, 'original', 'runtime_card');
   const ctx: ProcessProviderContext = { projectRoot: root, processRunner: runner, directScope: scope, category: 'runtime_card', ownerId: 'original', ownerKind: 'agent', cardId: 'project' };
   const lose = async () => {
-    platform.probe = pgid => { platform.operations.push(`probe:${pgid}`); throw Object.assign(new Error('EPERM token=synthetic-group-secret'), { code: 'EPERM' }); };
+    platform.probe = pgid => { platform.operations.push(`probe:${pgid}`); throw Object.assign(new Error(groupProbeError), { code: 'EPERM' }); };
     return runner.closeAndTerminateDirectScope({ directScope: scope, category: 'runtime_card', reason: 'test', graceMs: 0 });
   };
   const f = { root, platform, registry, runner, scope, ctx, lose };
@@ -57,7 +59,9 @@ describe('actual command and retained process observation owners', () => {
     expect(result).toMatchObject({ kind: 'failed', error: expect.stringContaining('cleanup/exit evidence unavailable') });
     expect(result).not.toHaveProperty('data');
     expect(JSON.stringify(result)).toContain(record.id);
-    expect(JSON.stringify(result)).not.toContain('synthetic-group-secret');
+    if (result.kind !== 'failed') throw new Error('Expected failed command.');
+    expect(result.error).toContain(`Group unverifiable: ${groupDiagnostic}.`);
+    expect(Buffer.byteLength(result.error)).toBeLessThanOrEqual(512);
     expect(kill).not.toHaveBeenCalled();
     const later = { ...f.ctx, ownerId: 'later', directScope: f.registry.createDirectScope(f.registry.rootScope, 'later', 'runtime_card') };
     expect(await command(f, 'wait_process', { process_id: record.id, timeout_ms: 0 }, later)).toMatchObject({ kind: 'failed', error: expect.stringContaining('not owned') });
@@ -69,27 +73,35 @@ describe('actual command and retained process observation owners', () => {
     expect(f.runner.get(record.id)?.status).toBe('unavailable');
   });
 
-  it('shares API projection, bounds/redacts list packing, and retains old/new observations through canonical/current-primary readers', async () => {
+  it('shares exact API diagnostics, bounds list packing, and retains old/new observations through canonical/current-primary readers', async () => {
     const f = fixture();
     await command(f, 'run_command', { command: 'synthetic', wait: false });
     const child = f.platform.children[0]!;
-    child.stdout.emit('error', new Error('token=synthetic-stream-secret ' + 'x'.repeat(4000)));
-    child.emit('error', new Error('token=synthetic-leader-secret'));
+    const streamDiagnostic = 'token=synthetic-stream-secret ' + 'x'.repeat(4000);
+    const leaderDiagnostic = 'token=synthetic-leader-secret';
+    child.stdout.emit('error', new Error(streamDiagnostic));
+    child.emit('error', new Error(leaderDiagnostic));
     child.emit('exit', 1, null);
     await f.lose();
     const record = f.runner.list()[0]!;
     const api = buildProcessView(f.root, record);
+    expect(api.evidence).toMatchObject({
+      group_diagnostic: groupDiagnostic,
+      leader_error: { diagnostic: leaderDiagnostic },
+      stdout_error: streamDiagnostic,
+      stderr_error: null,
+    });
     const observed = await observe(f, 'list_processes_tool', {});
     const filtered = await observe(f, 'list_processes_tool', { status: 'unavailable' });
     expect(filtered).toEqual(observed);
     if (!observed.success) throw new Error(observed.error);
-    expect(observed.data).toMatchObject({ processes: { total: 1, returned: 1, items: [api] } });
+    expect(observed.data).toEqual({ processes: { total: 1, returned: 1, items: [api], position: { item_index: 0, item_byte_offset: 0 }, next: null } });
     for (const bytes of [512, 1024, 32768]) {
       const packed = await observe(f, 'list_processes_tool', { response_bytes: bytes });
       const content = canonicalJson(packed);
       expect(Buffer.byteLength(content)).toBeLessThanOrEqual(bytes);
-      expect(content).not.toMatch(/synthetic-(?:group|leader|stream)-secret/);
       expect(packed.success).toBe(true);
+      if (bytes === 32768) expect(packed).toEqual(observed);
     }
     let position: CollectionPosition | null = { item_index: 0, item_byte_offset: 0 };
     const slices: Buffer[] = [];
@@ -101,13 +113,15 @@ describe('actual command and retained process observation owners', () => {
       expect(page.position).toEqual(position);
       const slice = page.items[0] as { content_hex: string; offset_bytes: number; next_offset_bytes: number };
       const bytes = Buffer.from(slice.content_hex, 'hex');
-      expect(bytes.toString()).not.toMatch(/synthetic-(?:group|leader|stream)-secret/);
       expect(slice.offset_bytes).toBe(slices.reduce((total, slice) => total + slice.length, 0));
+      expect(slice.next_offset_bytes).toBe(slice.offset_bytes + bytes.length);
       slices.push(bytes);
       if (page.next) expect(page.next.item_byte_offset).toBeGreaterThan(position.item_byte_offset);
       position = page.next;
     }
-    expect(JSON.parse(Buffer.concat(slices).toString())).toEqual(api);
+    const reconstructed = Buffer.concat(slices);
+    expect(reconstructed).toEqual(Buffer.from(canonicalJson(api)));
+    expect(JSON.parse(reconstructed.toString())).toEqual(api);
     const status = await observe(f, 'get_status', {});
     expect(status).toMatchObject({ success: true, data: { runningProcesses: 0 } });
     expect(f.platform.operations).toHaveLength(1);

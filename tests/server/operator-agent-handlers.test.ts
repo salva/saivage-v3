@@ -276,7 +276,7 @@ describe('operator Agent exact identity contracts and handlers', () => {
   );
 
   it.each(['ok', 'error'] as const)(
-    'independently redacts canonical %s exchanges without rewriting persistence',
+    'independently projects the endpoint in canonical %s exchanges without rewriting persistence',
     async (status) => {
       const root = projectRoot();
       initProjectTree(root);
@@ -339,6 +339,7 @@ describe('operator Agent exact identity contracts and handlers', () => {
         expect(response.exchange.status).toBe('error');
         if (response.exchange.status !== 'error') throw new Error('Expected error response.');
         expect(response.exchange.error.status).toBe(401);
+        expect(response.exchange.error.message).toContain('tok_operator_error_message');
       }
       expect(readFileSync(providerExchangeFile(root, 'agent:planner:project'), 'utf8')).toBe(before);
       expect(request.log.error).not.toHaveBeenCalled();
@@ -544,7 +545,7 @@ function exchange() {
 
 const operatorClassifiedSecrets = {
   ok: ['operator-endpoint-ok'],
-  error: ['operator-endpoint-error', 'tok_operator_error_message'],
+  error: ['operator-endpoint-error'],
 };
 
 const operatorStructuralIdentities = {

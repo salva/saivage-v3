@@ -17,6 +17,7 @@ import { externalToolCallSchema } from '../../src/contracts/index.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
 import { allowsReachedObject, BoundAgentToolSet, invokeTool, projectExternalToolResult, surfaceToolDefinitions, type InvocationSurface } from '../../src/tools/tool-api.js';
 import { initProjectTree, testConfigAuthority } from '../helpers/canonical-project.js';
+import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { CardService } from '../../src/cards/card-service.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
@@ -102,6 +103,7 @@ const externalAuthor = { kind: 'external-agent', principal: 'operator-one' } as 
 function surfaceFixture(workflows: ReturnType<typeof compileProjectWorkflows>, mcpToolInvocation = unusedMcpToolInvocation) {
   const projectRoot = mkdtempSync(join(tmpdir(), 'external-analyst-'));
   roots.push(projectRoot); initProjectTree(projectRoot, workflows);
+  const configAuthority = createTestConfigAuthority(projectRoot, { relativePath: 'custom-runtime-selection.yaml' });
   const store = new CardService(projectRoot,workflows);
   const registry = new ManagedProcessGroupRegistry();
   const processRunner = new ProcessRunner(projectRoot, registry, testApplicationFatalPort);
@@ -120,7 +122,7 @@ function surfaceFixture(workflows: ReturnType<typeof compileProjectWorkflows>, m
     const sessionId = `agent:${workflows.analyst.name}:global`;
     const ownerId = internal ? sessionId : `external:${author.principal}`;
     const context = {
-      projectRoot, store, configAuthority:testConfigAuthority(projectRoot),
+      projectRoot, store, configAuthority,
       retrieval:createObservedCollections(projectRoot),
       cardTypeVocabulary:workflows.cardTypeVocabulary,
       interventionReadiness:{assertInterventionReady(){}}, processRunner,
@@ -204,14 +206,15 @@ it.each(['default', 'reduced', 'optional'] as const)('binds the exact compiled %
       surface: author.kind === 'agent' ? 'web-chat' : 'mcp',
     };
     const definitions = new BoundAgentToolSet(selected).bind({
-      ...context, scope: 'global', agentName: workflows.analyst.name, processOwnerId: ownerId,
+      ...context, selectedConfigPath: context.configAuthority.path, scope: 'global', agentName: workflows.analyst.name, processOwnerId: ownerId,
       analystToolContext,
       observationToolContext: {
         ...context, agentName: workflows.analyst.name, currentProcessPosition: f.currentProcessPosition,
         queueNotification: async () => { throw new Error('Unexpected notification in bind-only fixture.'); },
       },
       ...(workflows.analyst.qualityTools ? { quality: bindQualityToolExecution({
-        projectRoot: f.projectRoot, bindings: workflows.analyst.qualityTools, operations: workflows.operations,
+        projectRoot: f.projectRoot, selectedConfigPath: context.configAuthority.path,
+        bindings: workflows.analyst.qualityTools, operations: workflows.operations,
         processRunner: context.processRunner, parentScope: context.qualityProcessParentScope,
         ownerId: analystToolContext.actor, sessionId: analystToolContext.sessionId,
       }) } : {}),
@@ -330,6 +333,20 @@ it('projects real external normalized PNG bytes without publishing internal imag
   expect(JSON.stringify(projected)).not.toContain(f.projectRoot);
   expect(existsSync(join(f.projectRoot,'.saivage/agents/conversations/analyst/images'))).toBe(false);
   expect(projected.result).not.toHaveProperty('content');
+});
+
+it('refuses raw external content at the actual nondefault configuration selected by Analyst authority', async () => {
+  const f = fixture(['read', 'view_image']);
+  for (const [tool, args] of [
+    ['read', { path: 'custom-runtime-selection.yaml' }],
+    ['view_image', { path: 'custom-runtime-selection.yaml' }],
+  ] as const) {
+    const result = await f.call(tool, args);
+    if (result.kind !== 'executed') throw new Error('Expected workspace execution.');
+    expect(result.execution.providerOutcome).toEqual({
+      kind: 'failed', error: 'Raw file content is unavailable.',
+    });
+  }
 });
 
 it('publishes only body-free known settled receipts, with a fixed marker for untrusted tool names', async () => {

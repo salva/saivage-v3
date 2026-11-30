@@ -36,6 +36,7 @@ const { testApplicationFatalPort } = await import('../helpers/test-application-f
 const { workflowResult } = await import('../helpers/workflow-result.js');
 const { cardHeadFile } = await import('../../src/persistence/layout.js');
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
+const { createTestConfigAuthority } = await import('../helpers/project-config.js');
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import type { CardNotification } from '../../src/schemas/index.js';
@@ -48,14 +49,16 @@ afterEach(() => {
 
 function harness(notify = jest.fn((_id: string, notice: CardNotification) => ({ ok: true as const, notificationId: notice.id }))) {
   const projectRoot = fs.mkdtempSync(join(tmpdir(), 'analyst-mutation-effects-')); roots.push(projectRoot); initProjectTree(projectRoot);
+  const configAuthority = createTestConfigAuthority(projectRoot, { relativePath: '.saivage/saivage.yaml' });
   const cards = new CardService(projectRoot);
   const readiness = jest.fn();
   const context = {
     authority: testWorkspaceAuthority(), policyAgentName: 'analyst', projectRoot, actor: 'analyst', surface: 'web-chat', sessionId: 'agent:analyst:global', store: cards,
+    configAuthority, selectedConfigPath: configAuthority.path,
     cardTypeVocabulary: [...cards.workflows.cardTypes.keys()],
     interventionReadiness: { assertInterventionReady: readiness },
     runtime: { notifyCard: notify }, analystMutations: testAnalystMutationServices(projectRoot, cards, notify),
-  } as unknown as ToolContext;
+  } as unknown as ToolContext & { selectedConfigPath: string };
   const surface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('workspace', analystWorkspaceToolBinders, context), bindToolProvider('cards', analystCardToolBinders, context)]);
   async function invoke(name: string, args: unknown, signal?: AbortSignal) {
     const settlement = await invokeToolForLlm(surface, name, args, testLlmToolInvocationContext({ toolName: name }), signal);
@@ -102,8 +105,8 @@ describe('Analyst non-record editor audit', () => {
     let turn = 0;
     const completeTurn = jest.fn(async (): Promise<ProviderTurnCompletion> => {
       turn++;
-      if (turn <= 2) return { result: { kind: 'tool_calls', tool_calls: [{ id: `file-${turn}`, type: 'function', function: { name: turn === 1 ? 'write' : 'edit', arguments: JSON.stringify(turn === 1 ? { path: 'example.txt', content: 'private-before' } : { path: 'example.txt', old_string: 'private-before', new_string: 'private-after', replace_all: true }) } }] }, provider_exchanges: [] };
-      return { result: { kind: 'message', content: 'edited' }, provider_exchanges: [] };
+      if (turn <= 2) return { result: { kind: 'tool_calls', tool_calls: [{ id: `file-${turn}`, type: 'function', function: { name: turn === 1 ? 'write' : 'edit', arguments: JSON.stringify(turn === 1 ? { path: 'example.txt', content: 'private-before' } : { path: 'example.txt', old_string: 'private-before', new_string: 'private-after', replace_all: true }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+      return { result: { kind: 'message', content: 'edited' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const session = new AnalystSession({
       cardTypeVocabulary: [...h.cards.workflows.cardTypes.keys()], fatalPort: testApplicationFatalPort, sessionId: 'agent:analyst:global', agentName: 'analyst',

@@ -17,6 +17,7 @@ const ordinaryLocator = `card:///${smokeCardId}?v=1#entry=${firstId}`;
 const draftText = 'Current unfinished draft: investigate the new selection.';
 const deliveredText = 'Delivered operator notification retained in the conversation.';
 const acceptedText = 'Exact accepted objective, observed at card mutation revision three.';
+const oldStatus = 'api_key: ordinary-historical-status-canary';
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const accepted = {
   source_version: 1, source_entry_id: acceptedId, committed_at: now, author: { kind: 'agent', agent: 'analyst' },
@@ -27,9 +28,9 @@ const first = {
   id: smokeCardId, type: 'code', title: 'Exact ordinary snapshot one', version_seq: 1,
   lifecycle: { status: 'backlog', result: null, error: null, completed_at: null },
   child_membership: [], active_child_order: [], created_by: 'analyst',
-  git: null, created_at: now, updated_at: now, depends_on: [], status_text: null, status_text_updated_at: null,
+  git: null, created_at: now, updated_at: now, depends_on: [], status_text: oldStatus, status_text_updated_at: now,
 };
-const fourth = { ...first, title: 'Ordinary snapshot four', version_seq: 4 };
+const fourth = { ...first, title: 'Ordinary snapshot four', version_seq: 4, status_text: 'api_key: ordinary-current-status-canary' };
 const catalogEntry = (version: number, entry_id: string) => ({ version, entry_id, published_at: now, artifact_kind: 'card-version', change: null });
 
 function json(route: Route, operation: OperatorApiOperationId, body: unknown, status = 200) {
@@ -106,7 +107,7 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
     if (path === `${prefix}/diff`) {
       expect(url.searchParams.get('to')).toBe('current');
       if (url.searchParams.get('from') === '3') return json(route, 'cards.diff', missingCardVersion, 404);
-      return json(route, 'cards.diff', { card_id: smokeCardId, from: Number(url.searchParams.get('from')), to: { kind: 'current', head_id:smokeOperatorCard.head_id, version_seq: revision, history_version: revision === 3 ? 1 : 4 }, diff: [{ field: 'version_seq', before: 1, after: revision }, { field: 'metadata', before: { token: '[redacted]' }, after: null }] });
+      return json(route, 'cards.diff', { card_id: smokeCardId, from: Number(url.searchParams.get('from')), to: { kind: 'current', head_id:smokeOperatorCard.head_id, version_seq: revision, history_version: revision === 3 ? 1 : 4 }, diff: [{ field: 'version_seq', before: 1, after: revision }, { field: 'status_text', before: oldStatus, after: fourth.status_text }] });
     }
     return route.fallback();
   });
@@ -119,10 +120,10 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
   await page.route('**/api/files/content?**', async (route) => {
     const path = new URL(route.request().url()).searchParams.get('path')!;
     if (!path.startsWith(namespace)) return route.fallback();
-    if (path.endsWith(`/${recordName}`)) return json(route, 'files.content', { path, size: Buffer.byteLength(draftText), contentType: 'text/markdown', content: draftText, redacted: true, sensitivity: 'sensitive-redacted', version: 3, modifiedAt: now });
+    if (path.endsWith(`/${recordName}`)) return json(route, 'files.content', { path, size: Buffer.byteLength(draftText), contentType: 'text/markdown', content: draftText, redacted: false, sensitivity: 'normal', version: 3, modifiedAt: now });
     const historical = path.endsWith('?v=1');
     const content = JSON.stringify(historical ? { format_version: 7, card_id: smokeCardId, kind: 'card-version', version: 1, entry_id: firstId, published_at: now, card: first, change: null } : { kind: 'card-current', head_id:smokeOperatorCard.head_id, card_id: smokeCardId, version_seq: revision, history_version: 4, updated_at: now, card: fourth }, null, 2);
-    return json(route, 'files.content', { path, size: Buffer.byteLength(content), contentType: 'application/json', content, redacted: true, sensitivity: 'sensitive-redacted', version: historical ? 1 : revision, modifiedAt: now });
+    return json(route, 'files.content', { path, size: Buffer.byteLength(content), contentType: 'application/json', content, redacted: false, sensitivity: 'virtual-card', version: historical ? 1 : revision, modifiedAt: now });
   });
 
   await waitForRuntimePair(page, () => page.goto(`/cards/${smokeCardId}?facet=records`));
@@ -130,7 +131,11 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
   await expect(facet.getByText('Current revision 3 · ordinary history v1', { exact: true })).toBeVisible();
   await expect(facet.locator('.history-item')).toHaveCount(1);
   await expect(facet.locator('.history-item')).toContainText('v1');
-  await expect(facet.locator('.history-detail')).toContainText('[redacted]');
+  const diffBefore = facet.locator('.diff-row').filter({ has: page.locator('.diff-field', { hasText: 'status_text' }) }).locator('.diff-side').first();
+  await expect(diffBefore.locator('code')).toHaveText(JSON.stringify(oldStatus));
+  await diffBefore.getByRole('button', { name: 'copy', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(JSON.stringify(oldStatus));
+  await expect(facet.locator('.history-detail').locator('.code-block').last().locator('code')).toContainText(oldStatus);
   await expect(facet.getByText(draftText, { exact: true })).toBeVisible();
   await expect(facet.getByRole('link', { name: 'Latest accepted v1' })).toBeVisible();
   expect((await facet.locator('.exact-value').allTextContents()).join('\n')).not.toContain(`${currentUrl}&v=3`);
@@ -193,8 +198,15 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
   await page.getByTestId('files-list').getByText('card.json', { exact: true }).click();
   await expect(page.getByTestId('files-viewer')).toContainText('card-current');
   await expect(page.getByTestId('files-viewer')).toContainText('history_version');
+  await expect(page.getByTestId('files-viewer')).toContainText(fourth.status_text);
+  await expect(page.locator('.viewer-redaction-notice')).toHaveCount(0);
+  await page.getByTestId('files-list').getByText(recordName, { exact: true }).click();
+  await expect(page.getByTestId('files-viewer')).toContainText(draftText);
+  await expect(page.locator('.viewer-redaction-notice')).toHaveCount(0);
   await waitForRuntimePair(page, () => page.goto(`/files?root=meta&path=${encodeURIComponent(`${namespace}/card.json?v=1`)}`));
   await expect(page.getByTestId('files-viewer')).toContainText(first.title);
+  await expect(page.getByTestId('files-viewer')).toContainText(oldStatus);
+  await expect(page.locator('.viewer-redaction-notice')).toHaveCount(0);
   await expect(page.getByTestId('files-viewer')).not.toContainText('pending_notifications');
   await expect(page.getByTestId('files-viewer')).not.toContainText('mailbox');
   await page.screenshot({ path: testInfo.outputPath('files-exact-ordinary-one.png'), fullPage: true });

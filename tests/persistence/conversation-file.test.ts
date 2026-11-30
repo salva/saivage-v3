@@ -18,7 +18,7 @@ const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('versioned conversation persistence', () => {
-  it('consumes conversation13 opaque old card arguments/results without current-schema re-admission', () => {
+  it('consumes conversation14 opaque old card arguments/results without current-schema re-admission', () => {
     const projectRoot = root();
     const oldArguments = { type: 'code', title: 'Recorded old card', bootstrap_content: 'old brief', priority: 42, urgency: 'high' };
     const content = JSON.stringify({ success: true, data: { card: { id: 'card-a', title: 'Recorded old card', priority: 42, urgency: 'high' } } });
@@ -28,7 +28,7 @@ describe('versioned conversation persistence', () => {
     const result = agentMessageSchema.parse({ ...bundle[2]!, tool: 'create_card' });
     appendConversationBatch({ projectRoot }, [call, result]);
     const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
-    expect(segment.index.format_version).toBe(13);
+    expect(segment.index.format_version).toBe(14);
     expect(readConversation(projectRoot, SESSION).physicalRows).toEqual([call, result]);
     const projected = foldHistoricalConversationRows(segment.rows);
     expect(JSON.parse(JSON.parse(projected[0]!.content).tool_calls[0].function.arguments)).toEqual(oldArguments);
@@ -55,7 +55,7 @@ describe('versioned conversation persistence', () => {
     else if (fault === 'private-content') envelope.rows.find((row: AgentMessage) => row.kind === 'provider_private').content = '{invalid';
     else if (fault === 'unknown-envelope') envelope.extra = true;
     else if (fault === 'later-row') envelope.rows.at(-1).unexpected = true;
-    const complete = `${JSON.stringify(envelope)}\n${fault === 'empty-envelope' ? JSON.stringify({ version: 13, type: 'conversation-segment', rows: [] }) + '\n' : ''}`;
+    const complete = `${JSON.stringify(envelope)}\n${fault === 'empty-envelope' ? JSON.stringify({ version: 14, type: 'conversation-segment', rows: [] }) + '\n' : ''}`;
     const indexBefore = readFileSync(indexPath);
     for (const suffix of ['', '{torn']) {
       writeFileSync(path, complete + suffix);
@@ -170,16 +170,16 @@ describe('versioned conversation persistence', () => {
     expect(readFileSync(path)).toEqual(before);
     expect(readFileSync(indexPath)).toEqual(indexBefore);
   });
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap(version => ['index', 'envelope', 'ordinary-genesis'].map(part => ({ version, part }))))('rejects format $version at the exact $part consumer without changing bytes', ({ version, part }) => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].flatMap(version => ['index', 'envelope', 'ordinary-genesis'].map(part => ({ version, part }))))('rejects format $version at the exact $part consumer without changing bytes', ({ version, part }) => {
     const projectRoot = root(); appendConversationBatch({ projectRoot }, [text('first')]);
     const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
     const segmentPath = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
     const index = JSON.parse(readFileSync(indexPath, 'utf8'));
     const envelope = JSON.parse(readFileSync(segmentPath, 'utf8'));
-    expect(index.format_version).toBe(13);
-    expect(envelope.version).toBe(13);
-    expect(envelope.rows[0].format_version).toBe(13);
+    expect(index.format_version).toBe(14);
+    expect(envelope.version).toBe(14);
+    expect(envelope.rows[0].format_version).toBe(14);
     const path = part === 'index' ? indexPath : segmentPath;
     if (part === 'index') index.format_version = version;
     else if (part === 'envelope') envelope.version = version;
@@ -256,7 +256,7 @@ describe('versioned conversation persistence', () => {
     const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
     if (fault === 'complete-malformed') appendFileSync(path, '{"complete":"malformed"}\n');
-    else if (fault === 'semantic-invalid') appendFileSync(path, `${JSON.stringify({ version: 13, type: 'conversation-segment', rows: [text('first')] })}\nsuffix`);
+    else if (fault === 'semantic-invalid') appendFileSync(path, `${JSON.stringify({ version: 14, type: 'conversation-segment', rows: [text('first')] })}\nsuffix`);
     else if (fault === 'no-complete-prefix') writeFileSync(path, '{"unterminated":');
     else if (fault === 'missing-segment') unlinkSync(path);
     else if (fault === 'genesis-mismatch') {

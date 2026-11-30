@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { CardService, TEST_RUNTIME_WORKFLOWS } from '../helpers/canonical-project.js';
 import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-runtime-api.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
@@ -17,7 +18,7 @@ const runtime = createSupervisorRuntimeApi({
   fatalPort: testApplicationFatalPort,
   ...testAutonomousCompaction,
   runtimeGate: new RuntimeGate(),
-  projectRoot,
+  selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
   actorStore: cards,
   workflows: TEST_RUNTIME_WORKFLOWS,
   provider: scriptedAdmissionProvider((_input: LlmInvocationInput, signal: AbortSignal) => new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))),

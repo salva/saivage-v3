@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -166,7 +167,37 @@ describe('operator chat route request contracts', () => {
     expect(response.statusCode).toBe(200);
     expect(canonicalJson(invocation.result)).toBe(settled.settledResultBytes);
     expect(invocation.result).toEqual(settled.providerResult);
-    expect(JSON.stringify(invocation.params)).not.toContain(OUTBOUND_RAW_MARKER);
+    expect(invocation.params).toEqual({ path: 'record:///brief.md?card=project', content: `token=${OUTBOUND_RAW_MARKER}` });
+  });
+
+  it('shows rejected Webfetch URL slots and malformed containers without changing ordinary neighbors or the settled result', async () => {
+    const siblings = {
+      read_mode: 'invalid',
+      save_as: 'record:///brief.md?card=project',
+      note: 'ordinary apiKey: inert-rest-example',
+    };
+    const cases = [
+      { params: { ...siblings, url: 'https://reader:inert-rest-example@example.test/a?x=inert-query#inert-fragment' }, expected: { ...siblings, url: 'https://%5BREDACTED%5D:%5BREDACTED%5D@example.test/a?[REDACTED]' } },
+      { params: { ...siblings, url: { text: 'inert-malformed-slot' } }, expected: { ...siblings, url: '[REDACTED]' } },
+      { params: { ...siblings, url: 'not a URL with inert-invalid-input' }, expected: { ...siblings, url: '[INVALID_URL]' } },
+      { params: '[Invalid Webfetch input suppressed]', expected: '[Invalid Webfetch input suppressed]' },
+    ];
+    const result = { success: false as const, error: 'Rejected' };
+    submit.mockResolvedValueOnce({
+      sessionId: 'agent:analyst:global',
+      restart: null,
+      toolInvocations: cases.map(({ params }, i) => ({
+        tool: 'webfetch', params, result, sourceInputId: '11111111-1111-4111-8111-111111111111', toolCallId: `call-rejected-${i}`,
+      })),
+    });
+    const response = await fastify.inject({
+      method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'try the example URLs' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      restart: null,
+      toolInvocations: cases.map(({ expected }) => ({ tool: 'webfetch', params: expected, result })),
+    });
   });
 
   it.each([
@@ -222,7 +253,7 @@ describe('operator chat route request contracts', () => {
       label: 'schema-invalid known',
       invocation: {
         tool: 'webfetch',
-        params: { url: 7, apiKey: OUTBOUND_RAW_MARKER },
+        params: { url: { unexpected: OUTBOUND_RAW_MARKER }, note: 'neighbor' },
         result: { success: false as const, error: 'token=[REDACTED]' },
       },
     },
@@ -279,7 +310,7 @@ describe('operator chat route request contracts', () => {
         params: projected.arguments,
         result: projected.result,
       });
-      expect(response.body).not.toContain(OUTBOUND_RAW_MARKER);
+      if (invocation.tool === 'webfetch') expect(response.body).not.toContain(OUTBOUND_RAW_MARKER);
       expect(response.body).not.toContain('sourceInputId');
       expect(response.body).not.toContain('toolCallId');
     },
@@ -408,9 +439,7 @@ describe('operator chat route request contracts', () => {
     );
     const result = JSON.parse(agentRows[1]!.content);
     expect({ tool: agentRows[0]!.tool, params: callArguments, result }).toEqual(chatInvocation);
-    expect(JSON.stringify({ chatInvocation, agentRows, bounded })).not.toContain(
-      OUTBOUND_RAW_MARKER,
-    );
+    if (toolName === 'run_command') expect(callArguments).toEqual(processInvocation.params);
     expect(frames.length).toBeGreaterThan(0);
     expect(JSON.stringify({ chatInvocation, agentRows, bounded, frames })).not.toMatch(/data:image|base64|\/images\//);
     if ('content' in invocation.result) expect(result.content).toEqual(invocation.result.content);
@@ -469,7 +498,7 @@ describe('operator chat route request contracts', () => {
     const registry = invocationProviderRegistry([candidate], { 'image-test': { transportProtocol: 'openai-responses' } });
     const provider = createInvocationServiceProvider(new InvocationService({ projectRoot, registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS }), projectRoot);
     const cardStore = new CardService(projectRoot);
-    const tool = globalWorkspaceObservationToolBinders.find(binder => binder.name === 'view_image')!.bind({ projectRoot, store: cardStore, agentName: 'analyst', authority: testWorkspaceAuthority() });
+    const tool = globalWorkspaceObservationToolBinders.find(binder => binder.name === 'view_image')!.bind({ projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store: cardStore, agentName: 'analyst', authority: testWorkspaceAuthority() });
     const surface: InvocationSurface = { agentName: 'analyst', tools: new Map([[tool.name, tool]]), providers: [{ providerName: 'workspace', tools: [tool] }] };
     let physicalPath = '';
     const changes = {
@@ -530,8 +559,8 @@ describe('operator chat route request contracts', () => {
     let providerCalls = 0;
     const provider = scriptedAdmissionProvider(jest.fn(async (): Promise<ProviderTurnCompletion> => {
       providerCalls += 1;
-      if (providerCalls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'http-call', type: 'function', function: { name: 'explode', arguments: '{}' } }] }, provider_exchanges: [] };
-      return { result: { kind: 'message', content: 'fresh response' }, provider_exchanges: [] };
+      if (providerCalls === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'http-call', type: 'function', function: { name: 'explode', arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+      return { result: { kind: 'message', content: 'fresh response' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     }));
     const session = new AnalystSession({
       cardTypeVocabulary: ['project'], fatalPort: testApplicationFatalPort, sessionId: 'agent:analyst:global', agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true }, candidateChain: [{ provider: 'test', account: null, model: 'test-model' }], routeUsableInputTokens: 80_000, promptTemplates: { render: () => 'Saivage Analyst' }, restartCapability: { available: false }, provider, conversations: { projectRoot }, compactionPolicy: testCompactionPolicy, compactor: { shouldCompact: () => false, compact: async () => { throw new Error('unexpected compaction'); } }, summarizerProvider: unusedSummarizerProvider, cardStore: new CardService(projectRoot), runtimeCurrent: () => ({ status: 'stopped', currentCardId: null }), runtimeProjectionChanged() {}, createInvocationSurface: () => surface, shutdownProcesses: async () => {},
@@ -565,8 +594,8 @@ describe('operator chat route request contracts', () => {
     const complete = jest.fn(async (): Promise<ProviderTurnCompletion> => {
       calls++;
       return calls === 1
-        ? { result: { kind: 'tool_calls', tool_calls: [{ id: 'http-capacity-call', type: 'function', function: { name: tool.name, arguments: '{}' } }] }, provider_exchanges: [] }
-        : { result: { kind: 'message', content: 'fresh fitting response' }, provider_exchanges: [] };
+        ? { result: { kind: 'tool_calls', tool_calls: [{ id: 'http-capacity-call', type: 'function', function: { name: tool.name, arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion
+        : { result: { kind: 'message', content: 'fresh fitting response' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const base = scriptedAdmissionProvider(complete);
     const { session } = analystCapacityFixture(projectRoot, {
@@ -614,7 +643,7 @@ describe('operator chat route request contracts', () => {
 
   it('rejects redaction-expanded focus before effects and reuses the same Analyst for no-focus', async () => {
     await fastify.close();
-    const providerCall = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'answered' }, provider_exchanges: [] }));
+    const providerCall = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'answered' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = scriptedAdmissionProvider(providerCall);
     const cardStore = new CardService(projectRoot);
     const list = jest.spyOn(cardStore, 'list');

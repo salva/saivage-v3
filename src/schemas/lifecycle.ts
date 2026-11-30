@@ -68,8 +68,6 @@ export type DoneResult = WorkflowResult;
 export type FailedResult = WorkflowResult | RuntimeFailureResult;
 export type BlockedResult = WorkflowResult | RuntimeOwnedBlockedResult;
 
-export type CardResult = DoneResult | FailedResult | BlockedResult;
-
 export type CardLifecycleState =
   | { status: 'backlog'; result: null; error: null; completed_at: null }
   | { status: 'running'; result: null; error: null; completed_at: null }

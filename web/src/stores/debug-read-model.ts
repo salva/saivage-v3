@@ -1,6 +1,5 @@
 import { getEventSeverity } from '@saivage/schemas/event-catalog';
 import type { DebugErrorRecord, ProcessView, RuntimeStatus } from '../api/types';
-import { redactObservabilityText, redactObservabilityValue } from '../utils/observabilityRedaction';
 import { selectRuntimeModeLabel, selectRuntimeStatusLabel as selectSharedRuntimeStatusLabel } from './runtime-read-model';
 
 export interface ErrorSourceEntry { source: string; errors: DebugErrorItem[] }
@@ -17,7 +16,7 @@ export interface DebugErrorItem {
 
 function serializedDetails(value: Record<string, unknown> | undefined): string | undefined {
   if (!value || Object.keys(value).length === 0) return undefined;
-  return JSON.stringify(redactObservabilityValue(value), null, 2);
+  return JSON.stringify(value, null, 2);
 }
 
 export function projectErrorRecord(error: DebugErrorRecord): DebugErrorItem {
@@ -37,7 +36,7 @@ export function projectErrorRecord(error: DebugErrorRecord): DebugErrorItem {
     source,
     type: error.kind === 'runtime_diagnostic' ? error.phase ?? error.kind : error.kind,
     severity: getEventSeverity(error.kind),
-    message: redactObservabilityText(message),
+    message,
     details: serializedDetails(details),
     timestamp: error.timestamp,
   };

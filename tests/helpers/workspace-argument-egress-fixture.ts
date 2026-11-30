@@ -4,7 +4,6 @@ import { toolRowPolicies } from './row-policy-fixtures.js';
 
 export const WORKSPACE_ARGUMENT_CANARY = 'SYNTHETIC_PATH_CANARY';
 export const WORKSPACE_ARGUMENT_PATH = `https://example.invalid/report?access_token=${WORKSPACE_ARGUMENT_CANARY} FINAL-PATH-Z`;
-export const WORKSPACE_ARGUMENT_PUBLIC_PATH = 'https://example.invalid/report?access_token=[REDACTED] FINAL-PATH-Z';
 export const WORKSPACE_ARGUMENT_SOURCE = '22222222-2222-4222-8222-222222222222';
 
 /** Strict current-format synthetic calls; no executor or external access. */

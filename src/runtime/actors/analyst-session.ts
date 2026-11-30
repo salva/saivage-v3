@@ -40,6 +40,7 @@ import {
 import type { PreparedLlmInvocationInput } from './llm-invocation.js';
 import {
   invokeToolForLlm,
+  malformedPrivateToolArguments,
   surfaceToolContracts,
   surfaceToolDefinitions,
   syntheticToolSettlement,
@@ -88,7 +89,7 @@ interface AnalystResponse {
   restart: RestartChatAcknowledgement | null;
   toolInvocations?: Array<{
     tool: string;
-    params: Record<string, unknown>;
+    params: Record<string, unknown> | string;
     result: ToolResult;
     sourceInputId: string;
     toolCallId: string;
@@ -376,7 +377,10 @@ export class AnalystSession {
             outcome,
           };
           const parsed = parseProtocolToolArgs(this.#llm.waitingToolArguments(outcome));
-          const params = parsed.kind === 'ok' ? parsed.args : {};
+          const params =
+            parsed.kind === 'ok'
+              ? parsed.args
+              : (malformedPrivateToolArguments(outcome.toolName) ?? {});
           const settlement = settleReturnedToolCallWithoutEntry(
             this.#llm,
             outcome,
@@ -407,23 +411,25 @@ export class AnalystSession {
       };
       const rawArguments = this.#llm.waitingToolArguments(outcome);
       const parsed = parseProtocolToolArgs(rawArguments);
-      let params: Record<string, unknown>;
+      const malformed =
+        parsed.kind === 'violation' ? malformedPrivateToolArguments(outcome.toolName) : undefined;
+      let params: AnalystToolInvocations[number]['params'];
       let settlement: ToolSettlementInput;
       if (!surface.tools.has(outcome.toolName)) {
-        params = parsed.kind === 'ok' ? parsed.args : {};
+        params = parsed.kind === 'ok' ? parsed.args : (malformed ?? {});
         settlement = syntheticToolSettlement(
           'unsupported_tool',
           unsupportedAnalystAction('Analyst', Array.from(surface.tools.keys())),
         );
       } else if (parsed.kind === 'violation') {
-        params = {};
+        params = malformed ?? {};
         const violation = buildAgentProtocolViolation({
           session_id: this.#sessionId,
           agent_name: this.#agentName,
           tool_call_id: outcome.toolCallId,
           tool_name: outcome.toolName,
           violation: parsed.violation,
-          raw: rawArguments,
+          raw: malformed ?? rawArguments,
         });
         settlement = syntheticToolSettlement(
           'rejected_before_execution',

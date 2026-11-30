@@ -1,10 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { normalize, relative, resolve, sep } from 'node:path';
+import { basename, normalize, relative, resolve, sep } from 'node:path';
 import {
   looksLikeSecretPath as sharedLooksLikeSecretPath,
   assertNotSecretPath,
 } from './secret-paths.js';
-import { redactTextForOutbound } from '../redaction/index.js';
 
 const NON_SECRET_READ_BLOCKED_PATHS: ReadonlySet<string> = new Set([
   '.saivage/saivage.json',
@@ -65,8 +64,15 @@ export function looksLikeSecretPath(filePath: string): boolean {
   return sharedLooksLikeSecretPath(filePath);
 }
 
+export function isReplacementTempPath(path: string): boolean {
+  // The suffix must end the component, not merely precede a final newline.
+  return /^\..+\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.saivage-tmp(?![\s\S])/su.test(
+    basename(path),
+  );
+}
+
 export function redactOperatorErrorMessage(message: string, projectRoot?: string): string {
-  let redacted: string = redactTextForOutbound(message);
+  let redacted = message;
   if (projectRoot) {
     const resolvedRoot = resolve(projectRoot);
     redacted = redacted.split(resolvedRoot).join('[PROJECT_ROOT]');
@@ -79,26 +85,24 @@ export function redactOperatorErrorMessage(message: string, projectRoot?: string
   });
 }
 
-export function redactCommandForOperator(command: string): string {
-  return redactTextForOutbound(command);
-}
+type LexicalProjectPathResult = { absolutePath: string } & (
+  | { safe: true; relativePath: string; reason?: never }
+  | { safe: false; relativePath?: string; reason: string }
+);
 
-interface SafeProjectPathResult {
-  safe: boolean;
-  absolutePath: string;
-  relativePath?: string;
+type SafeProjectPathResult = LexicalProjectPathResult & {
   realTargetProjectRelativePath?: string;
-  reason?: string;
-}
+  realTargetAbsolutePath?: string;
+};
 
 export function hasParentPathSegment(path: string): boolean {
   return path.split('/').some((segment) => segment === '..');
 }
 
-export function resolveContainedProjectPath(
+export function resolveLexicalProjectPath(
   projectRoot: string,
   requestedPath: string,
-): SafeProjectPathResult {
+): LexicalProjectPathResult {
   if (!requestedPath) {
     return { safe: false, absolutePath: '', reason: 'Path is required.' };
   }
@@ -125,6 +129,18 @@ export function resolveContainedProjectPath(
     };
   }
 
+  const rel = relative(resolvedRoot, resolvedPath).split(sep).join('/');
+  return { safe: true, absolutePath: resolvedPath, relativePath: rel || '.' };
+}
+
+export function resolveContainedProjectPath(
+  projectRoot: string,
+  requestedPath: string,
+): SafeProjectPathResult {
+  const lexical = resolveLexicalProjectPath(projectRoot, requestedPath);
+  if (!lexical.safe) return lexical;
+  const { absolutePath: resolvedPath, relativePath } = lexical;
+  const resolvedRoot = resolve(projectRoot);
   if (existsSync(resolvedPath)) {
     try {
       const realPath = realpathSync(resolvedPath);
@@ -133,17 +149,17 @@ export function resolveContainedProjectPath(
         return {
           safe: false,
           absolutePath: resolvedPath,
-          relativePath: relative(resolvedRoot, resolvedPath).split(sep).join('/') || '.',
+          relativePath,
           reason: 'Symlink target is outside the project root.',
         };
       }
-      const rel = relative(resolvedRoot, resolvedPath).split(sep).join('/');
       const realTargetRel = relative(realRoot, realPath).split(sep).join('/');
       return {
         safe: true,
         absolutePath: resolvedPath,
-        relativePath: rel === '' ? '.' : rel,
+        relativePath,
         realTargetProjectRelativePath: realTargetRel === '' ? '.' : realTargetRel,
+        realTargetAbsolutePath: realPath,
       };
     } catch {
       return {
@@ -154,12 +170,7 @@ export function resolveContainedProjectPath(
     }
   }
 
-  const rel = relative(resolvedRoot, resolvedPath).split(sep).join('/');
-  return {
-    safe: true,
-    absolutePath: resolvedPath,
-    relativePath: rel === '' ? '.' : rel,
-  };
+  return lexical;
 }
 
 export function toContainedRelativePath(projectRoot: string, rawPath: unknown): string | null {

@@ -138,7 +138,7 @@ describe('OpenAI Codex adapter and runner context failure evidence', () => {
 
   it('keeps non-OK HTTP classification and source evidence owned by Codex', () => {
     const bodyText = JSON.stringify({ error: { code: 'content_filter', message: 'blocked by policy' } });
-    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 403 }), bodyText, {}, opts());
+    const error = ADAPTER.classifyHttpFailure(CANDIDATE, new Response(bodyText, { status: 403 }), bodyText, {}, opts(), false, providerOutcomePresentation());
 
     expect(error).toBeInstanceOf(LlmRequestError);
     expect(error.failure).toMatchObject({
@@ -185,3 +185,4 @@ describe('OpenAI Codex adapter and runner context failure evidence', () => {
       });
   });
 });
+import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';

@@ -21,22 +21,18 @@ import {
   McpServerUnregisterArgumentsSchema,
   McpServerSetScopeArgumentsSchema,
   McpServersArgumentsSchema,
+  settledSuccessBytes,
   toolSucceeded,
 } from '../contracts/index.js';
-import { certifiedPrefixEndpoints } from './response-packer.js';
-import { redactTextWithStablePrefixesForOutbound } from '../redaction/index.js';
+import { utf8SafeSlice } from '../utils/index.js';
 import { projectNativeMcpResult } from './mcp-native-result.js';
 import { ImageInputError } from './image-input-error.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
-import { settledSuccessBytes } from '../contracts/index.js';
 import { projectOutboundSource } from '../observability/index.js';
 
 const MCP_ERROR_MAX_BYTES = 512;
 
 function boundedMcpError(message: string): string {
-  const stable = redactTextWithStablePrefixesForOutbound(message);
-  const endpoints = certifiedPrefixEndpoints(stable, stable.text.length, MCP_ERROR_MAX_BYTES);
-  return stable.text.slice(0, endpoints.at(-1)!);
+  return utf8SafeSlice(message, 0, MCP_ERROR_MAX_BYTES).content;
 }
 
 export interface McpProviderContext {
@@ -148,7 +144,7 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
             (s) => s !== undefined,
           )
         : ctx.mcpToolInvocation.getStatus(ctx.mcpCaller);
-      const data = projectDynamicForOutbound({
+      const data = {
         servers: statuses.map(
           ({
             name,
@@ -180,7 +176,7 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
             ...(tools_count === undefined ? {} : { toolCount: tools_count }),
           }),
         ),
-      });
+      };
       if (Buffer.byteLength(settledSuccessBytes(data), 'utf8') > 1024 * 1024)
         return executedToolOutcome(
           'none',
@@ -255,17 +251,7 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
           : catalog.tools;
         if (args.toolName && !tools.length)
           return executedToolOutcome('none', toolFailed('MCP tool not found.'));
-        for (const tool of tools) {
-          if (
-            JSON.stringify(projectDynamicForOutbound(tool.inputSchema)) !==
-            JSON.stringify(tool.inputSchema)
-          )
-            return executedToolOutcome(
-              'none',
-              toolFailed('MCP input schema cannot be safely disclosed without alteration.'),
-            );
-        }
-        const data = projectDynamicForOutbound({
+        const data = {
           serverName: args.serverName,
           bindingId: catalog.bindingId,
           catalogId: catalog.catalogId,
@@ -274,7 +260,7 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
             description,
             inputSchema,
           })),
-        });
+        };
         if (Buffer.byteLength(settledSuccessBytes(data), 'utf8') > 1024 * 1024)
           return executedToolOutcome(
             'none',
@@ -349,10 +335,7 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
         if (error instanceof McpToolInvocationNotInstalledError) throw error;
         if (signal.aborted && error === signal.reason) throw error;
         if (!(error instanceof McpInvokeError)) throw error;
-        return executedToolOutcome(
-          'none',
-          toolFailed(boundedMcpError(error instanceof Error ? error.message : String(error))),
-        );
+        return executedToolOutcome('none', toolFailed(boundedMcpError(error.message)));
       }
       try {
         return await projectNativeMcpResult(value, ctx.projectRoot, signal, args.max_dimension);

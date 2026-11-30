@@ -174,6 +174,14 @@ project-root-relative except executables; `cwd: .` is allowed. Runtime/private
 roots, credentials, blocked resolved aliases and containment escapes are refused.
 Unsupported/unmatched/ignored scope is incomplete analysis, not clean; explicit
 exclusions stay visible. Source traversal never inventories canonical state.
+Only actual inputs take the raw-content decision. A supported regular file
+selected after exclusions, or an exact native config, typed `tsconfig`,
+executable, selected package manifest/entry or hash input, is refused if its
+admitted spelling or target is the selected Saivage config or a reserved
+publication-shaped file. An actual-input refusal is not a skipped entry or an
+optional missing hash input. Directories and exclusion addresses are scopes;
+unsupported or unmatched entries retain their normal skipped reasons. This
+does not audit imports, plugins or files the native tool might open itself.
 
 JS requires absolute `node_binary` and contained `eslint_module` package directory.
 TS additionally requires `typescript_eslint_module`, `typescript_module` package
@@ -279,7 +287,7 @@ bundled template values are listed separately from defaults.
 
 Default path is `<project>/.saivage/saivage.yaml`. Ordinary string values expand
 `${ENV_VAR}` from the captured startup environment. Missing variables substitute
-empty strings and, after successful loading, produce redacted advisory warnings
+empty strings and, after successful loading, produce advisory warnings without environment values
 without values. Keys are not expansion hosts. Record initializer `template` and
 action execution `config`/`inputs` and durable prompt `compaction_key` values remain
 literal. The latter exception applies to lifecycle entry, correction, record,
@@ -778,12 +786,15 @@ Owner: [`shellOperationConfigSchema`](https://github.com/salva/saivage-v3/blob/H
 
 | Field | Required/default | Constraint |
 | --- | --- | --- |
-| `script` | Required | Nonblank safe literal≤4096UTF-8 bytes; Bash with pipefail, no implicit set-e |
+| `script` | Required | Nonblank literal, at most 4096 UTF-8 bytes; Bash with pipefail, no implicit set-e |
 | `cwd` | `.` | Exact project-relative path; no absolute, empty, dot or dotdot components (except sole `.`) |
-| `env` | `{}` | Shell variable name→safe literal≤4096bytes; no secret keys or PROJECT_ROOT/SAIVAGE_ROOT overrides |
+| `env` | `{}` | Shell variable name→literal of at most 4096 UTF-8 bytes; reserved names and `PROJECT_ROOT`/`SAIVAGE_ROOT` overrides are refused |
 | `timeout_ms` | 120000 | Integer1..600000 |
 | `terminate_grace_ms` | 2000 | Integer0..10000 |
 | `artifacts` | `[]` | ≤16 unique exact relative paths, no globs |
+
+Shell name admission and literal byte limits do not scan scripts or arbitrary
+environment values for possible credentials.
 
 Required input `args` is strings. Outcomes are exactly passed(exit_code0),
 failed(exit_code≥1), signalled(signal string), timed_out(reason string). Every outcome

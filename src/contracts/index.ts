@@ -72,6 +72,7 @@ export { ProviderTurnFailure } from './provider-turn.js';
 export { llmUsageSchema } from './llm-usage.js';
 export type { LlmUsage } from './llm-usage.js';
 export type {
+  ChatFinishControl,
   ToolDefinition,
   ToolCall,
   LlmCompleteResult,
@@ -97,6 +98,7 @@ export type {
   LlmCredentialRequirement,
   LlmProtocolAdapter,
   LlmResponseConsumption,
+  ProviderOutcomePresentation,
   CandidateRequestPlan,
 } from './provider-request.js';
 export {
@@ -319,7 +321,6 @@ export {
   McpServerSetScopeArgumentsSchema,
   McpServersArgumentsSchema,
 } from './mcp-invocation.js';
-export type { McpToolCallArguments } from './mcp-invocation.js';
 export {
   buildScopedPathUrl,
   parseScopedPathUrl,
@@ -328,7 +329,7 @@ export {
   encodeCardworkSegment,
 } from './scoped-path-url.js';
 export type { ParsedScopedPathUrl, CardworkAddress } from './scoped-path-url.js';
-export { qualityToolInputSchema } from './quality-tools.js';
+export { qualityToolInputSchema, QualityInputUnavailableError } from './quality-tools.js';
 export type { QualityToolPort } from './quality-tools.js';
 export { ProcessViewSchema } from './operator-api-processes.js';
 export type { ProcessEvidence, ProcessObservationStatus } from './operator-api-processes.js';

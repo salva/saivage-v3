@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID, createHash } from 'node:crypto';
@@ -158,7 +159,7 @@ function boundWorkspace(root: string) {
   const store = new CardService(root);
   const authority = testWorkspaceAuthority('project');
   const agentName = 'planner' as const;
-  const context = { projectRoot: root, cardId: 'project', agentName, authority, store,
+  const context = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName, authority, store,
     recordMutations: {
       admit: (request: Parameters<typeof admitRecordMutation>[1]) => admitRecordMutation(store, request),
       mutate: (request: Parameters<typeof mutateRecord>[1]) => mutateRecord(store, request),
@@ -657,9 +658,9 @@ describe('indexed glob passes', () => {
 describe('exact cardwork retention', () => {
   it.each(['refused', 'applied'] as const)('marks only the %s bound write’s actual settled result in the current conversation', async outcome => {
     const root = fixture(), invoke = boundWorkspace(root);
-    const path = publicUrl(outcome === 'refused' ? 'tok_example_fixture.ts' : 'ordinary.ts');
-    const selected = work(root, 'cards/project/public/ordinary.ts', 'selected');
-    const control = work(root, 'cards/project/public/tok_example_fixture.ts', 'old');
+    const path = outcome === 'refused' ? 'cardwork:///project/public/%74ok_example_fixture.ts' : publicUrl('tok_example_fixture.ts');
+    const selected = work(root, 'cards/project/public/tok_example_fixture.ts', 'selected');
+    work(root, 'cards/project/public/ordinary.ts', 'old');
     const settled = await invoke('write', { path, content: 'selected' });
     if (outcome === 'applied') {
       expect(settled.providerResult).toMatchObject({ success: true, data: { target: path } });
@@ -669,9 +670,9 @@ describe('exact cardwork retention', () => {
       utimesSync(selected, 1, 1);
     } else {
       expect(settled.providerResult).toEqual({
-        success: false, error: 'Cardwork address cannot be represented as an unchanged receipt.',
+        success: false, error: 'Invalid cardwork URL.',
       });
-      expect(readFileSync(control, 'utf8')).toBe('old');
+      expect(readFileSync(selected, 'utf8')).toBe('selected');
     }
     appendConversationBatch({ projectRoot: root }, toolExchange('write', settled.settledResultBytes));
     expect(await cardworkPreview(root)).toMatchObject({
@@ -1036,7 +1037,7 @@ describe('work GC two-phase selection', () => {
     appendConversationBatch({ projectRoot: root }, rows);
     const current = readCurrentConversationSegment(root, 'agent:planner:project')!;
     const path = cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
-    appendFileSync(path, JSON.stringify({ version: 13, type: 'conversation-segment', rows: [
+    appendFileSync(path, JSON.stringify({ version: 14, type: 'conversation-segment', rows: [
       { session_id: 'agent:planner:project', kind: 'provider_private', content: 'tmp:///project/ignored-only' },
     ] }) + '\n');
     const realpath = fs.realpathSync;
@@ -1393,26 +1394,26 @@ describe('work GC two-phase selection', () => {
     await parity(root, [selected, control], []);
   });
 
-  it.each(['fold', 'redact'] as const)('uses received %s display bytes without reconstructing originals', async change => {
+  it('uses received normalized display bytes without reconstructing native originals', async () => {
     for (const keep of selections) {
       const root = fixture();
       const scope = 'cards/project/tmp/search';
-      const originalName = change === 'fold' ? 'deep\\report.md' : 'tok_example_fixture.md';
-      const displayName = change === 'fold' ? 'deep/report.md' : 'tok-[REDACTED]';
+      const originalName = 'deep\\report.md';
+      const displayName = 'deep/report.md';
       const original = work(root, `${scope}/${originalName}`);
       const displayed = work(root, `${scope}/${displayName}`);
       const control = work(root, `${scope}/control.bin`);
       const result = await boundWorkspace(root)('glob', { directory: 'tmp:///project/search',
-        pattern: change === 'fold' ? '**/report.md' : 'tok_*.md',
+        pattern: '**/report.md',
       }, keep);
       const expected = `.saivage/work/${scope}/${displayName}`;
       expect(result.providerResult).toMatchObject({ success: true, data: { matches: {
-        items: change === 'fold' ? [expected, expected] : [expected],
+        items: [expected, expected],
       } } });
       expect(result.settledResultBytes).not.toContain(JSON.stringify(originalName).slice(1, -1));
       await parity(root, [original, displayed, control], [
         ...(keep === 'receipt' ? [] : [original]),
-        ...(change === 'fold' || keep !== 'call' ? [displayed] : []),
+        displayed,
       ]);
     }
   });
@@ -1535,7 +1536,7 @@ describe('work GC two-phase selection', () => {
     // GC projects each current call without needing a successful process or a result join.
     const rows = [undefined, '.', '.saivage/work/cards/project', path].map(cwd =>
       toolExchange('run_command', '{"success":true}', JSON.stringify({ command, cwd }))[0]);
-    appendFileSync(file, JSON.stringify({ version: 13, type: 'conversation-segment', rows }) + '\n');
+    appendFileSync(file, JSON.stringify({ version: 14, type: 'conversation-segment', rows }) + '\n');
     await parity(root, [inside, elsewhere, shell], [inside]);
   });
 

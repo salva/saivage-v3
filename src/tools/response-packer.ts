@@ -1,7 +1,9 @@
 import { canonicalJson } from '../schemas/index.js';
-import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES } from '../contracts/index.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
-import { settledSuccessBytes } from '../contracts/index.js';
+import {
+  DISCOVERY_RESPONSE_MAX_BYTES,
+  DISCOVERY_RESPONSE_MIN_BYTES,
+  settledSuccessBytes,
+} from '../contracts/index.js';
 import { utf8SafeSlice } from '../utils/index.js';
 
 export { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES };
@@ -61,32 +63,6 @@ export function utf8ByteLength(text: string): number {
 
 export function utf8SafePreview(text: string, maxBytes: number): string {
   return utf8SafeSlice(text, 0, maxBytes).content;
-}
-
-export function certifiedPrefixEndpoints(
-  stable: Readonly<{
-    text: string;
-    maxPrefixEnd: number;
-    indivisibleSpans: readonly Readonly<{ start: number; end: number }>[];
-  }>,
-  maximumEnd: number,
-  maximumBytes: number,
-): number[] {
-  const endpoints = [0];
-  let end = 0;
-  let bytes = 0;
-  let spanIndex = 0;
-  for (const character of stable.text) {
-    end += character.length;
-    bytes += Buffer.byteLength(character, 'utf8');
-    while (stable.indivisibleSpans[spanIndex] && stable.indivisibleSpans[spanIndex]!.end <= end)
-      spanIndex += 1;
-    const span = stable.indivisibleSpans[spanIndex];
-    const insideSpan = span !== undefined && span.start < end && end < span.end;
-    if (end <= stable.maxPrefixEnd && end <= maximumEnd && bytes <= maximumBytes && !insideSpan)
-      endpoints.push(end);
-  }
-  return endpoints;
 }
 
 export function boundedToolError(message: string): string {
@@ -215,7 +191,7 @@ export function packCollectionData(
 
   while (index < windowEnd) {
     const value = input.item(index);
-    const itemBytes = Buffer.from(canonicalJson(projectDynamicForOutbound(value)), 'utf8');
+    const itemBytes = Buffer.from(canonicalJson(value), 'utf8');
     if (
       itemByteOffset !== 0 &&
       (itemByteOffset < 0 ||

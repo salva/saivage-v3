@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ it.each([new Error('publication denied'), new PublicationOutcomeUnknownError(new
   const source = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#123456' } }).png().toBuffer();
   writeFileSync(join(projectRoot, 'screen.png'), source);
   publish.mockImplementation(() => { throw failure; });
-  const tool = workspaceToolBinders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
+  const tool = workspaceToolBinders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
   const produced = await tool.executor({ path: 'screen.png' }, new AbortController().signal);
   expect(() => settleToolExecutionForLlm(produced, testLlmToolInvocationContext({ sessionId: 'agent:executor:project' }))).toThrow(failure);
   expect(publish).toHaveBeenCalledTimes(1);
@@ -35,7 +36,7 @@ it('does not classify native/programming decoder failure as invalid input', asyn
   writeFileSync(join(projectRoot, 'screen.png'), await sharp({ create: { width: 10, height: 10, channels: 3, background: '#123456' } }).png().toBuffer());
   const failure = Object.assign(new Error('Native library unavailable'), { code: 'EACCES' });
   decoder.mockImplementationOnce(() => { throw failure; });
-  const tool = workspaceToolBinders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
+  const tool = workspaceToolBinders.find((binder) => binder.name === 'view_image')!.bind({ projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
   await expect(tool.executor({ path: 'screen.png' }, new AbortController().signal, { sessionId: 'agent:executor:project' } as unknown as LlmToolInvocationContext)).rejects.toBe(failure);
   expect(publish).not.toHaveBeenCalled();
 });
@@ -54,7 +55,7 @@ it('fences cancellation during asynchronous conversion before snapshot publicati
     jest.spyOn(pipeline, 'metadata').mockImplementation(() => { entered(); return pending; });
     return pipeline;
   });
-  const tool = workspaceToolBinders.find(binder => binder.name === 'view_image')!.bind({ projectRoot, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
+  const tool = workspaceToolBinders.find(binder => binder.name === 'view_image')!.bind({ projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') });
   const controller = new AbortController();
   const operation = tool.executor({ path: 'screen.png' }, controller.signal, { sessionId: 'agent:executor:project' } as unknown as LlmToolInvocationContext);
   await started;

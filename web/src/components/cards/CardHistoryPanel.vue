@@ -74,8 +74,8 @@
                 <div v-for="row in cardHistoryDiff" :key="row.field" class="diff-row">
                   <div class="diff-field">{{ row.field }}</div>
                   <div class="diff-pair">
-                    <div class="diff-side"><span class="diff-side-label">Before</span><CodeBlock :code="formatJson(row.before, { redactor: sanitizeCardHistoryValue })" language="json" copyable /></div>
-                    <div class="diff-side"><span class="diff-side-label">After</span><CodeBlock :code="formatJson(row.after, { redactor: sanitizeCardHistoryValue })" language="json" copyable /></div>
+                    <div class="diff-side"><span class="diff-side-label">Before</span><CodeBlock :code="formatJson(row.before)" language="json" copyable /></div>
+                    <div class="diff-side"><span class="diff-side-label">After</span><CodeBlock :code="formatJson(row.after)" language="json" copyable /></div>
                   </div>
                 </div>
               </div>
@@ -83,7 +83,7 @@
 
             <div class="history-subsection">
               <div class="history-subheading">Snapshot body</div>
-              <CodeBlock :code="formatJson(cardHistoryEntry.artifact.kind === 'card-version' ? cardHistoryEntry.artifact.card : cardHistoryEntry.artifact.final_card, { redactor: sanitizeCardHistoryValue })" language="json" copyable />
+              <CodeBlock :code="formatJson(cardHistoryEntry.artifact.kind === 'card-version' ? cardHistoryEntry.artifact.card : cardHistoryEntry.artifact.final_card)" language="json" copyable />
             </div>
           </template>
         </div>
@@ -98,7 +98,6 @@ import { storeToRefs } from 'pinia';
 import { useCardStore } from '../../stores/cards';
 import { formatRecentTimestamp, timestampTitle } from '../../utils/timestamp';
 import { formatJson } from '../../utils/format-json';
-import { sanitizeCardHistoryValue } from '../../utils/sanitize-card-history';
 import CodeBlock from '../content/CodeBlock.vue';
 import ExactValue from '../ui/ExactValue.vue';
 

@@ -11,6 +11,7 @@ import {
 
 export interface OperationInvocation {
   projectRoot: string;
+  selectedConfigPath: string;
   cardId: string;
   execution: CompiledActionExecution;
   inputs: OperationValues;
@@ -28,6 +29,7 @@ export function invokeOperation(args: OperationInvocation): Promise<OperationExe
   return executeFiniteOperation({
     invocationId,
     projectRoot: args.projectRoot,
+    selectedConfigPath: args.selectedConfigPath,
     operation: args.execution.operation,
     config: args.execution.config,
     inputs: args.inputs,

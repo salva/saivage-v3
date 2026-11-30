@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, expect, test, jest } from '@jest/globals';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
@@ -63,7 +65,7 @@ test('real public Run enters root source and provider failure returns source bef
   let calls = 0;
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
     retrieval: createObservedCollections(f.root),
-    projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store, conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
     promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
@@ -97,7 +99,7 @@ test('parent checkpoint precedes child admission and failed child returns actual
   const settled = new Promise<void>(resolve => { stopped = resolve; });
   let rootCalls = 0, childCalls = 0;
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
-    retrieval: createObservedCollections(f.root), projectRoot: f.root, actorStore: f.store,
+    retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store,
     conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
@@ -110,7 +112,8 @@ test('parent checkpoint precedes child admission and failed child returns actual
           writeFileSync(join(f.root, 'source.txt'), 'parent remainder\n');
           return { result: { kind: 'tool_calls', tool_calls: [{ id: 'native-child', type: 'function',
             function: { name: 'activate_card', arguments: JSON.stringify({ card_id: child.id, instructions: 'Bounded child work.' }) } }] },
-            provider_exchanges: [] };
+            chatFinishControl: 'absent',
+            provider_exchanges: [] } satisfies ProviderTurnCompletion;
         }
         expect(f.store.read(child.id)!.lifecycle.status).toBe('failed');
         expect(git(f.root, 'symbolic-ref', 'HEAD')).toBe(f.branch);
@@ -144,7 +147,7 @@ test('Stop takes over the saved real native command settlement before root provi
   let stop: Promise<unknown> | undefined;
   let calls = 0;
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
-    retrieval: createObservedCollections(f.root), projectRoot: f.root, actorStore: f.store,
+    retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store,
     conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
@@ -184,7 +187,7 @@ test.each(['cancel', 'urgent-root', 'urgent-held'] as const)('%s joins native so
     else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
-    retrieval: createObservedCollections(f.root), projectRoot: f.root, actorStore: f.store,
+    retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store,
     conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
@@ -195,7 +198,7 @@ test.each(['cancel', 'urgent-root', 'urgent-held'] as const)('%s joins native so
         if (rootCalls === 1) {
           writeFileSync(join(f.root, 'source.txt'), 'parent remainder\n');
           return { result: { kind: 'tool_calls', tool_calls: [{ id: 'interrupted-native-child', type: 'function',
-            function: { name: 'activate_card', arguments: JSON.stringify({ card_id: child.id, instructions: 'Scoped child.' }) } }] }, provider_exchanges: [] };
+            function: { name: 'activate_card', arguments: JSON.stringify({ card_id: child.id, instructions: 'Scoped child.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         }
         expect(git(f.root, 'symbolic-ref', 'HEAD')).toBe(f.branch);
         expect(readFileSync(join(f.root, 'source.txt'), 'utf8')).toBe('parent remainder\n');

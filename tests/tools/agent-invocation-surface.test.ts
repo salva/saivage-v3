@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { createObservedCollections } from '../../src/retrieval/observed-collections.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -277,7 +278,7 @@ describe('named-agent inventories and composition', () => {
     const processRunner = { closeAndTerminateDirectScope: async () => ({ failed: [] }) } as never;
     const observationToolContext = { agentName, projectRoot, store, processRunner, eventQueries: {} as never, runtime: { getStatus: () => ({ status: 'stopped' as const, currentCardId: null, pid: 1, startedAt: '2026-11-10T00:00:00.000Z' }) }, queueNotification: async () => { throw new Error('not invoked'); }, captureExecutingLlmSnapshots: () => new Map() };
     const vocabulary = [...workflows.cardTypes.keys()];
-    const surface = new BoundAgentToolSet(selected.tools).bind({ scope: 'global', agentName, projectRoot, store, processRunner, processScope: {} as never, processOwnerId: 'offline-composition', mcpToolInvocation: {} as never, retrieval: createObservedCollections(projectRoot), analystToolContext: { ...observationToolContext, cardTypeVocabulary: vocabulary } as unknown as ToolContext, observationToolContext, cardTypeVocabulary: vocabulary });
+    const surface = new BoundAgentToolSet(selected.tools).bind({ scope: 'global', agentName, projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, processRunner, processScope: {} as never, processOwnerId: 'offline-composition', mcpToolInvocation: {} as never, retrieval: createObservedCollections(projectRoot), analystToolContext: { ...observationToolContext, cardTypeVocabulary: vocabulary } as unknown as ToolContext, observationToolContext, cardTypeVocabulary: vocabulary });
     const sessionId = `agent:${agentName}:global` as const;
     const timestamp = '2026-11-10T00:00:00.000Z';
     appendConversationBatch({ projectRoot }, [{ id: 'narrative-only', session_id: 'agent:planner:project', timestamp, role: 'user', kind: 'text', context_policy: TEXT_ROW_POLICY, content: 'Old reported failure, not an observed diagnostic.', round_id: 'r-user-11111111111141118111111111111111', message_index: 0, block_index: 0 }]);
@@ -398,6 +399,7 @@ describe('named-agent inventories and composition', () => {
     }));
     const runtime = {
       scope: 'card' as const,
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       agentName: 'project-planner' as never,
       projectRoot: '/',
       store: {} as never,
@@ -455,6 +457,7 @@ describe('named-agent inventories and composition', () => {
     const toolSet = new BoundAgentToolSet(selected.tools);
     const surface = toolSet.bind({
       scope: 'card',
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       agentName: 'reviewer',
       projectRoot,
       retrieval: createObservedCollections(projectRoot),
@@ -541,6 +544,7 @@ describe('named-agent inventories and composition', () => {
       };
       const surface = new BoundAgentToolSet(selected.tools).bind({
         scope: 'global',
+        selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
         agentName: selected.name,
         projectRoot,
         store,
@@ -605,6 +609,7 @@ describe('named-agent inventories and composition', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const surface = new BoundAgentToolSet([resolveRuntimeTool('card', 'mcp_tool_call')]).bind({
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       scope: 'card',
       agentName: 'reviewer',
       projectRoot,
@@ -671,6 +676,7 @@ describe('named-agent inventories and composition', () => {
     const surface = toolSet.bind({
       scope: 'card',
       agentName: 'executor',
+      selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       projectRoot: '/',
       store: {} as never,
       cardId: 'project',

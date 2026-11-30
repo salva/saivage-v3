@@ -42,6 +42,7 @@ export type LlmTransportFailure =
       message: string;
       status?: number;
       providerResponse: string;
+      publicResponseOverride: string | null;
     }
   | { kind: 'output_token_limit_exceeded'; provider: string; message: string; status: number }
   | { kind: 'body_read_error'; provider: string; message: string; status: number }
@@ -75,26 +76,11 @@ export class LlmRequestError extends Error {
     providerCodeTruncated?: boolean;
     embeddedStatus?: number;
   };
-  constructor(
-    failure: LlmTransportFailure,
-    diagnostics?: { providerCode?: string; embeddedStatus?: number },
-  ) {
+  constructor(failure: LlmTransportFailure, diagnostics?: LlmRequestError['diagnostics']) {
     super(failure.message);
     this.name = 'LlmRequestError';
     this.failure = failure;
-    if (diagnostics)
-      this.diagnostics = {
-        ...diagnostics,
-        ...(diagnostics.providerCode === undefined
-          ? {}
-          : {
-              providerCode:
-                diagnostics.providerCode.length > 512
-                  ? '[OMITTED_OVERSIZE_PROVIDER_CODE]'
-                  : diagnostics.providerCode,
-              providerCodeTruncated: diagnostics.providerCode.length > 512,
-            }),
-      };
+    this.diagnostics = diagnostics;
   }
 }
 

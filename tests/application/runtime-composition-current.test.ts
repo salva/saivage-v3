@@ -1,5 +1,6 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRuntimeApplication } from '../../src/application/runtime-composition.js';
@@ -26,7 +27,7 @@ import type { AgentMembershipFreshnessTarget } from '../../src/contracts/index.j
 import type { OversightClock } from '../../src/application/project-oversight.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { appendConversationBatch, publishConversationImage } from '../../src/persistence/session-api.js';
+import { appendConversationBatch, publishConversationImage, readConversation } from '../../src/persistence/session-api.js';
 import { toolContentSucceeded, toolSucceeded } from '../../src/contracts/index.js';
 import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
@@ -34,6 +35,11 @@ import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { chatSuccess } from '../helpers/invocation-provider-fixture.js';
 import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { templateConfig } from '../helpers/system-template-config.js';
+import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
+import { foldHistoricalConversationRows } from '../../src/application/read-models/agent-conversation-read-model.js';
+import {
+  SKILL_EVIDENCE_NAMES, SKILL_EVIDENCE_TEXT, expectedSkillSourceEvidence, writeSkillSourceEvidence,
+} from '../helpers/skill-source-evidence.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -75,7 +81,7 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
   throw new Error('condition not reached');
 }
 
-function toolCalls(...calls: Array<{ id: string; name: string }>): Response {
+function toolCalls(...calls: Array<{ id: string; name: string; args?: Record<string, unknown> }>): Response {
   return new Response(
     JSON.stringify({
       choices: [
@@ -83,10 +89,10 @@ function toolCalls(...calls: Array<{ id: string; name: string }>): Response {
           message: {
             role: 'assistant',
             content: null,
-            tool_calls: calls.map(({ id, name }) => ({
+            tool_calls: calls.map(({ id, name, args }) => ({
               id,
               type: 'function',
-              function: { name, arguments: '{}' },
+              function: { name, arguments: JSON.stringify(args ?? {}) },
             })),
           },
           finish_reason: 'tool_calls',
@@ -193,7 +199,7 @@ describe('current runtime composition', () => {
 
   it('copies a required route pass and forwards separate admitted provider boundaries', async () => {
     const admittedExecution = jest.fn<InvocationService['executeAdmittedWithRecovery']>(
-      async () => ({ result: { kind: 'message', content: 'done' }, provider_exchanges: [] }),
+      async () => ({ result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion),
     );
     const prepareAdmission = jest.fn<InvocationService['preparePrimaryRequestAdmission']>(() => ({
       kind: 'admitted',
@@ -459,6 +465,13 @@ describe('current runtime composition', () => {
     initProjectTree(projectRoot);
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.oversight.interval_seconds = 1;
+    // The auth-profile path contains inert, deliberately non-JSON skill evidence.
+    // Use the provider's explicit synthetic credential, not implicit profile lookup.
+    config.providers.test!.apiKey = 'inert-composition-provider-key';
+    const configAuthority = createTestConfigAuthority(projectRoot, { relativePath: 'ordinary/configured-settings.yaml', config });
+    appendFileSync(configAuthority.path, SKILL_EVIDENCE_TEXT);
+    writeSkillSourceEvidence(projectRoot, configAuthority.path, ['executor', 'analyst']);
+    const binds = jest.spyOn(BoundAgentToolSet.prototype, 'bind');
     const registry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(
       compileProjectWorkflows(config),
@@ -472,6 +485,8 @@ describe('current runtime composition', () => {
     const processRunner = new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort);
     const clock = new DeterministicOversightClock();
     const requests: string[] = [];
+    const nextSkill = new Map<'analyst' | 'executor', number>();
+    const skillDeliveries = new Map<'analyst' | 'executor', unknown[]>();
     const freshness = {
       runtimeChanged: jest.fn(),
       cardProjectionChanged: jest.fn(),
@@ -497,11 +512,14 @@ describe('current runtime composition', () => {
       depends_on: [],
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (request, init) => {
-      requests.push(
-        String(init?.body ?? (request instanceof Request ? await request.clone().text() : '')),
-      );
+      const raw = String(init?.body ?? (request instanceof Request ? await request.clone().text() : ''));
+      const body = JSON.parse(raw);
+      const menu = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
+      const role = menu.includes('skill') ? (menu.includes('show_config') ? 'analyst' : 'executor') : null;
+      const skillIndex = role ? nextSkill.get(role) ?? 0 : 0;
+      if (skillIndex === 0) requests.push(raw);
       const activationTarget =
-        requests.length === 1 ? goal.id : requests.length === 2 ? leaf.id : null;
+        !role ? (requests.length === 1 ? goal.id : requests.length === 2 ? leaf.id : null) : null;
       if (activationTarget)
         return new Response(
           JSON.stringify({
@@ -528,18 +546,35 @@ describe('current runtime composition', () => {
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
+      if (role) {
+        const name = SKILL_EVIDENCE_NAMES[skillIndex];
+        if (name !== undefined) {
+          nextSkill.set(role, skillIndex + 1);
+          return toolCalls({ id: `${role}-skill-${name}`, name: 'skill', args: { name } });
+        }
+        skillDeliveries.set(role, body.messages
+          .filter((message: { role: string }) => message.role === 'tool')
+          .map((message: { content: string }) => JSON.parse(message.content)));
+      }
       const signal = init?.signal ?? (request instanceof Request ? request.signal : undefined);
       return await new Promise<Response>((_resolve, reject) =>
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
       );
     });
-    const app = createRuntimeApplication({ assertWorkGcEntryIdle() {}, assertWorkGcReady() {}, analystStartup: { mode: 'internal' }, externalProjectIdentityDigest: null, onExternalAnalystOwnerFailure(error) { throw error; },
+    const app = createRuntimeApplication({
+      assertWorkGcEntryIdle() {}, assertWorkGcReady() {},
+      analystStartup: {
+        mode: 'both', host: '127.0.0.1', port: 1, principal: 'fixture',
+        tools: ['list_cards'], token: 'inert-fixture',
+      },
+      externalProjectIdentityDigest: 'a'.repeat(64),
+      onExternalAnalystOwnerFailure(error) { throw error; },
       projectRoot,
       processIdentity: { pid: 42, startedAt: clock.wall },
       config,
       workflows,
       providerRegistry: registry,
-      configAuthority: createTestConfigAuthority(projectRoot),
+      configAuthority,
       cardStore,
       freshness,
       processRunner,
@@ -554,49 +589,80 @@ describe('current runtime composition', () => {
         throw error;
       },
     });
-    await app.runtimeApi.start();
-    clock.advance(10_000);
-    expect(requests).toHaveLength(0);
-    expect(app.getOversightStatus()).toMatchObject({
-      state: 'unavailable',
-      eligibility_reason: 'stopped',
-      last_attempt: null,
-    });
-    const started = await app.runtimeApi.startProject();
-    expect(started.started).toBe(true);
-    await waitUntil(() => requests.length === 3);
-    expect(app.captureExecutingLlmSnapshots().has(`agent:executor:${leaf.id}`)).toBe(true);
-    const analyst = app.analystRuntime.submit({
-      userContent: 'Inspect independently while project work runs.',
-    });
-    await waitUntil(() => requests.length === 4);
-    clock.advance(999);
-    expect(requests).toHaveLength(4);
-    clock.advance(1);
-    await waitUntil(() => requests.length === 5);
-    expect(app.getOversightStatus().state).toBe('checking');
-    expect([...app.captureExecutingLlmSnapshots().keys()]).toEqual(
-      expect.arrayContaining([
-        'agent:analyst:global',
-        'agent:oversight:global',
-        'agent:planner:project',
-        `agent:planner:${goal.id}`,
-        `agent:executor:${leaf.id}`,
-      ]),
-    );
-    const menus = requests.map(body => JSON.parse(body).tools.map((tool:{function:{name:string}}) => tool.function.name) as string[]);
-    expect(menus.some(menu => menu.includes('queue_notification') && !menu.includes('show_config') && !menu.includes('emit_result'))).toBe(true);
-    expect(menus.some(menu => menu.includes('show_config'))).toBe(true);
-    app.closeRuntimeAdmission();
-    app.closeAnalystAdmission();
-    app.closeOversightAdmission();
-    processRunner.closeLaunchAdmission();
-    await Promise.all([
-      app.cleanupRuntimeForApplicationStop(),
-      app.cleanupAnalystForApplicationStop(),
-      app.cleanupOversightForApplicationStop(),
-    ]);
-    await expect(analyst).rejects.toBeDefined();
+    let analyst: Promise<unknown> | undefined;
+    try {
+      await app.runtimeApi.start();
+      const externalBind = binds.mock.calls.findIndex(([context]) =>
+        context.scope === 'global' && context.analystToolContext?.surface === 'mcp');
+      expect(binds.mock.calls[externalBind]?.[0].selectedConfigPath).toBe(configAuthority.path);
+      const externalSurface = binds.mock.results[externalBind]?.value;
+      if (typeof externalSurface !== 'object' || externalSurface === null ||
+          !('tools' in externalSurface) || !(externalSurface.tools instanceof Map))
+        throw new Error('Expected an external Analyst tool surface.');
+      expect(externalSurface.tools.has('skill')).toBe(false);
+      clock.advance(10_000);
+      expect(requests).toHaveLength(0);
+      expect(app.getOversightStatus()).toMatchObject({
+        state: 'unavailable',
+        eligibility_reason: 'stopped',
+        last_attempt: null,
+      });
+      const started = await app.runtimeApi.startProject();
+      expect(started.started).toBe(true);
+      await waitUntil(() => skillDeliveries.has('executor'));
+      expect(app.captureExecutingLlmSnapshots().has(`agent:executor:${leaf.id}`)).toBe(true);
+      analyst = app.analystRuntime.submit({
+        userContent: 'Inspect independently while project work runs.',
+      });
+      void analyst.catch(() => {});
+      await waitUntil(() => skillDeliveries.has('analyst'));
+      clock.advance(999);
+      expect(requests).toHaveLength(4);
+      clock.advance(1);
+      await waitUntil(() => requests.length === 5);
+      const oversightBind = binds.mock.calls.findIndex(([context]) =>
+        context.scope === 'global' && context.agentName === 'oversight');
+      expect(binds.mock.calls[oversightBind]?.[0].selectedConfigPath).toBe(configAuthority.path);
+      const oversightSurface = binds.mock.results[oversightBind]?.value;
+      if (typeof oversightSurface !== 'object' || oversightSurface === null ||
+          !('tools' in oversightSurface) || !(oversightSurface.tools instanceof Map))
+        throw new Error('Expected an Oversight tool surface.');
+      expect(oversightSurface.tools.has('skill')).toBe(false);
+      expect(app.getOversightStatus().state).toBe('checking');
+      expect([...app.captureExecutingLlmSnapshots().keys()]).toEqual(
+        expect.arrayContaining([
+          'agent:analyst:global',
+          'agent:oversight:global',
+          'agent:planner:project',
+          `agent:planner:${goal.id}`,
+          `agent:executor:${leaf.id}`,
+        ]),
+      );
+      const menus = requests.map(body => JSON.parse(body).tools.map((tool:{function:{name:string}}) => tool.function.name) as string[]);
+      expect(menus.some(menu => menu.includes('queue_notification') && !menu.includes('show_config') && !menu.includes('emit_result'))).toBe(true);
+      expect(menus.some(menu => menu.includes('show_config'))).toBe(true);
+      const expected = SKILL_EVIDENCE_NAMES.map(expectedSkillSourceEvidence);
+      for (const [role, sessionId] of [
+        ['analyst', 'agent:analyst:global'],
+        ['executor', `agent:executor:${leaf.id}`],
+      ] as const) {
+        expect(skillDeliveries.get(role)).toEqual(expected);
+        const rows = readConversation(projectRoot, sessionId).physicalRows;
+        expect(rows.filter(row => row.kind === 'tool_result').map(row => JSON.parse(row.content))).toEqual(expected);
+        expect(foldHistoricalConversationRows(rows).filter(row => row.kind === 'tool_result').map(row => JSON.parse(row.content))).toEqual(expected);
+      }
+    } finally {
+      app.closeRuntimeAdmission();
+      app.closeAnalystAdmission();
+      app.closeOversightAdmission();
+      processRunner.closeLaunchAdmission();
+      await Promise.all([
+        app.cleanupRuntimeForApplicationStop(),
+        app.cleanupAnalystForApplicationStop(),
+        app.cleanupOversightForApplicationStop(),
+      ]);
+      if (analyst) await expect(analyst).rejects.toBeDefined();
+    }
   });
 
   it('publishes the global membership target at Analyst projection start and end', async () => {

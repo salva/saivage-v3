@@ -41,10 +41,10 @@ function summarizer(args: { calls: SummaryCall[]; summaryOf: (call: SummaryCall)
     maxOutputTokens: 10_000,
     materializeImage: async () => { throw new Error('Unexpected image materialization.'); },
     serializeSummaryRequest: deterministicSummarySerialization,
-    completeTurn: async (input): Promise<{ result: { kind: 'message'; content: string }; provider_exchanges: never[] }> => {
+    completeTurn: async (input) => {
       const call: SummaryCall = { sessionId: input.sessionId, systemPrompt: input.systemPrompt, contents: input.providerConversation.messages.map((row) => row.content) };
       args.calls.push(call);
-      return { result: { kind: 'message' as const, content: args.summaryOf(call) }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: args.summaryOf(call) }, provider_exchanges: [], chatFinishControl: 'absent' };
     },
     projectProviderExchanges: jest.fn(),
   };
@@ -180,7 +180,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       }
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
-  it.each([9, 11].flatMap(version => (['envelope', 'genesis'] as const).map(part => ({ version, part }))))('strict historical consumer rejects format $version $part beneath a current format 12 index without rewriting bytes', async ({ version, part }) => {
+  it.each([9, 11, 13].flatMap(version => (['envelope', 'genesis'] as const).map(part => ({ version, part }))))('strict historical consumer rejects format $version $part beneath a current format 14 index without rewriting bytes', async ({ version, part }) => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-old-history-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
@@ -193,7 +193,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       else envelopes[0].rows[0].format_version = version;
       writeFileSync(path, envelopes.map(envelope => JSON.stringify(envelope)).join('\n') + '\n');
       const before = readFileSync(path);
-      expect(readCurrentConversationSegment(root, SESSION)!.index.format_version).toBe(13);
+      expect(readCurrentConversationSegment(root, SESSION)!.index.format_version).toBe(14);
       expect(() => readHistoricalConversationSegment(root, SESSION, 1)).toThrow();
       expect(readFileSync(path)).toEqual(before);
     } finally { rmSync(root, { recursive: true, force: true }); }
@@ -207,7 +207,7 @@ describe('compaction fallback, successor identity, and internal summary identity
         const failure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind, provider: 'test', message: 'owning failure', status: 503 }) });
         const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
           if (completeTurn.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) throw failure;
-          return { result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
         });
         const preparedCompaction = prepareCompaction({ ...POLICY, trigger_fraction: 0.3, tail_fraction: 0.1 }, 'system', [], 8_000, 2_000);
         const preparedContext = buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction });
@@ -223,7 +223,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       const root = mkdtempSync(join(tmpdir(), 'compaction-evidence-owner-')); initProjectTree(root);
       try {
         appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
-        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [] }));
+        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [], chatFinishControl: 'absent' }));
         const projectProviderExchanges = jest.fn<SummarizerProviderPort['projectProviderExchanges']>(() => {
           if (projectProviderExchanges.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) throw misleading;
         });
@@ -243,7 +243,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
         if (completeTurn.mock.calls.length === 3) throw summaryProviderFailure('content_policy');
-        return { result: { kind: 'message', content: 'S'.repeat(40_000) }, provider_exchanges: [] };
+        return { result: { kind: 'message', content: 'S'.repeat(40_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
       });
       await expect(compactOnce(root, 'preventive', { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn }, readConversation(root, SESSION))).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: { summaryInputId: expect.any(String) } });
       expect(completeTurn).toHaveBeenCalledTimes(3);
@@ -251,8 +251,8 @@ describe('compaction fallback, successor identity, and internal summary identity
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it.each(['index', 'envelope', 'compacted-genesis'] as const)('rejects old format11 at the exact current compacted %s consumer without changing bytes', async part => {
-    const root = mkdtempSync(join(tmpdir(), 'compaction-format11-')); initProjectTree(root);
+  it.each([11, 13].flatMap(version => (['index', 'envelope', 'compacted-genesis'] as const).map(part => ({ version, part }))))('rejects old format $version at the exact current compacted $part consumer without changing bytes', async ({ part, version }) => {
+    const root = mkdtempSync(join(tmpdir(), 'compaction-old-format-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       await compactOnce(root, 'preventive', summarizer({ calls: [], summaryOf: constantSummary('summary') }), readConversation(root, SESSION));
@@ -261,11 +261,11 @@ describe('compaction fallback, successor identity, and internal summary identity
       const indexPath = cardConversationVersionIndexFile(root, 'project', 'planner');
       const segmentPath = cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
       const path = part === 'index' ? indexPath : segmentPath;
-      if (part === 'index') writeFileSync(path, JSON.stringify({ ...current.index, format_version: 11 }) + '\n');
+      if (part === 'index') writeFileSync(path, JSON.stringify({ ...current.index, format_version: version }) + '\n');
       else {
         const envelopes = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
-        if (part === 'envelope') envelopes[0].version = 11;
-        else envelopes[0].rows[0].format_version = 11;
+        if (part === 'envelope') envelopes[0].version = version;
+        else envelopes[0].rows[0].format_version = version;
         writeFileSync(path, envelopes.map(envelope => JSON.stringify(envelope)).join('\n') + '\n');
       }
       const before = readFileSync(path); const indexBefore = readFileSync(indexPath);
@@ -274,7 +274,7 @@ describe('compaction fallback, successor identity, and internal summary identity
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('uses strict format 12 and rejects old/mixed formats and prospectively mutated protected rows and coordinates', async () => {
+  it('uses strict format 14 and rejects old/mixed formats and prospectively mutated protected rows and coordinates', async () => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-protected-derivation-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), protectedText('protected-source', 'EXACT SOURCE INSTRUCTION', 'workflow.rule'), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
@@ -284,10 +284,13 @@ describe('compaction fallback, successor identity, and internal summary identity
       const segment = readCurrentConversationSegment(root, SESSION)!;
       if (segment.genesis.kind !== 'compacted_segment_genesis') throw new Error('expected compacted genesis');
       const history = segment.genesis.compaction;
-      expect(segment.index.format_version).toBe(13);
-      expect(segment.genesis.format_version).toBe(13);
+      expect(segment.index.format_version).toBe(14);
+      expect(segment.genesis.format_version).toBe(14);
       const envelope = JSON.parse(readFileSync(cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename), 'utf8'));
-      expect(envelope.version).toBe(13);
+      expect(envelope.version).toBe(14);
+      expect(conversationVersionIndexSchema.safeParse({ ...segment.index, format_version: 13 }).success).toBe(false);
+      expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, version: 13 }).success).toBe(false);
+      expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, rows: [{ ...segment.genesis, format_version: 13 }, ...segment.rows] }).success).toBe(false);
       expect(conversationVersionIndexSchema.safeParse({ ...segment.index, format_version: 11 }).success).toBe(false);
       expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, version: 11 }).success).toBe(false);
       expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, rows: [{ ...segment.genesis, format_version: 11 }, ...segment.rows] }).success).toBe(false);
@@ -456,7 +459,7 @@ describe('compaction fallback, successor identity, and internal summary identity
         serializeSummaryRequest: deterministicSummarySerialization,
         completeTurn: async () => {
           calls++;
-          if (calls === 1) return { result: { kind: 'message' as const, content: 'R'.repeat(6_000) }, provider_exchanges: [] };
+          if (calls === 1) return { result: { kind: 'message' as const, content: 'R'.repeat(6_000) }, provider_exchanges: [], chatFinishControl: 'absent' as const };
           throw failure;
         },
         projectProviderExchanges: jest.fn(),
@@ -487,9 +490,9 @@ describe('compaction fallback, successor identity, and internal summary identity
       const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async input => {
         if (input.providerConversation.messages.some(row => row.content.includes('kind=new_source source=t3 '))) {
           if (++laterFolds === 2) throw summaryProviderFailure('content_policy');
-          return { result: { kind: 'message', content: 'PARTIAL MUST NOT SELECT T3' }, provider_exchanges: [] };
+          return { result: { kind: 'message', content: 'PARTIAL MUST NOT SELECT T3' }, provider_exchanges: [], chatFinishControl: 'absent' };
         }
-        return { result: { kind: 'message', content: 'R'.repeat(6_000) }, provider_exchanges: [] };
+        return { result: { kind: 'message', content: 'R'.repeat(6_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
       });
       const preparedCompaction = prepareCompaction({ ...POLICY, trigger_fraction: 0.3, tail_fraction: 0.1 }, 'system', [], 8_000, 2_000);
       const preparedContext = buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction });
@@ -671,7 +674,7 @@ describe('compaction fallback, successor identity, and internal summary identity
 function summaryProviderFailure(kind: 'content_policy' | 'input_context_exhausted' | 'output_token_limit_exceeded' | 'server_transient' | 'provider_protocol_error'): ProviderTurnFailure {
   const common = { provider: 'test', message: 'SENTINEL PROVIDER DETAIL', status: kind === 'server_transient' ? 503 : 400 };
   let failure: LlmTransportFailure;
-  if (kind === 'content_policy') failure = { kind, provider: common.provider, message: common.message, status: common.status, providerResponse: 'SENTINEL RAW RESPONSE' };
+  if (kind === 'content_policy') failure = { kind, provider: common.provider, message: common.message, status: common.status, providerResponse: 'SENTINEL RAW RESPONSE', publicResponseOverride: null };
   else failure = { kind, ...common };
   return new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [], originalFailure: new LlmRequestError(failure), candidate: CANDIDATE });
 }

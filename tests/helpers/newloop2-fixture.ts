@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from './workspace-selected-config.js';
 import { expect } from '@jest/globals';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -143,7 +145,7 @@ export function newloop2Fixture(
   const supervisor = createSupervisorRuntimeApi({
     ...testAutonomousCompaction,
     workflows,
-    projectRoot: root,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root,
     actorStore: cards,
     retrieval: createObservedCollections(root),
     fatalPort: testApplicationFatalPort,
@@ -191,8 +193,9 @@ export function newloop2Fixture(
               },
             ],
           },
+          chatFinishControl: 'absent',
           provider_exchanges: [],
-        };
+        } satisfies ProviderTurnCompletion;
       },
     ),
     conversations: { projectRoot: root },

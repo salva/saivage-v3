@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { MCP_OPERATOR_CALLER as mcpCaller } from '../../src/mcp/manager-api.js';
+import { MCP_OPERATOR_CALLER as mcpCaller, createMcpToolInvocationInstallation } from '../../src/mcp/manager-api.js';
+import type { McpToolInvocationPort } from '../../src/mcp/manager-api.js';
 import { invokeToolForLlm } from '../../src/tools/invocation.js';
 import { testLlmToolInvocationContext, unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
 import { mcpToolBinders } from '../../src/tools/mcp-provider.js';
@@ -10,6 +11,10 @@ import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fix
 import { McpInvokeError } from '../../src/mcp/errors.js';
 import type { NativeMcpResult } from '../../src/mcp/tool-api.js';
 import { mapToolsCallResponse } from '../../src/mcp/tools-call-response.js';
+import { McpServerRuntime } from '../../src/mcp/server-runtime.js';
+import { McpInvocationStatsRecorder } from '../../src/mcp/invocation-stats.js';
+import { PROJECT_MCP_ENTRY_POLICY } from '../helpers/mcp-fixture.js';
+import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 
 function invocation(invokeTool: () => Promise<NativeMcpResult>, signal?: AbortSignal) {
   const manager = { ...unusedMcpToolInvocation, invokeTool };
@@ -28,11 +33,14 @@ describe('complete native MCP envelope', () => {
       success: true, content, data: { result: { structuredContent: { ok: true }, _meta: { producer: 'fixture' } }, native_content: [{ content_index: 0, type: 'text' }] },
     });
   });
-  it('projects complete text and structured content; JSON-looking text stays text', async () => {
-    const secret = `sk-${'x'.repeat(80)}`;
-    const value = await result({ content: [{ type: 'text', text: `{"type":"image","secret":"${secret}"}` }], structuredContent: { type: 'image', data: secret } });
-    expect(JSON.stringify(value)).not.toContain(secret);
-    expect(value).toMatchObject({ success: true, content: [{ type: 'text' }], data: { result: { structuredContent: { type: 'image' } } } });
+  it('preserves complete ordinary text and structured content; JSON-looking text stays text', async () => {
+    const content = [{ type: 'text' as const, text: '{"type":"image","password":"ordinary-example"}' }];
+    const structuredContent = { type: 'image', password: 'ordinary-example' };
+    expect(await result({ content, structuredContent })).toEqual({
+      success: true,
+      content,
+      data: { result: { structuredContent }, native_content: [{ content_index: 0, type: 'text' }] },
+    });
   });
   it('fails complete oversized projected text rather than returning a prefix', async () => {
     expect(await result({ content: [{ type: 'text', text: 'é'.repeat(530_000) }] })).toMatchObject({ success: false, error: expect.stringContaining('1 MiB') });
@@ -46,10 +54,98 @@ describe('complete native MCP envelope', () => {
       success: false, error: 'MCP tool reported an error; effects may have occurred.', data: { result: { isError: true }, native_content: [{ content_index: 0, type: 'text' }, { content_index: 1, type: 'image', mimeType: 'image/png' }], content: [{ type: 'text', text: 'failed' }] },
     });
   });
-  it('bounds ordinary projected transport errors without cutting redaction spans', async () => {
-    const execution = await invocation(async () => { throw new McpInvokeError(`${'é'.repeat(220)} ${'sk-x '.repeat(100)}`, 'TRANSPORT_ERROR', 502); });
+  it('bounds ordinary transport diagnostics at the last fitting UTF-8 scalar', async () => {
+    const prefix = `token=ordinary-example ${'x'.repeat(488)}`;
+    expect(Buffer.byteLength(prefix)).toBe(511);
+    const execution = await invocation(async () => { throw new McpInvokeError(`${prefix}🚀after`, 'TRANSPORT_ERROR', 502); });
     const settled = settleToolActionOutcome(execution.kind === 'executed' ? execution.execution.providerOutcome : execution.providerOutcome).providerResult;
-    expect(settled).toEqual({ success: false, error: `${'é'.repeat(220)} ${'sk-[REDACTED] '.repeat(5)}` });
+    expect(settled).toEqual({ success: false, error: prefix });
+  });
+  it.each(['dispatch rejection', 'remote result'] as const)('distinguishes actual HTTP %s from configured endpoint data', async (mode) => {
+    const endpoint = 'https://sample-user:sample-pass@mcp.example.test/private-path?sample-query=yes';
+    const content = [{ type: 'text' as const, text: 'Example: password=ordinary-example; Bearer ordinary-prose 🚀' }];
+    const structuredContent = { password: 'ordinary-example' };
+    const methods: string[] = [];
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      methods.push(request.method);
+      switch (request.method) {
+        case 'initialize':
+          return Response.json({ jsonrpc: '2.0', id: request.id, result: {} });
+        case 'notifications/initialized':
+          return new Response(null, { status: 202 });
+        case 'tools/list':
+          return Response.json({ jsonrpc: '2.0', id: request.id, result: {
+            tools: [{ name: 'tool', inputSchema: { type: 'object' } }],
+          } });
+        case 'tools/call':
+          if (mode === 'dispatch rejection') throw new TypeError(`Fetch rejected ${endpoint}`);
+          return Response.json({ jsonrpc: '2.0', id: request.id, result: { content, structuredContent } });
+        default:
+          throw new Error(`Unexpected fixture request: ${request.method}`);
+      }
+    });
+    let id = 0;
+    const runtime = new McpServerRuntime({
+      name: 'fixture',
+      source: 'operator',
+      config: { ...PROJECT_MCP_ENTRY_POLICY, transport: 'streamable-http', url: endpoint, autostart: false, disabled: false },
+      revision: 'fixture',
+      processRunner: { closeAndTerminateDirectScope: async () => ({ failed: [] }) } as never,
+      processScope: {} as never,
+      ids: { next: () => ++id },
+      invocationStats: new McpInvocationStatsRecorder({ appendEventPrepared() {} } as never),
+    });
+    let transportFailure: unknown;
+    const invokeTool: McpToolInvocationPort['invokeTool'] = async (caller, server, binding, catalog, tool, args, options) => {
+      expect(caller).toEqual({ principal: { kind: 'card', cardId: 'project' }, operations: ['mcp_tool_call'] });
+      expect(server).toBe('fixture');
+      try {
+        return await runtime.invokeTool(binding, catalog, tool, args, options);
+      } catch (error) {
+        transportFailure = error;
+        throw error;
+      }
+    };
+    const installation = createMcpToolInvocationInstallation();
+    installation.installer.install({ ...unusedMcpToolInvocation, invokeTool });
+    try {
+      await runtime.start();
+      expect(runtime.isReady()).toBe(true);
+      const { catalogId } = runtime.getCatalog()!;
+      const bound = new BoundAgentToolSet([resolveRuntimeTool('card', 'mcp_tool_call')]).bind({
+        scope: 'card', cardId: 'project', agentName: 'executor', projectRoot: '/unused',
+        mcpToolInvocation: installation.port,
+      } as never);
+      const execution = await invokeToolForLlm(bound, 'mcp_tool_call', {
+        serverName: 'fixture', bindingId: runtime.bindingId, catalogId, toolName: 'tool',
+      }, testLlmToolInvocationContext({ sessionId: 'agent:executor:project', toolName: 'mcp_tool_call' }));
+      expect(methods).toEqual(['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+      const [address, request] = fetchSpy.mock.calls[3]!;
+      expect(address).toBe(endpoint);
+      expect(request?.method).toBe('POST');
+      expect(JSON.parse(String(request?.body)).params).toEqual({ name: 'tool', arguments: {} });
+      if (execution.kind !== 'executed') throw new Error('Expected actual dispatch');
+      const settled = settleToolActionOutcome(execution.execution.providerOutcome);
+      if (mode === 'dispatch rejection') {
+        expect(transportFailure).toMatchObject({ code: 'TRANSPORT_ERROR', statusCode: 502 });
+        expect(settled.providerResult).toEqual({
+          success: false,
+          error: "Transport error on MCP server 'fixture': tools/call HTTP POST dispatch failed",
+        });
+        for (const privatePart of ['sample-user', 'sample-pass', 'mcp.example.test', 'private-path', 'sample-query']) {
+          expect(settled.settledResultBytes).not.toContain(privatePart);
+        }
+      } else {
+        expect(transportFailure).toBeUndefined();
+        expect(settled.providerResult).toEqual({
+          success: true, content,
+          data: { result: { structuredContent }, native_content: [{ content_index: 0, type: 'text' }] },
+        });
+      }
+    } finally {
+      try { await runtime.stop(); } finally { fetchSpy.mockRestore(); }
+    }
   });
   it('propagates unclassified, containment and publication failures despite later cancellation', async () => {
     for (const failure of [new Error('unexpected rejection'), new Error('containment failed'), new PublicationOutcomeUnknownError()]) {

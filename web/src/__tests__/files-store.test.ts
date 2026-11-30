@@ -34,7 +34,7 @@ vi.mock('../utils/logger', () => ({
 }));
 
 import { listFiles, getFileContent, OperatorApiError } from '../api/client';
-import type { FilesListResponse } from '../api/types';
+import type { FileContent, FilesListResponse } from '../api/types';
 import { useFileStore } from '../stores/files';
 
 function setupStore() {
@@ -84,7 +84,7 @@ const jsonContent = {
   content: '{"version":3,"project":"saivage-v3"}',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 const jsonWithPlusContent = {
   path: '.saivage/report.ld+json',
@@ -93,7 +93,7 @@ const jsonWithPlusContent = {
   content: '{"@context":"https://schema.org"}',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 const jsonByExtensionContent = {
   path: '.saivage/work/data.json',
@@ -102,7 +102,7 @@ const jsonByExtensionContent = {
   content: '{"key":"value"}',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 const markdownContent = {
   path: '.saivage/work/report.md',
@@ -111,7 +111,7 @@ const markdownContent = {
   content: '# Report\n## Summary\nSome text.',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 const markdownByExtensionContent = {
   path: '.saivage/work/readme.md',
@@ -120,7 +120,7 @@ const markdownByExtensionContent = {
   content: '# README\nHello world.',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 const plainTextContent = {
   path: '.saivage/work/output.txt',
@@ -129,7 +129,7 @@ const plainTextContent = {
   content: 'Line 1\nLine 2\nLine 3',
   redacted: false,
   sensitivity: 'normal',
-};
+} satisfies FileContent;
 
 describe('useFileStore', () => {
   beforeEach(() => {

@@ -69,7 +69,7 @@ describe('bundled record excerpt composition', () => {
           materializeImage: async () => { throw new Error('Unexpected image.'); }, serializeSummaryRequest: deterministicSummarySerialization,
           completeTurn: async request => {
             summaries.push(request.providerConversation.messages.map(message => message.content).join('\n'));
-            return { result: { kind: 'message' as const, content: 'Earlier work remains subject to accepted requirements.' }, provider_exchanges: [] };
+            return { result: { kind: 'message' as const, content: 'Earlier work remains subject to accepted requirements.' }, provider_exchanges: [], chatFinishControl: 'absent' };
           }, projectProviderExchanges: () => [],
         },
       });

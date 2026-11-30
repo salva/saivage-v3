@@ -1,10 +1,6 @@
 import { basename } from 'node:path';
 import type { CardService } from '../../cards/store-api.js';
-import {
-  positiveSafeIntegerSchema,
-  type CardLifecycleState,
-  type CardRecord,
-} from '../../schemas/index.js';
+import { positiveSafeIntegerSchema, type CardRecord } from '../../schemas/index.js';
 import { allowedOperatorCardActions } from '../../cards/status-api.js';
 import type { RuntimeApi } from '../../runtime/runtime-api.js';
 import type {
@@ -28,7 +24,6 @@ import type {
   CanonicalReadInstrumentation,
   RecordProjection,
 } from '../../persistence/index.js';
-import { redactTextForOutbound } from '../../redaction/index.js';
 import {
   projectCardDiff,
   projectGitFacts,
@@ -36,47 +31,13 @@ import {
   projectCardVersionChangeForOutbound,
 } from './card-outbound.js';
 
-function projectLifecycle(lifecycle: CardLifecycleState): CardLifecycleState {
-  switch (lifecycle.status) {
-    case 'done':
-      return {
-        ...lifecycle,
-        result: { ...lifecycle.result, summary: redactTextForOutbound(lifecycle.result.summary) },
-      };
-    case 'failed':
-      return {
-        ...lifecycle,
-        result: { ...lifecycle.result, summary: redactTextForOutbound(lifecycle.result.summary) },
-        error: redactTextForOutbound(lifecycle.error),
-      };
-    case 'blocked':
-      return lifecycle.result.kind === 'content-policy-refusal' ||
-        lifecycle.result.kind === 'compaction-summary-blocked'
-        ? {
-            ...lifecycle,
-            result: { ...lifecycle.result },
-            error: redactTextForOutbound(lifecycle.error),
-          }
-        : {
-            ...lifecycle,
-            result: {
-              ...lifecycle.result,
-              summary: redactTextForOutbound(lifecycle.result.summary),
-            },
-            error: redactTextForOutbound(lifecycle.error),
-          };
-    default:
-      return { ...lifecycle };
-  }
-}
-
 function detail(card: CardRecord, headId: string, native: boolean) {
   return CardDetailSchema.parse({
     id: card.id,
     source: { mode: native ? 'native' : 'off', facts: projectGitFacts(card.git) },
-    title: redactTextForOutbound(card.title),
+    title: card.title,
     type: card.type,
-    lifecycle: projectLifecycle(card.lifecycle),
+    lifecycle: card.lifecycle,
     version_seq: card.version_seq,
     head_id: headId,
     created_at: card.created_at,
@@ -128,7 +89,7 @@ export class CardsReadModelService {
       if (!workflow) throw new Error(`No compiled workflow for card type '${card.type}'.`);
       return {
         id: card.id,
-        title: redactTextForOutbound(card.title),
+        title: card.title,
         type: card.type,
         status: card.lifecycle.status,
         permitted_child_types: [...workflow.permittedChildTypes],
@@ -173,7 +134,7 @@ export class CardsReadModelService {
         return {
           name: filename,
           format,
-          schema: redactTextForOutbound(schema),
+          schema,
           bootstrap,
           current: entry
             ? {
@@ -421,7 +382,6 @@ function projectAccepted(accepted: NonNullable<RecordProjection['accepted']>) {
     ...fields,
     card_history_version: card_history.version,
     card_history_entry_id: card_history.entry_id,
-    content: redactTextForOutbound(accepted.content),
   };
 }
 function projectRecord(projection: RecordProjection) {
@@ -432,9 +392,7 @@ function projectRecord(projection: RecordProjection) {
     current_url: projection.currentUrl,
     accepted_version_url: projection.acceptedVersionUrl,
     state: projection.state,
-    baseline: projection.baseline
-      ? { ...projection.baseline, content: redactTextForOutbound(projection.baseline.content) }
-      : null,
+    baseline: projection.baseline,
     accepted: projection.accepted ? projectAccepted(projection.accepted) : null,
     draft: projection.draft
       ? {
@@ -443,7 +401,7 @@ function projectRecord(projection: RecordProjection) {
           content_sha256: projection.draft.content_sha256,
           version: projection.draft.version,
           target_version: projection.draft.target_version,
-          content: redactTextForOutbound(projection.draft.content),
+          content: projection.draft.content,
         }
       : null,
     effective_content_source: projection.baseline

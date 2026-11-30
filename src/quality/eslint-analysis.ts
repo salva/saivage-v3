@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { nativePackageEntries, nativePackageMetadata } from './native-package-files.js';
 
 const fix = z
   .object({
@@ -127,7 +128,7 @@ interface FileCoverage {
 }
 
 function packageMetadata(directory: string): unknown {
-  return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+  return JSON.parse(readFileSync(join(directory, nativePackageMetadata), 'utf8'));
 }
 async function loadModule(directory: string, entry: string): Promise<unknown> {
   // Consume the qualified package's exact public entry, not Node's legacy
@@ -166,7 +167,9 @@ export async function analyzeEslint(args: {
       name: z.literal('eslint'),
       version: z.literal('10.13.0'),
       exports: z
-        .object({ '.': z.object({ default: z.literal('./lib/api.js') }).passthrough() })
+        .object({
+          '.': z.object({ default: z.literal(nativePackageEntries.eslint) }).passthrough(),
+        })
         .passthrough(),
     })
     .passthrough()
@@ -183,7 +186,11 @@ export async function analyzeEslint(args: {
         name: z.literal('typescript-eslint'),
         version: z.literal('8.72.0'),
         exports: z
-          .object({ '.': z.object({ default: z.literal('./dist/index.js') }).passthrough() })
+          .object({
+            '.': z
+              .object({ default: z.literal(nativePackageEntries.typescriptEslint) })
+              .passthrough(),
+          })
           .passthrough(),
       })
       .passthrough()
@@ -193,7 +200,7 @@ export async function analyzeEslint(args: {
       .object({
         name: z.literal('typescript'),
         version: z.literal('5.9.3'),
-        main: z.literal('./lib/typescript.js'),
+        main: z.literal(nativePackageEntries.typescript),
       })
       .passthrough()
       .parse(packageMetadata(args.typed.typescriptModule));

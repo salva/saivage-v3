@@ -1,3 +1,4 @@
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import {
   appendFileSync,
   mkdtempSync,
@@ -177,6 +178,7 @@ describe('conversation compaction file persistence', () => {
                     message: 'synthetic refusal',
                     status: 400,
                     providerResponse: 'synthetic',
+                    publicResponseOverride: null,
                   }),
                 });
               return {
@@ -185,6 +187,7 @@ describe('conversation compaction file persistence', () => {
                   content: 'Retained historical facts, not new task authority.',
                 },
                 provider_exchanges: [],
+                chatFinishControl: 'absent',
               };
             },
           },
@@ -214,7 +217,7 @@ describe('conversation compaction file persistence', () => {
         const store = new CardService(root);
         const body = `A instruction start${'a'.repeat(40000)}OMITTED REQUIREMENT${'b'.repeat(40000)}A instruction end`;
         store.acceptRecord('project', 'brief.md', body, { kind: 'agent', agent: 'analyst' });
-        const ctx = { authority: testWorkspaceAuthority('project'), projectRoot: root, store, agentName: 'planner' as const, cardId: 'project' };
+        const ctx = { authority: testWorkspaceAuthority('project'), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, agentName: 'planner' as const, cardId: 'project' };
         const first = (
           await readProject(ctx, { path: 'record:///brief.md?card=project', metadata_only: true })
         ).record_observations[1]!;
@@ -292,9 +295,9 @@ describe('conversation compaction file persistence', () => {
           expect(composed).not.toContain('OMITTED REQUIREMENT');
           if (mode === 'local_omission') throw new ProviderTurnFailure({
             failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [],
-            originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', message: 'synthetic refusal', status: 400, providerResponse: 'synthetic' }),
+            originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', message: 'synthetic refusal', status: 400, providerResponse: 'synthetic', publicResponseOverride: null }),
           });
-          return { result: { kind: 'message' as const, content: 'Replacement historical summary' }, provider_exchanges: [] };
+          return { result: { kind: 'message' as const, content: 'Replacement historical summary' }, provider_exchanges: [], chatFinishControl: 'absent' as const };
         });
         const operation = compact({
           summaryRefusal: null,
@@ -378,6 +381,7 @@ describe('conversation compaction file persistence', () => {
           completeTurn: async () => ({
             result: { kind: 'message' as const, content: 'summary' },
             provider_exchanges: [],
+            chatFinishControl: 'absent',
           }),
           projectProviderExchanges: jest.fn(),
         },
@@ -463,6 +467,7 @@ describe('conversation compaction file persistence', () => {
             return {
               result: { kind: 'message' as const, content: 'visible summary' },
               provider_exchanges: [],
+              chatFinishControl: 'absent',
             };
           },
           projectProviderExchanges: jest.fn(),
@@ -529,6 +534,7 @@ describe('conversation compaction file persistence', () => {
           completeTurn: async () => ({
             result: { kind: 'message' as const, content: 'summary' },
             provider_exchanges: [],
+            chatFinishControl: 'absent',
           }),
           projectProviderExchanges: jest.fn(),
         },
@@ -677,6 +683,7 @@ describe('conversation compaction file persistence', () => {
           completeTurn: async () => ({
             result: { kind: 'message' as const, content: 'historical summary' },
             provider_exchanges: [],
+            chatFinishControl: 'absent',
           }),
           projectProviderExchanges: jest.fn(),
         },

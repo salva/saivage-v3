@@ -29,7 +29,6 @@ import { responsesProducerAccountId } from '../../src/agents/llm-openai-response
 import { compilePromptTemplate, createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 import { describeNodeResultContract } from '../../src/runtime/runtime-api.js';
 import { formatVocabularySnippet } from '../../src/tools/prompt-api.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { globalAgentConversationsRoot, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
 
 const roots: string[] = [];
@@ -51,9 +50,9 @@ describe('AgentOperatorReadModelService granular resources', () => {
     ]) {
       const workflow = TEST_WORKFLOWS.cardTypes.get(cardType)!;
       const bindings = [...workflow.states].flatMap(([key, state]) => state.kind === 'node' && agentExecution(state).agent.name === agent
-        ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: redactTextForOutbound(templates.render(
+        ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: templates.render(
           { kind: 'workflow-agent', cardType }, agent, { contractDescription: describeNodeResultContract(workflow, key) },
-        )) }] : []);
+        ) }] : []);
       expect(bindings.length).toBeGreaterThan(0);
       const sessionId = cardAgentSessionId(agent, cardId);
       expect(service.getCurrentInstructions(sessionId)).toEqual({
@@ -73,9 +72,9 @@ describe('AgentOperatorReadModelService granular resources', () => {
     for (const { agent } of TEST_WORKFLOWS.selectedGlobalParticipants.values()) {
       const result = service.getCurrentInstructions(globalAgentSessionId(agent.name));
       expect(result).toEqual({ session_id: globalAgentSessionId(agent.name), basis: 'server_loaded_configuration',
-        scope: { kind: 'global' }, bindings: [{ kind: 'global', instructions: redactTextForOutbound(templates.render(
+        scope: { kind: 'global' }, bindings: [{ kind: 'global', instructions: templates.render(
           { kind: 'global-agent' }, agent.name, { vocabularySnippet: formatVocabularySnippet(TEST_WORKFLOWS.cardTypeVocabulary) },
-        )) }] });
+        ) }] });
     }
     expect(capture).not.toHaveBeenCalled();
     expect(existsSync(oversightRoot)).toBe(false);
@@ -83,7 +82,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
     expect(() => service.getCurrentInstructions(globalAgentSessionId('unconfigured'))).toThrow(AgentSessionNotFoundError);
   });
 
-  it('renders every matching node in declaration order using actual outcome/gate builders and full-composition redaction', () => {
+  it('renders every matching node in declaration order using actual outcome/gate builders', () => {
     const root = createRoot();
     const workflow = TEST_WORKFLOWS.cardTypes.get('project')!;
     const selected = [...workflow.states].find(([, state]) => state.kind === 'node' && agentExecution(state).agent.name === 'planner')!;
@@ -108,15 +107,15 @@ describe('AgentOperatorReadModelService granular resources', () => {
     const result = service.getCurrentInstructions(cardAgentSessionId('planner', 'project'));
     const templates = createPromptTemplateRegistry(workflows);
     const expected = [...expanded.states].flatMap(([key, value]) => value.kind === 'node' && agentExecution(value).agent.name === 'planner'
-      ? [{ kind: 'workflow_node', node_id: value.nodeId, instructions: redactTextForOutbound(templates.render(
+      ? [{ kind: 'workflow_node', node_id: value.nodeId, instructions: templates.render(
         { kind: 'workflow-agent', cardType: 'project' }, 'planner', { contractDescription: describeNodeResultContract(expanded, key) },
-      )) }] : []);
+      ) }] : []);
     expect(result.bindings).toEqual(expected);
     expect(result.bindings.at(-1)!.instructions).toContain('second-outcome');
     expect(result.bindings[0]!.instructions).not.toContain('second-outcome');
     expect(result.bindings[0]!.instructions).toContain('Required record gates:');
     expect(result.scope).toEqual({ kind: 'card', card_id: 'project', card_type: 'project', ownership: 'active' });
-    expect(JSON.stringify(result)).not.toContain('canary');
+    expect(result.bindings[0]!.instructions).toContain('sk-seam-canary');
     expect(JSON.stringify(result)).not.toContain('/fixture-only');
     expect(result.bindings.every(binding => binding.instructions.endsWith('FINAL'))).toBe(true);
     expect(readFileSync(cardHeadFile(root, 'project'))).toEqual(before);
@@ -145,8 +144,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
       expect(raw).toContain('sk-seam-canary');
       expect(raw).toContain('sk-vocabulary-canary');
       const result = service.getCurrentInstructions(globalAgentSessionId(agent.name));
-      expect(result.bindings).toEqual([{ kind: 'global', instructions: redactTextForOutbound(raw) }]);
-      expect(JSON.stringify(result)).not.toContain('canary');
+      expect(result.bindings).toEqual([{ kind: 'global', instructions: raw }]);
       expect(result.bindings[0]!.instructions.endsWith('GLOBAL-FINAL')).toBe(true);
       expect(Object.keys(result.bindings[0]!).sort()).toEqual(['instructions', 'kind']);
     }

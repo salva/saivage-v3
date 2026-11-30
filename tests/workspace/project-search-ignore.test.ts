@@ -63,11 +63,13 @@ describe('project search ignore policy', () => {
   it('direct-reads only the exact optional file and treats only absence as empty', () => {
     const root = mkdtempSync(join(tmpdir(), 'project-search-ignore-'));
     roots.push(root);
-    expect(loadProjectSearchIgnore(root, fail).size).toBe(0);
+    const selected = join(root, 'selection.yaml');
+    writeFileSync(selected, 'inert');
+    expect(loadProjectSearchIgnore(root, selected, fail).size).toBe(0);
     writeFileSync(join(root, '.saivage-search-ignore'), 'future/output\n');
-    expect([...loadProjectSearchIgnore(root, fail)]).toEqual(['future/output']);
+    expect([...loadProjectSearchIgnore(root, selected, fail)]).toEqual(['future/output']);
     rmSync(join(root, '.saivage-search-ignore'));
     mkdirSync(join(root, '.saivage-search-ignore'));
-    expect(() => loadProjectSearchIgnore(root, fail)).toThrow('Cannot read .saivage-search-ignore.');
+    expect(() => loadProjectSearchIgnore(root, selected, fail)).toThrow('Cannot read .saivage-search-ignore.');
   });
 });

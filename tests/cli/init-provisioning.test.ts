@@ -119,7 +119,8 @@ describe('init provisioning before-effects admission', () => {
     writeFileSync(path, '');
     const result = init(root,profile?['--profile',profile]:[]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('must contain non-whitespace UTF-8 text');
+    expect(result.stderr.trim()).toBe('Fatal error: Configuration workflow compilation failed.');
+    expect(result.stderr).not.toContain('must contain non-whitespace UTF-8 text');
     expect(existsSync(join(root, '.saivage/saivage.yaml'))).toBe(false);
     expect(existsSync(join(root, '.saivage/config/template.json'))).toBe(false);
     expect(existsSync(join(root, '.saivage/config/prompts/agents'))).toBe(false);

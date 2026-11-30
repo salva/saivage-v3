@@ -30,22 +30,21 @@ describe('logged event outbound projection', () => {
     log.appendEvent({ id: 'tok_mcp_event', timestamp, kind: 'mcp_tool_invocation', server: 'ghu_server', tool: 'rt_tool', success: false, duration_ms: 12, error: 'password=mcp-secret' });
 
     const events = new EventQueryService(root).queryEvents().events;
-    expect(events[0]).toMatchObject({ id: 'tok_event', goal_id: 'card-token', phase: 'sk-phase', error_message: 'token=[REDACTED]' });
+    expect(events[0]).toMatchObject({ id: 'tok_event', goal_id: 'card-token', phase: 'sk-phase', error_message: 'token=diagnostic-secret' });
     expect(events[1]).toMatchObject({ actionable_error: {
       code: 'contract_response_violation', acceptedValues: ['tok_accepted'], docsRef: 'sk-doc-ref', runId: 'tok_run', sessionId: 'sk-session',
       currentState: { operation: OUTBOUND_IDENTITY, statusCode: 500, failureCode: 'sk-failure' },
-      message: 'Bearer [REDACTED]', nextAction: 'token=[REDACTED]',
+      message: 'Bearer contract-message-secret', nextAction: 'token=contract-action-secret',
     } });
     expect(events[2]).toMatchObject({ actionable_error: {
-      currentState: { field: OUTBOUND_IDENTITY, value: { token: '[REDACTED]', identity: 'sk-[REDACTED]' } },
+      currentState: { field: OUTBOUND_IDENTITY, value: { token: OUTBOUND_RAW_MARKER, identity: 'sk-opaque' } },
     } });
-    expect(events[3]).toMatchObject({ server: 'ghu_server', tool: 'rt_tool', error: 'password=[REDACTED]' });
+    expect(events[3]).toMatchObject({ server: 'ghu_server', tool: 'rt_tool', error: 'password=mcp-secret' });
 
     const bytes = readFileSync(appLogFile(root), 'utf8');
-    expect(bytes).not.toContain(OUTBOUND_RAW_MARKER);
-    for (const secret of ['diagnostic-secret', 'contract-message-secret', 'contract-action-secret', 'enum-message-secret', 'enum-action-secret', 'opaque-secret', 'mcp-secret']) {
-      expect(bytes).not.toContain(secret);
-    }
+    expect(bytes).toContain(OUTBOUND_RAW_MARKER);
+    for (const text of ['diagnostic-secret', 'contract-message-secret', 'contract-action-secret', 'enum-message-secret', 'enum-action-secret', 'sk-opaque', 'mcp-secret'])
+      expect(bytes).toContain(text);
     for (const identity of [OUTBOUND_IDENTITY, 'sk-failure', 'ghu_server', 'rt_tool', 'sk-phase']) {
       expect(bytes).toContain(identity);
     }

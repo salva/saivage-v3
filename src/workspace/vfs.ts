@@ -16,7 +16,11 @@ type CompleteRecordReader = Pick<
   CardService,
   'readRecordCurrent' | 'readRecordVersion' | 'listDeclaredRecordMetadata'
 >;
-import { isReadBlocked, looksLikeSecretPath } from './file-access-security.js';
+import {
+  isReadBlocked,
+  looksLikeSecretPath,
+  resolveLexicalProjectPath,
+} from './file-access-security.js';
 import {
   buildScopedPathUrl,
   parseScopedPathUrl,
@@ -93,12 +97,13 @@ type VfsEntry = { name: string; type: 'dir' | 'file' };
 
 type RecordSummary = ModelRecordTargetWire;
 
-interface ScopedFileEntry {
-  absolutePath?: string;
-  content?: string;
+type ScopedFileEntry = {
   displayPath: string;
   matchPath: string;
-}
+} & (
+  | { kind: 'record'; content: string }
+  | { kind: 'direct-file' | 'walked-file'; absolutePath: string; realPath?: string }
+);
 
 type VfsListing =
   | { kind: 'entries'; entries: VfsEntry[] }
@@ -170,7 +175,11 @@ export function listVisibleDirectoryEntries(
 export async function visitFiles(
   projectRoot: string,
   start: string,
-  visitor: (absolutePath: string, relativePath: string) => Promise<boolean | void>,
+  visitor: (
+    absolutePath: string,
+    relativePath: string,
+    realPath?: string,
+  ) => Promise<boolean | void>,
   options: {
     root?: string;
     displayPath?: (absolutePath: string, relativePath: string) => string;
@@ -222,12 +231,14 @@ export async function visitFiles(
       if ((await visitFiles(projectRoot, absolutePath, visitor, options)) === false) return false;
       continue;
     }
-    if (!entry.isFile() || inspectAgentReadPath(absolutePath, options.resourceRoot).blocked)
-      continue;
+    if (!entry.isFile()) continue;
+    const { blocked, realPath } = inspectAgentReadPath(absolutePath, options.resourceRoot);
+    if (blocked) continue;
     if (
       (await visitor(
         absolutePath,
         options.displayPath ? options.displayPath(absolutePath, relativePath) : relativePath,
+        realPath,
       )) === false
     )
       return false;
@@ -261,7 +272,7 @@ function parseScheme(ctx: VfsContext, raw: string): ScopedPathScheme | null {
 function delegateDirectoryScheme(
   ctx: VfsContext,
   raw: string,
-  mode: VfsMode,
+  mode: VfsMode | 'lexical',
   scheme: Exclude<ScopedPathScheme, 'record' | 'cardwork'>,
 ): FsResolved {
   if (
@@ -383,6 +394,23 @@ export function resolveScopedPath(ctx: VfsContext, raw: string, mode: VfsMode): 
   return delegateDirectoryScheme(ctx, raw, mode, scheme);
 }
 
+export function resolveLexicalImagePath(ctx: VfsContext, raw: string): FsResolved {
+  const scheme = parseScheme(ctx, raw);
+  if (scheme !== null) {
+    if (scheme !== 'project' && scheme !== 'work' && scheme !== 'tmp')
+      throw ctx.fail('view_image supports project, work and own-card tmp paths only.');
+    return delegateDirectoryScheme(ctx, raw, 'lexical', scheme);
+  }
+  const path = resolveLexicalProjectPath(ctx.projectRoot, raw);
+  if (!path.safe) throw ctx.fail(path.reason);
+  return {
+    kind: 'project',
+    absolutePath: path.absolutePath,
+    relativePath: path.relativePath,
+    isRoot: false,
+  };
+}
+
 function resourceRootForRead(
   projectRoot: string,
   resolved: { kind: string; relativePath: string; workRoot?: string },
@@ -400,22 +428,28 @@ export function resolveAgentReadPath(
   ctx: VfsContext,
   raw: string,
   mode: 'read' | 'search',
-): VfsResolved {
+): AgentReadPath {
   const resolved = resolveScopedPath(ctx, raw, mode) ?? {
     kind: 'project' as const,
     ...resolveNativeReadPath(ctx.projectRoot, raw, ctx.fail),
     native: true,
     isRoot: false,
   };
-  if (
-    resolved.kind !== 'record' &&
-    resolved.kind !== 'cardwork' &&
-    inspectAgentReadPath(resolved.absolutePath, resourceRootForRead(ctx.projectRoot, resolved))
-      .blocked
-  )
+  if (resolved.kind === 'record') return resolved;
+  if (resolved.kind === 'cardwork') return resolved;
+  const { blocked, realPath } = inspectAgentReadPath(
+    resolved.absolutePath,
+    resourceRootForRead(ctx.projectRoot, resolved),
+  );
+  if (blocked)
     throw ctx.fail(`Access to '${resolved.relativePath}' is blocked for security reasons.`);
-  return resolved;
+  return { ...resolved, realPath };
 }
+
+type AgentReadPath =
+  | Extract<VfsResolved, { kind: 'record' }>
+  | (ResolvedCardworkPath & { realPath?: undefined })
+  | (Exclude<FsResolved, ResolvedCardworkPath> & { realPath: string });
 
 function recordSummaries(
   ctx: VfsContext,
@@ -468,12 +502,10 @@ function displayPathCallback(
 }
 
 export async function visitScopedFiles(
-  ctx: VfsContext,
-  raw: string,
+  ctx: VfsContext & { selectedConfigPath: string },
+  resolved: AgentReadPath,
   visitor: (entry: ScopedFileEntry) => Promise<boolean | void>,
 ): Promise<void> {
-  const resolved = resolveAgentReadPath(ctx, raw, 'search');
-
   if (resolved.kind === 'record') {
     const metadata = ctx.records!.listDeclaredRecordMetadata(
       resolved.cardId,
@@ -490,6 +522,7 @@ export async function visitScopedFiles(
       if (!effective) continue;
       if (
         (await visitor({
+          kind: 'record',
           content: effective.content,
           displayPath: latest.currentUrl,
           matchPath: latest.filename,
@@ -503,7 +536,9 @@ export async function visitScopedFiles(
   const st = (resolved.kind === 'cardwork' ? lstatSync : statSync)(resolved.absolutePath);
   if (st.isFile()) {
     await visitor({
+      kind: 'direct-file',
       absolutePath: resolved.absolutePath,
+      realPath: resolved.realPath,
       displayPath: displayPathForResolved(ctx.projectRoot, resolved),
       matchPath: basename(resolved.absolutePath),
     });
@@ -513,18 +548,17 @@ export async function visitScopedFiles(
   const base = resolved.absolutePath;
   const projectSearchIgnore =
     resolved.kind === 'project' &&
-    isWithinReadRoot(
-      inspectAgentReadPath(ctx.projectRoot).realPath,
-      inspectAgentReadPath(base, resourceRootForRead(ctx.projectRoot, resolved)).realPath,
-    )
-      ? loadProjectSearchIgnore(ctx.projectRoot, ctx.fail)
+    isWithinReadRoot(inspectAgentReadPath(ctx.projectRoot).realPath, resolved.realPath)
+      ? loadProjectSearchIgnore(ctx.projectRoot, ctx.selectedConfigPath, ctx.fail)
       : undefined;
   await visitFiles(
     ctx.projectRoot,
     resolved.absolutePath,
-    (absolutePath, displayPath) =>
+    (absolutePath, displayPath, realPath) =>
       visitor({
+        kind: 'walked-file',
         absolutePath,
+        realPath,
         displayPath,
         matchPath: normalizeRel(relative(base, absolutePath)),
       }),

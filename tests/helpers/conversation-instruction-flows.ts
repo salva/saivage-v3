@@ -28,7 +28,6 @@ import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
 import { parseActivationOpenPayload } from '../../src/schemas/index.js';
 import { parseConversationSessionId } from '../../src/schemas/conversation-session-id.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
 import { foldConversation } from '../../src/application/read-models/agent-conversation-read-model.js';
 import { specializedConfig } from './specialized-config.js';
 import { scriptedAdmissionProvider, testAutonomousCompaction } from './llm-test-helpers.js';
@@ -69,6 +68,7 @@ async function instructionFlowDeadline<T>(operation: Promise<T>, label: string):
 const complete = (result: LlmCompleteResult): ProviderTurnCompletion => ({
   result,
   provider_exchanges: [],
+  chatFinishControl: 'absent',
 });
 const tool = (id: string, name: string, args: object): LlmCompleteResult => ({
   kind: 'tool_calls',
@@ -110,11 +110,12 @@ export async function createInstructionFlow(scene: InstructionScene) {
       { recursive: true },
     );
     initializeProject(root);
-    const structural = createResolvedConfigAuthority({
+    const configAuthority = createResolvedConfigAuthority({
       path: join(root, '.saivage/saivage.yaml'),
       projectRoot: root,
       interpolationEnvironment: {},
-    }).loadEffective().workflows;
+    });
+    const structural = configAuthority.loadEffective().workflows;
     const cards = new CardService(root, structural);
     const type = scene === 'architecture' ? 'architecture' : 'code';
     const child = cards.create({
@@ -158,6 +159,7 @@ export async function createInstructionFlow(scene: InstructionScene) {
     );
     const groups = new ManagedProcessGroupRegistry();
     supervisor = createSupervisorRuntimeApi({
+      selectedConfigPath: configAuthority.path,
       retrieval: createObservedCollections(root),
       ...testAutonomousCompaction,
       workflows,
@@ -216,15 +218,15 @@ export async function createInstructionFlow(scene: InstructionScene) {
             node: position.nodeId,
             ordinal: position.executionOrdinal,
             inputId: input.inputId,
-            role: redactTextForOutbound(input.systemPrompt),
-            nodeText: redactTextForOutbound(nodeText),
+            role: input.systemPrompt,
+            nodeText,
             contract,
           });
         }
         const start = starts.find((start) => start.ordinal === position.executionOrdinal)!;
-        assert.equal(redactTextForOutbound(input.systemPrompt), start.role);
+        assert.equal(input.systemPrompt, start.role);
         assert.equal(
-          redactTextForOutbound(input.preparedContext!.stableBlocks[1]!.content),
+          input.preparedContext!.stableBlocks[1]!.content,
           start.nodeText,
         );
         assert.equal(

@@ -60,7 +60,7 @@ export async function projectNativeMcpResult(
     } else if (block.type === 'text') {
       const { text, ...rest } = block;
       metadata.push({ content_index: index, ...(projectDynamicForOutbound(rest) as object) });
-      blocks.push({ type: 'text', text: projectDynamicForOutbound(text) as string });
+      blocks.push({ type: 'text', text });
     } else {
       blocks.push({ type: 'text', text: canonicalJson(projectDynamicForOutbound(block)) });
     }

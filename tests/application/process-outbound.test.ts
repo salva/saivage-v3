@@ -5,7 +5,7 @@ import { projectProcessForOutbound } from '../../src/application/index.js';
 import { OUTBOUND_IDENTITY, OUTBOUND_RAW_MARKER } from '../helpers/outbound-identity-fixtures.js';
 
 describe('process outbound owner', () => {
-  it('preserves process-view structure while redacting command prose', () => {
+  it('preserves process-view structure and exact ordinary command prose', () => {
     const rawSecret = OUTBOUND_RAW_MARKER;
     const process: ProcessView = {
       id: 'tok_process',
@@ -29,8 +29,7 @@ describe('process outbound owner', () => {
 
     const projected = projectProcessForOutbound(process);
 
-    expect(projected).toEqual({ ...process, command: expect.stringContaining('[REDACTED]') });
-    expect(projected.command).not.toContain(rawSecret);
+    expect(projected).toEqual(process);
   });
 
   it('validates and preserves process-provider result identities, exit state, bytes, and work URLs', () => {

@@ -43,15 +43,20 @@ const WorkspaceTextContentResponseSchema = z
     size: z.number().int().nonnegative(),
     contentType: z.string(),
     content: z.string(),
-    redacted: z.boolean(),
-    sensitivity: z.string(),
     version: z.number().int().nonnegative().optional(),
     modifiedAt: z.string().nullable().optional(),
   })
   .strict();
 
 const WorkspaceFileContentResponseSchema = z.union([
-  WorkspaceTextContentResponseSchema,
+  WorkspaceTextContentResponseSchema.extend({
+    redacted: z.literal(false),
+    sensitivity: z.enum(['normal', 'virtual-card']),
+  }),
+  WorkspaceTextContentResponseSchema.extend({
+    redacted: z.literal(true),
+    sensitivity: z.literal('sensitive-redacted'),
+  }),
   z
     .object({
       path: z.string(),

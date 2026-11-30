@@ -79,7 +79,7 @@ async function setup(page: Page) {
     const path = new URL(route.request().url()).searchParams.get('path')!;
     const content = path.endsWith('oversized.json') ? `"${'x'.repeat(1_000_000)}"` : path.endsWith('.log') ? '{"ordinary log":true}\n' : irregular;
     const body = parseOperatorResponse('files.content', 200, { path, content, size: Buffer.byteLength(content),
-      contentType: path.endsWith('.log') ? 'text/plain' : 'application/json', redacted: true, sensitivity: 'sensitive-redacted' });
+      contentType: path.endsWith('.log') ? 'text/plain' : 'application/json', redacted: false, sensitivity: 'normal' });
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   return { rest, arrive: () => { arrived = true; } };
@@ -365,7 +365,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     expect(await fileBlock.locator('code').textContent()).toBe(irregular);
     await copy(page, fileBlock, irregular);
     await capture('files-irregular', fileBlock);
-    await expect(files).toContainText(/redact/i);
+    await expect(files.locator('.viewer-redaction-notice')).toHaveCount(0);
     await page.screenshot({ path: join(directory, `${viewport.width}-files-page.png`) });
     expect(await page.locator('.json-text img, .json-text script, .json-text a').count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { jsonInjected?: boolean }).jsonInjected)).toBeUndefined();

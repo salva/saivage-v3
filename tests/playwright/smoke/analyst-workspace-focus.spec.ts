@@ -1,3 +1,4 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { expect, test } from '@playwright/test';
 import Fastify from 'fastify';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -31,7 +32,7 @@ test('browser sends frozen card focus to real shared Analyst while inspected con
       const block = input.preparedContext!.stableBlocks.find((item) => item.id === 'analyst.workspace_focus')!;
       observed.push({ content: block.content, focus: JSON.parse(block.content) });
       if (observed.length === 1) await paused;
-      return { result: { kind: 'message' as const, content: 'acknowledged' }, provider_exchanges: [] };
+      return { result: { kind: 'message' as const, content: 'acknowledged' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     const cardStore = new CardService(root);
     const session = new AnalystSession({

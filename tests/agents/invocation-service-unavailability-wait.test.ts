@@ -508,7 +508,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       override async executeAdmittedPlan(plan: CandidateRequestPlan): Promise<ProviderTurnCompletion> {
         seen.push(plan.candidate);
         if (plan.candidate.provider === candidate.provider) throw failure;
-        return { result: { kind: 'message', content: 'alternative succeeded' }, provider_exchanges: [exchange('unindexed', 8, 'ok', alternate)] };
+        return { result: { kind: 'message', content: 'alternative succeeded' }, chatFinishControl: 'absent', provider_exchanges: [exchange('unindexed', 8, 'ok', alternate)] };
       }
     }
     const scripted = new ScriptedService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate, alternate]), candidateAvailability: availability });
@@ -539,7 +539,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
           const originalFailure = codexOverloadFailure();
           throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [exchange('unindexed', 7, 'error')], originalFailure, candidate: plan.candidate });
         }
-        return { result: { kind: 'message', content: 'summary recovered' }, provider_exchanges: [exchange('unindexed', 9, 'ok')] };
+        return { result: { kind: 'message', content: 'summary recovered' }, chatFinishControl: 'absent', provider_exchanges: [exchange('unindexed', 9, 'ok')] };
       }
     }
     const scripted = new ScriptedService({ projectRoot, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate]), candidateAvailability: new MemoryCandidateAvailability() });

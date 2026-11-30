@@ -1,5 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -111,6 +111,24 @@ it('distinguishes established empty and required absent conversations', () => {
   expect(readWorkGcConversation(root, 'agent:planner:project')).toEqual({ horizon: null, references: [] });
   expect(() => readWorkGcConversation(root, 'agent:absent:project')).toThrow();
   expect(readWorkGcConversation(root, 'agent:absent:project', true).horizon).toBeNull();
+});
+it.each(['index', 'envelope', 'genesis'] as const)('refuses a format-13 selected conversation %s without truncating', part => {
+  const root = fixture(); compactWorkGcCard(root, TEST_WORKFLOWS);
+  const session = 'agent:planner:project';
+  const current = readCurrentConversationSegment(root, session)!;
+  const path = part === 'index'
+    ? cardConversationVersionIndexFile(root, 'project', 'planner')
+    : cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
+  const artifact = JSON.parse(readFileSync(path, 'utf8'));
+  if (part === 'index') artifact.format_version = 13;
+  else if (part === 'envelope') artifact.version = 13;
+  else artifact.rows[0].format_version = 13;
+  const bytes = `${JSON.stringify(artifact)}\n`;
+  // Replace the fixture artifact, not the linked previous inode.
+  if (part === 'index') unlinkSync(path);
+  writeFileSync(path, bytes);
+  expect(() => [...readWorkGcConversation(root, session).references]).toThrow();
+  expect(readFileSync(path, 'utf8')).toBe(bytes);
 });
 it('folds finished executions before decoding irrelevant artifacts and native facts', () => {
   const root = fixture(), invocation_id = randomUUID();

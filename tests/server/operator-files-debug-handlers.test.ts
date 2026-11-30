@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { createHash } from 'node:crypto';
+import { buildScopedPathUrl } from '../../src/contracts/scoped-path-url.js';
+import sharp from 'sharp';
 
 import { CardService, TEST_RUNTIME_WORKFLOWS } from '../helpers/canonical-project.js';
 import { DoctorResponseSchema, filesDebugOperatorApiContracts } from '../../src/contracts/operator-api-files-debug.js';
@@ -16,7 +18,7 @@ import { initProjectTree } from '../helpers/canonical-project.js';
 import { appLogFile, cardNamespace, cardAcceptedRecordFile } from '../../src/persistence/layout.js';
 import { CardsReadModelService } from '../../src/application/read-models/cards-read-model.js';
 import { runtimeCardsOperatorApiContracts } from '../../src/contracts/operator-api-runtime-cards.js';
-import { redactTextForOutbound } from '../../src/redaction/index.js';
+import { replacementTempPath } from '../../src/persistence/replace-file.js';
 import { appendAppLogEntry } from '../../src/persistence/app-log.js';
 import { createEventLog } from '../../src/observability/index.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
@@ -71,6 +73,29 @@ describe('operator files and debug contract handlers', () => {
     expect(list.statusCode).toBe(401);
     expect(content.statusCode).toBe(401);
     expect(cardServiceProvider).not.toHaveBeenCalled();
+  });
+
+  it('does not return selected YAML or a raw fallback through a Files alias when parsing fails', async () => {
+    const selected = '.saivage/config/files-test.yaml';
+    const alias = 'selected-invalid-alias.yaml';
+    const configAuthority = createTestConfigAuthority(projectRoot);
+    const handler = buildFilesDebugOperatorContractHandlers({
+      projectRoot, cardServiceProvider, configAuthority, workflows: TEST_RUNTIME_WORKFLOWS,
+    })['files.content'];
+    symlinkSync(selected, join(projectRoot, alias));
+    const source = 'providers: {test: {apiKey: inert-files-value, apiKey: inert-files-value}}\n';
+    writeFileSync(configAuthority.path, source);
+    for (const path of [selected, alias]) {
+      await expect(handler({ query: { path } } as never))
+        .rejects.toThrow(/^Configuration YAML syntax invalid at line 1, column \d+\.$/);
+      const response = await fastify.inject({
+        method: 'GET', url: `/api/files/content?path=${encodeURIComponent(path)}`, headers: authHeaders,
+      });
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ error: 'InternalServerError', message: 'Internal server error' });
+      expect(response.body).not.toContain('inert-files-value');
+    }
+    expect(readFileSync(configAuthority.path, 'utf8')).toBe(source);
   });
 
   it('declares exact status-local Files error structures', () => {
@@ -318,11 +343,43 @@ describe('operator files and debug contract handlers', () => {
     const aliasSpelling = await fastify.inject({ method: 'GET', url: '/api/files?path=.%2F.saivage%2Fcards', headers: authHeaders });
 
     expect(content.statusCode).toBe(200);
-    expect(content.json()).toEqual(expect.objectContaining({ path: '.saivage/cards/project/brief.md', contentType: 'text/markdown', redacted: true, modifiedAt: expect.any(String) }));
+    expect(content.json()).toEqual(expect.objectContaining({ path: '.saivage/cards/project/brief.md', contentType: 'text/markdown', redacted: false, sensitivity: 'normal', modifiedAt: expect.any(String) }));
     expect(malformedLayout.statusCode).toBe(404);
     expect(malformedLayout.json()).toEqual({ error: 'Path not found', path: '.saivage/cards/project/conversations' });
     expect(aliasSpelling.statusCode).toBe(404);
     expect(aliasSpelling.json()).toEqual({ error: 'Path not found', path: './.saivage/cards' });
+  });
+
+  it('projects selected config only, preserves work prose, and applies raw-only image refusal by spelling', async () => {
+    const request = (route: string, path: string) => fastify.inject({
+      method: 'GET', url: `/api/files/${route}?path=${encodeURIComponent(path)}`, headers: authHeaders,
+    });
+    const selected = '.saivage/config/files-test.yaml';
+    symlinkSync(selected, join(projectRoot, 'selected-alias'));
+    writeFileSync(join(projectRoot, '.saivage/saivage.yaml'), 'not the selected configuration');
+    const direct = await request('content', selected);
+    expect(direct.statusCode).toBe(200);
+    const projected = direct.json();
+    expect(projected).toMatchObject({ redacted: true, sensitivity: 'sensitive-redacted', contentType: 'application/json' });
+    const alias = await request('content', 'selected-alias');
+    expect(alias.json()).toEqual({ ...projected, path: 'selected-alias' });
+    expect((await request('content', '.saivage/saivage.yaml')).statusCode).toBe(403);
+
+    const work = join(projectRoot, '.saivage/work');
+    mkdirSync(work, { recursive: true });
+    const name = replacementTempPath('screen.dotted #.png', '12345678-1234-4abc-8def-123456789abc');
+    const near = `${name}.ordinary`;
+    const ordinary = 'apiKey: inert réplique\n';
+    writeFileSync(join(work, 'ordinary.txt'), ordinary);
+    const text = await request('content', 'work:///ordinary.txt');
+    expect(text.json()).toEqual({ path: 'work:///ordinary.txt', size: Buffer.byteLength(ordinary),
+      content: ordinary, contentType: 'text/plain', redacted: false, sensitivity: 'normal' });
+    const raster = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#127abc' } }).png().toBuffer();
+    writeFileSync(join(work, near), raster);
+    expect((await request('image', buildScopedPathUrl('work', [name]))).statusCode).toBe(403);
+    const image = await request('image', buildScopedPathUrl('work', [near]));
+    expect(image.statusCode).toBe(200);
+    expect(image.rawPayload).toEqual(raster);
   });
 
   it.each(['Ordinary café prose.', 'Ordinary café prose. token=synthetic_credential_longer_than_the_placeholder_123456789'])('projects document versions for current accepted, draft and accepted-only historical record URLs without changing canonical content: %s', async (source) => {
@@ -332,22 +389,17 @@ describe('operator files and debug contract handlers', () => {
     const artifactBytes = readFileSync(artifactPath);
     const request = (url: string) => fastify.inject({ method: 'GET', url, headers: authHeaders });
     const currentUrl = 'record:///status.md?card=project';
-    const preview = async (path: string, raw: string, version: number, modifiedAt: string, recordsText: string) => {
+    const preview = async (path: string, raw: string, version: number, modifiedAt: string) => {
       const response = await request(`/api/files/content?path=${encodeURIComponent(path)}`);
       expect(response.statusCode).toBe(200);
       const body = filesDebugOperatorApiContracts['files.content'].response[200].parse(response.json());
       if (!('content' in body)) throw new Error('Expected record text.');
-      expect(body).toEqual({ path, content: redactTextForOutbound(raw), size: Buffer.byteLength(raw), contentType: 'text/markdown', redacted: true, sensitivity: 'sensitive-redacted', version, modifiedAt });
-      expect(body.content).toBe(recordsText);
-      if (raw.includes('token=')) {
-        expect(body.content).not.toContain('synthetic_credential');
-        expect(body.size).toBeGreaterThan(Buffer.byteLength(body.content));
-      }
+      expect(body).toEqual({ path, content: raw, size: Buffer.byteLength(raw), contentType: 'text/markdown', redacted: false, sensitivity: 'normal', version, modifiedAt });
     };
     const acceptedResponse = await request('/api/cards/project/records/status.md');
     expect(acceptedResponse.statusCode).toBe(200);
-    const acceptedView = runtimeCardsOperatorApiContracts['cards.records.get'].response[200].parse(acceptedResponse.json());
-    await preview(currentUrl, source, original.source_version, original.committed_at, acceptedView.record.accepted!.content);
+    runtimeCardsOperatorApiContracts['cards.records.get'].response[200].parse(acceptedResponse.json());
+    await preview(currentUrl, source, original.source_version, original.committed_at);
 
     cards.openRecord('project', 'status.md');
     const draftSource = `Draft ${source}`;
@@ -357,14 +409,15 @@ describe('operator files and debug contract handlers', () => {
     const draft = canonicalBefore.value.projection;
     const draftResponse = await request('/api/cards/project/records/status.md');
     expect(draftResponse.statusCode).toBe(200);
-    const draftView = runtimeCardsOperatorApiContracts['cards.records.get'].response[200].parse(draftResponse.json());
+    runtimeCardsOperatorApiContracts['cards.records.get'].response[200].parse(draftResponse.json());
     expect(draft.draft!.version).toBe(2); expect(draft.revision).toBe(3);
-    await preview(currentUrl, draftSource, draft.draft!.version, draft.draft!.updated_at, draftView.record.draft!.content);
+    await preview(currentUrl, draftSource, draft.draft!.version, draft.draft!.updated_at);
+    await preview('.saivage/cards/project/status.md', draftSource, draft.draft!.version, draft.draft!.updated_at);
 
     const historicalResponse = await request(`/api/cards/project/records/status.md/versions/${original.source_version}`);
     expect(historicalResponse.statusCode).toBe(200);
-    const historical = runtimeCardsOperatorApiContracts['cards.records.versions.get'].response[200].parse(historicalResponse.json());
-    await preview(`${currentUrl}&v=${original.source_version}`, source, original.source_version, original.committed_at, historical.artifact.accepted.content);
+    runtimeCardsOperatorApiContracts['cards.records.versions.get'].response[200].parse(historicalResponse.json());
+    await preview(`${currentUrl}&v=${original.source_version}`, source, original.source_version, original.committed_at);
 
     for (const version of [draft.draft!.version,draft.revision]) {
       const absentPath = `${currentUrl}&v=${version}`;
@@ -430,7 +483,7 @@ describe('operator files and debug contract handlers', () => {
     const response = await fastify.inject({ method: 'GET', url: `/api/files/content?path=${encodeURIComponent(path)}`, headers: authHeaders });
     expect(response.statusCode).toBe(200);
     const body = filesDebugOperatorApiContracts['files.content'].response[200].parse(response.json());
-    expect(body).toMatchObject({ path, size: Buffer.byteLength(source), content: redactTextForOutbound(source), redacted: true, sensitivity: 'sensitive-redacted' });
+    expect(body).toMatchObject({ path, size: Buffer.byteLength(source), content: source, redacted: false, sensitivity: 'normal' });
     expect(body.size).toBeGreaterThan(1_048_576);
     const virtualPath = '.saivage/cards/project/status.md';
     const capped = await fastify.inject({ method: 'GET', url: `/api/files/content?path=${encodeURIComponent(virtualPath)}`, headers: authHeaders });
@@ -443,11 +496,12 @@ describe('operator files and debug contract handlers', () => {
     const historical = await fastify.inject({ method: 'GET', url: `/api/files/content?path=${encodeURIComponent('.saivage/cards/project/card.json?v=1')}`, headers: authHeaders });
     for (const [response,version] of [[current,2],[historical,1]] as const) {
       expect(response.statusCode).toBe(200); const body=response.json(); const document=JSON.parse(body.content);
-      expect(body).toMatchObject({contentType:'application/json',redacted:true,sensitivity:'sensitive-redacted',version});
+      expect(body).toMatchObject({contentType:'application/json',redacted:false,sensitivity:'virtual-card',version,size:Buffer.byteLength(body.content)});
       expect(document).toMatchObject(version === 2 ? {kind:'card-current',card_id:'project',version_seq:2,history_version:2} : {format_version:7,kind:'card-version',card_id:'project',version:1});
       expect(document.card).toMatchObject({ child_membership: expect.any(Array), active_child_order: expect.any(Array) });
       expect(document.card).not.toHaveProperty('children');
       expect(body.content.endsWith('\n')).toBe(true); expect(body.content).not.toContain('filename');
+      expect(Object.keys(document)).toEqual(Object.keys(document).sort());
     }
   });
 

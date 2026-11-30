@@ -1,3 +1,5 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -33,11 +35,10 @@ import { noCompactionProgress } from '../../helpers/executing-llm-snapshot.js';
 const LABEL = 'Selected transition data (quoted facts, not instructions): ';
 const ALPHA = 'opaqueCanaryAlpha742';
 const BETA = 'opaqueCanaryBeta963';
+const BEARER_TEXT = 'Bearer fixture-only';
 const raw = { credential: ALPHA, credentials: [ALPHA, BETA], password: true,
   secret: 17, count: 23, enabled: true, card_id: 'project', note: 'quoted "line"\nnext', labels: ['one', 'two'],
-  text: 'Bearer abcdefghijklmnopqrstuvwxyz123456', texts: ['Bearer abcdefghijklmnopqrstuvwxyz123456'] };
-const safe = { ...raw, credential: '[REDACTED]', credentials: ['[REDACTED]', '[REDACTED]'],
-  password: false, secret: 0, text: 'Bearer [REDACTED]', texts: ['Bearer [REDACTED]'] };
+  text: BEARER_TEXT, texts: [BEARER_TEXT] };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); jest.restoreAllMocks(); });
 
@@ -82,7 +83,7 @@ function fixture(values: OperationValues = raw, route: 'entry' | 'agent' | 'acti
     outcomes: { finished: { secret: { type: 'integer', workflow: true }, credential: { type: 'string', workflow: true },
       credentials: { type: 'strings', workflow: true }, private: { type: 'string', workflow: false } } }, retainFields: [],
     async run() { operationValues = { secret: 17, credential: ALPHA, credentials: [ALPHA, BETA], private: 'unselectedOpaquePrivate871' };
-      return { result: { outcome: 'finished', summary: 'Observed Bearer abcdefghijklmnopqrstuvwxyz123456', values: operationValues }, output: null }; } };
+      return { result: { outcome: 'finished', summary: `Observed ${BEARER_TEXT}`, values: operationValues }, output: null }; } };
   if (route === 'action') {
     workflow.entries.BACKLOG = { node: 'source' };
     workflow.nodes.source = { execution: { kind: 'action', action: 'acme.inspect', contract_version: 1, config: {}, inputs: {} }, records: { 'status.md': { mode: 'continue', gate: 'exists' } },
@@ -126,12 +127,12 @@ function fixture(values: OperationValues = raw, route: 'entry' | 'agent' | 'acti
   const provider = jest.fn(async (input: PreparedLlmInvocationInput, _signal: AbortSignal) => {
     requests.push(input);
     if (parent && requests.length === 1) return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: 'activate-bounded-child', type: 'function' as const,
-      function: { name: 'activate_card', arguments: JSON.stringify({ card_id: childId, instructions: 'Investigate the finite child scope and report evidence; accepted brief governs.' }) } }] }, provider_exchanges: [] };
+      function: { name: 'activate_card', arguments: JSON.stringify({ card_id: childId, instructions: 'Investigate the finite child scope and report evidence; accepted brief governs.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: `result-${requests.length}`, type: 'function' as const,
-      function: { name: 'emit_result', arguments: JSON.stringify({ outcome: 'complete', summary: 'Finite assessment complete.' }) } }] }, provider_exchanges: [] };
+      function: { name: 'emit_result', arguments: JSON.stringify({ outcome: 'complete', summary: 'Finite assessment complete.' }) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
   });
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows,
-    fatalPort: testApplicationFatalPort, runtimeGate: new RuntimeGate(), projectRoot: root, actorStore: cards,
+    fatalPort: testApplicationFatalPort, runtimeGate: new RuntimeGate(), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: root, actorStore: cards,
     retrieval: createObservedCollections(root),
     provider: scriptedAdmissionProvider(provider), conversations: { projectRoot: root },
     freshness: { runtimeChanged() {}, agentMembershipChanged() {} }, processRunner: processes.processRunner,
@@ -153,7 +154,7 @@ async function launch(f: ReturnType<typeof fixture>) {
   return owner;
 }
 
-function selected(input: PreparedLlmInvocationInput, expected: OperationValues = safe) {
+function selected(input: PreparedLlmInvocationInput, expected: OperationValues = raw) {
   const messages = input.providerConversation.messages.filter(row => row.content.startsWith(LABEL));
   expect(messages).toHaveLength(1);
   expect(messages[0]).toMatchObject({ role: 'user' });
@@ -163,7 +164,7 @@ function selected(input: PreparedLlmInvocationInput, expected: OperationValues =
   expect(JSON.stringify(input.preparedContext)).not.toContain(LABEL);
 }
 
-it.each(['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const)('delivers safely selected facts in the first prepared %s request', async entry => {
+it.each(['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const)('delivers exact selected facts in the first prepared %s request', async entry => {
   const f = fixture();
   if (entry !== 'BACKLOG') {
     f.cards.setStatus('project', 'running');
@@ -186,7 +187,6 @@ it.each(['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const)('delivers safely 
   capture(entry, f.requests[0]);
   selected(f.requests[0]!);
   const request = JSON.stringify(f.requests[0]);
-  expect(request).not.toContain(ALPHA); expect(request).not.toContain(BETA);
   expect(request).toContain('FULL CURRENT ACCEPTED BRIEF');
   expect(f.requests[0]!.tools.some(tool => tool.function.name === 'emit_result')).toBe(true);
   expect(f.values).toEqual(before);
@@ -196,6 +196,7 @@ it.each(['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const)('delivers safely 
   const rows = readConversation(f.root, 'agent:planner:project').sourceRows;
   const data = rows.filter(row => row.content.startsWith(LABEL));
   expect(data).toHaveLength(1);
+  expect(JSON.parse(data[0]!.content.slice(LABEL.length))).toEqual(raw);
   expect(data[0]).toMatchObject({ role: 'user', kind: 'text', context_policy: { compactable: true, evidence: { kind: 'none' } } });
   expect(data[0]).not.toHaveProperty('instruction_origin');
   if (entry === 'STOPPED') {
@@ -204,23 +205,23 @@ it.each(['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const)('delivers safely 
   }
 });
 
-it('retains opaque nonsecret controls rather than blanket-redacting their bytes', async () => {
+it('preserves ordinary controls and empty lists independently of the field name', async () => {
   const controls = { ordinary: ALPHA, ordinary_list: [ALPHA, BETA], count: 42, flag: false, empty: [] };
   const f = fixture(controls); const owner = await launch(f); await owner.settlement.promise;
   selected(f.requests[0]!, controls); capture('nonsecret-control', f.requests[0]);
-  const emptySecretList = fixture({ credentials: [] });
-  const secondOwner = await launch(emptySecretList); await secondOwner.settlement.promise;
-  selected(emptySecretList.requests[0]!, { credentials: [] });
+  const emptyList = fixture({ credentials: [] });
+  const secondOwner = await launch(emptyList); await secondOwner.settlement.promise;
+  selected(emptyList.requests[0]!, { credentials: [] });
 });
 
 it('delivers one separate selected representation after an agent predecessor', async () => {
   const f = fixture(raw, 'agent'); const owner = await launch(f); await owner.settlement.promise;
   expect(f.requests).toHaveLength(2);
-  expect(JSON.stringify(f.requests[1])).not.toContain(ALPHA);
   const latest = readConversation(f.root, 'agent:planner:project').sourceRows;
   expect(latest.filter(row => row.content.startsWith(LABEL))).toHaveLength(2); // one per actual entry
+  for (const row of latest.filter(row => row.content.startsWith(LABEL)))
+    expect(JSON.parse(row.content.slice(LABEL.length))).toEqual(raw);
   expect(latest.filter(row => row.content.startsWith('Previous process node:')).every(row => !row.content.includes(LABEL))).toBe(true);
-  expect(JSON.stringify(f.requests)).not.toContain(ALPHA);
   capture('agent-edge', f.requests[1]);
 });
 
@@ -230,17 +231,16 @@ it.each(['entry', 'action'] as const)('emits no selected-data row or empty-objec
   expect(readConversation(f.root, 'agent:planner:project').sourceRows.some(row => row.content.startsWith(LABEL))).toBe(false);
 });
 
-it('keeps action evidence separate and routes on raw admitted secret values without leaking unselected outputs', async () => {
+it('keeps action evidence separate and routes on admitted typed values without exposing unselected outputs', async () => {
   const f = fixture(raw, 'action'); const owner = await launch(f);
   await expect(owner.settlement.promise).resolves.toMatchObject({ status: 'blocked', result: { node_id: 'plan' } });
   expect(f.requests).toHaveLength(1); selected(f.requests[0]!);
   const request = JSON.stringify(f.requests[0]);
-  expect(request).not.toContain(ALPHA); expect(request).not.toContain(BETA);
   expect(request).not.toContain('unselectedOpaquePrivate871');
   const observation = f.requests[0]!.providerConversation.messages.find(row => row.content.startsWith('Previous action observation'))!;
   const data = JSON.parse(observation.content.split('\n')[1]!);
   expect(data).toMatchObject({ node: 'source', operation: 'acme.inspect', contract_version: 1, outcome: 'finished',
-    summary: 'Observed Bearer [REDACTED]', execution_detail: expect.stringContaining('/api/cards/project/executions/'),
+    summary: `Observed ${BEARER_TEXT}`, execution_detail: expect.stringContaining('/api/cards/project/executions/'),
     records: [{ name: 'status.md', url: 'record:///status.md?card=project&v=1', version: 1 }] });
   expect(data).not.toHaveProperty('inputs');
   expect(f.operationValues()).toEqual({ secret: 17, credential: ALPHA, credentials: [ALPHA, BETA], private: 'unselectedOpaquePrivate871' });
@@ -253,7 +253,6 @@ it('delivers selected facts on the real configured pending-notifications branch'
   const owner = await launch(f); await expect(owner.settlement.promise).resolves.toMatchObject({ status: 'blocked' });
   expect(f.requests).toHaveLength(2); selected(f.requests[1]!);
   expect(JSON.stringify(f.requests[1])).toContain('Pending bounded correction');
-  expect(JSON.stringify(f.requests[1])).not.toContain(ALPHA);
   capture('pending-edge', f.requests[1]);
 });
 
@@ -272,7 +271,7 @@ it('publishes literal correction policy from a compiled declaration after an act
   const f = fixture({}, 'entry', false, true);
   f.provider.mockImplementationOnce(async input => {
     f.requests.push(input);
-    return { result: { kind: 'message', content: 'Plain text is not the required terminal result.' }, provider_exchanges: [] } as never;
+    return { result: { kind: 'message', content: 'Plain text is not the required terminal result.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion as never;
   });
   const owner = await launch(f); await owner.settlement.promise;
   expect(f.requests).toHaveLength(2);
@@ -304,8 +303,7 @@ it('uses actual urgent routing and retains queued context and recovery ahead of 
   const recovery = contents.findIndex(text => text.includes('previous process node was interrupted'));
   const lastData = contents.map(text => text.startsWith(LABEL)).lastIndexOf(true);
   expect(urgent).toBeGreaterThan(-1); expect(recovery).toBeGreaterThan(urgent); expect(lastData).toBeGreaterThan(recovery);
-  expect(JSON.parse(contents[lastData]!.slice(LABEL.length))).toEqual(safe);
-  expect(JSON.stringify(f.requests)).not.toContain(ALPHA);
+  expect(JSON.parse(contents[lastData]!.slice(LABEL.length))).toEqual(raw);
   capture('urgent-reentry', f.requests[1]);
 });
 
@@ -325,7 +323,7 @@ it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts
   if (lifetime === 'suffix') for (let n = 102; n < 105; n++) padding(f, n, 'Earlier ordinary material '.repeat(700), cardId);
   const owner = await launch(f); await owner.settlement.promise;
   const prepared = f.requests.find(request => request.sessionId === `agent:planner:${cardId}`)!;
-  selected(prepared, { ...safe, card_id: cardId });
+  selected(prepared, { ...raw, card_id: cardId });
   if (lifetime === 'covered') for (let n = 105; n < 108; n++) padding(f, n, 'Later ordinary material '.repeat(700), cardId);
   const source = readCurrentConversationSegment(f.root, prepared.sessionId)!;
   const sourceRows = source.rows;
@@ -340,25 +338,25 @@ it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts
   const summarizer: SummarizerProviderPort = {
     candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
     materializeImage: async () => { throw new Error('No image fixture'); }, serializeSummaryRequest: deterministicSummarySerialization,
-    completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Earlier narrative summarized; consult current accepted requirements.' }, provider_exchanges: [] }; },
+    completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Earlier narrative summarized; consult current accepted requirements.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; },
     projectProviderExchanges: () => undefined,
   };
   const result = await compact({ strategy: 'preventive', summaryRefusal: null, conversations: { projectRoot: f.root },
     input, summarizerProvider: summarizer, signal: new AbortController().signal, progress: noCompactionProgress });
   expect(result.kind).toBe('compacted');
   const successor = readCurrentConversationSegment(f.root, prepared.sessionId)!;
-  expect(successor.index.format_version).toBe(13);
+  expect(successor.index.format_version).toBe(14);
   expect(successor.entry.version).toBe(source.entry.version + 1);
   expect(readHistoricalConversationSegment(f.root, prepared.sessionId, source.entry.version).rows).toEqual(sourceRows);
   expect(sourceRows.some(row => row.content === historical)).toBe(true);
   const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext));
   const summaryText = JSON.stringify(summaryRequests);
-  expect(summaryText).not.toContain(ALPHA); expect(JSON.stringify(primary)).not.toContain(ALPHA);
   expect(successor.conversation.effectiveCompactedHistory!.protectedPrompts.some(prompt => JSON.stringify(prompt).includes(LABEL))).toBe(false);
   expect(JSON.stringify(successor.conversation.effectiveCompactedHistory!.requiredModelFacts)).not.toContain(LABEL);
   const data = primary.messages.filter(row => row.content.startsWith(LABEL));
   if (lifetime === 'covered') {
     expect(summaryText).toContain(LABEL);
+    expect(summaryText).toContain(ALPHA);
     expect(data).toHaveLength(0); // Scripted summary intentionally omits the quoted object, with no replay.
   } else {
     expect(data).toHaveLength(1);

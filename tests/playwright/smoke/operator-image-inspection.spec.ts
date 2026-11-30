@@ -1,4 +1,6 @@
+import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -68,7 +70,7 @@ function append(session: ConversationSessionId, tool: string, result: ToolResult
   return { requestId, messageId, segmentId: segment.entry.entry_id, version: segment.entry.version };
 }
 async function seed(session: ConversationSessionId, suffix: string) {
-  const execution = await globalWorkspaceObservationToolBinders.find(b => b.name === 'view_image')!.bind({ projectRoot: root, agentName: 'analyst', store: cards, authority: { anchorCardId: null, tools: workflows.analyst.tools } }).executor({ path: 'source.png' }, new AbortController().signal, testLlmToolInvocationContext({ sessionId: session, toolName: 'view_image' }));
+  const execution = await globalWorkspaceObservationToolBinders.find(b => b.name === 'view_image')!.bind({ projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst', store: cards, authority: { anchorCardId: null, tools: workflows.analyst.tools } }).executor({ path: 'source.png' }, new AbortController().signal, testLlmToolInvocationContext({ sessionId: session, toolName: 'view_image' }));
    const result = settleToolActionOutcome(settleToolExecutionForLlm(execution, testLlmToolInvocationContext({sessionId:session})).providerOutcome).providerResult;
   if (!result.success || result.content?.[0]?.type !== 'image') throw new Error('Missing actual view_image pixels');
   const locator = append(session, 'view_image', result, 'call_0', `view-${suffix}`);
@@ -93,7 +95,7 @@ async function advance(session: ConversationSessionId) {
   const outcome = await compact({ summaryRefusal: null, strategy: 'local_exact_admission', conversations: { projectRoot: root }, input: {
     inputId: randomUUID(), agentId: session, agentName: session.split(':')[1]!, sessionId: session, systemPrompt: 'system', providerConversation: providerConversationProjection(readCurrentConversationSegment(root, session)!.conversation, []), tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction,
     preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {}, routePass: { kind: 'ordinary', candidateChain: [candidate] },
-  }, summarizerProvider: { candidate, contextWindowTokens: 100000, maxOutputTokens: 10000, materializeImage: (source, descriptor) => materializeConversationImage(root, source, descriptor), serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message', content: 'Synthetic covered history; no delivery proof.' }, provider_exchanges: [] }), projectProviderExchanges: () => [] }, signal: new AbortController().signal, progress: noCompactionProgress });
+  }, summarizerProvider: { candidate, contextWindowTokens: 100000, maxOutputTokens: 10000, materializeImage: (source, descriptor) => materializeConversationImage(root, source, descriptor), serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message', content: 'Synthetic covered history; no delivery proof.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion), projectProviderExchanges: () => [] }, signal: new AbortController().signal, progress: noCompactionProgress });
   expect(outcome.kind).toBe('compacted');
 }
 test.beforeAll(async () => {

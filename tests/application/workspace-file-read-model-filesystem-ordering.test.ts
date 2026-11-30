@@ -4,15 +4,21 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { outboundEffectiveSaivageConfigSchema } from '../../src/schemas/index.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { replacementTempPath } from '../../src/persistence/replace-file.js';
+import { buildScopedPathUrl } from '../../src/contracts/scoped-path-url.js';
 
 type TracedOperation = 'existsSync' | 'lstatSync' | 'readlinkSync' | 'realpathSync' | 'statSync' | 'readdirSync' | 'readFileSync';
 type Trace = { operation: TracedOperation; path: string };
 const traces: Trace[] = [];
 const statFailures = new Map<string, unknown>();
+const syntheticEntries = new Map<string, Partial<Record<TracedOperation, () => unknown>>>();
 
 function traced<T extends (...args: never[]) => unknown>(operation: TracedOperation, implementation: T): T {
   return ((...args: Parameters<T>) => {
-    traces.push({ operation, path: resolve(String(args[0])) });
+    const path = resolve(String(args[0]));
+    traces.push({ operation, path });
+    const synthetic = syntheticEntries.get(path)?.[operation];
+    if (synthetic) return synthetic() as ReturnType<T>;
     return Reflect.apply(implementation, undefined, args) as ReturnType<T>;
   }) as T;
 }
@@ -21,6 +27,8 @@ const tracedStatSync = ((...args: unknown[]) => {
   const path = resolve(String(args[0]));
   traces.push({ operation: 'statSync', path });
   if (statFailures.has(path)) throw statFailures.get(path);
+  const synthetic = syntheticEntries.get(path)?.statSync;
+  if (synthetic) return synthetic();
   return Reflect.apply(realFs.statSync, undefined, args);
 }) as typeof realFs.statSync;
 
@@ -88,12 +96,94 @@ function caughtValue(action: () => unknown): unknown {
 beforeEach(() => {
   traces.length = 0;
   statFailures.clear();
+  syntheticEntries.clear();
 });
 afterEach(() => {
   while (roots.length > 0) realFs.rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
 describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
+  it('refuses the decoded image spelling without metadata but keeps text and listing type dispatch', async () => {
+    const root = temporaryRoot('files-shaped-ordering-');
+    const work = join(root, '.saivage/work');
+    realFs.mkdirSync(work, { recursive: true });
+    const target = replacementTempPath(join(work, 'dotted # name.png'), '12345678-1234-4abc-8def-123456789abc');
+    const name = target.slice(work.length + 1);
+    const request = buildScopedPathUrl('work', [name]);
+    const missing = join(work, 'ordinary-missing');
+    const service = new WorkspaceFileReadModelService(root, records, createTestConfigAuthority(root));
+    const absent = () => { throw errno('ENOENT'); };
+    syntheticEntries.set(target, { existsSync: () => false, lstatSync: absent, statSync: absent });
+    traces.length = 0;
+    expect(await service.readFileImage(request)).toEqual({ statusCode: 403, body: { error: 'Raw file content is unavailable.' } });
+    expect(traces).toEqual([]);
+    expect((await service.readFileContent(request)).statusCode).toBe(404);
+    expect((await service.readFileContent(buildScopedPathUrl('work', ['ordinary-missing']))).statusCode).toBe(404);
+    const operations = (path: string) => projectionTracesFor(path).map(({ operation }) => operation);
+    expect(operations(target)).toEqual(operations(missing));
+    expect(operations(target)).toEqual(['lstatSync', 'existsSync', 'statSync']);
+
+    const neighbor = join(work, `${name}.ordinary`);
+    const plain = 'apiKey: invented ordinary prose\n';
+    realFs.writeFileSync(neighbor, plain);
+    for (const sample of [neighbor, work]) {
+      const metadata = realFs.statSync(sample);
+      const child = join(target, 'child.txt');
+      syntheticEntries.set(target, {
+        existsSync: () => true, lstatSync: () => metadata, realpathSync: () => target,
+        statSync: () => metadata, readdirSync: () => ['child.txt'],
+      });
+      syntheticEntries.set(child, {
+        existsSync: () => true, lstatSync: () => realFs.statSync(neighbor),
+        realpathSync: () => child, statSync: () => realFs.statSync(neighbor),
+      });
+      traces.length = 0;
+      expect((await service.readFileContent(request)).statusCode).toBe(metadata.isFile() ? 403 : 400);
+      expect(targetProjectionTracesFor(target)).toEqual([{ operation: 'statSync', path: target }]);
+      if (metadata.isDirectory()) expect(listedNames(service.listFiles(request).body)).toEqual(['child.txt']);
+    }
+    expect((await service.readFileContent(buildScopedPathUrl('work', [`${name}.ordinary`]))).body).toMatchObject({
+      content: plain, size: Buffer.byteLength(plain), redacted: false, sensitivity: 'normal',
+    });
+  });
+
+  it('uses only the effective loader for a shaped alias to the selected config', async () => {
+    const root = temporaryRoot('files-shaped-config-');
+    const authority = createTestConfigAuthority(root, { relativePath: 'custom-settings.yaml' });
+    const target = replacementTempPath(join(root, 'custom-settings.yaml'), '12345678-1234-4abc-8def-123456789abc');
+    const ordinaryAlias = join(root, 'ordinary-link');
+    realFs.symlinkSync(authority.path, ordinaryAlias);
+    const link = realFs.lstatSync(ordinaryAlias);
+    syntheticEntries.set(target, {
+      existsSync: () => true, lstatSync: () => link, readlinkSync: () => authority.path,
+      realpathSync: () => authority.path, statSync: () => realFs.statSync(authority.path),
+    });
+    const service = new WorkspaceFileReadModelService(root, records, authority);
+    traces.length = 0;
+    const result = await service.readFileContent(target);
+    expect(result.body).toMatchObject({ redacted: true, sensitivity: 'sensitive-redacted', contentType: 'application/json' });
+    expect(projectionTracesFor(target, authority.path).filter(({ operation }) => operation === 'readFileSync'))
+      .toEqual([{ operation: 'readFileSync', path: authority.path }]);
+    expect((await service.readFileImage(target)).statusCode).toBe(403);
+  });
+
+  it('refuses the unselected default config and its aliases without reading the source', async () => {
+    const root = temporaryRoot('files-unselected-config-');
+    const authority = createTestConfigAuthority(root, { relativePath: 'custom-selection.yaml' });
+    const path = join(root, '.saivage/saivage.yaml');
+    const alias = join(root, 'ordinary-reference');
+    realFs.mkdirSync(join(root, '.saivage'));
+    realFs.writeFileSync(path, 'inert unselected source');
+    realFs.symlinkSync(path, alias);
+    const service = new WorkspaceFileReadModelService(root, records, authority);
+    traces.length = 0;
+    for (const candidate of [path, alias]) {
+      expect((await service.readFileContent(candidate)).statusCode).toBe(403);
+      expect((await service.readFileImage(candidate)).statusCode).toBe(403);
+    }
+    expect(projectionTracesFor(path, alias, authority.path).filter(({ operation }) => operation === 'readFileSync')).toEqual([]);
+  });
+
   it('refuses observed deployment authority and key through direct and ordinary alias paths before body reads', async () => {
     const root = temporaryRoot('saivage-observed-private-');
     realFs.mkdirSync(join(root, '.saivage/config'), { recursive: true });

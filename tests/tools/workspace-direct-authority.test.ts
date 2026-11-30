@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { cardHeadFile, cardRecordHeadFile } from '../../src/persistence/layout.js';
 import { resolveScopedPath } from '../../src/workspace/vfs.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
-import { readProject, globProject, grepProject, writeProject, editProject, applyProjectPatch, readWorkspaceImageSource, type WorkspaceContext } from '../../src/tools/project-file-tools.js';
+import { readProject, globProject, grepProject, writeProject, editProject, applyProjectPatch, readWorkspaceImageSource, type WorkspaceContext, type WorkspaceContentContext } from '../../src/tools/project-file-tools.js';
+import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import type { DirectObjectAuthority } from '../../src/tools/direct-object-authority.js';
 import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
 import { webToolBinders } from '../../src/tools/web-tools.js';
@@ -34,7 +35,7 @@ describe('workspace direct-object consumption and effects', () => {
   it('requires the named card binding and selected workspace grants for cardwork', async () => {
     const { root, child } = fixture();
     const path = 'cardwork:///project/public/own.ts';
-    const self: WorkspaceContext = { projectRoot: root, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') };
+    const self: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') };
     await expect(writeProject(self, { path, content: 'root card is a bound card' })).resolves.toMatchObject({ kind: 'applied' });
     for (const ctx of [
       { ...self, cardId: child.id, authority: testWorkspaceAuthority(child.id) },
@@ -88,7 +89,7 @@ describe('workspace direct-object consumption and effects', () => {
     const { root, cards, child } = fixture();
     const grandchild = cards.create({ parent: child.id, type: 'code', title: 'grandchild', bootstrap_content: 'grandchild', created_by: 'analyst', depends_on: [] });
     for (const scopes of [['self'], ['children'], ['descendants'], ['all']] as const) {
-      const ctx: WorkspaceContext = { projectRoot: root, cardId: 'project', agentName: 'planner', store: cards, authority: { anchorCardId: 'project', tools: [resolveRuntimeTool('card', 'read', [{ kind: 'record', scopes: [...scopes], patterns: ['brief.md'] }])] } };
+      const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: cards, authority: { anchorCardId: 'project', tools: [resolveRuntimeTool('card', 'read', [{ kind: 'record', scopes: [...scopes], patterns: ['brief.md'] }])] } };
       for (const id of ['project', child.id, grandchild.id]) for (const suffix of ['', '&v=1']) {
         const permitted = scopes[0] === 'all' || (scopes[0] === 'self' && id === 'project') || (scopes[0] === 'children' && id === child.id) || (scopes[0] === 'descendants' && id !== 'project');
         const result = readProject(ctx, { path: `record:///brief.md?card=${id}${suffix}` });
@@ -98,7 +99,7 @@ describe('workspace direct-object consumption and effects', () => {
     }
     const surface = new BoundAgentToolSet([resolveRuntimeTool('global', 'read', [{ kind: 'record', scopes: ['all'], patterns: ['brief.md'] }])]).bind({ scope: 'global', projectRoot: root, agentName: 'oversight', store: cards, observationToolContext: { projectRoot: root, agentName: 'oversight', store: cards } } as never);
     for (const suffix of ['', '&v=1']) expect(await invokeTestTool(surface, 'read', { path: `record:///brief.md?card=${grandchild.id}${suffix}` })).toMatchObject({ success: true });
-    const ctx: WorkspaceContext = { projectRoot: root, cardId: 'project', agentName: 'planner', store: cards, authority: recordAuthority() };
+    const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: cards, authority: recordAuthority() };
     for (const suffix of ['', '&v=1']) {
       await expect(readProject(ctx, { path: `record:///status.md?card=${child.id}${suffix}` })).rejects.toThrow('not authorized');
       await expect(readProject(ctx, { path: `record:///brief.md?card=project${suffix}` })).rejects.toThrow('not authorized');
@@ -109,7 +110,7 @@ describe('workspace direct-object consumption and effects', () => {
   it('preserves selected record absence/tombstone errors and required/malformed strict failures', async () => {
     const { root, cards, child } = fixture();
     const authority: DirectObjectAuthority = { anchorCardId: 'project', tools: [resolveRuntimeTool('card', 'read', [{ kind: 'record', scopes: ['all'], patterns: ['*.md'] }])] };
-    const ctx: WorkspaceContext = { projectRoot: root, cardId: 'project', agentName: 'planner', store: cards, authority };
+    const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: cards, authority };
     await expect(readProject(ctx, { path: `record:///notes.md?card=${child.id}&v=99` })).rejects.toThrow('Record not found.');
     await expect(readProject(ctx, { path: 'record:///notes.md?card=card-z' })).rejects.toThrow("Card 'card-z' not found.");
     await expect(readProject(ctx, { path: `record:///INVALID.md?card=${child.id}` })).rejects.toThrow();
@@ -125,11 +126,15 @@ describe('workspace direct-object consumption and effects', () => {
 
   it('carries the actual bound global policy into observations and audited Analyst file writes/edits/patches', async () => {
     const { root, cards } = fixture(); writeFileSync(join(root, 'ordinary.txt'), 'old\n');
+    const selected = join(root, 'settings.yaml');
+    const selectedConfigPath = join(root, 'selection-link');
+    writeFileSync(selected, 'apiKey: inert config bytes');
+    symlinkSync(selected, selectedConfigPath);
     const analyst = { projectRoot: root, policyAgentName: 'analyst', actor: 'analyst', surface: 'web-chat', store: cards,
       runtime: { notifyCard() { throw new Error('Unexpected notification.'); } }, analystMutations: {},
     };
     const bind = (references: DirectObjectAuthority['tools'], useAnalyst: boolean) => new BoundAgentToolSet(references).bind({
-      scope: 'global', projectRoot: root, agentName: useAnalyst ? 'analyst' : 'oversight', store: cards,
+      scope: 'global', projectRoot: root, selectedConfigPath, agentName: useAnalyst ? 'analyst' : 'oversight', store: cards,
       ...(useAnalyst ? { analystToolContext: analyst } : { observationToolContext: { projectRoot: root, agentName: 'oversight', store: cards } }),
     } as never);
     const recordOnly = [resolveRuntimeTool('global', 'read', [{ kind: 'record', scopes: ['all'], patterns: ['brief.md'] }])];
@@ -137,6 +142,12 @@ describe('workspace direct-object consumption and effects', () => {
       const surface = bind(recordOnly, useAnalyst);
       expect(await invokeTestTool(surface, 'read', { path: 'ordinary.txt' })).toMatchObject({ success: false });
       expect(await invokeTestTool(surface, 'read', { path: 'record:///brief.md?card=project' })).toMatchObject({ success: true });
+      const workspace = bind(['read', 'grep'].map(name => resolveRuntimeTool('global', name, [{ kind: 'workspace' }])), useAnalyst);
+      for (const path of [selected, selectedConfigPath]) {
+        expect(await invokeTestTool(workspace, 'read', { path })).toEqual({ success: false, error: 'Raw file content is unavailable.' });
+        expect(await invokeTestTool(workspace, 'grep', { path, pattern: 'apiKey:' })).toEqual({ success: false, error: 'Raw file content is unavailable.' });
+      }
+      expect(await invokeTestTool(workspace, 'read', { path: 'ordinary.txt' })).toMatchObject({ success: true, data: { content: { content: 'old\n' } } });
     }
     const files = ['write', 'edit', 'apply_patch'].map(name => resolveRuntimeTool('global', name, [{ kind: 'workspace' }]));
     const surface = bind(files, true);
@@ -156,7 +167,7 @@ describe('workspace direct-object consumption and effects', () => {
     // A denied current head is malformed: even metadata-only access would fail if eagerly consumed.
     writeFileSync(cardRecordHeadFile(root, 'project', { filename: 'brief.md' }), 'not json');
     writeFileSync(cardRecordHeadFile(root, child.id, { filename: 'status.md' }), 'not json');
-    const ctx: WorkspaceContext = { projectRoot: root, cardId: 'project', agentName: 'planner', store: cards, authority: recordAuthority() };
+    const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: cards, authority: recordAuthority() };
     const listing = (await readProject(ctx, { path: 'record:///project' })).data as any;
     expect(listing.total_entries).toBe(1); expect(listing.records.total).toBe(1);
     expect(listing.records.items.map((row: any) => row.name)).toEqual(['status.md']);
@@ -176,7 +187,7 @@ describe('workspace direct-object consumption and effects', () => {
 
   it('distinguishes workspace from records and refuses missing tools before file content/effects', async () => {
     const { root, cards } = fixture(); writeFileSync(join(root, 'file.txt'), 'original');
-    const ctx: WorkspaceContext = { projectRoot: root, agentName: 'planner', store: cards, authority: recordAuthority() };
+    const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'planner', store: cards, authority: recordAuthority() };
     await expect(readProject(ctx, { path: 'file.txt' })).rejects.toThrow('not authorized');
     await expect(globProject(ctx, { directory: '.', pattern: '*' })).rejects.toThrow('not authorized');
     await expect(grepProject(ctx, { path: 'file.txt', pattern: '.' })).rejects.toThrow('not authorized');
