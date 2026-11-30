@@ -316,7 +316,7 @@ describe('operator chat route request contracts', () => {
     },
   );
 
-  it.each(['run_command', 'view_image'])('publishes %s metadata identically through chat, WebSocket invalidation, Agent, and bounded session paths', async (toolName) => {
+  it.each(['run_command', 'view_image', 'get_tree'] as const)('publishes %s metadata identically through chat, WebSocket invalidation, Agent, and bounded session paths', async (toolName) => {
     const sourceInputId = '11111111-1111-4111-8111-111111111111';
     const toolCallId = 'call-tok_primary';
     const timestamp = '2026-07-22T10:00:00.000Z';
@@ -342,10 +342,28 @@ describe('operator chat route request contracts', () => {
       sourceInputId,
       toolCallId,
     };
-    const invocation = toolName === 'run_command' ? processInvocation : {
+    const imageInvocation = {
       tool: 'view_image', params: { path: 'screen.png' }, sourceInputId, toolCallId,
       result: { success: true as const, content: [{ type: 'image' as const, image: { id: '00000000-0000-4000-8000-000000000001', mime_type: 'image/png' as const, width: 20, height: 10, byte_length: 120, sha256: 'a'.repeat(64) } }], data: { source_path: 'screen.png', source_dimensions: { width: 20, height: 10 }, oriented_dimensions: { width: 20, height: 10 }, sent_dimensions: { width: 20, height: 10 }, orientation_applied: false, resized: false, scale: { x: 1, y: 1 }, max_dimension: 1600 } },
     };
+    const treeInvocation = {
+      tool: 'get_tree', params: { rootId: 'project' }, sourceInputId, toolCallId,
+      result: { success: false as const, error: 'Synthetic rejection' },
+    };
+    const invocation = { run_command: processInvocation, view_image: imageInvocation, get_tree: treeInvocation }[toolName];
+    const submittedParams = structuredClone(invocation.params);
+    const admittedArguments = JSON.stringify(submittedParams, null, toolName === 'get_tree' ? 2 : undefined);
+    const callRowId = `${sourceInputId}:tool-call:${toolCallId}`;
+    const canonicalCallContent = JSON.stringify({
+      role: 'assistant',
+      tool_calls: [
+        {
+          id: toolCallId,
+          type: 'function',
+          function: { name: invocation.tool, arguments: admittedArguments },
+        },
+      ],
+    });
     const live = new LiveSyncSocket();
     const frames: string[] = [];
     const ws = { OPEN: 1, readyState: 1, send: (frame: string) => frames.push(frame) } as any;
@@ -362,6 +380,7 @@ describe('operator chat route request contracts', () => {
       headers: authHeaders,
       payload: { content: 'invoke' },
     });
+    expect(sent.statusCode).toBe(200);
     const chatInvocation = (
       sent.json() as { toolInvocations: Array<{ tool: string; params: unknown; result: unknown }> }
     ).toolInvocations[0]!;
@@ -372,23 +391,14 @@ describe('operator chat route request contracts', () => {
     );
     appendConversationBatch({ projectRoot, changes: { agentMembershipChanged() {}, conversationChanged: (change) => live.invalidate({ resource: 'conversation', id: change.session_id, segment_id: change.segment_id, segment_version: change.segment_version, visible_message_id: change.visible_message_id }) } }, [
       {
-        id: `${sourceInputId}:tool-call:${toolCallId}`,
+        id: callRowId,
         session_id: 'agent:analyst:global',
         role: 'assistant',
         kind: 'tool_call',
         tool: invocation.tool,
         tool_call_id: toolCallId,
         context_policy: toolRowPolicies({ content: '' }).call,
-        content: JSON.stringify({
-          role: 'assistant',
-          tool_calls: [
-            {
-              id: toolCallId,
-              type: 'function',
-              function: { name: invocation.tool, arguments: JSON.stringify(invocation.params) },
-            },
-          ],
-        }),
+        content: canonicalCallContent,
         round_id: `r-assistant-${sourceInputId.replaceAll('-', '')}`,
         message_index: 3,
         block_index: 0,
@@ -432,14 +442,20 @@ describe('operator chat route request contracts', () => {
       } as unknown as GlobalObservationToolContext);
     const bounded = (await tool.executor(tool.inputSchema.parse({ session_id: 'agent:analyst:global', last_n: 2 }), new AbortController().signal)).providerOutcome;
     if (bounded.kind !== 'succeeded') throw new Error(bounded.error);
-    expect((bounded.data as { messages: { items: unknown[] } }).messages.items).toEqual(agentRows);
+    const boundedRows = (bounded.data as { messages: { items: typeof agentRows } }).messages.items;
+    expect(boundedRows).toEqual(agentRows);
 
-    const callArguments = JSON.parse(
-      JSON.parse(agentRows[0]!.content).tool_calls[0].function.arguments,
-    );
+    const decodeCallArguments = (content: string): unknown =>
+      JSON.parse(JSON.parse(content).tool_calls[0].function.arguments);
+    const callArguments = decodeCallArguments(agentRows[0]!.content);
     const result = JSON.parse(agentRows[1]!.content);
     expect({ tool: agentRows[0]!.tool, params: callArguments, result }).toEqual(chatInvocation);
-    if (toolName === 'run_command') expect(callArguments).toEqual(processInvocation.params);
+    expect(chatInvocation.params).toEqual(submittedParams);
+    expect(callArguments).toEqual(submittedParams);
+    expect(decodeCallArguments(boundedRows[0]!.content)).toEqual(submittedParams);
+    expect(invocation.params).toEqual(submittedParams);
+    expect(readConversation(projectRoot, 'agent:analyst:global').sourceRows.find(row => row.id === callRowId)?.content)
+      .toBe(canonicalCallContent);
     expect(frames.length).toBeGreaterThan(0);
     expect(JSON.stringify({ chatInvocation, agentRows, bounded, frames })).not.toMatch(/data:image|base64|\/images\//);
     if ('content' in invocation.result) expect(result.content).toEqual(invocation.result.content);

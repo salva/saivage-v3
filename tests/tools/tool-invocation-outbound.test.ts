@@ -7,7 +7,7 @@ import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { TERMINAL_RESULT_TOOL_NAME } from '../../src/contracts/result-envelope.js';
 import { parseConversationSessionId } from '../../src/schemas/index.js';
 import { buildRuntimeToolCatalog } from '../../src/tools/runtime-tool-catalog.js';
-import { readWorkspaceInputSchema, viewImageInputSchema, writeWorkspaceInputSchema, editWorkspaceInputSchema, globWorkspaceInputSchema, grepWorkspaceInputSchema, runCommandInputSchema, WebfetchInvocationSchema, skillInputSchema } from '../../src/contracts/index.js';
+import { getTreeInputSchema, readWorkspaceInputSchema, viewImageInputSchema, writeWorkspaceInputSchema, editWorkspaceInputSchema, globWorkspaceInputSchema, grepWorkspaceInputSchema, runCommandInputSchema, WebfetchInvocationSchema, skillInputSchema } from '../../src/contracts/index.js';
 import {
   KNOWN_TOOL_INVOCATION_NAMES,
   projectToolInvocation,
@@ -206,7 +206,7 @@ const validArguments: Record<KnownToolInvocationName, unknown> = {
   emit_result: { outcome: 'tok_primary', summary: marker },
 };
 
-describe('projectToolInvocation exhaustive identity switch', () => {
+describe('projectToolInvocation known identity inventory', () => {
   it.each(['code_quality_javascript_eslint', 'code_quality_typescript_eslint', 'code_quality_python_ruff'] as const)(
     'preserves empty %s requests, evidence links and exact report/diagnostic text', (toolName) => {
       const path = 'work:///quality/11111111-1111-4111-8111-111111111111/findings.json';
@@ -253,7 +253,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       expect(JSON.stringify(projected)).toContain('exhaustive');
     }
   });
-  it.each(['mcp_server_register', 'mcp_server_replace'])('suppresses %s connection secrets before input validation in live and historical projections', toolName => {
+  it.each(['mcp_server_register', 'mcp_server_replace'])('suppresses %s connection secrets despite invalid siblings in live and historical projections', toolName => {
     for (const env of [{ CUSTOM: 'opaque-environment-canary' }, ['opaque-environment-canary'], 'opaque-environment-canary']) {
       const args = { serverName: 'one', connection: { transport: 'stdio', command: 'node token=command-canary', args: ['token=argument-canary'], url: 'https://user:password-canary@host.invalid/?token=query-canary', env, extra: true } };
       for (const result of [{ success: true as const, data: { replaced: true, status: 'stopped' } }, { success: false as const, error: 'Invalid MCP connection.' }]) {
@@ -267,6 +267,34 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       }
     }
   });
+
+  it.each([
+    { submitted: { rootId: 'project' }, admitted: { rootId: 'project', depth: 3 } },
+    { submitted: { rootId: 'project', depth: 2 }, admitted: { rootId: 'project', depth: 2 } },
+  ])('shows the submitted tree options ($submitted) without applying the execution schema', ({ submitted, admitted }) => {
+    const completeInput = {
+      shape: 'complete' as const,
+      identity: identity('get_tree'),
+      arguments: { ...submitted },
+      result: { success: false as const, error: 'Synthetic rejection' },
+    };
+    const retainedCall = {
+      shape: 'call-row' as const,
+      identity: callIdentity('get_tree'),
+      arguments: JSON.stringify(submitted, null, 2),
+    };
+    const before = JSON.stringify({ completeInput, retainedCall });
+    expect(getTreeInputSchema.parse(completeInput.arguments)).toStrictEqual(admitted);
+
+    for (const projected of [projectLiveToolInvocation(completeInput), projectToolInvocation(completeInput)]) {
+      expect(projected).toStrictEqual({ ...completeInput, identity: identity('get_tree'), arguments: submitted });
+    }
+    const projectedCall = projectToolInvocation(retainedCall);
+    if (projectedCall.shape !== 'call-row') throw new Error('Unexpected call projection shape.');
+    expect(projectedCall).toStrictEqual({ ...retainedCall, identity: callIdentity('get_tree'), arguments: JSON.stringify(submitted) });
+    expect(JSON.stringify({ completeInput, retainedCall })).toBe(before);
+  });
+
   const locations = [
     ['read', 'path', readWorkspaceInputSchema],
     ['view_image', 'path', viewImageInputSchema],
@@ -286,14 +314,13 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       'work:///tmp/access_token=SYNTHETIC_PATH_CANARY FINAL-PATH-Z',
     ]) {
       const args = { ...(validArguments[toolName] as object), [key]: location };
-      const admitted = schema.parse(args);
+      expect(schema.safeParse(args).success).toBe(true);
       const before = JSON.stringify(args);
-      const expected = { ...admitted, [key]: location };
-      if (toolName === 'webfetch') (expected as Record<string, unknown>)['url'] = OUTBOUND_REDACTED_URL;
+      const expected = toolName === 'webfetch' ? { ...args, url: OUTBOUND_REDACTED_URL } : args;
       for (const result of [{ success: false as const, error: 'Synthetic rejection' }, { success: true as const, data: null }]) {
         const input = { shape: 'complete' as const, identity: identity(toolName), arguments: args, result };
-        expect(projectToolInvocation(input)).toMatchObject({ arguments: expected, identity: input.identity });
-        expect(projectLiveToolInvocation(input).arguments).toEqual(expected);
+        expect(projectToolInvocation(input)).toEqual({ ...input, arguments: expected });
+        expect(projectLiveToolInvocation(input)).toEqual({ ...input, arguments: expected });
       }
       const call = projectToolInvocation({ shape: 'call-row', identity: callIdentity(toolName), arguments: before });
       if (call.shape !== 'call-row') throw new Error('unexpected shape');
@@ -309,14 +336,15 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       'record:///sk-notes.md?card=%70roject&v=1',
       'work:///tmp/stash/webfetch-1720000000000-0123456789abcdef.txt', 'docs/notes.md',
     ]) {
-      const args = schema.parse({ ...(validArguments[toolName] as object), [key]: location });
+      const args = { ...(validArguments[toolName] as object), [key]: location };
+      expect(schema.safeParse(args).success).toBe(true);
       const projected = projectLiveToolInvocation({ shape: 'complete', identity: identity(toolName), arguments: args, result: { success: false, error: 'Synthetic rejection' } });
-      expect((projected.arguments as Record<string, unknown>)[key]).toBe(location);
+      expect(projected.arguments).toEqual(toolName === 'webfetch' ? { ...args, url: OUTBOUND_REDACTED_URL } : args);
     }
     if (['grep', 'run_command', 'webfetch'].includes(toolName)) {
       const args = { ...(validArguments[toolName] as Record<string, unknown>) };
       delete args[key];
-      schema.parse(args);
+      expect(schema.safeParse(args).success).toBe(true);
       expect(projectLiveToolInvocation({ shape: 'complete', identity: identity(toolName), arguments: args, result: { success: true } }).arguments).not.toHaveProperty(key);
     }
   });
@@ -382,7 +410,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     }
   });
 
-  it('preserves structural identities while classifying every valid argument group', () => {
+  it('preserves structural identities, both reopen vocabularies, and the private URL projection', () => {
     expect(complete('list_cards').arguments).toEqual({ parent: OUTBOUND_IDENTITY });
     expect(complete('reopen_card').arguments).toEqual({ cardId: 'card-a' });
     const analystReopenCall = projectToolInvocation({ shape: 'call-row', identity: callIdentity('reopen_card'), arguments: JSON.stringify({ cardId: 'card-a' }) });
@@ -408,7 +436,7 @@ describe('projectToolInvocation exhaustive identity switch', () => {
     expect(complete('emit_result').arguments).toEqual(validArguments.emit_result);
   });
 
-  it('classifies every reconfigure action/key/value branch without rewriting identities', () => {
+  it('preserves reconfigure action/key/value arguments without rewriting identities', () => {
     const cases = [
       { action: 'set_agent_model_route', agent: 'executor', model_route: 'executor' },
       { action: 'set_model_failover', for_model: 'sk-model', ordered_failover_models: ['tok_primary'] },
@@ -419,21 +447,29 @@ describe('projectToolInvocation exhaustive identity switch', () => {
       const projected = projectToolInvocation({ shape: 'complete', identity: identity('reconfigure'), arguments: argumentsValue, result: { success: false, error: marker } });
       expect(projected.shape).toBe('complete');
       if (projected.shape !== 'complete') throw new Error('unexpected shape');
-      expect((projected.arguments as Record<string, unknown>)['action']).toBe(argumentsValue.action);
+      expect(projected.arguments).toEqual(argumentsValue);
     }
     expect(cases.map(({ action }) => action)).toEqual(['set_agent_model_route', 'set_model_failover', 'set_server_setting', 'set_server_setting']);
   });
 
-  it('keeps unsupported, malformed-JSON, and schema-invalid-known calls readable on distinct paths', () => {
-    const unsupported = projectToolInvocation({ shape: 'call-row', identity: callIdentity('future_tool'), arguments: JSON.stringify({ apiKey: 'synthetic-secret-value', id: 'stable_value' }) });
-    expect(JSON.parse((unsupported as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: 'synthetic-secret-value', id: 'stable_value' });
+  it('keeps unsupported strings, malformed JSON, and invalid parsed calls readable on distinct paths', () => {
+    const unsupportedArguments = '{ "apiKey": "synthetic-secret-value", "id": "stable_value" }';
+    const unsupported = projectToolInvocation({ shape: 'call-row', identity: callIdentity('future_tool'), arguments: unsupportedArguments });
+    expect(unsupported.arguments).toBe(unsupportedArguments);
+
+    const ordinaryArguments = { rootId: 'project', depth: 'invalid' };
+    expect(getTreeInputSchema.safeParse(ordinaryArguments).success).toBe(false);
+    const ordinaryCall = { shape: 'call-row' as const, identity: callIdentity('get_tree'), arguments: JSON.stringify(ordinaryArguments, null, 2) };
+    expect(projectToolInvocation(ordinaryCall)).toEqual({ ...ordinaryCall, arguments: JSON.stringify(ordinaryArguments) });
+    const brokenOrdinaryCall = { ...ordinaryCall, arguments: '{ "rootId":' };
+    expect(projectToolInvocation(brokenOrdinaryCall)).toEqual(brokenOrdinaryCall);
 
     const malformed = projectToolInvocation({ shape: 'call-row', identity: callIdentity('webfetch'), arguments: `{${marker}` });
     expect((malformed as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments).toBe('[Invalid Webfetch input suppressed]');
 
-    const invalid = projectToolInvocation({ shape: 'call-row', identity: callIdentity('webfetch'), arguments: JSON.stringify({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' }) });
-    expect(JSON.parse((invalid as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' });
-    for (const projected of [unsupported, malformed, invalid]) expect(projected).not.toHaveProperty('result');
+    const invalidPrivate = projectToolInvocation({ shape: 'call-row', identity: callIdentity('webfetch'), arguments: JSON.stringify({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' }) });
+    expect(JSON.parse((invalidPrivate as Extract<ToolInvocationProjectionInput, { shape: 'call-row' }>).arguments)).toEqual({ apiKey: 'synthetic-secret-value', unexpected: 'stable_value' });
+    for (const projected of [unsupported, malformed, invalidPrivate]) expect(projected).not.toHaveProperty('result');
   });
 
   it('projects every result as opaque data and invents neither calls nor arguments', () => {

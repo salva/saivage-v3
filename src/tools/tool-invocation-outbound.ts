@@ -1,68 +1,15 @@
-import { z, type ZodTypeAny } from 'zod';
-import { qualityToolInputSchema } from '../contracts/index.js';
 import {
-  listObservedCollectionsInputSchema,
-  queryObservedCollectionsInputSchema,
-} from '../contracts/index.js';
-
-import { reconfigureParamsSchema } from '../config/index.js';
-import {
-  analystCancelCardInputSchema,
-  analystDeleteCardInputSchema,
-  analystReopenCardInputSchema,
-  analystReorderChildInputSchema,
-  applyPatchInputSchema,
-  diffCardVersionsInputSchema,
-  editWorkspaceInputSchema,
-  emptyToolInputSchema,
-  getCardVersionInputSchema,
-  getCardInputSchema,
-  getTreeInputSchema,
-  globWorkspaceInputSchema,
-  grepWorkspaceInputSchema,
-  killProcessInputSchema,
-  listAgentSessionsInputSchema,
-  listCardVersionsInputSchema,
-  listProcessesInputSchema,
-  navigateWorkspaceInputSchema,
-  plannerCancelCardInputSchema,
-  plannerEditCardInputSchema,
-  plannerReopenCardInputSchema,
-  plannerReorderChildInputSchema,
-  queueNotificationInputSchema,
-  readAgentSessionInputSchema,
-  readControlActionsInputSchema,
-  readRecordVersionInputSchema,
-  readRuntimeErrorsInputSchema,
-  readRuntimeEventsInputSchema,
-  readWorkspaceInputSchema,
-  runCommandInputSchema,
-  skillInputSchema,
-  waitProcessInputSchema,
-  websearchInputSchema,
-  writeWorkspaceInputSchema,
   TERMINAL_RESULT_TOOL_NAME,
   ToolResultSchema,
-  viewImageInputSchema,
-  McpToolCallArgumentsSchema,
-  McpServerControlArgumentsSchema,
-  McpToolsArgumentsSchema,
-  McpCatalogRefreshArgumentsSchema,
-  McpServerUnregisterArgumentsSchema,
-  McpServerSetScopeArgumentsSchema,
-  McpServersArgumentsSchema,
+  projectHistoricalToolResultForOutbound,
   type ToolInvocationProjectionInput,
   type ToolResult,
 } from '../contracts/index.js';
-import { activateCardArgumentsSchema } from '../contracts/tool-api.js';
 import {
   projectDynamicForOutbound,
   projectMcpConnectionDefinitionSlots,
   projectPrivateToolUrl,
 } from '../redaction/index.js';
-import { projectHistoricalToolResultForOutbound } from '../contracts/index.js';
-
-const emitResultArgumentsSchema = z.object({ outcome: z.string(), summary: z.string() }).strict();
 
 export const KNOWN_TOOL_INVOCATION_NAMES = [
   'code_quality_javascript_eslint',
@@ -223,8 +170,7 @@ function projectParsedArguments(toolName: KnownToolInvocationName, value: unknow
     });
   }
   if (toolName === 'list_cards' || toolName === 'create_card') return structuredClone(value);
-  const parsed = inputSchemaFor(toolName).safeParse(value);
-  return projectDynamicForOutbound(parsed.success ? parsed.data : value);
+  return projectDynamicForOutbound(value);
 }
 
 function projectOpaqueResult(value: unknown): ToolResult {
@@ -243,115 +189,4 @@ export function projectLiveToolInvocation(
     arguments: projectedArguments,
     result: ToolResultSchema.parse(input.result),
   };
-}
-
-function inputSchemaFor(
-  toolName: Exclude<
-    KnownToolInvocationName,
-    'webfetch' | 'create_card' | 'list_cards' | 'mcp_server_register' | 'mcp_server_replace'
-  >,
-): ZodTypeAny {
-  switch (toolName) {
-    case 'cancel_card':
-      return z.union([analystCancelCardInputSchema, plannerCancelCardInputSchema]);
-    case 'delete_card':
-      return analystDeleteCardInputSchema;
-    case 'reorder_child':
-      return z.union([analystReorderChildInputSchema, plannerReorderChildInputSchema]);
-    case 'reopen_card':
-      return z.union([analystReopenCardInputSchema, plannerReopenCardInputSchema]);
-    case 'queue_notification':
-      return queueNotificationInputSchema;
-    case 'get_status':
-    case 'start_project':
-    case 'pause_runtime':
-    case 'resume_runtime':
-    case 'stop_project':
-    case 'restart_server':
-    case 'navigate_back':
-    case 'show_config':
-      return emptyToolInputSchema;
-    case 'list_agent_sessions':
-      return listAgentSessionsInputSchema;
-    case 'navigate_workspace':
-      return navigateWorkspaceInputSchema;
-    case 'reconfigure':
-      return reconfigureParamsSchema;
-    case 'read_runtime_events':
-      return readRuntimeEventsInputSchema;
-    case 'read_runtime_errors':
-      return readRuntimeErrorsInputSchema;
-    case 'read_control_actions':
-      return readControlActionsInputSchema;
-    case 'list_processes_tool':
-      return listProcessesInputSchema;
-    case 'read_agent_session':
-      return readAgentSessionInputSchema;
-    case 'get_card':
-      return getCardInputSchema;
-    case 'get_tree':
-      return getTreeInputSchema;
-    case 'list_card_versions':
-      return listCardVersionsInputSchema;
-    case 'get_card_version':
-      return getCardVersionInputSchema;
-    case 'diff_card_versions':
-      return diffCardVersionsInputSchema;
-    case 'read_record_version':
-      return readRecordVersionInputSchema;
-    case 'read':
-      return readWorkspaceInputSchema;
-    case 'view_image':
-      return viewImageInputSchema;
-    case 'write':
-      return writeWorkspaceInputSchema;
-    case 'edit':
-      return editWorkspaceInputSchema;
-    case 'glob':
-      return globWorkspaceInputSchema;
-    case 'grep':
-      return grepWorkspaceInputSchema;
-    case 'apply_patch':
-      return applyPatchInputSchema;
-    case 'run_command':
-      return runCommandInputSchema;
-    case 'checkpoint_source':
-      return emptyToolInputSchema;
-    case 'wait_process':
-      return waitProcessInputSchema;
-    case 'kill_process':
-      return killProcessInputSchema;
-    case 'websearch':
-      return websearchInputSchema;
-    case 'skill':
-      return skillInputSchema;
-    case 'code_quality_javascript_eslint':
-    case 'code_quality_typescript_eslint':
-    case 'code_quality_python_ruff':
-      return qualityToolInputSchema;
-    case 'list_observed_collections':
-      return listObservedCollectionsInputSchema;
-    case 'query_observed_collections':
-      return queryObservedCollectionsInputSchema;
-    case 'mcp_tool_call':
-      return McpToolCallArgumentsSchema;
-    case 'mcp_server_control':
-      return McpServerControlArgumentsSchema;
-    case 'mcp_tools':
-      return McpToolsArgumentsSchema;
-    case 'mcp_catalog_refresh':
-      return McpCatalogRefreshArgumentsSchema;
-    case 'mcp_servers':
-      return McpServersArgumentsSchema;
-    case 'mcp_server_unregister':
-      return McpServerUnregisterArgumentsSchema;
-    case 'mcp_server_set_scope':
-      return McpServerSetScopeArgumentsSchema;
-    case 'edit_card':
-      return plannerEditCardInputSchema;
-    case 'activate_card':
-      return activateCardArgumentsSchema;
-    case 'emit_result':
-      return emitResultArgumentsSchema;
-  }
 }

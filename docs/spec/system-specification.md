@@ -3910,19 +3910,33 @@ explicitly selects the five response fields, sampling runtime status afresh on
 each read. The listener serializes that object directly with `JSON.stringify`.
 
 The invocation owner recognizes the identities and relations in the architecture's [exact shipped tool identities](../architecture/system-architecture.md#exact-shipped-tool-identities).
-Each retains direct valid-argument classification for complete live invocations and canonical call rows.
-Public workspace locations and skill lookup names retain ordinary spelling;
-valid resource locations keep their independent schema projection. For object
-arguments, operator history and live Analyst chat project `url` for `webfetch`
-and `connection.url` and `connection.env` for `mcp_server_register` and
+Complete live invocations and retained call rows display submitted ordinary
+argument values without applying the tool's input schema or filling in omitted
+options. Actual tool admission validates against the selected tool's input
+schema and passes the parsed input, including any schema defaults, to the
+executor if execution proceeds. Displayed values do not establish admission or
+effective executor input. For known tools without private argument projection,
+retained call rows serialize parseable argument values as public JSON, including
+non-object values and values that fail the executor's schema. This serialization
+need not preserve the original string's bytes. If the ordinary argument string
+is unparseable, the row carries it unchanged. Unsupported retained call rows
+pass the argument string through unchanged without parsing it. For object
+arguments, operator history and live Analyst chat project `url` for `webfetch` and
+`connection.url` and `connection.env` for `mcp_server_register` and
 `mcp_server_replace`, even when sibling arguments fail validation. URL projection
 masks userinfo and the query and drops the fragment; environment values and
-malformed private slots are hidden. History displays suppression text when
-one of these tools' argument strings is unparseable JSON or does not decode to
-an object. The Analyst synthetic violation preview separately suppresses
-unprojectable private arguments. Ordinary malformed arguments keep their bounded
-preview where applicable. Projection does not require successful execution or
-a matching result row.
+malformed private slots are hidden before the projected object is serialized
+for history. When one of these tools' argument strings is unparseable JSON or
+does not decode to an object, the server's public history row carries
+suppression text in `function.arguments`; this does not guarantee that the
+browser renders the row.
+The separate synthetic Analyst protocol-violation result includes a
+bounded preview of ordinary malformed arguments and substitutes suppression
+text for unprojectable private arguments. That bound does not apply to retained
+call-row argument strings. Projection does not require successful execution or
+a matching result row. Bounded `read_agent_session` observations pack projected
+rows afresh, so different public argument bytes can change byte-slice offsets in
+a new response without rewriting any stored result.
 
 The canonical assistant call row for the single model call accepted for logging
 retains the admitted `function.arguments` string, not a reserialization of the

@@ -921,17 +921,25 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   Restart `confirmation_required` is not restarted; navigation publication is not
   browser receipt. Unexpected projection shapes show presentation unavailable,
   not a green completion or a normalized alternate payload.
-- First expansion shows **Request** then **Result**, each with named tool-specific
-  sections for the full supplied operation, target, arguments and content
-  and recorded observations/effects. Supplied edit old/new strings are not complete
-  before/after snapshots. Stdout and stderr disclose independently with actual output
+- First expansion shows **Request** then **Result**. **Request** presents the
+  supplied operation, target, arguments and content in named tool-specific
+  sections; an argument absent from these fields may still have been submitted.
+  **Result** presents recorded observations and effects. The server does not fill
+  in omitted ordinary request options with execution defaults. Presenter explanations, such as the
+  default working directory when `run_command` omits `cwd`, are not submitted
+  fields. Supplied edit old/new strings are not complete before/after snapshots.
+  Stdout and stderr disclose independently with actual output
   links and recorded head completeness/byte coverage. Slices, selected pages/tails,
   omissions and truncation remain explicit; opening Files does not fill historical
   evidence. Expansion performs no content fetch or current-data enrichment.
-  Secondary **Safe original request** and **Safe original result** copy the complete
-  received public strings through the final character, not reserialized summaries,
-  private durable bytes or provider wire. All content and supported links use the
-  same source-owned public projection for current and selected history.
+  When rendered, **Safe original request** and **Safe original result** copy the
+  complete received public strings unchanged through the final character, not
+  reserialized summaries, private durable bytes or provider wire. A public
+  history row does not guarantee a disclosure: the conversation view has no
+  **Safe original** fallback when the browser cannot parse the retained
+  call's public arguments as a JSON object. All content and
+  supported links use the same source-owned public projection for current and
+  selected history.
   Ordinary recorded workspace locations in Request, safe-original JSON and full
   copy are not scanned for private text. The server explicitly projects private
   input slots such as `webfetch.url`, including on rejected calls and calls with
