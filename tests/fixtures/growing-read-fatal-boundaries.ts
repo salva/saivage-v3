@@ -67,7 +67,7 @@ if (receiptMode) {
   const reservation = createServer(); const port = await listen(reservation); await closeServer(reservation);
   const listener = createAnalystMcpServer({ startup: { mode: 'external', host: '127.0.0.1', port, principal: 'fixture', token: 'synthetic-receipt-token', tools: ['settled'] },
     binding: { project_identity_digest: 'a'.repeat(64), project_name: 'Synthetic receipt', analyst_policy: 'analyst', principal: 'fixture' },
-    operations, context: () => ({}), fatalPort, onOwnerFailure: () => mark('followup-audit') });
+    operations, context: () => { throw new Error('Unexpected context consumption'); }, fatalPort, onOwnerFailure: () => mark('followup-audit') });
   await listener.listen();
   const client = new Client({ name: 'synthetic-receipt-client', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(listener.endpoint), { requestInit: { headers: { authorization: 'Bearer synthetic-receipt-token' } } }));

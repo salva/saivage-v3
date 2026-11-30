@@ -3239,7 +3239,19 @@ project Pause and project Stop do not dispose them. Explicit stop/unregister or
 application cleanup is required; dynamic definitions restart stopped. Protocol
 readiness is last established readiness, not heartbeat or guest health.
 
-`mcp_tool_call` validates the complete live native CallToolResult envelope at protocol ingress, then carries that schema-inferred result through its internal invocation port to conversion without a second envelope parse. Conversion retains its projection, image, size and publication checks. Successful native text and images retain their original positions in ordered `content`; non-text/non-image protocol blocks are projected JSON serialized as text at their positions, never fetched or promoted into pixels. Envelope extensions, `structuredContent` and `_meta` remain ordinary `data.result`; indexed native metadata and captures are `data.native_content` and `data.images`. Native errors retain safe diagnostics but select no images. Malformed/unknown native blocks fail explicitly. JSON-looking text and image-like structured data stay ordinary data.
+At protocol ingress, the response mapper validates the complete decoded native
+`CallToolResult` envelope for `mcp_tool_call`, rejecting malformed or unknown
+blocks. The internal invocation port carries the validated result to conversion
+without a second envelope parse. Conversion handles text and images explicitly,
+keeping their positions in ordered success `content`. Other admitted protocol
+blocks become canonical JSON text at their original positions; they are not
+fetched or promoted into pixels. Extensions that pass ingress validation are
+preserved, not scrubbed. Envelope extensions, `structuredContent` and `_meta`
+remain ordinary `data.result`; indexed native metadata and image captures are
+`data.native_content` and `data.images`. Native errors retain safe diagnostics
+but omit native image blocks' encoded `data` and select no images. JSON-looking
+text and image-like structured data stay ordinary data. Complete result sizing
+and image publication checks still apply.
 
 For an eligible invocation returning a validated native envelope, `isError:true`
 increments the MCP failure counter and publishes one `mcp_tool_invocation` with
@@ -3888,10 +3900,14 @@ Card, provider-exchange, event/control, diff, config, process, invocation, conve
 WebSocket and MCP owners project their own contracts source-adjacently; there is
 no generic source-tag dispatcher. Card history uses the direct card-artifact
 projector. Webfetch arguments use invocation projection; results use its ordinary
-opaque-result projection. Only owner-classified opaque leaves use dynamic recursive
-defense. Known owners preserve exact identity/discriminant/topology/count/time/
+opaque-result projection. Known owners preserve exact identity/discriminant/topology/count/time/
 boolean/null/canonical-locator fields while transforming classified prose, locations,
-secret containers, URLs and opaque values. Confidentiality is unchanged.
+secret containers, URLs and opaque values. Recursively copying ordinary JSON is
+not a private-field filter. For the authenticated, read-only
+`saivage://analyst/context` resource described under
+[Direct external Analyst service](#direct-external-analyst-service), composition
+explicitly selects the five response fields, sampling runtime status afresh on
+each read. The listener serializes that object directly with `JSON.stringify`.
 
 The invocation owner recognizes the identities and relations in the architecture's [exact shipped tool identities](../architecture/system-architecture.md#exact-shipped-tool-identities).
 Each retains direct valid-argument classification for complete live invocations and canonical call rows.

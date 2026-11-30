@@ -42,8 +42,60 @@ describe('complete native MCP envelope', () => {
       data: { result: { structuredContent }, native_content: [{ content_index: 0, type: 'text' }] },
     });
   });
-  it('fails complete oversized projected text rather than returning a prefix', async () => {
-    expect(await result({ content: [{ type: 'text', text: 'é'.repeat(530_000) }] })).toMatchObject({ success: false, error: expect.stringContaining('1 MiB') });
+  it('settles decoded JSON with ordered text, canonical resource text and opaque extensions intact', async () => {
+    const reply = JSON.parse(String.raw`{
+      "result": {
+        "extension": ["envelope"],
+        "structuredContent": {"type":"image","data":"not pixels"},
+        "_meta": {"opaque":{"10":"ten","toJSON":[null,["é\n\""]],"constructor":"ordinary","__proto__":{"fixture":true},"2":"two"}},
+        "content": [
+          {"type":"text","text":"before é\n\"","content_index":42,"_meta":{"origin":"fixture"}},
+          {"type":"resource","resource":{"uri":"fixture://note","text":"λ\n","mimeType":"text/plain","_meta":{"source":"fixture"}},"extension":[true,[null,{"z":0,"a":1}]]},
+          {"type":"text","text":"after 🚀"}
+        ]
+      }
+    }`);
+    const execution = await invocation(async () => mapToolsCallResponse(reply, 'server', 'tool'));
+    if (execution.kind !== 'executed') throw new Error('Expected native tool execution');
+    const settled = settleToolActionOutcome(execution.execution.providerOutcome);
+    const resourceText = String.raw`{"extension":[true,[null,{"a":1,"z":0}]],"resource":{"_meta":{"source":"fixture"},"mimeType":"text/plain","text":"λ\n","uri":"fixture://note"},"type":"resource"}`;
+    expect(settled.providerResult).toMatchObject({
+      success: true,
+      content: [{ type: 'text', text: 'before é\n"' }, { type: 'text', text: resourceText }, { type: 'text', text: 'after 🚀' }],
+    });
+    expect(settled.settledResultBytes).toBe(
+      String.raw`{"content":[{"text":"before é\n\"","type":"text"},{"text":${JSON.stringify(resourceText)},"type":"text"},{"text":"after 🚀","type":"text"}],` +
+      String.raw`"data":{"native_content":[{"_meta":{"origin":"fixture"},"content_index":42,"type":"text"},{"content_index":2,"type":"text"}],` +
+      String.raw`"result":{"_meta":{"opaque":{"2":"two","10":"ten","__proto__":{"fixture":true},"constructor":"ordinary","toJSON":[null,["é\n\""]]}},"extension":["envelope"],"structuredContent":{"data":"not pixels","type":"image"}}},"success":true}`,
+    );
+  });
+  it.each([
+    ['success', false],
+    ['failure', true],
+  ] as const)('admits a native %s at exactly 1 MiB of canonical UTF-8 but rejects one byte more', async (_label, isError) => {
+    const expectedBytes = (text: string) => {
+      const content = `[{"text":${JSON.stringify(text)},"type":"text"}]`;
+      const metadata = '"native_content":[{"content_index":0,"type":"text"}]';
+      return isError
+        ? `{"data":{"content":${content},${metadata},"result":{"isError":true}},"error":"MCP tool reported an error; effects may have occurred.","success":false}`
+        : `{"content":${content},"data":{${metadata},"result":{"isError":false}},"success":true}`;
+    };
+    const run = async (text: string) => {
+      const reply = JSON.parse(JSON.stringify({ result: { isError, content: [{ type: 'text', text }] } }));
+      const execution = await invocation(async () => mapToolsCallResponse(reply, 'server', 'tool'));
+      if (execution.kind !== 'executed') throw new Error('Expected native tool execution');
+      return settleToolActionOutcome(execution.execution.providerOutcome);
+    };
+    const limit = 1_048_576;
+    const seed = 'é\n"';
+    const text = seed + 'x'.repeat(limit - Buffer.byteLength(expectedBytes(seed), 'utf8'));
+    const admitted = await run(text);
+    expect(admitted.providerResult.success).toBe(!isError);
+    expect(Buffer.byteLength(admitted.settledResultBytes, 'utf8')).toBe(limit);
+    expect(admitted.settledResultBytes).toBe(expectedBytes(text));
+    expect((await run(text + 'x')).providerResult).toStrictEqual({
+      success: false, error: 'Complete native MCP text/JSON exceeds 1 MiB.',
+    });
   });
   it('settles a protocol mapper rejection as a failed result', async () => {
     const execution = await invocation(async () => mapToolsCallResponse({ result: { content: [{ type: 'text', text: 1 }] } }, 'server', 'tool'));

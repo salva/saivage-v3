@@ -24,12 +24,12 @@ import {
   settleToolActionOutcome,
   type ApplicationFatalPort,
 } from '../contracts/index.js';
+import type { RuntimeApi } from '../runtime/runtime-api.js';
 import {
   projectExternalToolResult,
   surfaceToolDefinitions,
   type ToolSettlementInput,
 } from '../tools/tool-api.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
 import { parseBearer, safeTokenEquals } from './auth-policy.js';
 
 const ANALYST_MCP_PROTOCOL = '2025-11-25';
@@ -52,6 +52,16 @@ interface AnalystMcpBinding {
   principal: string;
 }
 
+type ExternalAnalystStartup = Exclude<AnalystStartup, { mode: 'internal' }>;
+
+interface AnalystMcpContext {
+  mode: ExternalAnalystStartup['mode'];
+  principal: ExternalAnalystStartup['principal'];
+  project_identity_digest: string;
+  card_types: readonly string[];
+  runtime: ReturnType<RuntimeApi['getStatus']>;
+}
+
 /** Initialization only: shared descriptions/schemas remain the tool contract authority. */
 function analystMcpInstructions(binding: AnalystMcpBinding): string {
   return (
@@ -67,10 +77,10 @@ function analystMcpInstructions(binding: AnalystMcpBinding): string {
 
 /** One application-owned configured listener; SDK objects are request-local, work is not. */
 export function createAnalystMcpServer(input: {
-  startup: Exclude<AnalystStartup, { mode: 'internal' }>;
+  startup: ExternalAnalystStartup;
   binding: AnalystMcpBinding;
   operations: ExternalAnalystOperations;
-  context(): unknown;
+  context(): AnalystMcpContext;
   fatalPort: ApplicationFatalPort;
   onOwnerFailure(error: unknown): void;
 }) {
@@ -167,7 +177,7 @@ export function createAnalystMcpServer(input: {
           {
             uri: CONTEXT_URI,
             mimeType: 'application/json',
-            text: JSON.stringify(projectDynamicForOutbound(input.context())),
+            text: JSON.stringify(input.context()),
           },
         ],
       };

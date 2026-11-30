@@ -1,7 +1,6 @@
 import type { NativeMcpResult } from '../mcp/tool-api.js';
 import { MAX_IMAGE_SOURCE_BYTES, toolFailed, toolSucceeded } from '../contracts/index.js';
 import { canonicalJson } from '../schemas/index.js';
-import { projectDynamicForOutbound } from '../redaction/index.js';
 import {
   executedToolOutcome,
   type ToolExecutionResult,
@@ -21,7 +20,7 @@ export async function projectNativeMcpResult(
 ): Promise<ToolExecutionResult<'none'>> {
   signal.throwIfAborted();
   const { content, ...envelope } = value;
-  const data: Record<string, unknown> = { result: projectDynamicForOutbound(envelope) };
+  const data: Record<string, unknown> = { result: envelope };
   const metadata: unknown[] = [];
   const captures: unknown[] = [];
   const blocks: (
@@ -33,10 +32,7 @@ export async function projectNativeMcpResult(
     signal.throwIfAborted();
     if (block.type === 'image') {
       const { data: encoded, ...safeMetadata } = block;
-      metadata.push({
-        content_index: index,
-        ...(projectDynamicForOutbound(safeMetadata) as object),
-      });
+      metadata.push({ content_index: index, ...safeMetadata });
       if (value.isError) continue;
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(block.mimeType))
         throw new ImageInputError('Unsupported native image MIME.');
@@ -59,10 +55,10 @@ export async function projectNativeMcpResult(
       blocks.push({ type: 'image', selected });
     } else if (block.type === 'text') {
       const { text, ...rest } = block;
-      metadata.push({ content_index: index, ...(projectDynamicForOutbound(rest) as object) });
+      metadata.push({ content_index: index, ...rest });
       blocks.push({ type: 'text', text });
     } else {
-      blocks.push({ type: 'text', text: canonicalJson(projectDynamicForOutbound(block)) });
+      blocks.push({ type: 'text', text: canonicalJson(block) });
     }
   }
   if (metadata.length) data.native_content = metadata;

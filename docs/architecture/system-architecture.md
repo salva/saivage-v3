@@ -1132,10 +1132,13 @@ supplier/compaction, not only when scheduled. Provider completion, canonical wri
 tool parking/result, child lease and terminal handoff each retain exact owning
 input/currentness; no mutable latest-input registry exists.
 
-Privately tokened nominal tool outcomes cross one settlement owner which projects,
-projects, constructs strict success/failure (optional ordered success content) and
-serializes exact canonical bytes. Domain applied/rejected maps once; Webfetch write
-data does not nest a second envelope. Corrective continuation builds result plus
+Privately tokened nominal tool outcomes cross one settlement owner.
+`settleToolActionOutcome` projects opaque data that can contain transient JavaScript
+values, constructs a strict success/failure result (with optional ordered success
+content) and serializes exact canonical bytes. Native MCP conversion uses
+mapper-validated JSON directly but does not bypass this shared settlement.
+Domain applied/rejected maps once; Webfetch write data does not nest a second
+envelope. Corrective continuation builds result plus
 fresh-input continuation rows in one append; only post-append callbacks remove
 notifications or install refreshed Reviewer context. The result retains old
 parked source/call identity. Live Analyst transport receives that complete settled
@@ -1826,8 +1829,10 @@ still applies. EOF alone does not invent process exit; exact runner observer sup
 terminal/unavailable facts, preserving failed owner and failure precedence. No
 automatic restart/replay/remote continuity or hard wall-clock completion guarantee.
 
-Live protocol mapper validates full native envelope once; converter retains ordered
-text/image/nonimage metadata rather than stringifying or promoting nested lookalikes.
+The live protocol mapper validates the full native envelope once. The converter
+uses the validated JSON directly, retains admitted extensions and handles text
+and images explicitly. It serializes other admitted blocks as canonical JSON text
+in order without promoting nested image lookalikes.
 Native isError alone supplies telemetry success before later conversion; a later
 image/publication failure does not rewrite known native outcome. Safe diagnostics
 stay tool-local, not duplicate event errors.48MiB wire,32MiB aggregate decoded source,

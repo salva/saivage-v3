@@ -83,7 +83,22 @@ it.each(['external','both'] as const)('serves a real SDK at an explicitly select
   expect((await f.client.listTools()).tools.map(tool=>tool.name)).toContain('get_status');
   expect((await f.client.listResources()).resources.map(resource=>resource.uri)).toContain('saivage://analyst/context');
   const context=await f.client.readResource({uri:'saivage://analyst/context'});
-  expect(JSON.parse((context.contents[0] as {text:string}).text)).toMatchObject({mode});
+  expect(context.contents).toStrictEqual([{
+    uri: 'saivage://analyst/context',
+    mimeType: 'application/json',
+    text: JSON.stringify({
+      mode,
+      principal: 'test-operator',
+      project_identity_digest: url.pathname.split('/').at(-1),
+      card_types: ['project', 'goal', 'architecture', 'code', 'test', 'doc', 'data', 'research', 'ops'],
+      runtime: {
+        status: 'stopped',
+        currentCardId: null,
+        pid: process.pid,
+        startedAt: f.app.server.runtimeApplication.runtimeApi.getStatus().startedAt,
+      },
+    }),
+  }]);
   expect(await f.client.callTool({name:'get_status',arguments:{}})).toMatchObject({
     isError: false,
     structuredContent: { result: { data: {
@@ -647,6 +662,11 @@ it('uses the actual Supervisor for external Run, Pause, Resume and Stop with scr
     const f=await fixture('external',port,undefined,'127.0.0.1',undefined,undefined,
       ['start_project','pause_runtime','resume_runtime','stop_project','get_status','reopen_card']);
     const { cardStore: cards, runtimeApi } = f.app.server.runtimeApplication;
+    const readContextStatus = async () => {
+      const { contents } = await f.client.readResource({ uri: 'saivage://analyst/context' });
+      return JSON.parse((contents[0] as { text: string }).text).runtime.status;
+    };
+    expect(await readContextStatus()).toBe('stopped');
     const dormant = cards.create({ parent: 'project', type: 'code', title: 'Dormant intervention target',
       bootstrap_content: 'Synthetic dormant work', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' }, depends_on: [] });
     settleCard(cards, dormant.id, 'blocked');
@@ -661,6 +681,7 @@ it('uses the actual Supervisor for external Run, Pause, Resume and Stop with scr
     expect(cards.read(dormant.id)?.lifecycle.status).toBe('blocked');
     release();
     await waitFor(()=>f.app.server.runtimeApplication.runtimeApi.getStatus().status==='paused','settled cooperative Pause');
+    expect(await readContextStatus()).toBe('paused');
     expect(await f.client.callTool({ name: 'reopen_card', arguments: { cardId: dormant.id } })).toMatchObject({ isError: false });
     expect(cards.read(dormant.id)?.lifecycle.status).toBe('changed');
     expect(runtimeApi.getStatus().status).toBe('paused');

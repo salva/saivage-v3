@@ -168,12 +168,13 @@ export async function createServerServices(input: {
     runtimeApplication.cleanupOversightForApplicationStop(),
   );
   let analystMcp: ReturnType<typeof createAnalystMcpServer> | null = null;
-  if (environment.analyst.mode !== 'internal') {
+  const startup = environment.analyst;
+  if (startup.mode !== 'internal') {
     const operations = runtimeApplication.externalAnalystOperations;
     if (operations === null || externalProjectIdentity === null)
       throw new Error('External Analyst composition is incomplete.');
     analystMcp = createAnalystMcpServer({
-      startup: environment.analyst,
+      startup,
       operations,
       fatalPort: input.fatalPort,
       onOwnerFailure: input.onExternalAnalystOwnerFailure,
@@ -181,11 +182,11 @@ export async function createServerServices(input: {
         project_identity_digest: projectIdentityDigest(externalProjectIdentity),
         project_name: externalProjectIdentity.name,
         analyst_policy: workflows.analyst.name,
-        principal: environment.analyst.principal,
+        principal: startup.principal,
       },
       context: () => ({
-        mode: environment.analyst.mode,
-        principal: environment.analyst.mode === 'internal' ? null : environment.analyst.principal,
+        mode: startup.mode,
+        principal: startup.principal,
         project_identity_digest: projectIdentityDigest(externalProjectIdentity),
         card_types: workflows.cardTypeVocabulary,
         runtime: runtimeApplication.runtimeApi.getStatus(),
