@@ -2455,8 +2455,12 @@ Websearch skips final destination URLs (direct or decoded search redirects) with
 nonempty userinfo. Omitted hits do not consume the hit limit; retained hits keep
 their order, ordinary title/snippet text, and destination query and fragment.
 This is result selection, not Webfetch request admission.
-Every invocation URL removes userinfo, query values, and fragments through the typed URL projector.
-Every successful metadata-only, binary, no-save text, save, redirect-final, and Analyst brief-write result contains only `redacted_url`, never a raw `url`; durable call rows follow that same redaction.
+The Webfetch invocation's `url` argument is projected for operator display as
+described in [Source-owned outbound projection](#source-owned-outbound-projection).
+Separately, successful Webfetch result metadata, including Analyst brief-write
+metadata, reports the final fetched URL after redirects as `redacted_url`, not
+as a raw `url` field. This guarantee is limited to the fetched URL field, not
+URL-like text in content, failure data, or save destinations.
 
 A successful no-save text result has exactly `{kind:'text',redacted_url,status,headers,head,head_utf8_bytes,redacted_text_utf8_bytes,fetched_text_utf8_bytes,head_complete,fetch_truncated,content_url?}`. Both total byte fields count the same complete normalized retained text; `head_utf8_bytes` counts the returned prefix. All are safe nonnegative integers. `head_complete` is true exactly when the head count equals the total, in which case `content_url` is forbidden; an incomplete head has a strictly smaller count and requires the exact canonical `work:///tmp/stash/webfetch-<positive-decimal-timestamp>-<16-lowercase-hex>.txt` URL. The stash contains the complete normalized retained text, not the unfetched remote remainder.
 
@@ -3892,13 +3896,31 @@ secret containers, URLs and opaque values. Confidentiality is unchanged.
 The invocation owner recognizes the identities and relations in the architecture's [exact shipped tool identities](../architecture/system-architecture.md#exact-shipped-tool-identities).
 Each retains direct valid-argument classification for complete live invocations and canonical call rows.
 Public workspace locations and skill lookup names retain ordinary spelling;
-valid resource locations keep their independent schema projection. Actual Webfetch
-`url` and MCP private connection slots project even when sibling arguments fail
-validation. Malformed private values or unprojectable private argument containers
-are omitted in presentation, including the Analyst synthetic violation preview;
-ordinary malformed arguments keep their bounded preview where applicable.
-The policy applies to live, failed, retained and final unmatched calls without
-changing canonical call bytes or granting execution authority.
+valid resource locations keep their independent schema projection. For object
+arguments, operator history and live Analyst chat project `url` for `webfetch`
+and `connection.url` and `connection.env` for `mcp_server_register` and
+`mcp_server_replace`, even when sibling arguments fail validation. URL projection
+masks userinfo and the query and drops the fragment; environment values and
+malformed private slots are hidden. History displays suppression text when
+one of these tools' argument strings is unparseable JSON or does not decode to
+an object. The Analyst synthetic violation preview separately suppresses
+unprojectable private arguments. Ordinary malformed arguments keep their bounded
+preview where applicable. Projection does not require successful execution or
+a matching result row.
+
+The canonical assistant call row for the single model call accepted for logging
+retains the admitted `function.arguments` string, not a reserialization of the
+operator's projected argument object and not necessarily the raw provider
+response bytes. The earlier refusal of provider responses with a detected
+active provider credential in retained replay or executable fields still
+applies. Acceptance for logging does not establish executor admission or
+success: neither display projection nor later tool rejection rewrites the
+retained string.
+
+If a later composed provider input includes the canonical call as a function
+call, it can carry the retained argument string rather than the operator
+display. This does not guarantee inclusion in every continuation, replay the
+tool, or grant disclosure or execution authority.
 Call rows never gain a result and result rows never gain arguments.
 A structurally valid failed call remains readable when its identity is unsupported, its argument string is malformed JSON, or a known tool's parsed arguments fail its schema. Exact invocation identities remain unchanged.
 
