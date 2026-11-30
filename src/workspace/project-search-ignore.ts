@@ -1,6 +1,6 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isSelectedConfigPath } from './agent-read-path.js';
+import { inspectAgentReadPath, isSelectedConfigPath } from './agent-read-path.js';
 import { isReplacementTempPath } from './file-access-security.js';
 
 const PROJECT_SEARCH_IGNORE_FILENAME = '.saivage-search-ignore';
@@ -54,14 +54,19 @@ export function loadProjectSearchIgnore(
   fail: (message: string) => Error,
 ): ProjectSearchIgnore {
   const path = join(projectRoot, PROJECT_SEARCH_IGNORE_FILENAME);
-  let realPath: string;
+  let inspection: ReturnType<typeof inspectAgentReadPath>;
   try {
-    realPath = realpathSync(path);
+    inspection = inspectAgentReadPath(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Set();
     throw fail(`Cannot read ${PROJECT_SEARCH_IGNORE_FILENAME}.`);
   }
-  if (isReplacementTempPath(realPath) || isSelectedConfigPath(path, selectedConfigPath, realPath))
+  const { blocked, realPath } = inspection;
+  if (
+    blocked ||
+    isReplacementTempPath(realPath) ||
+    isSelectedConfigPath(path, selectedConfigPath, realPath)
+  )
     throw fail(`Cannot read ${PROJECT_SEARCH_IGNORE_FILENAME}.`);
   let bytes: Buffer;
   try {

@@ -3450,9 +3450,13 @@ normal path and type dispatch and refuses its regular-file content; direct
 and recursive grep skips the file without scanning. The reserved publication
 basename follows the same typed-file decisions. Missing and directory behavior
 is not changed; metadata-only read and glob can still report admitted names.
-If a search needs `.saivage-search-ignore` and that source is refused, the
-search fails before opening it. `edit` refuses protected existing content before
-reading it; this is not a blanket change to write-only admission.
+When a search uses `.saivage-search-ignore`, the implicit policy source itself
+must pass ordinary native read admission on both its lexical and resolved
+paths, as well as the selected-config and reserved publication basename checks,
+before any policy content is read. An admitted alias can point outside the
+project. A refused source fails the search before opening it. `edit` refuses
+protected existing content before reading it; this is not a blanket change to
+write-only admission.
 
 `view_image` refuses a lexically admitted publication-shaped basename before
 candidate filesystem access, even for an absent path or directory. Otherwise

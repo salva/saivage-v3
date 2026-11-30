@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import * as agentReadPath from '../../src/workspace/agent-read-path.js';
 import {
   isProjectDirectoryExcluded,
   loadProjectSearchIgnore,
   parseProjectSearchIgnore,
 } from '../../src/workspace/project-search-ignore.js';
 
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = fs;
 const roots: string[] = [];
 afterEach(() => {
   while (roots.length > 0) {
@@ -71,5 +73,49 @@ describe('project search ignore policy', () => {
     rmSync(join(root, '.saivage-search-ignore'));
     mkdirSync(join(root, '.saivage-search-ignore'));
     expect(() => loadProjectSearchIgnore(root, selected, fail)).toThrow('Cannot read .saivage-search-ignore.');
+  });
+
+  it('loads exclusions through an ordinary symlink to a file outside the project', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'project-search-ignore-'));
+    roots.push(fixture);
+    const root = join(fixture, 'project');
+    mkdirSync(root);
+    const selected = join(root, 'selection.yaml');
+    const target = join(fixture, 'policy.txt');
+    writeFileSync(selected, 'inert');
+    writeFileSync(target, 'artifacts/generated\n');
+    symlinkSync(target, join(root, '.saivage-search-ignore'));
+
+    const policy = loadProjectSearchIgnore(root, selected, fail);
+    expect([...policy]).toEqual(['artifacts/generated']);
+    expect(isProjectDirectoryExcluded(policy, 'artifacts/generated/output')).toBe(true);
+    expect(isProjectDirectoryExcluded(policy, 'artifacts/fixtures')).toBe(false);
+  });
+
+  it('refuses a synthetically blocked policy before reading its content', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'project-search-ignore-'));
+    roots.push(root);
+    const selected = join(root, 'selection.yaml');
+    const path = join(root, '.saivage-search-ignore');
+    writeFileSync(selected, 'inert');
+    writeFileSync(path, 'artifacts/generated\n');
+
+    const inspect = jest.fn(() => ({ blocked: true, realPath: path }));
+    const readFileSync = jest.fn(fs.readFileSync);
+    jest.unstable_mockModule('node:fs', () => ({ ...fs, readFileSync }));
+    jest.unstable_mockModule('../../src/workspace/agent-read-path.js', () => ({
+      ...agentReadPath, inspectAgentReadPath: inspect,
+    }));
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const { loadProjectSearchIgnore: load } = await import('../../src/workspace/project-search-ignore.js');
+        expect(() => load(root, selected, fail)).toThrow(/^Cannot read \.saivage-search-ignore\.$/);
+        expect(inspect.mock.calls).toEqual([[path]]);
+        expect(readFileSync).not.toHaveBeenCalled();
+      });
+    } finally {
+      jest.unstable_unmockModule('../../src/workspace/agent-read-path.js');
+      jest.unstable_unmockModule('node:fs');
+    }
   });
 });

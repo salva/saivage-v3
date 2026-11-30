@@ -1529,11 +1529,14 @@ Recursive grep skips such files; metadata reads, directory dispatch and glob
 name matching do not impose this raw-content decision. Images refuse a lexical
 publication-shaped address before candidate I/O after lexical admission and
 refuse protected or reserved resolved targets before loading. Project recursive
-search reads strict `.saivage-search-ignore` once per
-invocation, before directory traversal; explicit files/external roots/nonproject
-schemes do not load it. If that policy file is itself a refused source, the
-search fails instead of treating the policy as absent. This is pruning, not
-authority to read otherwise protected content.
+search loads strict `.saivage-search-ignore` once per invocation before
+directory traversal; explicit files/external roots/nonproject schemes do not
+load it. The loader applies ordinary native read admission to the policy's
+lexical and resolved paths without a resource-root exemption, and retains the
+selected-config and reserved publication basename checks. Admitted aliases may
+resolve outside the project. A refused source fails the search before content
+access instead of being treated as absent. This is pruning, not authority to
+read otherwise protected content.
 One fresh deterministic traversal computes total and requested window; no snapshot,
 index or stash. Record search reads effective declared logical records, not physical
 head files. Current reads are observations; immutable version tools alone emit

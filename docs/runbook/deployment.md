@@ -290,5 +290,10 @@ parent or conceal a failed check. Absent/empty policy means normal discovery;
 invalid syntax/UTF-8/BOM or nonabsence read errors fail searches until corrected.
 Exact reads, explicit-file searches, Files, shell/MCP/system/external native searches
 and tests/generators are unchanged. This is not secrecy, deletion or provenance.
-Read the exact ignore path or known excluded file to diagnose it. Reset preserves
+To diagnose exclusions, read the exact `.saivage-search-ignore` path or a known
+excluded file only if ordinary read access allows it. Search applies ordinary
+native read admission to both the policy path and its resolved target before
+reading the policy. An admitted alias can point outside the project. If search
+refuses the policy source, use an ordinary readable policy at the project-root
+`.saivage-search-ignore` path rather than bypassing the refusal. Reset preserves
 this policy and target outputs; target cleanup requires a separate decision.
