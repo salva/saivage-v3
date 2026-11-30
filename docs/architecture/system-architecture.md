@@ -1351,8 +1351,9 @@ consumed and ignored. Tombstones retain membership/order and terminate traversal
 | `runtime/lock.ts` | Exceptional process exclusion, not durable application state coordination. |
 
 Current family labels are card ordinary/tombstone 7, head/mailbox 1, accepted 6,
-record-head 3, conversation 14 and shared app/provider rows 2. Versions are change
-labels, not revisions, segment ordinals, currentness or whole-project compatibility.
+record-head 3, conversation 15 (nested refusal marker 3) and shared app/provider
+rows 2. Versions are change labels, not revisions, segment ordinals, currentness
+or whole-project compatibility.
 The [format reference](./durable-format-changes.md#current-source-baseline) owns
 complete baseline/history; equal-number historical incompatibilities stay historical.
 
@@ -1903,9 +1904,20 @@ uses original evidence. Attempt-local exact active-credential protection
 projects ordinary visible output; indivisible replay or executable material
 with a concrete match is refused before acceptance, not edited. Chat summary
 control keeps a transient classification separate from the exchange display.
-Only the actor's pinned second refusal marker selects the exact private
-response, with its attempt-computed public override; reopened readers use that
-view without credentials. Rendered/model views use fixed synthetic text.
+`classifyDirectProviderFailure` selects refusal diagnostics from the transport
+owner's direct fields before `llm-provider-attempt.ts` records them. Provider
+exchange publication and outbound projection carry those diagnostics independently
+of conversation reads; neither derives them from the private marker.
+
+Only the actor's pinned second-refusal marker retains the exact parser-selected
+private response (empty under image suppression), with no second copy for display.
+The conversation outbound owner, `projectCanonicalConversationRow`, validates the
+private row and emits only allowlisted metadata in `AgentConversationEntrySchema`.
+Current, historical, exact-message and diagnostic readers reuse that boundary;
+reopen requires no credential lookup and does not relax operator authentication.
+Model and summary input use fixed synthetic text and the locator, not the body;
+compacted refusal facts retain identities for the synthesized notice, not a copy
+of the original marker. The rendered timeline also uses fixed text and locator.
 
 Successful navigation data is independently parsed against the strict shared
 target/intent contract immediately before browser route effects, requiring exact

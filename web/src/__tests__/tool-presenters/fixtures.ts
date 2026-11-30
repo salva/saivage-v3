@@ -1,8 +1,16 @@
 import type { AgentConversationEntry } from '../../api/types';
 import { DURABLE_PRIMARY_CONTENT_POLICY } from '../../api/contracts';
+import { canonicalJson } from '../../../../src/schemas/canonical-json';
 import { callEnvelope } from './_helpers';
 export function entry(id: string, kind: AgentConversationEntry['kind'], content: string, overrides: Partial<AgentConversationEntry> = {}): AgentConversationEntry {
   return { id, session_id: 'agent:analyst:global', role: kind === 'tool_result' ? 'tool' : 'assistant', kind, content, context_policy: DURABLE_PRIMARY_CONTENT_POLICY, round_id: 'r-assistant-0000000000000000000000000000000a', message_index: 0, block_index: 0, timestamp: '2026-10-07T00:00:00Z', ...overrides };
+}
+export function refusalEntry(id: string): AgentConversationEntry {
+  return entry(id, 'content_policy_refusal', canonicalJson({
+    type: 'content_policy_refusal',
+    source_input_id: '00000000-0000-4000-8000-000000000001',
+    candidate: { provider: 'fixture-provider', account: null, model: 'fixture-model' },
+  }), { role: 'system', context_policy: { kind: 'structural', behavior: 'content_policy_refusal' } });
 }
 export function call(name: string, args: Record<string, unknown> = {}, source = 'call', callId = `${name}:${source}`): AgentConversationEntry {
   return entry(`${source}:tool-call:${callId}`, 'tool_call', callEnvelope(name, args, callId), { tool: name, tool_call_id: callId, context_policy: { kind: 'tool_call' } });

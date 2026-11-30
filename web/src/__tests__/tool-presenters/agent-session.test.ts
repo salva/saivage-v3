@@ -6,7 +6,7 @@ import ToolChip from '../../components/conversation/ToolChip.vue';
 import ToolSemanticSection from '../../components/conversation/ToolSemanticSection.vue';
 import CodeBlock from '../../components/content/CodeBlock.vue';
 import { callEnvelope } from './_helpers';
-import { entry } from './fixtures';
+import { entry, refusalEntry } from './fixtures';
 import * as f from './agent-session-fixtures';
 
 const success = (data: unknown) => JSON.stringify({ success: true, data });
@@ -70,7 +70,7 @@ describe('read_agent_session public observation presentation', () => {
   });
 
   it.each(['text', 'activity', 'model_issue', 'model_recovered', 'content_policy_refusal', 'tool_call', 'tool_result'])('keeps the full supplied exact %s entry', kind => {
-    const supplied = { ...f.exactEntry, kind, links: [{ label: 'supplied link', target: 'literal' }], extra_public_fact: { complete: true } };
+    const supplied = { ...f.exactEntry, kind, ...(kind === 'content_policy_refusal' ? refusalEntry(f.exactEntry.id) : {}), links: [{ label: 'supplied link', target: 'literal' }], extra_public_fact: { complete: true } };
     expect(JSON.parse(itemSections({ ...f.message, message: f.page([supplied]) })[0].content!)).toEqual(supplied);
   });
 

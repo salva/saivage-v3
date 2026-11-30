@@ -30,7 +30,10 @@ import { describeNodeResultContract } from '../../../src/runtime/runtime-api.js'
 import { formatVocabularySnippet } from '../../../src/tools/prompt-api.js';
 import { OPERATIONAL_RESULT_POLICY_TEMPLATE, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../../src/tools/invocation.js';
 import { productionTestConfig, writeProductionConfig, initializeProject, startProductionApp, appOrigin, listen, closeServer } from '../../helpers/production-composition-e2e.js';
-import { publishThreeGenerationCompactedConversation } from '../../helpers/compacted-conversation-fixture.js';
+import {
+  COMPACTED_FIXTURE_REFUSAL_METADATA, COMPACTED_FIXTURE_REFUSAL_PRIVATE,
+  publishThreeGenerationCompactedConversation,
+} from '../../helpers/compacted-conversation-fixture.js';
 import { toolRowPolicies, TEXT_ROW_POLICY } from '../../helpers/row-policy-fixtures.js';
 import { seedTokenBeforeNavigation } from '../smoke/fixtures/operator-preview-sync.js';
 import { currentConversationSegmentPath } from '../../helpers/current-conversation-segment-path.js';
@@ -409,6 +412,29 @@ test('compacted supplier record prompt keeps safe retained disclosure and full c
   await expect(record.locator('.instruction-disclosure pre')).toHaveText(retained.message.content);
   await record.getByRole('button', { name: 'copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(retained.message.content);
+  expect(providerRequests).toEqual([]);
+});
+
+test('reopens a compacted refusal by exact historical identity without transmitting private evidence', async ({ page }) => {
+  await seedTokenBeforeNavigation(page, token);
+  const base = `${origin}/api/agents/${encodeURIComponent(planner)}/conversation`;
+  const historicalUrl = `${base}/versions/1`;
+  expect((await page.request.get(historicalUrl)).status()).toBe(401);
+  const headers = { authorization: `Bearer ${token}` };
+  const selected = await page.request.get(historicalUrl, { headers });
+  expect(selected.status()).toBe(200);
+  const dto = parseOperatorResponse('agents.conversationVersions.get', 200, await selected.json());
+  expect(JSON.stringify(dto)).not.toContain(COMPACTED_FIXTURE_REFUSAL_PRIVATE);
+  const marker = dto.entries.find(entry => entry.kind === 'content_policy_refusal')!;
+  expect(JSON.parse(marker.content)).toEqual(COMPACTED_FIXTURE_REFUSAL_METADATA);
+  const current = await page.request.get(base, { headers });
+  expect(current.status()).toBe(200);
+  expect(await current.text()).not.toContain(COMPACTED_FIXTURE_REFUSAL_PRIVATE);
+  await page.goto(`${origin}/agents/${planner}?segment=1&entry=${marker.id}`);
+  const rendered = page.locator(`[data-entry-id="${marker.id}"]`);
+  await expect(rendered).toContainText('repeated provider content-policy refusal');
+  await expect(rendered).toContainText(`/agents/${encodeURIComponent(planner)}?entry=${marker.id}`);
+  await expect(rendered).not.toContainText(COMPACTED_FIXTURE_REFUSAL_METADATA.source_input_id);
   expect(providerRequests).toEqual([]);
 });
 

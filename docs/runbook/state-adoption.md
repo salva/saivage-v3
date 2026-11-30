@@ -2,17 +2,32 @@
 
 ## Current conversation cutover
 
-Old or mixed conversation indexes, genesis or segment envelopes remain a
-stopped blocker. The previous index uses the same current contract, and neither
-repair nor work GC is a converter or fallback. Version 14 includes the nested
-pinned refusal marker version 2 and changed process-head admission at primary
-composition. A prior refusal marker cannot establish that its private and
-public views were identical. See the [format reference](../architecture/durable-format-changes.md#source-owned-projection-and-retained-conversation-cutover).
+The current source requires conversation format **15** for current and previous
+indexes, ordinary and compacted genesis, and segment envelopes, with nested
+refusal marker version **3**. Keep earlier or mixed state stopped. Startup does
+not convert it; neither repair nor work GC is a converter or fallback. Installed
+applicability is unknown. See the [format reference](../architecture/durable-format-changes.md#private-refusal-evidence-cutover).
 
-Installed applicability is unknown. Keep incompatible state stopped; there
-is no automatic conversion, reset or binary-only upgrade/downgrade with
-incompatible retained state. External offline migration and destructive
-reset require their separate explicit authorization and gates below.
+Format 13 with marker version 1 already retained the private response. Format 14
+with marker version 2 added an attempt-computed public override and independently
+changed retained process-result interpretation at primary composition. Format 15
+keeps the format-14 process-result interpretation and drops the public response
+copy. It does not require reconstructing missing display text or declaring that
+historical private and public views matched. See the
+[13→14 change record](../architecture/durable-format-changes.md#source-owned-projection-and-retained-conversation-cutover).
+
+In a separately authorized [external offline migration](#explicit-external-offline-migration),
+the exact selected private response and actual identities could in principle be
+carried forward from either marker format. That is not byte equivalence or
+release-wide validation: assess the complete source and target contracts,
+including retained process results and independent historical exchange evidence.
+The version-2 display copy was not original provider evidence; removing it can
+still lose historical display content. Assess concrete loss and obtain explicit
+consent before effecting it.
+
+Source completion authorizes no migration, deployment or [destructive reset](#destructive-reset).
+There is no binary-only upgrade over incompatible state; once format 15 has
+been written, reverting only to a binary that requires format 14 or 13 is unsupported.
 
 ## Historical adoption notes
 

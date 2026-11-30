@@ -31,7 +31,7 @@ export function parseFiniteRetryAfterMs(
 
 function detail(bodyText: string): string {
   if (!bodyText) return '';
-  return `: ${bodyText.slice(0, 500)}`;
+  return `: ${bodyText}`;
 }
 
 export function parseRetryAfterMs(headers: Headers): number | undefined {
@@ -123,9 +123,10 @@ export function classifyDirectProviderFailure(args: {
   source: DirectProviderFailureSource;
   error?: Record<string, unknown>;
   allowedContextParams: readonly string[];
-  message: string;
+  message: () => string;
+  refusalMessage: () => string;
   providerResponse: string;
-  publicResponseOverride: string | null;
+  bodyPreview: () => string;
   retryAfterMs?: number;
   resetsAt?: string;
 }): LlmTransportFailure | undefined {
@@ -138,14 +139,14 @@ export function classifyDirectProviderFailure(args: {
     overloaded &&
     (responseStatus === 403 || embeddedStatus === 403 || directToken(error!, AUTH_TOKENS))
   )
-    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message };
+    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message() };
   if (responseStatus === 401 || embeddedStatus === 401)
-    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message };
+    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message() };
   const rateLimit = (): LlmTransportFailure => ({
     kind: 'rate_limit',
     provider,
     status: responseStatus,
-    message: args.message,
+    message: args.message(),
     ...(args.retryAfterMs !== undefined ? { retryAfterMs: args.retryAfterMs } : {}),
     ...(args.resetsAt !== undefined ? { resetsAt: args.resetsAt } : {}),
   });
@@ -162,44 +163,42 @@ export function classifyDirectProviderFailure(args: {
       responseStatus >= 500 ||
       (error !== undefined && directToken(error, TRANSIENT_TOKENS)))
   )
-    return { kind: 'server_transient', provider, status: responseStatus, message: args.message };
+    return { kind: 'server_transient', provider, status: responseStatus, message: args.message() };
   const contextEligible = source.kind === 'opened_response_terminal' || responseStatus === 400;
   const context =
     contextEligible &&
     error !== undefined &&
     isInputContextErrorObject(error, args.allowedContextParams);
   const content = error !== undefined && hasContentPolicyEvidence(error);
-  const publicBody = args.publicResponseOverride ?? args.providerResponse;
   if (context && content)
     return {
       kind: 'provider_protocol_error',
       provider,
       status: responseStatus,
       message: `Ambiguous provider failure contains both input-context and content-policy evidence.`,
-      bodyPreview: publicBody.slice(0, 500),
+      bodyPreview: args.bodyPreview(),
     };
   if (context)
     return {
       kind: 'input_context_exhausted',
       provider,
       status: responseStatus,
-      message: args.message,
+      message: args.message(),
     };
   if (content)
     return {
       kind: 'content_policy',
       provider,
       status: responseStatus,
-      message: args.message,
+      message: args.refusalMessage(),
       providerResponse: args.providerResponse,
-      publicResponseOverride: args.publicResponseOverride,
     };
   if (
     responseStatus === 403 ||
     embeddedStatus === 403 ||
     (error !== undefined && directToken(error, AUTH_TOKENS))
   )
-    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message };
+    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message() };
   if (
     source.kind === 'opened_response_terminal' &&
     responseStatus === 200 &&
@@ -210,12 +209,12 @@ export function classifyDirectProviderFailure(args: {
       kind: 'provider_protocol_error',
       provider,
       status: responseStatus,
-      message: args.message,
-      bodyPreview: publicBody.slice(0, 500),
+      message: args.message(),
+      bodyPreview: args.bodyPreview(),
       reason: 'prompt_policy_rejection',
     };
   if (overloaded)
-    return { kind: 'server_overloaded', provider, status: responseStatus, message: args.message };
+    return { kind: 'server_overloaded', provider, status: responseStatus, message: args.message() };
   if (args.retryAfterMs !== undefined || args.resetsAt !== undefined) return rateLimit();
   return undefined;
 }
@@ -231,35 +230,43 @@ export function classifyHttpFailure(
   const status = response.status;
   const provider = ctx.provider;
   // Consume structured error markers for classification, never echo submitted pixels.
-  const diagnosticBody = ctx.suppressBodyPreview ? '' : bodyText;
+  const providerResponse = ctx.suppressBodyPreview ? '' : bodyText;
   const isJson =
     /(?:\/|\+)json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') ||
-    /^\s*(?:\{|\[)/.test(diagnosticBody);
-  const publicBody = !diagnosticBody
-    ? ''
-    : isJson
-      ? presentation.json(diagnosticBody)
-      : presentation.text(diagnosticBody);
-  const d = detail(publicBody);
+    /^\s*(?:\{|\[)/.test(providerResponse);
+  const bodyPreview = () =>
+    (!providerResponse
+      ? ''
+      : isJson
+        ? presentation.json(providerResponse)
+        : presentation.text(providerResponse)).slice(0, 500);
   const body = parseJsonObject(bodyText);
   const error = body === undefined ? undefined : directObject(body['error']);
+  const prefix = `LLM request failed (HTTP ${status})`;
   const classified = classifyDirectProviderFailure({
     provider,
     source: { kind: 'non_ok_http_response', responseStatus: status },
     error,
     allowedContextParams: transport === 'chat' ? ['input', 'messages'] : ['input'],
-    message: `LLM request failed (HTTP ${status})${d}`,
-    providerResponse: diagnosticBody,
-    publicResponseOverride: publicBody === diagnosticBody ? null : publicBody,
+    message: () => `${prefix}${detail(bodyPreview())}`,
+    refusalMessage: () => {
+      const rawMessage = ctx.suppressBodyPreview ? undefined : error?.['message'];
+      return typeof rawMessage === 'string'
+        ? `${prefix}${detail(presentation.text(rawMessage).slice(0, 500))}`
+        : prefix;
+    },
+    providerResponse,
+    bodyPreview,
     retryAfterMs: parseRetryAfterMs(response.headers),
     resetsAt: parseResetsAt(response.headers),
   });
+  const preview = classified === undefined ? bodyPreview() : '';
   const failure: LlmTransportFailure = classified ?? {
     kind: 'provider_protocol_error',
     provider,
     status,
-    message: `LLM provider protocol error (HTTP ${status})${d}`,
-    bodyPreview: publicBody.slice(0, 500),
+    message: `LLM provider protocol error (HTTP ${status})${detail(preview)}`,
+    bodyPreview: preview,
   };
   return new LlmRequestError(
     { ...failure, message: presentation.omitIfMatched(failure.message) },

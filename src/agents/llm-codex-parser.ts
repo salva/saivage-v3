@@ -371,15 +371,27 @@ function createCodexStreamError(
   const error = codexDirectError(payload) ?? payload;
   const code = typeof error['code'] === 'string' ? error['code'] : '';
   const exactBody = suppressBodyPreview ? '' : providerResponse;
-  const publicBody = suppressBodyPreview ? '' : presentation.json(exactBody);
   const rawMessage = error['message'] ?? payload['message'];
-  const displayedMessage =
-    rawMessage === undefined ? publicBody : presentation.text(String(rawMessage));
-  const displayedCode = presentation.text(code);
-  const codePrefix = displayedCode ? `${displayedCode}: ` : '';
-  const message = suppressBodyPreview
-    ? `${prefix} (provider diagnostics omitted for image input).`
-    : presentation.omitIfMatched(`${prefix}: ${codePrefix}${displayedMessage}`);
+  let presentedBody: string | undefined;
+  const publicBody = () => (presentedBody ??= exactBody ? presentation.json(exactBody) : '');
+  const bodyPreview = () => publicBody().slice(0, 500);
+  const imageMessage = `${prefix} (provider diagnostics omitted for image input).`;
+  const message = () => {
+    if (suppressBodyPreview) return imageMessage;
+    const displayedCode = presentation.text(code);
+    const codePrefix = displayedCode ? `${displayedCode}: ` : '';
+    const displayedMessage =
+      rawMessage === undefined ? publicBody() : presentation.text(String(rawMessage));
+    return presentation.omitIfMatched(`${prefix}: ${codePrefix}${displayedMessage}`);
+  };
+  const refusalMessage = () => {
+    if (suppressBodyPreview) return imageMessage;
+    const directMessage =
+      typeof error['message'] === 'string' ? error['message'] : payload['message'];
+    const parts = [prefix, presentation.text(code)];
+    if (typeof directMessage === 'string') parts.push(presentation.text(directMessage));
+    return parts.filter(Boolean).join(': ');
+  };
   const embeddedStatus = statusFromCodexPayload(payload, error);
   const retryAfterMs = retryAfterMsFromCodexPayload(payload, error);
   const classified = classifyDirectProviderFailure({
@@ -388,8 +400,9 @@ function createCodexStreamError(
     error,
     allowedContextParams: ['input'],
     message,
+    refusalMessage,
     providerResponse: exactBody,
-    publicResponseOverride: publicBody === exactBody ? null : publicBody,
+    bodyPreview,
     retryAfterMs,
   });
   const diagnostics = {
@@ -406,8 +419,8 @@ function createCodexStreamError(
       kind: 'provider_protocol_error',
       provider: 'openai-codex',
       status: responseStatus,
-      message,
-      bodyPreview: publicBody.slice(0, 500),
+      message: message(),
+      bodyPreview: bodyPreview(),
     },
     diagnostics,
   );

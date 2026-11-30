@@ -16,7 +16,7 @@ afterEach(() => {
   while (roots.length) fs.rmSync(roots.pop()!, {recursive:true, force:true});
 });
 
-it('repair primitives use only supplied selectors and exact selected paths, without enumeration or inspection write descriptors', () => {
+it.each([13, 14])('repair primitives refuse old format %s and use only exact supplied selectors without scans or inspection write descriptors', version => {
   const root = fs.mkdtempSync(join(tmpdir(), 'repair-no-scans-')); roots.push(root); initProjectTree(root);
   const cards = new CardService(root);
   const card = cards.create({type:'code', parent:'project', title:'first', bootstrap_content:'brief', created_by:'analyst', depends_on:[]});
@@ -30,9 +30,9 @@ it('repair primitives use only supplied selectors and exact selected paths, with
   const indexBytes = fs.readFileSync(indexPath);
   const previous = conversationPreviousIndexFile(indexPath);
   const previousIndex = JSON.parse(fs.readFileSync(previous, 'utf8'));
-  expect(previousIndex.format_version).toBe(14);
+  expect(previousIndex.format_version).toBe(15);
   fs.unlinkSync(previous);
-  const oldIndexBytes = Buffer.from(JSON.stringify({ ...previousIndex, format_version: 13 }));
+  const oldIndexBytes = Buffer.from(JSON.stringify({ ...previousIndex, format_version: version }));
   fs.writeFileSync(previous, oldIndexBytes);
   const scan = jest.spyOn(fs, 'readdirSync').mockImplementation(() => { throw new Error('directory scan'); });
   const openDirectory = jest.spyOn(fs, 'opendirSync').mockImplementation(() => { throw new Error('directory scan'); });

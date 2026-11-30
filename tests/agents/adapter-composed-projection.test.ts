@@ -72,8 +72,8 @@ describe('protocol adapters consume the composed projection', () => {
     }
   });
 
-  const refusalA = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_A, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-A', publicResponseOverride: null });
-  const refusalB = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_B, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-B', publicResponseOverride: null });
+  const refusalA = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_A, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-A' });
+  const refusalB = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_B, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-B' });
   const composed = composeContextProjection({
     sourceSessionId: SESSION,
     effectiveHistory: { summaryText: 'prior summary', historyMessageId: 'history-block', sourceVersion: 3, coveredThroughMessageId: 'prefix-final-message', requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] }, protectedPrompts: [] },

@@ -345,7 +345,7 @@ it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts
     input, summarizerProvider: summarizer, signal: new AbortController().signal, progress: noCompactionProgress });
   expect(result.kind).toBe('compacted');
   const successor = readCurrentConversationSegment(f.root, prepared.sessionId)!;
-  expect(successor.index.format_version).toBe(14);
+  expect(successor.index.format_version).toBe(15);
   expect(successor.entry.version).toBe(source.entry.version + 1);
   expect(readHistoricalConversationSegment(f.root, prepared.sessionId, source.entry.version).rows).toEqual(sourceRows);
   expect(sourceRows.some(row => row.content === historical)).toBe(true);

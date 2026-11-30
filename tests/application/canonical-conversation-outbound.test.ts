@@ -65,32 +65,34 @@ const classifiedProjector: ToolInvocationProjector = (input) => {
 };
 
 describe('canonical conversation outbound row projection', () => {
-  it.each([null, '', 'explicit public refusal'])('projects only the settled marker public response (%p)', publicResponseOverride => {
+  it('projects only outward refusal metadata after validating the private row', () => {
     const providerResponse = 'Fixture prose token=ordinary-example';
     const candidate = { provider: 'test', account: 'fixture-account', model: 'fixture-model' };
     const marker = buildContentPolicyRefusalMessage({
-      sessionId, sourceInputId: source, candidate, providerResponse, publicResponseOverride,
+      sessionId, sourceInputId: source, candidate, providerResponse,
     });
     const projected = projectCanonicalConversationRow(marker, identityProjector);
     expect(projected.content).toBe(canonicalJson({
-      version: 2,
       type: 'content_policy_refusal',
       source_input_id: source,
       candidate,
-      provider_response: publicResponseOverride ?? providerResponse,
-      public_response_override: null,
     }));
     expect(JSON.parse(marker.content).provider_response).toBe(providerResponse);
+    expect(JSON.stringify(projected)).not.toContain(providerResponse);
+    expect(() => agentMessageSchema.parse(projected)).toThrow();
   });
 
-  it('refuses an old nested marker instead of inferring that its public response is identical', () => {
+  it('rejects obsolete nested markers before outward projection', () => {
     const marker = buildContentPolicyRefusalMessage({
       sessionId, sourceInputId: source, candidate: { provider: 'test', account: null, model: 'fixture' },
-      providerResponse: 'Fixture response', publicResponseOverride: null,
+      providerResponse: 'Fixture response',
     });
-    const { public_response_override: _removed, ...oldPayload } = JSON.parse(marker.content);
+    const oldPayload = JSON.parse(marker.content);
     expect(() => projectCanonicalConversationRow({
       ...marker, content: canonicalJson({ ...oldPayload, version: 1 }),
+    }, identityProjector)).toThrow();
+    expect(() => projectCanonicalConversationRow({
+      ...marker, content: canonicalJson({ ...oldPayload, version: 2, public_response_override: null }),
     }, identityProjector)).toThrow();
   });
 

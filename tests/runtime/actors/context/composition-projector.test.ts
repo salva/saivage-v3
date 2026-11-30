@@ -102,7 +102,7 @@ const recoveryRow = (inputId: string): AgentMessage =>
   row({ id: `${inputId}:model-recovered`, role: 'system', kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT, context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, round_id: `r-pre-${'1'.repeat(32)}`, block_index: 1 });
 
 const refusalRow = (inputId: string): AgentMessage =>
-  buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: `RAW-REFUSAL-${inputId}`, publicResponseOverride: null });
+  buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: `RAW-REFUSAL-${inputId}` });
 
 it('frames a structural-only cutoff by its source coordinates, not the genesis creation time', () => {
   const marker = agentMessageSchema.parse(row({ id: 'structural-cutoff', role: 'system', kind: 'activity', context_policy: STRUCTURAL_ROW_POLICY.activation_boundary,
@@ -519,8 +519,8 @@ describe('primary process-result projection', () => {
       const settledData = facts.providerResult.data as ProcessToolResult;
       const { stderr_url: _omitted, ...primaryData } = settledData;
       const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
-      expect(reopened.index.format_version).toBe(14);
-      expect(reopened.genesis.format_version).toBe(14);
+      expect(reopened.index.format_version).toBe(15);
+      expect(reopened.genesis.format_version).toBe(15);
       const retained = reopened.rows.filter(message => message.kind === 'tool_result');
       expect(retained.map(message => message.content)).toEqual([settledSuccessBytes(settledData)]);
       const primary = providerConversationProjection(reopened.conversation, []).messages.filter(message => message.kind === 'tool_result');

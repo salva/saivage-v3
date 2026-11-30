@@ -42,7 +42,6 @@ export type LlmTransportFailure =
       message: string;
       status?: number;
       providerResponse: string;
-      publicResponseOverride: string | null;
     }
   | { kind: 'output_token_limit_exceeded'; provider: string; message: string; status: number }
   | { kind: 'body_read_error'; provider: string; message: string; status: number }

@@ -192,11 +192,12 @@ describe('shared LLM provider attempt', () => {
     }
   });
 
-  it.each(['http', 'responses', 'codex'] as const)('preserves exact %s refusal evidence with separately projected public body', async (transport) => {
+  it.each(['http', 'responses', 'codex'] as const)('preserves exact %s refusal evidence with only direct safe diagnostics', async (transport) => {
     const apiKey = 'example-alpha';
     const escaped = String.raw`example-\u0061lpha`;
     const lookalike = String.raw`example-\u0062eta`;
-    const fields = `"error": { "code":"content_filter", "message":"keep:${escaped}/${lookalike}" }, "${escaped}":"raw ${apiKey}", "duplicate":"${escaped}", "duplicate":"${lookalike}"`;
+    const privateOnly = 'unrelated-private-fixture-value';
+    const fields = `"error": { "code":"content_filter", "message":"keep:${escaped}/${lookalike}" }, "${escaped}":"raw ${apiKey}", "duplicate":"${escaped}", "duplicate":"${lookalike}", "private_only":"${privateOnly}"`;
     const exact = transport === 'http' ? `{ ${fields} }`
       : transport === 'responses' ? `{ "status":"failed", ${fields} }`
         : `{ "type":"error", ${fields} }`;
@@ -213,12 +214,13 @@ describe('shared LLM provider attempt', () => {
     if (failure.kind !== 'content_policy') throw new Error('Expected content policy refusal');
     expect(failure.status).toBe(status);
     expect(failure.providerResponse).toBe(exact);
-    expect(failure.publicResponseOverride).toBe(exact
-      .replace(`keep:${escaped}/${lookalike}`, 'keep:[REDACTED]/example-beta')
-      .replaceAll(escaped, '[REDACTED]').replaceAll(apiKey, '[REDACTED]'));
-    expect(JSON.parse(failure.publicResponseOverride!).error.message).toBe('keep:[REDACTED]/example-beta');
-    expect(error.provider_exchanges).toMatchObject([{ status: 'error', response_status: status, error: { message: error.originalFailure.message } }]);
-    expect(JSON.stringify(error.provider_exchanges)).not.toContain(apiKey);
+    const prefix = transport === 'http' ? 'LLM request failed (HTTP 403)'
+      : transport === 'responses' ? 'OpenAI Responses provider failed response before completion'
+        : 'OpenAI Codex stream error: content_filter';
+    expect(failure.message).toBe(`${prefix}: keep:[REDACTED]/example-beta`);
+    expect(error.provider_exchanges).toMatchObject([{ status: 'error', response_status: status, error: { message: failure.message } }]);
+    for (const value of [apiKey, privateOnly])
+      expect(JSON.stringify(error.provider_exchanges)).not.toContain(value);
     expect(JSON.stringify(observed.records)).not.toContain(apiKey);
   });
 
@@ -234,19 +236,16 @@ describe('shared LLM provider attempt', () => {
     });
   });
 
-  it.each([['example-alpha', null], ['[', '']] as const)(
-    'distinguishes exact public assent from a response omitted even after the fallback',
-    async (apiKey, publicResponseOverride) => {
-      const value = realFixture('openai-chat-completions', apiKey);
-      const exact = String.raw`{ "error":{"code":"content_filter","message":"example-\u0062eta"}, "other":[] }`;
-      jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(exact, { status: 403 }));
-      const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
-      expect(error).toMatchObject({
-        originalFailure: { failure: { kind: 'content_policy', status: 403, providerResponse: exact, publicResponseOverride } },
-      });
-      if (publicResponseOverride === '') expect((error as Error).message).toBe('LLM request failed (HTTP 403)');
-    },
-  );
+  it('checks composed refusal messages even when separately presented pieces contain no match', async () => {
+    const value = realFixture('openai-codex-backend', 'content_filter: Q');
+    const exact = '{"type":"error","error":{"code":"content_filter","message":"Q explanation"}}';
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(`data: ${exact}\n\n`));
+    const error = await executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      originalFailure: { failure: { kind: 'content_policy', status: 200, providerResponse: exact, message: '' } },
+      provider_exchanges: [{ status: 'error', error: { message: '' } }],
+    });
+  });
 
   it.each([
     ['plain output example-alpha and example-beta', 'text/plain', 'plain output [REDACTED] and example-beta'],

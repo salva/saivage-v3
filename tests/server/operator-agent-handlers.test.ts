@@ -28,6 +28,7 @@ import { readCurrentConversationSegment } from '../../src/persistence/conversati
 import { cardConversationVersionFile } from '../../src/persistence/layout.js';
 import { executingLlmSnapshots } from '../helpers/executing-llm-snapshot.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
+import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
 
 const invalid = ['global', 'analyst:test', 'analyst:telegram-42', 'analyst:other'] as const;
 const timestamp = '2026-07-17T00:00:00.000Z';
@@ -38,6 +39,36 @@ afterEach(() => {
 });
 
 describe('operator Agent exact identity contracts and handlers', () => {
+  it('protects current and historical refusal metadata with operator authentication', async () => {
+    const root = projectRoot(); initProjectTree(root);
+    const sessionId = 'agent:planner:project';
+    const sourceInputId = '00000000-0000-4000-8000-000000000001';
+    const candidate = { provider: 'test', account: 'fixture-label', model: 'fixture-model' };
+    const privateOnly = 'private-operator-test-refusal-body';
+    const marker = buildContentPolicyRefusalMessage({ sessionId, sourceInputId, candidate, providerResponse: privateOnly });
+    appendConversationBatch({ projectRoot: root }, [marker]);
+    const fastify = Fastify({ logger: false });
+    new ContractRuntime({ authPolicy: new AuthPolicy({ apiToken: 'fixture-token' }), eventLogger: createEventLog(root), fatalPort: testApplicationFatalPort }).mount(
+      fastify, agentOperatorApiContracts, buildAgentOperatorContractHandlers({
+        projectRoot: root, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => new Map(),
+      }),
+    );
+    try {
+      const base = `/api/agents/${encodeURIComponent(sessionId)}/conversation`;
+      for (const url of [base, `${base}/versions/1`]) {
+        const denied = await fastify.inject({ method: 'GET', url });
+        expect(denied.statusCode).toBe(401);
+        expect(denied.body).not.toContain(marker.id);
+        const allowed = await fastify.inject({ method: 'GET', url, headers: { authorization: 'Bearer fixture-token' } });
+        expect(allowed.statusCode).toBe(200);
+        expect(allowed.body).not.toContain(privateOnly);
+        const [entry] = allowed.json().entries;
+        expect(entry.id).toBe(marker.id);
+        expect(JSON.parse(entry.content)).toEqual({ type: 'content_policy_refusal', source_input_id: sourceInputId, candidate });
+      }
+    } finally { await fastify.close(); }
+  });
+
   it('enforces a singular current-instructions DTO with correlated scope and complete unique binding shape', () => {
     const global = { session_id: 'agent:analyst:global', basis: 'server_loaded_configuration', scope: { kind: 'global' }, bindings: [{ kind: 'global', instructions: 'Complete safe prose FINAL' }] };
     const card = { session_id: 'agent:planner:project', basis: 'server_loaded_configuration', scope: { kind: 'card', card_id: 'project', card_type: 'project', ownership: 'retained_tombstone' }, bindings: [{ kind: 'workflow_node', node_id: 'plan', instructions: 'One' }, { kind: 'workflow_node', node_id: 'retry', instructions: 'Two' }] };

@@ -9,7 +9,7 @@ import { activationEntry } from '../../utils/agent-timeline/activation';
 import { compilePromptTemplate, renderCompiledPrompt, type PromptHost } from '../../../../src/utils/prompt-api';
 import { projectCanonicalConversationRow } from '../../../../src/application/read-models/canonical-conversation-outbound';
 import { agentMessageSchema, STRUCTURAL_ROW_POLICY, type ActivationInstructions } from '../../../../src/schemas/index';
-import { entry } from '../tool-presenters/fixtures';
+import { entry, refusalEntry } from '../tool-presenters/fixtures';
 import type { ConversationSessionId } from '../../../../src/schemas/conversation-session-id';
 
 const inputId = '44444444-4444-4444-8444-444444444444';
@@ -34,7 +34,7 @@ describe('shared historical instruction presentation from source compiler/public
     const prepared = marker('agent:executor:card-a', parentInstructions);
     const unavailable = marker(prepared.session_id, { kind: 'unavailable', reason: 'not_recorded' }, '55555555-5555-4555-8555-555555555555');
     const diagnostic = entry('issue', 'model_issue', 'Recorded issue');
-    const refusal = entry('refusal', 'content_policy_refusal', '{}');
+    const refusal = refusalEntry('refusal');
     const rows = [prepared, diagnostic, refusal, unavailable];
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] });
     await router.push('/'); await router.isReady();

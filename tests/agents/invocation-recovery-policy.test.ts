@@ -15,7 +15,7 @@ describe('InvocationRecoveryPolicy', () => {
     jest.useFakeTimers({ now: 1_000 });
     try {
       const http = classifyHttpFailure('chat', new Response('', { status, headers: { 'retry-after': '120' } }), '{}', { provider: candidate.provider, model: candidate.model });
-      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error: {}, allowedContextParams: ['input'], message: 'failed', providerResponse: '{}', publicResponseOverride: null, retryAfterMs: 120_000 })!;
+      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error: {}, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '{}', bodyPreview: () => '{}', retryAfterMs: 120_000 })!;
       for (const failure of [http, new LlmRequestError(terminal)]) {
         const effect = policy.decideFailure(failure, baseContext);
         expect(effect).toEqual(status === 503
@@ -56,7 +56,7 @@ describe('InvocationRecoveryPolicy', () => {
   });
 
   it('keeps capability mismatch and cancellation terminal without health mutation', () => {
-    expect(policy.decideFailure(new LlmRequestError({kind:'content_policy',provider:'openai-compatible',message:'refused',providerResponse:'raw',publicResponseOverride:null}),baseContext)).toEqual({kind:'terminal'});
+    expect(policy.decideFailure(new LlmRequestError({kind:'content_policy',provider:'openai-compatible',message:'refused',providerResponse:'raw'}),baseContext)).toEqual({kind:'terminal'});
     expect(policy.decideFailure(new LlmRequestError({
       kind: 'capability_mismatch',
       provider: 'openai-compatible',

@@ -99,9 +99,24 @@ describe('OpenAI Responses parser', () => {
     try{parseOpenAIResponsesJson(body,CTX);}catch(error){expect((error as LlmRequestError).failure).toMatchObject({kind:'content_policy',status:200,message:'OpenAI Responses provider failed response before completion: blocked',providerResponse:body});return;}
     throw new Error('Expected content refusal');
   });
+
+  it('uses fixed refusal prose without a direct string and omits image diagnostics even with a string', () => {
+    const failed = { status: 'failed', privateOnly: 'responses-private-fixture',
+      error: { code: 'content_filter', message: { text: 'not direct prose' } } };
+    expect(failureFor(failed)).toMatchObject({
+      kind: 'content_policy', providerResponse: JSON.stringify(failed),
+      message: 'OpenAI Responses provider failed response before completion',
+    });
+    expect(failureFor({ ...failed, error: { ...failed.error, message: 'direct image diagnostic' } },
+      { ...CTX, suppressBodyPreview: true }))
+      .toMatchObject({
+        kind: 'content_policy', providerResponse: '',
+        message: 'OpenAI Responses provider failed response before completion.',
+      });
+  });
 });
 
-function failureFor(payload: Record<string, unknown>, ctx = CTX) {
+function failureFor(payload: Record<string, unknown>, ctx: Parameters<typeof parseOpenAIResponsesJson>[1] = CTX) {
   try {
     parseOpenAIResponsesJson(JSON.stringify(payload), ctx);
   } catch (error) {

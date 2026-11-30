@@ -178,7 +178,6 @@ describe('conversation compaction file persistence', () => {
                     message: 'synthetic refusal',
                     status: 400,
                     providerResponse: 'synthetic',
-                    publicResponseOverride: null,
                   }),
                 });
               return {
@@ -295,7 +294,7 @@ describe('conversation compaction file persistence', () => {
           expect(composed).not.toContain('OMITTED REQUIREMENT');
           if (mode === 'local_omission') throw new ProviderTurnFailure({
             failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [],
-            originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', message: 'synthetic refusal', status: 400, providerResponse: 'synthetic', publicResponseOverride: null }),
+            originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', message: 'synthetic refusal', status: 400, providerResponse: 'synthetic' }),
           });
           return { result: { kind: 'message' as const, content: 'Replacement historical summary' }, provider_exchanges: [], chatFinishControl: 'absent' as const };
         });

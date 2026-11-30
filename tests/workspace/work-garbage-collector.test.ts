@@ -1037,7 +1037,7 @@ describe('work GC two-phase selection', () => {
     appendConversationBatch({ projectRoot: root }, rows);
     const current = readCurrentConversationSegment(root, 'agent:planner:project')!;
     const path = cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
-    appendFileSync(path, JSON.stringify({ version: 14, type: 'conversation-segment', rows: [
+    appendFileSync(path, JSON.stringify({ version: 15, type: 'conversation-segment', rows: [
       { session_id: 'agent:planner:project', kind: 'provider_private', content: 'tmp:///project/ignored-only' },
     ] }) + '\n');
     const realpath = fs.realpathSync;
@@ -1536,7 +1536,7 @@ describe('work GC two-phase selection', () => {
     // GC projects each current call without needing a successful process or a result join.
     const rows = [undefined, '.', '.saivage/work/cards/project', path].map(cwd =>
       toolExchange('run_command', '{"success":true}', JSON.stringify({ command, cwd }))[0]);
-    appendFileSync(file, JSON.stringify({ version: 14, type: 'conversation-segment', rows }) + '\n');
+    appendFileSync(file, JSON.stringify({ version: 15, type: 'conversation-segment', rows }) + '\n');
     await parity(root, [inside, elsewhere, shell], [inside]);
   });
 

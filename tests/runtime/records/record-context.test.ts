@@ -606,7 +606,7 @@ describe('closed record-context compiler and same-read supplier', () => {
       .trimEnd()
       .split('\n');
     const envelope = JSON.parse(physical.at(-1)!);
-    expect(envelope).toMatchObject({ version: 14, type: 'conversation-segment' });
+    expect(envelope).toMatchObject({ version: 15, type: 'conversation-segment' });
     expect(envelope.rows[0].kind).toBe('ordinary_segment_genesis');
     expect(envelope.rows.slice(1)).toEqual(prepared.rows);
     expect(f.prepare().rows).toEqual([]);

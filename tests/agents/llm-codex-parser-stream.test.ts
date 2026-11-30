@@ -481,8 +481,27 @@ describe('OpenAI Codex stream parser', () => {
       status: 200,
       message: 'OpenAI Codex stream error: content_filter: blocked by policy',
       providerResponse,
-      publicResponseOverride: null,
     });
+  });
+
+  it.each([
+    [undefined, 'OpenAI Codex stream error: content_filter'],
+    ['bounded slot prose', 'OpenAI Codex stream error: content_filter: bounded slot prose'],
+  ] as const)('uses only string detail from terminal message slots (%p)', async (message, expected) => {
+    const providerResponse = JSON.stringify({
+      type: 'error', message, privateOnly: 'event-private-fixture',
+      error: { code: 'content_filter', message: { unselected: 'object-private-fixture' } },
+    });
+    const event = `data: ${providerResponse}\n\n`;
+    await expectFailure(stream(event), {
+      kind: 'content_policy', provider: 'openai-codex', status: 200,
+      message: expected, providerResponse,
+    });
+    await expect(readOpenAICodexStream(stream(event), 200, undefined, undefined, true))
+      .rejects.toMatchObject({
+        failure: { kind: 'content_policy', providerResponse: '',
+          message: 'OpenAI Codex stream error (provider diagnostics omitted for image input).' },
+      });
   });
 
   it.each([

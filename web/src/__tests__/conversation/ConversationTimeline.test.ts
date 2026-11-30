@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import ConversationTimeline from '../../components/conversation/ConversationTimeline.vue';
 import { entriesToTimeline } from '../../utils/agent-timeline';
-import { call, result, entry, processData } from '../tool-presenters/fixtures';
+import { call, result, entry, processData, refusalEntry } from '../tool-presenters/fixtures';
 
 describe('ordered shared ConversationTimeline', () => {
   it('renders one exchange at the call position with separate source anchors and chronological diagnostics', async () => {
@@ -37,12 +37,7 @@ describe('ordered shared ConversationTimeline', () => {
     const c = call('read', { path: 'one' });
     const system = { ...entry('recorded-node', 'text', 'Node-looking recorded prose final-Z'), role: 'system' as const };
     const diagnostic = { ...entry('diagnostic', 'model_issue', '{"message":"visible issue"}'), role: 'system' as const };
-    const refusal = { ...entry('refusal', 'content_policy_refusal', JSON.stringify({
-      version: 2, type: 'content_policy_refusal',
-      source_input_id: '00000000-0000-4000-8000-000000000001',
-      candidate: { provider: 'test', model: 'test', account: null },
-      provider_response: 'public second body canary', public_response_override: null,
-    })), role: 'system' as const };
+    const refusal = refusalEntry('refusal');
     const r = result('read', { metadata_only: true });
     const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline([c, system, diagnostic, refusal, r]), expandedIds: new Set([c.id]) } });
     expect(wrapper.findAll('[data-entry-id]').map(row => row.attributes('data-entry-id'))).toEqual([c.id, r.id, 'recorded-node', 'diagnostic', 'refusal']);
@@ -55,6 +50,6 @@ describe('ordered shared ConversationTimeline', () => {
     const renderedRefusal = wrapper.get('[data-entry-id="refusal"]');
     expect(renderedRefusal.text()).toContain('A prior activation ended after repeated provider content-policy refusal.');
     expect(renderedRefusal.text()).toContain(`/agents/${encodeURIComponent(refusal.session_id)}?entry=${refusal.id}`);
-    expect(renderedRefusal.text()).not.toContain('public second body canary');
+    expect(renderedRefusal.text()).not.toContain('fixture-provider');
   });
 });

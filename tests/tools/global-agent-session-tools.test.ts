@@ -197,14 +197,17 @@ describe('global agent-session observation tools', () => {
   });
   it('keeps non-activation activity ordinary and exposes canonical refusal kind without invented activation', async () => {
     const root = setup();
-    const refusal = buildContentPolicyRefusalMessage({ sessionId: 'agent:planner:project', sourceInputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'Refused token=synthetic-refusal-secret', publicResponseOverride: 'Refused token=[REDACTED]' });
+    const candidate = { provider: 'test', account: null, model: 'test' };
+    const refusal = buildContentPolicyRefusalMessage({ sessionId: 'agent:planner:project', sourceInputId, candidate, providerResponse: 'Refused token=synthetic-refusal-secret' });
     appendConversationBatch({ projectRoot: root }, [rows()[0]!, { ...rows()[0]!, id: 'ordinary-activity', content: JSON.stringify({ event: 'ordinary_event', detail: 'small activity' }) }, refusal]);
     const data = await diagnosticData(root, 'agent:planner:project');
     expect(data.diagnostics.items[1]).toMatchObject({ kind: 'activity', preview: JSON.stringify({ event: 'ordinary_event', detail: 'small activity' }), preview_complete: true });
     expect(data.diagnostics.items[1]).not.toHaveProperty('activation_id');
     expect(data.diagnostics.items[1]).not.toHaveProperty('instructions_omitted');
     expect(data.diagnostics.items[2]).toMatchObject({ kind: 'content_policy_refusal', message_id: refusal.id, preview_complete: true });
-    expect(JSON.parse(data.diagnostics.items[2].preview).provider_response).toBe('Refused token=[REDACTED]');
+    expect(JSON.parse(data.diagnostics.items[2].preview)).toEqual({
+      type: 'content_policy_refusal', source_input_id: sourceInputId, candidate,
+    });
     expect(JSON.stringify(data)).not.toContain('synthetic-refusal-secret');
   });
   it('clips diagnostic content at the UTF-8 byte bound without reinterpreting an ordinary inline value', async () => {

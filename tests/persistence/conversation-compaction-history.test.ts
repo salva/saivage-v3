@@ -175,7 +175,7 @@ function recoveryNotice(ordinal: number): AgentMessage {
 
 function refusalMarker(ordinal: number): AgentMessage {
   const inputId = `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
-  const message = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: `RAW-REFUSAL-${ordinal}`, publicResponseOverride: null });
+  const message = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: `RAW-REFUSAL-${ordinal}` });
   return { ...message, timestamp: '2026-08-18T00:00:05.000Z' } as AgentMessage;
 }
 

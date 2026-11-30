@@ -22,6 +22,12 @@ import { responsesBundle } from './responses-producer-fixture.js';
 
 const SESSION = 'agent:planner:project' as const;
 const CANDIDATE = { provider: 'test', account: null, model: 'test' } as const;
+export const COMPACTED_FIXTURE_REFUSAL_PRIVATE = 'fixture-refusal-private-only';
+export const COMPACTED_FIXTURE_REFUSAL_METADATA = {
+  type: 'content_policy_refusal',
+  source_input_id: inputIdFor(2),
+  candidate: CANDIDATE,
+} as const;
 const POLICY: AutonomousCompactionPolicy = {
   context_utilization_fraction: 0.8,
   trigger_fraction: 0.8,
@@ -238,8 +244,7 @@ function refusalMarker(ordinal: number): AgentMessage {
       sessionId: SESSION,
       sourceInputId: inputIdFor(ordinal),
       candidate: CANDIDATE,
-      providerResponse: `fixture refusal ${ordinal}`,
-      publicResponseOverride: null,
+      providerResponse: COMPACTED_FIXTURE_REFUSAL_PRIVATE,
     }),
     timestamp: '2026-09-07T00:00:05.000Z',
   };

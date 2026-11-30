@@ -515,7 +515,7 @@ it.each([
   if (fault === 'missing-first-body') fs.unlinkSync(path);
   else if (fault === 'broken-prev-index' || fault === 'old-prev-index') {
     const previousIndex = JSON.parse(fs.readFileSync(previous, 'utf8'));
-    expect(previousIndex.format_version).toBe(14);
+    expect(previousIndex.format_version).toBe(15);
     fs.unlinkSync(index);
     fs.writeFileSync(index, 'broken');
     fs.writeFileSync(previous, fault === 'broken-prev-index'
@@ -551,10 +551,10 @@ it('refuses an old immediate predecessor under a current index without choosing 
   const path = join(versions, current.entry.filename);
   const predecessor = join(versions, current.index.versions[1]!.filename);
   expect(current.entry.version).toBe(3);
-  expect(readHistoricalConversationSegment(f.root, session, 1).genesis.format_version).toBe(14);
+  expect(readHistoricalConversationSegment(f.root, session, 1).genesis.format_version).toBe(15);
   const [line, ...rest] = fs.readFileSync(predecessor, 'utf8').split('\n');
   const envelope = JSON.parse(line!);
-  expect(envelope.rows[0].format_version).toBe(14);
+  expect(envelope.rows[0].format_version).toBe(15);
   envelope.rows[0].format_version = 13;
   fs.writeFileSync(predecessor, [JSON.stringify(envelope), ...rest].join('\n'));
   fs.writeFileSync(path, '{complete malformed}\n');

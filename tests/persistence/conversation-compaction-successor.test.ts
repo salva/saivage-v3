@@ -180,7 +180,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       }
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
-  it.each([9, 11, 13].flatMap(version => (['envelope', 'genesis'] as const).map(part => ({ version, part }))))('strict historical consumer rejects format $version $part beneath a current format 14 index without rewriting bytes', async ({ version, part }) => {
+  it.each([9, 11, 13, 14].flatMap(version => (['envelope', 'genesis'] as const).map(part => ({ version, part }))))('strict historical consumer rejects format $version $part beneath a current format 15 index without rewriting bytes', async ({ version, part }) => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-old-history-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
@@ -193,7 +193,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       else envelopes[0].rows[0].format_version = version;
       writeFileSync(path, envelopes.map(envelope => JSON.stringify(envelope)).join('\n') + '\n');
       const before = readFileSync(path);
-      expect(readCurrentConversationSegment(root, SESSION)!.index.format_version).toBe(14);
+      expect(readCurrentConversationSegment(root, SESSION)!.index.format_version).toBe(15);
       expect(() => readHistoricalConversationSegment(root, SESSION, 1)).toThrow();
       expect(readFileSync(path)).toEqual(before);
     } finally { rmSync(root, { recursive: true, force: true }); }
@@ -251,7 +251,7 @@ describe('compaction fallback, successor identity, and internal summary identity
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it.each([11, 13].flatMap(version => (['index', 'envelope', 'compacted-genesis'] as const).map(part => ({ version, part }))))('rejects old format $version at the exact current compacted $part consumer without changing bytes', async ({ part, version }) => {
+  it.each([11, 13, 14].flatMap(version => (['index', 'envelope', 'compacted-genesis'] as const).map(part => ({ version, part }))))('rejects old format $version at the exact current compacted $part consumer without changing bytes', async ({ part, version }) => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-old-format-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
@@ -274,7 +274,7 @@ describe('compaction fallback, successor identity, and internal summary identity
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('uses strict format 14 and rejects old/mixed formats and prospectively mutated protected rows and coordinates', async () => {
+  it('uses strict format 15 and rejects old/mixed formats and prospectively mutated protected rows and coordinates', async () => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-protected-derivation-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), protectedText('protected-source', 'EXACT SOURCE INSTRUCTION', 'workflow.rule'), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
@@ -284,10 +284,10 @@ describe('compaction fallback, successor identity, and internal summary identity
       const segment = readCurrentConversationSegment(root, SESSION)!;
       if (segment.genesis.kind !== 'compacted_segment_genesis') throw new Error('expected compacted genesis');
       const history = segment.genesis.compaction;
-      expect(segment.index.format_version).toBe(14);
-      expect(segment.genesis.format_version).toBe(14);
+      expect(segment.index.format_version).toBe(15);
+      expect(segment.genesis.format_version).toBe(15);
       const envelope = JSON.parse(readFileSync(cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename), 'utf8'));
-      expect(envelope.version).toBe(14);
+      expect(envelope.version).toBe(15);
       expect(conversationVersionIndexSchema.safeParse({ ...segment.index, format_version: 13 }).success).toBe(false);
       expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, version: 13 }).success).toBe(false);
       expect(conversationSegmentEnvelopeSchema.safeParse({ ...envelope, rows: [{ ...segment.genesis, format_version: 13 }, ...segment.rows] }).success).toBe(false);
@@ -674,7 +674,7 @@ describe('compaction fallback, successor identity, and internal summary identity
 function summaryProviderFailure(kind: 'content_policy' | 'input_context_exhausted' | 'output_token_limit_exceeded' | 'server_transient' | 'provider_protocol_error'): ProviderTurnFailure {
   const common = { provider: 'test', message: 'SENTINEL PROVIDER DETAIL', status: kind === 'server_transient' ? 503 : 400 };
   let failure: LlmTransportFailure;
-  if (kind === 'content_policy') failure = { kind, provider: common.provider, message: common.message, status: common.status, providerResponse: 'SENTINEL RAW RESPONSE', publicResponseOverride: null };
+  if (kind === 'content_policy') failure = { kind, provider: common.provider, message: common.message, status: common.status, providerResponse: 'SENTINEL RAW RESPONSE' };
   else failure = { kind, ...common };
   return new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [], originalFailure: new LlmRequestError(failure), candidate: CANDIDATE });
 }

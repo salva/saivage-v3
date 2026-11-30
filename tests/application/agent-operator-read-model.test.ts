@@ -23,7 +23,10 @@ import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonic
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
 import { cardConversationsRoot, cardHeadFile, cardHistoryFile } from '../../src/persistence/layout.js';
 import { executingLlmSnapshots } from '../helpers/executing-llm-snapshot.js';
-import { publishThreeGenerationCompactedConversation } from '../helpers/compacted-conversation-fixture.js';
+import {
+  COMPACTED_FIXTURE_REFUSAL_METADATA, COMPACTED_FIXTURE_REFUSAL_PRIVATE,
+  publishThreeGenerationCompactedConversation,
+} from '../helpers/compacted-conversation-fixture.js';
 import { RESPONSES_A } from '../helpers/responses-producer-fixture.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { compilePromptTemplate, createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
@@ -184,9 +187,16 @@ describe('AgentOperatorReadModelService granular resources', () => {
       expect(JSON.stringify(value)).not.toContain(responsesProducerAccountId(RESPONSES_A));
       expect(JSON.stringify(value)).not.toContain('ciphertext-');
       expect(JSON.stringify(value)).not.toContain('provider_projection');
+      expect(JSON.stringify(value)).not.toContain(COMPACTED_FIXTURE_REFUSAL_PRIVATE);
     }
     expect(JSON.stringify(current)).toContain('retained-tool');
     expect(JSON.stringify(historical[0])).toContain('covered-tool');
+    const marker = historical[0]!.entries.find(row => row.kind === 'content_policy_refusal')!;
+    expect(JSON.parse(marker.content)).toEqual(COMPACTED_FIXTURE_REFUSAL_METADATA);
+    expect(service.readCurrentNavigation(session, { section: 'message', messageId: marker.id }))
+      .toMatchObject({ kind: 'populated', conversation: { match: { origin: 'carried_synthesized_notice',
+        entry: { id: marker.id, content: expect.stringContaining(`/agents/${encodeURIComponent(session)}?entry=${marker.id}`) },
+      } } });
   });
   it.each(['missing', 'malformed'] as const)('admits the exact session without consuming a %s old predecessor', fault => {
     const root = createRoot(); const cards = new CardService(root);

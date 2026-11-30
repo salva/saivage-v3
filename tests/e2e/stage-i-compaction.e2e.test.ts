@@ -81,7 +81,7 @@ describe('Stage-I versioned compaction', () => {
         results.push(facts.settledResultBytes);
       }
       const before = readCurrentConversationSegment(root, SESSION)!;
-      expect(before.genesis.format_version).toBe(14);
+      expect(before.genesis.format_version).toBe(15);
       const recordResult = before.rows.find(row=>row.kind==='tool_result' && row.tool==='read')!;
       expect(recordResult.record_observations?.length).toBeGreaterThan(0);
       expect(recordResult.record_observations?.every(({observed})=>!('author' in observed))).toBe(true);
@@ -97,7 +97,7 @@ describe('Stage-I versioned compaction', () => {
       expect(result.kind).toBe('compacted');
       for (const content of results) expect(summaryInputs.some(text=>text.includes(content))).toBe(true);
       expect(readHistoricalConversationSegment(root,SESSION,1).rows.filter(row=>row.kind==='tool_result').map(row=>row.content)).toEqual(results);
-      expect(readCurrentConversationSegment(root,SESSION)!.genesis.format_version).toBe(14);
+      expect(readCurrentConversationSegment(root,SESSION)!.genesis.format_version).toBe(15);
     } finally {rmSync(root,{recursive:true,force:true});}
   });
 

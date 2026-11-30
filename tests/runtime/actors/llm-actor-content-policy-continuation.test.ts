@@ -748,15 +748,13 @@ describe('content-policy successful pin continuation ownership', () => {
   );
 
   it.each([
-    { apiKey: 'sample-alpha', echo: String.raw`sample-\u0061lpha`, expected: '"before [REDACTED] / sample-beta after"' },
-    { apiKey: 'sample-alpha', echo: 'sample-alpha', expected: '"before [REDACTED] / sample-beta after"' },
-    { apiKey: 'sample-alpha', echo: 'ordinary', expected: null },
-    { apiKey: '[', echo: '[', expected: '' },
+    { apiKey: 'sample-alpha', echo: String.raw`sample-\u0061lpha`, expected: 'before [REDACTED] / sample-beta after' },
+    { apiKey: 'sample-alpha', echo: 'sample-alpha', expected: 'before [REDACTED] / sample-beta after' },
+    { apiKey: 'sample-alpha', echo: 'ordinary', expected: 'before ordinary / sample-beta after' },
   ])('retains only the exact pinned refusal privately and reopens its public view %#', async ({ apiKey, echo, expected }) => {
     const first = 'FIRST RESPONSE MUST NOT SELECT';
     const rawMessage = String.raw`"before ${echo} / sample-\u0062eta after"`;
     const second = String.raw`{ "error": {"code":"content_filter", "message":${rawMessage}}, "pinned-body-only":[0,"sample-\u0062eta"] }`;
-    const publicOverride = expected ? second.replace(rawMessage, expected) : expected;
     const f = fixture([
       () => refusal(first),
       () => new Response(second, { status: 403, headers: { 'content-type': 'application/json' } }),
@@ -764,12 +762,11 @@ describe('content-policy successful pin continuation ownership', () => {
     const result = await f.actor.turn(f.input, undefined, f.handoff);
     const marker = f.rows().find((row) => row.kind === 'content_policy_refusal')!;
     const privatePayload = {
-      version: 2,
+      version: 3,
       type: 'content_policy_refusal',
       source_input_id: f.input.inputId,
       candidate: FIRST,
       provider_response: second,
-      public_response_override: publicOverride,
     };
     expect(f.rows().filter((row) => row.kind === 'content_policy_refusal')).toEqual([marker]);
     expect(marker.content).toBe(canonicalJson(privatePayload));
@@ -792,6 +789,7 @@ describe('content-policy successful pin continuation ownership', () => {
     ]);
     const secondExchange = exchanges[1]!.payload;
     if (secondExchange.status !== 'error') throw new Error('Expected second refusal exchange.');
+    expect(secondExchange.error.message).toBe(`LLM request failed (HTTP 403): ${expected}`);
     expect(secondExchange.error.message).not.toContain(apiKey);
     expect(secondExchange.error.message).not.toContain(String.raw`sample-\u0061lpha`);
 
@@ -802,11 +800,11 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(reopened.getSession(f.input.sessionId).session.id).toBe(f.input.sessionId);
     const entry = reopened.getConversation(f.input.sessionId).entries.find((row) => row.id === marker.id)!;
     const publicContent = canonicalJson({
-      ...privatePayload,
-      provider_response: publicOverride ?? second,
-      public_response_override: null,
+      type: privatePayload.type, source_input_id: privatePayload.source_input_id, candidate: FIRST,
     });
     expect(entry.content).toBe(publicContent);
+    expect(JSON.stringify([entry, exchanges])).not.toContain('pinned-body-only');
+    expect(f.fetch).toHaveBeenCalledTimes(2);
     expect(reopened.getConversationVersion(f.input.sessionId, 1).entries).toContainEqual(entry);
     expect(reopened.readCurrentNavigation(f.input.sessionId, { section: 'message', messageId: marker.id }))
       .toMatchObject({ kind: 'populated', conversation: { match: { entry, origin: 'segment_row' } } });

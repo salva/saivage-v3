@@ -38,10 +38,9 @@ export function buildContentPolicyRefusalMessage(args: {
   sourceInputId: string;
   candidate: Candidate;
   providerResponse: string;
-  publicResponseOverride: string | null;
 }): AgentMessage {
   const content: ContentPolicyRefusalContent = {
-    version: 2,
+    version: 3,
     type: 'content_policy_refusal',
     source_input_id: z.string().uuid().parse(args.sourceInputId),
     candidate: {
@@ -50,7 +49,6 @@ export function buildContentPolicyRefusalMessage(args: {
       model: args.candidate.model,
     },
     provider_response: args.providerResponse,
-    public_response_override: args.publicResponseOverride,
   };
   return {
     id: randomUUID(),

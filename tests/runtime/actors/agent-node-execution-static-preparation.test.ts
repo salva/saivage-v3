@@ -397,7 +397,7 @@ function appendRawRows(test: ReturnType<typeof harness>, rows: readonly unknown[
   const segment = readCurrentConversationSegment(test.projectRoot, test.sessionId)!;
   appendFileSync(
     cardConversationVersionFile(test.projectRoot, 'project', 'planner', segment.entry.filename),
-    `${JSON.stringify({ version: 14, type: 'conversation-segment', rows })}\n`,
+    `${JSON.stringify({ version: 15, type: 'conversation-segment', rows })}\n`,
   );
 }
 
@@ -741,7 +741,7 @@ describe('AgentNodeExecution static preparation', () => {
     if (fixture === 'complete malformed data') {
       appendFileSync(
         segmentPath,
-        '{"version":1,"type":"conversation-segment","rows":[{"broken":true}]}\n',
+        '{"version":15,"type":"conversation-segment","rows":[{"broken":true}]}\n',
       );
     } else if (fixture === 'nonfinal unmatched call') {
       const marker = readConversation(test.projectRoot, test.sessionId).physicalRows[0]!;

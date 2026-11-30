@@ -87,7 +87,7 @@ describe('compaction summarizer projection boundary', () => {
     const input = buildSummaryRequestInput({ candidate: CANDIDATE, sourceSessionId: SESSION, instruction: 'summarize', items: [] });
     const admitted = admitSummaryRequest({ serialization: deterministicSummarySerialization(input), ...BUDGET, contextWindowTokens: 100_000, maxOutputTokens: 10_000 });
     if (admitted.kind !== 'admitted') throw new Error('Expected admission');
-    const originalFailure = kind === 'prompt_flag' ? promptPolicyFailure(input.inputId) : new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [errorAttempt(input.inputId)], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) });
+    const originalFailure = kind === 'prompt_flag' ? promptPolicyFailure(input.inputId) : new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [errorAttempt(input.inputId)], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) });
     const exchanges = kind === 'content_filter' ? [okAttempt(input.inputId, 'content_filter')] : originalFailure.provider_exchanges;
     const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
       if (kind !== 'content_filter') throw originalFailure;
@@ -423,7 +423,7 @@ describe('compaction summarizer projection boundary', () => {
           expect(captures).toHaveLength(0);
         } else if (finish === 'content_filter') {
           expect(outcome).toBeInstanceOf(SummaryPolicyRefusalError);
-          expect(outcome).toMatchObject({ summaryInputId: inputId, cause: { failure: { kind: 'content_policy', providerResponse: '', publicResponseOverride: null } } });
+          expect(outcome).toMatchObject({ summaryInputId: inputId, cause: { failure: { kind: 'content_policy', providerResponse: '' } } });
           expect(fetch).toHaveBeenCalledTimes(1);
           expect(publisher).toHaveBeenCalledTimes(1);
           expect(captures).toHaveLength(1);

@@ -171,7 +171,7 @@ describe('stable same-session recovery', () => {
     const sessionId: ConversationSessionId = 'agent:planner:project';
     const timestamp = '2026-07-26T00:00:00.000Z';
     const activation: AgentMessage = { context_policy: ACTIVITY_ROW_POLICY, session_id: sessionId, id: `${sessionId}:activation:one`, role: 'system', kind: 'activity', content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'planner', card_id: 'project', input_id: source, timestamp }), round_id: 'r-pre-dddddddddddddddddddddddddddddddd', message_index: 0, block_index: 0, timestamp };
-    const marker = buildContentPolicyRefusalMessage({ sessionId, sourceInputId: source, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: 'raw', publicResponseOverride: null });
+    const marker = buildContentPolicyRefusalMessage({ sessionId, sourceInputId: source, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: 'raw' });
     appendConversationBatch({ projectRoot }, [activation, marker]);
     const before = readConversation(projectRoot, sessionId).physicalRows;
     stabilizeAgentSession({ sessionId, conversations: { projectRoot }, terminalToolNames: new Set(['emit_result']) });

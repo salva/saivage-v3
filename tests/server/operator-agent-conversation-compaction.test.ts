@@ -16,7 +16,10 @@ import { AuthPolicy } from '../../src/server/auth-policy.js';
 import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { buildAgentOperatorContractHandlers } from '../../src/server/routes/operator-agent-handlers.js';
 import { initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../helpers/canonical-project.js';
-import { publishThreeGenerationCompactedConversation, requireCompacted } from '../helpers/compacted-conversation-fixture.js';
+import {
+  COMPACTED_FIXTURE_REFUSAL_METADATA, COMPACTED_FIXTURE_REFUSAL_PRIVATE,
+  publishThreeGenerationCompactedConversation, requireCompacted,
+} from '../helpers/compacted-conversation-fixture.js';
 import { cardConversationVersionIndexFile, conversationPreviousIndexFile } from '../../src/persistence/layout.js';
 import { publishHeadFile } from '../../src/persistence/publish-head.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
@@ -224,12 +227,15 @@ describe('mounted operator compacted Agent conversations', () => {
         expect(JSON.stringify(projected)).not.toContain('producer_account_id');
         expect(JSON.stringify(projected)).not.toContain(responsesProducerAccountId(RESPONSES_A));
         expect(JSON.stringify(projected)).not.toContain('ciphertext-');
+        expect(JSON.stringify(projected)).not.toContain(COMPACTED_FIXTURE_REFUSAL_PRIVATE);
       }
       expect(historical[1]!.segment_context?.protected_prompts[0]?.message.content).toBe(firstProtected.content);
       expect(current.segment_context?.protected_prompts[0]?.message.content).toBe(replacementProtected.content);
       expect(JSON.stringify(current.entries)).toContain('retained-tool');
       expect(JSON.stringify(current.entries)).toContain('read_file');
       expect(JSON.stringify(historical[0]!.entries)).toContain('covered-tool');
+      const refusal = historical[0]!.entries.find(row => row.kind === 'content_policy_refusal')!;
+      expect(JSON.parse(refusal.content)).toEqual(COMPACTED_FIXTURE_REFUSAL_METADATA);
 
       // Model an explicit selector rollback without introducing a repair path here.
       // The v2 source already contains the rows retained by both incarnations of v3.

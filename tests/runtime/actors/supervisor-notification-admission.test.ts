@@ -322,7 +322,6 @@ function refusal(inputId: string, raw: string): ProviderTurnFailure {
       provider: 'test',
       message: 'refused',
       providerResponse: raw,
-      publicResponseOverride: null,
     }),
   });
 }

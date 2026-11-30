@@ -301,7 +301,7 @@ describe('workflow5 correction participant structural closure', () => {
       round_id: `r-user-${'0'.repeat(32)}`, message_index: 1, block_index: 0, timestamp });
     appendConversationBatch({ projectRoot: root }, [row]);
     const segment = readCurrentConversationSegment(root, session)!;
-    expect(segment.genesis.format_version).toBe(14);
+    expect(segment.genesis.format_version).toBe(15);
     expect(segment.rows[0]!.content).toBe(row.content);
     const outbound = projectCanonicalConversationRow(segment.rows[0], () => { throw new Error('No tool invocation in activation marker'); });
     expect(JSON.parse(outbound.content)).toEqual(payload);

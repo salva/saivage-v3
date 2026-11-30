@@ -58,8 +58,18 @@ export function projectCanonicalConversationRow(
 ): AgentConversationEntry {
   const row = projectRow(value, projectInvocation);
   const policy = row.context_policy;
+  let content = row.content;
+  if (row.kind === 'content_policy_refusal') {
+    const { type, source_input_id, candidate } = parseCanonicalContentPolicyRefusal(content);
+    content = canonicalJson({
+      type,
+      source_input_id,
+      candidate: { provider: candidate.provider, account: candidate.account, model: candidate.model },
+    });
+  }
   return AgentConversationEntrySchema.parse({
     ...row,
+    content,
     context_policy:
       policy.kind === 'content'
         ? {
@@ -140,24 +150,6 @@ function projectRow(value: unknown, projectInvocation: ToolInvocationProjector):
   }
   if (row.kind === 'tool_call') return projectCallRow(row, projectInvocation);
   if (row.kind === 'tool_result') return projectResultRow(row, projectInvocation);
-  if (row.kind === 'content_policy_refusal') {
-    const payload = parseCanonicalContentPolicyRefusal(row.content);
-    return agentMessageSchema.parse({
-      ...row,
-      content: canonicalJson({
-        version: payload.version,
-        type: payload.type,
-        source_input_id: payload.source_input_id,
-        candidate: {
-          provider: payload.candidate.provider,
-          account: payload.candidate.account,
-          model: payload.candidate.model,
-        },
-        provider_response: payload.public_response_override ?? payload.provider_response,
-        public_response_override: null,
-      }),
-    });
-  }
   return row;
 }
 

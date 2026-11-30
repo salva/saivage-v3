@@ -200,7 +200,11 @@ for (const sessionId of [executor, analyst]) {
       source_path: 'screen.png', source_dimensions: { width: 16, height: 16 }, oriented_dimensions: { width: 16, height: 16 }, sent_dimensions: { width: 16, height: 16 }, orientation_applied: false, resized: false, scale: { x: 1, y: 1 }, max_dimension: 1600,
     } });
     const base = { ...prepared, round_id: pair[0]!.round_id, message_index: 3 };
-    const refusal = { ...base, id: 'historical-refusal', kind: 'content_policy_refusal', content: '{}', context_policy: { kind: 'structural', behavior: 'content_policy_refusal' } };
+    const refusal = { ...base, id: 'historical-refusal', kind: 'content_policy_refusal', content: JSON.stringify({
+      candidate: { account: null, model: 'fixture-model', provider: 'fixture-provider' },
+      source_input_id: '33333333-3333-4333-8333-333333333333',
+      type: 'content_policy_refusal',
+    }), context_policy: { kind: 'structural', behavior: 'content_policy_refusal' } };
     const diagnostic = { ...base, id: 'historical-diagnostic', kind: 'model_issue', content: 'Recorded provider issue', context_policy: { kind: 'structural', behavior: 'provider_failure' } };
     const entries = [prepared, ...pair, ...imagePair, refusal, diagnostic, unavailable];
     await page.route('**/api/agents/*/conversation**', async route => {
@@ -243,6 +247,7 @@ for (const sessionId of [executor, analyst]) {
     expect(await raw.locator('pre').textContent()).toBe(prepared.content);
     await expect(raw).toContainText(`system · ${now} · ${prepared.id} · source ${prepared.round_id}, message 0, block 0`);
     await expect(owner.locator('[data-entry-id="historical-refusal"]')).toContainText('repeated provider content-policy refusal');
+    await expect(owner.locator('[data-entry-id="historical-refusal"]')).toContainText(`/agents/${encodeURIComponent(sessionId)}?entry=${refusal.id}`);
     await expect(owner.locator('[data-entry-id="historical-diagnostic"]')).toContainText('Model issue');
     const read = owner.locator('.tool-chip').first();
     await read.locator('.tool-chip-toggle').click();

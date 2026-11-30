@@ -1537,7 +1537,6 @@ export class ConversationLLMActor {
         sourceInputId: input.inputId,
         candidate: firstFailure.candidate,
         providerResponse: error.originalFailure.failure.providerResponse,
-        publicResponseOverride: error.originalFailure.failure.publicResponseOverride,
       });
       appendConversationBatch(this.conversations, [marker]);
       this.#projectProviderExchanges(input, combined, {

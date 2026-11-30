@@ -1111,9 +1111,23 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   provided. Canonical exchange evidence remains metadata-only; a private explicit
   `content_filter` observation may coexist with canonical `ok`. Content-policy
   historical refusal counts are not a complete census of internal-summary refusals.
-  A pinned second refusal has a server-computed public marker view, including
-  after reopen; rendered conversation shows fixed synthetic text. The exact
-  private response is not retrieved by the browser.
+  For a physical pinned second-refusal marker, the rendered timeline still shows
+  the fixed safety notice and exact evidence locator. The raw entry data behind
+  current and indexed historical entries and exact-message navigation uses the
+  server's public projection, including after reopen: `content` is canonical JSON with only
+  `type`, `source_input_id`, and `candidate` (`provider`, `account` label or null,
+  `model`). The current-segment diagnostic preview clips that public content,
+  not the stored body. An inherited synthesized notice is not the original marker
+  metadata and is not included in the current-segment diagnostic preview list.
+  No view of the marker exposes the private response, an alternate display copy,
+  or paraphrase. Operator authentication and raw Files restrictions are unchanged.
+
+  **Provider exchange metadata** is separate attempt evidence, not replacement
+  text for the marker. Newly classified refusals retain actual status and
+  attribution and can show presented direct diagnostics: HTTP status and bounded
+  `error.message`, Codex terminal prefix with code and direct string message when
+  available, or the Responses prefix with direct message when available.
+  Serialized provider responses are excluded from refusal diagnostics.
 
 - Eligible ordinary static PNG/JPEG/WebP are recognized by content and successful
   decode, not extension. `files.content` returns strict image metadata without

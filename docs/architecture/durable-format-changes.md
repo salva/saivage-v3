@@ -23,7 +23,37 @@ baseline/change entries with implementation, recording evidence and honest unkno
 
 ## Current source baseline
 
+### Private refusal evidence cutover
+
+Compared with source parent `85c3baa3cd973e8628c2a07350709729f7dcce06`,
+conversation advances **14→15**: `format_version` on the current and previous
+indexes and ordinary/compacted genesis, and `version` on segment envelopes.
+`persistence/canonical-conversation-artifacts.ts` owns the shared discriminator;
+`persistence/conversation-file.ts` consumes and publishes the corresponding
+selections. `schemas/content-policy.ts` advances the strict nested marker
+**2→3**. It retains the exact parser-selected second refusal response (empty
+under image suppression) with its type, source input and candidate, and removes
+`public_response_override`. The public conversation projection is separate
+metadata, not a versioned marker or a response copy.
+
+This target keeps the format-14 retained process-result interpretation.
+Index identities, segment ordinals, selected PNGs, compaction facts and the
+app/provider, execution, card, record and private-capture formats do not change.
+New refusal exchange diagnostics are selected at classification; the exchange
+schema and historical exchange rows are not rewritten.
+
+Earlier or mixed conversation selections are rejected, not converted. In a
+separately authorized offline cutover, version-1 and version-2 markers can in
+principle carry their exact private response and actual identities forward. That
+does not establish byte equivalence, whole-release compatibility, or consent to
+lose historical display content. Installed applicability is unknown. There is
+no binary-only rollback after format 15 writes. See
+[current conversation adoption](../runbook/state-adoption.md#current-conversation-cutover).
+
 ### Source-owned projection and retained conversation cutover
+
+Historical source boundary (conversation **13→14** and private diagnostic **4→5**,
+not the current conversation cutover).
 
 Compared with source parent `b8a444b649df7611680b3dbd84c482dd2a8a0593`,
 conversation moves **13→14**: `format_version` on the current and previous
@@ -587,8 +617,8 @@ source-era values; they must not be read as today's accepted-version list.
 | Agent authority input | Agent YAML `capabilities`; `schemas/agent-capabilities.ts`, workflow compiler | `format_version:2`; singular ordered grants with scoped card/record and workspace clauses; MCP operations interpreted against trusted card/global scope; old input versions rejected. |
 | Operation selection | Explicit compiled definition; `runtime/card-process/operation-contract.ts`, `shell-operation.ts` | `contract_version:1` for `shell.run` and explicitly declared plugin contracts; retained in action results/execution observations, not package/shared-envelope version. |
 | Card execution evidence | Lazy `records/executions.jsonl`; `persistence/card-execution-log.ts`, action owner and `runtime/git-workflow.ts` | `version:3`, `type:card-execution`; strict action and native start/process/finish associations. Native step/binding, known effects/selections and exact captures/private-index artifacts; unchanged action meanings. Incomplete is valid, not resumable state; artifacts select mutable source. |
-| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:14`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts, excerpts and declared structural omission. |
-| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:14`, `type:conversation-segment`; strict messages/results, nested refusal marker version 2, process heads with byte and line limits but no certified-prefix check at composition, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
+| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:15`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts, excerpts and declared structural omission. |
+| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:15`, `type:conversation-segment`; strict messages/results, nested refusal marker version 3 with private response only (no display copy), process heads with byte and line limits but no certified-prefix check at composition, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
 | App log and session provider evidence | `.saivage/logs/app.jsonl`, session `provider-exchange.jsonl`; `contracts/{app-log,provider-exchange-log}.ts`, `persistence/{app-log,provider-exchange-log,growing-file}.ts` | Both use **shared** `version:2`, `type:rows`, with distinct strict row owners. App log includes event/control/external-receipt rows; provider grammar is unchanged by the attribution bump. Not independently numbered envelopes. |
 | Dynamic MCP definitions | `.saivage/config/mcp-servers.json`; `mcp/server-definitions.ts` | `format_version:2`, `type:mcp-server-definitions`; strict `{connection,policy}` map with required controller/exposure, absent means empty, preserved by reset, never autostart/shadow YAML. |
 | Operator MCP entry input | YAML `mcpServers.<name>`; `schemas/saivage-config.ts` | Initial per-entry `format_version:1`; transport/lifecycle fields plus required `{controllerCardId,exposure:card|subtree}` policy. Previously unversioned input, not a new label for the dynamic family. |

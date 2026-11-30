@@ -910,7 +910,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       expect(f.terminal).toHaveBeenCalledTimes(1);
       const current = readCurrentConversationSegment(f.root, f.session)!;
       expect(current.entry.version).toBe(2);
-      expect(current.index.format_version).toBe(14);
+      expect(current.index.format_version).toBe(15);
       expect(current.conversation.effectiveCompactedHistory!.summaryText).toBe(
         LOCAL_OMISSION_SUMMARY,
       );
@@ -937,7 +937,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
           error: {
             name: 'LlmRequestError',
             status: 400,
-            message: expect.stringContaining('cyber_policy'),
+            message: 'LLM request failed (HTTP 400): synthetic summary/task refusal',
           },
           terminal_conversation_output_id: null,
         },
@@ -1206,7 +1206,6 @@ describe('loss-tolerant maintenance through production invocation and persistenc
         provider: SUMMARY.provider,
         message: 'misleading evidence error',
         providerResponse: '',
-        publicResponseOverride: null,
       }),
     });
     jest.spyOn(f.service, 'projectProviderExchanges').mockImplementation(() => {

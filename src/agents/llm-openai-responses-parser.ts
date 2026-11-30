@@ -136,7 +136,8 @@ function nonCompletedFailure(
   providerResponse: string,
   presentation: ProviderOutcomePresentation,
 ): LlmRequestError {
-  const publicBody = providerResponse ? presentation.json(providerResponse) : '';
+  const bodyPreview = () =>
+    providerResponse ? presentation.json(providerResponse).slice(0, 500) : '';
   if (status === 'incomplete') {
     const reason = incompleteReason(response);
     if (ctx.responseStatus === 200 && reason === 'max_output_tokens')
@@ -153,7 +154,7 @@ function nonCompletedFailure(
       message: presentation.omitIfMatched(
         `OpenAI Responses returned incomplete status${reason && !ctx.suppressBodyPreview ? ` (${presentation.text(reason)})` : ''}.`,
       ),
-      bodyPreview: publicBody.slice(0, 500),
+      bodyPreview: bodyPreview(),
     });
   }
   if (status === 'cancelled')
@@ -181,9 +182,10 @@ function nonCompletedFailure(
       },
       error: ctx.responseStatus === 200 ? error : undefined,
       allowedContextParams: ['input'],
-      message,
+      message: () => message,
+      refusalMessage: () => message,
       providerResponse,
-      publicResponseOverride: publicBody === providerResponse ? null : publicBody,
+      bodyPreview,
     });
     if (classified)
       return new LlmRequestError(
@@ -205,7 +207,7 @@ function nonCompletedFailure(
     provider: ctx.provider,
     status: ctx.responseStatus,
     message: `OpenAI Responses terminal parser received nonterminal status '${status}'.`,
-    bodyPreview: publicBody.slice(0, 500),
+    bodyPreview: bodyPreview(),
   });
 }
 

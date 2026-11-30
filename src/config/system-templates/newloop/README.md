@@ -56,8 +56,8 @@ global Analyst all/brief, broad explicit reads. Custom scopes may grant self
 bootstrap drafts. Workflow7/accepted-record6/conversation13 require separately
 authorized input/prompt and retained-state adoption; record-head3 stays unchanged.
 This cutover does not redesign the profile's graph or prove installed compatibility.
-Current source separately advances conversation 13→14; see
-[state adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
+For the separate, current conversation format 15 requirement, see
+[current conversation adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
 
 The [template](./template.ts) selects its own complete standalone physical prompt
 tree and directly reuses `CLASSIC_TYPED_TEMPLATE.config`, the same deeply frozen

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CardsReadModelService } from '../../src/application/read-models/cards-read-model.js';
-import { CardService, testAutonomousCompaction } from '../helpers/classic-project.js';
+import { CardService, TEST_WORKFLOWS, testAutonomousCompaction } from '../helpers/classic-project.js';
 import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
@@ -20,6 +20,7 @@ import { selectLinkedRunningChain } from '../../src/runtime/running-card-chain.j
 import { readConversation } from '../../src/persistence/conversation-file.js';
 import { initProjectTree } from '../helpers/classic-project.js';
 import {
+  makeCodexJwt,
   scriptedAdmissionProvider,
 } from '../helpers/llm-test-helpers.js';
 import { parseCanonicalContentPolicyRefusal } from '../../src/schemas/index.js';
@@ -34,6 +35,8 @@ import { invocationProviderRegistry } from '../helpers/invocation-provider-fixtu
 import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { AgentOperatorReadModelService } from '../../src/application/read-models/agent-operator-read-model.js';
+import { bindRuntimeWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { projectProviderExchange } from '../../src/agents/execution-api.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -82,6 +85,7 @@ function runtime(
     processRunner: ProcessRunner;
     runtimeProcessRootScope: import('../../src/runtime/managed-process-group-registry.js').ManagedProcessScope;
   },
+  workflows = testAutonomousCompaction.workflows,
 ): ReturnType<typeof createSupervisorRuntimeApi> {
   const registry = processes ? null : new ManagedProcessGroupRegistry();
   const processRunner =
@@ -93,6 +97,7 @@ function runtime(
     retrieval: createObservedCollections(projectRoot),
     fatalPort: testApplicationFatalPort,
     ...testAutonomousCompaction,
+    workflows,
     runtimeGate: new RuntimeGate(),
     selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
     actorStore: cards,
@@ -144,7 +149,7 @@ function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
   });
 }
 describe('failed child activation lifecycle E2E', () => {
-  it('pins one autonomous safety reframing, blocks on a second refusal, and returns only nested safe parent evidence', async () => {
+  it.each(['http', 'codex'] as const)('pins one autonomous safety reframing after %s refusal and returns only nested safe parent evidence', async route => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-content-policy-child-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -163,17 +168,26 @@ describe('failed child activation lifecycle E2E', () => {
     let parentResultContent: string | undefined;
     const childInputs: PreparedLlmInvocationInput[] = [];
     const sessionId = `agent:executor:${child.id}` as const;
-    const active = 'fixture-body-alpha';
-    const firstBody = '{"error":{"code":"content_filter","message":"first body only"}}';
-    const secondBody = String.raw`{ "error":{"code":"content_filter","message":"second fixture-body-\u0061lpha and fixture-body-beta"} }`;
-    const publicSecond = secondBody.replace(String.raw`fixture-body-\u0061lpha`, '[REDACTED]');
+    const candidate = { provider: route === 'http' ? 'test' : 'openai-codex', account: null, model: 'test-model' };
+    const active = route === 'http' ? 'fixture-body-alpha' : makeCodexJwt('fixture-account');
+    const registry = invocationProviderRegistry([candidate], route === 'http' ? {} : {
+      [candidate.provider]: { transportProtocol: 'openai-codex-backend', exclusiveToolChoiceSupport: 'parallel_off' },
+    }, { [candidate.provider]: active }, { [candidate.provider]: 'https://child-provider.example.test' });
+    const workflows = bindRuntimeWorkflows(TEST_WORKFLOWS, { resolveModels: () => [candidate] }, registry, 0.8, { internalAnalystEnabled: true });
+    const privateValues = [`${route}-first-private-fixture`, `${route}-second-private-fixture`];
+    const bodies = privateValues.map((privateOnly, index) => route === 'http'
+      ? JSON.stringify({ privateOnly, error: { code: 'content_filter', message: `safe refusal prose ${index + 1}` } })
+      : JSON.stringify({ type: 'error', privateOnly, error: { code: 'content_filter' } }));
+    const status = route === 'http' ? 400 : 200;
     let childWireCalls = 0;
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       expect(new URL(String(url)).hostname).toBe('child-provider.example.test');
       expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${active}`);
-      const body = [firstBody, secondBody][childWireCalls++];
+      const body = bodies[childWireCalls++];
       if (body === undefined) throw new Error('Unexpected third child request');
-      return new Response(body, { status: 400, headers: { 'content-type': 'application/json' } });
+      return route === 'http'
+        ? new Response(body, { status, headers: { 'content-type': 'application/json' } })
+        : new Response(`data: ${body}\n\n`, { status, headers: { 'content-type': 'text/event-stream' } });
     });
     let childPort: ReturnType<typeof createInvocationServiceProvider> | undefined;
     const provider = {
@@ -215,11 +229,9 @@ describe('failed child activation lifecycle E2E', () => {
           if (input.sessionId === sessionId) {
             childInputs.push(input);
             if (input.routePass.kind === 'ordinary') {
-              const candidate = input.routePass.candidateChain[0]!;
               childPort = createInvocationServiceProvider(new InvocationService({
                 projectRoot,
-                registry: invocationProviderRegistry([candidate], {}, { [candidate.provider]: active },
-                  { [candidate.provider]: 'https://child-provider.example.test' }),
+                registry,
                 candidateAvailability: new MemoryCandidateAvailability(),
                 freshness: NO_FRESHNESS_EFFECTS,
               }), projectRoot);
@@ -235,7 +247,7 @@ describe('failed child activation lifecycle E2E', () => {
         }),
       ),
     };
-    const supervisor = runtime(projectRoot, cards, provider);
+    const supervisor = runtime(projectRoot, cards, provider, undefined, workflows);
     const started = await supervisor.startProject();
     if (!started.started) throw new Error('Run was not accepted.');
     await waitUntil(() => supervisor.getStatus().status === 'stopped');
@@ -262,27 +274,37 @@ describe('failed child activation lifecycle E2E', () => {
     ).toBe(true);
     const sourceRows = readConversation(projectRoot, sessionId).sourceRows;
     expect(sourceRows.filter((row) => row.kind === 'content_policy_retry')).toHaveLength(1);
-    const marker = sourceRows.find((row) => row.kind === 'content_policy_refusal')!;
+    const markers = sourceRows.filter((row) => row.kind === 'content_policy_refusal');
+    expect(markers).toHaveLength(1);
+    const marker = markers[0]!;
     const privateMarker = parseCanonicalContentPolicyRefusal(marker.content);
-    expect(privateMarker).toEqual({
-      version: 2,
+    const publicMetadata = {
       type: 'content_policy_refusal',
       source_input_id: childInputs[0]!.inputId,
-      candidate: childInputs[1]!.routePass.kind === 'pinned-content-policy-retry' && childInputs[1]!.routePass.candidate,
-      provider_response: secondBody,
-      public_response_override: publicSecond,
-    });
-    expect(readProviderExchangeEntries(projectRoot, sessionId).map(({ data }) => data)).toMatchObject(
+      candidate,
+    };
+    expect(privateMarker).toEqual({ version: 3, ...publicMetadata, provider_response: bodies[1] });
+    expect(marker.content).not.toContain(privateValues[0]);
+    const exchanges = readProviderExchangeEntries(projectRoot, sessionId).map(({ data }) => data);
+    expect(exchanges).toMatchObject(
       [0, 1].map((attempt_index) => ({
         attempt_index, source_input_id: childInputs[0]!.inputId,
-        payload: { status: 'error', terminal_conversation_output_id: marker.id, response_status: 400 },
+        payload: {
+          status: 'error', terminal_conversation_output_id: marker.id, response_status: status,
+          provider: candidate.provider, model: candidate.model,
+          transport: route === 'http' ? 'generic' : 'codex',
+          error: { message: route === 'http' ? `LLM request failed (HTTP 400): safe refusal prose ${attempt_index + 1}` : 'OpenAI Codex stream error: content_filter' },
+        },
       })),
     );
-    const reopened = new AgentOperatorReadModelService(projectRoot, testAutonomousCompaction.workflows, () => new Map());
+    const reopened = new AgentOperatorReadModelService(projectRoot, workflows, () => new Map());
     const publicEntry = reopened.getConversation(sessionId).entries.find(({ id }) => id === marker.id)!;
-    expect(parseCanonicalContentPolicyRefusal(publicEntry.content)).toEqual({
-      ...privateMarker, provider_response: publicSecond, public_response_override: null,
-    });
+    expect(JSON.parse(publicEntry.content)).toEqual(publicMetadata);
+    const publicObjects = [publicEntry, ...exchanges.map(({ payload }) => projectProviderExchange(payload))];
+    for (const object of publicObjects) {
+      for (const value of [...privateValues, ...bodies, 'provider_response', 'public_response_override'])
+        expect(JSON.stringify(object)).not.toContain(value);
+    }
     expect(parentResult).toEqual({
       success: true,
       data: {

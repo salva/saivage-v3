@@ -120,7 +120,7 @@ describe('last agent-round tail selection through real publication', () => {
   const refused = (): ReturnType<typeof recordingProvider> => {
     const recorded = recordingProvider();
     recorded.provider.completeTurn = jest.fn(async (input) => {
-      throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) });
+      throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) });
     });
     return recorded;
   };
@@ -234,7 +234,7 @@ describe('last agent-round tail selection through real publication', () => {
     const recorded = recordingProvider([outcome === 'invalid' ? ' ' : 'HUGE'.repeat(4_000)]);
     let providerFailure: ProviderTurnFailure | null = null;
     if (outcome === 'refusal' || outcome === 'capacity') {
-      providerFailure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: outcome === 'refusal' ? new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '', publicResponseOverride: null }) : new LlmRequestError({ kind: 'input_context_exhausted', provider: 'test', status: 400, message: 'capacity' }) });
+      providerFailure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: outcome === 'refusal' ? new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'cyber_policy', providerResponse: '' }) : new LlmRequestError({ kind: 'input_context_exhausted', provider: 'test', status: 400, message: 'capacity' }) });
       recorded.provider.completeTurn = async () => { throw providerFailure; };
     }
     const result = run(root, 0, 'compact_straddler', 'local_exact_admission', recorded);

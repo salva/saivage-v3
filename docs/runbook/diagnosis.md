@@ -201,12 +201,20 @@ Content-policy pin preflights only the refusing candidate; ineligible/oversize p
 terminates without local compaction, wait, substitution or I/O. Only confirmed
 overload repeats identical admitted bytes; every other pin failure, including
 context/timeout, is terminal without authoritative recovery/failover/third request.
-A second refusal yields typed BLOCKED. Its marker selects the exact second
-response privately and carries the attempt-computed public view for later
-inspection; the displayed conversation uses synthetic text, not that body.
-Exchange rows retain safe attempt evidence and linkage, not private request
-or response bodies. A later ordinarily authorized tool/plaintext
-continuation is a fresh logical input with original ordinary chain, not another pin.
+A second refusal yields typed BLOCKED. Follow its evidence locator to the fixed
+notice. Raw conversation data for the original marker contains only its type, source input
+ID and candidate (provider, account label or null, model). The marker retains the
+parser-selected second response privately (empty under image suppression), with
+no copy for display. An inherited notice after compaction is not original marker
+metadata.
+
+Use linked provider exchanges for independent attempt evidence. Newly classified
+refusals retain actual status and attribution: non-OK HTTP can show a bounded
+direct `error.message`; Codex can show the terminal prefix, code and direct string
+message; Responses can show its fixed prefix and direct error message. Missing
+or omitted detail does not fall back to a serialized body. A later ordinarily
+authorized tool/plaintext continuation is a fresh logical input with the
+original ordinary chain, not another pin.
 
 Summary work is <=16 logical calls and one correction, not64 wire attempts. Confirmed
 overload repeats packed bytes/summary UUID inside one call, not a completed fold or

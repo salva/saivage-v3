@@ -112,7 +112,7 @@ it('distinguishes established empty and required absent conversations', () => {
   expect(() => readWorkGcConversation(root, 'agent:absent:project')).toThrow();
   expect(readWorkGcConversation(root, 'agent:absent:project', true).horizon).toBeNull();
 });
-it.each(['index', 'envelope', 'genesis'] as const)('refuses a format-13 selected conversation %s without truncating', part => {
+it.each([13, 14].flatMap(version => (['index', 'envelope', 'genesis'] as const).map(part => ({ version, part }))))('refuses a format-$version selected conversation $part without truncating', ({ version, part }) => {
   const root = fixture(); compactWorkGcCard(root, TEST_WORKFLOWS);
   const session = 'agent:planner:project';
   const current = readCurrentConversationSegment(root, session)!;
@@ -120,9 +120,9 @@ it.each(['index', 'envelope', 'genesis'] as const)('refuses a format-13 selected
     ? cardConversationVersionIndexFile(root, 'project', 'planner')
     : cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
   const artifact = JSON.parse(readFileSync(path, 'utf8'));
-  if (part === 'index') artifact.format_version = 13;
-  else if (part === 'envelope') artifact.version = 13;
-  else artifact.rows[0].format_version = 13;
+  if (part === 'index') artifact.format_version = version;
+  else if (part === 'envelope') artifact.version = version;
+  else artifact.rows[0].format_version = version;
   const bytes = `${JSON.stringify(artifact)}\n`;
   // Replace the fixture artifact, not the linked previous inode.
   if (part === 'index') unlinkSync(path);

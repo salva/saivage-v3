@@ -145,7 +145,7 @@ describe('OpenAI Codex adapter and runner context failure evidence', () => {
       kind: 'content_policy',
       provider: 'openai-codex',
       status: 403,
-      message: `LLM request failed (HTTP 403): ${bodyText}`,
+      message: 'LLM request failed (HTTP 403): blocked by policy',
       providerResponse: bodyText,
     });
   });

@@ -339,7 +339,6 @@ function rejectedChatCompletion(
           status,
           message,
           providerResponse: '',
-          publicResponseOverride: null,
         })
       : new LlmRequestError({ kind, provider: candidate.provider, status, message });
   return new ProviderTurnFailure({
