@@ -7,7 +7,7 @@ import type { McpToolsReadModelProvider } from '../../mcp/manager-api.js';
 import type { RuntimeApplication } from '../../application/index.js';
 import type { ProviderRoutingReadModel } from '../../agents/execution-api.js';
 import type { CardService } from '../../cards/store-api.js';
-import type { buildServerAvailability } from '../availability.js';
+import type { buildServerAvailability, ServerAvailabilityAudience } from '../availability.js';
 import type { ContractRequestContext } from '../contract-runtime.js';
 import type { RestartCapability } from '../../contracts/index.js';
 import type { ResolvedConfigAuthority } from '../../config/index.js';
@@ -25,7 +25,9 @@ export function defineOperatorContractHandlers<
 } {
   return handlers;
 }
-type OperatorServerAvailabilityProvider = () => ReturnType<typeof buildServerAvailability>;
+type OperatorServerAvailabilityProvider = (
+  audience: ServerAvailabilityAudience,
+) => ReturnType<typeof buildServerAvailability>;
 
 export interface OperatorProjectContext {
   projectRoot: string;

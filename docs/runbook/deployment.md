@@ -158,8 +158,21 @@ rules or expose a wildcard listener.
 
 ## Authentication and public docs
 
-`/health` and `/health/ready` are public registry-owned health contracts. All operator
-`/api/*` resources—including redacted config, Doctor, events, processes and Debug—use
+`/health` and `/health/ready` are public registry-owned health contracts. Use
+`GET /health/ready` to check component states in `serverAvailability.components`:
+HTTP 200 and `status: 'ready'` do not mean every component is available.
+Readiness reports failed status reads with fixed summaries, even if you send
+an `Authorization` header.
+
+For diagnostic detail, check `serverAvailability` in a successful
+`GET /api/runtime/status` response. This is a fresh observation, not a lookup
+of the earlier readiness failure. The endpoint reads runtime status again
+after checking availability; if that second read fails, the endpoint can
+return HTTP 500 instead of availability. In that case, try `GET /api/state`
+and check `serverAvailability` if it succeeds. Both routes require operator
+admission as described below.
+
+All operator `/api/*` resources—including redacted config, Doctor, events, processes and Debug—use
 the published auth mode: bearer sends `Authorization: Bearer …`; deliberately disabled
 mode sends no Authorization. Never put tokens in URLs. Authentication precedes request
 validation/handler work. WebSocket is observation-only with its separate ticket flow;

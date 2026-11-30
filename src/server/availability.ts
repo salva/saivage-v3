@@ -10,6 +10,8 @@ interface ServerAvailabilityInputs {
   mcpManager: McpStatusProvider;
 }
 
+export type ServerAvailabilityAudience = 'public-readiness' | 'operator';
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -33,7 +35,10 @@ function diagnostic(code: string, error: unknown, projectRoot: string) {
   };
 }
 
-export function buildServerAvailability(inputs: ServerAvailabilityInputs): ServerAvailability {
+export function buildServerAvailability(
+  inputs: ServerAvailabilityInputs,
+  audience: ServerAvailabilityAudience,
+): ServerAvailability {
   const generatedAt = nowIso();
   const checkedAt = generatedAt;
 
@@ -52,7 +57,9 @@ export function buildServerAvailability(inputs: ServerAvailabilityInputs): Serve
       state: 'degraded',
       source: 'runtime-application',
       checkedAt,
-      diagnostic: diagnostic('runtime-status-read-failed', error, inputs.projectRoot),
+      diagnostic: audience === 'public-readiness'
+        ? { code: 'runtime-status-read-failed', summary: 'Runtime status read failed.' }
+        : diagnostic('runtime-status-read-failed', error, inputs.projectRoot),
     };
   }
 
@@ -76,7 +83,9 @@ export function buildServerAvailability(inputs: ServerAvailabilityInputs): Serve
       state: 'unknown',
       source: 'mcp-manager',
       checkedAt,
-      diagnostic: diagnostic('mcp-status-read-failed', error, inputs.projectRoot),
+      diagnostic: audience === 'public-readiness'
+        ? { code: 'mcp-status-read-failed', summary: 'MCP status read failed.' }
+        : diagnostic('mcp-status-read-failed', error, inputs.projectRoot),
     };
   }
 

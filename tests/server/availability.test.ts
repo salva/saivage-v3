@@ -18,7 +18,7 @@ describe('buildServerAvailability', () => {
       getStatus: () => [{ status: 'running' }],
     } as unknown as ServerAvailabilityInputs['mcpManager'];
 
-    const availability = buildServerAvailability({ projectRoot: '/workspace/project', runtimeApplication, mcpManager });
+    const availability = buildServerAvailability({ projectRoot: '/workspace/project', runtimeApplication, mcpManager }, 'operator');
     const parsed = ServerAvailabilitySchema.parse(availability);
     const runtime = parsed.components.runtime;
 
@@ -36,5 +36,46 @@ describe('buildServerAvailability', () => {
     expect(summary).toHaveLength(180);
     expect(summary.endsWith('...')).toBe(true);
     expect(parsed.components.mcp).toMatchObject({ state: 'available', source: 'mcp-manager' });
+  });
+
+  it('uses fixed readiness diagnostics and retains distinguishing operator detail for both observations', () => {
+    const failure = new Error('runtime sample detail');
+    failure.name = 'SampleRuntimeError';
+    const inputs: ServerAvailabilityInputs = {
+      projectRoot: '/workspace/project',
+      runtimeApplication: {
+        runtimeApi: { getStatus: () => { throw failure; } },
+      } as unknown as ServerAvailabilityInputs['runtimeApplication'],
+      mcpManager: {
+        getStatus: () => { throw 'MCP sample detail'; },
+      },
+    };
+
+    const readiness = ServerAvailabilitySchema.parse(buildServerAvailability(inputs, 'public-readiness'));
+    expect(readiness.components).toEqual({
+      api: { state: 'available', source: 'health-check', checkedAt: readiness.generatedAt },
+      runtime: {
+        state: 'degraded',
+        source: 'runtime-application',
+        checkedAt: readiness.generatedAt,
+        diagnostic: { code: 'runtime-status-read-failed', summary: 'Runtime status read failed.' },
+      },
+      mcp: {
+        state: 'unknown',
+        source: 'mcp-manager',
+        checkedAt: readiness.generatedAt,
+        diagnostic: { code: 'mcp-status-read-failed', summary: 'MCP status read failed.' },
+      },
+    });
+
+    const operator = ServerAvailabilitySchema.parse(buildServerAvailability(inputs, 'operator'));
+    expect(operator.components.runtime.diagnostic).toEqual({
+      code: 'runtime-status-read-failed',
+      summary: 'SampleRuntimeError: runtime sample detail',
+    });
+    expect(operator.components.mcp.diagnostic).toEqual({
+      code: 'mcp-status-read-failed',
+      summary: 'Error: MCP sample detail',
+    });
   });
 });

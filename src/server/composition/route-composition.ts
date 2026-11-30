@@ -4,7 +4,7 @@ import type { CardService } from '../../cards/store-api.js';
 import type { McpManager } from '../../mcp/manager-api.js';
 import type { LiveSyncSocket } from '../live-sync-socket.js';
 import type { RestartCapability } from '../../contracts/index.js';
-import { buildServerAvailability } from '../availability.js';
+import { buildServerAvailability, type ServerAvailabilityAudience } from '../availability.js';
 import { registerOperatorContractRoutes } from '../routes/operator-contracts.js';
 import { registerWebSocket } from '../websocket.js';
 import type { AuthPolicy } from '../auth-policy.js';
@@ -29,12 +29,15 @@ export function registerServerRoutes(options: {
   workflows: CompiledRuntimeWorkflows;
   fatalPort: ApplicationFatalPort;
 }): void {
-  const serverAvailabilityProvider = () =>
-    buildServerAvailability({
-      projectRoot: options.projectRoot,
-      runtimeApplication: options.runtimeApplication,
-      mcpManager: options.mcpManager,
-    });
+  const serverAvailabilityProvider = (audience: ServerAvailabilityAudience) =>
+    buildServerAvailability(
+      {
+        projectRoot: options.projectRoot,
+        runtimeApplication: options.runtimeApplication,
+        mcpManager: options.mcpManager,
+      },
+      audience,
+    );
 
   registerOperatorContractRoutes({
     fastify: options.fastify,

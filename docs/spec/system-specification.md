@@ -2568,11 +2568,22 @@ The public built web SPA, documentation site, and their static assets are HTTP r
 These builds belong to the Saivage package, not the managed project's working directory.
 `GET /docs` redirects exactly once with status 302 and `Location: /docs/`; `GET /docs/` serves the built documentation landing page.
 When the documentation build is absent, documentation paths return 404 rather than web SPA content.
-Once the server is booted, readiness unconditionally returns 200 `{status:'ready',serverAvailability}`.
-Readiness, runtime get-state, and the shared runtime status/Pause/Resume success response require concrete `serverAvailability`; omission is a response-contract failure.
-Runtime-status observation failure produces the degraded member of the [exact availability vocabulary](#exact-availability-vocabulary) rather than an unavailable server.
-The complete state and component-source lists are declaration-level contracts in that block.
+Readiness success is HTTP 200 with `{status:'ready',serverAvailability}`, including when either component status read fails and the failure is caught in the availability check.
+The readiness contract separately declares HTTP 500 with `UnexpectedInternalServerErrorSchema`.
+The success responses for readiness, `runtime.getState`, `runtime.status`, `runtime.pause`, and `runtime.resume` require concrete `serverAvailability`; omission is a response-contract failure.
+All use `ServerAvailabilitySchema`: `generatedAt` and `components` (`api`, `runtime`, `mcp`), with `state`, `source`, `checkedAt`, and optional `diagnostic` (`code`, `summary`) for each component.
+The complete state and component-source lists are in the [exact availability vocabulary](#exact-availability-vocabulary).
+
+`GET /health/ready` uses the public projection regardless of the `Authorization` header. A caught component-status failure uses a fixed diagnostic without exception text:
+
+| Failed status read | `state` | `source` | `diagnostic.code` | `diagnostic.summary` |
+| --- | --- | --- | --- | --- |
+| Runtime | `degraded` | `runtime-application` | `runtime-status-read-failed` | `Runtime status read failed.` |
+| MCP | `unknown` | `mcp-manager` | `mcp-status-read-failed` | `MCP status read failed.` |
+
+In successful responses from `runtime.getState`, `runtime.status`, `runtime.pause`, and `runtime.resume`, `serverAvailability` reports those observation failures with the same states, sources, and codes, but retains bounded, whitespace-normalized summaries with path masking.
 Null runtime state and stopped runtime status remain valid.
+
 Every `/api/*` operator contract requires operator-session admission through the shared policy and explicitly declares the shared unauthorized response in the [exact shared operator error contracts](#exact-shared-operator-error-contracts).
 Ordinary deployments require bearer authentication.
 With `SAIVAGE_API_TOKEN` configured, only the exact bearer header admits the request; rejection occurs before request validation or handler work.

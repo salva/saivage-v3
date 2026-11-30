@@ -53,11 +53,11 @@ export function buildRuntimeCardOperatorContractHandlers(
       body: { status: 'ok', version: SAIVAGE_VERSION, project: 'saivage-v3' },
     }),
     'health.readiness': () => {
-      const serverAvailability = options.serverAvailabilityProvider();
+      const serverAvailability = options.serverAvailabilityProvider('public-readiness');
       return { body: { status: 'ready', serverAvailability } };
     },
     'runtime.getState': () =>
-      getCardsReadModel().getRuntimeState(options.serverAvailabilityProvider()),
+      getCardsReadModel().getRuntimeState(options.serverAvailabilityProvider('operator')),
     'runtime.contentPolicy': () => ({ body: buildContentPolicyReadModel(projectRoot) }),
     'cards.children': ({ params }) => getCardsReadModel().getChildren(params.id),
     'cards.get': ({ params }) => getCardsReadModel().getCard(params.id),
@@ -77,7 +77,7 @@ export function buildRuntimeCardOperatorContractHandlers(
       return {
         body: buildRuntimeStatusReadModel({
           runtimeApi: options.runtimeApplication.runtimeApi,
-          serverAvailability: options.serverAvailabilityProvider(),
+          serverAvailability: options.serverAvailabilityProvider('operator'),
           restartCapability: options.restartCapability,
           oversight: options.runtimeApplication.getOversightStatus(),
         }),
@@ -98,7 +98,7 @@ export function buildRuntimeCardOperatorContractHandlers(
       const response = {
         body: buildRuntimeStatusReadModel({
           runtimeApi: options.runtimeApplication.runtimeApi,
-          serverAvailability: options.serverAvailabilityProvider(),
+          serverAvailability: options.serverAvailabilityProvider('operator'),
           restartCapability: options.restartCapability,
           oversight: options.runtimeApplication.getOversightStatus(),
         }),
@@ -130,7 +130,7 @@ export function buildRuntimeCardOperatorContractHandlers(
       const response = {
         body: buildRuntimeStatusReadModel({
           runtimeApi: options.runtimeApplication.runtimeApi,
-          serverAvailability: options.serverAvailabilityProvider(),
+          serverAvailability: options.serverAvailabilityProvider('operator'),
           restartCapability: options.restartCapability,
           oversight: options.runtimeApplication.getOversightStatus(),
         }),

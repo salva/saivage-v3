@@ -7,6 +7,7 @@ import { operatorApiContracts } from '../../src/contracts/operator-api.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
 import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
+import type { OperatorAvailabilityContext } from '../../src/server/routes/operator-handler-context.js';
 import { buildRuntimeCardOperatorContractHandlers } from '../../src/server/routes/operator-runtime-card-handlers.js';
 import { createEventLog } from '../../src/observability/index.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
@@ -25,6 +26,9 @@ describe('runtime-control route request contracts', () => {
   const stopProject = jest.fn(async () => ({ status: 'stopped' as const, contained: true }));
   const schedule = jest.fn();
   const acknowledge = jest.fn(async () => {});
+  const serverAvailabilityProvider = jest.fn<OperatorAvailabilityContext['serverAvailabilityProvider']>(
+    () => serverAvailability,
+  );
   const observedHeaders: Array<Record<string, string | string[] | undefined>> = [];
   let projectRoot: string;
 
@@ -34,6 +38,7 @@ describe('runtime-control route request contracts', () => {
     stopProject.mockClear();
     schedule.mockClear();
     acknowledge.mockClear();
+    serverAvailabilityProvider.mockClear();
     observedHeaders.length = 0;
     projectRoot = mkdtempSync(join(tmpdir(), 'operator-runtime-routes-'));
     initProjectTree(projectRoot);
@@ -59,7 +64,7 @@ describe('runtime-control route request contracts', () => {
       projectRoot,
       cardStore,
       runtimeApplication,
-      serverAvailabilityProvider: () => serverAvailability,
+      serverAvailabilityProvider,
       restartCapability: { available: true, port: { schedule, acknowledge } },
     });
     new ContractRuntime({ authPolicy: new AuthPolicy({ apiToken: 'route-token' }), eventLogger: createEventLog(projectRoot), fatalPort: testApplicationFatalPort }).mount(fastify, operatorApiContracts, handlers);
@@ -112,6 +117,11 @@ describe('runtime-control route request contracts', () => {
 
     expect(response.statusCode).toBe(200);
     expect(control).toHaveBeenCalledWith();
+    if (url === '/api/runtime/stop-project') {
+      expect(serverAvailabilityProvider).not.toHaveBeenCalled();
+    } else {
+      expect(serverAvailabilityProvider.mock.calls).toEqual([['operator']]);
+    }
     expect(new EventQueryService(projectRoot).queryEvents().events).toEqual([expect.objectContaining({ kind: 'operator_runtime_control', result: expect.objectContaining({ outcome: 'returned' }) })]);
     expect(observedHeaders.at(-1)).toMatchObject({ authorization: 'Bearer route-token', accept: 'application/json', 'x-runtime-test': 'ordinary' });
     expect(observedHeaders.at(-1)).not.toHaveProperty('content-type');
