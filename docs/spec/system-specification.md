@@ -2585,8 +2585,10 @@ In successful responses from `runtime.getState`, `runtime.status`, `runtime.paus
 Null runtime state and stopped runtime status remain valid.
 
 Every `/api/*` operator contract requires operator-session admission through the shared policy and explicitly declares the shared unauthorized response in the [exact shared operator error contracts](#exact-shared-operator-error-contracts).
+After routing, and only if inherited hooks such as the server-closing hook have not already ended the request, the matched operator-session route evaluates the policy once in its route-local `onRequest` hook using the routed query.
+Ordinary denial sends HTTP 401 with exactly `{"error":"Unauthorized","statusCode":401}` before `preParsing`, body parsing, request-schema validation, or operation work.
 Ordinary deployments require bearer authentication.
-With `SAIVAGE_API_TOKEN` configured, only the exact bearer header admits the request; rejection occurs before request validation or handler work.
+With `SAIVAGE_API_TOKEN` configured, only the exact bearer header admits the request, and a `token` query parameter causes denial even with a valid bearer header.
 Set-but-blank and leading- or trailing-whitespace values fail startup rather than silently disabling authentication or starting a server whose configured token cannot be presented unchanged by the bearer protocol.
 Authentication-disabled mode is supported only when deployment-owned external isolation limits exposure to trusted origins. In this mode shared operator-session admission permits headerless requests, but operation-specific requirements still apply: [`runtime.gcWorkStatus`](#online-work-gc-status) returns 403 rather than exposing diagnostics.
 Saivage neither establishes nor detects that isolation.
@@ -2681,10 +2683,12 @@ Agent detail/conversation absence is exactly `{error:'Agent session not found'}`
 Process observations use `running | exited | failed | killed | unavailable`;
 unavailable is evidence/authority loss, not a successful terminal process result.
 
-Each request computes one response descriptor inside one complete pre-send `ContractRuntime` boundary.
-The ordered phases are authentication evaluation, request-schema execution and transformation, handler preparation/execution, exact declared response-schema execution, and contract-violation publication.
-Ordinary authentication denial and request rejection remain declared 401 and 400 outcomes.
-A throw in a pre-send phase instead selects the unexpected-internal variant in the [exact shared operator error contracts](#exact-shared-operator-error-contracts) and logs only the fixed operation plus `auth_evaluation_failed`, `request_validation_failed`, `handler_failed`, or `response_validation_failed`.
+An admitted request can still fail body decoding before the contract handler is entered. Fastify owns those errors; they are not declared operation results and do not become generic operator error data in the browser.
+Once Fastify passes the decoded inputs to the handler, `ContractRuntime` validates and transforms the declared params, query, and body before preparing or invoking the operation. Ordinary request-schema rejection returns the declared 400 `ValidationError` with issues, not a Fastify decoding error.
+The early 401 and handler response candidates share exact status-local response validation, contract-violation publication on mismatch, failure normalization, and the ordinary final send. The non-streaming send stays outside the pre-send computation catch.
+Publication uncertainty takes immediate fatal precedence, without an ordinary failure log or response. An already-fatal stream bypasses failure normalization.
+A handler-phase `WorkGcBusyError` maps to the work-GC busy response under the declared 409 schema when the operation declares one.
+Other unexpected nonfatal failures in pre-send computation select the opaque 500 unexpected-internal variant in the [exact shared operator error contracts](#exact-shared-operator-error-contracts) and log only the fixed operation plus `auth_evaluation_failed`, `request_validation_failed`, `handler_failed`, or `response_validation_failed`, with the identity exception below.
 Only after complete params, query, and body admission may the declared canonical card or conversation-session identity be copied from parsed params into that log. This scalar is captured before handler invocation without another grammar check; incomplete admission has no failure identity. Exception objects, text, request data, response data, and schema issues are excluded.
 Fastify request logs retain request ID, method, host, remote address/port, and the other standard request metadata, but serialize the URL only through the path before the first `?`; routing and query parsing still receive the complete URL.
 WebSocket tickets and all other query contents therefore never enter request logs.

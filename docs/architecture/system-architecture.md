@@ -1873,14 +1873,30 @@ Recorded selection/prepared request is not provider perception.
 REST is authoritative; WebSocket carries lossy exact-resource freshness hints.
 `operatorApiContracts` is the sole GET/POST request/status-response/auth registry,
 shared by backend and web through operation-indexed types, not generated clients.
-Only liveness/readiness are registry-public; API is operator-session. Auth precedes
-request validation. `ContractRuntime` admits params/query/body, projects allowlisted
-validated identity, invokes narrow handler, validates exact declared status and sends
-one descriptor outside its catch. Handler has headers/finish hook, no status/send.
-Unexpected pre-send errors produce fixed-safe 500 plus phase log; final transport/serializer
-failures belong to Fastify. Undeclared/malformed browser responses fail before store/
-auth signaling. Query-free Pino request URL avoids ticket logs. Static SPA/docs and
-ticket-or-disabled observation WS are separate boundaries; no socket submits work.
+Only liveness/readiness are registry-public; API is `operator-session`. At mount
+time, `ContractRuntime` uses `contract.auth` to attach a route-local `onRequest`
+hook only to `operator-session` routes. On a match, routing and inherited hooks
+such as the closing check run first and may end the request. If reached, the
+route hook evaluates the shared policy once with the routed query; ordinary
+denial returns the declared 401 before `preParsing` or body decoding. CORS
+preflights, public and static routes, unmatched paths, observation WS, and the
+separate Analyst MCP listener are outside this admission hook.
+Fastify owns decoding errors after admission and before handler entry; they are
+not operation results. On decoded inputs, `ContractRuntime` validates and
+transforms params/query/body, returns the declared 400 with issues for ordinary
+schema rejection, and projects allowlisted failure identity only after complete
+schema admission, before invoking the narrow handler. Handler has headers/finish
+hook, no status/send. Early denial and handler candidates share exact status-local
+validation, mismatch evidence, failure normalization, and the ordinary final
+send. Publication uncertainty goes immediately to the fatal boundary without an
+ordinary failure log or response; an already-fatal stream bypasses normalization.
+A handler-phase `WorkGcBusyError` maps to the declared 409 when present. Other
+unexpected nonfatal pre-send computation failures produce an opaque 500 and
+phase log. Non-streaming sends stay outside the computation catch, so final
+transport/serializer failures belong to Fastify. Undeclared/malformed browser
+responses fail before store/auth signaling. Query-free Pino request URL avoids
+ticket logs. Static SPA/docs and ticket-or-disabled observation WS are separate
+boundaries; no socket submits work.
 
 ### Source-adjacent egress
 

@@ -55,9 +55,68 @@ describe('ContractRuntime app-log ownership', () => {
     await fastify.close();
 
     expect(response.statusCode).toBe(401);
-    expect(response.json()).toMatchObject({ error: 'Unauthorized' });
+    expect(response.json()).toEqual({ error: 'Unauthorized', statusCode: 401 });
     expect(validate).toHaveBeenCalledTimes(1);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('validates the early 401 and preserves mismatch publication boundaries (fatal=%s)', async (fatal) => {
+    let onRequest: ((request: unknown, reply: unknown) => Promise<unknown>) | undefined;
+    const fastify = { route: (route: { onRequest: typeof onRequest }) => { onRequest = route.onRequest; } } as unknown as FastifyInstance;
+    const base = runtimeCardsOperatorApiContracts['cards.get'];
+    const route = {
+      ...base,
+      response: { ...base.response, 401: z.object({ error: z.literal('Other response') }).strict() },
+    };
+    const publicationError = new PublicationOutcomeUnknownError();
+    const publicationOutcomeUnknown = jest.fn((_error: PublicationOutcomeUnknownError): never => {
+      throw testApplicationFatalDelivery;
+    });
+    const appendEventPrepared = jest.fn((_prepare: () => unknown) => {
+      if (fatal) throw publicationError;
+    });
+    const handler = jest.fn(() => {
+      throw new Error('Denied request reached the handler.');
+    });
+    new ContractRuntime({
+      authPolicy: new AuthPolicy({ apiToken: 'required-token' }),
+      eventLogger: { appendEventPrepared } as never,
+      fatalPort: { publicationOutcomeUnknown },
+    }).mount(fastify, { operation: route }, { operation: handler });
+    const request = { params: { id: 'card-a' }, query: {}, headers: {}, log: { error: jest.fn() } };
+    const send = jest.fn();
+    const reply = { status: jest.fn(() => ({ send })), header: jest.fn() };
+
+    if (fatal) {
+      await expect(onRequest!(request, reply)).rejects.toBe(testApplicationFatalDelivery);
+      expect(publicationOutcomeUnknown.mock.calls).toEqual([[publicationError]]);
+      expect(request.log.error).not.toHaveBeenCalled();
+      expect(reply.header).not.toHaveBeenCalled();
+      expect(reply.status).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } else {
+      await onRequest!(request, reply);
+      expect(publicationOutcomeUnknown).not.toHaveBeenCalled();
+      expect(request.log.error.mock.calls).toEqual([[
+        { operation: 'cards.get', failureCode: 'response_validation_failed' },
+        'Operator contract operation failed',
+      ]]);
+      expect(reply.status.mock.calls).toEqual([[500]]);
+      expect(send.mock.calls).toEqual([[{ error: 'InternalServerError', message: 'Internal server error' }]]);
+    }
+    expect(handler).not.toHaveBeenCalled();
+    expect(appendEventPrepared).toHaveBeenCalledTimes(1);
+    if (!fatal) {
+      expect(appendEventPrepared.mock.calls[0]![0]()).toEqual({
+        kind: 'runtime_actionable_error',
+        actionable_error: {
+          code: 'contract_response_violation',
+          message: 'Operator contract response validation failed.',
+          nextAction: 'Fix the route handler to return the declared contract response shape.',
+          currentState: { operation: 'cards.get', statusCode: 401, failureCode: 'response_validation_failed' },
+        },
+      });
+    }
   });
 
   it('appends an actionable error and returns the existing contract failure', async () => {

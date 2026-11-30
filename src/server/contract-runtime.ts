@@ -1,8 +1,7 @@
-import type { FastifyInstance, FastifyRequest, RouteOptions } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteOptions } from 'fastify';
 import type { z } from 'zod';
 import type { AuthPolicy } from './auth-policy.js';
 import type { EventLog } from '../observability/index.js';
-import { throwIfPublicationOutcomeUnknown } from '../contracts/index.js';
 import { WorkGcBusyError, WORK_GC_BUSY_ERROR } from '../contracts/index.js';
 import {
   UNEXPECTED_INTERNAL_SERVER_ERROR,
@@ -74,7 +73,6 @@ type FailureCode =
 
 type SafeFailureIdentity = { sessionId: string } | { cardId: string } | Record<never, never>;
 type ResponseDescriptor = { statusCode: number; body: unknown };
-const RESPONSE_CONTRACT_VIOLATION = Symbol('response-contract-violation');
 
 function zodIssues(error: z.ZodError): Array<{ path: string; message: string }> {
   return error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
@@ -90,10 +88,6 @@ function validationErrorBody(
     message: `${operationId} ${target} did not match the operator API contract`,
     issues: zodIssues(error),
   };
-}
-
-function unauthorizedBody(): Record<string, unknown> {
-  return { error: 'Unauthorized', statusCode: 401 };
 }
 
 export class ContractRuntime {
@@ -128,37 +122,19 @@ export class ContractRuntime {
     const route: RouteOptions = {
       method: contract.method,
       url: contract.path,
+      ...this.admissionOptions(contract),
       handler: async (request, reply) => {
-        let failureCode: FailureCode = 'auth_evaluation_failed';
+        let failureCode: FailureCode = 'request_validation_failed';
         let safeIdentity: SafeFailureIdentity = {};
         let final: ResponseDescriptor;
         let activeStream: ContractFrameStream | undefined;
 
         try {
-          let candidate: ResponseDescriptor | undefined;
-
-          failureCode = 'auth_evaluation_failed';
-          switch (contract.auth) {
-            case 'public':
-              break;
-            case 'operator-session': {
-              const authResult = this.authPolicy.validateHttpRequest(request);
-              if (!authResult.ok) candidate = { statusCode: 401, body: unauthorizedBody() };
-              break;
-            }
-            default:
-              assertNever(contract.auth);
-          }
-
-          let parsed: ParsedContractRequest<TContract> | undefined;
-          if (!candidate) {
-            failureCode = 'request_validation_failed';
-            const parsedResult = this.parseRequest(contract, request);
-            if (!parsedResult.ok) candidate = { statusCode: 400, body: parsedResult.body };
-            else parsed = parsedResult;
-          }
-
-          if (!candidate && parsed) {
+          const parsed = this.parseRequest(contract, request);
+          let candidate: ResponseDescriptor;
+          if (!parsed.ok) {
+            candidate = { statusCode: 400, body: parsed.body };
+          } else {
             failureCode = 'handler_failed';
             safeIdentity = this.projectFailureIdentity(contract, parsed);
             const replyCapability: ContractPreSendReply = {
@@ -197,66 +173,112 @@ export class ContractRuntime {
             candidate = { statusCode: result.statusCode ?? 200, body: result.body };
           }
 
-          if (!candidate) throw new Error('Contract operation produced no response descriptor.');
-
           failureCode = 'response_validation_failed';
-          const schema = contract.response[candidate.statusCode];
-          const parsedResponse = schema?.safeParse(candidate.body);
-          if (!schema || !parsedResponse?.success) {
-            this.eventLogger.appendEventPrepared(() => ({
-              kind: 'runtime_actionable_error',
-              actionable_error: {
-                code: 'contract_response_violation',
-                message: 'Operator contract response validation failed.',
-                nextAction: 'Fix the route handler to return the declared contract response shape.',
-                currentState: {
-                  operation: contract.operationId,
-                  statusCode: candidate.statusCode,
-                  failureCode: 'response_validation_failed',
-                },
-              },
-            }));
-            failureCode = 'response_validation_failed';
-            throw RESPONSE_CONTRACT_VIOLATION;
-          }
-
-          final = {
-            statusCode: candidate.statusCode,
-            body:
-              contract.responseEncoding === 'binary' && candidate.statusCode === 200
-                ? Buffer.from(
-                    parsedResponse.data.buffer,
-                    parsedResponse.data.byteOffset,
-                    parsedResponse.data.byteLength,
-                  )
-                : parsedResponse.data,
-          };
+          final = this.validateResponse(contract, candidate);
         } catch (error) {
           if (activeStream?.fatal) throw error;
-          if (error instanceof PublicationOutcomeUnknownError)
-            this.fatalPort.publicationOutcomeUnknown(error);
-          throwIfPublicationOutcomeUnknown(error);
-          if (error instanceof WorkGcBusyError && contract.response[409]) {
-            final = { statusCode: 409, body: contract.response[409].parse(WORK_GC_BUSY_ERROR) };
-          } else {
-            request.log.error(
-              { operation: contract.operationId, failureCode, ...safeIdentity },
-              'Operator contract operation failed',
-            );
-            final = { statusCode: 500, body: UNEXPECTED_INTERNAL_SERVER_ERROR };
-          }
+          final = this.normalizeFailure(contract, request, error, failureCode, safeIdentity);
         }
 
-        if (contract.responseEncoding === 'binary' && final.statusCode === 200) {
-          reply.header('Cache-Control', 'no-store');
-          reply.header('X-Content-Type-Options', 'nosniff');
-        } else if (contract.responseEncoding === 'binary') {
-          reply.header('Content-Type', 'application/json');
-        }
-        return reply.status(final.statusCode).send(final.body);
+        return this.sendResponse(contract, reply, final);
       },
     };
     fastify.route(route);
+  }
+
+  private admissionOptions(contract: OperatorRouteContract): Pick<RouteOptions, 'onRequest'> {
+    switch (contract.auth) {
+      case 'public':
+        return {};
+      case 'operator-session':
+        return {
+          onRequest: async (request, reply) => {
+            let failureCode: FailureCode = 'auth_evaluation_failed';
+            let final: ResponseDescriptor;
+            try {
+              if (this.authPolicy.validateHttpRequest(request).ok) return;
+              failureCode = 'response_validation_failed';
+              final = this.validateResponse(contract, {
+                statusCode: 401,
+                body: { error: 'Unauthorized', statusCode: 401 },
+              });
+            } catch (error) {
+              final = this.normalizeFailure(contract, request, error, failureCode);
+            }
+            return this.sendResponse(contract, reply, final);
+          },
+        };
+      default:
+        return assertNever(contract.auth);
+    }
+  }
+
+  private validateResponse(
+    contract: OperatorRouteContract,
+    { statusCode, body }: ResponseDescriptor,
+  ): ResponseDescriptor {
+    const parsed = contract.response[statusCode]?.safeParse(body);
+    if (!parsed?.success) {
+      this.eventLogger.appendEventPrepared(() => ({
+        kind: 'runtime_actionable_error',
+        actionable_error: {
+          code: 'contract_response_violation',
+          message: 'Operator contract response validation failed.',
+          nextAction: 'Fix the route handler to return the declared contract response shape.',
+          currentState: {
+            operation: contract.operationId,
+            statusCode,
+            failureCode: 'response_validation_failed',
+          },
+        },
+      }));
+      throw new Error('Operator contract response validation failed.');
+    }
+
+    return {
+      statusCode,
+      body:
+        contract.responseEncoding === 'binary' && statusCode === 200
+          ? Buffer.from(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength)
+          : parsed.data,
+    };
+  }
+
+  private normalizeFailure(
+    contract: OperatorRouteContract,
+    request: FastifyRequest,
+    error: unknown,
+    failureCode: FailureCode,
+    safeIdentity: SafeFailureIdentity = {},
+  ): ResponseDescriptor {
+    if (error instanceof PublicationOutcomeUnknownError)
+      this.fatalPort.publicationOutcomeUnknown(error);
+    if (
+      failureCode === 'handler_failed' &&
+      error instanceof WorkGcBusyError &&
+      contract.response[409]
+    ) {
+      return { statusCode: 409, body: contract.response[409].parse(WORK_GC_BUSY_ERROR) };
+    }
+    request.log.error(
+      { operation: contract.operationId, failureCode, ...safeIdentity },
+      'Operator contract operation failed',
+    );
+    return { statusCode: 500, body: UNEXPECTED_INTERNAL_SERVER_ERROR };
+  }
+
+  private sendResponse(
+    contract: OperatorRouteContract,
+    reply: FastifyReply,
+    final: ResponseDescriptor,
+  ): FastifyReply {
+    if (contract.responseEncoding === 'binary' && final.statusCode === 200) {
+      reply.header('Cache-Control', 'no-store');
+      reply.header('X-Content-Type-Options', 'nosniff');
+    } else if (contract.responseEncoding === 'binary') {
+      reply.header('Content-Type', 'application/json');
+    }
+    return reply.status(final.statusCode).send(final.body);
   }
 
   private parseRequest<TContract extends OperatorRouteContract>(

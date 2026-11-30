@@ -150,27 +150,41 @@ describe('operator files and debug contract handlers', () => {
     expect(cardServiceProvider).not.toHaveBeenCalled();
   });
 
-  it('normalizes hostile Doctor authentication evaluation without route work', async () => {
+  it('normalizes a Doctor authentication evaluation exception without route work', async () => {
     const authPolicy = new AuthPolicy();
-    const failure = new Error('hostile auth');
-    jest.spyOn(authPolicy, 'validateHttpRequest').mockImplementation(() => { throw failure; });
-    const list = jest.fn();
-    const { handler, request, reply } = mountedDoctorHandler({
-      projectRoot,
-      cardServiceProvider: () => ({ list } as unknown as CardService),
-      authPolicy,
-      fatalPort: testApplicationFatalPort,
+    const validate = jest.spyOn(authPolicy, 'validateHttpRequest').mockImplementation(() => {
+      throw new Error('Synthetic policy failure');
     });
+    const error = jest.fn();
+    const app = Fastify({ logger: { level: 'silent' } });
+    try {
+      app.setChildLoggerFactory((logger, bindings, options) => {
+        const child = logger.child(bindings, options);
+        child.error = error;
+        return child;
+      });
+      const handlers = buildFilesDebugOperatorContractHandlers({
+        projectRoot, cardServiceProvider, configAuthority: createTestConfigAuthority(projectRoot), workflows: TEST_RUNTIME_WORKFLOWS,
+      });
+      new ContractRuntime({
+        authPolicy, eventLogger: createEventLog(projectRoot), fatalPort: testApplicationFatalPort,
+      }).mount(app, { 'debug.doctor': filesDebugOperatorApiContracts['debug.doctor'] }, {
+        'debug.doctor': handlers['debug.doctor'],
+      });
 
-    await handler(request, reply.value);
+      const response = await app.inject({ method: 'GET', url: '/api/debug/doctor' });
 
-    expect(list).not.toHaveBeenCalled();
-    expect(reply.status).toHaveBeenCalledWith(500);
-    expect(reply.send).toHaveBeenCalledWith({ error: 'InternalServerError', message: 'Internal server error' });
-    expect(request.log.error).toHaveBeenCalledWith(
-      { operation: 'debug.doctor', failureCode: 'auth_evaluation_failed' },
-      'Operator contract operation failed',
-    );
+      expect(validate).toHaveBeenCalledTimes(1);
+      expect(cardServiceProvider).not.toHaveBeenCalled();
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ error: 'InternalServerError', message: 'Internal server error' });
+      expect(error.mock.calls).toEqual([[
+        { operation: 'debug.doctor', failureCode: 'auth_evaluation_failed' },
+        'Operator contract operation failed',
+      ]]);
+    } finally {
+      await app.close();
+    }
   });
 
   it('accepts only the two coherent exact Doctor projections', () => {
@@ -194,7 +208,6 @@ describe('operator files and debug contract handlers', () => {
     const { handler, request, reply } = mountedDoctorHandler({
       projectRoot,
       cardServiceProvider: () => ({ list } as unknown as CardService),
-      authPolicy: new AuthPolicy(),
       fatalPort: testApplicationFatalPort,
     });
 
@@ -221,7 +234,6 @@ describe('operator files and debug contract handlers', () => {
     const { handler, request, reply, appendEventPrepared } = mountedDoctorHandler({
       projectRoot,
       cardServiceProvider: () => ({ list: () => { throw publicationError; } } as unknown as CardService),
-      authPolicy: new AuthPolicy(),
       fatalPort: { publicationOutcomeUnknown } satisfies ApplicationFatalPort,
     });
 
@@ -238,7 +250,6 @@ describe('operator files and debug contract handlers', () => {
     const { handler, request, reply } = mountedDoctorHandler({
       projectRoot,
       cardServiceProvider: () => ({ list: () => { throw new Error('inner'); } } as unknown as CardService),
-      authPolicy: new AuthPolicy(),
       fatalPort: testApplicationFatalPort,
     });
     const outerFailure = new Error('outer');
@@ -256,7 +267,6 @@ describe('operator files and debug contract handlers', () => {
     const { handler, request, reply, appendEventPrepared } = mountedDoctorHandler({
       projectRoot,
       cardServiceProvider: () => cards,
-      authPolicy: new AuthPolicy(),
       fatalPort: testApplicationFatalPort,
       doctorHandler: () => ({ body: { status: 'ok', checks: [], issues: [] } }),
     });
@@ -678,7 +688,6 @@ describe('operator files and debug contract handlers', () => {
 function mountedDoctorHandler(options: {
   projectRoot: string;
   cardServiceProvider: () => CardService;
-  authPolicy: AuthPolicy;
   fatalPort: ApplicationFatalPort;
   doctorHandler?: () => { body: unknown };
 }) {
@@ -699,7 +708,7 @@ function mountedDoctorHandler(options: {
     }),
     ...(options.doctorHandler ? { 'debug.doctor': options.doctorHandler } : {}),
   };
-  new ContractRuntime({ authPolicy: options.authPolicy, eventLogger: { appendEventPrepared } as never, fatalPort: options.fatalPort }).mount(
+  new ContractRuntime({ authPolicy: new AuthPolicy(), eventLogger: { appendEventPrepared } as never, fatalPort: options.fatalPort }).mount(
     fastify,
     filesDebugOperatorApiContracts,
     handlers as never,
