@@ -1,3 +1,28 @@
+import { isUtf8 } from 'node:buffer';
+
+export function decodeTextBuffer(buffer: Buffer): string | null {
+  if (!isUtf8(buffer)) return null;
+  const content = buffer.toString('utf8');
+  let scalarCount = 0;
+  let suspicious = 0;
+  for (const scalar of content) {
+    const codePoint = scalar.codePointAt(0)!;
+    if (codePoint === 0) return null;
+    scalarCount += 1;
+    if (
+      (codePoint >= 1 &&
+        codePoint <= 0x1f &&
+        codePoint !== 9 &&
+        codePoint !== 10 &&
+        codePoint !== 13) ||
+      (codePoint >= 0x7f && codePoint <= 0x9f)
+    )
+      suspicious += 1;
+  }
+  if (scalarCount > 0 && suspicious / scalarCount > 0.3) return null;
+  return content;
+}
+
 export function utf8SafeSlice(
   text: string,
   offsetBytes: number,

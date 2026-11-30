@@ -1095,13 +1095,22 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 
 ### Text, private namespaces and current images
 
-- Physical text previews consume complete UTF-8 files up to 1,048,576 raw bytes
+- Ordinary physical text previews consume complete UTF-8 files up to 1,048,576 raw bytes
   (1 MiB), without truncation. CJK, emoji and other Unicode text are supported;
   BOM, CRLF, whitespace and trailing newline are preserved in ordinary text.
   Empty text is valid. Malformed UTF-8, NUL and control-dominated
   content return 415; oversized text returns 413. This is a bounded text heuristic,
   not a promise to recognize every binary format. Canonical virtual card/record
   projections and `record:///` reads retain their separate projection and cap rules.
+
+- The startup-selected configuration preview returns projected, redacted
+  effective JSON, not physical YAML text. After admission and the metadata size
+  check, Files reads the authority path once. The inclusive 1,048,576-byte
+  limit applies to the actual source bytes used for YAML parsing, not the
+  returned JSON. An ordinary selected request applies the same text heuristic
+  and returns 415 for non-text source. An admitted publication-shaped selection
+  uses normal authority UTF-8 decoding without that heuristic. Oversized source
+  returns 413 for either selection.
 
 - `.saivage/diagnostics` and descendants are private: parent listings omit them;
   direct list/content/image reads and project/work aliases or resolved symlinks

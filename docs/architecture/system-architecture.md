@@ -2050,10 +2050,16 @@ dispatch before refusing remaining physical regular-file content with a reserved
 publication basename on either admitted spelling. Raw-only image routes refuse
 the lexical basename before candidate I/O; the alias target check still precedes
 load. This does not classify leftovers or filter directory listings.
-Physical text reads check raw 1 MiB cap,
-whole-buffer UTF8/NUL/control ratio before one decode, preserving BOM/CRLF;
-images are separate fresh ordinary raster admission. Direct record URLs and virtual
-physical previews retain their own caps/metadata. No raw capture/config/attic bypass.
+Ordinary physical text reads check the raw 1 MiB cap and apply the whole-buffer
+UTF-8/NUL/control heuristic, preserving BOM/CRLF on decode. After admission and
+the metadata size check, both ordinary and publication-shaped selected-config
+requests read the authority path once and enforce the inclusive 1 MiB cap on
+the actual source bytes used for YAML parsing. Only the ordinary selection
+applies the text heuristic; the shaped selection uses normal authority UTF-8
+decoding. Both return projected effective JSON on success, never source text.
+The source cap does not measure serialized JSON. Images are separate fresh
+ordinary raster admission. Direct record URLs and virtual physical previews retain
+their own caps/metadata. No raw capture/config/attic bypass.
 
 ### Browser presentation and build ownership
 

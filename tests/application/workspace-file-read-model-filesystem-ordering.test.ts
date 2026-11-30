@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as realFs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { outboundEffectiveSaivageConfigSchema } from '../../src/schemas/index.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { replacementTempPath } from '../../src/persistence/replace-file.js';
@@ -93,6 +93,70 @@ function caughtValue(action: () => unknown): unknown {
   throw new Error('Expected action to throw.');
 }
 
+const selectedPreviewCap = 1_048_576;
+const syntheticSecret = 'synthetic-redaction-value';
+
+function selectedConfigFixture(direct = '.saivage/saivage.yaml') {
+  const root = temporaryRoot('files-selected-config-');
+  const alias = 'safe-redacted-alias';
+  const config = structuredClone(TEST_SAIVAGE_CONFIG);
+  config.providers.test = {
+    ...config.providers.test,
+    apiKey: syntheticSecret,
+    baseUrl: 'https://provider-user:provider-pass@provider.example.test/v1?token=secret#private',
+  };
+  config.mcpServers = {
+    remote: {
+      format_version: 1, policy: { controllerCardId: 'project', exposure: 'subtree' },
+      transport: 'streamable-http',
+      url: 'https://mcp-user:mcp-pass@mcp.example.test/rpc?token=secret#private',
+      disabled: false,
+      autostart: true,
+    },
+  };
+  const authority = createTestConfigAuthority(root, { relativePath: direct, config });
+  const sourcePath = authority.path;
+  const aliasPath = join(root, alias);
+  realFs.symlinkSync(direct, aliasPath);
+  const shapedPath = replacementTempPath(sourcePath, '12345678-1234-4abc-8def-123456789abc');
+  const shaped = relative(root, shapedPath);
+  const link = realFs.lstatSync(aliasPath);
+  syntheticEntries.set(shapedPath, {
+    existsSync: () => true, lstatSync: () => link, readlinkSync: () => sourcePath,
+    realpathSync: () => sourcePath, statSync: () => realFs.statSync(sourcePath),
+  });
+  return {
+    root, sourcePath, direct, alias, shaped,
+    service: new WorkspaceFileReadModelService(root, records, authority),
+  };
+}
+
+function expectSelectedProjection(
+  result: Awaited<ReturnType<InstanceType<typeof WorkspaceFileReadModelService>['readFileContent']>>,
+  path: string,
+  size: number,
+): string {
+  expect(result.statusCode).toBeUndefined();
+  const { body } = result;
+  if (!('content' in body)) throw new Error('Expected selected config preview content.');
+  expect(body).toEqual({
+    path, size, contentType: 'application/json', content: expect.any(String),
+    redacted: true, sensitivity: 'sensitive-redacted',
+  });
+  const projected = outboundEffectiveSaivageConfigSchema.parse(JSON.parse(body.content));
+  expect(projected.server.port).toBe(TEST_SAIVAGE_CONFIG.server.port);
+  expect(projected.providers.test).toMatchObject({ apiKey: '[REDACTED]' });
+  expect(projected.providers.test).not.toHaveProperty('baseUrl');
+  expect(projected.mcpServers?.remote).toMatchObject({
+    url: 'https://%5BREDACTED%5D:%5BREDACTED%5D@mcp.example.test/rpc?[REDACTED]',
+  });
+  expect(body.content).not.toContain(syntheticSecret);
+  expect(body.content).not.toContain('provider-user');
+  expect(body.content).not.toContain('mcp-user');
+  expect(body.content).toBe(`${JSON.stringify(JSON.parse(body.content), null, 2)}\n`);
+  return body.content;
+}
+
 beforeEach(() => {
   traces.length = 0;
   statFailures.clear();
@@ -147,26 +211,6 @@ describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
     });
   });
 
-  it('uses only the effective loader for a shaped alias to the selected config', async () => {
-    const root = temporaryRoot('files-shaped-config-');
-    const authority = createTestConfigAuthority(root, { relativePath: 'custom-settings.yaml' });
-    const target = replacementTempPath(join(root, 'custom-settings.yaml'), '12345678-1234-4abc-8def-123456789abc');
-    const ordinaryAlias = join(root, 'ordinary-link');
-    realFs.symlinkSync(authority.path, ordinaryAlias);
-    const link = realFs.lstatSync(ordinaryAlias);
-    syntheticEntries.set(target, {
-      existsSync: () => true, lstatSync: () => link, readlinkSync: () => authority.path,
-      realpathSync: () => authority.path, statSync: () => realFs.statSync(authority.path),
-    });
-    const service = new WorkspaceFileReadModelService(root, records, authority);
-    traces.length = 0;
-    const result = await service.readFileContent(target);
-    expect(result.body).toMatchObject({ redacted: true, sensitivity: 'sensitive-redacted', contentType: 'application/json' });
-    expect(projectionTracesFor(target, authority.path).filter(({ operation }) => operation === 'readFileSync'))
-      .toEqual([{ operation: 'readFileSync', path: authority.path }]);
-    expect((await service.readFileImage(target)).statusCode).toBe(403);
-  });
-
   it('refuses the unselected default config and its aliases without reading the source', async () => {
     const root = temporaryRoot('files-unselected-config-');
     const authority = createTestConfigAuthority(root, { relativePath: 'custom-selection.yaml' });
@@ -180,8 +224,20 @@ describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
     for (const candidate of [path, alias]) {
       expect((await service.readFileContent(candidate)).statusCode).toBe(403);
       expect((await service.readFileImage(candidate)).statusCode).toBe(403);
+      expect(targetProjectionTracesFor(candidate)).toEqual([
+        { operation: 'statSync', path: candidate },
+        { operation: 'statSync', path: candidate },
+      ]);
     }
     expect(projectionTracesFor(path, alias, authority.path).filter(({ operation }) => operation === 'readFileSync')).toEqual([]);
+    realFs.unlinkSync(path);
+    expect(await service.readFileContent(path)).toEqual({
+      statusCode: 404, body: { error: 'File not found', path: '.saivage/saivage.yaml' },
+    });
+    realFs.mkdirSync(path);
+    expect(await service.readFileContent(path)).toEqual({
+      statusCode: 400, body: { error: 'Path is a directory', path: '.saivage/saivage.yaml' },
+    });
   });
 
   it('refuses observed deployment authority and key through direct and ordinary alias paths before body reads', async () => {
@@ -473,44 +529,106 @@ describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
   });
 
   it('reads direct and aliased selected config through the shared safe projection', async () => {
-    const root = temporaryRoot('saivage-workspace-ordering-');
-    const yamlPath = join(root, '.saivage/saivage.yaml');
-    const aliasPath = join(root, 'safe-redacted-alias');
-    const syntheticSecret = 'synthetic-redaction-value';
-    const config = structuredClone(TEST_SAIVAGE_CONFIG);
-    config.providers.test = {
-      ...config.providers.test,
-      apiKey: syntheticSecret,
-      baseUrl: 'https://provider-user:provider-pass@provider.example.test/v1?token=secret#private',
-    };
-    config.mcpServers = {
-      remote: {
-        format_version: 1, policy: { controllerCardId: 'project', exposure: 'subtree' },
-        transport: 'streamable-http',
-        url: 'https://mcp-user:mcp-pass@mcp.example.test/rpc?token=secret#private',
-        disabled: false,
-        autostart: true,
-      },
-    };
-    realFs.mkdirSync(join(root, '.saivage'), { recursive: true });
-    realFs.writeFileSync(yamlPath, `apiKey: ${syntheticSecret}\nname: visible-name\n`);
-    realFs.symlinkSync('.saivage/saivage.yaml', aliasPath);
-    const service = new WorkspaceFileReadModelService(root, records, createTestConfigAuthority(root, { relativePath: '.saivage/saivage.yaml', config }));
-
-    const direct = await service.readFileContent('.saivage/saivage.yaml');
-    const alias = await service.readFileContent('safe-redacted-alias');
-    for (const result of [direct, alias]) {
-      expect(result.body).toEqual(expect.objectContaining({ redacted: true, sensitivity: 'sensitive-redacted' }));
-      if ('content' in result.body) {
-        const projected = outboundEffectiveSaivageConfigSchema.parse(JSON.parse(result.body.content));
-        expect(JSON.stringify(projected)).not.toContain(syntheticSecret);
-        expect(JSON.stringify(projected)).not.toContain('baseUrl');
-        expect(JSON.stringify(projected)).not.toContain('provider-user');
-        expect(JSON.stringify(projected)).not.toContain('mcp-user');
-      }
+    const { root, sourcePath, direct, alias, shaped, service } = selectedConfigFixture();
+    const size = realFs.statSync(sourcePath).size;
+    const contents = [];
+    for (const request of [direct, alias, shaped]) {
+      traces.length = 0;
+      contents.push(expectSelectedProjection(await service.readFileContent(request), request, size));
+      expect(targetProjectionTracesFor(sourcePath, join(root, request))).toEqual([
+        { operation: 'statSync', path: join(root, request) },
+        { operation: 'readFileSync', path: sourcePath },
+      ]);
     }
-    expect(projectionTracesFor(yamlPath).filter((trace) => trace.operation === 'readFileSync')).toHaveLength(3);
-    expect(projectionTracesFor(aliasPath).filter((trace) => trace.operation === 'readFileSync')).toHaveLength(1);
+    expect(contents).toEqual([contents[0], contents[0], contents[0]]);
+    traces.length = 0;
+    for (const request of [direct, alias, shaped])
+      expect((await service.readFileImage(request)).statusCode).toBe(403);
+    expect(traces.filter(({ operation }) => operation === 'readFileSync')).toEqual([]);
+  });
+
+  it('limits actual selected source bytes after admitted metadata and refuses early on oversized metadata', async () => {
+    const { root, sourcePath, direct, shaped, service } = selectedConfigFixture();
+    const size = selectedPreviewCap + 1;
+    // Its UTF-8 bytes exceed the limit, its JS string length does not, and parsing it would fail.
+    const largerSource = Buffer.from(`inert: [${'界'.repeat(349_523)}`);
+    expect(largerSource.length).toBe(size);
+    syntheticEntries.set(sourcePath, { readFileSync: () => largerSource });
+    for (const request of [direct, shaped]) {
+      const requestedPath = join(root, request);
+      traces.length = 0;
+      expect(await service.readFileContent(request)).toEqual({
+        statusCode: 413,
+        body: { error: 'Text file exceeds maximum preview size.', path: request, size, maxSize: selectedPreviewCap },
+      });
+      expect(targetProjectionTracesFor(sourcePath, requestedPath)).toEqual([
+        { operation: 'statSync', path: requestedPath },
+        { operation: 'readFileSync', path: sourcePath },
+      ]);
+    }
+    const metadata = realFs.statSync(sourcePath);
+    metadata.size = size;
+    for (const request of [direct, shaped]) {
+      const requestedPath = join(root, request);
+      syntheticEntries.set(requestedPath, {
+        ...syntheticEntries.get(requestedPath),
+        statSync: () => metadata,
+      });
+      traces.length = 0;
+      expect(await service.readFileContent(request)).toEqual({
+        statusCode: 413,
+        body: { error: `File exceeds maximum size of ${selectedPreviewCap} bytes.`, path: request, size, maxSize: selectedPreviewCap },
+      });
+      expect(targetProjectionTracesFor(sourcePath, requestedPath)).toEqual([
+        { operation: 'statSync', path: requestedPath },
+      ]);
+    }
+  });
+
+  it('admits valid selected YAML exactly at the source byte limit', async () => {
+    const { sourcePath, direct, shaped, service } = selectedConfigFixture();
+    const originalSize = realFs.statSync(sourcePath).size;
+    realFs.appendFileSync(sourcePath, `\n#${'x'.repeat(selectedPreviewCap - originalSize - 3)}\n`);
+    for (const request of [direct, shaped])
+      expectSelectedProjection(await service.readFileContent(request), request, selectedPreviewCap);
+  });
+
+  it('rejects an ordinary selection but projects its shaped alias from the same invalid-byte YAML comment', async () => {
+    const { root, sourcePath, direct, shaped, service } = selectedConfigFixture('custom-settings.yaml');
+    realFs.appendFileSync(sourcePath, Buffer.from([0x0a, 0x23, 0x20, 0xff, 0x0a]));
+    const size = realFs.statSync(sourcePath).size;
+    for (const request of [direct, shaped]) {
+      traces.length = 0;
+      const result = await service.readFileContent(request);
+      if (request === direct) expect(result).toEqual({
+        statusCode: 415,
+        body: { error: 'Binary or non-text file cannot be previewed.', path: request },
+      });
+      else expectSelectedProjection(result, request, size);
+      expect(targetProjectionTracesFor(sourcePath, join(root, request))).toEqual([
+        { operation: 'statSync', path: join(root, request) },
+        { operation: 'readFileSync', path: sourcePath },
+      ]);
+    }
+  });
+
+  it.each([
+    ['NUL', '\u0000'],
+    ['control-dominated content', '\u0001\u0002\u007f\u0080x'],
+  ])('refuses ordinary selected %s as non-text', async (_label, source) => {
+    const { sourcePath, direct, service } = selectedConfigFixture();
+    realFs.writeFileSync(sourcePath, source);
+    expect(await service.readFileContent(direct)).toEqual({
+      statusCode: 415,
+      body: { error: 'Binary or non-text file cannot be previewed.', path: direct },
+    });
+  });
+
+  it('reports only the bounded YAML failure for ordinary selected text with invalid syntax', async () => {
+    const { sourcePath, direct, service } = selectedConfigFixture();
+    realFs.writeFileSync(sourcePath, 'inert: [synthetic-private-value\n');
+    await expect(service.readFileContent(direct))
+      .rejects.toThrow(/^Configuration YAML syntax invalid at line \d+, column \d+\.$/);
   });
 });
 

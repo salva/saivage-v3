@@ -1,5 +1,5 @@
 import { afterEach,describe,expect,it,jest } from '@jest/globals';
-import { cpSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
+import { appendFileSync,cpSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
@@ -36,6 +36,14 @@ describe('restart-only resolved configuration authority',()=>{
     expect(() => authority.readDocument()).toThrow(/^Configuration not found\.$/);
     mkdirSync(authority.path);
     expect(() => authority.readDocument()).toThrow(/^Configuration could not be read\.$/);
+  });
+
+  it('loads and compiles selected source larger than the Files preview cap', () => {
+    const authority = createTestConfigAuthority(root());
+    appendFileSync(authority.path, `\n#${'x'.repeat(1_048_576)}\n`);
+    const effective = authority.loadEffective();
+    expect(effective.config.server.port).toBe(TEST_SAIVAGE_CONFIG.server.port);
+    expect(effective.workflows.analyst.modelRoute).toBe('analyst');
   });
 
   it('does not emit YAML conversion warnings containing selected mapping keys', () => {

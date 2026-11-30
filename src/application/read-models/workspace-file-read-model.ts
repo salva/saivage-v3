@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer';
 import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import {
@@ -10,6 +9,7 @@ import {
   throwIfPublicationOutcomeUnknown,
 } from '../../contracts/index.js';
 import {
+  decodeTextBuffer,
   inspectStaticRaster,
   RasterInputError,
   isRasterDecodeInputError,
@@ -90,27 +90,23 @@ function statIfPresent(path: string): Stats | null {
   }
 }
 
-function decodeTextBuffer(buffer: Buffer): string | null {
-  if (!isUtf8(buffer)) return null;
-  const content = buffer.toString('utf8');
-  let scalarCount = 0;
-  let suspicious = 0;
-  for (const scalar of content) {
-    const codePoint = scalar.codePointAt(0)!;
-    if (codePoint === 0) return null;
-    scalarCount += 1;
-    if (
-      (codePoint >= 1 &&
-        codePoint <= 0x1f &&
-        codePoint !== 9 &&
-        codePoint !== 10 &&
-        codePoint !== 13) ||
-      (codePoint >= 0x7f && codePoint <= 0x9f)
-    )
-      suspicious += 1;
-  }
-  if (scalarCount > 0 && suspicious / scalarCount > 0.3) return null;
-  return content;
+function oversizedTextPreview(path: string, size: number): WorkspaceTextFileContentResult {
+  return {
+    statusCode: 413,
+    body: {
+      error: 'Text file exceeds maximum preview size.',
+      path,
+      size,
+      maxSize: MAX_FILE_SIZE_BYTES,
+    },
+  };
+}
+
+function nonTextPreview(path: string): WorkspaceTextFileContentResult {
+  return {
+    statusCode: 415,
+    body: { error: 'Binary or non-text file cannot be previewed.', path },
+  };
 }
 
 function parseRecordContentRequest(requestedPath: string): RecordContentRequest {
@@ -484,53 +480,38 @@ export class WorkspaceFileReadModelService {
           maxSize,
         },
       };
-    if (selected && shaped) return this.selectedConfigContent(responsePath, fileStat.size);
+    if (selected) return this.selectedConfigContent(responsePath, fileStat.size, shaped);
     const rawBuffer = readFileSync(absolutePath);
-    if (!selected) {
-      let image;
-      try {
-        image = await inspectStaticRaster(rawBuffer);
-      } catch (error) {
-        throwIfPublicationOutcomeUnknown(error);
-        if (!(error instanceof RasterInputError) && !isRasterDecodeInputError(error)) throw error;
-        // No decoder input or physical path is included in preview failures.
-        if (imageOnly)
-          return {
-            statusCode: 415,
-            body: { error: 'Static raster preview unavailable.', path: responsePath },
-          };
-      }
-      if (image)
-        return imageOnly
-          ? { body: rawBuffer, mime: image.mime }
-          : {
-              body: {
-                path: responsePath,
-                size: rawBuffer.length,
-                contentType: image.mime,
-                image: { width: image.width, height: image.height },
-                redacted: false,
-                sensitivity: 'ordinary-image',
-              },
-            };
+    let image;
+    try {
+      image = await inspectStaticRaster(rawBuffer);
+    } catch (error) {
+      throwIfPublicationOutcomeUnknown(error);
+      if (!(error instanceof RasterInputError) && !isRasterDecodeInputError(error)) throw error;
+      // No decoder input or physical path is included in preview failures.
+      if (imageOnly)
+        return {
+          statusCode: 415,
+          body: { error: 'Static raster preview unavailable.', path: responsePath },
+        };
     }
+    if (image)
+      return imageOnly
+        ? { body: rawBuffer, mime: image.mime }
+        : {
+            body: {
+              path: responsePath,
+              size: rawBuffer.length,
+              contentType: image.mime,
+              image: { width: image.width, height: image.height },
+              redacted: false,
+              sensitivity: 'ordinary-image',
+            },
+          };
     if (rawBuffer.length > MAX_FILE_SIZE_BYTES)
-      return {
-        statusCode: 413,
-        body: {
-          error: 'Text file exceeds maximum preview size.',
-          path: responsePath,
-          size: rawBuffer.length,
-          maxSize: MAX_FILE_SIZE_BYTES,
-        },
-      };
+      return oversizedTextPreview(responsePath, rawBuffer.length);
     const content = decodeTextBuffer(rawBuffer);
-    if (content === null)
-      return {
-        statusCode: 415,
-        body: { error: 'Binary or non-text file cannot be previewed.', path: responsePath },
-      };
-    if (selected) return this.selectedConfigContent(responsePath, fileStat.size);
+    if (content === null) return nonTextPreview(responsePath);
     return {
       body: {
         path: responsePath,
@@ -543,9 +524,15 @@ export class WorkspaceFileReadModelService {
     };
   }
 
-  private selectedConfigContent(path: string, size: number): WorkspaceTextFileContentResult {
-    const effective = this.configAuthority.loadEffective();
-    const projected = projectEffectiveConfigForOutbound(effective.config);
+  private selectedConfigContent(
+    path: string,
+    size: number,
+    shaped: boolean,
+  ): WorkspaceTextFileContentResult {
+    const preview = this.configAuthority.loadEffectivePreview(MAX_FILE_SIZE_BYTES, !shaped);
+    if (preview.kind === 'oversize') return oversizedTextPreview(path, preview.size);
+    if (preview.kind === 'non-text') return nonTextPreview(path);
+    const projected = projectEffectiveConfigForOutbound(preview.config);
     return {
       body: {
         path,

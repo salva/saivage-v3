@@ -3905,7 +3905,13 @@ Effective configuration has distinct strict internal and outbound contracts.
 Source YAML carries the optional `card_types` map; after `ResolvedConfigAuthority` resolves it, internal and outbound contracts contain the complete effective `card_types` map and no source-only form.
 The one typed outbound projection preserves namespace keys and ordinary model/profile/failover/provider/account/capability/process/auth-reference values, structurally omits provider and account `baseUrl`, replaces provider and account `apiKey` values, replaces every stdio MCP `env` value regardless of key spelling, and retains each streamable-HTTP MCP `url` only after `redactUrl` removes userinfo credentials, query contents, and fragments.
 REST config, `show_config`, invocation results, and Files selected-config preview share that effective projection; none merges source and effective shapes or exposes a set-selection API.
-Files identifies the startup-selected config by admitted lexical path or resolved real target, including custom paths and aliases, loads the effective config, and serializes it without a second text pass.
+Files identifies the startup-selected config by admitted lexical path or resolved
+real target, including custom paths and aliases. After admission and the metadata
+size check, `ResolvedConfigAuthority.loadEffectivePreview` reads the authority path
+once. It enforces the inclusive 1,048,576-byte limit on the source buffer whose
+decoded text is parsed as YAML, not on the serialized view. Ordinary selected
+requests also apply the shared Files text heuristic to those bytes. On success,
+Files returns only the projected effective JSON, never the source YAML.
 The config authority reports short source-free read, syntax, mapping, schema and
 compile failures. Available syntax location and fixed schema field/code may be
 reported; source lines, received values and raw causes are not. Invalid
@@ -3972,8 +3978,11 @@ with a nonempty target. This is a spelling rule, not evidence of a leftover
 publication. After lexical admission, a raw-only image request with that basename
 is refused before candidate filesystem I/O, even if missing or a directory.
 Otherwise normal containment and alias checks apply before loading pixels.
-Files text still dispatches virtual content and the effective selected config
-(even through an admitted shaped alias). It retains ordinary missing (404) and
+Files text still dispatches virtual content and the effective selected config,
+including through an admitted alias with a publication-shaped basename. A shaped
+selection has the same single authority-path read and source-byte limit, but uses
+the authority's normal UTF-8 decoding without the ordinary Files UTF-8/NUL/control
+heuristic. It does not expose raw text. Files retains ordinary missing (404) and
 directory (400) results. Other regular-file text with a reserved lexical or
 resolved basename is refused (403) before sample or load. Listing is independent.
 Canonical `work:///` response spelling and VFS behavior remain unchanged.

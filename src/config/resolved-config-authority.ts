@@ -15,6 +15,7 @@ import { compileProjectWorkflows } from '../runtime/runtime-api.js';
 import type { CompiledProjectWorkflows } from '../runtime/runtime-api.js';
 import type { WorkflowCompileOptions } from '../runtime/runtime-api.js';
 import { throwIfPublicationOutcomeUnknown } from '../contracts/index.js';
+import { decodeTextBuffer } from '../utils/index.js';
 import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from './system-templates/registry.js';
 
 export type ConfigMutation =
@@ -38,6 +39,10 @@ type ConfigMutationResult =
 
 type ConfigDocument = YAML.Document.Parsed<YAML.ParsedNode, true>;
 type RawConfig = Record<string, unknown>;
+type ConfigPreview =
+  | { kind: 'effective'; config: SaivageConfig }
+  | { kind: 'oversize'; size: number }
+  | { kind: 'non-text' };
 
 export interface ResolvedConfigAuthority {
   readonly path: string;
@@ -54,6 +59,7 @@ export interface ResolvedConfigAuthority {
     workflows: CompiledProjectWorkflows;
     warnings: readonly string[];
   };
+  loadEffectivePreview(maxSourceBytes: number, classifyText: boolean): ConfigPreview;
   applyChange(mutation: ConfigMutation): ConfigMutationResult;
 }
 
@@ -97,6 +103,15 @@ function documentObject(document: ConfigDocument, lines?: YAML.LineCounter): Raw
   });
   if (!isRecord(value)) throw new ConfigAuthorityError('Configuration root must be a mapping.');
   return value;
+}
+
+function parseDocument(source: string): ConfigDocument {
+  const lines = new YAML.LineCounter();
+  const document = configStage('Configuration YAML syntax invalid.', () =>
+    YAML.parseDocument(source, { prettyErrors: false, lineCounter: lines, logLevel: 'error' }),
+  );
+  documentObject(document, lines);
+  return document;
 }
 
 function parseConfig<T extends z.ZodTypeAny>(
@@ -147,21 +162,18 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
   }
 
   readDocument(): ConfigDocument {
-    let source: string;
+    return parseDocument(this.readSource().toString('utf8'));
+  }
+
+  private readSource(): Buffer {
     try {
-      source = readFileSync(this.path, 'utf8');
+      return readFileSync(this.path);
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
       if ((error as NodeJS.ErrnoException).code === 'ENOENT')
         throw new ConfigAuthorityError('Configuration not found.');
       throw new ConfigAuthorityError('Configuration could not be read.');
     }
-    const lines = new YAML.LineCounter();
-    const document = configStage('Configuration YAML syntax invalid.', () =>
-      YAML.parseDocument(source, { prettyErrors: false, lineCounter: lines, logLevel: 'error' }),
-    );
-    documentObject(document, lines);
-    return document;
   }
 
   validateDocument(document: ConfigDocument): {
@@ -209,6 +221,14 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     warnings: readonly string[];
   } {
     return this.validateDocument(this.readDocument());
+  }
+
+  loadEffectivePreview(maxSourceBytes: number, classifyText: boolean): ConfigPreview {
+    const buffer = this.readSource();
+    if (buffer.length > maxSourceBytes) return { kind: 'oversize', size: buffer.length };
+    const source = classifyText ? decodeTextBuffer(buffer) : buffer.toString('utf8');
+    if (source === null) return { kind: 'non-text' };
+    return { kind: 'effective', config: this.validateDocument(parseDocument(source)).config };
   }
 
   loadMcpServer(name: string): McpServerConfig | undefined {
