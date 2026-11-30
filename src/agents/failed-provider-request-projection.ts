@@ -52,7 +52,7 @@ type JsonObject = Record<string, unknown>;
 type Fields = Record<string, (value: unknown) => unknown>;
 type SlotCounts = Pick<
   ReturnType<typeof diagnosticProjectionCounts>,
-  'text_redactions' | 'structured_private' | 'data_urls' | 'images'
+  'text_redactions' | 'structured_private' | 'data_urls'
 >;
 const objectValue = (value: unknown): value is JsonObject =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -72,12 +72,6 @@ export function projectFailedProviderRequest(
   const privateReplay = (value: unknown) => {
     const projected = safeMarker(value, replayMarker);
     if (projected !== value) counts.private_replay++;
-    return projected;
-  };
-  const image = (value: unknown, target: SlotCounts = counts, noteMatch?: () => void) => {
-    if (matches(value)) noteMatch?.();
-    const projected = safeMarker(value, '[OMITTED_IMAGE]');
-    if (projected !== value) target.images++;
     return projected;
   };
   const text = (value: string, target: SlotCounts = counts, noteMatch?: () => void) => {
@@ -111,14 +105,7 @@ export function projectFailedProviderRequest(
         if (storedKey !== key && (Object.hasOwn(source, storedKey) || result.has(storedKey)))
           continue;
         const selected = select(key, child);
-        result.set(
-          storedKey,
-          selected !== child
-            ? selected
-            : /^(?:image_url|image_data|b64_json|base64)$/i.test(key)
-              ? image(child, target, noteMatch)
-              : ordinary(child),
-        );
+        result.set(storedKey, selected !== child ? selected : ordinary(child));
       }
       return Object.fromEntries(result);
     };
@@ -147,7 +134,7 @@ export function projectFailedProviderRequest(
     const noteMatch = () => {
       affected = true;
     };
-    const slotCounts = { text_redactions: 0, structured_private: 0, data_urls: 0, images: 0 };
+    const slotCounts = { text_redactions: 0, structured_private: 0, data_urls: 0 };
     const members = ordinaryProjector(slotCounts, noteMatch);
     const privateSlot = (source: unknown, display: string) => {
       if (matches(source)) noteMatch();
@@ -175,7 +162,6 @@ export function projectFailedProviderRequest(
       return omit();
     }
     counts.structured_private += slotCounts.structured_private;
-    counts.images += slotCounts.images;
     counts.data_urls += slotCounts.data_urls;
     counts.text_redactions += slotCounts.text_redactions;
     if (affected && matches(projected)) {
@@ -203,7 +189,10 @@ export function projectFailedProviderRequest(
   };
   const content = (value: unknown, chat = false): unknown => {
     if (!objectValue(value)) return privateReplay(value);
-    if (['input_image', 'image_url', 'image'].includes(value.type as string)) return image(value);
+    if (['input_image', 'image_url', 'image'].includes(value.type as string)) {
+      counts.images++;
+      return '[OMITTED_IMAGE]';
+    }
     if (value.type === (chat ? 'text' : 'input_text') || (!chat && value.type === 'output_text'))
       return visible(value, { type: structural, text: literalText });
     if (!chat && value.type === 'refusal')

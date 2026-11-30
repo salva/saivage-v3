@@ -344,17 +344,18 @@ Use a new UUID, not a recurring service argument. Exact destination is
 Exclusive activation mkdir consumes the UUID even on later failure; reuse disables
 capture without opening old content. Normal canonical startup gates still apply.
 
-The source owner `src/agents/failed-provider-request-diagnostics.ts` emits
-`format_version:5` with `privacy_policy:failed-provider-request-privacy-3`.
+The current source owner `src/agents/failed-provider-request-diagnostics.ts` emits
+`format_version:6` with `privacy_policy:failed-provider-request-privacy-4`.
 `failure_kind` includes `body_read_error`; the native read code is not
 `provider_code`. Older captures remain untouched. Primary and summary requests
 share 16 publication-attempt slots within one monotonic hour; eligibility is
 checked at completion, with no timer.
 Known capture failures/omissions consume slots without refund/retry. File <=8MiB total
 UTF-8 JSON; oversized raw bodies are not parsed, oversized projected envelopes become
-metadata-only <=16KiB (`raw_body_size_limit`/`stored_envelope_size_limit`). No prefix
-masquerades as full body. <=128MiB publications/temporaries per activation plus tiny
-setup; repeated activations can accumulate without bound.
+metadata-only <=16KiB (`raw_body_size_limit`/`stored_envelope_size_limit`). Larger
+ordinary values retained by projection can push the envelope over its cap. No
+prefix masquerades as full body. <=128MiB publications/temporaries per activation
+plus tiny setup; repeated activations can accumulate without bound.
 
 Qualifies: non2xx, HTTP200 terminal SSE errors, malformed/truncated responses,
 Codex body-read failures, network/inactivity after model transport entry,
@@ -372,15 +373,19 @@ A `body_read_error` can therefore retain its safe exchange message without a
 private dump; the missing dump does not make it an owner-cancelled attempt.
 
 **Authorized local inspection only.** Files omits/refuses namespace and aliases
-before access; no UI/API link/export/replay. These contain sensitive project/prompt
-text, not permission to upload/paste. Session `.gitignore` containing `*` protects
-likely accidental staging, not forced add/root access. Diagnostic content/hashes/
+before access; no UI/API link/export/replay. Treat these captures as sensitive
+even with zero image omissions: ordinary values can retain sensitive text or
+unprefixed base64, including under image-looking keys. Do not upload or paste
+captures. Session `.gitignore` containing `*` protects likely accidental staging,
+not forced add/root access. Diagnostic content/hashes/
 dynamic errors are not public reports/log output.
 
 Inspect disposition before making fidelity claims:
 
 * Source is exact submitted serialized string, not reconstructed transcript.
-  source_session is canonical owner; invocation_session/purpose identify summary;
+  `source_session_id` identifies the canonical source session;
+  `invocation_session_id` identifies the actual invocation session, and
+  `purpose` distinguishes primary from internal-summary requests.
   input_id/final zero-based attempt_index includes retained/pinned attempts.
   Actual opened http_status differs from embedded_status; code is not inferred from
   prose (`cyber_policy` is not automatically `cyber_attack`).
@@ -389,16 +394,23 @@ Inspect disposition before making fidelity claims:
    `exact` means byte identity, `reencoded` means serialization-only change,
    `redacted` means a retained privacy change, and `omitted` means no stored body.
    The `reencoded` boolean marks any retained changed representation.
-* Projection keeps native visible text/order/function correlation, omits native IDs,
-  annotations/citations/unknown extensions, preserving array positions and fixed
-  `_diagnostic_omitted_extensions`. `[OMITTED_PRIVATE_REPLAY]`, `[OMITTED_IMAGE]`,
-   data URLs, root Responses/Codex replay references and Codex `prompt_cache_key`
-   are explicit positions. Wire headers and configuration are not capture inputs.
-   Counts treat
-  whole omitted subtree/annotation/extension once, not hidden descendants.
+* Projection keeps native visible text, order and function correlation. It omits
+   native IDs, annotations/citations, unknown extensions, root Responses/Codex
+   replay references and the Codex root `prompt_cache_key`. It preserves array
+   positions and uses the fixed `_diagnostic_omitted_extensions` marker rather
+   than echoing extension keys. `private_replay` counts whole omitted native
+   subtrees or extension/reference fields, not their descendants;
+   `[OMITTED_PRIVATE_REPLAY]` marks omitted replay content. `images` counts one
+   `[OMITTED_IMAGE]` per omitted native image block without inspecting descendants.
+   `data_urls` separately
+   counts explicit base64 data-URL substitutions in the body projection. These
+   counts describe omissions, not image discovery or whether the capture is safe
+   to share. Wire headers and configuration are not capture inputs.
 * Owned argument strings and native settled result/metadata strings decode once.
-  Tool identity selects MCP connection or Webfetch URL projection where applicable.
-  Unprojectable slots are omitted, never copied raw. Distinguish
+   The original tool identity selects the MCP connection or Webfetch URL privacy
+   rules only for arguments. Decoded settled result/metadata objects use
+   ordinary recursive projection, not those argument rules. Unprojectable slots
+   are omitted, never copied raw. Distinguish
   `tool_arguments_reencoded` and `tool_results_reencoded` from their corresponding
   `unprojectable_tool_arguments` and `unprojectable_tool_results` omissions and from
   `text_redactions`. Counts describe the projected candidate even when the envelope
@@ -407,8 +419,10 @@ Inspect disposition before making fidelity claims:
   that text is safe to copy into a log or report. Submission/hash proves neither
   provider receipt, replayability nor the refusal-triggering passage.
 
-Older privacy captures are historical, not retroactively current. No automatic reading,
-conversion, scan, rotation, selective temporary cleanup or disposal.
+Older privacy captures are historical, not retroactively current. Reverting the
+source changes only future captures; it does not remove sensitive values from
+existing files. No runtime reading or indexing, conversion, reconstruction, scan,
+rotation, selective temporary cleanup or disposal.
 Diagnostics are outside reset roots; reset preserves them. Omit flag at an authorized
 later start to disable without reading/deleting old captures. An older Files release
 may expose this subtree: binary rollback alone is not safe privacy handling; separately

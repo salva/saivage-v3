@@ -1732,12 +1732,16 @@ it as terminal `cancelled`/`abort`.
 Opt-in `FailedProviderRequestDiagnostics` observes actual serialized failed requests
 after canonical admission/exclusion. Exclusive activation UUID and self-ignore
 precede finite 16 slots/one hour, 8 MiB documents or 16 KiB metadata; reuse disables
-without inspecting retained data. The strict private diagnostic `format_version:5`
-uses `failed-provider-request-privacy-3`. Its native-position projection
-distinguishes `exact`, `reencoded`, `redacted` and `omitted`, projects owned
-argument and result encodings, and drops explicit private slots, image content
-and exact active matches in affected strings. Counts and hashes describe the
-capture, not a general secret-free claim.
+without inspecting retained data. The owner validates new private diagnostic
+publications against the strict `format_version:6` and
+`privacy_policy:failed-provider-request-privacy-4` pair. Its projection counts
+one omission per recognized native image block, without inspecting descendants.
+Outside explicit protocol and tool-private slots, it recursively projects
+ordinary member values regardless of key, including within decoded owned argument
+and result objects. Exact active-credential protection and explicit base64 data-URL
+substitution remain separate from image-block omission. Fidelity distinguishes
+`exact`, `reencoded`, `redacted` and `omitted`; counts and hashes describe the
+capture, not image discovery or a general secret-free claim.
 It is sensitive private text, no replay fixture/provider receipt/canonical evidence
 or UI export. Publication uncertainty is fatal before notices/retry/cleanup. Files
 excludes lexical/resolved namespace; diagnostics stay outside reset and have no

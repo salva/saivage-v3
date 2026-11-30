@@ -625,7 +625,35 @@ source-era values; they must not be read as today's accepted-version list.
 | Observed definitions | `.saivage/config/observed-collections.json`; `retrieval/collection-definitions.ts` | `format_version:1`, `type:observed-collections`; strict logical names/purposes/kinds/roots and bounded slash patterns. Absent disables retrieval; reset preserves operator input. |
 | Private observed native deployment | `.saivage/config/observed-collections-native.json`; same schema owner, `retrieval/xerj-deployment.ts` producer | `format_version:2`, `type:xerj-observed-deployment`; loopback endpoint, canonical executable selection and descriptive release/source, exact model identity and root→`sv-v2-` prefix association. No executable digest, concrete destinations or progress. The fixed raw `xerj.key` contract is unchanged. |
 | Lifecycle lock | `.saivage/locks/runtime.lock`; `runtime/lock.ts` | `format_version:1`; exceptional lifecycle exclusion, outside generated-root replacement. |
-| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:5`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-3`; includes native result/metadata projection and counters. Opt-in finite private observation, no retained runtime reader/index. |
+| Private failed-provider diagnostics | `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`; `agents/failed-provider-request-diagnostics.ts` | `format_version:6`, `kind:failed-provider-request-diagnostic`, `privacy_policy:failed-provider-request-privacy-4`; `counts.images` counts only omitted native image blocks. Native result/metadata projection remains. Opt-in finite private observation, no retained runtime reader/index. |
+
+### Private failed-provider diagnostic image omissions (R03-06)
+
+New `failed-provider-request-diagnostic` publications advance
+**`format_version:5→6`** and
+**`failed-provider-request-privacy-3`→`failed-provider-request-privacy-4`** together.
+The prior pair was introduced at `9bed89c05fb03e70edf8191dd2ef7c123a6ddc28` and
+was present at the approved source baseline `95283ab4050b629e09e56ef6df806751da04e55e`.
+Evidence for the new contract is the strict producer in
+`agents/failed-provider-request-diagnostics.ts` and the projection in
+`agents/failed-provider-request-projection.ts`. Release and installed applicability
+are unknown; this change affects no other durable family.
+
+`counts.images` now counts one omission per recognized native image block, without
+inspecting descendants. Ordinary member values are recursively projected regardless
+of key and may retain sensitive text, including unprefixed base64. Exact
+active-credential protection, explicit base64 data-URL substitution and decoding
+of owned argument and result slots remain. The meaning of `stored_body` and the
+image count change even when the shape does not. Retaining formerly omitted
+values can change `body_disposition`, including producing metadata only if the
+stored envelope exceeds its cap. Omission counts do not certify safe sharing.
+
+The change applies only to new captures. Files still excludes the private namespace
+and its aliases. No runtime reader, index, dual schema, conversion, reconstruction
+or cleanup is added; historical captures stay untouched and unconsumed. Values
+omitted in older captures cannot be recovered from those captures. A source
+revert changes only future captures, not data retained in format-6 files. This
+entry neither certifies whole-release compatibility nor authorizes deployment.
 
 ### Scoped dynamic MCP authority — 2026-11-11
 

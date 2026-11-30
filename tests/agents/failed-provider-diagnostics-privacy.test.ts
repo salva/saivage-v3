@@ -243,22 +243,45 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         previous_response_id: 'ordinary-prior',
         encrypted_content: 'ordinary-label',
         content: [{ type: 'image', label: 'diagram' }],
-        nested: '{"auth":{"value":"encoded prose"}}',
+        nested: '{ "image_data": { "base64": "encoded prose" } }',
       };
       const prose = JSON.stringify(application);
-      const args = JSON.stringify({
+      const lookalikes = {
+        image_url: 'ordinary diagram URL label',
+        image_data: { rows: ['second', 'first'] },
+        B64_Json: [false, { type: 'input_image', label: 'ordinary record' }],
+        BaSe64: 'b3JkaW5hcnk=',
+      };
+      const argumentValues = {
         application,
         auth: { value: 'visible-auth' },
         config: { value: 'visible-config' },
-        image_data: 'hidden-pixels',
-        label: 'active-fixture-literal',
+        ...lookalikes,
+        image_data: {
+          ...lookalikes.image_data,
+          label: 'active-fixture-literal',
+          text: 'data:image/png;base64,T1JESU5BUlk=',
+        },
         nested: [{ auth: { value: 'visible-nested' } }],
         prose,
-      });
+      };
+      const args = JSON.stringify(argumentValues);
+      const result = JSON.stringify({ success: true, data: lookalikes, note: prose });
       const isChat = protocol === 'openai-chat-completions';
       const body = {
         instructions: prose,
-        tools: [{ description: prose, parameters: application }],
+        tools: [{
+          description: prose,
+          parameters: {
+            type: 'object',
+            properties: {
+              image_url: { type: 'string', default: lookalikes.image_url },
+              image_data: { type: 'object', default: lookalikes.image_data },
+              B64_Json: { type: 'array', const: lookalikes.B64_Json },
+              BaSe64: { type: 'string', default: lookalikes.BaSe64 },
+            },
+          },
+        }],
         ...(isChat
           ? {
               messages: [
@@ -272,7 +295,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
                       'hidden-extension-name': { value: 'hidden-extension' },
                     },
                     { type: 'future-content', private: 'hidden-unknown' },
-                    { type: 'image_url', image_url: { url: 'hidden-image' } },
+                    {
+                      type: 'image_url',
+                      image_url: { url: 'data:image/png;base64,UElYRUxT' },
+                      'hidden-image-extension': { type: 'image', label: 'active-fixture-literal' },
+                    },
                   ],
                   tool_calls: [
                     {
@@ -286,7 +313,7 @@ describe('private diagnostic wire-derived projection and finite activation', () 
                     },
                   ],
                 },
-                { role: 'tool', tool_call_id: 'call-7', content: prose },
+                { role: 'tool', tool_call_id: 'call-7', content: result },
               ],
             }
           : {
@@ -306,7 +333,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
                       'hidden-extension-name': { value: 'hidden-extension' },
                     },
                     { type: 'future-content', private: 'hidden-unknown' },
-                    { type: 'input_image', image_url: 'hidden-image' },
+                    {
+                      type: 'input_image',
+                      image_url: 'data:image/png;base64,UElYRUxT',
+                      'hidden-image-extension': { type: 'image', label: 'active-fixture-literal' },
+                    },
                   ],
                 },
                 { type: 'file_search_call', 'hidden-opaque-key': 'hidden-opaque' },
@@ -317,7 +348,7 @@ describe('private diagnostic wire-derived projection and finite activation', () 
                   name: 'lookup',
                   arguments: args,
                 },
-                { type: 'function_call_output', call_id: 'call-7', output: prose },
+                { type: 'function_call_output', call_id: 'call-7', output: result },
                 { type: 'output_text', text: 'tail', logprobs: { secret: 'hidden-logprobs' } },
                 {
                   type: 'refusal',
@@ -332,8 +363,8 @@ describe('private diagnostic wire-derived projection and finite activation', () 
       const [{ document }] = f.documents();
       const stored = JSON.parse(document.stored_body);
       expect(document).toMatchObject({
-        format_version: 5,
-        privacy_policy: 'failed-provider-request-privacy-3',
+        format_version: 6,
+        privacy_policy: 'failed-provider-request-privacy-4',
         body_disposition: 'redacted',
         raw_request_sha256: hash(submitted),
         raw_request_utf8_bytes: Buffer.byteLength(submitted),
@@ -341,28 +372,28 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         stored_body_utf8_bytes: Buffer.byteLength(document.stored_body),
         counts: {
           private_replay: isChat ? 4 : 10,
-          images: 2,
+          images: 1,
           structured_private: 0,
           text_redactions: 1,
           tool_arguments_reencoded: 1,
           unprojectable_tool_arguments: 0,
           tool_results_reencoded: 1,
-          data_urls: 0,
+          unprojectable_tool_results: 0,
+          data_urls: 1,
         },
       });
       expect(stored.instructions).toBe(prose);
       expect(stored.tools).toEqual(body.tools);
       const call = isChat ? stored.messages[0].tool_calls[0].function : stored.input[2];
       expect(call.name).toBe('lookup');
-      expect(JSON.parse(call.arguments)).toEqual({
-        application,
-        auth: { value: 'visible-auth' },
-        config: { value: 'visible-config' },
-        image_data: '[OMITTED_IMAGE]',
-        label: '[REDACTED]',
-        nested: [{ auth: { value: 'visible-nested' } }],
-        prose,
-      });
+      expect(call.arguments).toBe(JSON.stringify({
+        ...argumentValues,
+        image_data: {
+          ...lookalikes.image_data,
+          label: '[REDACTED]',
+          text: '[OMITTED_DATA_URL]',
+        },
+      }));
       const parts = isChat ? stored.messages[0].content : stored.input[0].content;
       expect(parts).toEqual([
         {
@@ -378,7 +409,7 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         expect(stored.messages[1]).toEqual({
           role: 'tool',
           tool_call_id: 'call-7',
-          content: prose,
+          content: result,
         });
       } else {
         expect(stored.input).toHaveLength(6);
@@ -387,12 +418,14 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         expect(stored.input[3]).toEqual({
           type: 'function_call_output',
           call_id: 'call-7',
-          output: prose,
+          output: result,
         });
         expect(stored.input[4].text).toBe('tail');
         expect(stored.input[5].refusal).toBe('visible refusal');
       }
       expect(document.stored_body).not.toContain('hidden-');
+      expect(document.stored_body).not.toContain('UElYRUxT');
+      expect(document.stored_body).not.toContain('T1JESU5BUlk=');
       expect(document.stored_body).not.toContain('active-fixture-literal');
     },
   );
@@ -450,7 +483,10 @@ describe('private diagnostic wire-derived projection and finite activation', () 
               output: { 'hidden-output-key': 'hidden-output' },
             },
             { type: 'function_call_output', output: [{ type: 'input_image', image_url: 'hidden-no-metadata' }] },
-            { type: 'function_call_output', output: '{"before":"active-fixture-literal","number":1e400}' },
+             {
+               type: 'function_call_output',
+               output: '{"image_data":["active-fixture-literal","data:image/png;base64,UElYRUxT"],"number":1e400}',
+             },
             { type: 'function_call_output', output: [
               { type: 'input_text', text: '{"broken":"hidden-malformed"' },
               { type: 'input_text', text: 'preserved second block' },
@@ -686,12 +722,13 @@ describe('private diagnostic wire-derived projection and finite activation', () 
 
   it('discloses exact versus JSON/argument reencoding without confusing raw and stored hashes', () => {
     const f = fixture();
-    f.capture('{"input":[{"role":"user","content":"ordinary text"}]}');
+    const compact = '{"base64":"b3JkaW5hcnk="}';
+    f.capture(compact);
     f.capture(
       JSON.stringify(
         { input: [
-          { type: 'function_call', name: 'ordinary', arguments: '{ "safe": [2,1] }' },
-          { type: 'function_call_output', output: '{ "success": true }' },
+          { type: 'function_call', name: 'ordinary', arguments: '{ "image_data": [2,1] }' },
+          { type: 'function_call_output', output: '{ "B64_JSON": true }' },
         ] },
         null,
         2,
@@ -699,21 +736,38 @@ describe('private diagnostic wire-derived projection and finite activation', () 
     );
     const documents = f.documents().map((value) => value.document);
     const exact = documents.find((value) => value.body_disposition === 'exact');
-    expect(exact.stored_body_sha256).toBe(exact.raw_request_sha256);
+    expect(exact).toMatchObject({
+      body_disposition: 'exact',
+      reencoded: false,
+      stored_body: compact,
+      stored_body_sha256: hash(compact),
+      raw_request_sha256: hash(compact),
+      stored_body_utf8_bytes: Buffer.byteLength(compact),
+      raw_request_utf8_bytes: Buffer.byteLength(compact),
+      counts: { images: 0 },
+    });
     const changed = documents.find((value) => value.body_disposition === 'reencoded');
     expect(changed.reencoded).toBe(true);
     expect(changed.stored_body_sha256).not.toBe(changed.raw_request_sha256);
-    expect(changed.counts.tool_results_reencoded).toBe(1);
+    expect(changed.counts).toMatchObject({
+      images: 0,
+      tool_arguments_reencoded: 1,
+      tool_results_reencoded: 1,
+    });
   });
 
   it.each(['raw_body_size_limit', 'stored_envelope_size_limit'])(
     'publishes only bounded metadata for %s, never a body prefix',
     (reason) => {
       const f = fixture();
-      const raw =
-        reason === 'raw_body_size_limit'
-          ? JSON.stringify({ text: 'x'.repeat(8 * 1024 * 1024), input: [{ type: 'function_call_output', output: '{}' }] })
-          : JSON.stringify({ text: '"'.repeat(3 * 1024 * 1024), input: [{ type: 'function_call_output', output: '{}' }] });
+      const rawOverflow = reason === 'raw_body_size_limit';
+      const raw = JSON.stringify({
+        base64: rawOverflow ? 'x'.repeat(8 * 1024 * 1024) : '"'.repeat(3 * 1024 * 1024),
+        input: [
+          { type: 'message', content: [{ type: 'input_image', image_url: 'data:image/png;base64,UElYRUxT' }] },
+          { type: 'function_call_output', output: '{}' },
+        ],
+      });
       f.capture(raw);
       const [{ text, document }] = f.documents();
       expect(document).toMatchObject({
@@ -723,7 +777,11 @@ describe('private diagnostic wire-derived projection and finite activation', () 
         stored_body_sha256: null,
         stored_body_utf8_bytes: null,
         reencoded: false,
-        counts: { tool_results_reencoded: reason === 'raw_body_size_limit' ? 0 : 1 },
+        counts: {
+          images: rawOverflow ? 0 : 1,
+          data_urls: 0,
+          tool_results_reencoded: rawOverflow ? 0 : 1,
+        },
         raw_request_sha256: hash(raw),
         raw_request_utf8_bytes: Buffer.byteLength(raw),
       });

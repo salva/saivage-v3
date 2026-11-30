@@ -2809,8 +2809,8 @@ attempt uses the actor's actual preceding-attempt count, not pass-local zero. Ac
 HTTP status is null until a response is observed; any embedded status is separate.
 Structured provider codes are ephemeral, not inferred from error prose.
 
-The private `failed-provider-request-diagnostic` family uses `format_version:5`
-and `privacy_policy:failed-provider-request-privacy-3`. Its strict `failure_kind`
+The private `failed-provider-request-diagnostic` family uses `format_version:6`
+and `privacy_policy:failed-provider-request-privacy-4`. Its strict `failure_kind`
 enum includes `server_overloaded` and `body_read_error`; a native read code is
 not `provider_code`.
 It has no runtime reader/index; retained captures remain unconsumed. Its historical
@@ -2827,34 +2827,46 @@ text/refusal and function call/result fields retain prose, name and call correla
 (`call_id`, or Chat call ID/`tool_call_id`). Native item IDs, annotations (including
 citations), unknown items/content and every other native extension are omitted.
 Unknown extension keys are not echoed: `_diagnostic_omitted_extensions` is a fixed
-aggregate marker. Omitted array subtrees keep their original positions. Native
-images become one fixed image placeholder without traversing pixels/references.
+aggregate marker. Omitted array subtrees keep their original positions. Each
+image block recognized in a native content position becomes one `[OMITTED_IMAGE]`
+placeholder without inspecting its descendants.
 Root Responses/Codex `conversation` and `previous_response_id` references
 and the Codex root `prompt_cache_key` are omitted explicitly.
-Ordinary instructions, tool schemas and application JSON retain their shape/order;
-`type`, `id`, `file_id` and replay-shaped keys there have no native authority.
-Transport headers, config and auth profiles are not inputs to capture. Projection
-protects image/data-URL positions and matches the exact nonempty active credential
-in owned names and strings before clipping. An affected scalar or member is
-omitted if projection cannot remove the match. It does not classify ordinary
-JSON fields by name.
+Outside the explicit protocol and tool-private slots, ordinary JSON member values
+are projected recursively regardless of the key. A tool schema property or
+application value named `image_url`, `image_data`, `b64_json` or `base64` is not
+classified as a native image; `type`, `id`, `file_id` and replay-shaped keys there
+likewise have no native authority. Ordinary values can retain sensitive text,
+including unprefixed base64. Transport headers, config and auth profiles are not
+inputs to capture. Text projection protects the exact nonempty active credential
+in owned names and strings before clipping and separately replaces recognized explicit
+base64 data URLs with `[OMITTED_DATA_URL]`. If the credential match cannot be
+removed from an affected string value, the value is blanked, not dropped. An
+affected encoded slot is also blanked if its reserialized string still contains
+the match. An ordinary JSON member is dropped if its name cannot be safely
+projected or if its changed name collides with an original or already projected
+name in the same object.
 Native serialized arguments are decoded once and projected by original tool
 identity: MCP register/replace applies its private connection rules; Webfetch
 applies its URL rule. Unprojectable slots are omitted without raw fallback.
 Native Chat tool `content` and Responses/Codex `function_call_output.output`
 strings (or the leading `input_text.text` metadata in typed output) likewise
-decode their settled object once and reserialize it. Other typed blocks project
-as content. Invalid metadata is omitted; unidentifiable framing omits the
-output. Ordinary JSON-looking prose is not decoded.
+decode their settled object once and reserialize it after ordinary recursive
+projection, without the tool-specific argument rules. Other typed blocks
+project as content. Invalid metadata is omitted; unidentifiable framing omits
+the output. Ordinary JSON-looking prose is not decoded.
 `private_replay` counts each wholly omitted native subtree or extension/reference field
-once (an annotations array is one field); `images` counts each omitted native image or
-ordinary image-payload field once. Hidden descendants are not traversed or counted.
+once (an annotations array is one field). `images` counts only omitted native image
+blocks, once per block; `data_urls` separately counts explicit data-URL
+substitutions made during body projection. These are counts of projection effects,
+not image discovery or evidence that the body is safe to share.
 `tool_arguments_reencoded` and `tool_results_reencoded` count successful
 slot serialization separately from `unprojectable_tool_arguments`,
 `unprojectable_tool_results` and actual `text_redactions`. Projection counts
-are retained if the envelope cap later omits the body; no projection runs for
-raw-body overflow. Earlier captures remain under their own contracts without
-conversion, scan or disposal. Ordinary sensitive text can remain.
+are retained if the envelope cap later omits the body; larger retained ordinary
+values can make the envelope exceed that cap. No body projection runs for
+raw-body overflow. Earlier captures remain untouched and unconsumed under their
+own contracts, without conversion, scan or disposal.
 Neither hashes nor transport submission prove provider receipt or a replayable request.
 
 Known diagnostic preparation/prepublication failures emit only fixed local notices
