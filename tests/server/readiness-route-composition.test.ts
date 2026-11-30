@@ -1,11 +1,14 @@
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import websocket from '@fastify/websocket';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { WebSocket } from 'ws';
 
 import type { RuntimeApplication } from '../../src/application/index.js';
+import { operatorApiContracts, ServerEgressWsEnvelopeSchema } from '../../src/contracts/index.js';
 import type { McpManager } from '../../src/mcp/manager-api.js';
 import { createEventLog } from '../../src/observability/index.js';
 import type { RuntimeApi } from '../../src/runtime/runtime-api.js';
@@ -25,6 +28,7 @@ const fixtureTime = '2026-07-18T00:00:00.000Z';
 describe('readiness and operator availability through server route composition', () => {
   let projectRoot: string;
   let fastify: FastifyInstance;
+  let liveSyncSocket: LiveSyncSocket;
   const getStatus = jest.fn<RuntimeApi['getStatus']>(() => ({
     status: 'stopped',
     currentCardId: null,
@@ -63,6 +67,7 @@ describe('readiness and operator availability through server route composition',
       },
     } as unknown as RuntimeApplication;
     const mcpManager = { getStatus: getMcpStatus } as unknown as McpManager;
+    liveSyncSocket = new LiveSyncSocket();
     registerServerRoutes({
       fastify,
       projectRoot,
@@ -71,7 +76,7 @@ describe('readiness and operator availability through server route composition',
       mcpManager,
       mcpLifecycleIngress: new McpLifecycleIngress(mcpManager, () => {}, testApplicationFatalPort),
       configAuthority: testConfigAuthority(projectRoot, {}),
-      liveSyncSocket: new LiveSyncSocket(),
+      liveSyncSocket,
       restartCapability: { available: false },
       authPolicy: new AuthPolicy({ apiToken: fixtureToken }),
       eventLogger: createEventLog(projectRoot),
@@ -94,6 +99,82 @@ describe('readiness and operator availability through server route composition',
     expect(getStatus).not.toHaveBeenCalled();
     expect(getMcpStatus).not.toHaveBeenCalled();
   });
+
+  it('admits a REST-issued WebSocket ticket once, even after normal client close', async () => {
+    const add = jest.spyOn(liveSyncSocket, 'add');
+    const clients: WebSocket[] = [];
+    const waitFor = (socket: WebSocket, event: 'message' | 'close') =>
+      once(socket, event, { signal: AbortSignal.timeout(2000) }).catch(() => {
+        throw new Error(`WebSocket fixture did not receive ${event}`);
+      });
+
+    try {
+      const origin = await fastify.listen({ host: '127.0.0.1', port: 0 });
+      const ticketContract = operatorApiContracts['auth.wsTicket'];
+      const { status, body } = await fetch(new URL(ticketContract.path, origin), {
+        method: 'POST',
+        headers: authorization,
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+      })
+        .then(async (response) => {
+          const body: unknown = await response.json();
+          return { status: response.status, body };
+        })
+        .catch(() => { throw new Error('WebSocket ticket fixture did not receive a JSON response'); });
+      expect(status).toBe(200);
+      const issued = ticketContract.success.safeParse(body);
+      if (!issued.success) throw new Error('Invalid WebSocket ticket fixture response');
+
+      const url = new URL('/ws', origin);
+      url.protocol = 'ws:';
+      url.searchParams.set('ticket', issued.data.ticket);
+      const connect = () => {
+        const client = new WebSocket(url, { handshakeTimeout: 2000 });
+        clients.push(client);
+        // Terminating an unfinished upgrade during cleanup can still emit an error.
+        client.on('error', () => {});
+        return client;
+      };
+
+      const admitted = connect();
+      const [raw] = await waitFor(admitted, 'message');
+      let frame: unknown;
+      try {
+        frame = JSON.parse(raw.toString());
+      } catch {
+        throw new Error('WebSocket fixture did not receive a JSON frame');
+      }
+      const connected = ServerEgressWsEnvelopeSchema.safeParse(frame);
+      if (!connected.success) throw new Error('Invalid connected fixture frame');
+      expect(connected.data).toEqual({
+        type: 'status',
+        content: { event: 'connected', timestamp: expect.any(String), clientCount: 1 },
+      });
+      const serverSocket = add.mock.calls[0]?.[0];
+      if (!serverSocket) throw new Error('WebSocket fixture did not register the admitted client');
+      const closed = Promise.all([waitFor(admitted, 'close'), waitFor(serverSocket, 'close')]);
+      admitted.close(1000);
+      const [[closeCode]] = await closed;
+      expect(closeCode).toBe(1000);
+      expect(liveSyncSocket.clientCount()).toBe(0);
+
+      const denied = connect();
+      let deniedFrames = 0;
+      denied.on('message', () => { deniedFrames += 1; });
+      const [deniedCode, deniedReason] = await waitFor(denied, 'close');
+      expect(deniedCode).toBe(1008);
+      expect(deniedReason.toString() === 'Authentication failed').toBe(true);
+      expect(deniedFrames).toBe(0);
+      expect(add.mock.calls.length).toBe(1);
+      expect(liveSyncSocket.clientCount()).toBe(0);
+    } finally {
+      for (const client of clients) {
+        if (client.readyState !== WebSocket.CLOSED) client.terminate();
+      }
+      add.mockRestore();
+    }
+  }, 12_000);
 
   it.each([
     { label: 'without authorization', headers: {} },

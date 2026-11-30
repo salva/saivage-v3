@@ -14,13 +14,10 @@ import type { WebSocket } from 'ws';
 import { buildConnectedEnvelope, ServerEgressWsEnvelopeSchema } from '../contracts/index.js';
 import type { ServerEgressWsEnvelope } from '../contracts/index.js';
 import type { AuthPolicy } from './auth-policy.js';
-import { projectWsEnvelopeForOutbound } from './ws-envelope.js';
 import { LiveSyncSocket } from './live-sync-socket.js';
 
 export function serializeOutboundEnvelope(event: ServerEgressWsEnvelope): string {
-  const classified = ServerEgressWsEnvelopeSchema.parse(event);
-  const envelope = projectWsEnvelopeForOutbound(classified);
-  return JSON.stringify(ServerEgressWsEnvelopeSchema.parse(envelope));
+  return JSON.stringify(ServerEgressWsEnvelopeSchema.parse(event));
 }
 
 export function sendToClient(ws: WebSocket, event: ServerEgressWsEnvelope): void {
@@ -31,10 +28,6 @@ export function sendToClient(ws: WebSocket, event: ServerEgressWsEnvelope): void
   } catch {
     void 0;
   }
-}
-
-function checkAuth(policy: AuthPolicy, request: FastifyRequest): boolean {
-  return policy.validateWebSocketRequest(request).ok;
 }
 
 function rejectUnauthorizedWebSocket(ws: WebSocket): void {
@@ -52,7 +45,7 @@ export function registerWebSocket(
 ): void {
   const liveSyncSocket = options.liveSyncSocket;
   fastify.get('/ws', { websocket: true }, (ws: WebSocket, request: FastifyRequest) => {
-    if (!checkAuth(options.authPolicy, request)) {
+    if (!options.authPolicy.validateWebSocketRequest(request)) {
       rejectUnauthorizedWebSocket(ws);
       return;
     }

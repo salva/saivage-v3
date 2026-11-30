@@ -3903,8 +3903,8 @@ Malformed valid JSON at declared status 200 is therefore a contract/protocol fai
 
 ### Source-owned outbound projection
 
-Card, provider-exchange, event/control, diff, config, process, invocation, conversation,
-WebSocket and MCP owners project their own contracts source-adjacently; there is
+Card, provider-exchange, event/control, diff, config, process, invocation,
+conversation and MCP owners project their own contracts source-adjacently; there is
 no generic source-tag dispatcher. Card history uses the direct card-artifact
 projector. Webfetch arguments use invocation projection; results use its ordinary
 opaque-result projection. Known owners preserve exact identity/discriminant/topology/count/time/
@@ -3915,6 +3915,12 @@ not a private-field filter. For the authenticated, read-only
 [Direct external Analyst service](#direct-external-analyst-service), composition
 explicitly selects the five response fields, sampling runtime status afresh on
 each read. The listener serializes that object directly with `JSON.stringify`.
+
+The WebSocket connected-status envelope is validated, not projected.
+`serializeOutboundEnvelope` parses it once against the strict
+`ServerEgressWsEnvelopeSchema` and JSON-serializes the validated value without
+transforming its content. Live-sync `subscribed` and `invalidate` observations
+have their own strict frame contracts and do not pass through this serializer.
 
 The invocation owner recognizes the identities and relations in the architecture's [exact shipped tool identities](../architecture/system-architecture.md#exact-shipped-tool-identities).
 Complete live invocations and retained call rows display submitted ordinary

@@ -12,7 +12,8 @@ describe('AuthPolicy', () => {
     const policy = new AuthPolicy({ apiToken: undefined });
     expect(policy.authEnabled).toBe(false);
     expect(policy.validateHttpRequest(request())).toEqual({ ok: true, mode: 'disabled' });
-    expect(policy.validateWebSocketRequest(request()).ok).toBe(true);
+    expect(policy.validateWebSocketRequest(request())).toBe(true);
+    expect(policy.validateWebSocketRequest(request({}, { token: TOKEN }))).toBe(true);
   });
 
   it('accepts exact bearer auth and rejects missing, malformed, and invalid headers', () => {
@@ -33,7 +34,7 @@ describe('AuthPolicy', () => {
   });
 
   it('issues deterministic opaque tickets and consumes each ticket once', () => {
-    let now = 1_700_000_000_000;
+    const now = 1_700_000_000_000;
     const policy = new AuthPolicy({
       apiToken: TOKEN,
       wsTicketTtlMs: 1000,
@@ -45,8 +46,9 @@ describe('AuthPolicy', () => {
     expect(issued.ticket).toMatch(/^wst_/);
     expect(issued.ticket).not.toContain(TOKEN);
     expect(issued.expiresAt).toBe(new Date(now + 1000).toISOString());
-    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toEqual({ ok: true, mode: 'ticket' });
-    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toMatchObject({ ok: false, reason: 'used' });
+    expect(policy.validateWebSocketRequest(request({}, { token: TOKEN, ticket: issued.ticket }))).toBe(false);
+    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toBe(true);
+    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toBe(false);
   });
 
   it('keeps tickets isolated between server-local policy instances', () => {
@@ -54,11 +56,11 @@ describe('AuthPolicy', () => {
     const second = new AuthPolicy({ apiToken: TOKEN });
     const ticket = first.issueWebSocketTicket().ticket;
 
-    expect(second.validateWebSocketRequest(request({}, { ticket }))).toMatchObject({ ok: false, reason: 'invalid' });
-    expect(first.validateWebSocketRequest(request({}, { ticket }))).toEqual({ ok: true, mode: 'ticket' });
+    expect(second.validateWebSocketRequest(request({}, { ticket }))).toBe(false);
+    expect(first.validateWebSocketRequest(request({}, { ticket }))).toBe(true);
   });
 
-  it('rejects missing, invalid, expired, and API-token query WebSocket credentials', () => {
+  it('rejects missing and invalid WebSocket tickets and expires them at equality', () => {
     let now = 10_000;
     const policy = new AuthPolicy({
       apiToken: TOKEN,
@@ -68,11 +70,12 @@ describe('AuthPolicy', () => {
     });
     const issued = policy.issueWebSocketTicket();
 
-    expect(policy.validateWebSocketRequest(request())).toMatchObject({ ok: false, closeCode: 1008, reason: 'missing' });
-    expect(policy.validateWebSocketRequest(request({}, { ticket: 'arch004-ticket-invalid' }))).toMatchObject({ ok: false, reason: 'invalid' });
-    expect(policy.validateWebSocketRequest(request({}, { token: TOKEN }))).toMatchObject({ ok: false, reason: 'api-token-prohibited' });
+    expect(policy.validateWebSocketRequest(request())).toBe(false);
+    expect(policy.validateWebSocketRequest(request({}, { ticket: '' }))).toBe(false);
+    expect(policy.validateWebSocketRequest(request({}, { ticket: [issued.ticket] }))).toBe(false);
+    expect(policy.validateWebSocketRequest(request({}, { ticket: 'arch004-ticket-invalid' }))).toBe(false);
 
-    now += 6;
-    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toMatchObject({ ok: false, reason: 'expired' });
+    now += 5;
+    expect(policy.validateWebSocketRequest(request({}, { ticket: issued.ticket }))).toBe(false);
   });
 });

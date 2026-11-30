@@ -16,22 +16,9 @@ type HttpAuthResult =
       reason: 'missing' | 'malformed' | 'invalid' | 'query-token-prohibited';
     };
 
-type WebSocketAuthResult =
-  | { ok: true; mode: 'disabled' | 'ticket' }
-  | {
-      ok: false;
-      closeCode: 1008;
-      reason: 'missing' | 'invalid' | 'expired' | 'used' | 'api-token-prohibited';
-    };
-
 interface IssuedWebSocketTicket {
   ticket: string;
   expiresAt: string;
-}
-
-interface StoredTicket {
-  expiresAtMs: number;
-  used: boolean;
 }
 
 const DEFAULT_WS_TICKET_TTL_MS = 30_000;
@@ -66,7 +53,7 @@ export class AuthPolicy {
   private readonly wsTicketTtlMs: number;
   private readonly now: () => number;
   private readonly randomBytes: (bytes: number) => Buffer;
-  private readonly tickets = new Map<string, StoredTicket>();
+  private readonly tickets = new Map<string, number>();
 
   constructor(options: AuthPolicyOptions = {}) {
     this.apiToken = options.apiToken;
@@ -104,46 +91,31 @@ export class AuthPolicy {
     this.cleanupExpiredTickets();
     const ticket = `wst_${this.randomBytes(32).toString('base64url')}`;
     const expiresAtMs = this.now() + this.wsTicketTtlMs;
-    this.tickets.set(ticket, { expiresAtMs, used: false });
+    this.tickets.set(ticket, expiresAtMs);
     return { ticket, expiresAt: new Date(expiresAtMs).toISOString() };
   }
 
-  validateWebSocketRequest(request: Pick<FastifyRequest, 'query'>): WebSocketAuthResult {
-    if (!this.apiToken) {
-      return { ok: true, mode: 'disabled' };
-    }
+  validateWebSocketRequest(request: Pick<FastifyRequest, 'query'>): boolean {
+    if (!this.apiToken) return true;
 
     const query = (request.query ?? {}) as Record<string, unknown>;
-    if (Object.prototype.hasOwnProperty.call(query, 'token')) {
-      return { ok: false, closeCode: 1008, reason: 'api-token-prohibited' };
-    }
+    if (Object.prototype.hasOwnProperty.call(query, 'token')) return false;
 
     const ticket = query['ticket'];
-    if (typeof ticket !== 'string' || ticket.length === 0) {
-      return { ok: false, closeCode: 1008, reason: 'missing' };
-    }
+    if (typeof ticket !== 'string' || ticket.length === 0) return false;
 
-    const stored = this.tickets.get(ticket);
-    if (!stored) {
-      return { ok: false, closeCode: 1008, reason: 'invalid' };
-    }
-    if (stored.used) {
-      this.tickets.delete(ticket);
-      return { ok: false, closeCode: 1008, reason: 'used' };
-    }
-    if (stored.expiresAtMs <= this.now()) {
-      this.tickets.delete(ticket);
-      return { ok: false, closeCode: 1008, reason: 'expired' };
-    }
+    const expiresAtMs = this.tickets.get(ticket);
+    if (expiresAtMs === undefined) return false;
 
-    stored.used = true;
-    return { ok: true, mode: 'ticket' };
+    const valid = expiresAtMs > this.now();
+    this.tickets.delete(ticket);
+    return valid;
   }
 
   private cleanupExpiredTickets(): void {
     const now = this.now();
-    for (const [ticket, stored] of this.tickets.entries()) {
-      if (stored.expiresAtMs <= now || stored.used) {
+    for (const [ticket, expiresAtMs] of this.tickets) {
+      if (expiresAtMs <= now) {
         this.tickets.delete(ticket);
       }
     }
