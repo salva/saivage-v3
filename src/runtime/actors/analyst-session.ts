@@ -170,7 +170,7 @@ export class AnalystTurnBusyError extends Error {
 
 export class AnalystWorkspaceContextBudgetError extends Error {
   constructor() {
-    super('Workspace context cannot fit safely after redaction.');
+    super('Workspace focus exceeds its size limit. Try sending from a simpler workspace view.');
     this.name = 'AnalystWorkspaceContextBudgetError';
   }
 }

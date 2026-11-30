@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { OperatorApiError } from '../../api/client';
 import { useAnalystChat } from '../../stores/analystChat';
 import { useWorkspaceRouteStore } from '../../stores/workspaceRoute';
 
@@ -69,10 +70,16 @@ describe('analyst chat workspace context', () => {
     expect(chat.sendError).not.toBeNull();
   });
 
-  it('retains the draft on a server-side redaction budget rejection without retry', async () => {
-    apiMocks.sendChatMessage.mockRejectedValueOnce(new Error('Workspace context cannot fit safely after redaction.'));
+  it('reports a server-side focus size rejection and retains the draft without retry', async () => {
+    const message = 'Workspace focus exceeds its size limit. Try sending from a simpler workspace view.';
+    apiMocks.sendChatMessage.mockRejectedValueOnce(new OperatorApiError('chats.send', 400, {
+      error: 'ValidationError',
+      message,
+      issues: [{ path: 'workspaceContext', message }],
+    }));
     const chat = useAnalystChat(); chat.setDraft('inspect this');
-    await expect(chat.sendMessage()).rejects.toThrow('Workspace context cannot fit safely');
+    await expect(chat.sendMessage()).rejects.toThrow(message);
+    expect(chat.sendError).toEqual({ kind: 'unknown', status: 400, message });
     expect(chat.draft).toBe('inspect this');
     expect(apiMocks.sendChatMessage).toHaveBeenCalledTimes(1);
   });

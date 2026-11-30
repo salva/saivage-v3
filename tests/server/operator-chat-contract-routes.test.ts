@@ -631,7 +631,11 @@ describe('operator chat route request contracts', () => {
     const refinement = Object.fromEntries(Array.from({ length: 105 }, (_, i) => [`k${i}`, 'sk-a']));
     const focus = await fastify.inject({ method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'focus rejected', workspaceContext: { view: 'files', entityId: null, refinement } } });
     expect(focus.statusCode).toBe(400);
-    expect(focus.json()).toEqual({ error: 'ValidationError', message: 'Workspace context cannot fit safely after redaction.', issues: [{ path: 'workspaceContext', message: 'Workspace context cannot fit safely after redaction.' }] });
+    expect(focus.json()).toEqual({
+      error: 'ValidationError',
+      message: 'Workspace focus exceeds its size limit. Try sending from a simpler workspace view.',
+      issues: [{ path: 'workspaceContext', message: 'Workspace focus exceeds its size limit. Try sending from a simpler workspace view.' }],
+    });
     const rows = readConversation(projectRoot, 'agent:analyst:global').sourceRows;
     expect(rows).toEqual(beforeFocus);
     expect(rows.filter((row) => row.role === 'user').map((row) => row.content)).toEqual(['capacity send', 'fresh fitting send']);
@@ -641,7 +645,7 @@ describe('operator chat route request contracts', () => {
     expect(createSession).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects redaction-expanded focus before effects and reuses the same Analyst for no-focus', async () => {
+  it('rejects focus whose projected refinement exceeds the size limit before effects and reuses the same Analyst for no-focus', async () => {
     await fastify.close();
     const providerCall = jest.fn(async (): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'answered' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const provider = scriptedAdmissionProvider(providerCall);
@@ -657,7 +661,11 @@ describe('operator chat route request contracts', () => {
     const refinement = Object.fromEntries(Array.from({ length: 105 }, (_, i) => [`k${i}`, 'sk-a']));
     const bad = await fastify.inject({ method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'bad', workspaceContext: { view: 'files', entityId: null, refinement } } });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json()).toEqual({ error: 'ValidationError', message: 'Workspace context cannot fit safely after redaction.', issues: [{ path: 'workspaceContext', message: 'Workspace context cannot fit safely after redaction.' }] });
+    expect(bad.json()).toEqual({
+      error: 'ValidationError',
+      message: 'Workspace focus exceeds its size limit. Try sending from a simpler workspace view.',
+      issues: [{ path: 'workspaceContext', message: 'Workspace focus exceeds its size limit. Try sending from a simpler workspace view.' }],
+    });
     expect(readConversation(projectRoot, 'agent:analyst:global').sourceRows).toHaveLength(0);
     expect(providerCall).not.toHaveBeenCalled();
     expect(list).toHaveBeenCalledTimes(1);
