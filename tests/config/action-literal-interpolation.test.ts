@@ -30,7 +30,7 @@ describe('literal action inputs through selected YAML and workflow compilation',
         config: {
           script: 'printf "%s\\n" "${NAME}" "$@"',
           cwd: '${NAME}',
-          env: { LABEL: '${NAME}' },
+          env: { monkey: '${NAME}' },
           artifacts: ['reports/result.txt'],
           timeout_ms: 1000,
           terminate_grace_ms: 0,

@@ -372,10 +372,14 @@ check:
 
 `shell.run` requires all four outcomes. Scripts are literal Bash with pipefail,
 not implicit `set -e`; `args` are separate argv and belong in quoted `"$@"`, not
-interpolated syntax. Config and inputs are not YAML environment-interpolated.
-Environment is sanitized plus root variables and explicit safe literals; no secret
-delivery or root-variable overrides. Artifacts are at most16 exact relative paths,
-not globs or captured historical contents.
+interpolated syntax. YAML does not substitute environment variables in action
+config or inputs; Bash still expands the script at runtime. Use `env` for
+explicit nonsecret values such as `CI: '1'`. The compiler checks names and value
+lengths, not whether a value is secret. Workflow literals are not a supported
+way to supply secrets. The child starts with the sanitized environment and the
+runner's `PROJECT_ROOT` and `SAIVAGE_ROOT`; `env` can override inherited values
+but cannot supply either exact root name. Artifacts are at most 16 exact relative
+paths, not globs or captured historical contents.
 
 Omit `output_record` and use `records: {}` for capture-only execution. Binding
 requires an exact declared nonbootstrap record and `continue/updated`. An open

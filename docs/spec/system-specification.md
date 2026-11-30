@@ -538,9 +538,16 @@ components. No aliases, case normalization or suffix dispatch exist. Only explic
 compiled operations exist. The builtin `shell.run` contract1 launches captured
 `bash --noprofile --norc -o pipefail -c <script> saivage-action <args...>`.
 Script and isolated argv remain separate; no implicit `set -e` is added.
-Project-relative cwd, explicit nonsecret env and at most16 exact generated
-artifact paths are configured, never inferred or scanned. Timeout defaults to
-120000ms (maximum600000); TERM grace defaults to2000ms (maximum10000).
+Project-relative cwd and at most 16 exact generated artifact paths are configured,
+not inferred or scanned. Node actions and `afterActivationCommit` use the same
+compile-time `env` rules: the map defaults to `{}`, names match
+`^[A-Za-z_][A-Za-z0-9_]*$` except for the exact, case-sensitive `PROJECT_ROOT`
+and `SAIVAGE_ROOT`, and each literal value is at most 4096 UTF-8 bytes. YAML
+environment interpolation does not apply to action config or inputs; Bash still
+expands the script at runtime. Name admission does not certify values as
+nonsecret; workflow literals are not a supported secret-delivery channel.
+Timeout defaults to 120000ms (maximum600000); TERM grace defaults to2000ms
+(maximum10000).
 
 Its four required outcomes are `passed`/`failed` with observed integer
 `exit_code`, `signalled` with actual leader `signal`, and `timed_out` with an
@@ -2397,8 +2404,14 @@ contracts. Shell capability does not broaden supported Files, record or image AP
 
 The shared positive-allowlist command environment inherits exactly `PATH`, `HOME`, `USER`, `LANG`, `TERM`, every `LC_*` locale name, and the four optional Git identity names `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and `GIT_COMMITTER_EMAIL` from the Saivage process. Supplied values pass through verbatim, including empty strings; absent names remain absent. Saivage supplies no Git identity, performs no identity precheck, and leaves validation to Git at use. Every other inherited name is excluded, including undeclared Saivage, provider, and deployment variables, arbitrary unknown names, `GIT_CONFIG` and related configuration overrides, `GIT_SSH`, and `GIT_SSH_COMMAND`; there is no `GIT_*` prefix admission.
 
-Ordinary `run_command` children start from that shared environment, then receive the runner's explicit project locators and, when card-bound, the card workspace locators below. The tool has no caller-supplied environment overlay. Stdio MCP children also start from the same shared environment, followed by that server entry's exact configured `env` overlay. Explicit configured overlays are distinct from inherited environment policy, are not filtered by secret-like key names, and win on duplicate names.
+Ordinary `run_command` children start from that shared environment, then receive the runner's explicit project locators and, when card-bound, the card workspace locators below. The tool has no caller-supplied environment overlay. Stdio MCP children also start from the same shared environment, followed by that server entry's exact configured `env` overlay. The stdio MCP overlay is separate from inherited environment policy, is not filtered by secret-like key names, and wins on duplicate names.
 Streamable HTTP MCP does not launch a child process.
+
+For compiled `shell.run` node actions and `afterActivationCommit`, the captured
+runner starts with the shared environment, sets `PROJECT_ROOT` and `SAIVAGE_ROOT`
+to the project root, then applies the action's explicit `env`. That overlay wins
+on duplicate inherited names, but the compiler rejects either exact root name
+in the overlay. Explicit values do not expand the inherited allowlist.
 
 Operator YAML and the exact lazy `.saivage/config/mcp-servers.json` connection-definition file are the two MCP server-entry authorities. Duplicate names fail, without precedence. Dynamic definitions are configuration preserved by reset and complete backup, not generated runtime state; they never autostart. `show_config` remains the YAML effective-config projection.
 Every strict `stdio` entry requires a nonempty `command`, may contain only `args`, `env`, `disabled`, and `autostart` in addition to its discriminator, and remains fully validated when disabled.
@@ -2425,7 +2438,7 @@ The shared card/global tool definition describes where command work belongs inde
 | `SAIVAGE_CARD_REPOS_ROOT` | Its `repos` child |
 | `SAIVAGE_CARD_SHELL_ROOT` | The same absolute string as `SAIVAGE_CARD_PUBLIC_ROOT`, never the old `shell` pathname |
 
-After cwd admission and before spawn, the tool lazily creates both canonical areas with ordinary Node defaults. It rejects nonordinary or symlink components in the owned layout, does not inspect or clear existing contents, and does not launch on a layout failure. Earlier successful directory creation is not undone. It does not consult or create a `shell` entry. An externally adopted `shell` symlink serves legacy pathname lookups only. A global invocation creates no card workspace and gets none of the four variables, even if the host has them set. Compiled `shell.run` is a separate contract: neither node actions nor `afterActivationCommit` receive these card-tool bindings, and configured literals retain their existing meaning.
+After cwd admission and before spawn, the tool lazily creates both canonical areas with ordinary Node defaults. It rejects nonordinary or symlink components in the owned layout, does not inspect or clear existing contents, and does not launch on a layout failure. Earlier successful directory creation is not undone. It does not consult or create a `shell` entry. An externally adopted `shell` symlink serves legacy pathname lookups only. A global invocation creates no card workspace and gets none of the four variables, even if the host has them set. Compiled `shell.run` node actions and `afterActivationCommit` do not receive these automatic card-tool bindings; an explicitly configured literal is not a runtime-derived card locator.
 
 Purpose-named children of `public`, such as `"$SAIVAGE_CARD_PUBLIC_ROOT/install-check"`, hold disposable copies, extraction areas, caches and intermediate work. Named private checkouts belong under `repos`; private means no shared checkout or automatic handoff, not secret storage or containment. The areas are reusable across commands and later activations. Cwd still defaults to the project root; HOME, TMPDIR, caches, process scope and project-owned captures are unchanged. Task-justified external work remains available in already-authorized scope, without granting unrelated changes, global installs or destructive cleanup. External files have no `work:///` locators or automatic `gc-work` coverage. Task owners preserve unrelated files and identify needed evidence before disposing of their own temporary artifacts.
 

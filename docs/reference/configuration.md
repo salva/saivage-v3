@@ -788,17 +788,18 @@ Owner: [`shellOperationConfigSchema`](https://github.com/salva/saivage-v3/blob/H
 | --- | --- | --- |
 | `script` | Required | Nonblank literal, at most 4096 UTF-8 bytes; Bash with pipefail, no implicit set-e |
 | `cwd` | `.` | Exact project-relative path; no absolute, empty, dot or dotdot components (except sole `.`) |
-| `env` | `{}` | Shell variable name→literal of at most 4096 UTF-8 bytes; reserved names and `PROJECT_ROOT`/`SAIVAGE_ROOT` overrides are refused |
+| `env` | `{}` | Names match `^[A-Za-z_][A-Za-z0-9_]*$`, except the exact, case-sensitive names `PROJECT_ROOT` and `SAIVAGE_ROOT`. Each value must be a literal string of at most 4096 UTF-8 bytes. |
 | `timeout_ms` | 120000 | Integer1..600000 |
 | `terminate_grace_ms` | 2000 | Integer0..10000 |
 | `artifacts` | `[]` | ≤16 unique exact relative paths, no globs |
 
-Shell name admission and literal byte limits do not scan scripts or arbitrary
-environment values for possible credentials.
+An accepted name and value length do not establish that a value is nonsecret.
+Workflow literals are not a supported way to supply secrets.
 
 Required input `args` is strings. Outcomes are exactly passed(exit_code0),
-failed(exit_code≥1), signalled(signal string), timed_out(reason string). Every outcome
-needs a route. `output_record` is on the **node**, not in this config or hook.
+failed(exit_code≥1), signalled(signal string), timed_out(reason string). An action
+node must configure a route for each outcome; the postcommit hook configures no
+outcome routes. `output_record` is on the **node**, not in this config or hook.
 See the [action example](../guides/configuration.md#add-an-action-before-acceptance).
 
 ### Typed inputs and routes

@@ -243,12 +243,15 @@ report without node acceptance. Equal text from a new shell invocation can becom
 new accepted version with different provenance/empty diff. Accepted text no longer
 depends on capture availability; that is not capture deletion permission.
 
-Shell.run uses literal Bash and separate args (quote `"$@"`), project-relative cwd,
-explicit nonsecret env and <=16 exact artifact paths/no globs. It runs
+`shell.run` uses a Bash script and separate args (quote `"$@"`), project-relative
+cwd, explicit nonsecret `env` values and at most 16 exact artifact paths (no
+globs). It runs
 `bash --noprofile --norc -o pipefail`, no implicit set-e. Timeout default120000ms,
 max600000; TERM grace default2000/max10000; captured settlement post-group deadline5000.
-Root variables cannot be overridden; `${NAME}` in action text is literal. Config,
-argv/env/artifacts are not secret-delivery channels. Full authoring belongs in
+The runner supplies `PROJECT_ROOT` and `SAIVAGE_ROOT`; `env` cannot override
+either exact name. YAML does not substitute `${NAME}` in action config or inputs,
+but Bash still expands the script at runtime. Config (including `env` and
+artifacts) and argv are not supported secret-delivery channels. Full authoring belongs in
 [configuration](../guides/configuration.md).
 
 ## Process state and missing output

@@ -38,25 +38,52 @@ function fixture(script: string, extra: Record<string, unknown> = {}) {
 }
 
 it.each([0, 7])('runs real shell argv without interpolation, retaining actual captures and exit %i', async (code) => {
-  const env = { CI: '1', SAIVAGE_CARD_PUBLIC_ROOT: 'configured-public-literal', SAIVAGE_CARD_SHELL_ROOT: 'different-configured-shell-literal' };
-  const f = fixture(`printf '%s\\n%s\\n%s' "$SAIVAGE_CARD_PUBLIC_ROOT" "$SAIVAGE_CARD_SHELL_ROOT" "$@"; printf 'err' >&2; printf 'artifact' > result.txt; exit ${code}`, { artifacts: ['result.txt', 'missing.txt'], env });
+  const env = {
+    CI: '1',
+    SAIVAGE_CARD_PUBLIC_ROOT: 'configured-public-literal',
+    SAIVAGE_CARD_SHELL_ROOT: 'different-configured-shell-literal',
+    monkey: 'fixture-banana',
+  };
+  const f = fixture(
+    `printf '%s\\n' "$SAIVAGE_CARD_PUBLIC_ROOT" "$SAIVAGE_CARD_SHELL_ROOT" "$monkey" "$PROJECT_ROOT" "$SAIVAGE_ROOT" "\${R03_22_FIXTURE_TOKEN+present}"; ` +
+      `printf '%s' "$@"; printf 'err' >&2; printf 'artifact' > result.txt; exit ${code}`,
+    { artifacts: ['result.txt', 'missing.txt'], env },
+  );
   const arg = 'token=fixture-only; $(not-a-command); "quoted"';
   f.args.inputs.args = [arg] as never[];
-  const value = await invokeOperation(f.args);
-  expect(value.result).toMatchObject({ outcome: code ? 'failed' : 'passed', values: { exit_code: code } });
-  const rows = readCardExecutions(f.projectRoot, 'project');
-  expect(rows.map(({ kind }) => kind)).toEqual(['invocation_started', 'process_started', 'invocation_finished']);
-  expect(rows[0]).toMatchObject({
-    input: [{ name: 'args', type: 'strings', value: [arg] }],
-    shell: { env, argv: ['bash', '--noprofile', '--norc', '-o', 'pipefail', '-c', expect.any(String), 'saivage-action', arg] },
-  });
-  const finish = rows.at(-1)!;
-  if (finish.kind !== 'invocation_finished') throw new Error();
-  expect(finish).toMatchObject({ disposition: 'returned', leader_exit: { exit_code: code, signal: null }, process: { group: 'absent', stdout: 'eof' }, absent_artifacts: ['missing.txt'] });
-  const stdout = finish.files.find((file) => file.kind === 'capture' && file.stream === 'stdout')!;
-  expect(readFileSync(join(f.projectRoot, stdout.path), 'utf8')).toBe(`configured-public-literal\ndifferent-configured-shell-literal\n${arg}`);
-  expect(finish.files).toContainEqual(expect.objectContaining({ kind: 'artifact', path: 'result.txt', size: 8, source: 'current' }));
-  expect(f.runner.list()).toEqual([]);
+  const previousToken = process.env.R03_22_FIXTURE_TOKEN;
+  try {
+    process.env.R03_22_FIXTURE_TOKEN = 'fixture-parent-marker';
+    const value = await invokeOperation(f.args);
+    expect(value.result).toMatchObject({ outcome: code ? 'failed' : 'passed', values: { exit_code: code } });
+    const rows = readCardExecutions(f.projectRoot, 'project');
+    expect(rows.map(({ kind }) => kind)).toEqual(['invocation_started', 'process_started', 'invocation_finished']);
+    const start = rows[0];
+    if (start?.kind !== 'invocation_started') throw new Error('Expected an invocation_started row.');
+    expect(start).toMatchObject({
+      input: [{ name: 'args', type: 'strings', value: [arg] }],
+      shell: { argv: ['bash', '--noprofile', '--norc', '-o', 'pipefail', '-c', expect.any(String), 'saivage-action', arg] },
+    });
+    expect(start.shell?.env).toEqual(env);
+    const finish = rows.at(-1)!;
+    if (finish.kind !== 'invocation_finished') throw new Error();
+    expect(finish).toMatchObject({ disposition: 'returned', leader_exit: { exit_code: code, signal: null }, process: { group: 'absent', stdout: 'eof' }, absent_artifacts: ['missing.txt'] });
+    const stdout = finish.files.find((file) => file.kind === 'capture' && file.stream === 'stdout')!;
+    expect(readFileSync(join(f.projectRoot, stdout.path), 'utf8')).toBe([
+      'configured-public-literal',
+      'different-configured-shell-literal',
+      'fixture-banana',
+      f.projectRoot,
+      f.projectRoot,
+      '', // The presence flag is empty only when the fixture variable is unset.
+      arg,
+    ].join('\n'));
+    expect(finish.files).toContainEqual(expect.objectContaining({ kind: 'artifact', path: 'result.txt', size: 8, source: 'current' }));
+    expect(f.runner.list()).toEqual([]);
+  } finally {
+    if (previousToken === undefined) delete process.env.R03_22_FIXTURE_TOKEN;
+    else process.env.R03_22_FIXTURE_TOKEN = previousToken;
+  }
 });
 it('routes an observed leader signal separately from nonzero', async () => {
   const f = fixture('kill -TERM $$');

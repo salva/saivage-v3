@@ -124,10 +124,14 @@ Ordinary children inherit only PATH, HOME, USER, LANG, TERM, `LC_*`,
 GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL.
 Saivage provides no Git identity defaults or startup identity probe; Git validates
 at use. Provider/bearer tokens and unknown names, including GIT_CONFIG/GIT_SSH/
-GIT_SSH_COMMAND, are not inherited. Runner root variables and explicit configured
-command/stdio MCP overlays are separate; explicit overlays take precedence.
-Do not turn scripts/argv/config into a secret-delivery channel. See
-`src/runtime/command-policy.ts` for the exact inherited list.
+GIT_SSH_COMMAND, are not inherited. Stdio MCP's configured `env` takes precedence
+over inherited values. For compiled `shell.run` actions, the runner sets
+`PROJECT_ROOT` and `SAIVAGE_ROOT` to the project root before applying the configured
+`env`. The overlay can replace inherited values but cannot supply either exact
+root name. Ordinary `run_command` has no caller-supplied environment overlay.
+Explicit overlays do not change the inherited allowlist or private service
+credential provisioning. Do not use scripts, argv or workflow config to deliver
+secrets. See `src/runtime/command-policy.ts` for the exact inherited list.
 
 Ordinary file tools and commands use native paths/cwd rules; relative paths default
 to managed project context. A deployment mount is not a filesystem sandbox.

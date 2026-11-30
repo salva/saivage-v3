@@ -65,7 +65,7 @@ describe('explicit compiled operation contracts', () => {
       expect(() => validateOperationRunResult({ ...inspect, output: 'returned-text' }, { result, output })).toThrow();
     expect(() => validateOperationRunResult(inspect, result)).toThrow();
   });
-  it('declares four distinct shell outcomes and keeps script/argv literal through the concrete capability', async () => {
+  it('declares four distinct shell outcomes and keeps script, argv and env literal through the concrete capability', async () => {
     const operations = compileOperations([shellRunOperation]);
     const definition = operations.get('shell.run')!;
     expect(Object.keys(definition.outcomes)).toEqual([
@@ -75,7 +75,7 @@ describe('explicit compiled operation contracts', () => {
       'timed_out',
     ]);
     const script = 'printf "%s" "$@"; echo "token=fixture-only"';
-    const env = { NAME: 'password=fixture-only' };
+    const env = { monkey: 'fixture-banana', API_TOKEN: '${NAME}', project_root: 'fixture-root-label' };
     const config = shellOperationConfigSchema.parse({ script, env });
     let selected: unknown;
     const returned = await definition.run(
@@ -110,25 +110,41 @@ describe('explicit compiled operation contracts', () => {
       }),
     ).toThrow();
   });
-  it('rejects shell escaping cwd, secret/root env and artifact globs instead of normalizing them', () => {
+  it('rejects escaping shell cwd, oversized scripts and artifact globs instead of normalizing them', () => {
     for (const change of [
       { cwd: '/outside' },
       { cwd: '../outside' },
-      { env: { API_TOKEN: 'private' } },
-      { env: { PROJECT_ROOT: 'other' } },
-      { env: { SAIVAGE_ROOT: 'other' } },
-      { env: { NAME: 'é'.repeat(2049) } },
       { script: 'é'.repeat(2049) },
       { artifacts: ['reports/*.txt'] },
     ])
       expect(() => shellOperationConfigSchema.parse({ script: 'true', ...change })).toThrow();
   });
-  it('preserves embedded secret suffix and right-boundary env admission', () => {
-    for (const key of ['monkey', 'someSecret', 'candidate_password'])
-      expect(() => shellOperationConfigSchema.parse({ script: 'true', env: { [key]: 'synthetic' } })).toThrow();
-    for (const key of ['aKeyZ', 'ordinary', 'key1'])
-      expect(shellOperationConfigSchema.parse({ script: 'true', env: { [key]: 'synthetic' } }).env)
-        .toEqual({ [key]: 'synthetic' });
+  it('admits ordinary shell identifiers without inferring value sensitivity from the name', () => {
+    const env = {
+      monkey: 'fixture-banana',
+      someSecret: 'fixture-label',
+      candidate_password: 'fixture-description',
+      API_TOKEN: 'fixture-marker',
+      project_root: 'fixture-root-label',
+    };
+    expect(shellOperationConfigSchema.parse({ script: 'true', env }).env).toEqual(env);
+    expect(shellOperationConfigSchema.parse({ script: 'true' }).env).toEqual({});
+  });
+  it.each(['PROJECT_ROOT', 'SAIVAGE_ROOT'])('rejects the exact shell root key %s without printing its value', (key) => {
+    const value = 'fixture-root-override';
+    const parsed = shellOperationConfigSchema.safeParse({ script: 'true', env: { [key]: value } });
+    if (parsed.success) throw new Error(`Expected shell env to reject ${key}.`);
+    expect(parsed.error.message).toContain('Shell env cannot override PROJECT_ROOT or SAIVAGE_ROOT.');
+    expect(parsed.error.message).not.toContain(value);
+  });
+  it('rejects an invalid shell environment identifier', () => {
+    expect(() => shellOperationConfigSchema.parse({ script: 'true', env: { 'A-B': 'fixture-label' } })).toThrow();
+  });
+  it('bounds shell environment literals in UTF-8 bytes', () => {
+    const env = { NAME: 'é'.repeat(2048) };
+    expect(shellOperationConfigSchema.parse({ script: 'true', env }).env).toEqual(env);
+    expect(() => shellOperationConfigSchema.parse({ script: 'true', env: { NAME: `${env.NAME}é` } }))
+      .toThrow('Shell literal exceeds 4096 bytes.');
   });
   it('keeps plugin values independent of a core output union and freezes the compiled declaration', async () => {
     const operations = compileOperations(
