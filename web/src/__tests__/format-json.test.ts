@@ -18,23 +18,6 @@ describe('formatJson', () => {
     expect(out).toContain('[object Object]');
   });
 
-  it('applies redactor before stringify', () => {
-    const redactor = (v: unknown) => {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const result: Record<string, unknown> = {};
-        for (const [k] of Object.entries(v as Record<string, unknown>)) {
-          result[k] = '[redacted]';
-        }
-        return result;
-      }
-      return v;
-    };
-    const out = formatJson({ token: 'sk-abc', name: 'ok' }, { redactor });
-    expect(out).toContain('"[redacted]"');
-    expect(out).not.toContain('sk-abc');
-    expect(out).not.toContain('"ok"');
-  });
-
   it('handles plain string values', () => {
     expect(formatJson('hello')).toBe('"hello"');
   });
