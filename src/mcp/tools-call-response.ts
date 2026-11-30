@@ -7,12 +7,15 @@ export function mapToolsCallResponse(
   toolName: string,
 ): NativeMcpResult {
   if (response.error) {
-    const error = response.error as { code: number; message: string; data?: unknown };
+    const error = response.error as { code: unknown; message: unknown; data?: unknown };
     if (error.code === -32602) throw new InvalidArgumentsError(serverName, toolName, error.data);
+    const body = `MCP server '${serverName}' returned error for tool '${toolName}': ${error.message}`;
+    const suffix = ` (code ${error.code})`;
     throw new McpInvokeError(
-      `MCP server '${serverName}' returned error for tool '${toolName}': ${error.message} (code ${error.code})`,
+      body + suffix,
       `MCP_ERROR_${error.code}`,
       502,
+      Number.isInteger(error.code) && typeof error.message === 'string' ? suffix : undefined,
     );
   }
   const result = response.result as

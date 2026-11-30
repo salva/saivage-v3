@@ -4,7 +4,12 @@ export class McpInvokeError extends Error {
   public readonly code: string;
   public readonly statusCode: number;
 
-  constructor(message: string, code: string, statusCode: number) {
+  constructor(
+    message: string,
+    code: string,
+    statusCode: number,
+    public readonly rpcCodeSuffix?: string,
+  ) {
     super(message);
     this.name = 'McpInvokeError';
     this.code = code;

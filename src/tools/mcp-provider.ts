@@ -335,7 +335,16 @@ export const mcpToolBinders: readonly ToolBinder<McpProviderContext, any>[] = Ob
         if (error instanceof McpToolInvocationNotInstalledError) throw error;
         if (signal.aborted && error === signal.reason) throw error;
         if (!(error instanceof McpInvokeError)) throw error;
-        return executedToolOutcome('none', toolFailed(boundedMcpError(error.message)));
+        const suffix = error.rpcCodeSuffix;
+        const message =
+          suffix === undefined
+            ? boundedMcpError(error.message)
+            : utf8SafeSlice(
+                error.message.slice(0, -suffix.length),
+                0,
+                MCP_ERROR_MAX_BYTES - Buffer.byteLength(suffix, 'utf8'),
+              ).content + suffix;
+        return executedToolOutcome('none', toolFailed(message));
       }
       try {
         return await projectNativeMcpResult(value, ctx.projectRoot, signal, args.max_dimension);

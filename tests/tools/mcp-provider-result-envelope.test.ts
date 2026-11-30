@@ -16,10 +16,10 @@ import { McpInvocationStatsRecorder } from '../../src/mcp/invocation-stats.js';
 import { PROJECT_MCP_ENTRY_POLICY } from '../helpers/mcp-fixture.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 
-function invocation(invokeTool: () => Promise<NativeMcpResult>, signal?: AbortSignal) {
+function invocation(invokeTool: McpToolInvocationPort['invokeTool'], signal?: AbortSignal, toolName = 'tool') {
   const manager = { ...unusedMcpToolInvocation, invokeTool };
   const surface = buildInvocationSurfaceFixture('executor', [bindToolProvider('mcp', mcpToolBinders, { projectRoot: '/unused', mcpCaller, mcpToolInvocation: manager })]);
-  return invokeToolForLlm(surface, 'mcp_tool_call', { serverName: 'server', bindingId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', toolName: 'tool' }, testLlmToolInvocationContext({ sessionId: 'agent:executor:project', toolName: 'mcp_tool_call' }), signal);
+  return invokeToolForLlm(surface, 'mcp_tool_call', { serverName: 'server', bindingId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', toolName }, testLlmToolInvocationContext({ sessionId: 'agent:executor:project', toolName: 'mcp_tool_call' }), signal);
 }
 async function result(value: NativeMcpResult) {
   const execution = await invocation(async () => value);
@@ -208,5 +208,73 @@ describe('complete native MCP envelope', () => {
   it('does not swallow unexpected projection errors', async () => {
     const value: NativeMcpResult = { get content(): NativeMcpResult['content'] { throw new Error('projection failed'); } };
     await expect(invocation(jest.fn(async () => value))).rejects.toThrow('projection failed');
+  });
+});
+
+describe('mapped MCP rejection diagnostics', () => {
+  const prefix = "MCP server 'server' returned error for tool 'tool': ";
+  const suffix = ' (code -32001)';
+  const ascii = 'x'.repeat(512 - prefix.length - suffix.length);
+  const longProse = 'remote failure '.repeat(60);
+
+  async function mappedFailure(error: { code: unknown; message: unknown }, toolName?: string) {
+    const execution = await invocation(
+      async (_caller, server, _binding, _catalog, tool) => mapToolsCallResponse({ error }, server, tool),
+      undefined,
+      toolName,
+    );
+    if (execution.kind !== 'executed') throw new Error('Expected executed MCP rejection');
+    expect(execution.execution.evidence).toStrictEqual({ kind: 'none' });
+    return settleToolActionOutcome(execution.execution.providerOutcome).providerResult;
+  }
+
+  it('reserves the whole trailer in the exact 512-byte ASCII diagnostic', async () => {
+    const error = prefix + ascii + suffix;
+    expect(Buffer.byteLength(error, 'utf8')).toBe(512);
+    expect(await mappedFailure({ code: -32001, message: ascii + longProse })).toStrictEqual({
+      success: false, error,
+    });
+  });
+
+  it('stops before a four-byte scalar straddling the reserved boundary', async () => {
+    const prose = ascii.slice(0, -3) + 'é';
+    const error = prefix + prose + suffix;
+    expect(Buffer.byteLength(error, 'utf8')).toBe(511);
+    expect(await mappedFailure({ code: -32001, message: `${prose}🚀${longProse}` })).toStrictEqual({
+      success: false, error,
+    });
+  });
+
+  it('retains the trailer even when the tool name displaces all peer prose', async () => {
+    const namePrefix = "MCP server 'server' returned error for tool '";
+    const toolName = 't'.repeat(600);
+    expect(await mappedFailure({ code: -32001, message: 'peer prose' }, toolName)).toStrictEqual({
+      success: false,
+      error: namePrefix + toolName.slice(0, 512 - namePrefix.length - suffix.length) + suffix,
+    });
+  });
+
+  it('leaves an already-fitting diagnostic identical', async () => {
+    const message = 'short peer prose 🚀';
+    expect(await mappedFailure({ code: -32001, message })).toStrictEqual({
+      success: false, error: prefix + message + suffix,
+    });
+  });
+
+  it.each([
+    { label: 'fractional code', code: -32001.5, message: longProse },
+    { label: 'numeric string code', code: '-32001', message: longProse },
+    { label: 'string invalid-arguments code', code: '-32602', message: longProse },
+    { label: 'nonnumeric string code', code: 'example', message: longProse },
+    { label: 'non-string message', code: -32001, message: [longProse] },
+  ])('keeps ordinary clipping and classification for $label', async ({ code, message }) => {
+    const error = { code, message };
+    const fullMessage = `${prefix}${longProse} (code ${code})`;
+    expect(() => mapToolsCallResponse({ error }, 'server', 'tool')).toThrow(expect.objectContaining({
+      message: fullMessage, code: `MCP_ERROR_${code}`, statusCode: 502,
+    }));
+    expect(await mappedFailure(error)).toStrictEqual({
+      success: false, error: fullMessage.slice(0, 512),
+    });
   });
 });

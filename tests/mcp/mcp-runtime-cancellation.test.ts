@@ -48,6 +48,7 @@ async function fixture() {
 }
 const success = { failed: [] };
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+const longRemoteFailure = 'remote failure 🚀 '.repeat(40);
 
 describe('active stdio cancellation ownership', () => {
   it.each(['expiry', 'success'] as const)('uses the real installed/shared default for 900000ms (%s), not a 30-second outer cap', async mode => {
@@ -304,10 +305,14 @@ describe('active stdio cancellation ownership', () => {
 
   it.each([
     { response: { error: { code: -32602, message: 'invalid remote arguments' } }, code: 'INVALID_ARGUMENTS' },
-    { response: { error: { code: -32001, message: 'remote failure' } }, code: 'MCP_ERROR_-32001' },
+    {
+      response: { error: { code: -32001, message: longRemoteFailure } },
+      code: 'MCP_ERROR_-32001',
+      eventError: `MCP server 'one' returned error for tool 'pending': ${longRemoteFailure} (code -32001)`,
+    },
     { response: { result: { content: [{ type: 'text', text: 1 }] } }, code: 'MCP_INVALID_RESULT' },
     { response: {}, code: 'MCP_NO_RESULT' },
-  ])('retains mapped $code rejection with one eligible failure record rather than native success', async ({ response, code }) => {
+  ])('retains mapped $code rejection with one eligible failure record rather than native success', async ({ response, code, eventError }) => {
     const f = await fixture();
     const observed = f.runtime.invokeTool(f.runtime.bindingId, f.catalogId, 'pending', {}).catch(error => error);
     await f.entered.promise;
@@ -315,7 +320,10 @@ describe('active stdio cancellation ownership', () => {
     expect(await observed).toMatchObject({ code });
     expect(f.stats.snapshot()[mcpInvocationStatsKey('one', 'pending')]).toMatchObject({ total: 1, success: 0, error: 1 });
     expect(f.events.appendEventPrepared).toHaveBeenCalledTimes(1);
-    expect(f.events.appendEventPrepared.mock.calls[0][0]()).toMatchObject({ success: false, error: expect.any(String) });
+    expect(f.events.appendEventPrepared.mock.calls[0][0]()).toMatchObject({
+      kind: 'mcp_tool_invocation', server: 'one', tool: 'pending', success: false,
+      error: eventError ?? expect.any(String),
+    });
     expect(f.calls).toHaveLength(1);
     expect(f.terminate).not.toHaveBeenCalled();
     f.containment.resolve(success);
