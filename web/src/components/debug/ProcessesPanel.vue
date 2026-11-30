@@ -4,7 +4,7 @@
       <div>
         <h4 class="debug-section-title">Processes</h4>
         <p class="operator-subtitle">
-          Inspect Saivage-managed process records using redacted commands and contained log references.
+          Inspect recorded commands and contained log references for Saivage-managed processes.
         </p>
       </div>
       <div class="operator-actions-inline">
