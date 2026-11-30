@@ -3904,7 +3904,8 @@ Malformed or cross-wired successful navigation data fails before any route effec
 
 `reconfigure` is a closed restart-only union: `set_agent_model_route` accepts one existing agent and existing route; `set_model_failover` accepts one known source model and duplicate-free ordered known models; and `set_server_setting` has strict host and positive-port variants.
 The current YAML is interpolated, source/effective-schema decoded, and checked against mutation preconditions without compiling its workflows; schema-invalid current data fails before mutation.
-The complete edited candidate is schema-validated and structurally compiled before file replacement. A compiler-only error in the current configuration does not independently veto a supported correcting mutation whose complete candidate is valid.
+The complete edited candidate is schema-validated and structurally compiled before file replacement. An ordinary compilation failure refuses the complete candidate: `ResolvedConfigAuthority` returns `success: false`, `fieldPath: '/'` and the safe compilation message. This is separate from the `set_agent_model_route` precondition that rejects an unknown requested route before candidate compilation. The Analyst denial uses the authority's message as its reason; it does not expose `fieldPath`.
+A compiler-only error in the current configuration does not independently veto a supported correcting mutation whose complete candidate is valid.
 Success returns `requires_restart:true` and does not mutate current workflows, routing, tools, MCP, or listener state.
 Deleted role, runtime, and MCP mutation actions are schema-invalid.
 
@@ -3927,8 +3928,14 @@ requests also apply the shared Files text heuristic to those bytes. On success,
 Files returns only the projected effective JSON, never the source YAML.
 The config authority reports short source-free read, syntax, mapping, schema and
 compile failures. Available syntax location and fixed schema field/code may be
-reported; source lines, received values and raw causes are not. Invalid
-reconfiguration does not replace the file; publication uncertainty remains fatal.
+reported; source lines, received values and raw causes are not. If agent binding
+finds that `model_route` is not an own key of `models.routes`, the authority reports
+`Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.`
+An inherited key such as `constructor` does not count; an explicitly configured
+`constructor` route is allowed. All other ordinary compile failures report
+`Configuration workflow compilation failed.` Neither compile message includes
+configured names or compile-stage field metadata. Invalid reconfiguration does
+not replace the file; publication uncertainty remains fatal.
 If a different config is selected, the protected default YAML and its aliases
 are refused before content read, not parsed or replaced by the selected view.
 Strict Files metadata pairs (`redacted/sensitivity`) are `false/normal` for

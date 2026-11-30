@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Ajv } from 'ajv';
 
 import { DEFAULT_SAIVAGE_CONFIG,resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
-import { EMIT_RESULT_SUMMARY_MAX_CHARS,bindRuntimeWorkflows,cardProcessEntryForStatus,compileProjectWorkflows,describeNodeResultContract,nodeResultSchema,nodeResultToolDefinition,processNodeOutcomes } from '../../../src/runtime/card-process/card-process-config.js';
+import { EMIT_RESULT_SUMMARY_MAX_CHARS,MissingAgentModelRouteError,bindRuntimeWorkflows,cardProcessEntryForStatus,compileProjectWorkflows,describeNodeResultContract,nodeResultSchema,nodeResultToolDefinition,processNodeOutcomes } from '../../../src/runtime/card-process/card-process-config.js';
 import { effectiveSaivageConfigSchema,saivageConfigSchema,type SaivageConfig } from '../../../src/schemas/saivage-config.js';
 import type { CardStatus } from '../../../src/schemas/index.js';
 import { ProviderRegistry } from '../../../src/agents/provider.js';
@@ -144,7 +144,10 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(()=>saivageConfigSchema.parse(missing)).toThrow();
     const config=source();config.oversight.enabled=false;delete config.models.routes.oversight;
     const registry=new ProviderRegistry(config);
-    expect(()=>bindRuntimeWorkflows(compileProjectWorkflows(config),new ModelRouter(registry),registry,config.compaction.context_utilization_fraction, { internalAnalystEnabled: true })).toThrow(/route 'oversight'/i);
+    expect(()=>bindRuntimeWorkflows(compileProjectWorkflows(config),new ModelRouter(registry),registry,config.compaction.context_utilization_fraction, { internalAnalystEnabled: true })).toThrow(expect.objectContaining({
+      constructor: MissingAgentModelRouteError,
+      message: "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.",
+    }));
   });
   it('derives planning eligibility from custom recipient capabilities rather than role or type spelling',()=>{
     const config=source();

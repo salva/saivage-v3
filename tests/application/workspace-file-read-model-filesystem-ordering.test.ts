@@ -96,10 +96,11 @@ function caughtValue(action: () => unknown): unknown {
 const selectedPreviewCap = 1_048_576;
 const syntheticSecret = 'synthetic-redaction-value';
 
-function selectedConfigFixture(direct = '.saivage/saivage.yaml') {
+function selectedConfigFixture(direct = '.saivage/saivage.yaml', analystModelRoute?: string) {
   const root = temporaryRoot('files-selected-config-');
   const alias = 'safe-redacted-alias';
   const config = structuredClone(TEST_SAIVAGE_CONFIG);
+  if (analystModelRoute !== undefined) config.agents.analyst!.model_route = analystModelRoute;
   config.providers.test = {
     ...config.providers.test,
     apiKey: syntheticSecret,
@@ -629,6 +630,14 @@ describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
     realFs.writeFileSync(sourcePath, 'inert: [synthetic-private-value\n');
     await expect(service.readFileContent(direct))
       .rejects.toThrow(/^Configuration YAML syntax invalid at line \d+, column \d+\.$/);
+  });
+
+  it('rejects ordinary selected text with a missing model route without previewing the source', async () => {
+    const { sourcePath, direct, service } = selectedConfigFixture(undefined, 'inert-files-missing-route');
+    expect(realFs.statSync(sourcePath).size).toBeLessThanOrEqual(selectedPreviewCap);
+    await expect(service.readFileContent(direct)).rejects.toThrow(new Error(
+      "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.",
+    ));
   });
 });
 

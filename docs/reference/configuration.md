@@ -946,3 +946,17 @@ retained-history compatibility, remote credential validation or provider deliver
 Read [participating identity changes](../runbook/state-adoption.md#participating-identity-changes)
 before replacing installed maps, and [durable source evidence](../architecture/durable-format-changes.md#current-source-baseline)
 when comparing releases. This reference performs no conversion or live adoption.
+
+### Check a missing agent model route
+
+If compilation reports
+`Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.`,
+find the affected entry under `agents` in the selected configuration. Compare
+its `model_route` value after interpolation with the keys actually defined under
+`models.routes`. If you do not already know which entry is affected, check the
+`agents` entries for a value with no matching route key. An inherited name such
+as `constructor` counts only if it is explicitly defined as a route key.
+
+The diagnostic does not identify the agent or its configured value. `model_route`
+and `models.routes` in the message describe the relationship to check, not
+field metadata.

@@ -14,6 +14,9 @@ const roots:string[]=[];afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{r
 function root(){const value=mkdtempSync(join(tmpdir(),'resolved-config-current-'));roots.push(value);return value;}
 function materializeClassicTypedPrompts(projectRoot:string){cpSync(resolveSystemTemplate('classic-typed').promptRoot,join(projectRoot,'.saivage','config','prompts'),{recursive:true});}
 
+const missingRouteMessage =
+  "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.";
+
 describe('restart-only resolved configuration authority',()=>{
   it.each([
     ['providers: {test: {apiKey: inert-value, apiKey: inert-value}}\n', /^Configuration YAML syntax invalid at line 1, column \d+\.$/],
@@ -146,20 +149,51 @@ describe('restart-only resolved configuration authority',()=>{
     expect(saivageConfigSchema.safeParse(config).success).toBe(true);
     expect(effectiveSaivageConfigSchema.safeParse(config).success).toBe(true);
     const authority = createTestConfigAuthority(root(), { config });
-    expect(() => authority.loadEffective()).toThrow(/^Configuration workflow compilation failed\.$/);
+    expect(() => authority.loadEffective()).toThrow(new Error(missingRouteMessage));
     expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'executor' }))
       .toMatchObject({ success: true, requires_restart: true, config: { agents: { analyst: { model_route: 'executor' } } } });
     expect(YAML.parse(readFileSync(authority.path, 'utf8')).agents.analyst.model_route).toBe('executor');
     expect(authority.loadEffective().workflows.analyst.modelRoute).toBe('executor');
   });
 
-  it('rejects a candidate that retains the compiler-only defect without replacing selected bytes', () => {
+  it.each(['missing-route', 'constructor'])('rejects an absent own route %s without replacing selected bytes', (modelRoute) => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
-    config.agents.analyst!.model_route = 'missing-route';
+    config.agents.analyst!.model_route = modelRoute;
+    expect(saivageConfigSchema.safeParse(config).success).toBe(true);
+    expect(effectiveSaivageConfigSchema.safeParse(config).success).toBe(true);
     const authority = createTestConfigAuthority(root(), { config });
     const before = readFileSync(authority.path);
+    expect(() => authority.loadEffective()).toThrow(new Error(missingRouteMessage));
     expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
-      .toEqual({ success: false, fieldPath: '/', message: 'Configuration workflow compilation failed.' });
+      .toEqual({ success: false, fieldPath: '/', message: missingRouteMessage });
+    expect(readFileSync(authority.path)).toEqual(before);
+  });
+
+  it('compiles an explicitly configured own constructor route', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    const route = config.models.routes.analyst!;
+    config.models.routes = { ...config.models.routes, constructor: { ...route } };
+    config.agents.analyst!.model_route = 'constructor';
+    const effective = createTestConfigAuthority(root(), { config }).loadEffective();
+    expect(Object.hasOwn(effective.config.models.routes, 'constructor')).toBe(true);
+    expect(effective.workflows.analyst).toMatchObject({
+      modelRoute: 'constructor',
+      model: { orderedModelIds: route.candidates, temperature: route.temperature, maxTokens: route.max_tokens },
+    });
+  });
+
+  it('keeps a schema-valid missing routing profile failure generic and does not publish', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    const { candidates: _candidates, ...route } = config.models.routes.analyst!;
+    config.models.routes.analyst = { ...route, profile: 'inert-missing-profile' };
+    expect(saivageConfigSchema.safeParse(config).success).toBe(true);
+    expect(effectiveSaivageConfigSchema.safeParse(config).success).toBe(true);
+    const authority = createTestConfigAuthority(root(), { config });
+    const before = readFileSync(authority.path);
+    const message = 'Configuration workflow compilation failed.';
+    expect(() => authority.loadEffective()).toThrow(new Error(message));
+    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+      .toEqual({ success: false, fieldPath: '/', message });
     expect(readFileSync(authority.path)).toEqual(before);
   });
 

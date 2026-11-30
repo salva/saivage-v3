@@ -129,6 +129,7 @@ export {
   bindRuntimeWorkflows,
   compileProjectWorkflows,
   describeNodeResultContract,
+  MissingAgentModelRouteError,
   runtimeAgentBinding,
 } from './card-process/card-process-config.js';
 export type {

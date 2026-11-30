@@ -578,6 +578,15 @@ export function agentCanWriteRecord(agent: CompiledAgentContract, name: RecordNa
     (tool) => (tool.name === 'write' || tool.name === 'edit') && toolAllowsSelfRecord(tool, name),
   );
 }
+
+export class MissingAgentModelRouteError extends Error {
+  constructor() {
+    super(
+      "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.",
+    );
+  }
+}
+
 function compileAgents(config: SaivageConfig): ReadonlyMap<AgentName, CompiledAgentContract> {
   const result: Array<readonly [AgentName, CompiledAgentContract]> = [];
   for (const [rawName, source] of Object.entries(config.agents)) {
@@ -619,11 +628,9 @@ function compileAgents(config: SaivageConfig): ReadonlyMap<AgentName, CompiledAg
     }
     if (source.skills !== tools.some((tool) => tool.name === 'skill'))
       throw new Error(`agents.${name}.skills must agree with the skill tool.`);
-    const route = config.models.routes[source.model_route];
-    if (!route)
-      throw new Error(
-        `agents.${name}.model_route references missing route '${source.model_route}'.`,
-      );
+    if (!Object.hasOwn(config.models.routes, source.model_route))
+      throw new MissingAgentModelRouteError();
+    const route = config.models.routes[source.model_route]!;
     result.push([
       name,
       Object.freeze({

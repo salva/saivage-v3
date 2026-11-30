@@ -78,6 +78,19 @@ describe('typed startup input precedence', () => {
     expect(diagnostics).not.toHaveBeenCalled();
   });
 
+  it('reports the fixed missing model route reason for the selected startup config', async () => {
+    const root = rootWithConfig();
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.agents.analyst!.model_route = 'inert-startup-missing-route';
+    replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
+    await expect(loadEnvironment(inputs(root), {})).rejects.toMatchObject({
+      name: 'EnvironmentLoadError',
+      field: 'config',
+      source: 'file',
+      message: "Configuration validation failed: Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.",
+    });
+  });
+
   it('selects project root as CLI, then environment, then cwd', async () => {
     const cliRoot = rootWithConfig();
     const envRoot = rootWithConfig();

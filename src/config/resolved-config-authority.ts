@@ -11,9 +11,12 @@ import {
 } from '../schemas/index.js';
 import { interpolateValue, type EnvironmentSource } from './env-interpolation.js';
 import { replaceConfigYaml } from './config-file.js';
-import { compileProjectWorkflows } from '../runtime/runtime-api.js';
-import type { CompiledProjectWorkflows } from '../runtime/runtime-api.js';
-import type { WorkflowCompileOptions } from '../runtime/runtime-api.js';
+import {
+  compileProjectWorkflows,
+  MissingAgentModelRouteError,
+  type CompiledProjectWorkflows,
+  type WorkflowCompileOptions,
+} from '../runtime/runtime-api.js';
 import { throwIfPublicationOutcomeUnknown } from '../contracts/index.js';
 import { decodeTextBuffer } from '../utils/index.js';
 import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from './system-templates/registry.js';
@@ -182,13 +185,16 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     warnings: readonly string[];
   } {
     const { config, warnings } = this.decodeDocument(document);
-    return {
-      config,
-      workflows: configStage('Configuration workflow compilation failed.', () =>
-        compileProjectWorkflows(config, this.#compileOptions),
-      ),
-      warnings,
-    };
+    try {
+      return { config, workflows: compileProjectWorkflows(config, this.#compileOptions), warnings };
+    } catch (error) {
+      throwIfPublicationOutcomeUnknown(error);
+      throw new ConfigAuthorityError(
+        error instanceof MissingAgentModelRouteError
+          ? error.message
+          : 'Configuration workflow compilation failed.',
+      );
+    }
   }
 
   private decodeDocument(document: ConfigDocument): {

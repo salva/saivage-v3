@@ -121,16 +121,22 @@ function analyst(
 }
 
 describe('Analyst parsed tool invocation', () => {
-  it.each(['show_config', 'reconfigure'] as const)(
-    'settles the real %s selected-config failure without source content',
-    async name => {
+  it.each([
+    ['show_config', 'syntax'],
+    ['reconfigure', 'schema'],
+    ['reconfigure', 'compilation'],
+  ] as const)(
+    'settles the real %s selected-config %s failure without source content',
+    async (name, stage) => {
       const args = name === 'show_config' ? {} : { action: 'set_server_setting', key: 'port', value: 8181 };
       const test = analyst(JSON.stringify(args), async () => { throw new Error('Demo must not run'); }, {
         requestedToolName: name,
       });
+      const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      if (stage === 'compilation') config.agents.analyst!.model_route = 'inert-history-missing-route';
       const configAuthority = createTestConfigAuthority(test.projectRoot, {
-        config: {
-          ...TEST_SAIVAGE_CONFIG,
+        config: stage === 'compilation' ? config : {
+          ...config,
           providers: { 'inert-history-provider': { apiKey: { 'inert-history-key': 'inert-history-value' } } },
         },
       });
@@ -191,9 +197,11 @@ describe('Analyst parsed tool invocation', () => {
         expect(readiness).not.toHaveBeenCalled();
         expect(audit).toHaveLength(0);
       } else {
-        const reason = 'Configuration validation failed: providers: invalid_type.';
+        const reason = stage === 'compilation'
+          ? "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes."
+          : 'Configuration validation failed: providers: invalid_type.';
         expect(settled).toMatchObject({
-          success: false, error: expect.stringContaining(reason),
+          success: false, error: `Application denied reconfigure.set_server_setting: ${reason}.`,
           data: { code: 'analyst_mutation_denied', action: 'reconfigure.set_server_setting', reason },
         });
         expect(readiness).toHaveBeenCalledTimes(1);
@@ -202,7 +210,7 @@ describe('Analyst parsed tool invocation', () => {
           outcome_summary: `application admission denied: ${reason}`,
         })]);
       }
-      expect(JSON.stringify({ settled, audit })).not.toMatch(/inert-history-(provider|key|value)/);
+      expect(JSON.stringify({ settled, audit })).not.toMatch(/inert-history-(provider|key|value|missing-route)/);
       expect(readFileSync(configAuthority.path)).toEqual(before);
     },
   );

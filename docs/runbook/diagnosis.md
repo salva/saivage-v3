@@ -26,6 +26,8 @@ Do not make reset, restart, retry or Run the default response to missing evidenc
    lock is never automatically removed. Follow separately authorized
    [abandoned-lock handling](./runtime-control.md#abandoned-locks).
 3. Locate the failure in the [ordered startup chain](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
+   If the `Configuration validation failed:` message reports a missing agent
+   model route, [check the selected configuration's agent route bindings](../reference/configuration.md#check-a-missing-agent-model-route).
    Structural config/tool/route compilation precedes optional initial publication;
    concrete capability/capacity binding follows that publication and canonical
    admission. Binding failure does not prove nothing was written. Check the
