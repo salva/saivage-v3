@@ -550,7 +550,7 @@ describe('process provider', () => {
     const cwd = cwdKind === 'native' ? install : buildScopedPathUrl('system', install.split('/').filter(Boolean));
     const command = [
       'set -eu',
-      `test "$(command -v node)" = ${quoteBashWord(process.execPath)}`,
+      `test "$(realpath -e -- "$(command -v node)")" = "$(realpath -e -- ${quoteBashWord(process.execPath)})"`,
       `test "$(node --version)" = ${quoteBashWord(process.version)}`,
       `cp -R ${quoteBashWord(`${source}/.`)} .`,
       `${quoteBashWord(process.execPath)} check.cjs`,
