@@ -52,6 +52,79 @@ function toolNames(request: ChatRequest): string[] {
   return request.tools?.map((tool) => tool.function.name) ?? [];
 }
 
+type SourceRows = ReturnType<typeof readConversation>['sourceRows'];
+
+function canonicalPair(rows: SourceRows, id: string) {
+  const calls = rows.filter(row => row.kind === 'tool_call' && row.tool_call_id === id);
+  const results = rows.filter(row => row.kind === 'tool_result' && row.tool_call_id === id);
+  expect(calls).toHaveLength(1);
+  expect(results).toHaveLength(1);
+  const call = calls[0]!;
+  const result = results[0]!;
+  expect(rows.indexOf(result)).toBe(rows.indexOf(call) + 1);
+  const identity = loggedToolCallIdentity(call)!;
+  expect(loggedToolResultIdentity(result)).toEqual(identity);
+  const parsed = parseToolCallMessageForModel(JSON.parse(call.content));
+  expect(parsed.id).toBe(id);
+  expect(result.tool).toBe(parsed.name);
+  return { call, result, identity, name: parsed.name, arguments: parsed.arguments };
+}
+
+function isSummaryRequest(body: ChatRequest): boolean {
+  return body.model === 'analyst-model' && toolNames(body).length === 0 && body.max_tokens === 2_000;
+}
+
+function newSummarySource(body: ChatRequest) {
+  return body.messages.slice(1).flatMap((message, index) => {
+    const header = /^\[order (\d+)\/(\d+)\] \[kind=new_source source=(\S+) source_kind=(\S+) range=0:(\d+) total_bytes=(\d+) omitted_source_bytes=0\]\n/u.exec(message.content);
+    if (!header) {
+      if (/^\[order \d+\/\d+\] \[kind=new_source\b/u.test(message.content))
+        throw new Error('Expected complete summary source material.');
+      return [];
+    }
+    const [, order, total, source, kind, end, size] = header;
+    const content = message.content.slice(header[0].length);
+    expect(Number(order)).toBe(index + 1);
+    expect(Number(total)).toBe(body.messages.length - 1);
+    expect(end).toBe(size);
+    expect(Buffer.byteLength(content)).toBe(Number(size));
+    return [{ source: source!, kind: kind!, body: content }];
+  });
+}
+
+function sourceComponents(pair: ReturnType<typeof canonicalPair>) {
+  const id = `${pair.identity.source_input_id}:${pair.identity.tool_call_id}`;
+  return [
+    { source: `${id}:arguments`, kind: `tool_arguments:${pair.name}`, body: pair.arguments },
+    { source: `${id}:result`, kind: `tool_result:${pair.name}`, body: pair.result.content },
+  ];
+}
+
+function inheritedHistory(body: ChatRequest) {
+  return body.messages
+    .filter(message => /^\[order \d+\/\d+\] \[kind=inherited_history\]\n/u.test(message.content))
+    .map(message => message.content.slice(message.content.indexOf('\n') + 1));
+}
+
+function expectSummaryMarker(body: ChatRequest, summary: string) {
+  expect(body.messages.filter(message => message.role === 'system' &&
+    message.content.startsWith('Historical summary (') && message.content.endsWith(`\n${summary}`))).toHaveLength(1);
+}
+
+function expectSessionSummary(body: ChatRequest, rows: SourceRows, ids: readonly string[]) {
+  const sources = newSummarySource(body);
+  expect(inheritedHistory(body)).toEqual([]);
+  const pairs = ids.map(id => canonicalPair(rows, id));
+  expect(sources.filter(part => part.kind.startsWith('tool_'))).toEqual(pairs.flatMap(sourceComponents));
+  for (const part of sources.filter(part => !part.kind.startsWith('tool_'))) {
+    const row = rows.find(row => row.id === part.source);
+    if (!row) throw new Error('Summary source did not belong to the expected session.');
+    expect(part.kind).toBe(row.kind === 'model_recovered' ? 'message:recovery_notice' : 'message:direct');
+    expect(part.body === row.content).toBe(true);
+  }
+  return { sources, pairs };
+}
+
 function expectedSettlement(body: ChatRequest, root: string, session: Parameters<typeof readConversation>[1], id: string, name: string, args: object) {
   const calls = body.messages.filter(message => message.tool_calls?.some(call => call.id === id));
   const results = body.messages.filter(message => message.role === 'tool' && message.tool_call_id === id);
@@ -136,6 +209,7 @@ function testConfig(
   providerPort: number,
   appPort: number,
   analystWindow: number,
+  plannerWindow?: number,
 ): SaivageConfig {
   const config = effectiveSaivageConfigSchema.parse(structuredClone(DEFAULT_SAIVAGE_CONFIG));
   for (const agent of Object.values(config.agents))
@@ -165,7 +239,10 @@ function testConfig(
       apiKey: 'test-only',
       baseUrl: `http://127.0.0.1:${providerPort}`,
       capabilities: { contextWindowTokens: 25_000, maxOutputTokens: 16_384 },
-      modelCapabilities: { 'analyst-model': { contextWindowTokens: analystWindow } },
+      modelCapabilities: {
+        'analyst-model': { contextWindowTokens: analystWindow },
+        ...(plannerWindow === undefined ? {} : { 'planner-model': { contextWindowTokens: plannerWindow } }),
+      },
     },
   };
   config.compaction = {
@@ -463,8 +540,10 @@ describe('disposable production-composition smoke', () => {
     let app: App | null = null;
     let plannerCalls = 0;
     let analystCalls = 0;
-    let replacementInput = '';
-    const provider = createServer(async (request, response) => {
+    const selfCorrection = {
+      card_id: 'project', kind: 'correction', body: 'planner self correction', urgency: 'urgent',
+    };
+    const provider = checkedProvider(async (request, response) => {
       if (request.url !== '/v1/chat/completions') {
         response.statusCode = 404;
         response.end();
@@ -479,45 +558,45 @@ describe('disposable production-composition smoke', () => {
           toolCall(response, 1, 'start_project', {});
         } else {
           expect(analystCalls).toBe(2);
-          expectedSettlement(body, root, 'agent:analyst:global', 'call-1', 'start_project', {});
+          const result = expectedSettlement(body, root, 'agent:analyst:global', 'call-1', 'start_project', {});
+          expect(JSON.parse(result.content).success).toBe(true);
           finalMessage(response);
         }
       } else if (body.model === 'planner-model') {
+        expect(toolNames(body)).toContain('activate_card');
+        expect(toolNames(body)).not.toContain('queue_notification');
         plannerCalls++;
-        if (plannerCalls === 1)
-          toolCall(response, 101, 'queue_notification', {
-            card_id: 'project',
-            kind: 'correction',
-            body: 'planner self correction',
-            urgency: 'urgent',
-          });
-        if (plannerCalls === 2) replacementInput = JSON.stringify(body.messages);
-      }
+        if (plannerCalls === 1) {
+          toolCall(response, 101, 'queue_notification', selfCorrection);
+          return;
+        }
+        expect(plannerCalls).toBe(2);
+        const result = expectedSettlement(body, root, 'agent:planner:project', 'call-101', 'queue_notification', selfCorrection);
+        expect(JSON.parse(result.content).success).toBe(false);
+        // Keep the failed-tool continuation open until the test stops the project.
+      } else throw new Error('Unexpected request in the unconfigured Planner fixture.');
     });
-    const providerPort = await listen(provider);
+    const providerPort = await listen(provider.server);
     try {
       runCli(root, 'init');
+      // The unsupported receipt must reach an ordinary Planner continuation.
       writeFileSync(
         join(root, '.saivage', 'saivage.yaml'),
-        stringify(testConfig(providerPort, appPort, 100_000)),
+        stringify(testConfig(providerPort, appPort, 100_000, 27_000)),
       );
       writeCustomPrompts(root);
       app = await start(root);
-      expect((await chat(app, 'Start project work.')).toolInvocations[0].result).toMatchObject({
+      expect((await provider.chat(app, 'Start project work.')).toolInvocations[0].result).toMatchObject({
         success: true,
       });
       expect(analystCalls).toBe(2);
       await waitUntil(() => plannerCalls === 2, 'ordinary failed-tool continuation');
       const rows = readConversation(root, 'agent:planner:project').sourceRows;
-      expect(
-        rows.filter((row) => row.kind === 'tool_call' && row.tool_call_id === 'call-101'),
-      ).toHaveLength(1);
-      const results = rows.filter(
-        (row) => row.kind === 'tool_result' && row.tool_call_id === 'call-101',
-      );
-      expect(results).toHaveLength(1);
-      expect(results[0]!.content).toContain('Unsupported planner tool call');
-      expect(results[0]!.content).toContain('"success":false');
+      const { result } = canonicalPair(rows, 'call-101');
+      expect(JSON.parse(result.content)).toMatchObject({
+        success: false,
+        error: expect.stringContaining('Unsupported planner tool call'),
+      });
       expect(
         app.server.runtimeApplication.cardStore.read('project')?.pending_notifications,
       ).toHaveLength(0);
@@ -526,7 +605,6 @@ describe('disposable production-composition smoke', () => {
           (row) => row.kind === 'activity' && JSON.parse(row.content).event === 'activation_open',
         ),
       ).toHaveLength(1);
-      expect(replacementInput).toContain('planner self correction');
       const versions = app.server.runtimeApplication.cardStore.listCardVersions('project');
       if (versions.kind !== 'found') throw new Error('Missing root versions.');
       expect(
@@ -538,8 +616,7 @@ describe('disposable production-composition smoke', () => {
       ).toEqual([]);
       expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
     } finally {
-      if (app) await stop(app);
-      await new Promise<void>((resolve) => provider.close(() => resolve()));
+      await provider.close(app);
     }
   }, 60000);
 
@@ -618,9 +695,10 @@ describe('disposable production-composition smoke', () => {
           return;
         }
         const body = await requestBody(request);
-        if (body.model === 'analyst-model' && toolNames(body).length === 0) {
+        if (isSummaryRequest(body)) {
           // Transport scaffolding only, not a claim of historical fidelity.
           expect(activeTurn).toMatchObject({ id: 2, phase: 'final' });
+          expectSessionSummary(body, readConversation(root, 'agent:analyst:global').sourceRows, ['call-1', 'call-2']);
           expect(++summaryCalls).toBe(1);
           finalMessage(response, 'Synthetic fixture summary.');
           return;
@@ -631,17 +709,13 @@ describe('disposable production-composition smoke', () => {
           if (activeTurn.phase === 'final') {
             if (activeTurn.id === 2) {
               expect(summaryCalls).toBe(1);
-              expect(
-                body.messages.some((message) => message.content.includes('Synthetic fixture summary.')),
-              ).toBe(true);
-              expect(body.messages.some((message) => message.tool_call_id === 'call-2')).toBe(false);
+              expectSummaryMarker(body, 'Synthetic fixture summary.');
+              expect(body.messages.some(message =>
+                message.tool_call_id === 'call-2' || message.tool_calls?.some(call => call.id === 'call-2'))).toBe(false);
               expect(body.messages.at(-1)?.role).not.toBe('tool');
               postSummaryFinalWithoutToolTail = true;
             } else {
-              expect(body.messages.at(-1)).toMatchObject({
-                role: 'tool',
-                tool_call_id: `call-${activeTurn.id}`,
-              });
+              expectedSettlement(body, root, 'agent:analyst:global', `call-${activeTurn.id}`, activeTurn.action.name, activeTurn.action.args);
             }
             activeTurn.phase = 'complete';
             finalMessage(response);
@@ -651,6 +725,7 @@ describe('disposable production-composition smoke', () => {
           activeTurn.phase = 'final';
           toolCall(response, activeTurn.id, activeTurn.action.name, activeTurn.action.args);
         } else if (body.model === 'planner-model') {
+          expect(toolNames(body)).toContain('activate_card');
           plannerCalls++;
           if (plannerCalls === 1) {
             rootInput = JSON.stringify(body.messages);
@@ -665,6 +740,10 @@ describe('disposable production-composition smoke', () => {
                 content: 'Decline to activate inactive branch.',
               });
           } else if (!willing && plannerCalls === 2) {
+            const result = expectedSettlement(body, root, 'agent:planner:project', 'call-101', 'write', {
+              path: 'record:///status.md?card=project', content: 'Decline to activate inactive branch.',
+            });
+            expect(JSON.parse(result.content).success).toBe(true);
             toolCall(response, 102, 'emit_result', {
               outcome: 'failed',
               summary: 'Declined inactive branch.',
@@ -675,18 +754,21 @@ describe('disposable production-composition smoke', () => {
               instructions: 'Complete the scoped child task with current evidence.',
               card_id: 'card-a-a',
             });
-          }
-        } else if (body.model === 'executor-model') {
+          } else throw new Error('Unexpected inactive-branch Planner invocation.');
+        } else if (body.model === 'executor-model' && willing) {
+          expect(toolNames(body)).toContain('run_command');
           executorCalls++;
+          expect(executorCalls).toBe(1);
           leafInput = JSON.stringify(body.messages);
-        }
+        } else throw new Error('Unexpected request in the inactive-branch fixture.');
       });
       const providerPort = await listen(provider.server);
       try {
         runCli(root, 'init');
+        // Keep both parent decisions ordinary without changing the Analyst fold.
         writeFileSync(
           join(root, '.saivage', 'saivage.yaml'),
-          stringify(testConfig(providerPort, appPort, 28_000)),
+          stringify(testConfig(providerPort, appPort, 28_000, 27_000)),
         );
         writeCustomPrompts(root);
         app = await start(root);
@@ -1047,6 +1129,7 @@ describe('disposable production-composition smoke', () => {
     const appPort = await unusedPort();
     let app: App | null = null;
     let plannerCalls = 0;
+    let initialPlannerClosed = false;
     let replacementInput = '';
     const analystTools = [
       { name: 'start_project', args: {} },
@@ -1100,9 +1183,10 @@ describe('disposable production-composition smoke', () => {
         return;
       }
       const body = await requestBody(request);
-      if (body.model === 'analyst-model' && toolNames(body).length === 0) {
+      if (isSummaryRequest(body)) {
         // Transport scaffolding only, not a claim of historical fidelity.
         expect(activeTurn).toMatchObject({ id: 3, phase: 'final' });
+        expectSessionSummary(body, readConversation(root, 'agent:analyst:global').sourceRows, ['call-1', 'call-2', 'call-3']);
         expect(++summaryCalls).toBe(1);
         finalMessage(response, 'Synthetic fixture summary.');
         return;
@@ -1113,17 +1197,13 @@ describe('disposable production-composition smoke', () => {
         if (activeTurn.phase === 'final') {
           if (activeTurn.id === 3) {
             expect(summaryCalls).toBe(1);
-            expect(
-              body.messages.some((message) => message.content.includes('Synthetic fixture summary.')),
-            ).toBe(true);
-            expect(body.messages.some((message) => message.tool_call_id === 'call-3')).toBe(false);
+            expectSummaryMarker(body, 'Synthetic fixture summary.');
+            expect(body.messages.some(message =>
+              message.tool_call_id === 'call-3' || message.tool_calls?.some(call => call.id === 'call-3'))).toBe(false);
             expect(body.messages.at(-1)?.role).not.toBe('tool');
             postSummaryFinalWithoutToolTail = true;
           } else {
-            expect(body.messages.at(-1)).toMatchObject({
-              role: 'tool',
-              tool_call_id: `call-${activeTurn.id}`,
-            });
+            expectedSettlement(body, root, 'agent:analyst:global', `call-${activeTurn.id}`, activeTurn.action.name, activeTurn.action.args);
           }
           activeTurn.phase = 'complete';
           finalMessage(response);
@@ -1135,18 +1215,22 @@ describe('disposable production-composition smoke', () => {
         return;
       }
       if (body.model === 'planner-model') {
+        expect(toolNames(body)).toContain('activate_card');
         plannerCalls++;
-        if (plannerCalls === 2) {
+        if (plannerCalls === 1) {
+          response.once('close', () => { initialPlannerClosed = true; });
+        } else if (plannerCalls === 2) {
           replacementInput = JSON.stringify(body.messages);
-        }
-      }
+        } else throw new Error('Unexpected urgent-root Planner invocation.');
+      } else throw new Error('Unexpected request in the urgent-root fixture.');
     });
     const providerPort = await listen(provider.server);
     try {
       expect(runCli(root, 'init')).toContain('Configuration materialized from template classic');
+      // The replacement Planner needs room for both notices without an incidental fold.
       writeFileSync(
         join(root, '.saivage', 'saivage.yaml'),
-        stringify(testConfig(providerPort, appPort, 28_000)),
+        stringify(testConfig(providerPort, appPort, 28_000, 27_000)),
       );
       writeCustomPrompts(root);
       app = await start(root);
@@ -1158,6 +1242,7 @@ describe('disposable production-composition smoke', () => {
         data: { queued: true, interruption: { status: 'not_requested' } },
       });
       expect(app.server.runtimeApplication.runtimeApi.getStatus().status).toBe('running');
+      expect(initialPlannerClosed).toBe(false);
       const urgent = await analystChat(
         app,
         `Urgently interrupt the current root work.\n${'X'.repeat(1_752)}`,
@@ -1170,7 +1255,7 @@ describe('disposable production-composition smoke', () => {
           interruption: { status: 'interrupted', stopped_card_ids: ['project'] },
         },
       });
-      await waitUntil(() => plannerCalls === 2, 'replacement root provider request');
+      await waitUntil(() => initialPlannerClosed && plannerCalls === 2, 'old root cancellation and replacement provider request');
       expect(replacementInput).toContain('normal steering');
       expect(replacementInput).toContain('urgent root steering');
       expect(app.server.runtimeApplication.cardStore.read('project')?.lifecycle.status).toBe(
@@ -1207,7 +1292,6 @@ describe('disposable production-composition smoke', () => {
     let rootStatusClosedBeforeReview = false;
     const offeredTools = new Map<string, string[]>();
     const requestedMaxTokens = new Map<string, number>();
-    const providerUrls: string[] = [];
     const summaryRequests: ChatRequest[] = [];
     const summaryExecutorCounts: number[] = [];
     let originalExecutorConversation: ReturnType<typeof readConversation> | undefined;
@@ -1230,7 +1314,7 @@ describe('disposable production-composition smoke', () => {
     const submitAnalystStep = async (step: number, content: string) => {
       expect(analystPlan).toBe(step - 1); expect(pendingAnalyst).toBeNull();
       trace('chat begin', String(step));
-      const result = await chat(app!, content);
+      const result = await provider.chat(app!, content);
       expect(analystPlan).toBe(step); expect(pendingAnalyst).toBeNull();
       trace('chat settled', String(step));
       return result;
@@ -1239,6 +1323,8 @@ describe('disposable production-composition smoke', () => {
     const correctedSummary = `Unresolved task: finish card-a verification. Constraint: preserve exact admission. Decision: continue without replay because the write effect already succeeded. Exact identifier: record:///status.md?card=card-a. Next action: emit the workflow result. ${'P'.repeat(30_000)}`;
     const finalSummary =
       'Refreshed history: the status write and A/B reads succeeded. Constraint: do not duplicate settled tool effects. Decision: emit verification next. Exact identifier: card-a. Next action: call emit_result.';
+    const recoverySummary = 'The project plan recovered; the status write and child card-a activation succeeded. The child is done and independent review approved. Reconcile the current accepted evidence into the closed project status.';
+    let recoverySummaries = 0;
     const executorEffects: string[] = [];
     const analystTools: Array<{ name: string; args: object }> = [
       {
@@ -1277,8 +1363,7 @@ describe('disposable production-composition smoke', () => {
       { name: 'start_project', args: {} },
     ];
 
-    const provider = createServer(async (request, response) => {
-      providerUrls.push(request.url ?? '');
+    const provider = checkedProvider(async (request, response) => {
       if (request.url !== '/v1/chat/completions') {
         response.statusCode = 404;
         response.end();
@@ -1287,13 +1372,39 @@ describe('disposable production-composition smoke', () => {
       const body = await requestBody(request);
       const names = toolNames(body);
       const last = body.messages.at(-1);
-      const isSummary = names.length === 0 && body.max_tokens === 2_000;
-      if (isSummary) {
+      if (isSummaryRequest(body)) {
+        if (recoveryPlannerCalls === 3 && reviewerCalls === 4) {
+          expect(recoverySummaries).toBe(0);
+          expect(executorCalls).toBe(5);
+          expect(summaryCalls).toBe(3);
+          const rows = readConversation(root, 'agent:planner:project').sourceRows;
+          const { sources, pairs } = expectSessionSummary(body, rows, ['call-100', 'call-200', 'call-201', 'call-202']);
+          for (const pair of pairs) expect(JSON.parse(pair.result.content).success).toBe(true);
+          expect(pairs[2]!.result.content === activationToolResult).toBe(true);
+          expect(pairs[3]!.name).toBe('emit_result');
+          expect(JSON.parse(pairs[3]!.arguments).outcome).toBe('admit_review');
+          expect(sources.at(-1)?.source).toBe(rows.filter(row => row.kind === 'record_prompt').at(-1)?.id);
+          recoverySummaries++;
+          finalMessage(response, recoverySummary);
+          return;
+        }
+        expect(recoveryPlannerCalls).toBe(2);
+        expect(executorCalls).toBe(3);
+        expect(reviewerCalls).toBe(0);
+        expect(summaryCalls).toBeLessThan(3);
+        const conversation = readConversation(root, 'agent:executor:card-a');
+        const rows = conversation.sourceRows;
+        const ids = summaryCalls === 2 ? ['call-302'] : ['call-300', 'call-301'];
+        expect(canonicalPair(rows, 'call-302').name).toBe('read');
+        expect(rows.some(row => row.tool_call_id === 'call-303')).toBe(false);
+        expect(newSummarySource(body)).toEqual(ids.flatMap(id => sourceComponents(canonicalPair(rows, id))));
+        expect(inheritedHistory(body)).toEqual(summaryCalls === 2 ? [correctedSummary] : []);
+        expect(body.messages[0]!.content.includes('6000 UTF-8 bytes')).toBe(summaryCalls === 1);
         summaryCalls += 1;
         summaryRequests.push(body);
         summaryExecutorCounts.push(executorCalls);
         if (summaryCalls === 1) {
-          originalExecutorConversation = readConversation(root, 'agent:executor:card-a');
+          originalExecutorConversation = conversation;
           response.setHeader('content-type', 'application/json');
           response.end(
             JSON.stringify({
@@ -1302,27 +1413,17 @@ describe('disposable production-composition smoke', () => {
           );
         } else if (summaryCalls === 2) {
           finalMessage(response, correctedSummary);
-        } else if (summaryCalls === 3) {
+        } else {
           finalMessage(response, finalSummary);
-        } else throw new Error(`Unexpected summary call ${summaryCalls}: ${JSON.stringify({
-          executorCalls,
-          summaryExecutorCounts,
-          summaryCallsBeforeC,
-          summarySources: summaryRequests.map((summary) => ({
-            messageBytes: summary.messages.map((message) => Buffer.byteLength(message.content, 'utf8')),
-            hasA: summary.messages.some((message) => message.content.includes('X'.repeat(100))),
-            hasB: summary.messages.some((message) => message.content.includes('Y'.repeat(100))),
-            hasC: summary.messages.some((message) => message.content.includes('Z'.repeat(100))),
-            hasCorrectedSummary: summary.messages.some((message) => message.content.includes('P'.repeat(100))),
-          })),
-          publishedSegment: publishedExecutorSegment?.entry.version,
-          continuedSegment: continuedExecutorSegment?.entry.version,
-        })}`);
+        }
         return;
       }
-      const isAnalyst = names.includes('show_config');
-      const isPlanner = names.includes('activate_card');
-      const isExecutor = names.includes('run_command') && !isAnalyst;
+      const isAnalyst = body.model === 'analyst-model' && names.includes('show_config');
+      const isPlanner = (body.model === 'planner-model' || body.model === 'executor-model') && names.includes('activate_card');
+      const isExecutor = body.model === 'executor-model' && names.includes('run_command') && !isPlanner;
+      const isReviewer = body.model === 'reviewer-model' && names.includes('emit_result');
+      if (!isAnalyst && !isPlanner && !isExecutor && !isReviewer)
+        throw new Error('Unexpected model or tools in the configured workflow fixture.');
       const agent = isAnalyst
         ? 'analyst'
         : isPlanner
@@ -1361,6 +1462,7 @@ describe('disposable production-composition smoke', () => {
           });
           return;
         }
+        expect(oldPlannerCalls).toBe(2);
         oldPlannerBlocked = true;
         response.once('close', () => {
           oldPlannerRequestClosed = true;
@@ -1385,14 +1487,15 @@ describe('disposable production-composition smoke', () => {
           trace('activation settlement consumed', 'call-201');
           if (process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE) writeFileSync(join(process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE, 'r3-disposable-activation-request.json'), JSON.stringify(body, null, 2));
           if (activationToolResult.includes('"outcome":"failed"'))
-            throw new Error(
-              `Child failed before parent review: ${activationToolResult.slice(0, 1000)}`,
-            );
+            throw new Error('Child failed before parent review.');
           toolCall(response, 202, 'emit_result', {
             outcome: 'admit_review',
             summary: 'Parent submits after promoted child completion.',
           });
         } else if (recoveryPlannerCalls === 4) {
+          expect(recoverySummaries).toBe(1);
+          expectSummaryMarker(body, recoverySummary);
+          expect(readConversation(root, 'agent:planner:project').effectiveCompactedHistory?.summaryText).toBe(recoverySummary);
           toolCall(response, 203, 'write', { path: 'record:///status.md?card=project', content: 'Finite parent objective fulfilled by closed child evidence and applicable current independent review; no continuing obligation remains. Review record:///review.md?card=project&v=1 remains independent evidence.' });
         } else if (recoveryPlannerCalls === 5) {
           toolCall(response, 204, 'emit_result', { outcome: 'complete_reviewed', summary: 'Finite parent objective reconciled with independent acceptance.' });
@@ -1475,11 +1578,9 @@ describe('disposable production-composition smoke', () => {
           summary: 'Root review approved.',
         });
       else
-        throw new Error(
-          `Unexpected Reviewer call ${reviewerCalls}: ${last?.content.slice(0, 500)}`,
-        );
+        throw new Error(`Unexpected Reviewer call ${reviewerCalls}.`);
     });
-    const providerPort = await listen(provider);
+    const providerPort = await listen(provider.server);
 
     try {
       const freshInitOutput = runCli(root, 'init');
@@ -1492,7 +1593,8 @@ describe('disposable production-composition smoke', () => {
       writeFileSync(join(root, 'compaction-source-a.txt'), sourceA);
       writeFileSync(join(root, 'compaction-source-b.txt'), sourceB);
       writeFileSync(join(root, 'compaction-source-c.txt'), sourceC);
-      const config = testConfig(providerPort, appPort, 100_000);
+      // Only the pre-restart Planner uses planner-model. Recovery and the child share executor-model.
+      const config = testConfig(providerPort, appPort, 100_000, 27_000);
       config.providers.fake!.modelCapabilities = {
         ...config.providers.fake!.modelCapabilities,
         'executor-model': { contextWindowTokens: 28_000 },
@@ -1522,12 +1624,7 @@ describe('disposable production-composition smoke', () => {
       trace('bootstrap chat begin');
       const edited = await submitAnalystStep(1, 'Edit the root bootstrap record.');
       trace('bootstrap chat settled');
-      if (!edited.toolInvocations?.[0]) {
-        const conversation = await api(app, '/api/chat');
-        throw new Error(
-          `Missing Analyst tool invocation: ${JSON.stringify(edited)} conversation=${JSON.stringify(conversation.body)} urls=${JSON.stringify(providerUrls)} offered=${JSON.stringify([...offeredTools])} counts=${JSON.stringify({ analystPlan, executorCalls, reviewerCalls })}`,
-        );
-      }
+      expect(edited.toolInvocations).toHaveLength(1);
       expect(edited.toolInvocations[0].result.success).toBe(true);
       expect(
         app.server.runtimeApplication.cardStore.readRecordCurrent('project', 'brief.md'),
@@ -1566,13 +1663,7 @@ describe('disposable production-composition smoke', () => {
 
       const started = await submitAnalystStep(6, 'Start the project with the current startup artifact.');
       expect(started.toolInvocations[0].result).toMatchObject({ success: true });
-      try {
-        await waitUntil(() => oldPlannerBlocked, 'the current Planner invocation');
-      } catch {
-        throw new Error(
-          `Planner did not block: ${JSON.stringify({ oldPlannerCalls, recoveryPlannerCalls, executorCalls, reviewerCalls, providerUrls, offered: [...offeredTools], runtime: app.server.runtimeApplication.runtimeApi.getStatus(), card: app.server.runtimeApplication.cardStore.read('project')?.lifecycle })}`,
-        );
-      }
+      await waitUntil(() => oldPlannerBlocked, 'the current Planner invocation');
       expect(oldPlannerCalls).toBe(2);
       expect(requestedMaxTokens.get('planner')).toBe(512);
       expect(app.server.runtimeApplication.cardStore.read('project')?.lifecycle.status).toBe(
@@ -1623,6 +1714,7 @@ describe('disposable production-composition smoke', () => {
         lifecycle: { status: 'done', result: { summary: 'Root review approved.' } },
       });
       expect(summaryCalls).toBe(3);
+      expect(recoverySummaries).toBe(1);
       expect(executorEffects).toEqual([
         'status-write',
         'first-large-read',
@@ -1657,26 +1749,6 @@ describe('disposable production-composition smoke', () => {
       const originalRows = originalExecutorConversation!.sourceRows;
       expect(originalExecutorConversation!.effectiveCompactedHistory).toBeNull();
       expect(originalRows.some((row) => row.tool_call_id === 'call-303')).toBe(false);
-      const canonicalPair = (rows: typeof originalRows, id: string) => {
-        const calls = rows.filter((row) => row.kind === 'tool_call' && row.tool_call_id === id);
-        const results = rows.filter((row) => row.kind === 'tool_result' && row.tool_call_id === id);
-        expect(calls).toHaveLength(1);
-        expect(results).toHaveLength(1);
-        expect(rows.indexOf(results[0]!)).toBe(rows.indexOf(calls[0]!) + 1);
-        const callBody = JSON.parse(calls[0]!.content) as {
-          tool_calls: NonNullable<ChatMessage['tool_calls']>;
-        };
-        expect(callBody.tool_calls).toHaveLength(1);
-        const call = callBody.tool_calls[0]!;
-        expect(call.id).toBe(id);
-        expect(call.type).toBe('function');
-        return {
-          call: calls[0]!,
-          result: results[0]!,
-          arguments: call.function.arguments,
-          name: call.function.name,
-        };
-      };
       const writePair = canonicalPair(originalRows, 'call-300');
       const aPair = canonicalPair(originalRows, 'call-301');
       const bPair = canonicalPair(originalRows, 'call-302');
@@ -1699,46 +1771,14 @@ describe('disposable production-composition smoke', () => {
           data: { content: { content: text } },
         });
       }
-      // Labels separate new source from orientation and accumulated history; compare complete bodies.
-      const newSource = (request: ChatRequest) =>
-        request.messages.flatMap((message) => {
-          const match =
-            /^\[order \d+\/\d+\] \[kind=new_source source=(\S+) source_kind=(\S+) [^\n]*\]\n/.exec(
-              message.content,
-            );
-          return match
-            ? [{ source: match[1]!, kind: match[2]!, body: message.content.slice(match[0].length) }]
-            : [];
-        });
-      const sourceComponents = (pair: ReturnType<typeof canonicalPair>) => {
-        const inputId = pair.call.id.slice(0, pair.call.id.indexOf(':tool-call:'));
-        return [
-          {
-            source: `${inputId}:${pair.call.tool_call_id}:arguments`,
-            kind: `tool_arguments:${pair.name}`,
-            body: pair.arguments,
-          },
-          {
-            source: `${inputId}:${pair.call.tool_call_id}:result`,
-            kind: `tool_result:${pair.name}`,
-            body: pair.result.content,
-          },
-        ];
-      };
-      expect(newSource(summaryRequests[0]!)).toEqual([
+      expect(newSummarySource(summaryRequests[0]!)).toEqual([
         ...sourceComponents(writePair),
         ...sourceComponents(aPair),
       ]);
-      expect(newSource(summaryRequests[2]!)).toEqual(sourceComponents(bPair));
-      expect(newSource(summaryRequests[0]!).find(part => part.source === 'latest-record-observations')).toBeUndefined();
-      expect(newSource(summaryRequests[0]!).find(part => part.source.endsWith(':arguments'))!.body).toBe(writePair.arguments);
+      expect(newSummarySource(summaryRequests[2]!)).toEqual(sourceComponents(bPair));
+      expect(newSummarySource(summaryRequests[0]!).find(part => part.source === 'latest-record-observations')).toBeUndefined();
+      expect(newSummarySource(summaryRequests[0]!).find(part => part.source.endsWith(':arguments'))!.body).toBe(writePair.arguments);
       expect(writePair.arguments).toContain('Ordered child status export.');
-      const inheritedHistory = (request: ChatRequest) =>
-        request.messages
-          .filter((message) =>
-            /^\[order \d+\/\d+\] \[kind=inherited_history\]\n/.test(message.content),
-          )
-          .map((message) => message.content.slice(message.content.indexOf('\n') + 1));
       expect(inheritedHistory(summaryRequests[0]!)).toEqual([]);
       expect(inheritedHistory(summaryRequests[1]!)).toEqual([]);
       expect(inheritedHistory(summaryRequests[2]!)).toEqual([correctedSummary]);
@@ -1758,11 +1798,7 @@ describe('disposable production-composition smoke', () => {
       expect(
         published.rows.some((row) => row.kind === 'tool_call' || row.kind === 'tool_result'),
       ).toBe(false);
-      expect(
-        publishedExecutorRequest!.messages.filter(
-          (message) => typeof message.content === 'string' && message.content.startsWith('Historical summary (') && message.content.endsWith(`\n${finalSummary}`),
-        ),
-      ).toHaveLength(1);
+      expectSummaryMarker(publishedExecutorRequest!, finalSummary);
       expect(continuedExecutorSegment!.entry).toEqual(published.entry);
       expect(continuedExecutorSegment!.genesis).toEqual(published.genesis);
       const cPair = canonicalPair(continuedExecutorSegment!.rows, 'call-303');
@@ -1866,9 +1902,7 @@ describe('disposable production-composition smoke', () => {
       });
     } finally {
       trace('teardown app begin');
-      if (app) await stop(app);
-      trace('teardown provider begin');
-      await new Promise<void>((resolve) => provider.close(() => resolve()));
+      await provider.close(app);
       trace('teardown complete');
     }
   }, 90_000);
