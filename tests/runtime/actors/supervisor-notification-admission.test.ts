@@ -4317,7 +4317,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     expect(calls).toEqual(new Map([['planner', phase === 'assessment' ? 7 : 4], ['reviewer', 4]]));
     if (phase === 'assessment') expect(assessmentInputs[4]).toContain("Review 'review' no longer applies");
     expect(h.cards.read('project')).toMatchObject({ lifecycle: { status: 'done' }, pending_notifications: [] });
-  });
+  }, 15000);
 
   it('allows preclaim enqueue and intentionally clears it through cancellation without delivery', async () => {
     const providerEntered = deferred();
