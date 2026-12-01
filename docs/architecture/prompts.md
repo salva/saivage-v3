@@ -693,18 +693,26 @@ historical phase. Useful history and applicable settled evidence remain relevant
 but neither partial delivery nor a historical review satisfies a current required
 acceptance gate.
 
-The bundled `classic-typed` recovery message gives a Planner with immediate-child
-authority a choice to assess, not an automatic dispatch. Delivered context informs
-whether earlier priorities still hold. Before setting aside previously prioritized
-work, the guidance calls for considering whether the responsible immediate child
-can advance it under its accepted brief at its configured entry. STOPPED alone
-establishes neither a blocker nor safety to activate. A STOPPED child does not
-need `reopen_card`; a fresh activation is not a replay and still requires explicit
-`activate_card` under the existing role, node and admission rules. The message
-grants no child authority to a leaf, and a status change does not dispatch work.
+The bundled `classic-typed` recovery message is part of the shared recovery
+transition on both fresh STOPPED entry and urgent interruption with a preserved
+activation, not part of the `recover` node task. For a Planner with immediate-child
+authority, delivered context informs whether earlier priorities still hold. For
+work that remains a priority, the guidance calls for assessing what the responsible
+immediate child can advance under its accepted brief at its configured entry,
+including diagnosis that supplies a needed input. If the child needs an ordinary
+prerequisite, the same assignment retains the next authorized step to obtain or
+supply it and who can take that step. Decisions outside the Planner's authority go
+to the responsible owner; unknown ownership or an unavailable answer remains
+unresolved. Useful independent work can proceed without waiting for the input or
+discharging the assignment. This is a planning decision, not an automatic
+dispatch. STOPPED alone establishes neither a blocker nor safety to activate.
+A STOPPED child does not need `reopen_card`; a fresh activation is not a replay
+and still requires explicit `activate_card` under the existing role, node and
+admission rules. The message grants no child authority to a leaf, and a status
+change does not dispatch work.
 
-The same default guidance treats a child return as evidence, not a verdict on
-its ancestors. Each still-active Planner reassesses its own obligations and acts
+The shared Planner role treats a child return as evidence, not a verdict on its
+ancestors. Each still-active Planner reassesses its own obligations and acts
 through immediate children only where the node permits. An ordinary missing fact
 that matters to the next safe action or to acceptance can be resolved through a
 permitted source or the responsible owner. Alternatively, a route with independently

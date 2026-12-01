@@ -186,10 +186,19 @@ describe('shipped project Planner semantic composition', () => {
     let phase = 'initial';
     let selectedNodeId = 'plan';
     const direction = 'Plan the bounded goal.';
+    const stoppedGoal = profile === 'classic-typed' && cardType === 'goal' ? {
+      brief: [
+        'Before the stop, a direct child was repairing unstable row ordering in the CSV export.',
+        'The repair is unfinished and needs an approved tie-break for rows with equal sort keys; no tie-break order has been approved.',
+        'Separately, measuring CSV export memory use on large inputs would help diagnose reported memory spikes without determining the tie-break or completing the repair.',
+      ].join('\n'),
+      direction: 'The interrupted export-order repair remains the priority. The parent owns approval of the equal-key tie-break, and that approval is still pending.',
+    } : undefined;
     const end = new Error('bounded actor preparation fixture complete');
     const provider = scriptedAdmissionProvider(async input => {
       calls++;
       phaseCalls++;
+      const recovery = phase === 'stopped-reentry' ? stoppedGoal : undefined;
       const selectedNode = requireNode(process, selectedNodeId);
       const contract = describeNodeResultContract(process, `node:${selectedNodeId}`);
       expect(input.systemPrompt).toBe(prompts.render({ kind: 'workflow-agent', cardType }, 'planner', { contractDescription: contract }));
@@ -208,7 +217,8 @@ describe('shipped project Planner semantic composition', () => {
           expect(messages.some(message => message.content === routePrompt(process, 'entry:STOPPED', 'entry:route'))).toBe(true);
         if (cardType === 'goal') {
           const parent = input.preparedContext!.stableBlocks[2]!;
-          expect(JSON.parse(parent.content.slice(parent.content.indexOf('\n') + 1))).toEqual({ instructions: direction });
+          expect(JSON.parse(parent.content.slice(parent.content.indexOf('\n') + 1)))
+            .toEqual({ instructions: recovery?.direction ?? direction });
           expect(messages.find(message => message.kind === 'synthetic_context' && message.block_identity === parent.id)?.content)
             .toBe(parent.content);
         }
@@ -219,7 +229,9 @@ describe('shipped project Planner semantic composition', () => {
         message.kind === 'synthetic_context' && message.block_identity === `current-bootstrap:${card.id}`,
       );
       expect(bootstrap).toBeDefined();
-      expect(JSON.parse(bootstrap!.content.slice(bootstrap!.content.indexOf('\n') + 1)).content).toBe(brief.value.projection.accepted.content);
+      const bootstrapContent = JSON.parse(bootstrap!.content.slice(bootstrap!.content.indexOf('\n') + 1)).content;
+      expect(bootstrapContent).toBe(brief.value.projection.accepted.content);
+      if (recovery) expect(bootstrapContent).toBe(recovery.brief);
       if (phaseCalls === 2) expect(input.providerConversation.messages.some(
         message => message.content.includes(requirePrompt(process, agentExecution(selectedNode).correctionPrompt.promptId)),
       )).toBe(true);
@@ -263,8 +275,9 @@ describe('shipped project Planner semantic composition', () => {
         const target = process.states.get(`entry:${entry}`)!.on.get('entry:route')!.targetStateId;
         if (!target.startsWith('node:')) throw new Error('Expected node entry');
         selectedNodeId = target.slice('node:'.length);
+        const recovery = entry === 'STOPPED' ? stoppedGoal : undefined;
         if (entry === 'STOPPED') store.acceptRecord(card.id, 'brief.md',
-          `${cardType}/FULL ACCEPTED BRIEF\nwith all configured content`, { kind: 'agent', agent: 'analyst' });
+          recovery?.brief ?? `${cardType}/FULL ACCEPTED BRIEF\nwith all configured content`, { kind: 'agent', agent: 'analyst' });
         await expect(execution.execute({
         process, stateId: target, node: requireNode(process, selectedNodeId), nodeOrdinal: 0, signal: new AbortController().signal,
         transition: { context: { source: `entry:${entry}`, event: 'entry:route', target, reentered: false }, acceptedResult: null },
@@ -273,7 +286,7 @@ describe('shipped project Planner semantic composition', () => {
           caller: cardType === 'project' ? { kind: 'root' } : {
             kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project',
             sourceInputId: randomUUID(), toolCallId: 'fixture-goal', toolName: 'activate_card',
-             instructions: direction,
+            instructions: recovery?.direction ?? direction,
           },
           notificationDelivery: { hasPendingNotifications: () => false, selectNotifications: () => [], removeNotifications() {} },
           recordMutations: { admit() { throw new Error('not invoked'); }, mutate() { throw new Error('not invoked'); } },
