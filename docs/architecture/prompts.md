@@ -844,6 +844,21 @@ remaining work when consequential. Later success does not erase an earlier relev
 failure or confirm release. Reviewer still owns `review.md`, not `status.md`.
 No fixed template, quota or new acceptance gate follows.
 
+In the bundled default `classic-typed` Planner role, a child handback separates
+decision-relevant findings, which can go in permitted record text, from primary
+bytes the parent still needs. Current `status.md` can carry the exact established
+locator and purpose of a still-needed card-work file, but the record does not
+contain those bytes. The child's `cardwork:///` receipt is bound to the owning
+card even for reads. When the parent needs bytes from the child's card work,
+the child Executor supplies the exact, already-established read-only `work:///`
+address if the parent's ordinary workspace admission and containment permit
+that route.
+That address alone does not establish that the bytes are available or usable.
+When required bytes, an authorized destination or a recipient read route is
+missing, the handback records the gap and its consequence without crediting
+delivery, and routes it through the responsible owner or an existing node
+outcome. Missing optional scratch does not by itself block or reopen settled work.
+
 ### Illustrative status consolidation
 
 **Illustrative scenario, not executed evidence or required wording:** brief requires
@@ -892,7 +907,16 @@ workload/assertion. Existing raw-evidence locations may be referenced when usefu
 without promised retention, mandatory hashes or new storage/approval mechanisms.
 This is future work-product guidance, not permission to delete unique/historical
 evidence or rewrite Git history. Role preparation, generated contracts and separate
-installed/customized-host adoption remain unchanged.
+installed/customized-host adoption remain unchanged. The bundled default
+`classic-typed` Executor keeps disposable output in work and distinguishes it
+from a required lasting deliverable, which belongs at its ordinary, already
+authorized destination outside `.saivage/work`. A qualifying exact reference
+in current content can protect a concrete card-work dependency from collection;
+global stash and capture citations give no advisory protection. See
+[Record a concrete dependency](../runbook/work-gc.md#record-a-concrete-dependency)
+for the collection rules. Being outside this collector does not guarantee
+persistence or recipient access. The handoff adds no grants and requires
+neither copying nor committing work products.
 
 ## newloop2 task and composition ownership
 

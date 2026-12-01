@@ -1451,6 +1451,16 @@ remain at existing locations with useful references, without promised permanence
 or mandatory hashes, storage mechanisms or approvals. This authorizes no evidence
 deletion or Git history rewrite and changes no retention or acceptance contract.
 
+The bundled default `classic-typed` Executor guidance keeps disposable output in
+work. A qualifying current reference to an exact, concrete card-work dependency
+can protect it from collection, but does not embed the bytes or establish their
+availability. Global stash and capture citations confer no advisory protection.
+The [work-GC runbook](../runbook/work-gc.md#record-a-concrete-dependency) describes
+which references qualify. A required lasting work product belongs at its ordinary,
+already authorized destination outside `.saivage/work`; that placement does not
+guarantee access or persistence. Handoff guidance adds no grants and does not
+require copying or committing a work product.
+
 Shipped [convergence guidance](../architecture/prompts.md#convergence-within-existing-role-decisions)
 prioritizes useful coherent delivery against accepted requirements over activity
 volume. Planner delegates bounded outcomes while retaining parent-owned remainder
@@ -4592,6 +4602,22 @@ An explicit operator override of the reuse/anti-cloning policy under the shared 
 Root reactivates an actionable BLOCKED goal or reopens its own DONE/FAILED goal so that goal's Planner can repair its children; root has no grandchild reopening authority. Planner exhausts reasonable in-scope tools and strategies before blocking. Real owner decisions, unavailable resources or configured capabilities, and materially exhausted strategies are escalated; ordinary correction and routine engineering judgment are not. Existing tool admission remains authoritative: Planner cannot reparent or edit dependencies, and can choose dependencies only among existing immediate siblings at child creation. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
 
 Planner and Executor author current `status.md` as a synthesis against the accepted brief, not a diary or prepended continuation inventory. Conversation is the work history: its timeline must not be relocated into a separate log/history record or document; actual deliverables and necessary primary evidence remain permitted work products and records. Status distinguishes actual delivery from proposals/in-progress work, acceptance from still-unaccepted work, and names remaining obligations and next scoped actions. Superseded current sections are consolidated while actionable scope, material decisions/blockers/uncertainty, partial or failed validation qualifications and evidence applicability remain explicit. In `classic-typed`, identities and provenance identify the candidate or release, relevant tests, fixtures, oracle, scope, results and limits as they bear on the decision, retaining useful accurate references without reconstructing chronology or requiring every old capture. Other profiles retain their existing identity wording. Preserve current resource ownership, unresolved effects and applicable cumulative accounting when needed for current conclusions or safe continuation; consolidation neither confirms release/cleanup nor restarts an accounting period. A passing check on another input does not resolve a prior gap. Existing work products and retained accepted record history supply detail through precise references; references must not hide outstanding work or load-bearing qualifications. This guidance imposes no fixed headings, length quota, new artifact-per-action requirement or acceptance gate, and a summary cannot replace substantive required deliverables. A genuinely complete status still states delivery/acceptance and supporting evidence. See the single [illustrative before/after example](../architecture/prompts.md#illustrative-status-consolidation). No historical content, permissions, record mechanics or retention rules change; Reviewer independently evaluates evidence and writes its own review, not status.
+
+For child handbacks in the bundled default `classic-typed` roles, permitted
+record text can carry substantive findings but cannot replace required primary
+bytes. Current `status.md` carries the exact established locator and purpose of a
+still-needed card-work dependency, not the file it names. The child's
+`cardwork:///` receipt remains owner-bound even for reads. When the parent
+needs bytes from the child's card work, the child Executor supplies the exact,
+already-established read-only `work:///` address if the parent's ordinary
+workspace admission and containment permit that route. A surviving locator or
+an accepted record does not establish that the underlying bytes are usable.
+When required bytes are unavailable or lack a suitable authorized destination
+or recipient read route, status identifies what is missing and what it prevents,
+and the handback routes the gap through the responsible owner or an existing
+node outcome without crediting delivery. Missing optional scratch does not by
+itself block progress or reopen settled work. This is bundled prompt
+guidance, not a new runtime gate or a claim about installed prompts.
 
 Shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome. In the other typed profiles, recover rebuilds that assessment from durable facts without reconstructing a discarded graph position. In `classic-typed`, the project and goal `recover` tasks assess the current accepted brief against durable facts, applicable evidence and delivered context, and update `status.md` before the node's own outcome choice. That task guidance is the same on fresh STOPPED entry and urgent interruption. The `AgentExecutor` transition preludes, not the tasks, distinguish the two: the fresh STOPPED prelude describes the discarded prior graph position; the urgent interruption prelude describes the interrupted node and preserved activation. Selecting `recover` on interruption does not start a new activation. The node prompts do not repeat or replace the shared child-management policy.
 
