@@ -41,6 +41,33 @@ Backend/source code is TypeScript ESM; root and `web/` have separate package
 ownership. The web runtime/build dependency relationship is described in
 [browser presentation and build ownership](../architecture/system-architecture.md#browser-presentation-and-build-ownership).
 
+### Find the checkout's contributor guidance
+
+In OpenCode V2, you can work from the checkout root or a subdirectory such as
+`src/`. The root `opencode.json` is the checkout's only OpenCode config, and its
+only instruction entry is the relative `AGENTS.md`. OpenCode searches upward
+within the project for that file. It also discovers the project's
+`.opencode/skills/<ID>/SKILL.md` files natively by searching upward from the
+active directory; the checkout does not set an explicit skill path.
+
+In the original `/home/salva/g/ml/saivage-v3` checkout, OpenCode also merges the
+ancestor config at `/home/salva/g/ml/.opencode/opencode.json`. That config
+supplies the private workspace `AGENTS.md`, `WORKSPACE_HANDOFF.md`,
+`CODEX_PROJECT_MEMORY.md`, and a separate skill set whose IDs do not overlap this
+checkout's. A checkout moved outside `/home/salva/g/ml` still selects its own
+guidance from the root or a subdirectory without pointing back to the original
+workspace. Other sources applicable at the new location can still affect
+selection: a later explicit definition with the same skill ID can override this
+checkout's native definition. These are selection rules for
+contributor tooling, not a check of what an existing session loaded or a change
+to installed Saivage.
+
+For GitHub Copilot, the manual route is `.github/copilot-instructions.md` → the
+checkout's `AGENTS.md` → **Shared Skills** → the matching
+`.opencode/skills/<ID>/SKILL.md`. Copilot's [documented skill locations](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)
+do not include `.opencode/skills/`; open the file in the checkout rather than
+relying on automatic discovery. Both tools use the same files, not separate trees.
+
 ## Pick the owner before editing
 
 | Change | Start at | Follow through |
@@ -216,7 +243,7 @@ compatibility path to make a new graph appear historical.
 ## Author prompts at the effective delivery owner
 
 Read the mandatory
-[prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/master/.github/skills/saivage-prompt-authoring/SKILL.md)
+[prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-prompt-authoring/SKILL.md)
 before editing any prompt/template/instruction. Use
 [exact prompt references](../architecture/prompts.md#exact-prompt-references-and-lookup)
 to find the actual selected file, then the

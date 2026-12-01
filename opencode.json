@@ -25,17 +25,7 @@
       ]
     }
   },
-  "instructions": [
-    "/home/salva/g/ml/AGENTS.md",
-    "/home/salva/g/ml/saivage-v3/AGENTS.md",
-    "/home/salva/g/ml/WORKSPACE_HANDOFF.md",
-    "/home/salva/g/ml/CODEX_PROJECT_MEMORY.md"
-  ],
-  "skills": {
-    "paths": [
-      "/home/salva/g/ml/saivage-v3/.github/skills"
-    ]
-  },
+  "instructions": ["AGENTS.md"],
   "experimental": {
     "subagent_depth": 9007199254740991
   },

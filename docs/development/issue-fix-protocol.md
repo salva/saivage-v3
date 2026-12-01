@@ -834,7 +834,7 @@ never race for the lock.
 
 `docs/working/todo.md` tracks active work; `docs/working/done.md` archives both completed
 deliveries and, separately, terminal assessments. The
-[saivage-todo-protocol](https://github.com/salva/saivage-v3/blob/HEAD/.github/skills/saivage-todo-protocol/SKILL.md)
+[saivage-todo-protocol](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-todo-protocol/SKILL.md)
 defines **Scope eligibility** and **Settlement mapping**. Issue-team responsibilities are:
 
 - **Batch coordinator.** Uses **Scope eligibility** before adding work, merging it into an

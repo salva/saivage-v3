@@ -1,6 +1,6 @@
 ---
 name: saivage-prompt-authoring
-description: 'Mandatory workflow for any agent authoring, editing, or reviewing prompts, templates, composed fragments, or agent instructions: src/config/system-templates/**/prompts/**, .github/agents/**, .github/prompts/**, .github/skills/**/SKILL.md, AGENTS.md, and authorized project prompt overrides. Use to clarify task direction, consolidate instructions safely, validate actual composition, and perform a final clean-room review.'
+description: 'Mandatory workflow for any agent authoring, editing, or reviewing prompts, templates, composed fragments, or agent instructions: src/config/system-templates/**/prompts/**, .github/agents/**, .github/prompts/**, .opencode/skills/**/SKILL.md, AGENTS.md, and authorized project prompt overrides. Use to clarify task direction, consolidate instructions safely, validate actual composition, and perform a final clean-room review.'
 ---
 
 # Saivage Prompt Authoring

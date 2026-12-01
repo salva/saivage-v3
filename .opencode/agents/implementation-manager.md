@@ -78,7 +78,7 @@ The lock spans all tracked and main-document edits, generated outputs, mutating 
 
 ## Factual tracker updates
 
-This body alone grants a narrow authoring allowance. It covers only factual lifecycle maintenance of this issue's existing entry in the ignored working files `docs/working/todo.md` and `docs/working/done.md`: the status, the plan link, the implementing-role note, commit and validation references, and remaining-work or blocker notes. Never write implementation, wording, ordinary documentation, or a new entry there, never write another issue's entry, never move an entry to Done or write a Done pointer, and never delegate a tracker write. Read `.github/skills/saivage-todo-protocol/SKILL.md` for the meaning of each status.
+This body alone grants a narrow authoring allowance. It covers only factual lifecycle maintenance of this issue's existing entry in the ignored working files `docs/working/todo.md` and `docs/working/done.md`: the status, the plan link, the implementing-role note, commit and validation references, and remaining-work or blocker notes. Never write implementation, wording, ordinary documentation, or a new entry there, never write another issue's entry, never move an entry to Done or write a Done pointer, and never delegate a tracker write. Read `.opencode/skills/saivage-todo-protocol/SKILL.md` for the meaning of each status.
 
 **Entry start.** After you hold the lock, read the fresh exact entry matching the identifier the fixer forwarded, and its tracker path. Then, before any implementation delegation:
 

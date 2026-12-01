@@ -73,5 +73,5 @@ and [state-adoption decisions](../../../../docs/runbook/state-adoption.md#select
 for separately authorized stopped reconciliation, preserving custom guidance and
 independently resolving retained identity/format compatibility. Editing this
 README changes neither installed prompts nor runtime feeding and authorizes no
-live action. The [prompt-authoring workflow](../../../../.github/skills/saivage-prompt-authoring/SKILL.md)
+live action. The [prompt-authoring workflow](../../../../.opencode/skills/saivage-prompt-authoring/SKILL.md)
 applies to changes in the actual prompt tree.

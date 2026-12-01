@@ -1,6 +1,6 @@
 ---
 name: opencode-skill-authoring
-description: 'Create or revise OpenCode SKILL.md files. Use when adding project skills, editing .github/skills, .opencode/skills, skill frontmatter, skill descriptions, trigger wording, workflow instructions, or troubleshooting skill discovery/loading.'
+description: 'Create or revise project SKILL.md files under .opencode/skills/. Use for skill frontmatter, descriptions, trigger wording, workflow instructions, or troubleshooting OpenCode skill discovery and loading.'
 ---
 
 # OpenCode Skill Authoring
@@ -18,10 +18,10 @@ Authority sources:
 Put each skill in its own directory named exactly like the skill:
 
 ```text
-.github/skills/<skill-name>/SKILL.md
+.opencode/skills/<skill-name>/SKILL.md
 ```
 
-Project skills live under `.github/skills/` in this repository because root `opencode.json` loads that path. Do not add duplicate `.opencode/skills/`, `.claude/skills/`, or `.agents/skills/` trees unless the user explicitly asks for tool-specific copies.
+Use this single project tree. OpenCode discovers it natively from the checkout root and nested directories; it needs no explicit project skill path. For other tools, follow the manual read-through guidance in `AGENTS.md` rather than adding copies or aliases.
 
 ## Frontmatter
 
@@ -80,13 +80,13 @@ Keep skills focused. Split a broad skill into separate skills if one description
 
 ## Validation
 
-Before committing a skill change, run the snippet below. It checks the project conventions above: frontmatter presence, directory-name match, name pattern and length, and description presence. It does not test OpenCode discovery or loading.
+Before committing a skill change, run the snippet below from the checkout root. It checks frontmatter presence, directory-name match, name pattern and length, and description presence. Check valid YAML and the remaining frontmatter conventions separately.
 
 ```bash
 node - <<'NODE'
 const fs = require('fs');
 const path = require('path');
-const root = '.github/skills';
+const root = '.opencode/skills';
 for (const dir of fs.readdirSync(root)) {
   const file = path.join(root, dir, 'SKILL.md');
   if (!fs.existsSync(file)) continue;
@@ -104,7 +104,7 @@ console.log('skill frontmatter ok');
 NODE
 ```
 
-Also run `opencode debug config --pure` from the project root when changing root `opencode.json` or skill paths.
+When changing root OpenCode selectors or skill paths, check the final checkout layout and relevant config together. Confirm the single native project tree, checkout-relative instruction selection, and that affected pointers resolve. Trace resolution from the checkout root and a nested directory against the applicable OpenCode rules. Account for known inherited inputs, including any later explicit definition of the same skill ID, without dumping effective config. Report unresolved selectors or path conflicts before committing. These structural checks do not establish discovery, loading, or adoption by a running session.
 
 ## Commit Hygiene
 

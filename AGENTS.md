@@ -1,9 +1,11 @@
 # Saivage v3 AI Agent Instructions
 
 
-Scope: `/home/salva/g/ml/saivage-v3`.
+Scope: this Saivage v3 Git checkout, including its subdirectories.
 
-Read `/home/salva/g/ml/CODEX_PROJECT_MEMORY.md` and the current docs before substantial work here. OpenCode loads this file through root `opencode.json` because `saivage-v3` is its own Git repository. Do not recreate `.opencode/opencode.json`: both locations are OpenCode config candidates, and competing configs create precedence ambiguity.
+Read the current project docs before substantial work. Keep root `opencode.json` as the checkout's only OpenCode config. Its relative `AGENTS.md` entry selects this checkout's guidance from the root and nested locations, including after relocation.
+
+Under `/home/salva/g/ml`, follow the inherited workspace guidance. Read its `CODEX_PROJECT_MEMORY.md` before substantial work and its `WORKSPACE_HANDOFF.md` before changing Saivage deployments, runtime state, or long-running autonomous processes. The ancestor OpenCode config supplies the private workspace `AGENTS.md`, handoff, memory, and separate workspace-global skills. The checkout config does not select those private sources.
 
 This file is the shared project instruction source for AI development tools. Keep
 the tool-specific entry points `.github/copilot-instructions.md` and root
@@ -78,11 +80,11 @@ Use focused Jest/Vitest commands for small changes, then broaden according to ri
 
 ## Shared Skills
 
-Reusable project workflows live under `.github/skills/<skill>/SKILL.md`.
+Keep reusable project workflows in one tree at `.opencode/skills/<skill>/SKILL.md`. This is the owner-authorized Saivage v3 exception to the inherited `/home/salva/g/ml/AGENTS.md` convention for child projects. Workspace-global skills and other projects' locations are unchanged.
 
-- OpenCode loads these skills directly through root `opencode.json`.
-- GitHub Copilot does not auto-load OpenCode skills; when a task matches a skill description, read the relevant `SKILL.md` and follow it as the project-local workflow.
-- Do not add symlinked or duplicate tool-specific skill trees. Keep `.github/skills/` as the shared source of truth.
+- OpenCode discovers the project tree natively by searching upward from the active directory. Use the `skill` tool to load an applicable workflow by ID. A later explicit definition with the same ID can override native discovery.
+- In GitHub Copilot, read and follow the matching `SKILL.md` manually; its documented discovery locations do not include this tree.
+- Use the same files across tools rather than adding a symlink or a duplicate skill tree.
 - Any agent authoring, editing, or reviewing prompts, templates, or agent instructions outside the canonical issue-team bodies must read and follow `saivage-prompt-authoring` before the work, including its final clean-room pass after all edits. The canonical `prompt-developer` and `prompt-reviewer` bodies carry their complete procedure and do not require loading that skill.
 
 Current high-value skills include:
@@ -90,7 +92,7 @@ Current high-value skills include:
 - `saivage-development-validation`: validation after Saivage v3 code, docs, UI, API, or deployment changes.
 - `saivage-lxc-operations`: LXC operations for Saivage v3-relevant deployments such as the v2-on-v3 harness, GetRich v2, and Pueblicos.
 - `saivage-project-reset`: reset target projects managed by Saivage v3 deployments, such as GetRich v2 or Pueblicos.
-- `opencode-skill-authoring`: create or revise project OpenCode skills under `.github/skills/`.
+- `opencode-skill-authoring`: create or revise project OpenCode skills under `.opencode/skills/`.
 - `saivage-prompt-authoring`: mandatory composition-aware prompt/instruction authoring and review, including a final clean-room pass.
 - `saivage-issue-fix-adversarial-review`: main batch-coordinator skill only; it launches and tracks fixers. Issue-team workers do not load it. The canonical maintainer reference is `docs/development/issue-fix-protocol.md`.
 - `saivage-todo-protocol`: track work items through their lifecycle using `docs/working/todo.md` and `docs/working/done.md`.

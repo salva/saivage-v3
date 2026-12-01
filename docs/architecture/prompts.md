@@ -433,7 +433,7 @@ client-owned; policy authority remains the configured Analyst surface. See
 ## Author at the effective owner
 
 Read and follow the repository's
-[saivage-prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/HEAD/.github/skills/saivage-prompt-authoring/SKILL.md) before changing
+[saivage-prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-prompt-authoring/SKILL.md) before changing
 model-facing text. Inspect selected hosts, actual substitutions/tools, repeated
 turns, re-entry and compaction; finish with a separate whole-composition sufficiency
 and baggage review. Static projection is not delivery or quality evidence.

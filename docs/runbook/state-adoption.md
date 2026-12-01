@@ -561,7 +561,7 @@ No shipped/tracked reusable migration utility or core compatibility path.
    consent, uncertainties, validation coverage/results and known actions. No generic
    ledger/schema or synthetic canonical migration event.
 
-The [external-migration skill](https://github.com/salva/saivage-v3/blob/HEAD/.github/skills/saivage-format-migration/SKILL.md)
+The [external-migration skill](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-format-migration/SKILL.md)
 supports execution under policy; reading it grants no consent.
 
 ### Card workspace pathname adoption
