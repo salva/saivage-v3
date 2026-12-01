@@ -359,6 +359,12 @@ the selected browser, host libraries and their fixture/network prerequisites.
 | `npm run validate:ui` | Web typecheck, complete web Vitest, operator smoke | Full backend or complete browser profile |
 | `npm run validate:release` | Typecheck, full build, canonical `npm test`, compiled quality witnesses, backend E2E, operator smoke, docs verification | Independent security gate, exact-SHA CI or live deployment |
 
+Before running `npm run validate:release`, complete the general setup above and
+prepare the [isolated native quality environment](reference/quality-tool-qualification.md)
+using its [pinned provisioning toolchain](reference/quality-tool-qualification.md#pins-and-isolated-provisioning).
+The general Node/npm ranges do not replace those provisioning pins. For operator
+smoke, see the [browser and host prerequisites](#browser-and-e2e-profiles).
+
 Also select `npm run lint`, `npm run audit:security` and `npm run deps:review`
 where applicable. Release does not run/replace the separate high/critical audit.
 The current lint script runs export and stamp guards, ESLint, import-boundary tests,
@@ -392,6 +398,9 @@ These are process and tool-integration witnesses, not workflow prompt tests.
 
 Keep natural exits, exact commands, source/lock identities, toolchain executable,
 versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
+If an aggregate run is interrupted, retain observed results, including failures,
+and distinguish unfinished stages from stages not reached. Report the attempt as
+interrupted, with no final aggregate verdict.
 Use finite external bounds for experiments; if a tool adds an outer deadline, give
 it room beyond the inner timeout and kill grace. Never force-exit, suppress failures,
 weaken assertions or retry until green. Required candidate failure still blocks
