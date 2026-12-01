@@ -118,13 +118,29 @@ invocation/overload count does not require reopen, restart or another Run.
 
 An otherwise unclassified HTTP 408 uses finite transient cooling, as do bare
 503/529 responses. A 408 with valid retry/reset timing and no stronger evidence
-uses the rate-limit policy instead. Only exact direct structured
-`server_is_overloaded` or `overloaded` evidence that survives stronger auth,
-rate-limit, context and policy decisions can retry indefinitely: 30, 60, 120,
-240, 480, then 600 seconds between attempts. Overload wording or a nested
-upstream status is not enough. An actual model HTTP 401 remains an authentication
-failure even if its body reports an upstream 503 or mentions overload. That
-report does not establish a retryable overload.
+uses the rate-limit policy instead. Exact direct `server_is_overloaded` or
+`overloaded` code/type evidence can qualify for overload backoff if it survives
+stronger auth, rate-limit, context and policy decisions.
+
+The model HTTP 401 status alone does not distinguish terminal authentication
+from overload. A non-OK model 401 is classified as `server_overloaded` only when Saivage
+observes no `WWW-Authenticate` header and the parsed direct `error` object has
+exactly one own key, `message`, with the exact value
+`Upstream HTTP 503: Too many concurrent requests`. Any `WWW-Authenticate` header,
+even empty, excludes the exception regardless of retry timing. Timing does not
+make another response qualify or prevent an otherwise exact match. The exchange
+still records HTTP 401. Overload wording elsewhere, nested status, extra keys in
+`error`, or minor wording variations do not qualify. This rule does not apply to
+opened terminals, credential refresh or operator/control authentication.
+
+Other model 401s remain terminal authentication failures. Verify the selected
+provider/account and its credential through authorized auth checks; do not
+expose credentials in diagnostics. For `server_overloaded`, let the existing
+invocation wait rather than resubmitting: candidate-local backoff lasts 30, 60,
+120, 240, 480, then 600 seconds, with indefinitely repeatable waits at the cap.
+The 401 exception is a conservative heuristic, not proof that a gateway
+encountered an upstream overload or that a summary failed for the same reason.
+A false match can keep retrying indefinitely.
 
 Ordinary work can use a healthy admitted alternative. A compaction summary
 shares process-local availability but has only its fixed `summarizer_candidate`.

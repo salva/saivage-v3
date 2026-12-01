@@ -6,7 +6,13 @@ import {
   classifyTransportFailure,
   type LlmHttpTransport,
 } from '../../src/agents/llm-failure-classifiers.js';
+import { openAIChatAdapter } from '../../src/agents/llm-openai-chat-adapter.js';
+import { openAICodexAdapter } from '../../src/agents/llm-openai-codex-adapter.js';
+import { openAIResponsesAdapter } from '../../src/agents/llm-openai-responses-adapter.js';
 import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';
+import { toolsOpts } from '../helpers/llm-test-helpers.js';
+
+const wrappedOverloadMessage = 'Upstream HTTP 503: Too many concurrent requests';
 
 function mockResponse(status: number, headers: Record<string, string> = {}): Response {
   return new Response(null, { status, headers });
@@ -137,12 +143,73 @@ describe('common HTTP and transport classification', () => {
   });
 
   it.each([
-    { message: 'Upstream HTTP 503: Too many concurrent requests' },
-    { metadata: { status: 503, code: 'server_is_overloaded', message: 'Too many concurrent requests' } },
-  ])('keeps actual 401 terminal for non-authoritative failure detail: %p', error => {
+    { message: wrappedOverloadMessage, kind: 'server_overloaded' },
+    {
+      metadata: { status: 503, code: 'server_is_overloaded', message: 'Too many concurrent requests' },
+      kind: 'auth_permanent',
+    },
+  ])('uses only authoritative actual 401 failure detail: %p', ({ kind, ...error }) => {
     for (const transport of ['chat', 'responses', 'codex'] as const) {
-      expect(classify(transport, 401, JSON.stringify({ error }))).toMatchObject({ kind: 'auth_permanent', status: 401 });
+      expect(classify(transport, 401, JSON.stringify({ error }))).toMatchObject({ kind, status: 401 });
     }
+  });
+
+  it.each([
+    ['chat', openAIChatAdapter],
+    ['responses', openAIResponsesAdapter],
+    ['codex', openAICodexAdapter],
+  ] as const)('uses the original error slot through the %s adapter without changing diagnostics', (transport, adapter) => {
+    const provider = `openai-${transport}`;
+    const candidate = { provider, account: null, model: 'm' };
+    const body = JSON.stringify({ error: { message: wrappedOverloadMessage } });
+    const classifyResponse = (status: number, headers: Record<string, string>, imageBearing = false) =>
+      adapter.classifyHttpFailure(
+        candidate, mockResponse(status, headers), body, {}, toolsOpts(), imageBearing,
+        providerOutcomePresentation(),
+      ).failure;
+
+    const timings: Record<string, string>[] = [{}, { 'Retry-After': '120' }];
+    for (const timing of timings) {
+      expect(classifyResponse(401, timing)).toEqual({
+        kind: 'server_overloaded', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
+      });
+      for (const challenge of ['Bearer error="invalid_token"', '']) {
+        expect(classifyResponse(401, { ...timing, 'WWW-Authenticate': challenge })).toEqual({
+          kind: 'auth_permanent', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
+        });
+      }
+      expect(classifyResponse(503, timing)).toMatchObject({ kind: 'server_transient', provider, status: 503 });
+    }
+    expect(classifyResponse(401, {}, true)).toEqual({
+      kind: 'server_overloaded', provider, status: 401, message: 'LLM request failed (HTTP 401)',
+    });
+  });
+
+  it.each([
+    '',
+    wrappedOverloadMessage,
+    '{invalid JSON',
+    JSON.stringify({ message: wrappedOverloadMessage }),
+    JSON.stringify({ error: null }),
+    JSON.stringify({ error: wrappedOverloadMessage }),
+    JSON.stringify({ error: [{ message: wrappedOverloadMessage }] }),
+    ...[
+      { message: 'Unauthorized' },
+      { message: 'Too many concurrent requests' },
+      { message: 'HTTP 503: Too many concurrent requests' },
+      { message: `Invalid credentials. ${wrappedOverloadMessage}` },
+      { message: `User said "${wrappedOverloadMessage}"` },
+      { message: `${wrappedOverloadMessage}\n` },
+      { message: wrappedOverloadMessage.toLowerCase() },
+      { metadata: { message: wrappedOverloadMessage } },
+      { message: wrappedOverloadMessage, code: 'invalid_api_key' },
+      { message: wrappedOverloadMessage, type: 'content_filter' },
+      { message: wrappedOverloadMessage, metadata: {} },
+    ].map(error => JSON.stringify({ error })),
+  ])('keeps nonmatching actual 401 bodies terminal despite timing: %p', body => {
+    expect(classifyHttpFailure(
+      'chat', mockResponse(401, { 'Retry-After': '120' }), body, { provider: 'test', model: 'm' },
+    ).failure).toMatchObject({ kind: 'auth_permanent', status: 401 });
   });
 
   it.each<[number, Record<string, unknown>, string]>([
@@ -199,7 +266,11 @@ describe('common HTTP and transport classification', () => {
     expect(classifyDirectProviderFailure({ ...incident, error: { code: 'invalid_prompt', message: 'invalid prompt' } })).toBeUndefined();
     expect(classifyDirectProviderFailure({ ...incident, error: { metadata: { code: 'invalid_prompt' }, message: 'Your prompt was flagged as potentially violating our usage policy.' } })).toBeUndefined();
     expect(classifyDirectProviderFailure({ ...incident, source: { kind: 'opened_response_terminal', responseStatus: 201, embeddedStatus: undefined }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy.' } })).toBeUndefined();
-    expect(classifyDirectProviderFailure({ ...incident, source: { kind: 'non_ok_http_response', responseStatus: 400 }, error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy.' } })).toBeUndefined();
+    expect(classifyDirectProviderFailure({
+      ...incident,
+      source: { kind: 'non_ok_http_response', responseStatus: 400, hasAuthChallenge: false },
+      error: { code: 'invalid_prompt', message: 'Your prompt was flagged as potentially violating our usage policy.' },
+    })).toBeUndefined();
     for (const [type, kind] of [['usage_limit_reached', 'rate_limit'], ['unauthorized', 'auth_permanent'], ['server_error', 'server_transient']] as const) {
       const classified = classifyDirectProviderFailure({ ...incident, error: { code: 'invalid_prompt', type, message: 'Your prompt was flagged as potentially violating our usage policy.' } });
       expect(classified).toMatchObject({ kind });

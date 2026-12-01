@@ -20,6 +20,13 @@ import { makeCodexJwt } from '../helpers/llm-test-helpers.js';
 const candidate: Candidate = { provider: 'p', account: null, model: 'm' };
 const alternate: Candidate = { provider: 'alt', account: null, model: 'm-alt' };
 
+function wrappedOverload(): Response {
+  return new Response(
+    JSON.stringify({ error: { message: 'Upstream HTTP 503: Too many concurrent requests' } }),
+    { status: 401, headers: { 'content-type': 'application/json' } },
+  );
+}
+
 function request(chain: Candidate[] = [candidate]): InvocationRequest {
   return {
     inputId: 'agent:planner:card:1',
@@ -113,6 +120,66 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     await jest.advanceTimersByTimeAsync(120_000);
     expect(fetch.mock.calls.map(([, init]) => init!.body)).toEqual(Array(attempts).fill(verdict.plan.request.serializedBody));
     expect(sentAt).toEqual(Array.from({ length: attempts }, (_, index) => index * 60_000));
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('retries a wrapped model HTTP 401 on the same admitted bytes at 30 seconds', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const availability = new MemoryCandidateAvailability();
+    const failed = jest.spyOn(availability, 'markFailed');
+    const succeeded = jest.spyOn(availability, 'markSucceeded');
+    const svc = service({ chain: [candidate, alternate], availability });
+    const input = request();
+    const admission = svc.preparePrimaryRequestAdmission(input);
+    const verdict = admission.candidates[0];
+    if (admission.kind !== 'admitted' || verdict?.kind !== 'admitted')
+      throw new Error('Expected admission');
+
+    const sentAt: number[] = [];
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => {
+        sentAt.push(Date.now());
+        return wrappedOverload();
+      })
+      .mockImplementationOnce(async () => {
+        sentAt.push(Date.now());
+        return chatSuccess('recovered');
+      })
+      .mockRejectedValue(new Error('Unexpected extra provider attempt'));
+    const pending = svc.executeAdmittedWithRecovery(admission).catch((error: unknown) => error);
+
+    await jest.advanceTimersByTimeAsync(0);
+    const cooling = { state: 'COOLING', reason: 'server_overloaded', untilMs: 30_000 };
+    expect(availability.getEntry(candidate)).toMatchObject(cooling);
+    expect(availability.getEntry(alternate)).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(succeeded).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await pending).toMatchObject({
+      result: { kind: 'message', content: 'recovered' },
+      provider_exchanges: [
+        {
+          source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider,
+          status: 'error', response_status: 401, error: { status: 401 },
+        },
+        {
+          source_input_id: input.inputId, attempt_index: 1, provider: candidate.provider,
+          status: 'ok', response_status: 200,
+        },
+      ],
+    });
+    expect(sentAt).toEqual([0, 30_000]);
+    expect(fetch.mock.calls.map(([, init]) => init!.body)).toEqual([
+      verdict.plan.request.serializedBody,
+      verdict.plan.request.serializedBody,
+    ]);
+    expect(failed.mock.calls).toEqual([[candidate, expect.objectContaining(cooling)]]);
+    expect(succeeded.mock.calls).toEqual([[candidate]]);
+    expect(availability.getEntry(candidate)).toMatchObject({ state: 'HEALTHY' });
+    expect(availability.getEntry(alternate)).toBeUndefined();
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -292,25 +359,39 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('cancels local overload delay with exact reason and no later send or availability mutation', async () => {
+  it.each([503, 401])('cancels local overload delay after HTTP %s with exact reason and no later send or availability mutation', async status => {
     jest.useFakeTimers({ now: 0 });
     const controller = new AbortController();
     const reason = new Error('stop overload');
     const availability = new MemoryCandidateAvailability();
     const failed = jest.spyOn(availability, 'markFailed');
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }));
+    const succeeded = jest.spyOn(availability, 'markSucceeded');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      status === 401
+        ? wrappedOverload()
+        : new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status }),
+    );
     const waits = jest.fn<ObserveProviderWait>();
-    const caught = invoke(service({ availability }), request([candidate]), controller.signal, waits).catch(error => error);
-    await jest.advanceTimersByTimeAsync(0);
+    const input = request();
+    const caught = invoke(service({ availability }), input, controller.signal, waits).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(10_000);
     expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() }]]);
+    const cooling = availability.getEntry(candidate);
+    expect(cooling).toMatchObject({ state: 'COOLING', reason: 'server_overloaded', untilMs: 30_000 });
     controller.abort(reason);
     const failure = await caught;
+    if (!(failure instanceof ProviderTurnFailure)) throw new Error('Expected provider turn failure');
     expect(failure.originalFailure).toBe(reason);
-    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, status: 'error' }]);
+    expect(failure.provider_exchanges).toMatchObject([{
+      source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider,
+      status: 'error', response_status: status, error: { status },
+    }]);
     expect(waits.mock.calls.slice(1)).toEqual([[null]]);
     await jest.advanceTimersByTimeAsync(600_000);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(failed).toHaveBeenCalledTimes(1);
+    expect(succeeded).not.toHaveBeenCalled();
+    expect(availability.getEntry(candidate)).toEqual(cooling);
     expect(jest.getTimerCount()).toBe(0);
   });
 

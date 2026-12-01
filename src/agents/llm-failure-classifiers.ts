@@ -111,7 +111,7 @@ function hasPromptPolicyRejectionEvidence(error: Record<string, unknown>): boole
 }
 
 type DirectProviderFailureSource =
-  | { kind: 'non_ok_http_response'; responseStatus: number }
+  | { kind: 'non_ok_http_response'; responseStatus: number; hasAuthChallenge: boolean }
   | {
       kind: 'opened_response_terminal';
       responseStatus: number;
@@ -139,8 +139,21 @@ export function classifyDirectProviderFailure(args: {
     (responseStatus === 403 || embeddedStatus === 403 || directToken(error!, AUTH_TOKENS))
   )
     return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message() };
-  if (responseStatus === 401 || embeddedStatus === 401)
-    return { kind: 'auth_permanent', provider, status: responseStatus, message: args.message() };
+  if (responseStatus === 401 || embeddedStatus === 401) {
+    const wrappedOverload =
+      source.kind === 'non_ok_http_response' &&
+      source.hasAuthChallenge === false &&
+      error !== undefined &&
+      Object.keys(error).length === 1 &&
+      Object.hasOwn(error, 'message') &&
+      error.message === 'Upstream HTTP 503: Too many concurrent requests';
+    return {
+      kind: wrappedOverload ? 'server_overloaded' : 'auth_permanent',
+      provider,
+      status: responseStatus,
+      message: args.message(),
+    };
+  }
   const rateLimit = (): LlmTransportFailure => ({
     kind: 'rate_limit',
     provider,
@@ -245,7 +258,11 @@ export function classifyHttpFailure(
   const prefix = `LLM request failed (HTTP ${status})`;
   const classified = classifyDirectProviderFailure({
     provider,
-    source: { kind: 'non_ok_http_response', responseStatus: status },
+    source: {
+      kind: 'non_ok_http_response',
+      responseStatus: status,
+      hasAuthChallenge: response.headers.has('www-authenticate'),
+    },
     error,
     allowedContextParams: transport === 'chat' ? ['input', 'messages'] : ['input'],
     message: () => `${prefix}${detail(presentedBodyDetail())}`,

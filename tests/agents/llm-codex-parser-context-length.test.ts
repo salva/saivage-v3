@@ -85,6 +85,22 @@ describe('OpenAI Codex SSE error classification', () => {
   });
 
   it.each([
+    [undefined, undefined, 'provider_protocol_error'],
+    [undefined, 120_000, 'rate_limit'],
+    [401, undefined, 'auth_permanent'],
+    [401, 120_000, 'auth_permanent'],
+    [503, undefined, 'server_transient'],
+    [503, 120_000, 'server_transient'],
+  ] as const)('does not grant overload on opened HTTP 200 with embedded status %s and timing %s', (status, retry_after_ms, kind) => {
+    expect(failureFor({
+      type: 'error',
+      status,
+      retry_after_ms,
+      error: { message: 'Upstream HTTP 503: Too many concurrent requests' },
+    })).toMatchObject({ kind, status: 200 });
+  });
+
+  it.each([
     { type: 'error', error: { message: 'server_is_overloaded' } },
     { type: 'error', error: { metadata: { code: 'server_is_overloaded' } } },
     { type: 'error', error: { code: 'server_is_overload' } },

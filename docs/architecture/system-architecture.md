@@ -1679,11 +1679,27 @@ disposition at consumption; it does not own the HTTP lifecycle.
 
 ### Failure, retries and evidence
 
-Direct structured classifier distinguishes non-OK HTTP versus opened terminal
-payloads; real status remains evidence. Auth/rate/context-content ambiguity/exact
-context/content/terminal precedence is not prose/nested-cause matching. Exact
-overload aliases that survive stronger classification grant unbounded abortable
-backoff 30–600 seconds outside ordinary four-failure/two-hour finite budgets.
+`src/agents/llm-failure-classifiers.ts` distinguishes non-OK model HTTP responses
+from opened terminal payloads. The non-OK model attempt reads the body once;
+the Chat Completions, public Responses and Codex adapters pass it to
+`classifyHttpFailure`. Classification uses the original body, not the outward
+diagnostic. Actual HTTP status remains exchange evidence.
+
+For an actual non-OK model HTTP 401, `classifyDirectProviderFailure` selects
+`server_overloaded` only when `classifyHttpFailure` observes no `WWW-Authenticate`
+header and the parsed direct `error` object has exactly one own key, `message`,
+with the exact value `Upstream HTTP 503: Too many concurrent requests`. Any such
+header, even empty, excludes the exception regardless of retry timing. Retry
+timing neither creates nor vetoes a match. The exchange still records 401, and
+diagnostic rendering is unchanged. Other model HTTP 401s remain terminal auth;
+the exception does not apply to opened terminals, credential refresh or
+operator/control authentication. It is a heuristic, not a gateway format contract.
+
+Existing auth/rate/context-content ambiguity/exact context/content/terminal
+precedence still governs exact overload aliases. `InvocationService` consumes
+`server_overloaded` from either classification through the same candidate-local,
+unbounded abortable backoff of 30–600 seconds outside ordinary
+four-failure/two-hour finite budgets.
 Generic 5xx and residual 408 are finite `server_transient`; for 408, valid
 retry/reset timing alone still takes precedence. Ready viable
 admitted alternatives retain scheduler priority and exhaustion never reopens on

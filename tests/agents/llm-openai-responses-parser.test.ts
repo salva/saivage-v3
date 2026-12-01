@@ -9,6 +9,14 @@ describe('OpenAI Responses parser', () => {
   it.each(['server_is_overloaded', 'overloaded'])('maps exact HTTP-200 failed terminal %s without inventing wire status', code => {
     expect(failureFor({ status: 'failed', error: { code, message: 'busy' } })).toMatchObject({ kind: 'server_overloaded', status: 200 });
   });
+  it.each([undefined, 120_000])('keeps wrapped overload prose transient at opened HTTP 200 with timing %s', retry_after_ms => {
+    expect(failureFor({
+      status: 'failed',
+      http_status: 401,
+      retry_after_ms,
+      error: { message: 'Upstream HTTP 503: Too many concurrent requests' },
+    })).toMatchObject({ kind: 'server_transient', status: 200 });
+  });
   it.each([401, 408, 429])('does not consume embedded HTTP status %s on a failed terminal', status => {
     expect(() => parseOpenAIResponsesJson(JSON.stringify({
       status: 'failed', error: { status, message: 'synthetic failure' },
