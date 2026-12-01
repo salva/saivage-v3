@@ -111,7 +111,9 @@ or dual-stack coverage; the published lock control endpoint is separate authorit
 
 `start` additionally accepts `--failed-provider-diagnostics <UUID>` and the
 [Analyst MCP startup flags](./mcp.md#configure-the-inbound-listener).
-`init` accepts only `--profile`; `repair` has its own exact target options.
+`init` accepts `--profile` and the four [native Git provisioning options](../guides/configuration.md).
+For fresh native Git initialization, use all four with `--profile classic-git`.
+`repair` has its own exact target options.
 `status`, `pause`, `resume`, `stop`, `restart_server`, `reset`, `help` accept no
 options. Unknown/inapplicable options, positionals, missing values and repeated
 singletons (even equal or mixed `--x=y`/`--x y`) fail before lock/write effects.
