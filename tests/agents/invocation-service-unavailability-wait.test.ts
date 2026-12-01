@@ -61,6 +61,57 @@ afterEach(() => {
 });
 
 describe('InvocationService temporary LLM unavailability wait', () => {
+  it.each(['success', 'exhaustion'] as const)('uses finite cooling and frozen request bytes for actual HTTP 408: %s', async mode => {
+    jest.useFakeTimers({ now: 0 });
+    const availability = new MemoryCandidateAvailability();
+    const svc = service({ availability });
+    const input = request();
+    const admission = svc.preparePrimaryRequestAdmission(input);
+    const verdict = admission.candidates[0];
+    if (admission.kind !== 'admitted' || verdict?.kind !== 'admitted') throw new Error('Expected admission');
+    const sentAt: number[] = [];
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      sentAt.push(Date.now());
+      return mode === 'success' && sentAt.length === 2
+        ? chatSuccess('recovered')
+        : new Response('request timed out', { status: 408 });
+    });
+    let settled = false;
+    const pending = svc.executeAdmittedWithRecovery(admission).catch((error: unknown) => error)
+      .then(result => { settled = true; return result; });
+    await jest.advanceTimersByTimeAsync(0);
+    const attempts = mode === 'success' ? 2 : 4;
+    for (let index = 0; index < attempts - 1; index++) {
+      expect(settled).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(index + 1);
+      expect(availability.getEntry(candidate)).toMatchObject({
+        state: 'COOLING', reason: 'server_transient', untilMs: Date.now() + 60_000,
+      });
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(fetch).toHaveBeenCalledTimes(index + 1);
+      await jest.advanceTimersByTimeAsync(1);
+    }
+    expect(settled).toBe(true);
+    const exchanges = Array.from({ length: attempts }, (_, attempt_index) => {
+      const succeeded = mode === 'success' && attempt_index === 1;
+      return { source_input_id: input.inputId, attempt_index, response_status: succeeded ? 200 : 408,
+        status: succeeded ? 'ok' : 'error' };
+    });
+    if (mode === 'success') {
+      expect(await pending).toMatchObject({ result: { kind: 'message', content: 'recovered' }, provider_exchanges: exchanges });
+    } else {
+      expect(await pending).toMatchObject({
+        failure_phase: 'provider_attempt',
+        originalFailure: { failure: { kind: 'server_transient', status: 408 } },
+        provider_exchanges: exchanges,
+      });
+    }
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(fetch.mock.calls.map(([, init]) => init!.body)).toEqual(Array(attempts).fill(verdict.plan.request.serializedBody));
+    expect(sentAt).toEqual(Array.from({ length: attempts }, (_, index) => index * 60_000));
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('runs real Codex HTTP-200 overload terminals beyond four attempts and two hours on frozen bytes', async () => {
     jest.useFakeTimers({ now: 0 });
     const codex = { provider: 'openai-codex', account: null, model: 'gpt-5' };

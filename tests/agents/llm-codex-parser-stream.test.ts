@@ -472,6 +472,16 @@ describe('OpenAI Codex stream parser', () => {
     await expectFailure(stream(message('candidate') + finalizedTool() + failureEvent + completion('resp_later')), expected);
   });
 
+  it.each([
+    [{ type: 'error', status: 408, error: { message: 'request timed out' } }, 'OpenAI Codex stream error'],
+    [{ type: 'response.failed', response: { status: 'failed', error: { http_status: 408, message: 'request timed out' } } }, 'OpenAI Codex response failed'],
+  ] as const)('classifies terminal %p on the opened stream without changing HTTP status', async (terminal, prefix) => {
+    await expect(readOpenAICodexStream(stream(event(terminal)), 200)).rejects.toMatchObject({
+      failure: { kind: 'server_transient', provider: 'openai-codex', status: 200, message: `${prefix}: request timed out` },
+      diagnostics: { embeddedStatus: 408 },
+    });
+  });
+
   it('preserves Codex-owned message and normalized terminal evidence for a failed stream', async () => {
     const failureEvent = event({ type: 'error', status: 403, error: { code: 'content_filter', message: 'blocked by policy' } });
     const providerResponse = JSON.stringify({ type: 'error', status: 403, error: { code: 'content_filter', message: 'blocked by policy' } });

@@ -101,12 +101,25 @@ the source session's settled provider evidence. Availability starts empty after
 restart and is routing advice, not durable health or a promised next send. A long
 invocation/overload count does not require reopen, restart or another Run.
 
-Exact direct structured `server_is_overloaded`/`overloaded` retries indefinitely:
-30,60,120,240,480,then600 seconds repeatedly. Bare503/529 or overload prose is not
-that policy. Auth/rate/context/policy evidence retains stronger classification;
-other failures remain finite/terminal. Ordinary work can use admitted alternatives.
-No success guarantee. Stop/close cancel request/backoff promptly; cooperative Pause
-does not cancel an admitted call, so pausing may persist during indefinite overload.
+An otherwise unclassified HTTP 408 uses finite transient cooling, as do bare
+503/529 responses. A 408 with valid retry/reset timing and no stronger evidence
+uses the rate-limit policy instead. Only exact direct structured
+`server_is_overloaded` or `overloaded` evidence that survives stronger auth,
+rate-limit, context and policy decisions can retry indefinitely: 30, 60, 120,
+240, 480, then 600 seconds between attempts. Overload wording or a nested
+upstream status is not enough. An actual model HTTP 401 remains an authentication
+failure even if its body reports an upstream 503 or mentions overload. That
+report does not establish a retryable overload.
+
+Ordinary work can use a healthy admitted alternative. A compaction summary
+shares process-local availability but has only its fixed `summarizer_candidate`.
+It can wait abortably through temporary cooling and send the same packed request
+if the candidate becomes eligible within the wait bound. It cannot switch
+candidates or inherit another invocation's unlimited overload retries.
+If authentication is the only blocker, the summary fails without waiting.
+Recovery does not guarantee success. Stop/close cancel request/backoff promptly;
+cooperative Pause does not cancel an admitted call, so pausing may persist during
+indefinite overload.
 
 Completed tools/results are never replayed because continuation overloads. Settled
 attempt evidence may appear only at terminal settlement; process memory can grow
@@ -116,9 +129,9 @@ or tool/child/process wait barrier is implied.
 
 ### Request deadlines and credential refresh
 
-Provider HTTP consumption has120000ms inactivity and separate900000ms absolute
-deadline, both starting before fetch/headers. Headers do not renew inactivity.
-Codex renews only on consumed dispatched SSE data events, not comments/partial
+Provider HTTP consumption has a 120,000 ms inactivity window and a separate
+900,000 ms absolute deadline, both starting before fetch/headers. Headers do not
+renew inactivity. Codex renews only on consumed dispatched SSE data events, not comments/partial
 frames/event-only/unknown fields. Chat/public Responses/error bodies renew on
 nonempty chunks. Continuous data cannot extend the absolute deadline; a fragmented
 Codex event can expire despite incoming bytes. Timeout is finite cooling/failover,
@@ -126,14 +139,19 @@ not owner cancellation; known success cannot become late timeout during settleme
 Timers end before evidence recording and are not hard real-time/progress guarantees.
 Backoff waits are outside consumption windows; refresh/model each has its own scope.
 
-Codex/Copilot refresh spans preheaders and successful body. Inactivity is pre-provider
-server_transient/status0: no stale-token request, synthetic401, exchange or auth
-replacement. HTTP429 is pre-provider rate_limit, using positive Retry-After seconds/
-date timing or >=60s fallback with finite waits/failover; it is not final auth or
-overload authority. Other non-OK decisions finish at headers; network/5xx retains
-transient policy. Other4xx, malformed complete successful JSON and ordinary nontimeout
-body failures retain previous-token fallback, with final auth based on the subsequent
-real provider response. No reset/restart/reauth is required solely for these policies.
+Codex and Copilot refresh can fail before the model request is sent. HTTP 408 and
+5xx are finite `server_transient` failures with the actual refresh status;
+network rejection and inactivity use status `0`. HTTP 429 is instead
+`rate_limit`, using positive Retry-After seconds or date timing, or a fallback
+of at least 60 seconds. Non-OK refresh decisions finish at headers without
+reading the body. The transient and rate-limit failures do not send a stale-token
+model request, create a synthetic 401 or provider exchange, or replace credentials.
+Any wait, retry or failover is governed by invocation recovery, not by refresh itself.
+
+Other 4xx responses, malformed complete successful JSON and ordinary non-timeout
+body failures retain the previous-token fallback. The subsequent real model
+response determines final authentication. No reset, restart or reauthentication
+is required solely for these policies.
 Refresh rereads/replaces the complete canonical credential file after network
 completion; concurrent refresh is last-completed-write-wins and can lose another
 credential change. Address a demonstrated auth/refresh race through authorized

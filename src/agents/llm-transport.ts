@@ -210,7 +210,7 @@ async function consumeRefreshRequest(
     ownerSignal,
     async (response, context) => {
       ownerSignal?.throwIfAborted();
-      if (response.status >= 500 && response.status <= 599)
+      if (response.status === 408 || (response.status >= 500 && response.status <= 599))
         throw refreshServerTransient(provider, response.status);
       if (response.status === 429) throw refreshRateLimit(provider, response);
       if (!response.ok) return null;

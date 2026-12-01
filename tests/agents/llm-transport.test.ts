@@ -356,6 +356,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
   it.each<[string, () => Promise<Response>]>([
     ['network rejection', () => Promise.reject(new Error('synthetic refresh network failure'))],
     ['HTTP 503', () => Promise.resolve(new Response('', { status: 503 }))],
+    ['HTTP 408', () => Promise.resolve(new Response('', { status: 408 }))],
   ])('fails over immediately after a real pre-provider refresh %s without inventing an exchange', async (_label, refreshResult) => {
     jest.useFakeTimers({ now: 1000 });
     const alternate: Candidate = { provider: 'healthy', account: null, model: 'healthy-model' };
@@ -407,9 +408,14 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
   it.each<[string, () => Promise<Response>, number]>([
     ['network rejection', () => Promise.reject(new Error('synthetic network failure')), 0],
     ['HTTP 5xx', () => Promise.resolve(new Response('', { status: 503 })), 503],
+    ['HTTP 408', () => Promise.resolve(new Response('unread synthetic refresh body', { status: 408 })), 408],
   ])('classifies %s before provider exchange or stale-token dispatch', async (_label, refreshResult, status) => {
     const fixture = setup(provider);
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(refreshResult);
+    let response: Response | undefined;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      response = await refreshResult();
+      return response;
+    });
     const request = invocationRequest(fixture.candidate);
     const activation = randomUUID();
     const service = new InvocationService({
@@ -432,6 +438,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
 
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(String(fetch.mock.calls[0]![0])).toBe(refreshUrl(provider));
+    if (status !== 0) expect(response?.bodyUsed).toBe(false);
     expect(fetch.mock.calls.some(([input]) => String(input).startsWith('https://provider.example.test'))).toBe(false);
     expect(readAuthProfiles(fixture.projectRoot)).toEqual(fixture.authFile);
     expect(readdirSync(join(fixture.projectRoot, '.saivage/diagnostics/failed-provider-requests', activation))).toEqual(['.gitignore']);

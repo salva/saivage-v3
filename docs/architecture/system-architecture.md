@@ -1682,8 +1682,10 @@ disposition at consumption; it does not own the HTTP lifecycle.
 Direct structured classifier distinguishes non-OK HTTP versus opened terminal
 payloads; real status remains evidence. Auth/rate/context-content ambiguity/exact
 context/content/terminal precedence is not prose/nested-cause matching. Exact
-overload aliases alone grant unbounded abortable backoff 30–600 seconds outside
-ordinary four-failure/two-hour finite budgets; generic 5xx is finite. Ready viable
+overload aliases that survive stronger classification grant unbounded abortable
+backoff 30–600 seconds outside ordinary four-failure/two-hour finite budgets.
+Generic 5xx and residual 408 are finite `server_transient`; for 408, valid
+retry/reset timing alone still takes precedence. Ready viable
 admitted alternatives retain scheduler priority and exhaustion never reopens on
 cooling expiry. Pinned autonomous content-policy pass retries only that refusing
 candidate/byte-identical plan after overload; it cannot failover/compact/suspend or
@@ -1705,10 +1707,15 @@ from latest competition.
 Request consumption owns 120000 ms inactivity and 900000 ms absolute timers before fetch;
 headers do not renew, actual body bytes/SSE data outputs do. Comments/partial frames
 are not progress. Timers end before recorder/publication/recovery waits; owner reason
-wins abort-associated normalization. OAuth refresh has independent scope and strict
-status-only non-OK handling:429 rate-limit/Retry-After,5xx/network finite transient;
-other 4xx/malformed successful payload may retain old token for subsequent real auth
-handling. Refresh failures send no stale-token provider call or fabricated exchange.
+wins abort-associated normalization. OAuth refresh has an independent scope.
+It handles non-OK responses at headers without reading the body: HTTP 408 and 5xx
+are finite `server_transient` with the actual status, while HTTP 429 uses the
+rate-limit policy and Retry-After timing. Network failure or inactivity is also
+finite transient. Other 4xx and malformed successful payloads can retain the
+previous token for subsequent real auth handling. Thrown refresh failures occur
+before provider dispatch; they neither send a stale-token provider call nor
+create a fabricated exchange or replace credentials. Retry and failover belong
+to Invocation Service, not refresh.
 Latest-file replacement is accepted last-completed-write-wins with credential-loss
 risk, no CAS/merge/lock. Process-local availability resets on restart and is not
 durable health. Provider API projects Registry capabilities/candidate records.

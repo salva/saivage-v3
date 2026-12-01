@@ -213,6 +213,8 @@ export function classifyDirectProviderFailure(args: {
   if (overloaded)
     return { kind: 'server_overloaded', provider, status: responseStatus, message: args.message() };
   if (args.retryAfterMs !== undefined || args.resetsAt !== undefined) return rateLimit();
+  if (responseStatus === 408 || embeddedStatus === 408)
+    return { kind: 'server_transient', provider, status: responseStatus, message: args.message() };
   return undefined;
 }
 

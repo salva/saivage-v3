@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { executeInternalSummaryTurn } from '../../src/application/invocation-service-provider.js';
-import { InvocationService } from '../../src/agents/invocation-service.js';
+import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { AdmissionIntegrityError, LocalExactAdmissionError, NO_FRESHNESS_EFFECTS, ProviderTurnFailure } from '../../src/contracts/index.js';
 import { internalCompactionSummarySessionId } from '../../src/contracts/provider-exchange-log.js';
@@ -28,6 +28,122 @@ afterEach(() => {
 });
 
 describe('executeInternalSummaryTurn byte reuse', () => {
+  it.each(['resume', 'abort', 'auth'] as const)('uses ordinary shared health at the fixed-candidate summary caller: %s', async mode => {
+    jest.useFakeTimers({ now: 0 });
+    const projectRoot = mkdtempSync(join(tmpdir(), 'internal-summary-shared-health-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const sourceSessionId = 'agent:planner:project';
+    const alternate = { provider: 'alternate', account: null, model: 'ordinary' };
+    const availability = new MemoryCandidateAvailability();
+    const http = capturedHttp();
+    const service = new InvocationService({
+      projectRoot, registry: invocationProviderRegistry([CANDIDATE, alternate]),
+      candidateAvailability: availability, freshness: NO_FRESHNESS_EFFECTS, outboundHttp: http.sink,
+    });
+    const input = buildSummaryRequestInput({ candidate: CANDIDATE, sourceSessionId, instruction: 'summary instruction', items: [] });
+    const ordinary: InvocationRequest = {
+      inputId: '11111111-1111-4111-8111-111111111111', agentName: 'planner', sessionId: sourceSessionId,
+      systemPrompt: 'ordinary instruction', providerConversation: { sourceSessionId, messages: [] },
+      tools: [], terminalToolNames: [], modelParams: { temperature: 0, maxTokens: 2000 }, capabilityRequest: {},
+      routePass: { kind: 'ordinary', candidateChain: [CANDIDATE, alternate] },
+    };
+    const ordinaryAdmission = service.preparePrimaryRequestAdmission(ordinary);
+    if (ordinaryAdmission.kind !== 'admitted') throw new Error('Expected ordinary admission');
+    const summaryVerdict = service.preparePrimaryRequestAdmission(input).candidates[0];
+    if (summaryVerdict?.kind !== 'admitted') throw new Error('Expected summary admission');
+    const { request } = summaryVerdict.plan;
+    const admitted = admitSummaryRequest({
+      serialization: { imageCount: request.imageCount, serializedRequest: request.serializedBody,
+        requestSha256: request.requestHash, estimatedInputTokens: request.estimatedWireInputTokens },
+      contextUtilizationFraction: .9, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
+    });
+    if (admitted.kind !== 'admitted') throw new Error('Expected packed summary');
+
+    const status = mode === 'auth' ? 401 : 408;
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected extra provider dispatch'))
+      .mockResolvedValueOnce(new Response('synthetic failure', { status }));
+    if (mode !== 'auth') fetch.mockResolvedValueOnce(chatSuccess('ordinary alternate'));
+    if (mode === 'resume') fetch.mockResolvedValueOnce(chatSuccess('fixed summary'));
+    const prior = await service.executeAdmittedWithRecovery(ordinaryAdmission).catch((error: unknown) => {
+      if (!(error instanceof ProviderTurnFailure)) throw error;
+      return error;
+    });
+    const priorAttempts = [{ attempt_index: 0, provider: CANDIDATE.provider, response_status: status, status: 'error' },
+      ...(mode === 'auth' ? [] : [{ attempt_index: 1, provider: alternate.provider, response_status: 200, status: 'ok' }])];
+    expect(prior.provider_exchanges).toMatchObject(priorAttempts);
+    if (mode === 'auth') {
+      expect(prior).toMatchObject({ originalFailure: { failure: { kind: 'auth_permanent', status } } });
+      expect(availability.getEntry(CANDIDATE)).toMatchObject({ reason: 'auth_permanent', untilMs: 3_600_000 });
+    } else {
+      expect(prior).toMatchObject({ result: { kind: 'message', content: 'ordinary alternate' } });
+      expect(availability.getEntry(CANDIDATE)).toMatchObject({ reason: 'server_transient', untilMs: 60_000 });
+    }
+    service.projectProviderExchanges(sourceSessionId, 'primary', ordinary.inputId, prior.provider_exchanges, {
+      assistantOutputIds: [], terminalConversationOutputId: null,
+    });
+    const evidence = () => readProviderExchangeEntries(projectRoot, sourceSessionId).map(entry => entry.data);
+    const priorEvidence = evidence();
+    expect(priorEvidence).toMatchObject(priorAttempts.map(({ attempt_index, ...payload }) => ({
+      session_id: sourceSessionId, source_input_id: ordinary.inputId, attempt_index, payload,
+    })));
+    const hosts = () => fetch.mock.calls.map(([url]) => new URL(String(url)).hostname);
+    const priorHosts = ['test.example.test', ...(mode === 'auth' ? [] : ['alternate.example.test'])];
+    expect(hosts()).toEqual(priorHosts);
+    expect(Date.now()).toBe(0);
+
+    const owner = new AbortController();
+    const pending = invokeSummaryRequest({ input, admitted, signal: owner.signal, summarizerProvider: {
+      candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
+      materializeImage: async () => { throw new Error('No images'); },
+      serializeSummaryRequest: () => { throw new Error('Already admitted'); },
+      completeTurn: (next, packed, signal) => executeInternalSummaryTurn(service, next, signal, packed),
+      projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
+    } }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(hosts()).toEqual(priorHosts);
+    expect(evidence()).toEqual(priorEvidence);
+    expect(http.records.filter(record => record.event === 'outbound_http_retry_wait' && record.purpose === 'internal-summary'))
+      .toMatchObject(mode === 'auth' ? [] : [{ retry_reason: 'availability', delay_ms: 60_000 }]);
+    if (mode === 'auth') {
+      expect(jest.getTimerCount()).toBe(0);
+      expect(await pending).toMatchObject({
+        failure_phase: 'pre_provider', provider_exchanges: [],
+        originalFailure: { message: expect.stringContaining('No healthy candidates') },
+      });
+    } else {
+      expect(jest.getTimerCount()).toBe(1);
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(hosts()).toEqual(priorHosts);
+      expect(evidence()).toEqual(priorEvidence);
+      if (mode === 'abort') {
+        const reason = new Error('summary owner stopped during shared cooldown');
+        owner.abort(reason);
+        expect(await pending).toBe(reason);
+        expect(jest.getTimerCount()).toBe(0);
+      } else {
+        await jest.advanceTimersByTimeAsync(1);
+        expect(await pending).toBe('fixed summary');
+        expect(hosts()).toEqual([...priorHosts, 'test.example.test']);
+        const body = String(fetch.mock.calls.at(-1)![1]!.body);
+        expect(body).toBe(admitted.serializedRequest);
+        expect(createHash('sha256').update(body).digest('hex')).toBe(admitted.requestSha256);
+        expect(input.inputId).not.toBe(ordinary.inputId);
+        expect(evidence()).toMatchObject([...priorEvidence, {
+          session_id: internalCompactionSummarySessionId(sourceSessionId), source_input_id: input.inputId,
+          attempt_index: 0, payload: { provider: CANDIDATE.provider, model: CANDIDATE.model, response_status: 200, status: 'ok' },
+        }]);
+      }
+    }
+    if (mode !== 'resume') {
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(hosts()).toEqual(priorHosts);
+      expect(evidence()).toEqual(priorEvidence);
+    }
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it.each(['read-failure', 'independent-abort'] as const)(
     'settles admitted Codex summary %s through dispatch and actual exchange publication', async mode => {
       jest.useFakeTimers({ now: 0 });

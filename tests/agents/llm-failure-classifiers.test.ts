@@ -116,6 +116,35 @@ describe('strict HTTP input-context classification', () => {
 });
 
 describe('common HTTP and transport classification', () => {
+  it.each([
+    [{}, undefined, 'server_transient'],
+    [{ code: 'unauthorized' }, undefined, 'auth_permanent'],
+    [{ code: 'content_filter' }, undefined, 'content_policy'],
+    [{ code: 'overloaded' }, undefined, 'server_overloaded'],
+    [{}, 12_000, 'rate_limit'],
+  ] as const)('uses residual 408 classification after existing decisions: %p, timing %p', (error, retryAfterMs, kind) => {
+    const timing = retryAfterMs === undefined ? {} : { retryAfterMs };
+    const headers: Record<string, string> = retryAfterMs === undefined ? {} : { 'Retry-After': '12' };
+    for (const transport of ['chat', 'responses', 'codex'] as const) {
+      expect(classifyHttpFailure(transport, mockResponse(408, headers), JSON.stringify({ error }), { provider: 'test', model: 'm' }).failure)
+        .toMatchObject({ kind, status: 408, ...timing });
+    }
+    expect(classifyDirectProviderFailure({
+      provider: 'test', source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: 408 },
+      error, allowedContextParams: ['input'], message: () => 'failure', refusalMessage: () => 'refused',
+      providerResponse: '', ...timing,
+    })).toMatchObject({ kind, status: 200, ...timing });
+  });
+
+  it.each([
+    { message: 'Upstream HTTP 503: Too many concurrent requests' },
+    { metadata: { status: 503, code: 'server_is_overloaded', message: 'Too many concurrent requests' } },
+  ])('keeps actual 401 terminal for non-authoritative failure detail: %p', error => {
+    for (const transport of ['chat', 'responses', 'codex'] as const) {
+      expect(classify(transport, 401, JSON.stringify({ error }))).toMatchObject({ kind: 'auth_permanent', status: 401 });
+    }
+  });
+
   it.each<[number, Record<string, unknown>, string]>([
     [503, { code: 'server_is_overloaded' }, 'server_overloaded'],
     [529, { type: 'OVERLOADED' }, 'server_overloaded'],
