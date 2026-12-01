@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ImageIdSchema } from './image.js';
+import { providerWaitPurposes, providerWaitReasons } from './provider-turn.js';
 import { providerExchangePayloadSchema } from './provider-exchange.js';
 import {
   agentMessageSchema,
@@ -222,12 +223,34 @@ export const CardAgentSessionsResponseSchema = z
           message: 'Session must belong to the requested card.',
         });
   });
-const AgentSessionDetailSchema = AgentSessionSummarySchema;
 export const AgentDetailResponseSchema = z
   .object({
-    session: AgentSessionDetailSchema,
+    session: AgentSessionSummarySchema,
+    provider_wait: z
+      .object({
+        purpose: z.enum(providerWaitPurposes),
+        reason: z.enum(providerWaitReasons),
+        reevaluate_at: z.string().datetime(),
+      })
+      .strict()
+      .nullable(),
   })
-  .strict();
+  .strict()
+  .superRefine(({ session, provider_wait }, ctx) => {
+    if (provider_wait === null) return;
+    if (session.status !== 'active' || session.activity !== 'busy')
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider_wait'],
+        message: 'A provider wait requires an active, busy session.',
+      });
+    if (provider_wait.purpose === 'internal-summary' && !session.compaction?.fold_in_flight)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider_wait', 'purpose'],
+        message: 'An internal-summary wait requires a logical fold in flight.',
+      });
+  });
 export const AgentConversationResponseSchema = z
   .object({
     session_id: ConversationSessionIdSchema,

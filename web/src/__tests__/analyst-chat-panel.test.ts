@@ -105,6 +105,7 @@ describe('AnalystChatPanel', () => {
     live.connectionState!.value = 'connected';
     api.getChatEntries.mockResolvedValue({ session_id: analystSessionId, mode: 'internal', internal_enabled: true, external_enabled: false });
     api.getAgentSession.mockResolvedValue({
+      provider_wait: null,
       session: {
         id: analystSessionId,
         agent_name: 'analyst',

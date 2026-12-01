@@ -6,7 +6,7 @@ import { ConversationLLMActor } from '../../../src/runtime/actors/llm-actor.js';
 import { InvocationService } from '../../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../../src/agents/candidate-availability.js';
 import { createInvocationServiceProvider } from '../../../src/application/invocation-service-provider.js';
-import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type ProviderWait } from '../../../src/contracts/index.js';
 import { appendConversationBatch, readConversation } from '../../../src/persistence/conversation-file.js';
 import { providerExchangeFile } from '../../../src/persistence/layout.js';
 import { agentMessageSchema } from '../../../src/schemas/index.js';
@@ -17,7 +17,7 @@ import { testCompactor, unusedSummarizerProvider } from '../../helpers/llm-test-
 import { chatSuccess, invocationProviderRegistry } from '../../helpers/invocation-provider-fixture.js';
 
 const roots: string[] = [];
-afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'llm-real-provider-cancel-')); roots.push(root); initProjectTree(root);
@@ -33,17 +33,43 @@ function fixture() {
   let fatalEntered!: (error: PublicationOutcomeUnknownError) => void;
   const fatalDelivery = new Promise<PublicationOutcomeUnknownError>((resolve) => { fatalEntered = resolve; });
   const fatal = jest.fn((error: PublicationOutcomeUnknownError): never => { fatalEntered(error); throw error; });
-  const actor = new ConversationLLMActor({ purpose: { kind: 'global-agent' }, agentId: sessionId, provider: createInvocationServiceProvider(service, root), conversations, compactor: testCompactor, summarizerProvider: unusedSummarizerProvider, fatalPort: { publicationOutcomeUnknown: fatal } });
+  const projections: { change: 'wait-only' | undefined; wait: ProviderWait | null }[] = [];
+  const actor = new ConversationLLMActor({ purpose: { kind: 'global-agent' }, agentId: sessionId, provider: createInvocationServiceProvider(service, root), conversations, compactor: testCompactor, summarizerProvider: unusedSummarizerProvider, fatalPort: { publicationOutcomeUnknown: fatal }, runtimeProjectionChanged: change => { projections.push({ change, wait: actor.providerWait() }); } });
   const preparedCompaction = prepareCompaction({ context_utilization_fraction: .8, trigger_fraction: .8, tail_fraction: .25, snap: 'compact_straddler' }, 'system', [], 8_000, 2_000);
   const input = { inputId, agentId: sessionId, agentName: 'analyst' as const, sessionId, systemPrompt: 'system', providerConversation: { sourceSessionId: sessionId, messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {}, routePass: { kind: 'ordinary' as const, candidateChain: [candidate] } };
   let release!: (response: Response) => void;
   let entered!: () => void;
   const started = new Promise<void>((resolve) => { entered = resolve; });
   const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { release = resolve; entered(); }));
-  return { root, actor, input, service, availability, fatal, fatalDelivery, conversationChanged, exchangeChanged, fetch, started, release: (response: Response) => release(response) };
+  return { root, actor, input, service, availability, fatal, fatalDelivery, conversationChanged, exchangeChanged, projections, fetch, started, release: (response: Response) => release(response) };
 }
 
 describe('real InvocationService successful-return cancellation ownership', () => {
+  it('retains the wait through graceful cancellation until the owning delay aborts', async () => {
+    jest.useFakeTimers({ now: Date.UTC(2026, 9, 1, 0, 0, 1) });
+    const f = fixture();
+    const terminal = jest.fn();
+    const turn = f.actor.turn(f.input, undefined, terminal);
+    await f.started;
+    expect(f.actor.providerWait()).toBeNull();
+    f.release(new Response('{"error":{"code":"server_is_overloaded"}}', { status: 503 }));
+    await jest.advanceTimersByTimeAsync(0);
+    const wait = f.actor.providerWait();
+    expect(wait).toEqual({ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(Date.now() + 30_000).toISOString() });
+    const reason = new Error('cancel during the provider sleep');
+    f.actor.requestGracefulCancellation(reason);
+    expect(f.actor.providerWait()).toBe(wait);
+    await expect(turn).resolves.toMatchObject({ type: 'error', error: reason.message });
+    expect(f.actor.providerWait()).toBeNull();
+    expect(f.projections.filter(({ change }) => change === 'wait-only')).toEqual([
+      { change: 'wait-only', wait },
+      { change: 'wait-only', wait: null },
+    ]);
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    await jest.advanceTimersByTimeAsync(30_001);
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect(terminal).not.toHaveBeenCalled();
+  });
   it('keeps a genuine primary provider failure racing graceful cancellation as an error with its real exchange', async () => {
     const f = fixture();
     const failed = jest.spyOn(f.availability, 'markFailed');

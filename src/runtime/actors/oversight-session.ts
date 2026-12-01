@@ -143,6 +143,7 @@ export class OversightSession {
           cardId: null,
           activity: this.#llm.executingActivity(),
           compaction: this.#llm.compactionProgress(),
+          providerWait: this.#llm.providerWait(),
         })
       : null;
   }

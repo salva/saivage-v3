@@ -57,7 +57,7 @@ export class CardProcessActor extends BaseActor {
   readonly #gate: RuntimeGate;
   readonly #compactor: CompactorPort;
   readonly #summarizerProvider: SummarizerProviderPort;
-  readonly #runtimeProjectionChanged: () => void;
+  readonly #runtimeProjectionChanged: (change?: 'wait-only') => void;
   readonly #notifyActorMainFailure: (error: unknown) => void;
   readonly #fatalPort: ApplicationFatalPort;
   readonly #activeLlmActors = new Map<string, ConversationLLMActor>();
@@ -111,7 +111,7 @@ export class CardProcessActor extends BaseActor {
     processRunner: ProcessRunner;
     runtimeProcessRootScope: ManagedProcessScope;
     promptTemplates: PromptTemplateRegistry;
-    runtimeProjectionChanged(): void;
+    runtimeProjectionChanged(change?: 'wait-only'): void;
     onActorMainFailure(error: unknown): void;
     fatalPort: ApplicationFatalPort;
     gate: RuntimeGate;
@@ -530,6 +530,7 @@ export class CardProcessActor extends BaseActor {
       cardId: identity.cardId,
       activity: llm.executingActivity(),
       compaction: llm.compactionProgress(),
+      providerWait: llm.providerWait(),
     });
   }
 

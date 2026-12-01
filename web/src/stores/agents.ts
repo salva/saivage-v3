@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import type { AgentConversationResponse, AgentConversationVersionListResponse, AgentConversationVersionResponse, AgentSession } from '../api/types';
+import type { AgentConversationResponse, AgentConversationVersionListResponse, AgentConversationVersionResponse, AgentDetailResponse, AgentSession } from '../api/types';
 import {
   OperatorApiError,
   getAgentConversation,
@@ -36,7 +36,8 @@ export const useAgentStore = defineStore('agents', () => {
   const membershipControllers = new Map<string, AbortController>();
   const membershipGenerations = new Map<string, number>();
   const selectedConversationSessionId = ref<ConversationSessionId | null>(null);
-  const currentSession = ref<AgentSession | null>(null);
+  const selectedDetail = ref<{ response: AgentDetailResponse; current: boolean } | null>(null);
+  const currentSession = computed(() => selectedDetail.value?.response.session ?? null);
   const sessionSummaryLoading = ref(false);
   const sessionSummaryRefreshing = ref(false);
   const sessionSummaryError = ref<string | null>(null);
@@ -57,9 +58,8 @@ export const useAgentStore = defineStore('agents', () => {
   let versionRequest = 0;
   let versionController: AbortController | null = null;
   const conversationIds = new WeakMap<object, ConversationSessionId>();
-  let sessionSummaryController: AbortController | null = null;
-  let sessionSummaryFlight: Promise<void> | null = null;
-  let sessionSummaryRefreshRequested = false;
+  let detailInterval: string | null = null;
+  let detailFlight: { controller: AbortController; promise: Promise<void>; trailing: boolean } | null = null;
   const conversation = createConversationFetch<null, string>({
     isOwnerCurrent: () => activeConversationToken !== null,
     async request(signal, requestCursor) {
@@ -176,7 +176,6 @@ export const useAgentStore = defineStore('agents', () => {
     }
   }
   async function reconcileMembership(frame: LeaseInvalidation): Promise<void> {
-    void selectedSummaryHint(frame);
     if (!frame || frame.resource !== 'agent-membership') return void (await fetchSessions());
     const key = frame.scope === 'card' ? frame.card_id : frame.session_id;
     const baselineGeneration = sessionsGeneration;
@@ -223,9 +222,15 @@ export const useAgentStore = defineStore('agents', () => {
       if (membershipGenerations.get(key) === requestGeneration) membershipControllers.delete(key);
     }
   }
-  function selectedSummaryHint(frame: LeaseInvalidation): Promise<void> {
-    const token = activeConversationToken;
-    if (!token || (frame !== null && frame.resource !== 'agent-membership')) return Promise.resolve();
+  function selectedDetailHint(token: ConversationSelectionToken, frame: LeaseInvalidation, interval: string): Promise<void> {
+    if (token !== activeConversationToken) return Promise.resolve();
+    if (frame !== null && frame.resource !== 'agent-membership')
+      throw new Error('Selected detail received a non-membership invalidation.');
+    if (detailInterval !== interval) {
+      if (detailInterval !== null) invalidateSelectedDetail(token);
+      detailInterval = interval;
+      return fetchSelectedSession(token);
+    }
     const selectedId = conversationIds.get(token);
     if (!selectedId) throw new Error('Conversation selection owner has no session identity.');
     const known = currentSession.value;
@@ -244,6 +249,7 @@ export const useAgentStore = defineStore('agents', () => {
     sessions.value = [];
   }
   function beginConversationSelection(id: ConversationSessionId): ConversationSelectionToken {
+    if (activeConversationToken) invalidateSelectedDetail(activeConversationToken);
     ++versionRequest;
     versionController?.abort();
     conversationSegmentVersion.value = null;
@@ -253,13 +259,7 @@ export const useAgentStore = defineStore('agents', () => {
     conversationIds.set(token, id);
     activeConversationToken = token;
     selectedConversationSessionId.value = id;
-    currentSession.value = null;
-    sessionSummaryController?.abort();
-    sessionSummaryController = null;
-    sessionSummaryFlight = null;
-    sessionSummaryRefreshRequested = false;
-    sessionSummaryLoading.value = false;
-    sessionSummaryRefreshing.value = false;
+    selectedDetail.value = null;
     sessionSummaryError.value = null;
     sessionSummaryRefreshError.value = null;
     sessionSummaryUnauthorized.value = false;
@@ -280,47 +280,61 @@ export const useAgentStore = defineStore('agents', () => {
     else await conversation.fetch();
   }
   function fetchSelectedSession(token: ConversationSelectionToken): Promise<void> {
-    if (token !== activeConversationToken) return Promise.resolve();
-    if (sessionSummaryFlight) {
-      sessionSummaryRefreshRequested = true;
-      return sessionSummaryFlight;
+    const interval = detailInterval;
+    if (token !== activeConversationToken || interval === null) return Promise.resolve();
+    if (detailFlight) {
+      detailFlight.trailing = true;
+      return detailFlight.promise;
     }
-    const run = async () => {
-      do {
-        sessionSummaryRefreshRequested = false;
-        if (token !== activeConversationToken) return;
-        const id = conversationIds.get(token);
-        if (!id) throw new Error('Conversation selection owner has no session identity.');
-        const controller = new AbortController();
-        sessionSummaryController = controller;
-        currentSession.value ? (sessionSummaryRefreshing.value = true) : (sessionSummaryLoading.value = true);
-        try {
-          const response = await getAgentSession(id, controller.signal);
-          if (token !== activeConversationToken) return;
-          currentSession.value = response.session;
-          sessionSummaryError.value = null;
-          sessionSummaryRefreshError.value = null;
-          sessionSummaryUnauthorized.value = false;
-        } catch (error) {
-          if (token !== activeConversationToken || abortError(error)) return;
-          const message = error instanceof Error ? error.message : String(error);
-          currentSession.value ? (sessionSummaryRefreshError.value = message) : (sessionSummaryError.value = message);
-          sessionSummaryUnauthorized.value = error instanceof OperatorApiError && error.isUnauthorized;
-        } finally {
-          if (token === activeConversationToken) {
-            sessionSummaryLoading.value = false;
-            sessionSummaryRefreshing.value = false;
-            if (sessionSummaryController === controller) sessionSummaryController = null;
-          }
-        }
-      } while (token === activeConversationToken && sessionSummaryRefreshRequested);
+    const id = conversationIds.get(token);
+    if (!id) throw new Error('Conversation selection owner has no session identity.');
+    const flight = {
+      controller: new AbortController(),
+      promise: Promise.resolve(),
+      trailing: false,
     };
-    let flight!: Promise<void>;
-    flight = run().finally(() => {
-      if (token === activeConversationToken && sessionSummaryFlight === flight) sessionSummaryFlight = null;
-    });
-    sessionSummaryFlight = flight;
-    return flight;
+    detailFlight = flight;
+    const ownsFlight = () => token === activeConversationToken && detailInterval === interval && detailFlight === flight;
+    flight.promise = (async () => {
+      try {
+        do {
+          if (!ownsFlight()) return;
+          flight.trailing = false;
+          currentSession.value ? (sessionSummaryRefreshing.value = true) : (sessionSummaryLoading.value = true);
+          try {
+            const response = await getAgentSession(id, flight.controller.signal);
+            if (!ownsFlight()) return;
+            selectedDetail.value = { response, current: true };
+            sessionSummaryError.value = null;
+            sessionSummaryRefreshError.value = null;
+            sessionSummaryUnauthorized.value = false;
+          } catch (error) {
+            if (!ownsFlight()) return;
+            if (selectedDetail.value) selectedDetail.value.current = false;
+            const message = error instanceof Error ? error.message : String(error);
+            currentSession.value ? (sessionSummaryRefreshError.value = message) : (sessionSummaryError.value = message);
+            sessionSummaryUnauthorized.value = error instanceof OperatorApiError && error.isUnauthorized;
+          }
+        } while (flight.trailing);
+      } finally {
+        if (ownsFlight()) {
+          detailFlight = null;
+          sessionSummaryLoading.value = false;
+          sessionSummaryRefreshing.value = false;
+        }
+      }
+    })();
+    return flight.promise;
+  }
+  function invalidateSelectedDetail(token: ConversationSelectionToken): void {
+    if (token !== activeConversationToken) return;
+    detailInterval = null;
+    const flight = detailFlight;
+    detailFlight = null;
+    if (selectedDetail.value) selectedDetail.value.current = false;
+    sessionSummaryLoading.value = false;
+    sessionSummaryRefreshing.value = false;
+    flight?.controller.abort();
   }
   const refetchConversation = fetchConversation;
   async function fetchConversationVersions(token: ConversationSelectionToken): Promise<void> {
@@ -369,15 +383,10 @@ export const useAgentStore = defineStore('agents', () => {
     conversationSegmentVersion.value = null;
     conversationSegmentId.value = null;
     conversation.reset();
-    sessionSummaryController?.abort();
-    sessionSummaryController = null;
-    sessionSummaryFlight = null;
-    sessionSummaryRefreshRequested = false;
+    invalidateSelectedDetail(token);
     activeConversationToken = null;
     selectedConversationSessionId.value = null;
-    currentSession.value = null;
-    sessionSummaryLoading.value = false;
-    sessionSummaryRefreshing.value = false;
+    selectedDetail.value = null;
     sessionSummaryError.value = null;
     sessionSummaryRefreshError.value = null;
     sessionSummaryUnauthorized.value = false;
@@ -468,6 +477,7 @@ export const useAgentStore = defineStore('agents', () => {
     releaseSessions,
     selectedConversationSessionId,
     currentSession,
+    selectedDetail,
     sessionSummaryLoading,
     sessionSummaryRefreshing,
     sessionSummaryError,
@@ -493,7 +503,8 @@ export const useAgentStore = defineStore('agents', () => {
     beginConversationSelection,
     fetchConversation,
     fetchSelectedSession,
-    selectedSummaryHint,
+    selectedDetailHint,
+    invalidateSelectedDetail,
     refetchConversation,
     fetchConversationVersions,
     selectConversationVersion,

@@ -92,6 +92,7 @@ export type AgentCurrentInstructionsResponse = OperatorApiSuccess<'agents.curren
 export type AgentConversationVersionListResponse = OperatorApiSuccess<'agents.conversationVersions.list'>;
 export type AgentConversationVersionResponse = OperatorApiSuccess<'agents.conversationVersions.get'>;
 export type AgentDetailResponse = OperatorApiSuccess<'agents.detail'>;
+export type AgentProviderWait = NonNullable<AgentDetailResponse['provider_wait']>;
 export type CardAgentSessionsResponse = OperatorApiSuccess<'agents.cardSessions'>;
 export type AgentLlmExchangeResponse = OperatorApiSuccess<'agents.llmExchange'>;
 export type AgentSessionsResponse = OperatorApiSuccess<'agents.list'>;

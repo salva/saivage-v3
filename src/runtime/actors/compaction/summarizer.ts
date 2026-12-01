@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import {
   ProviderTurnFailure,
   type LlmCompleteResult,
+  type ObserveProviderWait,
   type ProviderTurnCompletion,
 } from '../../../contracts/index.js';
 import { isPromptPolicyRejection, LlmRequestError } from '../../../contracts/index.js';
@@ -46,6 +47,7 @@ export interface SummarizerProviderPort {
     input: LlmInvocationInput,
     admitted: AdmittedSummaryRequest,
     signal: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
   projectProviderExchanges(
     ownerSessionId: ConversationSessionId,
@@ -160,6 +162,7 @@ export async function invokeSummaryRequest(args: {
   admitted: AdmittedSummaryRequest;
   summarizerProvider: SummarizerProviderPort;
   signal: AbortSignal;
+  observeWait?: ObserveProviderWait;
 }): Promise<string> {
   args.signal.throwIfAborted();
   const completion = await sendAdmittedSummaryRequest(args);
@@ -178,6 +181,7 @@ async function sendAdmittedSummaryRequest(args: {
   admitted: AdmittedSummaryRequest;
   summarizerProvider: SummarizerProviderPort;
   signal: AbortSignal;
+  observeWait?: ObserveProviderWait;
 }): Promise<ProviderTurnCompletion> {
   let outcome:
     | { kind: 'completed'; completion: ProviderTurnCompletion }
@@ -189,6 +193,7 @@ async function sendAdmittedSummaryRequest(args: {
         args.input,
         args.admitted,
         args.signal,
+        args.observeWait,
       ),
     };
   } catch (error) {

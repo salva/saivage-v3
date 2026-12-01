@@ -38,11 +38,17 @@ describe('System participant refresh event boundary', () => {
       } },
     } });
     await wrapper.get('.system-content button').trigger('click');
-    vi.mocked(getAgentSession).mockResolvedValueOnce({ session: { ...analyst, started_at: '2026-10-01T01:00:00.000Z' } });
+    const updated = { ...analyst, started_at: '2026-10-01T01:00:00.000Z', status: 'active', activity: 'busy' } as const;
+    vi.mocked(getAgentSession).mockResolvedValueOnce({
+      session: updated,
+      provider_wait: { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-10-01T01:01:00.000Z' },
+    });
     await store.reconcileMembership({ t: 'invalidate', resource: 'agent-membership', scope: 'global-session', session_id: analyst.id });
     await flushPromises();
     expect(wrapper.get('.system-content p').text()).toBe(oversight.id);
     expect(store.sessions).toContainEqual(oversight);
+    expect(store.sessions).toContainEqual(updated);
+    expect(store.selectedDetail).toBeNull();
     wrapper.unmount();
   });
 

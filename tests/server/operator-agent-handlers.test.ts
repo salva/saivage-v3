@@ -149,11 +149,11 @@ describe('operator Agent exact identity contracts and handlers', () => {
     const root = projectRoot();
     initProjectTree(root);
     populatePlannerConversation(root);
-    const handlers = buildAgentOperatorContractHandlers({ projectRoot: root, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => executingLlmSnapshots(['agent:planner:project']) });
+    const handlers = buildAgentOperatorContractHandlers({ projectRoot: root, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => executingLlmSnapshots(['agent:planner:project'], null, { purpose: 'primary', reason: 'availability', reevaluateAt: timestamp }) });
     const list = await handlers['agents.list']!({} as never);
     const detail = await handlers['agents.detail']!({ params: { id: 'agent:planner:project' } } as never);
     expect(AgentListResponseSchema.parse(list.body).sessions).toContainEqual(expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }));
-    expect(AgentDetailResponseSchema.parse(detail.body)).toEqual({ session: expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }) });
+    expect(AgentDetailResponseSchema.parse(detail.body)).toEqual({ session: expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }), provider_wait: { purpose: 'primary', reason: 'availability', reevaluate_at: timestamp } });
   });
 
   it.each(variants)('parses correlated success variants for %s', (id, agentName, cardId) => {
@@ -168,7 +168,7 @@ describe('operator Agent exact identity contracts and handlers', () => {
       compaction: null,
     };
     expect(AgentListResponseSchema.parse({ sessions: [session] }).sessions[0]!.id).toBe(id);
-    expect(AgentDetailResponseSchema.parse({ session }).session.id).toBe(id);
+    expect(AgentDetailResponseSchema.parse({ session, provider_wait: null }).session.id).toBe(id);
     expect(
       AgentConversationResponseSchema.parse({ session_id: id, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null, entries: [entry(id)], cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: 'm1' } })
         .session_id,

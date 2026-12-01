@@ -91,7 +91,7 @@ describe('useAgentStore singular agent resource ownership', () => {
     vi.mocked(getAgentConversation).mockReset();
     vi.mocked(getAgentConversationVersion).mockReset();
     vi.mocked(getAgentLlmExchange).mockReset();
-    vi.mocked(getAgentSession).mockResolvedValue({ session });
+    vi.mocked(getAgentSession).mockResolvedValue({ session, provider_wait: null });
   });
 
   it('treats an accepted empty baseline as loaded and preserves it on refresh failure', async () => {
@@ -127,7 +127,7 @@ describe('useAgentStore singular agent resource ownership', () => {
 
   it('keeps inventory, conversation, and exchange request state independent', async () => {
     const list = deferred<{ sessions: AgentSession[] }>();
-    const detail = deferred<{ session: AgentSession }>();
+    const detail = deferred<{ session: AgentSession; provider_wait: null }>();
     const transcript = deferred<ReturnType<typeof conversation>>();
     const raw = deferred<any>();
     vi.mocked(listAgentSessions).mockReturnValue(list.promise);
@@ -140,14 +140,14 @@ describe('useAgentStore singular agent resource ownership', () => {
     const requests = [
       store.fetchSessions(),
       store.fetchConversation(conversationToken),
-      store.fetchSelectedSession(conversationToken),
+      store.selectedDetailHint(conversationToken, null, 'lease'),
       store.fetchLlmExchange(exchangeToken),
     ];
     expect(store.sessionsLoading).toBe(true);
     expect(store.conversationLoading).toBe(true);
     expect(store.llmExchangeLoading).toBe(true);
     list.resolve({ sessions: [session] });
-    detail.resolve({ session });
+    detail.resolve({ session, provider_wait: null });
     transcript.resolve(conversation());
     raw.resolve({ session_id: S1, exchange });
     await Promise.all(requests);
@@ -214,7 +214,7 @@ describe('useAgentStore singular agent resource ownership', () => {
   it('retains strict pairs through baseline, card, and global partition replacement', async () => {
     vi.mocked(listAgentSessions).mockResolvedValue({ sessions: [session, analystSession] });
     vi.mocked(getCardAgentSessions).mockResolvedValue({ card_id: 'project', sessions: [reviewerSession] });
-    vi.mocked(getAgentSession).mockResolvedValue({ session: { ...analystSession, status: 'active', activity: 'busy' } });
+    vi.mocked(getAgentSession).mockResolvedValue({ session: { ...analystSession, status: 'active', activity: 'busy' }, provider_wait: null });
     const store = useAgentStore();
     await store.fetchSessions();
     expect(store.sessions).toEqual(expect.arrayContaining([session, analystSession]));
@@ -230,7 +230,7 @@ describe('useAgentStore singular agent resource ownership', () => {
       .mockRejectedValueOnce(new Error('conversation refresh failed'));
     const store = useAgentStore();
     const token = store.beginConversationSelection(S1);
-    await store.fetchSelectedSession(token);
+    await store.selectedDetailHint(token, null, 'lease');
     await store.fetchConversation(token);
     const refresh = store.refetchConversation(token);
     expect(store.conversationRefreshing).toBe(true);
@@ -265,7 +265,7 @@ describe('useAgentStore singular agent resource ownership', () => {
       .mockRejectedValueOnce(unauthorized)
       .mockRejectedValueOnce(new Error('ordinary refresh failure'))
       .mockResolvedValueOnce(conversation([{ ...entry, id: 'm2' }], 'm2'));
-    await store.fetchSelectedSession(token);
+    await store.selectedDetailHint(token, null, 'lease');
     await store.fetchConversation(token);
     await expect(store.fetchConversation(token)).rejects.toBe(unauthorized);
     expect(store.currentSession).toEqual(session);
@@ -440,7 +440,7 @@ describe('useAgentStore singular agent resource ownership', () => {
 
   it('makes stale transcript tokens, completions, refetches, and clears inert', async () => {
     const oldRequest = deferred<any>();
-    const oldSummaryRequest = deferred<{ session: AgentSession }>();
+    const oldSummaryRequest = deferred<{ session: AgentSession; provider_wait: null }>();
     vi.mocked(getAgentConversation)
       .mockReturnValueOnce(oldRequest.promise)
       .mockResolvedValueOnce({
@@ -450,35 +450,35 @@ describe('useAgentStore singular agent resource ownership', () => {
       });
     vi.mocked(getAgentSession)
       .mockReturnValueOnce(oldSummaryRequest.promise)
-      .mockResolvedValueOnce({ session: reviewerSession });
+      .mockResolvedValueOnce({ session: reviewerSession, provider_wait: null });
     const store = useAgentStore();
     const oldToken = store.beginConversationSelection(S1);
     const oldFetch = store.fetchConversation(oldToken);
-    const oldSummaryFetch = store.fetchSelectedSession(oldToken);
+    const oldSummaryFetch = store.selectedDetailHint(oldToken, null, 'lease');
     const newToken = store.beginConversationSelection(S2);
-    await Promise.all([store.fetchConversation(newToken), store.fetchSelectedSession(newToken)]);
+    await Promise.all([store.fetchConversation(newToken), store.selectedDetailHint(newToken, null, 'lease')]);
     expect(getAgentSession).toHaveBeenNthCalledWith(1, S1, expect.any(AbortSignal));
     expect(getAgentSession).toHaveBeenNthCalledWith(2, S2, expect.any(AbortSignal));
     await store.refetchConversation(oldToken);
     store.clearConversationSelection(oldToken);
     oldRequest.resolve(conversation());
-    oldSummaryRequest.resolve({ session });
+    oldSummaryRequest.resolve({ session, provider_wait: null });
     await Promise.all([oldFetch, oldSummaryFetch]);
     expect(store.currentSession?.id).toBe(S2);
     expect(store.entries[0]?.session_id).toBe(S2);
   });
 
   it('keeps a stale selected-summary error and finalizer from changing the new owner', async () => {
-    const oldSummaryRequest = deferred<{ session: AgentSession }>();
+    const oldSummaryRequest = deferred<{ session: AgentSession; provider_wait: null }>();
     vi.mocked(getAgentSession)
       .mockReturnValueOnce(oldSummaryRequest.promise)
-      .mockResolvedValueOnce({ session: reviewerSession });
+      .mockResolvedValueOnce({ session: reviewerSession, provider_wait: null });
     const store = useAgentStore();
     const oldToken = store.beginConversationSelection(S1);
-    const oldSummaryFetch = store.fetchSelectedSession(oldToken);
+    const oldSummaryFetch = store.selectedDetailHint(oldToken, null, 'lease');
     const newToken = store.beginConversationSelection(S2);
 
-    await store.fetchSelectedSession(newToken);
+    await store.selectedDetailHint(newToken, null, 'lease');
     expect(getAgentSession).toHaveBeenNthCalledWith(1, S1, expect.any(AbortSignal));
     expect(getAgentSession).toHaveBeenNthCalledWith(2, S2, expect.any(AbortSignal));
     oldSummaryRequest.reject(new Error('stale detail failure'));
@@ -502,8 +502,8 @@ describe('useAgentStore singular agent resource ownership', () => {
   });
 
   it('coalesces rapid relevant hints into one trailing exact summary read and retains last-known detail on failure', async () => {
-    const first = deferred<{ session: AgentSession }>();
-    const second = deferred<{ session: AgentSession }>();
+    const first = deferred<{ session: AgentSession; provider_wait: null }>();
+    const second = deferred<{ session: AgentSession; provider_wait: null }>();
     vi.mocked(getAgentSession).mockReset();
     vi.mocked(getAgentSession)
       .mockReturnValueOnce(first.promise)
@@ -511,13 +511,13 @@ describe('useAgentStore singular agent resource ownership', () => {
       .mockRejectedValueOnce(new Error('detail refresh failed'));
     const store = useAgentStore();
     const token = store.beginConversationSelection(S1);
-    const request = store.fetchSelectedSession(token);
+    const request = store.selectedDetailHint(token, null, 'lease');
     const hint = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'other-card' } as const;
-    void store.selectedSummaryHint(hint);
-    void store.selectedSummaryHint(hint);
-    first.resolve({ session: { ...session, compaction: { strategy: 'preventive', started_at: '2026-09-08T10:00:00.000Z', folds_done: 1, fold_in_flight: true } } });
+    void store.selectedDetailHint(token, hint, 'lease');
+    void store.selectedDetailHint(token, hint, 'lease');
+    first.resolve({ session: { ...session, compaction: { strategy: 'preventive', started_at: '2026-09-08T10:00:00.000Z', folds_done: 1, fold_in_flight: true } }, provider_wait: null });
     await vi.waitFor(() => expect(getAgentSession).toHaveBeenCalledTimes(2));
-    second.resolve({ session: { ...session, compaction: null } });
+    second.resolve({ session: { ...session, compaction: null }, provider_wait: null });
     await request;
     expect(getAgentSession).toHaveBeenCalledTimes(2);
     expect(store.currentSession?.compaction).toBeNull();
@@ -525,13 +525,14 @@ describe('useAgentStore singular agent resource ownership', () => {
     await store.fetchSelectedSession(token);
     expect(store.currentSession).toEqual({ ...session, compaction: null });
     expect(store.sessionSummaryRefreshError).toBe('detail refresh failed');
-    await store.selectedSummaryHint({ ...hint, card_id: 'unrelated' });
+    expect(store.selectedDetail?.current).toBe(false);
+    await store.selectedDetailHint(token, { ...hint, card_id: 'unrelated' }, 'lease');
     expect(getAgentSession).toHaveBeenCalledTimes(3);
   });
 
   it('treats a null Agents baseline as selected-summary dirtiness and coalesces it into one trailing read', async () => {
-    const first = deferred<{ session: AgentSession }>();
-    const trailing = deferred<{ session: AgentSession }>();
+    const first = deferred<{ session: AgentSession; provider_wait: null }>();
+    const trailing = deferred<{ session: AgentSession; provider_wait: null }>();
     const compacting = {
       ...session,
       compaction: {
@@ -546,13 +547,13 @@ describe('useAgentStore singular agent resource ownership', () => {
       .mockReturnValueOnce(trailing.promise);
     const store = useAgentStore();
     const token = store.beginConversationSelection(S1);
-    const initial = store.fetchSelectedSession(token);
+    const initial = store.selectedDetailHint(token, null, 'lease');
 
-    void store.selectedSummaryHint(null);
-    void store.selectedSummaryHint(null);
-    first.resolve({ session: compacting });
+    void store.selectedDetailHint(token, null, 'lease');
+    void store.selectedDetailHint(token, null, 'lease');
+    first.resolve({ session: compacting, provider_wait: null });
     await vi.waitFor(() => expect(getAgentSession).toHaveBeenCalledTimes(2));
-    trailing.resolve({ session: { ...session, compaction: null } });
+    trailing.resolve({ session: { ...session, compaction: null }, provider_wait: null });
     await initial;
 
     expect(getAgentSession).toHaveBeenCalledTimes(2);
@@ -560,9 +561,12 @@ describe('useAgentStore singular agent resource ownership', () => {
     expect(store.sessionSummaryRefreshError).toBeNull();
   });
 
-  it('does not fetch selected summary for a null baseline when no conversation is selected', async () => {
+  it('does not fetch detail before acknowledgement or for a released selection', async () => {
     const store = useAgentStore();
-    await store.selectedSummaryHint(null);
+    const token = store.beginConversationSelection(S1);
+    await store.fetchSelectedSession(token);
+    store.clearConversationSelection(token);
+    await store.selectedDetailHint(token, null, 'lease');
     expect(getAgentSession).not.toHaveBeenCalled();
     expect(store.currentSession).toBeNull();
   });
@@ -578,16 +582,17 @@ describe('useAgentStore singular agent resource ownership', () => {
       },
     };
     vi.mocked(getAgentSession)
-      .mockResolvedValueOnce({ session: compacting })
-      .mockResolvedValueOnce({ session: { ...session, compaction: null } });
+      .mockResolvedValueOnce({ session: compacting, provider_wait: null })
+      .mockResolvedValueOnce({ session: { ...session, compaction: null }, provider_wait: null });
     vi.mocked(listAgentSessions).mockRejectedValueOnce(new Error('inventory refresh failed'));
     const store = useAgentStore();
     const token = store.beginConversationSelection(S1);
-    await store.fetchSelectedSession(token);
+    await store.selectedDetailHint(token, null, 'lease');
     expect(store.currentSession?.compaction).toEqual(compacting.compaction);
 
+    const selected = store.selectedDetailHint(token, null, 'lease');
     await expect(store.reconcileMembership(null)).rejects.toThrow('inventory refresh failed');
-    await Promise.resolve();
+    await selected;
     expect(store.currentSession?.compaction).toBeNull();
     expect(getAgentSession).toHaveBeenCalledTimes(2);
     expect(store.sessionSummaryRefreshError).toBeNull();

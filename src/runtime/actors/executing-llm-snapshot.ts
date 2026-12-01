@@ -1,4 +1,5 @@
 import type { AgentName, ConversationSessionId } from '../../schemas/index.js';
+import type { ProviderWait } from '../../contracts/index.js';
 
 export interface ToolInvocationIdentity {
   readonly sessionId: ConversationSessionId;
@@ -44,6 +45,7 @@ export interface ExecutingLlmSnapshot {
   readonly cardId: string | null;
   readonly activity: ExecutingLlmActivity;
   readonly compaction: CompactionProgress | null;
+  readonly providerWait: ProviderWait | null;
 }
 
 export interface LlmToolInvocationContext extends ToolInvocationIdentity {

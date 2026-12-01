@@ -77,7 +77,7 @@ describe('semantic plain resource owners', () => {
     const wrapper = mount(defineComponent({ setup() { state = useExactSessionRoute(); return () => null; } }));
     route.params.id = 'agent:oversight:global';
     await flushPromises();
-    first.resolve({ session: { id: 'agent:analyst:global' } });
+    first.resolve({ session: { id: 'agent:analyst:global' }, provider_wait: null });
     await flushPromises();
     expect(state.summary.value).toBeNull();
     expect(state.loading.value).toBe(true);
@@ -85,7 +85,7 @@ describe('semantic plain resource owners', () => {
     await flushPromises();
     expect((api.getAgentSession.mock.calls[1]![1] as AbortSignal).aborted).toBe(true);
     wrapper.unmount();
-    second.resolve({ session: { id: 'agent:oversight:global' } });
+    second.resolve({ session: { id: 'agent:oversight:global' }, provider_wait: null });
     await flushPromises();
     expect(state.summary.value).toBeNull();
     expect(state.loading.value).toBe(false);

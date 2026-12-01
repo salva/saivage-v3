@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LiveSyncInvalidateFrame, LiveSyncSubscribedFrame, WsConnectionState } from '../api/types';
+import type { AgentDetailResponse, AgentProviderWait, LiveSyncInvalidateFrame, LiveSyncSubscribedFrame, WsConnectionState } from '../api/types';
 import type { WsConnectionManager, WsSyncFrameHandler } from '../api/websocket';
 import { getAgentConversation, getAgentSession, getCardAgentSessions, listAgentSessions } from '../api/client';
 import { useAgentStore } from '../stores/agents';
@@ -88,8 +88,8 @@ describe('Agent membership authority races', () => {
   });
 
   it.each(['analyst-first', 'oversight-first'] as const)('merges independent global updates (%s) without dropping siblings', async (order) => {
-    const a = deferred<{ session: typeof analyst }>();
-    const o = deferred<{ session: typeof oversight }>();
+    const a = deferred<AgentDetailResponse>();
+    const o = deferred<AgentDetailResponse>();
     const updatedAnalyst = { ...analyst, started_at: '2026-10-01T00:00:00.000Z' };
     const updatedOversight = { ...oversight, started_at: '2026-10-01T00:00:01.000Z' };
     vi.mocked(listAgentSessions).mockResolvedValueOnce({ sessions: [analyst, oversight, currentCardSession] });
@@ -100,34 +100,34 @@ describe('Agent membership authority races', () => {
     const updateO = store.reconcileMembership(globalHint(oversight.id));
     expect(vi.mocked(getAgentSession).mock.calls.map(([, signal]) => signal?.aborted)).toEqual([false, false]);
     if (order === 'analyst-first') {
-      a.resolve({ session: updatedAnalyst }); await updateA;
+      a.resolve({ session: updatedAnalyst, provider_wait: null }); await updateA;
       expect(store.sessions).toContainEqual(oversight);
-      o.resolve({ session: updatedOversight }); await updateO;
+      o.resolve({ session: updatedOversight, provider_wait: null }); await updateO;
     } else {
-      o.resolve({ session: updatedOversight }); await updateO;
+      o.resolve({ session: updatedOversight, provider_wait: null }); await updateO;
       expect(store.sessions).toContainEqual(analyst);
-      a.resolve({ session: updatedAnalyst }); await updateA;
+      a.resolve({ session: updatedAnalyst, provider_wait: null }); await updateA;
     }
     expect(store.sessions).toEqual([updatedAnalyst, updatedOversight, currentCardSession].sort((x, y) => x.id.localeCompare(y.id)));
   });
 
   it('inserts a newly observed global sibling and retains latest-request wins for its exact identity', async () => {
-    const stale = deferred<{ session: typeof oversight }>();
+    const stale = deferred<AgentDetailResponse>();
     const updated = { ...oversight, started_at: '2026-10-01T00:00:00.000Z' };
     vi.mocked(listAgentSessions).mockResolvedValueOnce({ sessions: [analyst] });
-    vi.mocked(getAgentSession).mockReturnValueOnce(stale.promise).mockResolvedValueOnce({ session: updated });
+    vi.mocked(getAgentSession).mockReturnValueOnce(stale.promise).mockResolvedValueOnce({ session: updated, provider_wait: null });
     const store = useAgentStore();
     await store.fetchSessions();
     const old = store.reconcileMembership(globalHint(oversight.id));
     await store.reconcileMembership(globalHint(oversight.id));
     expect(vi.mocked(getAgentSession).mock.calls[0]![1]?.aborted).toBe(true);
-    stale.resolve({ session: oversight }); await old;
+    stale.resolve({ session: oversight, provider_wait: null }); await old;
     expect(store.sessions).toEqual([analyst, updated]);
   });
 
   it('fences both outstanding global responses with a full baseline and keeps siblings on detail failure', async () => {
-    const a = deferred<{ session: typeof analyst }>();
-    const o = deferred<{ session: typeof oversight }>();
+    const a = deferred<AgentDetailResponse>();
+    const o = deferred<AgentDetailResponse>();
     vi.mocked(listAgentSessions).mockResolvedValueOnce({ sessions: [analyst] }).mockResolvedValueOnce({ sessions: [analyst, oversight] });
     vi.mocked(getAgentSession).mockReturnValueOnce(a.promise).mockReturnValueOnce(o.promise);
     const store = useAgentStore(); await store.fetchSessions();
@@ -135,8 +135,8 @@ describe('Agent membership authority races', () => {
     const updateO = store.reconcileMembership(globalHint(oversight.id));
     await store.fetchSessions();
     expect(vi.mocked(getAgentSession).mock.calls.map(([, signal]) => signal?.aborted)).toEqual([true, true]);
-    a.resolve({ session: { ...analyst, started_at: 'stale' } });
-    o.resolve({ session: { ...oversight, started_at: 'stale' } });
+    a.resolve({ session: { ...analyst, started_at: 'stale' }, provider_wait: null });
+    o.resolve({ session: { ...oversight, started_at: 'stale' }, provider_wait: null });
     await Promise.all([updateA, updateO]);
     expect(store.sessions).toEqual([analyst, oversight]);
     vi.mocked(getAgentSession).mockRejectedValueOnce(new Error('detail failed'));
@@ -146,7 +146,7 @@ describe('Agent membership authority races', () => {
 
   it('fences a global hint started while the replacement baseline is pending', async () => {
     const baseline = deferred<{ sessions: [typeof analyst, typeof oversight] }>();
-    const detail = deferred<{ session: typeof oversight }>();
+    const detail = deferred<AgentDetailResponse>();
     vi.mocked(listAgentSessions).mockResolvedValueOnce({ sessions: [analyst] }).mockReturnValueOnce(baseline.promise);
     vi.mocked(getAgentSession).mockReturnValueOnce(detail.promise);
     const store = useAgentStore(); await store.fetchSessions();
@@ -154,7 +154,7 @@ describe('Agent membership authority races', () => {
     const update = store.reconcileMembership(globalHint(oversight.id));
     baseline.resolve({ sessions: [analyst, oversight] }); await replacement;
     expect(vi.mocked(getAgentSession).mock.calls[0]![1]?.aborted).toBe(true);
-    detail.resolve({ session: { ...oversight, started_at: '2026-09-01T00:00:00.000Z' } }); await update;
+    detail.resolve({ session: { ...oversight, started_at: '2026-09-01T00:00:00.000Z' }, provider_wait: null }); await update;
     expect(store.sessions).toEqual([analyst, oversight]);
   });
 
@@ -184,7 +184,7 @@ describe('Agent membership authority races', () => {
     expect(store.sessions).toEqual([analyst, currentCardSession]);
   });
 
-  it('preserves selected-summary and both inventory scopes when held B receives pending A then B', async () => {
+  it('reads and clears selected A independently of already-held B inventory', async () => {
     const heldB = deferred<{ card_id: 'card-b'; sessions: [typeof cardBSession] }>();
     const compactingA = {
       ...currentCardSession,
@@ -197,10 +197,10 @@ describe('Agent membership authority races', () => {
     };
     const currentA = { ...currentCardSession, started_at: '2026-09-09T11:00:00.000Z' };
     const currentB = { ...cardBSession, started_at: '2026-09-09T11:00:01.000Z' };
+    const wait = { purpose: 'internal-summary', reason: 'overload', reevaluate_at: '2026-09-09T10:01:00.000Z' } satisfies AgentProviderWait;
     vi.mocked(getAgentSession)
-      .mockResolvedValueOnce({ session: compactingA })
-      .mockResolvedValueOnce({ session: compactingA })
-      .mockResolvedValueOnce({ session: currentA });
+      .mockResolvedValueOnce({ session: compactingA, provider_wait: wait })
+      .mockResolvedValueOnce({ session: currentA, provider_wait: null });
     vi.mocked(listAgentSessions)
       .mockResolvedValueOnce({ sessions: [staleCardSession, cardBSession] })
       .mockResolvedValueOnce({ sessions: [currentA, currentB] });
@@ -209,24 +209,23 @@ describe('Agent membership authority races', () => {
       .mockResolvedValue({ card_id: 'card-b', sessions: [currentB] });
 
     const store = useAgentStore();
-    const token = store.beginConversationSelection(currentCardSession.id);
-    await store.fetchSelectedSession(token);
-    expect(store.currentSession?.compaction).toEqual(compactingA.compaction);
-
     const h = connectionHarness();
     h.client.start();
     h.client.openAgents((frame) => store.reconcileMembership(frame));
     const subscribe = vi.mocked(h.conn.sendRaw).mock.calls[0]![0] as { lease: string };
     h.emit({ t: 'subscribed', resource: 'agents', lease: subscribe.lease });
     await vi.waitFor(() => expect(listAgentSessions).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(getAgentSession).toHaveBeenCalledTimes(2));
-    expect(store.currentSession?.compaction).toEqual(compactingA.compaction);
-
     const frameB = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-b' } as const;
     h.emit(frameB);
     await vi.waitFor(() => expect(getCardAgentSessions).toHaveBeenCalledWith('card-b', expect.any(AbortSignal)));
+    const token = store.beginConversationSelection(currentCardSession.id);
+    h.client.openAgents((frame, lease) => store.selectedDetailHint(token, frame, lease));
+    await vi.waitFor(() => expect(store.selectedDetail).toEqual({
+      response: { session: compactingA, provider_wait: wait }, current: true,
+    }));
     h.emit({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-a' });
     h.emit(frameB);
+    await vi.waitFor(() => expect(store.selectedDetail?.response.provider_wait).toBeNull());
     expect(listAgentSessions).toHaveBeenCalledTimes(1);
 
     heldB.resolve({ card_id: 'card-b', sessions: [currentB] });
@@ -234,10 +233,9 @@ describe('Agent membership authority races', () => {
     await vi.waitFor(() => expect(store.currentSession?.compaction).toBeNull());
 
     expect(store.sessions).toEqual([currentA, currentB].sort((a, b) => a.id.localeCompare(b.id)));
-    expect(getAgentSession).toHaveBeenCalledTimes(3);
+    expect(getAgentSession).toHaveBeenCalledTimes(2);
     expect(getAgentSession).toHaveBeenNthCalledWith(1, currentCardSession.id, expect.any(AbortSignal));
     expect(getAgentSession).toHaveBeenNthCalledWith(2, currentCardSession.id, expect.any(AbortSignal));
-    expect(getAgentSession).toHaveBeenLastCalledWith(currentCardSession.id, expect.any(AbortSignal));
     expect(getAgentConversation).not.toHaveBeenCalled();
   });
 });

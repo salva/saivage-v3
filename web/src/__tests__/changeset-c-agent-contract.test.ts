@@ -3,6 +3,7 @@ import {
   AgentConversationResponseSchema,
   AgentSessionSummarySchema,
   CardAgentSessionsResponseSchema,
+  operatorApiContracts,
 } from '@saivage/contracts/operator-api';
 import {
   LiveSyncClientFrameSchema,
@@ -39,6 +40,23 @@ describe('changeset C browser contracts', () => {
     expect(
       CardAgentSessionsResponseSchema.safeParse({ card_id: 'card-a', sessions: [] }).success,
     ).toBe(true);
+  });
+  it('requires an exact nullable wait on detail only', () => {
+    const AgentDetailResponseSchema = operatorApiContracts['agents.detail'].success;
+    const wait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-07-24T00:01:00.000Z' };
+    expect(AgentDetailResponseSchema.safeParse({ session }).success).toBe(false);
+    expect(AgentDetailResponseSchema.safeParse({ session, provider_wait: null }).success).toBe(true);
+    expect(AgentDetailResponseSchema.safeParse({ session, provider_wait: wait }).success).toBe(true);
+    expect(AgentSessionSummarySchema.safeParse({ ...session, provider_wait: wait }).success).toBe(false);
+    for (const provider_wait of [
+      { ...wait, reason: 'arbitrary upstream message' },
+      { ...wait, reevaluate_at: 'soon' },
+      { ...wait, endpoint: 'synthetic' },
+      { ...wait, purpose: 'internal-summary' },
+    ]) expect(AgentDetailResponseSchema.safeParse({ session, provider_wait }).success).toBe(false);
+    expect(AgentDetailResponseSchema.safeParse({
+      session: { ...session, status: 'inactive', activity: 'idle' }, provider_wait: wait,
+    }).success).toBe(false);
   });
   it('separates exact leases and opaque watermarks', () => {
     expect(

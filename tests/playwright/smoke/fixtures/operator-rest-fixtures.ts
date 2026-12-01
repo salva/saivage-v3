@@ -177,6 +177,7 @@ function pagedObservationToolPair(sessionId: string) {
 export type OperatorRestOptions = {
   unauthorized?: boolean | ((method: string, pathname: string) => boolean);
   chatToolInvocations?: unknown[];
+  terminalPosition?: boolean;
 };
 
 export type OperatorRestObservations = {
@@ -224,7 +225,10 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
       return json(route, parseOperatorResponse('runtime.getState', 200, { projectId: 'project', runtime: runtimeRunning, serverAvailability: smokeServerAvailability }));
     }
     if (request.method() === 'GET' && url.pathname === '/api/runtime/status') {
-      return json(route, parseOperatorResponse('runtime.status', 200, { runtime: 'running', currentCardId: smokeCardId, started_at: now, pid: 4242, actorRuntime: { pauseMode: 'running', cards: [{ cardId: smokeCardId, actorState: 'running', processState: { cardType: 'code', stateId: 'node:execute', kind: 'node', nodeId: 'execute', executionOrdinal: 0 } }] }, oversight: { agent_name: 'oversight', session_id: 'agent:oversight:global', enabled: true, eligible: true, eligibility_reason: null, state: 'waiting', remaining_wait_ms: 7_200_000, last_attempt: { outcome: 'succeeded', settled_at: '2026-05-19T10:00:00.000Z' }, last_successful_at: '2026-05-19T10:00:00.000Z', service_epoch: now }, restart_server_available: false, serverAvailability: smokeServerAvailability }));
+      const processState = options.terminalPosition
+        ? { cardType: 'code', stateId: 'DONE', kind: 'terminal', terminal: 'DONE' }
+        : { cardType: 'code', stateId: 'node:execute', kind: 'node', nodeId: 'execute', executionOrdinal: 0 };
+      return json(route, parseOperatorResponse('runtime.status', 200, { runtime: 'running', currentCardId: smokeCardId, started_at: now, pid: 4242, actorRuntime: { pauseMode: 'running', cards: [{ cardId: smokeCardId, actorState: 'running', processState }] }, oversight: { agent_name: 'oversight', session_id: 'agent:oversight:global', enabled: true, eligible: true, eligibility_reason: null, state: 'waiting', remaining_wait_ms: 7_200_000, last_attempt: { outcome: 'succeeded', settled_at: '2026-05-19T10:00:00.000Z' }, last_successful_at: '2026-05-19T10:00:00.000Z', service_epoch: now }, restart_server_available: false, serverAvailability: smokeServerAvailability }));
     }
     if (request.method() === 'GET' && url.pathname === '/api/runtime/content-policy') {
       return json(route, parseOperatorResponse('runtime.contentPolicy', 200, { refusal_high_water: 0, latest: null }));
@@ -308,6 +312,7 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
       const sessionId = decodeURIComponent(url.pathname.split('/')[3] ?? 'agent:analyst:global');
       return json(route, parseOperatorResponse('agents.detail', 200, {
         session: sessions.find((session) => session.id === sessionId) ?? sessions[0],
+        provider_wait: null,
       }));
     }
     if (request.method() === 'GET' && url.pathname === '/api/files') {

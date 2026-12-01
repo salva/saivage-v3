@@ -246,7 +246,7 @@ describe('changeset C lease ownership', () => {
     const callback = vi.fn().mockResolvedValue(undefined);
     callback.mockImplementationOnce(async () => undefined).mockImplementationOnce(() => held.promise);
     h.client.openAgents(callback);
-    acknowledgeAgents(h);
+    const { lease } = acknowledgeAgents(h);
     await flush();
     callback.mockClear();
 
@@ -257,7 +257,7 @@ describe('changeset C lease ownership', () => {
 
     held.resolve(undefined);
     await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
-    expect(callback).toHaveBeenLastCalledWith(expected);
+    expect(callback).toHaveBeenLastCalledWith(expected, lease);
   });
 
   it('holds pre-ack mixed scopes behind the initial baseline and drains the broadened request afterward', async () => {
@@ -269,11 +269,11 @@ describe('changeset C lease ownership', () => {
     h.sync({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-b' });
     expect(callback).not.toHaveBeenCalled();
 
-    acknowledgeAgents(h);
-    expect(callback.mock.calls).toEqual([[null]]);
+    const { lease } = acknowledgeAgents(h);
+    expect(callback.mock.calls).toEqual([[null, lease]]);
     baseline.resolve(undefined);
     await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
-    expect(callback.mock.calls).toEqual([[null], [null]]);
+    expect(callback.mock.calls).toEqual([[null, lease], [null, lease]]);
   });
 
   it('acknowledges a late Agents registration before pending work and resets obsolete work on reconnect', async () => {
@@ -286,7 +286,7 @@ describe('changeset C lease ownership', () => {
 
     h.client.openAgents(second);
     await flush();
-    expect(second.mock.calls).toEqual([[null]]);
+    expect(second.mock.calls).toEqual([[null, firstSubscribe.lease]]);
     h.sync({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-obsolete' });
     h.reconnect();
     const reconnectSubscribe = h.sent.at(-1) as { lease: string };
@@ -298,26 +298,36 @@ describe('changeset C lease ownership', () => {
 
     h.sync({ t: 'subscribed', resource: 'agents', lease: reconnectSubscribe.lease });
     await flush();
-    expect(first.mock.calls).toEqual([[null], [expect.objectContaining({ card_id: 'card-obsolete' })], [null]]);
-    expect(second.mock.calls).toEqual([[null], [expect.objectContaining({ card_id: 'card-obsolete' })], [null]]);
+    const calls = [
+      [null, firstSubscribe.lease],
+      [expect.objectContaining({ card_id: 'card-obsolete' }), firstSubscribe.lease],
+      [null, reconnectSubscribe.lease],
+    ];
+    expect(first.mock.calls).toEqual(calls);
+    expect(second.mock.calls).toEqual(calls);
   });
 
-  it('drains a broadened Agents request after a held callback rejects', async () => {
+  it('broadens only the held Agents consumer and drains it after rejection', async () => {
     const h = harness();
     const held = pending();
-    const callback = vi.fn().mockResolvedValue(undefined);
-    callback.mockImplementationOnce(async () => undefined).mockImplementationOnce(() => held.promise);
-    h.client.openAgents(callback);
-    acknowledgeAgents(h);
+    const first = vi.fn().mockImplementationOnce(() => held.promise).mockResolvedValue(undefined);
+    h.client.openAgents(first);
+    const { lease } = acknowledgeAgents(h);
+    const a = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-a' } as const;
+    const b = { ...a, card_id: 'card-b' } as const;
+    h.sync(a);
+    const second = vi.fn().mockResolvedValue(undefined);
+    h.client.openAgents(second);
+    expect(second.mock.calls).toEqual([[null, lease]]);
     await flush();
-    callback.mockClear();
-
-    h.sync({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-held' });
-    h.sync({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-a' });
-    h.sync({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-b' });
+    h.sync(b);
+    await flush();
+    expect(second.mock.calls).toEqual([[null, lease], [b, lease]]);
+    expect(first.mock.calls).toEqual([[null, lease]]);
     held.reject(new Error('held refresh failed'));
-    await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
-    expect(callback).toHaveBeenLastCalledWith(null);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(2));
+    expect(first.mock.calls).toEqual([[null, lease], [null, lease]]);
+    expect(second).toHaveBeenCalledTimes(2);
   });
 
   it('keeps dedicated card routing exact while the shared Agents lease receives all membership scopes', async () => {
@@ -342,7 +352,7 @@ describe('changeset C lease ownership', () => {
     const frame = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'card-a' } as const;
     h.sync(frame);
     await flush();
-    expect(agents).toHaveBeenCalledWith(frame);
+    expect(agents).toHaveBeenCalledWith(frame, expect.any(String));
     expect(cardA).toHaveBeenCalledWith(frame);
     expect(cardB).not.toHaveBeenCalled();
   });

@@ -55,7 +55,7 @@ async function settle(): Promise<void> {
 }
 
 function installDefaults(): void {
-  api.getAgentSession.mockImplementation(async (id: string) => ({ session: agentSession(id) }));
+  api.getAgentSession.mockImplementation(async (id: string) => ({ session: agentSession(id), provider_wait: null }));
   api.getCard.mockImplementation(async (id: string) => ({ card: cardDetail(id, { title: `Title ${id}` }) }));
   api.getCardChildren.mockImplementation(async (id: string) => {
     if (id === 'project') return {
@@ -153,11 +153,11 @@ describe('shared cockpit conversation navigation', () => {
   });
 
   it('fences late scope and card completions after a newer exact route wins', async () => {
-    const scopeA = deferred<{ session: ReturnType<typeof agentSession> }>();
+    const scopeA = deferred<{ session: ReturnType<typeof agentSession>; provider_wait: null }>();
     const cardA = deferred<{ card: ReturnType<typeof cardDetail> }>();
     api.getAgentSession.mockImplementation((id: string) => id.endsWith('card-a')
       ? scopeA.promise
-      : Promise.resolve({ session: agentSession(id) }));
+      : Promise.resolve({ session: agentSession(id), provider_wait: null }));
     api.getCard.mockImplementation((id: string) => id === 'card-a'
       ? cardA.promise
       : Promise.resolve({ card: cardDetail(id, { title: 'Newer Card B' }) }));
@@ -166,12 +166,12 @@ describe('shared cockpit conversation navigation', () => {
     await settle();
     expect(wrapper.get('[data-testid="card-flow-id"]').text()).toBe('card-b');
 
-    scopeA.resolve({ session: agentSession('agent:executor:card-a') });
+    scopeA.resolve({ session: agentSession('agent:executor:card-a'), provider_wait: null });
     await settle();
     expect(router.currentRoute.value.params.id).toBe('agent:executor:card-b');
     expect(wrapper.get('[data-testid="card-flow-id"]').text()).toBe('card-b');
 
-    api.getAgentSession.mockImplementation(async (id: string) => ({ session: agentSession(id) }));
+    api.getAgentSession.mockImplementation(async (id: string) => ({ session: agentSession(id), provider_wait: null }));
     await router.push('/agents/agent:executor:card-a');
     await settle();
     expect(api.getCard).toHaveBeenCalledWith('card-a', expect.any(AbortSignal));

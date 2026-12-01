@@ -1,9 +1,9 @@
 <template>
   <section class="compaction-progress" role="status" data-testid="compaction-progress">
     <strong>Compacting history — {{ progress.folds_done }} summary calls completed</strong>
-    <span>{{ progress.fold_in_flight ? 'Summary call in flight' : 'Preparing or publishing compacted history' }}</span>
+    <span>{{ waitingForProvider ? 'Logical summary call waiting for provider' : progress.fold_in_flight ? 'Summary call in flight (logical)' : 'Preparing or publishing compacted history' }}</span>
     <span>Elapsed {{ elapsed }}</span>
-    <span v-if="lastKnown">Last-known progress; the latest detail refresh failed.</span>
+    <span v-if="lastKnown">Last-known progress; current progress unavailable.</span>
   </section>
 </template>
 
@@ -11,7 +11,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { AgentSession } from '../../api/types';
 
-const props = defineProps<{ progress: NonNullable<AgentSession['compaction']>; lastKnown: boolean }>();
+const props = defineProps<{ progress: NonNullable<AgentSession['compaction']>; lastKnown: boolean; waitingForProvider: boolean }>();
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;
 const elapsed = computed(() => {

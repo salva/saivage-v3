@@ -7,7 +7,8 @@ import { MemoryCandidateAvailability } from '../../src/agents/candidate-availabi
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import type { CandidateRequestPlan } from '../../src/contracts/index.js';
-import { AdmittedProviderTurnFailure, ProviderTurnFailure, type ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { AdmittedProviderTurnFailure, ProviderTurnFailure, type ObserveProviderWait, type ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
 import { handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
@@ -36,9 +37,12 @@ function request(chain: Candidate[] = [candidate]): InvocationRequest {
 
 const roots: string[] = [];
 
-async function invoke(service: InvocationService, value: InvocationRequest, signal?: AbortSignal): Promise<ProviderTurnCompletion> {
+async function invoke(service: InvocationService, value: InvocationRequest, signal?: AbortSignal, observeWait?: ObserveProviderWait): Promise<ProviderTurnCompletion> {
   const admission = service.preparePrimaryRequestAdmission(value);
   if (admission.kind !== 'admitted') throw new Error('Unexpected local admission failure in unavailability-wait test.');
+  if (observeWait)
+    return createInvocationServiceProvider(service, '/unused-execution-only')
+      .executeAdmittedWithRecovery(admission, signal ?? new AbortController().signal, observeWait);
   return service.executeAdmittedWithRecovery(admission, signal);
 }
 
@@ -254,10 +258,18 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       { kind: 'context_failed', attempts: 1, finiteFailures: 1, overloadDelayMs: 30_000 },
     ]);
     const preparation = svc.prepareAdmittedRecovery({ suspension, request: request([candidate, alternate]) });
-    const pending = svc.resumeAdmittedExecution(preparation);
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = createInvocationServiceProvider(svc, '/unused-execution-only')
+      .resumeAdmittedExecution(preparation, new AbortController().signal, waits);
     await jest.advanceTimersByTimeAsync(90_000);
     expect((await pending).result).toMatchObject({ kind: 'message', content: 'A recovered' });
     expect(sent).toEqual([['p',0], ['alt',0], ['alt',0], ['p',30_000], ['p',90_000]]);
+    expect(waits.mock.calls).toEqual([
+      [{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() }],
+      [null],
+      [{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(90_000).toISOString() }],
+      [null],
+    ]);
   });
 
   it.each([false, true])('expires a finite alternative at two hours without zero-delay spin or killing pending overload (shared initial wait=%s)', async sharedInitialWait => {
@@ -287,12 +299,15 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const availability = new MemoryCandidateAvailability();
     const failed = jest.spyOn(availability, 'markFailed');
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }));
-    const caught = invoke(service({ availability }), request([candidate]), controller.signal).catch(error => error);
+    const waits = jest.fn<ObserveProviderWait>();
+    const caught = invoke(service({ availability }), request([candidate]), controller.signal, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(0);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() }]]);
     controller.abort(reason);
     const failure = await caught;
     expect(failure.originalFailure).toBe(reason);
     expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, status: 'error' }]);
+    expect(waits.mock.calls.slice(1)).toEqual([[null]]);
     await jest.advanceTimersByTimeAsync(600_000);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(failed).toHaveBeenCalledTimes(1);
@@ -606,27 +621,52 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
     availability.markFailed(candidate, { state: 'COOLING', untilMs: 60_000, reason: 'server_transient' });
-    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(chatSuccess('ok'));
-    const invocation = invoke(service({ availability }), request());
+    const wait = { purpose: 'primary', reason: 'availability', reevaluateAt: new Date(60_000).toISOString() };
+    const waits = jest.fn<ObserveProviderWait>();
+    let release!: (response: Response) => void;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      expect(waits.mock.calls).toEqual([[wait], [null]]);
+      return new Promise((resolve) => { release = resolve; });
+    });
+    const invocation = invoke(service({ availability }), request(), undefined, waits);
 
     await jest.advanceTimersByTimeAsync(59_999);
     expect(fetch).not.toHaveBeenCalled();
+    expect(waits.mock.calls).toEqual([[wait]]);
     await jest.advanceTimersByTimeAsync(1);
-
-    await expect(invocation).resolves.toMatchObject({ result: { kind: 'message', content: 'ok' } });
     expect(fetch).toHaveBeenCalledTimes(1);
+    release(chatSuccess('ok'));
+    await expect(invocation).resolves.toMatchObject({ result: { kind: 'message', content: 'ok' }, provider_exchanges: [{ attempt_index: 0 }] });
+    expect(waits.mock.calls).toEqual([[wait], [null]]);
   });
 
   it('fails after the fixed two-hour timeout when a temporary candidate never becomes usable', async () => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
     availability.markFailed(candidate, { state: 'COOLING', untilMs: 3 * 60 * 60 * 1000, reason: 'server_transient' });
-    const invocation = invoke(service({ availability }), request());
+    const waits = jest.fn<ObserveProviderWait>();
+    const invocation = invoke(service({ availability }), request(), undefined, waits);
     const rejection = expect(invocation).rejects.toThrow("No LLM candidate became available for agent 'planner' within 7200000ms.");
 
     await jest.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
 
     await rejection;
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'availability', reevaluateAt: new Date(7_200_000).toISOString() }], [null]]);
+  });
+
+  it('reports the local rate-limit sleep rather than its raw HTTP details', async () => {
+    jest.useFakeTimers({ now: 1_000 });
+    const waits = jest.fn<ObserveProviderWait>();
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'retry-after': '120' } }))
+      .mockResolvedValueOnce(chatSuccess('ok'));
+    const pending = invoke(service(), request(), undefined, waits);
+    await jest.advanceTimersByTimeAsync(119_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'rate_limit', reevaluateAt: new Date(121_000).toISOString() }]]);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ provider_exchanges: [{ response_status: 429 }, { response_status: 200 }] });
+    expect(waits.mock.calls.slice(1)).toEqual([[null]]);
   });
 
   it('does not wait when no configured or capability-compatible candidates exist', async () => {
@@ -639,7 +679,9 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const availability = new MemoryCandidateAvailability();
     availability.markFailed(candidate, { state: 'BLOCKED_UNTIL', untilMs: 60_000, reason: 'auth_permanent' });
 
-    await expect(invoke(service({ availability }), request())).rejects.toThrow("No healthy candidates available for agent 'planner'.");
+    const waits = jest.fn<ObserveProviderWait>();
+    await expect(invoke(service({ availability }), request(), undefined, waits)).rejects.toThrow("No healthy candidates available for agent 'planner'.");
+    expect(waits).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -653,8 +695,10 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       seen.push(provider);
       return chatSuccess(provider);
     });
-    const completion = await invoke(service({ availability, chain: [candidate, alternate] }), request([candidate, alternate]));
+    const waits = jest.fn<ObserveProviderWait>();
+    const completion = await invoke(service({ availability, chain: [candidate, alternate] }), request([candidate, alternate]), undefined, waits);
 
+    expect(waits).not.toHaveBeenCalled();
     expect(completion.result).toMatchObject({ kind: 'message', content: 'alt' });
     expect(seen).toEqual(['alt']);
     expect(jest.getTimerCount()).toBe(0);

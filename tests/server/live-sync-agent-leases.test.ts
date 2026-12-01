@@ -56,8 +56,9 @@ describe('Agent live-sync leases', () => {
     const agents = socket(),
       card = socket(),
       foreign = socket(),
-      exchange = socket();
-    for (const ws of [agents, card, foreign, exchange]) live.add(ws);
+      exchange = socket(),
+      conversation = socket();
+    for (const ws of [agents, card, foreign, exchange, conversation]) live.add(ws);
     live.handleClientFrame(agents, { t: 'subscribe', resource: 'agents', lease: 'a' });
     live.handleClientFrame(card, {
       t: 'subscribe',
@@ -77,14 +78,25 @@ describe('Agent live-sync leases', () => {
       id: 'agent:planner:card-a',
       lease: 'e',
     });
-    for (const ws of [agents, card, foreign, exchange]) ws.send.mockClear();
+    live.handleClientFrame(conversation, {
+      t: 'subscribe',
+      resource: 'conversation',
+      id: 'agent:planner:card-a',
+      lease: 'transcript',
+    });
+    for (const ws of [agents, card, foreign, exchange, conversation]) ws.send.mockClear();
     live.invalidate({ resource: 'agent-membership', scope: 'card', card_id: 'card-a' });
     expect(agents.send).toHaveBeenCalledTimes(1);
     expect(card.send).toHaveBeenCalledTimes(1);
     expect(foreign.send).not.toHaveBeenCalled();
     expect(exchange.send).not.toHaveBeenCalled();
+    expect(conversation.send).not.toHaveBeenCalled();
+    live.invalidate({ resource: 'agent-membership', scope: 'global-session', session_id: 'agent:analyst:global' });
+    expect(agents.send).toHaveBeenCalledTimes(2);
+    expect(card.send).toHaveBeenCalledTimes(1);
+    expect(conversation.send).not.toHaveBeenCalled();
     live.invalidate({ resource: 'llm-exchange', id: 'agent:planner:card-a' });
     expect(exchange.send).toHaveBeenCalledTimes(1);
-    expect(agents.send).toHaveBeenCalledTimes(1);
+    expect(agents.send).toHaveBeenCalledTimes(2);
   });
 });

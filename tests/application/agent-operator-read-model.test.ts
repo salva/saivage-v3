@@ -358,16 +358,23 @@ describe('AgentOperatorReadModelService granular resources', () => {
     expect(capture).toHaveBeenCalledTimes(4);
   });
 
-  it('decorates the exact executing session with ephemeral compaction progress', () => {
+  it('projects ephemeral wait only on the exact executing detail with its captured fold progress', () => {
     const projectRoot = createRoot();
     const sessionId = cardAgentSessionId('planner', 'project');
     const inactiveSessionId = cardAgentSessionId('reviewer', 'project');
     publishMarker(projectRoot, sessionId);
     publishMarker(projectRoot, inactiveSessionId);
     const progress = { strategy: 'local_exact_admission' as const, startedAt: '2026-09-08T10:00:00.000Z', foldsDone: 3, foldInFlight: true };
-    const service = new AgentOperatorReadModelService(projectRoot, TEST_WORKFLOWS, () => executingLlmSnapshots([sessionId], progress));
-    expect(service.getSession(sessionId).session.compaction).toEqual({ strategy: 'local_exact_admission', started_at: progress.startedAt, folds_done: 3, fold_in_flight: true });
-    expect(service.listSessions().sessions.find((session) => session.id === inactiveSessionId)?.compaction).toBeNull();
+    const reevaluateAt = '2026-09-08T10:01:00.000Z';
+    const capture = jest.fn(() => executingLlmSnapshots([sessionId], progress, { purpose: 'internal-summary', reason: 'overload', reevaluateAt }));
+    const service = new AgentOperatorReadModelService(projectRoot, TEST_WORKFLOWS, capture);
+    const detail = service.getSession(sessionId);
+    expect(detail.session.compaction).toEqual({ strategy: 'local_exact_admission', started_at: progress.startedAt, folds_done: 3, fold_in_flight: true });
+    expect(detail.provider_wait).toEqual({ purpose: 'internal-summary', reason: 'overload', reevaluate_at: reevaluateAt });
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(service.getSession(inactiveSessionId).provider_wait).toBeNull();
+    expect(service.listSessions().sessions.find((session) => session.id === sessionId)).toEqual(detail.session);
+    expect(service.listCardSessions('project').sessions.find((session) => session.id === sessionId)).toEqual(detail.session);
   });
 
   it('reads each card stream exactly once and no conversation segments during the global list', () => {

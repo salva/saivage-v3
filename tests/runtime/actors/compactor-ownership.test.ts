@@ -12,7 +12,7 @@ import { agentMessageSchema } from '../../../src/schemas/index.js';
 import { appendConversationBatch, readConversation, readConversationCatalog, readCurrentConversationSegment } from '../../../src/persistence/conversation-file.js';
 import { initProjectTree } from '../../helpers/canonical-project.js';
 import { scriptedAdmissionProvider } from '../../helpers/llm-test-helpers.js';
-import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { ProviderTurnFailure, type ProviderTurnCompletion, type ProviderWait } from '../../../src/contracts/index.js';
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
 import { toolSucceeded } from '../../../src/contracts/tool-result.js';
 import { PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
@@ -23,6 +23,7 @@ import { deterministicSummarySerialization } from '../../helpers/summary-seriali
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../../helpers/row-policy-fixtures.js';
 
 const compactionConfig: AutonomousCompactionPolicy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' };
+const summaryWait = { purpose: 'internal-summary', reason: 'overload', reevaluateAt: '2026-07-16T00:00:30.000Z' } as const;
 
 describe('ConversationLLMActor compaction ownership', () => {
   it('passes no root/session aliases and sends compact returned projection directly to the provider', async () => {
@@ -39,7 +40,7 @@ describe('ConversationLLMActor compaction ownership', () => {
 
       expect(compact).toHaveBeenCalledTimes(1);
       const compactArgs = compact.mock.calls[0]![0];
-      expect(Object.keys(compactArgs).sort()).toEqual(['conversations', 'input', 'progress', 'signal', 'strategy', 'summarizerProvider', 'summaryRefusal']);
+      expect(Object.keys(compactArgs).sort()).toEqual(['conversations', 'input', 'observeWait', 'progress', 'signal', 'strategy', 'summarizerProvider', 'summaryRefusal']);
       expect(compactArgs.summaryRefusal).toBeNull();
       expect(compactArgs.strategy).toBe('preventive');
       expect(compactArgs.conversations.projectRoot).toBe(ownerRoot);
@@ -74,12 +75,18 @@ describe('ConversationLLMActor compaction ownership', () => {
       expect(actor.compactionProgress()).toEqual(expect.objectContaining({ strategy: 'preventive', foldsDone: 0, foldInFlight: false }));
       compactArgs.progress.foldStarted();
       expect(actor.compactionProgress()).toEqual(expect.objectContaining({ foldsDone: 0, foldInFlight: true }));
+      compactArgs.observeWait!(summaryWait);
+      expect(actor.providerWait()).toBe(summaryWait);
+      expect(actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
+      compactArgs.observeWait!(null);
+      expect(actor.providerWait()).toBeNull();
+      expect(actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
       compactArgs.progress.foldCompleted();
       expect(actor.compactionProgress()).toEqual(expect.objectContaining({ foldsDone: 1, foldInFlight: false }));
       release();
       await turn;
       expect(actor.compactionProgress()).toBeNull();
-      expect(changes).toHaveBeenCalled();
+      expect(changes.mock.calls.filter(([change]) => change === 'wait-only')).toHaveLength(2);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
@@ -110,17 +117,25 @@ describe('ConversationLLMActor compaction ownership', () => {
 
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });
-      let markStarted!: () => void;
-      const started = new Promise<void>((resolve) => { markStarted = resolve; });
-      const disposedActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); markStarted(); await held; return { kind: 'compacted', summaryRefusal: null, providerConversation: args.input.providerConversation, estimatedProviderMessageTokens: 0 }; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
+      let markStarted!: (args: Parameters<CompactorPort['compact']>[0]) => void;
+      const started = new Promise<Parameters<CompactorPort['compact']>[0]>((resolve) => { markStarted = resolve; });
+      const observed: Array<['wait-only' | undefined, ProviderWait | null]> = [];
+      const disposedActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: change => { observed.push([change, disposedActor.providerWait()]); }, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); args.observeWait!(summaryWait); markStarted(args); await held; args.observeWait!(null); return { kind: 'compacted', summaryRefusal: null, providerConversation: args.input.providerConversation, estimatedProviderMessageTokens: 0 }; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       const turn = disposedActor.turn(input(), undefined, terminalHandoff);
-      await started;
+      const args = await started;
       expect(disposedActor.compactionProgress()?.foldInFlight).toBe(true);
+      expect(disposedActor.providerWait()).toBe(summaryWait);
       const reason = new Error('disposed');
       disposedActor.dispose(reason);
       expect(disposedActor.compactionProgress()).toBeNull();
+      expect(disposedActor.providerWait()).toBeNull();
+      expect(observed.slice(-2)).toEqual([['wait-only', summaryWait], [undefined, null]]);
+      const count = observed.length;
+      args.observeWait!(summaryWait);
       release();
       await expect(turn).rejects.toBe(reason);
+      await disposedActor.join();
+      expect(observed).toHaveLength(count);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

@@ -6,15 +6,23 @@ import source from '../components/agents/DebugAgentDetail.vue?raw';
 import { useAgentStore } from '../stores/agents';
 import { OperatorApiError } from '../api/client';
 import { createRouter, createMemoryHistory } from 'vue-router';
+import { reactive, nextTick } from 'vue';
 import { call, result, entry } from './tool-presenters/fixtures';
+import type { AgentDetailResponse, AgentProviderWait } from '../api/types';
+import type { LeaseInvalidation } from '../sync/client';
 
 const api = vi.hoisted(() => ({
   getAgentSession: vi.fn(),
   getAgentConversation: vi.fn(),
   getAgentLlmExchange: vi.fn(),
 }));
-const live = vi.hoisted(() => ({ openConversation: vi.fn(), openAgents: vi.fn(() => () => {}), openLlmExchange: vi.fn() }));
-vi.mock('../stores/sync', () => ({ useSyncStore: () => live }));
+const live = vi.hoisted(() => ({
+  openConversation: vi.fn(),
+  openAgents: vi.fn<(_callback: (frame: LeaseInvalidation, lease: string) => Promise<void>) => () => void>(),
+  openLlmExchange: vi.fn(),
+}));
+const sync = reactive({ ...live, connectionState: 'connected' });
+vi.mock('../stores/sync', () => ({ useSyncStore: () => sync }));
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/client')>()),
   getAgentSession: api.getAgentSession,
@@ -27,7 +35,10 @@ describe('DebugAgentDetail keyed lifecycle', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    sync.connectionState = 'connected';
+    live.openAgents.mockImplementation(() => () => {});
     api.getAgentSession.mockResolvedValue({
+      provider_wait: null,
       session: {
         id: 'agent:executor:project',
         agent_name: 'executor',
@@ -48,6 +59,110 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     api.getAgentLlmExchange.mockRejectedValue(
       new OperatorApiError('agents.llmExchange', 404, { error: 'llm_exchange_not_found' }),
     );
+  });
+
+  it.each(['null after ack', 'wait after ack', 'null before ack'] as const)(
+    'keeps held obsolete detail (%s) and its finally inert across reconnect', async (scenario) => {
+      const id = 'agent:executor:project';
+      const wait: AgentProviderWait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-01-01T00:01:00Z' };
+      const session = {
+        id, agent_name: 'executor', session_scope: 'card', card_id: 'project', compaction: null,
+        started_at: '2026-01-01T00:00:00Z', status: 'active', activity: 'busy',
+      } as const;
+      let releaseObsolete!: (detail: AgentDetailResponse) => void;
+      let releaseFresh!: (detail: AgentDetailResponse) => void;
+      const obsolete = new Promise<AgentDetailResponse>((resolve) => { releaseObsolete = resolve; });
+      const fresh = new Promise<AgentDetailResponse>((resolve) => { releaseFresh = resolve; });
+      api.getAgentSession.mockReset()
+        .mockResolvedValueOnce({ session, provider_wait: wait })
+        .mockReturnValueOnce(obsolete)
+        .mockReturnValueOnce(fresh);
+      live.openConversation.mockImplementation((_id, callback) => { void callback(null); return () => {}; });
+      const wrapper = mount(DebugAgentDetail, {
+        props: { sessionId: id, kind: 'conversation' },
+        global: { stubs: { ConversationTimeline: true } },
+      });
+      const agents = live.openAgents.mock.calls[0]![0];
+      await agents(null, 'first-ack');
+      expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Waiting for provider');
+      const held = agents({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'project' }, 'first-ack');
+      const signal: AbortSignal = api.getAgentSession.mock.calls[1]![1];
+      expect(signal.aborted).toBe(false);
+      sync.connectionState = 'offline';
+      expect(signal.aborted).toBe(true);
+      sync.connectionState = 'connected';
+      await nextTick();
+      expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
+
+      await wrapper.get('.sv-fetch-btn').trigger('click');
+      await flushPromises();
+      expect(api.getAgentConversation).toHaveBeenCalledTimes(2);
+      expect(api.getAgentSession).toHaveBeenCalledTimes(2);
+
+      if (scenario === 'null before ack') {
+        releaseObsolete({ session, provider_wait: null });
+        await held;
+        expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
+      }
+      const current = agents(null, 'replacement-ack');
+      expect(api.getAgentSession).toHaveBeenCalledTimes(3);
+      if (scenario !== 'null before ack') {
+        releaseObsolete({ session, provider_wait: scenario === 'wait after ack' ? { ...wait, reason: 'availability' } : null });
+        await held;
+      }
+      await nextTick();
+      expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
+      expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Provider overloaded');
+      expect(useAgentStore().sessionSummaryRefreshing).toBe(true);
+      releaseFresh({ session, provider_wait: null });
+      await current;
+      expect(wrapper.find('[data-testid="provider-wait"]').exists()).toBe(false);
+      expect(useAgentStore().selectedDetail?.current).toBe(true);
+      wrapper.unmount();
+    },
+  );
+
+  it('labels failed acknowledged baselines as last-known and discards an old clear on owner switch', async () => {
+    const id = 'agent:executor:project';
+    const nextId = 'agent:planner:project';
+    const wait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-01-01T00:01:00Z' } satisfies AgentProviderWait;
+    const session = {
+      id, agent_name: 'executor', session_scope: 'card', card_id: 'project', compaction: null,
+      started_at: '2026-01-01T00:00:00Z', status: 'active', activity: 'busy',
+    } as const;
+    let releaseClear!: (detail: AgentDetailResponse) => void;
+    const clear = new Promise<AgentDetailResponse>((resolve) => { releaseClear = resolve; });
+    api.getAgentSession.mockReset()
+      .mockResolvedValueOnce({ session, provider_wait: wait })
+      .mockRejectedValueOnce(new Error('baseline failed'))
+      .mockResolvedValueOnce({ session, provider_wait: wait })
+      .mockReturnValueOnce(clear)
+      .mockResolvedValueOnce({ session: { ...session, id: nextId, agent_name: 'planner' }, provider_wait: { ...wait, reason: 'standard' } });
+    live.openConversation.mockImplementation(() => () => {});
+    const first = mount(DebugAgentDetail, { props: { sessionId: id, kind: 'conversation' } });
+    const hint = live.openAgents.mock.calls[0]![0];
+    await hint(null, 'first');
+    sync.connectionState = 'offline';
+    sync.connectionState = 'connected';
+    await hint(null, 'reconnected');
+    expect(first.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
+    expect(first.text()).toContain('baseline failed');
+    const membership = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'project' } as const;
+    await hint(membership, 'reconnected');
+    expect(first.get('[data-testid="provider-wait"]').text()).toContain('Waiting for provider');
+    expect(first.text()).not.toContain('baseline failed');
+
+    const obsolete = hint(membership, 'reconnected');
+    first.unmount();
+    expect((api.getAgentSession.mock.calls[3]![1] as AbortSignal).aborted).toBe(true);
+    const next = mount(DebugAgentDetail, { props: { sessionId: nextId, kind: 'conversation' } });
+    await live.openAgents.mock.calls[1]![0](null, 'replacement-owner');
+    releaseClear({ session, provider_wait: null });
+    await obsolete;
+    expect(next.get('[data-testid="provider-wait"]').text()).toContain(`Source session ${nextId}`);
+    expect(next.get('[data-testid="provider-wait"]').text()).toContain('Waiting for provider');
+    expect(next.get('[data-testid="provider-wait"]').text()).toContain('Retry delay');
+    next.unmount();
   });
 
   it('wires acknowledged conversation loading and Reload through the selected conversation', async () => {
@@ -153,6 +268,7 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     const loaded = mount(DebugAgentDetail, {
       props: { sessionId: 'agent:executor:project', kind: 'conversation' },
     });
+    await live.openAgents.mock.calls.at(-1)![0](null, 'acknowledged-detail');
     await callback(null);
     await flushPromises();
     expect(store.currentSession?.id).toBe('agent:executor:project');

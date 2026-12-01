@@ -24,7 +24,7 @@ import {
 } from '../../../contracts/index.js';
 import type { ProviderConversationProjection, ToolDefinition } from '../../../contracts/index.js';
 import type { PreparedLlmInvocationInput } from '../llm-invocation.js';
-import type { PreparedCompaction } from '../../../contracts/index.js';
+import type { ObserveProviderWait, PreparedCompaction } from '../../../contracts/index.js';
 import { providerConversationProjection } from '../conversation-session.js';
 import { composedPreparedBlocks } from '../context/context-blocks.js';
 import { classifyConversationRounds, estimateMessageTokens } from './round-classifier.js';
@@ -221,6 +221,7 @@ export type CompactArgs = {
   summarizerProvider: SummarizerProviderPort;
   signal: AbortSignal;
   progress: CompactionProgressCallbacks;
+  observeWait?: ObserveProviderWait;
   publication?: CompactionPublicationOptions;
 };
 export const LOCAL_OMISSION_SUMMARY =
@@ -286,6 +287,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
         budget: { contextUtilizationFraction: budget.contextUtilizationFraction },
         signal: args.signal,
         progress: args.progress,
+        observeWait: args.observeWait,
         protectedPrompts: operationProtection.activePrompts,
         releasedInheritedMessages: operationProtection.releasedInheritedMessages,
       });

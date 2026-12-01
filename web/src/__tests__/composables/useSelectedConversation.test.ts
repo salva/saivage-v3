@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
-import { defineComponent } from 'vue';
+import { defineComponent, reactive } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConversationInvalidation } from '../../sync/client';
+import type { ConversationInvalidation, LeaseInvalidation } from '../../sync/client';
 import { useSelectedConversation } from '../../composables/useSelectedConversation';
 
 const harness = vi.hoisted(() => {
@@ -10,15 +10,20 @@ const harness = vi.hoisted(() => {
     token,
     order: [] as string[],
     callback: null as null | ((frame: ConversationInvalidation) => Promise<void>),
+    detailCallback: null as null | ((frame: LeaseInvalidation, lease: string) => Promise<void>),
     beginConversationSelection: vi.fn(() => token),
     refetchConversation: vi.fn(async () => undefined),
     fetchConversation: vi.fn(async () => undefined),
     fetchSelectedSession: vi.fn(async () => undefined),
+    selectedDetailHint: vi.fn(async () => undefined),
+    invalidateSelectedDetail: vi.fn(),
     fetchConversationVersions: vi.fn(async () => undefined),
     selectConversationVersion: vi.fn(async () => undefined),
     clearConversationSelection: vi.fn(),
     close: vi.fn(),
     openConversation: vi.fn(),
+    openAgents: vi.fn(),
+    closeAgents: vi.fn(),
   };
 });
 
@@ -28,15 +33,16 @@ vi.mock('../../stores/agents', () => ({
     refetchConversation: harness.refetchConversation,
     fetchConversation: harness.fetchConversation,
     fetchSelectedSession: harness.fetchSelectedSession,
+    selectedDetailHint: harness.selectedDetailHint,
+    invalidateSelectedDetail: harness.invalidateSelectedDetail,
     fetchConversationVersions: harness.fetchConversationVersions,
     selectConversationVersion: harness.selectConversationVersion,
     clearConversationSelection: harness.clearConversationSelection,
   }),
 }));
 
-vi.mock('../../stores/sync', () => ({
-  useSyncStore: () => ({ openConversation: harness.openConversation }),
-}));
+vi.mock('../../stores/sync', () => ({ useSyncStore: () => sync }));
+const sync = reactive({ connectionState: 'connected', openConversation: harness.openConversation, openAgents: harness.openAgents });
 
 let selectedConversation: ReturnType<typeof useSelectedConversation>;
 const Host = defineComponent({
@@ -51,6 +57,16 @@ describe('useSelectedConversation', () => {
     vi.clearAllMocks();
     harness.order.length = 0;
     harness.callback = null;
+    harness.detailCallback = null;
+    sync.connectionState = 'connected';
+    harness.openAgents.mockImplementation((callback) => {
+      harness.order.push('subscribe-agents');
+      harness.detailCallback = callback;
+      return () => {
+        harness.order.push('close-agents');
+        harness.closeAgents();
+      };
+    });
     harness.beginConversationSelection.mockImplementation(() => {
       harness.order.push('claim');
       return harness.token;
@@ -68,26 +84,31 @@ describe('useSelectedConversation', () => {
     });
   });
 
-  it('claims before subscribing and waits for the acknowledged callback before reading', async () => {
-    mount(Host);
+  it('claims before subscribing and delivers each acknowledged baseline independently', async () => {
+    const wrapper = mount(Host);
 
-    expect(harness.order).toEqual(['claim', 'subscribe']);
+    expect(harness.order).toEqual(['claim', 'subscribe-agents', 'subscribe']);
     expect(harness.beginConversationSelection).toHaveBeenCalledWith('agent:planner:project');
     expect(harness.openConversation).toHaveBeenCalledWith(
       'agent:planner:project',
       expect.any(Function),
     );
     expect(harness.refetchConversation).not.toHaveBeenCalled();
+    expect(harness.selectedDetailHint).not.toHaveBeenCalled();
     await selectedConversation.reload();
     expect(harness.fetchConversation).not.toHaveBeenCalled();
 
+    await harness.detailCallback!(null, 'acknowledged-nonce');
+    expect(harness.selectedDetailHint).toHaveBeenCalledWith(harness.token, null, 'acknowledged-nonce');
+    expect(harness.refetchConversation).not.toHaveBeenCalled();
     await harness.callback!(null);
     expect(harness.refetchConversation).toHaveBeenCalledWith(harness.token, null);
-    expect(harness.fetchSelectedSession).toHaveBeenCalledWith(harness.token);
+    expect(harness.selectedDetailHint).toHaveBeenCalledOnce();
+    wrapper.unmount();
   });
 
   it('forwards typed invalidations with the captured token', async () => {
-    mount(Host);
+    const wrapper = mount(Host);
     const frame = {
       t: 'invalidate',
       resource: 'conversation',
@@ -100,20 +121,32 @@ describe('useSelectedConversation', () => {
 
     expect(harness.refetchConversation).toHaveBeenCalledWith(harness.token, frame);
     expect(harness.fetchSelectedSession).toHaveBeenCalledTimes(0);
+    wrapper.unmount();
   });
 
   it('propagates transcript callback failures without coupling the summary reader', async () => {
     const failure = new Error('recorded transcript failure');
     harness.refetchConversation.mockRejectedValueOnce(failure);
-    mount(Host);
+    const wrapper = mount(Host);
 
     await expect(harness.callback!(null)).rejects.toBe(failure);
 
-    expect(harness.fetchSelectedSession).toHaveBeenCalledWith(harness.token);
+    expect(harness.selectedDetailHint).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('invalidates detail synchronously on loss of connected state, not on reconnect', () => {
+    const wrapper = mount(Host);
+    sync.connectionState = 'offline';
+    expect(harness.invalidateSelectedDetail).toHaveBeenCalledWith(harness.token);
+    sync.connectionState = 'connected';
+    expect(harness.invalidateSelectedDetail).toHaveBeenCalledOnce();
+    expect(harness.selectedDetailHint).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it('gates manual reload on acknowledgement and consumes its expected rejection', async () => {
-    mount(Host);
+    const wrapper = mount(Host);
     await selectedConversation.reload();
     expect(harness.fetchConversation).not.toHaveBeenCalled();
     await harness.callback!(null);
@@ -123,16 +156,18 @@ describe('useSelectedConversation', () => {
 
     expect(harness.fetchConversation).toHaveBeenCalledWith(harness.token);
     expect(harness.fetchSelectedSession).toHaveBeenCalledWith(harness.token);
+    wrapper.unmount();
   });
 
   it('keeps version-history operations bound to the captured token', async () => {
-    mount(Host);
+    const wrapper = mount(Host);
 
     await selectedConversation.fetchVersions();
     await selectedConversation.selectVersion(4);
 
     expect(harness.fetchConversationVersions).toHaveBeenCalledWith(harness.token);
     expect(harness.selectConversationVersion).toHaveBeenCalledWith(harness.token, 4);
+    wrapper.unmount();
   });
 
   it('closes before clearing and lets an in-flight guarded callback finish after unmount', async () => {
@@ -145,13 +180,14 @@ describe('useSelectedConversation', () => {
 
     wrapper.unmount();
 
-    expect(harness.order).toEqual(['claim', 'subscribe', 'close', 'clear']);
+    expect(harness.order).toEqual(['claim', 'subscribe-agents', 'subscribe', 'close', 'close-agents', 'clear']);
     expect(harness.clearConversationSelection).toHaveBeenCalledWith(harness.token);
     expect(harness.refetchConversation).toHaveBeenCalledOnce();
     finish();
     await callback;
     expect(harness.refetchConversation).toHaveBeenCalledOnce();
     expect(harness.close).toHaveBeenCalledOnce();
+    expect(harness.closeAgents).toHaveBeenCalledOnce();
     expect(harness.clearConversationSelection).toHaveBeenCalledOnce();
   });
 });

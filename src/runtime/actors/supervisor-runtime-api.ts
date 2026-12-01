@@ -1257,8 +1257,8 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       processRunner: this.#processRunner,
       runtimeProcessRootScope: this.#runtimeProcessRootScope,
       promptTemplates: this.behavior.promptTemplates,
-      runtimeProjectionChanged: () => {
-        this.ownershipInvalidated();
+      runtimeProjectionChanged: (change) => {
+        if (change === undefined) this.ownershipInvalidated();
         this.behavior.freshness.agentMembershipChanged({ scope: 'card', cardId: card.id });
       },
       onActorMainFailure: (error) => this.onProcessorActorMainFailure(card.id, activationId, error),

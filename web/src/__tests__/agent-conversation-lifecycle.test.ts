@@ -11,7 +11,7 @@ import conversationsFacetSource from '../components/cockpit/CardConversationsFac
 import rawPanelSource from '../components/agents/RawLlmExchangePanel.vue?raw';
 import { OperatorApiError } from '../api/client';
 import type { AgentConversationEntry, AgentConversationResponse } from '../api/types';
-import type { ConversationInvalidation } from '../sync/client';
+import type { ConversationInvalidation, LeaseInvalidation } from '../sync/client';
 import { useAgentStore } from '../stores/agents';
 import { cyclicCodePresentation } from './cockpit/fixtures';
 import { call, result } from './tool-presenters/fixtures';
@@ -19,6 +19,7 @@ import { call, result } from './tool-presenters/fixtures';
 const lifecycle = vi.hoisted(() => ({
   events: [] as string[],
   callbacks: new Map<string, (frame: ConversationInvalidation) => Promise<void>>(),
+  agents: vi.fn<(_callback: (frame: LeaseInvalidation, lease: string) => Promise<void>) => () => void>(),
 }));
 const api = vi.hoisted(() => ({
   getAgentConversation: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('../stores/sync', async () => {
       get connectionState() {
         return live.connectionState!.value;
       },
-      openAgents: () => () => {},
+      openAgents: lifecycle.agents,
       openLlmExchange: live.openLlmExchange,
       openCardAgentSessions: () => () => {},
       openConversation: (sessionId: string, callback: (frame: ConversationInvalidation) => Promise<void>) => {
@@ -197,11 +198,12 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     live.connectionState!.value = 'connected';
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    lifecycle.agents.mockImplementation(() => () => {});
     api.getAgentConversation.mockImplementation(async (sessionId: 'agent:planner:project' | 'agent:reviewer:project') => {
       lifecycle.events.push(`fetch:${sessionId}`);
       return response([]);
     });
-    api.getAgentSession.mockImplementation(async (sessionId: 'agent:planner:project' | 'agent:reviewer:project') => ({ session: makeSession(sessionId) }));
+    api.getAgentSession.mockImplementation(async (sessionId: 'agent:planner:project' | 'agent:reviewer:project') => ({ session: makeSession(sessionId), provider_wait: null }));
     api.listAgentConversationVersions.mockResolvedValue({ versions: [] });
     evidenceLookups = 0;
     centerScrolls = 0;
@@ -520,6 +522,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
       .mockResolvedValueOnce(response([textEntry('target', 1)]))
       .mockRejectedValueOnce(unauthorized);
     const loaded = await mountConversation('target');
+    await lifecycle.agents.mock.calls.at(-1)![0](null, 'acknowledged-detail');
     await loaded.callback(null);
     await flushPromises();
     expect(loaded.store.currentSession?.id).toBe('agent:planner:project');
@@ -539,6 +542,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     expect(loaded.wrapper.text()).not.toContain('Conversation unavailable');
     expect(loaded.wrapper.find('[data-entry-id="target"]').exists()).toBe(true);
     expect(loaded.wrapper.find('.conv-rounds').exists()).toBe(true);
+    loaded.wrapper.unmount();
   });
 
   it('disposes a queued evidence watcher without DOM or focus effects', async () => {

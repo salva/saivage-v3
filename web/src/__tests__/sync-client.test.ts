@@ -421,7 +421,7 @@ describe('SyncClient', () => {
     ]);
   });
 
-  it('drains late acknowledgements before a trailing frame and suppresses released pending consumers', async () => {
+  it('drains each consumer after its own baseline and suppresses released pending work', async () => {
     const { conn, emitSync } = createConn('connected');
     const client = new SyncClient(conn);
     client.start();
@@ -430,29 +430,35 @@ describe('SyncClient', () => {
     const first = vi.fn(() => firstFlight.promise);
     const second = vi.fn(() => secondFlight.promise);
     const released = vi.fn(async () => undefined);
-    client.openConversation('agent:planner:project', first);
+    const closeFirst = client.openConversation('agent:planner:project', first);
     const subscribe = vi.mocked(conn.sendRaw).mock.calls[0][0] as { lease: string };
     emitSync({ t: 'subscribed', resource: 'conversation', id: 'agent:planner:project', lease: subscribe.lease });
     expect(first).toHaveBeenCalledWith(null);
 
-    client.openConversation('agent:planner:project', second);
+    const closeSecond = client.openConversation('agent:planner:project', second);
     const closeReleased = client.openConversation('agent:planner:project', released);
     const frame = { t: 'invalidate', resource: 'conversation', id: 'agent:planner:project', segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, visible_message_id: 'm1' } as const;
     emitSync(frame);
     closeReleased();
-    expect(second).not.toHaveBeenCalled();
-    firstFlight.resolve(undefined);
-    await vi.waitFor(() => expect(second).toHaveBeenCalledOnce());
     expect(second).toHaveBeenCalledOnce();
     expect(second).toHaveBeenCalledWith(null);
     expect(first).toHaveBeenCalledTimes(1);
-    expect(released).not.toHaveBeenCalled();
+    expect(released.mock.calls).toEqual([[null]]);
 
     secondFlight.resolve(undefined);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(2));
+    expect(second).toHaveBeenLastCalledWith(frame);
+    expect(first).toHaveBeenCalledTimes(1);
+    firstFlight.resolve(undefined);
     await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(2));
     expect(first).toHaveBeenLastCalledWith(frame);
-    expect(second).toHaveBeenLastCalledWith(frame);
-    expect(released).not.toHaveBeenCalled();
+    expect(released).toHaveBeenCalledOnce();
+    closeFirst();
+    expect(vi.mocked(conn.sendRaw).mock.calls).toHaveLength(1);
+    closeSecond();
+    expect(conn.sendRaw).toHaveBeenLastCalledWith({
+      t: 'unsubscribe', resource: 'conversation', id: 'agent:planner:project', lease: subscribe.lease,
+    });
   });
 
   it('does not retroactively deliver an active frame to a consumer that joins its generation later', async () => {
@@ -473,19 +479,44 @@ describe('SyncClient', () => {
     emitSync(frame);
     await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(2));
     expect(first).toHaveBeenLastCalledWith(frame);
+    const pendingFrame = { ...frame, visible_message_id: 'pending-before-registration' };
+    emitSync(pendingFrame);
     client.openConversation('agent:planner:project', second);
-    expect(second).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith(null);
 
     activeFrame.resolve(undefined);
     await vi.waitFor(() => expect(second).toHaveBeenCalledOnce());
     expect(second).toHaveBeenCalledWith(null);
     expect(second).not.toHaveBeenCalledWith(frame);
+    expect(second).not.toHaveBeenCalledWith(pendingFrame);
 
     const laterFrame = { ...frame, visible_message_id: 'm2' };
     emitSync(laterFrame);
     await flush();
     expect(second).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenLastCalledWith(laterFrame);
+  });
+
+  it('does not acknowledge late Agents consumers between disconnect and the exact replacement ack', async () => {
+    const { conn, emitOpen, emitSync, setState } = createConn('connected');
+    const client = new SyncClient(conn);
+    client.start();
+    const first = vi.fn(async () => undefined);
+    client.openAgents(first);
+    const initial = vi.mocked(conn.sendRaw).mock.calls[0]![0] as { lease: string };
+    emitSync({ t: 'subscribed', resource: 'agents', lease: initial.lease });
+    expect(first).toHaveBeenCalledWith(null, initial.lease);
+    setState('offline');
+    const late = vi.fn(async () => undefined);
+    client.openAgents(late);
+    expect(late).not.toHaveBeenCalled();
+    setState('connected');
+    emitOpen();
+    const replacement = vi.mocked(conn.sendRaw).mock.calls[1]![0] as { lease: string };
+    emitSync({ t: 'subscribed', resource: 'agents', lease: initial.lease });
+    expect(late).not.toHaveBeenCalled();
+    emitSync({ t: 'subscribed', resource: 'agents', lease: replacement.lease });
+    expect(late).toHaveBeenCalledWith(null, replacement.lease);
   });
 
   it('subscribes every mounted conversation when the socket opens', () => {

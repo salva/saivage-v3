@@ -96,6 +96,21 @@ these failures calls for state reset or proves project work stopped.
 
 ## Provider unavailable or overloaded
 
+Open the affected card or global conversation in Cockpit, or select that session's
+conversation in Participants. **Waiting for provider** means the named source session
+was observed sleeping before rechecking eligibility. It distinguishes an ordinary
+request from compacting history and shows the scheduler's reason (retry delay,
+overload, rate limit, or no eligible provider) and scheduled reevaluation time.
+That time is a planned check, not a send time or an estimate of recovery. Do not
+resubmit while the existing invocation is in backoff.
+
+**Last-known provider wait** means current status is unavailable. A time that has
+already passed does not clear the observation, and reconnecting does not confirm
+that the wait ended. A fresh observation with no wait clears the indicator but says
+nothing about whether a request was sent, succeeded or failed.
+A brief wait can end before the browser displays it, so a missing indicator does
+not mean the invocation never backed off.
+
 Inspect actual configured route/candidate and current-process availability alongside
 the source session's settled provider evidence. Availability starts empty after
 restart and is routing advice, not durable health or a promised next send. A long

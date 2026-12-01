@@ -350,11 +350,11 @@ shell syntax can disappear. Actions and presentation are unchanged; no new UI
 control is added.
 
 Outstanding named-agent execution includes overload/backoff, not just wire
-consumption. Provider refresh shows advisory cooling/reason/deadline, not a send
-countdown. Compaction in-flight is one logical summary call; overload retries add
-no completed folds. Exchanges may appear only at settlement. A provider wait is
-not the exact tool/child/process barrier. Pause can remain `pausing` while admitted
-work continues; Stop is containment, not evidence that every effect was undone.
+consumption. Provider availability shows advisory cooling/reason/deadline, not
+whether a particular operation is sleeping. A provider wait is not the exact
+tool/child/process barrier. Exchanges may appear only at settlement. Pause can
+remain `pausing` while admitted work continues; Stop is containment, not evidence
+that every effect was undone.
 
 - The browser runtime authority is the accepted `runtime.status` observation
   used together: `runtime` lifecycle label, `currentCardId`, and
@@ -878,14 +878,32 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   reach the canonical address and mount the same exclusive reader inside the
   shared cockpit owner, never two instances. Reading offsets and arrival counters are
   discarded on leaving the inspector.
+- Direct card and global Cockpit conversations and the Participants conversation
+  view show **Waiting for provider** from current `agents.detail`. The indicator
+  names the exact source session and card or **Global session**, even while the
+  transcript shows a historical segment. It is not evidence about that segment.
+  The purpose is **Ordinary request** (`primary`) or **Compacting history**
+  (`internal-summary`). The fixed reason labels are **Retry delay** (`standard`),
+  **Provider overloaded** (`overload`), **Provider rate limit** (`rate_limit`), and
+  **No eligible provider available** (`availability`). **Scheduled reevaluation**
+  shows `reevaluate_at`, not a countdown or the time of a promised send.
+- Status becomes current only on accepted detail success for the selected session
+  in the current acknowledged Agents lease interval. Disconnect or refresh failure
+  makes retained status last-known; a retained wait is labeled **Last-known provider
+  wait**. Without accepted detail, current status is unavailable. Reconnection,
+  timestamp expiry and obsolete responses cannot resolve a wait. A current null
+  removes the indicator without implying dispatch, success or failure; last-known
+  null is not confirmation of no wait. Terminal and error evidence remain separate.
 - Canonical entries preserve physical source order; visual tool grouping brings an exact
   matched result to its call position. Corrections, recovery and other messages remain
   separate in their original relative order. Tool call, successful result, failed result,
   and **No result recorded** are distinct; the last proves neither pending
   execution nor permission to replay. Compaction is presented as separate
-  system activity (completed summary calls, in-flight state, elapsed,
-  last-known on failed refresh), never as agent liveness, heartbeat,
-  percentage, or ETA. `model_recovered` uncertainty, failed uncertainty-only
+  system activity (completed summary calls, logical call state, elapsed, last-known
+  when detail is not current), never as agent liveness, heartbeat, percentage, or
+  ETA. An internal-summary wait is shown as a logical call waiting for the provider,
+  not a wire request in flight. Backoff does not add a completed fold.
+  `model_recovered` uncertainty, failed uncertainty-only
   mates, later activation, and lifecycle corrections remain separate facts.
 - A matched exchange renders once at the call position, suppressing only its standalone
   result: matching requires equal session/source-input/call identity recovered from

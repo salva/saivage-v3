@@ -1,5 +1,6 @@
 import {
   AgentConversationResponseSchema,
+  AgentDetailResponseSchema,
   AgentSessionSummarySchema,
   CardAgentSessionsResponseSchema,
   agentOperatorApiContracts,
@@ -21,6 +22,26 @@ describe('changeset C contracts', () => {
     status: 'active',
     activity: 'busy',
   };
+  it('keeps wait required and detail-only, rejecting unsafe or impossible observations', () => {
+    const primary = { purpose: 'primary', reason: 'standard', reevaluate_at: summary.started_at };
+    const internal = { ...primary, purpose: 'internal-summary', reason: 'overload' };
+    const fold = { strategy: 'preventive', started_at: summary.started_at, folds_done: 2, fold_in_flight: true };
+    const idle = { ...summary, status: 'inactive', activity: 'idle' };
+    for (const [session, provider_wait] of [[idle, null], [summary, primary], [{ ...summary, compaction: fold }, internal]]) {
+      expect(AgentDetailResponseSchema.parse({ session, provider_wait })).toEqual({ session, provider_wait });
+    }
+    for (const invalid of [
+      { session: summary },
+      { session: { ...summary, provider_wait: primary }, provider_wait: null },
+      { session: idle, provider_wait: primary },
+      { session: summary, provider_wait: internal },
+      { session: { ...summary, compaction: { ...fold, fold_in_flight: false } }, provider_wait: internal },
+      { session: summary, provider_wait: { ...primary, candidate: 'private' } },
+      { session: summary, provider_wait: { ...primary, reason: 'provider error text' } },
+      { session: summary, provider_wait: { ...primary, purpose: 'transport-attempt' } },
+      { session: summary, provider_wait: { ...primary, reevaluate_at: 'not a datetime' } },
+    ]) expect(AgentDetailResponseSchema.safeParse(invalid).success).toBe(false);
+  });
   it('has singular strict live summaries and transcript cursors', () => {
     expect(AgentSessionSummarySchema.parse(summary)).toEqual(summary);
     expect(AgentSessionSummarySchema.safeParse({ ...summary, status: undefined }).success).toBe(false);

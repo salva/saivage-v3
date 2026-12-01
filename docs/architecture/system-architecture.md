@@ -1989,6 +1989,14 @@ conversation/evidence/disk reread, dynamic context/tools/wire bodies or provider
 invocation; initially closed browser disclosure owns abort/discard/reopen/Refresh.
 Same-session segment updates do not refetch it. Historical text remains separate.
 
+`InvocationService` observes entry to and exit from its actual retry sleep. The
+current `InvocationOperation` owns the observation for both ordinary provider work
+and internal compaction folds. The card process, Analyst or Oversight projects it
+through its exact source-session `ExecutingLlmSnapshot`.
+`captureExecutingLlmSnapshots` reads installed owners without creating a session;
+`agents.detail` projects `provider_wait` from the same captured snapshot as the
+unchanged nested summary. No wait data is added to inventories or durable history.
+
 Execution read model strictly consumes lazy non-LLM history then selects bounded rows/
 invocation/file reference. Preview/download delegates same Files confidential text
 owner, not raw capture. Events read complete app log then filter/page; Errors are
@@ -2012,6 +2020,12 @@ bootstrap/no-op/failed writes emit none. Conversation first publication adds mem
 summary evidence emits no primary exchange hint. Coalescing uses last accepted arrival,
 not numeric max ordinal.
 
+An isolated wait change uses the existing Agent-membership hint for the source
+card or exact global session. The card binding does not invalidate runtime for
+`wait-only`; ordinary ownership changes still do. The socket routes membership
+to `agents` and, for card scope, to matching `card-agent-sessions`, not to a
+conversation lease. The hint carries no wait data and needs no durable append.
+
 ### Exact SyncHub debounce policy
 
 <!-- saivage:value-contract:sync-debounce:start -->
@@ -2022,12 +2036,14 @@ constant.sync-hub-debounce-ms = {"unit":"milliseconds","value":75}
 
 LiveSyncSocket owns connection-local acknowledged exact-key leases for global/card
 membership/conversation/exchange. Replacement subscribe precedes ack, stale unsubscribe
-cannot remove successor; close loses all leases. Browser generations fence old callback
-completions, baseline callbacks precede pending reconciliation, and each registration
-gets its own ack baseline even shared callback object. Global distinct pending scopes
-broaden to null baseline; one repeated scope stays scoped. No global cross-generation
-flight gate. Ordinary non-Cards refetch registrations use one active plus latest trailing
-function; Cards has its separate invalidation/reconnect branch.
+cannot remove successor; close loses all leases. Browser consumers share one wire
+subscription and acknowledgement per lease key but each registration has its own
+baseline, callback flight and pending hint. Its baseline precedes its own pending
+reconciliation; a late registration gets a fresh baseline without earlier backlog.
+On the `agents` lease, mixed pending scopes broaden to null; one repeated scope stays
+scoped. An inventory callback cannot delay selected detail. Generations fence old
+callback completions. Ordinary non-Cards refetch registrations use one active plus
+latest trailing function; Cards has its separate invalidation/reconnect branch.
 
 RuntimeStore owns combined REST state/status acceptance, not socket state; accepted
 null is stopped/no-live and refresh failure retains last success. CardStore owns
@@ -2041,7 +2057,12 @@ Deep reveal traverses accepted nonstale slices with ephemeral action token, boun
 by card depth. Display paths derive loaded sibling order, never identity normalization.
 
 Agent inventories partition exact global/card keys and independent targeted requests;
-baseline aborts/fences hints and selected-summary refresh remains separate from transcript.
+the inventory baseline aborts/fences inventory hints. `useSelectedConversation` owns
+an `agents` registration for selected detail independently of its transcript lease.
+An acknowledged baseline or relevant membership hint triggers `agents.detail`; the
+selection token, acknowledged lease nonce and request flight fence acceptance in
+`stores/agents.ts`. Conversation reads and inventory callbacks do not drive or
+block selected detail.
 Card Conversations owns its own store/lease. Selected conversation and Analyst share
 tail request/cursor core, not selection/send ownership. Append needs exact segment
 UUID/version; segment-changed 409 rebases cursorless once. Explicit history ignores current
@@ -2188,7 +2209,7 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 | Route | Purpose | Source |
 |---|---|---|
 | `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:502` |
-| `GET /api/agents/:id` | Exact known session summary. | `src/contracts/operator-api-agents.ts:514` |
+| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:534` |
 | `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:569` |
 | `GET /api/cards/:id/executions` | Bounded chronological non-LLM execution rows. | `src/contracts/operator-api-executions.ts:139` |
 | `GET /api/cards/:id/executions/:invocationId` | Exact invocation evidence, not liveness. | `src/contracts/operator-api-executions.ts:163` |

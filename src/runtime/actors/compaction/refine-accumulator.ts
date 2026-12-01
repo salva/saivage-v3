@@ -15,7 +15,7 @@ import {
   type SummarizerContextItem,
 } from '../context/composition-projector.js';
 import { selectLatestContextBlocks } from '../context/context-blocks.js';
-import { type ContextBlock } from '../../../contracts/index.js';
+import type { ContextBlock, ObserveProviderWait } from '../../../contracts/index.js';
 import {
   admitSummaryRequest,
   buildSummaryRequestInput,
@@ -121,6 +121,7 @@ export function createSequentialRefineAccumulator(args: {
   budget: RefinePolicy;
   signal: AbortSignal;
   progress: CompactionProgressCallbacks;
+  observeWait?: ObserveProviderWait;
   protectedPrompts?: readonly ProtectedPrompt[];
   releasedInheritedMessages?: readonly AgentMessage[];
 }): SequentialRefineAccumulator {
@@ -290,6 +291,7 @@ export function createSequentialRefineAccumulator(args: {
         admitted: group.admitted,
         summarizerProvider: args.summarizerProvider,
         signal: args.signal,
+        observeWait: args.observeWait,
       });
     } catch (error) {
       if (!(error instanceof PublicationOutcomeUnknownError)) args.progress.foldFailed();

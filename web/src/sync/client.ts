@@ -37,11 +37,13 @@ interface FlightState {
   trailing?: () => Promise<void>;
 }
 
-type LeaseCallback = (frame: LeaseInvalidation) => Promise<void>;
+type LeaseCallback = (frame: LeaseInvalidation, lease: string) => Promise<void>;
 
 interface LeaseConsumer {
   callback: LeaseCallback;
   acknowledgedGeneration: number | null;
+  inFlight: boolean;
+  trailingFrame: LeaseInvalidation | undefined;
 }
 
 interface LeaseEntry {
@@ -50,8 +52,6 @@ interface LeaseEntry {
   consumers: Set<LeaseConsumer>;
   lease: string | null;
   acknowledged: boolean;
-  inFlight: boolean;
-  trailingFrame: LeaseInvalidation | undefined;
   generation: number;
 }
 
@@ -85,6 +85,12 @@ export class SyncClient {
     if (this.started) return;
     this.started = true;
     this.conn.onState((state) => {
+      if (state !== 'connected') {
+        for (const entry of this.leases.values()) {
+          entry.acknowledged = false;
+          entry.lease = null;
+        }
+      }
       this.connectionStateRef.value = state;
     });
     this.conn.onOpen(() => {
@@ -110,14 +116,14 @@ export class SyncClient {
     };
   }
 
-  openAgents(callback: (frame: LeaseInvalidation) => Promise<void>): () => void {
+  openAgents(callback: LeaseCallback): () => void {
     return this.openLease('agents', undefined, callback);
   }
   openCardAgentSessions(
     cardId: string,
     callback: (frame: LeaseInvalidation) => Promise<void>,
   ): () => void {
-    return this.openLease('card-agent-sessions', cardId, callback);
+    return this.openLease('card-agent-sessions', cardId, (frame) => callback(frame));
   }
   openConversation(
     sessionId: ConversationSessionId,
@@ -132,7 +138,7 @@ export class SyncClient {
     sessionId: ConversationSessionId,
     callback: (frame: LeaseInvalidation) => Promise<void>,
   ): () => void {
-    return this.openLease('llm-exchange', sessionId, callback);
+    return this.openLease('llm-exchange', sessionId, (frame) => callback(frame));
   }
 
   private handleSyncFrame(frame: LiveSyncInvalidateFrame | LiveSyncSubscribedFrame): void {
@@ -141,7 +147,7 @@ export class SyncClient {
       const entry = this.leases.get(key);
       if (entry?.lease === frame.lease && !entry.acknowledged) {
         entry.acknowledged = true;
-        this.drainLease(key, entry, entry.generation);
+        for (const consumer of [...entry.consumers]) this.drainLease(key, entry, consumer);
       }
       return;
     }
@@ -192,7 +198,7 @@ export class SyncClient {
   private openLease(
     resource: LeaseResource,
     id: string | undefined,
-    callback: (frame: LeaseInvalidation) => Promise<void>,
+    callback: LeaseCallback,
   ): () => void {
     const key = leaseKey(resource, id);
     const entry: LeaseEntry = this.leases.get(key) ?? {
@@ -201,21 +207,21 @@ export class SyncClient {
       consumers: new Set(),
       lease: null,
       acknowledged: false,
-      inFlight: false,
-      trailingFrame: undefined,
       generation: 0,
     };
-    const consumer: LeaseConsumer = { callback, acknowledgedGeneration: null };
+    const consumer: LeaseConsumer = {
+      callback, acknowledgedGeneration: null, inFlight: false, trailingFrame: undefined,
+    };
     entry.consumers.add(consumer);
     this.leases.set(key, entry);
     if (entry.consumers.size === 1 && this.conn.state.value === 'connected')
       this.subscribeLease(entry);
     else if (entry.acknowledged)
-      this.drainLease(key, entry, entry.generation);
+      this.drainLease(key, entry, consumer);
     return () => {
       const current = this.leases.get(key);
       if (current !== entry) return;
-      current.consumers.delete(consumer);
+      if (!current.consumers.delete(consumer)) return;
       if (current.consumers.size > 0) return;
       this.leases.delete(key);
       if (current.lease)
@@ -235,8 +241,11 @@ export class SyncClient {
     entry.generation += 1;
     entry.lease = createConversationLease();
     entry.acknowledged = false;
-    entry.inFlight = false;
-    entry.trailingFrame = undefined;
+    for (const consumer of entry.consumers) {
+      consumer.inFlight = false;
+      consumer.trailingFrame = undefined;
+      consumer.acknowledgedGeneration = null;
+    }
     this.conn.sendRaw(
       entry.id === undefined
         ? { t: 'subscribe', resource: 'agents', lease: entry.lease }
@@ -253,98 +262,50 @@ export class SyncClient {
     entry: LeaseEntry,
     frame: Exclude<LeaseInvalidation, null>,
   ): void {
-    if (entry.resource === 'agents') {
-      if (frame.resource !== 'agent-membership')
-        throw new Error('Agents lease received a non-membership invalidation.');
-      const pending = entry.trailingFrame;
-      if (pending === undefined) entry.trailingFrame = frame;
-      else if (pending !== null) {
-        if (pending.resource !== 'agent-membership')
-          throw new Error('Agents lease retained a non-membership invalidation.');
-        entry.trailingFrame = sameAgentMembershipScope(pending, frame) ? frame : null;
+    const consumers = [...entry.consumers];
+    for (const consumer of consumers) {
+      const pending = consumer.trailingFrame;
+      if (entry.resource === 'agents') {
+        if (frame.resource !== 'agent-membership' || (pending && pending.resource !== 'agent-membership'))
+          throw new Error('Agents lease received a non-membership invalidation.');
+        consumer.trailingFrame = pending === undefined || (pending !== null && sameAgentMembershipScope(pending, frame))
+          ? frame : null;
+      } else {
+        consumer.trailingFrame = frame;
       }
-      this.drainLease(key, entry, entry.generation);
-      return;
     }
-    entry.trailingFrame = frame;
-    this.drainLease(key, entry, entry.generation);
+    for (const consumer of consumers) this.drainLease(key, entry, consumer);
   }
 
-  private drainLease(key: string, entry: LeaseEntry, generation: number): void {
+  private drainLease(key: string, entry: LeaseEntry, consumer: LeaseConsumer): void {
+    const { generation, lease } = entry;
     if (
       this.leases.get(key) !== entry ||
-      entry.generation !== generation ||
+      !entry.consumers.has(consumer) ||
+      lease === null ||
       !entry.acknowledged ||
-      entry.inFlight
+      consumer.inFlight
     ) return;
 
-    const pendingAcknowledgements = [...entry.consumers].filter(
-      (consumer) => consumer.acknowledgedGeneration !== generation,
-    );
-    if (pendingAcknowledgements.length > 0) {
-      entry.inFlight = true;
-      const callbacks = pendingAcknowledgements.flatMap((consumer) => {
-        if (
-          this.leases.get(key) !== entry ||
-          entry.generation !== generation ||
-          !entry.acknowledged ||
-          !entry.consumers.has(consumer) ||
-          consumer.acknowledgedGeneration === generation
-        ) return [];
-        consumer.acknowledgedGeneration = generation;
-        return [this.invokeLeaseCallback(consumer.callback, null)];
-      });
-      this.settleLeaseBatch(key, entry, generation, callbacks);
-      return;
-    }
-
-    const frame = entry.trailingFrame;
+    const baseline = consumer.acknowledgedGeneration !== generation;
+    const frame = baseline ? null : consumer.trailingFrame;
     if (frame === undefined) return;
-    entry.trailingFrame = undefined;
-    entry.inFlight = true;
-    const callbacks = [...entry.consumers].flatMap((consumer) => {
-      if (
-        this.leases.get(key) !== entry ||
-        entry.generation !== generation ||
-        !entry.acknowledged ||
-        !entry.consumers.has(consumer) ||
-        consumer.acknowledgedGeneration !== generation
-      ) return [];
-      return [this.invokeLeaseCallback(consumer.callback, frame)];
-    });
-    this.settleLeaseBatch(key, entry, generation, callbacks);
-  }
-
-  private invokeLeaseCallback(
-    callback: LeaseCallback,
-    frame: LeaseInvalidation,
-  ): Promise<void> {
-    try {
-      return callback(frame);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-
-  private settleLeaseBatch(
-    key: string,
-    entry: LeaseEntry,
-    generation: number,
-    callbacks: Promise<void>[],
-  ): void {
-    void Promise.all(
-      callbacks.map(async (callback) => {
-        try {
-          await callback;
-        } catch (error) {
-          log.warn(`Lease refresh failed for ${key}`, error);
+    if (baseline) consumer.acknowledgedGeneration = generation;
+    else consumer.trailingFrame = undefined;
+    consumer.inFlight = true;
+    void (async () => {
+      try {
+        await consumer.callback(frame, lease);
+      } catch (error) {
+        log.warn(`Lease refresh failed for ${key}`, error);
+      } finally {
+        if (this.leases.get(key) === entry && entry.generation === generation &&
+          entry.lease === lease && entry.consumers.has(consumer)) {
+          consumer.inFlight = false;
+          this.drainLease(key, entry, consumer);
         }
-      }),
-    ).finally(() => {
-      if (this.leases.get(key) !== entry || entry.generation !== generation) return;
-      entry.inFlight = false;
-      this.drainLease(key, entry, generation);
-    });
+      }
+    })();
   }
 
   private runSingleFlight(

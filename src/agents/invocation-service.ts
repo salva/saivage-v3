@@ -26,6 +26,8 @@ import {
   type LlmCompleteOptions,
   type ProviderConversationProjection,
   type ProviderTurnCompletion,
+  type ObserveProviderWait,
+  type ProviderWait,
   type ToolDefinition,
   type ProviderExchangeAttempt,
   type ProviderExchangePublicationContext,
@@ -121,7 +123,7 @@ type MutableAdmittedRecord = {
 };
 
 type AdmittedExecutionRun = {
-  purpose: 'primary' | 'internal-summary';
+  purpose: ProviderWait['purpose'];
   records: MutableAdmittedRecord[];
   plans: Map<number, CandidateRequestPlan>;
   execution: OrdinaryAdmittedExecutionInputs;
@@ -131,6 +133,7 @@ type AdmittedExecutionRun = {
   mandatoryFirst: Candidate | null;
   recoveryMode: boolean;
   signal?: AbortSignal;
+  observeWait?: ObserveProviderWait;
   diagnosticOffset: number;
 } & (
   | {
@@ -312,13 +315,15 @@ export class InvocationService {
   async executeAdmittedWithRecovery(
     admission: OrdinaryAdmittedExecution,
     signal?: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
-    return this.executeWithRecovery(admission, 'primary', signal);
+    return this.executeWithRecovery(admission, 'primary', signal, observeWait);
   }
 
   async executeSummaryWithRecovery(
     admission: OrdinaryAdmittedExecution,
     signal?: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
     if (admission.kind !== 'admitted')
       throw new AdmissionIntegrityError(
@@ -332,13 +337,14 @@ export class InvocationService {
       throw new AdmissionIntegrityError(
         'Internal-summary execution requires exactly one admitted candidate.',
       );
-    return this.executeWithRecovery(admission, 'internal-summary', signal);
+    return this.executeWithRecovery(admission, 'internal-summary', signal, observeWait);
   }
 
   private async executeWithRecovery(
     admission: OrdinaryAdmittedExecution,
-    purpose: 'primary' | 'internal-summary',
+    purpose: ProviderWait['purpose'],
     signal?: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
     if (admission.kind !== 'admitted')
       throw new AdmissionIntegrityError(
@@ -374,6 +380,7 @@ export class InvocationService {
       mandatoryFirst: null,
       recoveryMode: false,
       signal,
+      observeWait,
     });
   }
 
@@ -457,6 +464,7 @@ export class InvocationService {
   async resumeAdmittedExecution(
     preparation: AdmittedRecoveryPreparation,
     signal?: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
     if (preparation.kind !== 'recovery_prepared')
       throw new AdmittedRecoveryIntegrityError(
@@ -483,6 +491,7 @@ export class InvocationService {
       mandatoryFirst: preparation.mandatoryFirstIdentity,
       recoveryMode: true,
       signal,
+      observeWait,
     });
   }
 
@@ -490,6 +499,7 @@ export class InvocationService {
     preflight: PinnedAdmittedContentPolicyRequest,
     diagnosticContext: { attemptIndex: number },
     signal?: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
     return this.runAdmittedExecution({
       mode: 'pinned',
@@ -515,6 +525,7 @@ export class InvocationService {
       mandatoryFirst: null,
       recoveryMode: false,
       signal,
+      observeWait,
     });
   }
 
@@ -631,6 +642,7 @@ export class InvocationService {
             const waiting = next.record;
             const state = waiting?.state;
             const plan = waiting ? run.plans.get(waiting.routeIndex) : undefined;
+            const reason = state?.kind === 'retry_waiting' ? state.wait : 'availability';
             emitOutboundHttp(this.outboundHttp, {
               ...projectOutboundSource(run.bindings.sourceSessionId, run.bindings.inputId),
               invocation_session: outboundSessionReference(run.bindings.sessionId),
@@ -648,7 +660,7 @@ export class InvocationService {
               request_id: waiting?.lastHttpRequestId,
               attempt_index:
                 waiting?.lastHttpAttemptIndex ?? run.diagnosticOffset + run.settled.length,
-              retry_reason: state?.kind === 'retry_waiting' ? state.wait : 'availability',
+              retry_reason: reason,
               delay_ms: next.waitMs,
               ...(state?.kind === 'retry_waiting' && state.wait === 'overload'
                 ? {}
@@ -663,7 +675,23 @@ export class InvocationService {
                   }
                 : {}),
             });
-            await delayWithAbort(next.waitMs, signal);
+            const observeWait = next.waitMs > 0 ? run.observeWait : undefined;
+            const sleeping = delayWithAbort(next.waitMs, signal);
+            observeWait?.(
+              Object.freeze({
+                purpose: run.purpose,
+                reason,
+                reevaluateAt: new Date(Date.now() + next.waitMs).toISOString(),
+              }),
+            );
+            try {
+              await sleeping;
+            } catch (error) {
+              throwIfPublicationOutcomeUnknown(error);
+              observeWait?.(null);
+              throw error;
+            }
+            observeWait?.(null);
             continue;
           }
           if (next.kind === 'none') {

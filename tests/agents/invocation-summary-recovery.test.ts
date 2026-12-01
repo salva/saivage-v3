@@ -9,7 +9,7 @@ import type { CandidateRequestPlan } from '../../src/contracts/index.js';
 import type { CapabilityRequest } from '../../src/contracts/index.js';
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import { type LlmCompleteOptions } from '../../src/contracts/index.js';
-import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { ProviderTurnFailure, type ObserveProviderWait, type ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
@@ -33,7 +33,8 @@ describe('InvocationService internal-summary recovery', () => {
     const availability = new MemoryCandidateAvailability();
     const first = site === 'loop' ? providerFailure(new LlmRequestError({ kind: 'server_overloaded', provider: CANDIDATE.provider, status: 503, message: 'busy' })) : parseFailure();
     const service = scriptedService([first, success('never')], availability);
-    const pending = service.executeSummaryWithRecovery(admitted(service), controller.signal).catch(error => error);
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = service.executeSummaryWithRecovery(admitted(service), controller.signal, waits).catch(error => error);
     if (site === 'loop') {
       const failed = jest.spyOn(availability, 'markFailed');
       failed.mockImplementation(() => controller.abort(reason));
@@ -41,6 +42,7 @@ describe('InvocationService internal-summary recovery', () => {
     await jest.advanceTimersByTimeAsync(0);
     if (site === 'wait') {
       expect(jest.getTimerCount()).toBe(1);
+      expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', reevaluateAt: new Date(60_000).toISOString() }]]);
       controller.abort(reason);
     }
     const failure = await pending;
@@ -49,6 +51,8 @@ describe('InvocationService internal-summary recovery', () => {
     expect(failure.candidate).toBeNull();
     expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: INPUT_ID }]);
     expect(service.sentBodies).toHaveLength(1);
+    if (site === 'wait') expect(waits.mock.calls.slice(1)).toEqual([[null]]);
+    else expect(waits).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   });
 

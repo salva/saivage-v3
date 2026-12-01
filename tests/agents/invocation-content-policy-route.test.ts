@@ -6,7 +6,8 @@ import { InvocationService, type InvocationRequest } from '../../src/agents/invo
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
-import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, type ObserveProviderWait } from '../../src/contracts/index.js';
+import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
 import { chatSuccess, contextExhausted, invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
 
 const first: Candidate = { provider: 'first', account: null, model: 'm1' };
@@ -53,7 +54,9 @@ describe('content-policy route passes', () => {
     const svc = service(availability);
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected pinned admission.');
-    const pending = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }).catch(error => error);
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = createInvocationServiceProvider(svc, '/unused-pinned-execution')
+      .executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }, new AbortController().signal, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(2_730_000);
     const settled = await pending;
     if (outcome === 'success') expect(settled).toMatchObject({ result: { kind: 'message', content: 'pinned success' } });
@@ -63,6 +66,8 @@ describe('content-policy route passes', () => {
     expect(new Set(hosts)).toEqual(new Set(['first.example.test']));
     expect(reads).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(9);
+    expect(waits.mock.calls).toEqual([30_000, 90_000, 210_000, 450_000, 930_000, 1_530_000, 2_130_000, 2_730_000]
+      .flatMap(ms => [[{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(ms).toISOString() }], [null]]));
     expect(jest.getTimerCount()).toBe(0);
   });
 

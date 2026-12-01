@@ -2,6 +2,17 @@ import type { ProviderExchangeAttempt } from './provider-exchange.js';
 import type { Candidate } from './provider-candidate.js';
 import type { LlmUsage } from './llm-usage.js';
 
+export const providerWaitPurposes = ['primary', 'internal-summary'] as const;
+export const providerWaitReasons = ['standard', 'overload', 'rate_limit', 'availability'] as const;
+
+export type ProviderWait = Readonly<{
+  purpose: (typeof providerWaitPurposes)[number];
+  reason: (typeof providerWaitReasons)[number];
+  reevaluateAt: string;
+}>;
+
+export type ObserveProviderWait = (wait: ProviderWait | null) => void;
+
 interface ToolFunctionDefinition {
   name: string;
   description: string;

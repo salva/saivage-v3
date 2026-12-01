@@ -110,7 +110,13 @@ export class AgentOperatorReadModelService {
     this.admitSession(sessionId);
     const summary = this.summary(sessionId, snapshots);
     if (!summary) throw new AgentSessionNotFoundError(`Agent session '${sessionId}' not found.`);
-    return AgentDetailResponseSchema.parse({ session: summary });
+    const wait = snapshots.get(sessionId)?.providerWait;
+    return AgentDetailResponseSchema.parse({
+      session: summary,
+      provider_wait: wait
+        ? { purpose: wait.purpose, reason: wait.reason, reevaluate_at: wait.reevaluateAt }
+        : null,
+    });
   }
 
   getConversation(

@@ -153,14 +153,24 @@ prove bytes are currently in flight. See N1.
 
 **F4 — Must — Progress evidence.** Provide an immediately discoverable route from current
 work to its latest available activity or result evidence. Check a running scenario, one
-with no recent recorded activity, and backend-reported internal progress, specifically
-selected-session conversation-compaction progress (completed summary calls, in-flight, elapsed):
-visible compaction progress is system activity evidence, not agent liveness; its absence
-must not be presented as agent idleness. Where refresh failure retains progress, it may
-be shown as last-known. Report the observation, not an invented heartbeat, percentage
-complete, ETA, or definitive “stuck” classification. An in-flight summary call may
-retry overload without adding any completed fold. Attempt evidence may remain
-unpublished until settlement; its absence proves neither idleness nor success.
+with no recent recorded activity, and a provider wait in a selected conversation.
+Show the wait in direct card and global Cockpit conversations and in Participants,
+without requiring a transcript update. Identify the exact source session and its
+card or global scope, even when reading an older segment. Distinguish an ordinary
+request from compacting history, with a safe reason and the scheduled time to check
+eligibility again. This is an observed sleep, not advisory provider availability
+or a promise to send.
+
+Show compaction as logical work (completed summary calls, logical call state, elapsed
+time), not as agent liveness or bytes in flight. Missing compaction progress does
+not imply idleness. Backoff within a summary call adds no completed fold.
+After disconnect or refresh failure, label retained status as
+last-known, not current. A fresh no-wait observation removes the wait indicator
+without implying dispatch or outcome. Neither passing the scheduled time nor
+reconnecting alone resolves the observation. Report observed activity, not an
+invented heartbeat, percentage complete, ETA, or definitive “stuck” classification.
+Attempt evidence may remain unpublished until settlement; its absence proves neither
+idleness nor success.
 
 **F5 — Must — Problems relevant now.** Expose known runtime degradation, retained halt
 error, and current-card blocking/failure evidence from ordinary orientation without

@@ -79,6 +79,8 @@ export type {
   OpenAIResponsesPrivateContext,
   ProviderPrivateContext,
   ProviderTurnCompletion,
+  ProviderWait,
+  ObserveProviderWait,
 } from './provider-turn.js';
 export type {
   TransportProtocol,

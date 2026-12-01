@@ -3,6 +3,8 @@ import {
   ProviderTurnFailure,
   type LlmCompleteResult,
   type ProviderTurnCompletion,
+  type ProviderWait,
+  type ObserveProviderWait,
 } from '../../contracts/index.js';
 import {
   AdmittedProviderTurnFailure,
@@ -134,6 +136,7 @@ export interface LLMProviderPort {
   executeAdmittedWithRecovery(
     admission: OrdinaryAdmittedExecution,
     signal: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
   prepareAdmittedRecovery(
     args: Readonly<{
@@ -145,6 +148,7 @@ export interface LLMProviderPort {
   resumeAdmittedExecution(
     preparation: AdmittedRecoveryPreparation,
     signal: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
   preflightPinnedContentPolicyRequest(
     input: LlmInvocationInput,
@@ -154,6 +158,7 @@ export interface LLMProviderPort {
     preflight: PinnedAdmittedContentPolicyRequest,
     diagnosticContext: { attemptIndex: number },
     signal: AbortSignal,
+    observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
   projectProviderExchanges?(
     ownerSessionId: ConversationSessionId,
@@ -194,6 +199,8 @@ type Disposition =
   | { kind: 'disposed'; reason: unknown };
 type InvocationOperation = {
   summaryRefusal: Readonly<{ summaryInputId: string }> | null;
+  providerWait: ProviderWait | null;
+  observeWait: ObserveProviderWait;
   input: CanonicalLlmInvocationInput;
   readonly continuationRoutePass: CanonicalLlmInvocationInput['routePass'];
   callbacks: Callbacks;
@@ -269,7 +276,7 @@ type ConversationLLMActorCommonArgs = Readonly<{
   conversations: ConversationFileContext;
   compactor: CompactorPort;
   summarizerProvider: SummarizerProviderPort;
-  runtimeProjectionChanged?: () => void;
+  runtimeProjectionChanged?: (change?: 'wait-only') => void;
   fatalPort: ApplicationFatalPort;
 }>;
 type ConversationLLMActorArgs = ConversationLLMActorCommonArgs &
@@ -286,7 +293,7 @@ export class ConversationLLMActor {
   readonly conversations: ConversationFileContext;
   readonly compactor: CompactorPort;
   readonly summarizerProvider: SummarizerProviderPort;
-  readonly runtimeProjectionChanged?: () => void;
+  readonly runtimeProjectionChanged?: (change?: 'wait-only') => void;
   readonly #fatalPort: ApplicationFatalPort;
   readonly #invocations = new InvocationLifecycle();
   #phase: ConversationPhase = { kind: 'idle', disposition: { kind: 'open' } };
@@ -369,6 +376,11 @@ export class ConversationLLMActor {
 
   compactionProgress(): CompactionProgress | null {
     return this.#compactionProgress;
+  }
+
+  providerWait(): ProviderWait | null {
+    const phase = this.#phase;
+    return phase.kind === 'invoking' ? phase.operation.providerWait : null;
   }
 
   resetExecutingActivity(): void {
@@ -597,10 +609,11 @@ export class ConversationLLMActor {
       (phase.kind === 'invoking' && !phase.operation.completionPersistenceEntered)
     ) {
       const operation = phase.operation;
-      this.#clearCompaction(operation);
       operation.disposition = { kind: 'disposed', reason };
-      this.#invocations.revoke(reason);
       this.#phase = { kind: 'idle', disposition: { kind: 'disposed', reason } };
+      this.#invocations.revoke(reason);
+      if (this.#compactionOwner === operation) this.#clearCompaction(operation);
+      else if (operation.providerWait !== null) this.runtimeProjectionChanged?.();
       operation.result.reject(asError(reason));
       operation.settlement.reject(asError(reason));
       return 'revoked_before_owned_completion';
@@ -705,6 +718,13 @@ export class ConversationLLMActor {
     observe(settlement.promise);
     const operation: InvocationOperation = {
       summaryRefusal: null,
+      providerWait: null,
+      observeWait: (wait) => {
+        if (this.#phase.kind !== 'invoking' || this.#phase.operation !== operation) return;
+        if (operation.providerWait === wait) return;
+        operation.providerWait = wait;
+        this.runtimeProjectionChanged?.('wait-only');
+      },
       input,
       continuationRoutePass: input.routePass,
       callbacks,
@@ -1322,7 +1342,11 @@ export class ConversationLLMActor {
     try {
       return {
         kind: 'completion',
-        completion: await this.provider.executeAdmittedWithRecovery(admission, signal),
+        completion: await this.provider.executeAdmittedWithRecovery(
+          admission,
+          signal,
+          operation.observeWait,
+        ),
       };
     } catch (error) {
       this.#deliverPublicationFatal(error);
@@ -1419,7 +1443,11 @@ export class ConversationLLMActor {
       throw error;
     }
     try {
-      const completion = await this.provider.resumeAdmittedExecution(preparation, signal);
+      const completion = await this.provider.resumeAdmittedExecution(
+        preparation,
+        signal,
+        operation.observeWait,
+      );
       return { kind: 'completion', completion };
     } catch (error) {
       this.#deliverPublicationFatal(error);
@@ -1497,6 +1525,7 @@ export class ConversationLLMActor {
         preflight,
         { attemptIndex: firstAttempts.length },
         signal,
+        operation.observeWait,
       );
       return {
         kind: 'completion',
@@ -1657,6 +1686,7 @@ export class ConversationLLMActor {
         input,
         summarizerProvider: this.summarizerProvider,
         signal,
+        observeWait: operation.observeWait,
         progress: {
           foldStarted: () => {
             if (!current()) return;

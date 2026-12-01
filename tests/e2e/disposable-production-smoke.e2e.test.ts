@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +24,8 @@ import {
   loggedToolResultIdentity,
 } from '../../src/schemas/message-identity.js';
 import { CardService } from '../helpers/canonical-project.js';
+import { agentOperatorApiContracts, AgentDetailResponseSchema } from '../../src/contracts/operator-api-agents.js';
+import { SyncHub } from '../../src/server/sync-hub.js';
 
 const CLI = join(process.cwd(), 'src', 'cli.ts');
 const TSX = join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -437,6 +439,32 @@ async function waitUntil(predicate: () => boolean, label: string): Promise<void>
   throw new Error(`Timed out waiting for ${label}.`);
 }
 
+async function agentDetail(app: App, sessionId: string) {
+  const detail = await api(app, `/api/agents/${encodeURIComponent(sessionId)}`);
+  expect(detail.status).toBe(200);
+  const body = AgentDetailResponseSchema.parse(detail.body);
+  expect(body.session.id).toBe(sessionId);
+  return body;
+}
+
+async function currentAgentConversation(app: App, sessionId: string) {
+  const current = await api(app, `/api/agents/${encodeURIComponent(sessionId)}/conversation`);
+  expect(current.status).toBe(200);
+  const body = agentOperatorApiContracts['agents.conversation'].success.parse(current.body);
+  expect(body.session_id).toBe(sessionId);
+  return body;
+}
+
+async function observedProviderWait(app: App, sessionId: string) {
+  const until = Date.now() + 5_000;
+  for (;;) {
+    const detail = await agentDetail(app, sessionId);
+    if (detail.provider_wait !== null) return { ...detail, provider_wait: detail.provider_wait };
+    if (Date.now() >= until) throw new Error(`No provider wait observed for ${sessionId}.`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 afterEach(async () => {
   for (const app of [...apps]) await stop(app);
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
@@ -532,6 +560,111 @@ describe('disposable production-composition smoke', () => {
       await new Promise<void>((resolve) => provider.close(() => resolve()));
     }
   }, 60_000);
+
+  it.each(['stop', 'wake'] as const)('observes real card provider sleep through production %s', async (transition) => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-provider-wait-e2e-'));
+    roots.push(root);
+    const appPort = await unusedPort();
+    const planner = 'agent:planner:project';
+    const analyst = 'agent:analyst:global';
+    const plannerResponses: ServerResponse[] = [];
+    let analystCalls = 0;
+    let independentTurn: ReturnType<typeof chat> | undefined;
+    let app: App | null = null;
+    const provider = checkedProvider(async (request, response) => {
+      const body = await requestBody(request);
+      if (body.model === 'analyst-model') {
+        if (++analystCalls === 1) toolCall(response, 1, 'start_project', {});
+        else if (analystCalls === 2) {
+          expectedSettlement(body, root, 'agent:analyst:global', 'call-1', 'start_project', {});
+          finalMessage(response);
+        } else {
+          expect(transition).toBe('stop');
+          if (analystCalls === 3) {
+            response.writeHead(503, { 'content-type': 'application/json' });
+            response.end(JSON.stringify({ error: { code: 'server_is_overloaded' } }));
+          } else {
+            expect(analystCalls).toBe(4);
+            finalMessage(response);
+          }
+        }
+      } else {
+        expect(body.model).toBe('planner-model');
+        plannerResponses.push(response);
+      }
+    });
+    const providerPort = await listen(provider.server);
+    const membership = jest.spyOn(SyncHub.prototype, 'agentMembershipChanged');
+    const runtime = jest.spyOn(SyncHub.prototype, 'runtimeChanged');
+    try {
+      runCli(root, 'init');
+      writeFileSync(join(root, '.saivage', 'saivage.yaml'), stringify(testConfig(providerPort, appPort, 100_000)));
+      writeCustomPrompts(root);
+      app = await start(root);
+      await provider.chat(app, 'Start project work.');
+      await waitUntil(() => plannerResponses.length === 1, 'initial Planner provider send');
+      expect((await agentDetail(app, planner)).provider_wait).toBeNull();
+      membership.mockClear();
+      runtime.mockClear();
+      const first = plannerResponses[0]!;
+      first.writeHead(503, { 'content-type': 'application/json' });
+      first.end(JSON.stringify({ error: { code: 'server_is_overloaded' } }));
+      const asleep = await observedProviderWait(app, planner);
+      expect(asleep.provider_wait).toMatchObject({ purpose: 'primary', reason: 'overload' });
+      const reevaluation = Date.parse(asleep.provider_wait.reevaluate_at);
+      expect(reevaluation).toBeGreaterThan(Date.now());
+      expect(reevaluation - Date.now()).toBeLessThanOrEqual(30_000);
+      expect(plannerResponses).toHaveLength(1);
+      expect(membership.mock.calls).toEqual([[{ scope: 'card', cardId: 'project' }]]);
+      expect(runtime).not.toHaveBeenCalled();
+
+      membership.mockClear();
+      runtime.mockClear();
+      if (transition === 'stop') {
+        independentTurn = provider.chat(app, 'Continue this independent conversation.');
+        void independentTurn.catch(() => undefined);
+        const independent = await observedProviderWait(app, analyst);
+        expect(independent.provider_wait).toMatchObject({ purpose: 'primary', reason: 'overload' });
+        expect((await agentDetail(app, planner)).provider_wait).toEqual(asleep.provider_wait);
+        expect(plannerResponses).toHaveLength(1);
+        expect(Date.now()).toBeLessThan(reevaluation);
+        const stopped = await api(app, '/api/runtime/stop-project', { method: 'POST' });
+        expect(stopped.status).toBe(200);
+        expect(stopped.body).toMatchObject({ status: 'stopped', contained: true });
+        expect(Date.now()).toBeLessThan(reevaluation);
+        expect(await agentDetail(app, planner)).toMatchObject({
+          session: { status: 'inactive', activity: 'idle' },
+          provider_wait: null,
+        });
+        expect((await agentDetail(app, analyst)).provider_wait).toEqual(independent.provider_wait);
+        expect(analystCalls).toBe(3);
+        expect(runtime).toHaveBeenCalled();
+        await new Promise((resolve) => setTimeout(resolve, reevaluation - Date.now() + 100));
+        expect(plannerResponses).toHaveLength(1);
+        await independentTurn;
+        expect(analystCalls).toBe(4);
+        expect((await agentDetail(app, analyst)).provider_wait).toBeNull();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, reevaluation - Date.now())));
+        await waitUntil(() => plannerResponses.length === 2, 'resumed Planner send with response held');
+        expect(await agentDetail(app, planner)).toMatchObject({
+          session: { status: 'active', activity: 'busy' },
+          provider_wait: null,
+        });
+        expect(membership.mock.calls).toEqual([[{ scope: 'card', cardId: 'project' }]]);
+        expect(runtime).not.toHaveBeenCalled();
+        expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
+      }
+    } finally {
+      membership.mockRestore();
+      runtime.mockRestore();
+      try {
+        await provider.close(app);
+      } finally {
+        await independentTurn?.catch(() => undefined);
+      }
+    }
+  }, 65_000);
 
   it('rejects an unconfigured Planner public notification without enqueue or root replacement', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-self-notice-e2e-'));
@@ -1131,6 +1264,10 @@ describe('disposable production-composition smoke', () => {
     let plannerCalls = 0;
     let initialPlannerClosed = false;
     let replacementInput = '';
+    let resumedSummaryResponse: ServerResponse | undefined;
+    const summaryRequests: ChatRequest[] = [];
+    let analystSends = 0;
+    let urgent: ReturnType<typeof analystChat> | undefined;
     const analystTools = [
       { name: 'start_project', args: {} },
       {
@@ -1183,12 +1320,19 @@ describe('disposable production-composition smoke', () => {
         return;
       }
       const body = await requestBody(request);
+      if (body.model === 'analyst-model') analystSends++;
       if (isSummaryRequest(body)) {
         // Transport scaffolding only, not a claim of historical fidelity.
         expect(activeTurn).toMatchObject({ id: 3, phase: 'final' });
         expectSessionSummary(body, readConversation(root, 'agent:analyst:global').sourceRows, ['call-1', 'call-2', 'call-3']);
-        expect(++summaryCalls).toBe(1);
-        finalMessage(response, 'Synthetic fixture summary.');
+        summaryRequests.push(body);
+        if (++summaryCalls === 1) {
+          response.writeHead(503, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ error: { code: 'server_is_overloaded' } }));
+        } else {
+          expect(summaryCalls).toBe(2);
+          resumedSummaryResponse = response;
+        }
         return;
       }
       if (body.model === 'analyst-model' && toolNames(body).includes('show_config')) {
@@ -1196,7 +1340,7 @@ describe('disposable production-composition smoke', () => {
           throw new Error('Unexpected Analyst call.');
         if (activeTurn.phase === 'final') {
           if (activeTurn.id === 3) {
-            expect(summaryCalls).toBe(1);
+            expect(summaryCalls).toBe(2);
             expectSummaryMarker(body, 'Synthetic fixture summary.');
             expect(body.messages.some(message =>
               message.tool_call_id === 'call-3' || message.tool_calls?.some(call => call.id === 'call-3'))).toBe(false);
@@ -1236,6 +1380,10 @@ describe('disposable production-composition smoke', () => {
       app = await start(root);
       expect((await analystChat(app, 'Start project work.', 0)).toolInvocations[0].result.success).toBe(true);
       await waitUntil(() => plannerCalls === 1, 'initial live root provider request');
+      const planner = 'agent:planner:project';
+      const analyst = 'agent:analyst:global';
+      expect((await currentAgentConversation(app, planner)).segment_id).toEqual(expect.any(String));
+      expect((await agentDetail(app, planner)).provider_wait).toBeNull();
       const normal = await analystChat(app, 'Queue ordinary root context while running.', 1);
       expect(normal.toolInvocations[0].result).toMatchObject({
         success: true,
@@ -1243,12 +1391,42 @@ describe('disposable production-composition smoke', () => {
       });
       expect(app.server.runtimeApplication.runtimeApi.getStatus().status).toBe('running');
       expect(initialPlannerClosed).toBe(false);
-      const urgent = await analystChat(
+      urgent = analystChat(
         app,
         `Urgently interrupt the current root work.\n${'X'.repeat(1_752)}`,
         2,
       );
-      expect(urgent.toolInvocations[0].result).toMatchObject({
+      void urgent.catch(() => undefined);
+      const asleep = await observedProviderWait(app, analyst);
+      expect(asleep.provider_wait).toMatchObject({ purpose: 'internal-summary', reason: 'overload' });
+      expect(asleep.session.compaction).toMatchObject({ fold_in_flight: true, folds_done: 0 });
+      const reevaluation = Date.parse(asleep.provider_wait.reevaluate_at);
+      expect(reevaluation).toBeGreaterThan(Date.now());
+      expect(reevaluation - Date.now()).toBeLessThanOrEqual(30_000);
+      expect(summaryCalls).toBe(1);
+      const sendsWhileSleeping = analystSends;
+      const before = await currentAgentConversation(app, analyst);
+      expect((await agentDetail(app, planner)).provider_wait).toBeNull();
+      const bracket = await agentDetail(app, analyst);
+      expect(bracket.provider_wait).toEqual(asleep.provider_wait);
+      expect(bracket.session.compaction).toEqual(asleep.session.compaction);
+      expect(await currentAgentConversation(app, analyst)).toEqual(before);
+      expect(reevaluation).toBeGreaterThan(Date.now());
+      expect(summaryCalls).toBe(1);
+      // The urgent tool may already have dispatched the replacement Planner.
+      // Only the sleeping Analyst's sends and transcript should stay unchanged.
+      expect(analystSends).toBe(sendsWhileSleeping);
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, reevaluation - Date.now())));
+      await waitUntil(() => resumedSummaryResponse !== undefined, 'resumed Analyst summary send');
+      expect(analystSends).toBe(sendsWhileSleeping + 1);
+      expect(summaryRequests).toEqual([summaryRequests[0], summaryRequests[0]]);
+      expect(await agentDetail(app, analyst)).toMatchObject({
+        session: { compaction: asleep.session.compaction },
+        provider_wait: null,
+      });
+      expect(await currentAgentConversation(app, analyst)).toEqual(before);
+      finalMessage(resumedSummaryResponse!, 'Synthetic fixture summary.');
+      expect((await urgent).toolInvocations[0].result).toMatchObject({
         success: true,
         data: {
           queued: true,
@@ -1272,9 +1450,13 @@ describe('disposable production-composition smoke', () => {
       expect(postSummaryFinalWithoutToolTail).toBe(true);
       expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
     } finally {
-      await provider.close(app);
+      try {
+        await provider.close(app);
+      } finally {
+        await urgent?.catch(() => undefined);
+      }
     }
-  }, 60000);
+  }, 75_000);
   it('covers configured workflows, restart-only routing, recovery, and offline reset without retained state', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-disposable-production-'));
     roots.push(root);

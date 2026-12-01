@@ -11,7 +11,7 @@ describe('selected conversation compaction progress', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-08T10:00:05.000Z'));
     const clear = vi.spyOn(globalThis, 'clearInterval');
-    const wrapper = mount(CompactionProgressBanner, { props: { progress: { strategy: 'preventive', started_at: '2026-09-08T10:00:00.000Z', folds_done: 2, fold_in_flight: true }, lastKnown: true } });
+    const wrapper = mount(CompactionProgressBanner, { props: { progress: { strategy: 'preventive', started_at: '2026-09-08T10:00:00.000Z', folds_done: 2, fold_in_flight: true }, lastKnown: true, waitingForProvider: false } });
     expect(wrapper.text()).toContain('Compacting history — 2 summary calls completed');
     expect(wrapper.text()).toContain('Summary call in flight');
     expect(wrapper.text()).toContain('Elapsed 5s');
@@ -22,7 +22,7 @@ describe('selected conversation compaction progress', () => {
   });
 
   it('is installed only in Agents and Debug selected conversation details', () => {
-    expect(agentSource).toContain('<CompactionProgressBanner');
-    expect(debugSource).toContain('<CompactionProgressBanner');
+    expect(agentSource).toContain('<SelectedSessionStatus');
+    expect(debugSource).toContain('<SelectedSessionStatus');
   });
 });

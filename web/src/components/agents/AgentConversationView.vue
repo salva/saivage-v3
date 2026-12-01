@@ -6,12 +6,7 @@
       </div>
     </template>
     <div :ref="setTimelineScrollArea" class="conversation-reading-surface conv-rounds" tabindex="0" aria-label="Conversation" @scroll="timelineControls.handleTimelineScroll">
-      <StatusBanner v-if="sessionSummaryLoading && !currentSession" tone="stale" message="Loading session status…" />
-      <StatusBanner v-else-if="sessionSummaryUnauthorized && !currentSession" tone="warning" message="Session status unavailable: this browser is not authorized for the operator API." />
-      <StatusBanner v-else-if="sessionSummaryError && !currentSession" tone="warning" :message="sessionSummaryError" />
-      <CompactionProgressBanner v-if="currentSession?.compaction" :progress="currentSession.compaction" :last-known="sessionSummaryRefreshError !== null" />
-      <StatusBanner v-if="sessionSummaryRefreshError" tone="warning" :message="sessionSummaryRefreshError" />
-      <StatusBanner v-if="sessionSummaryRefreshing" tone="stale" message="Refreshing session status…" />
+      <SelectedSessionStatus />
       <section class="segment-context">
         <strong>Conversation · {{ exactVersion === null ? 'current' : 'exact' }} segment {{ readerVersion ?? 'pending' }}</strong>
         <details><summary>About this conversation</summary><p>Retained conversation and compacted context, not the exact original or current model request. Matched results are displayed with their earlier request. Prepared instructions are privacy-filtered historical evidence at recorded activation boundaries, not delivery receipts. Tool definitions, wire encoding, arbitrary dynamic context and private replay are not reconstructed. No selected compacted context does not mean no system prompt was supplied.</p></details>
@@ -104,7 +99,7 @@ import PanelHeader from '../ui/PanelHeader.vue';
 import StatusBanner from '../ui/StatusBanner.vue';
 import ViewState from '../ui/ViewState.vue';
 import RawLlmExchangePanel from './RawLlmExchangePanel.vue';
-import CompactionProgressBanner from './CompactionProgressBanner.vue';
+import SelectedSessionStatus from './SelectedSessionStatus.vue';
 import SelectedCompactedContext from './SelectedCompactedContext.vue';
 import CurrentInstructions from './CurrentInstructions.vue';
 import ExactValue from '../ui/ExactValue.vue';
@@ -117,11 +112,6 @@ const agentStore = useAgentStore();
 const liveSync = useSyncStore();
 const {
   currentSession,
-  sessionSummaryLoading,
-  sessionSummaryRefreshing,
-  sessionSummaryError,
-  sessionSummaryRefreshError,
-  sessionSummaryUnauthorized,
   entries,
   conversationBaselineAccepted,
   conversationLoading: loading,

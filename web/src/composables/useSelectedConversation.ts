@@ -11,25 +11,26 @@ export function useSelectedConversation(sessionId: ConversationSessionId, versio
   const agentStore = useAgentStore();
   const syncStore = useSyncStore();
   let token: ReturnType<typeof agentStore.beginConversationSelection>;
-  let close: () => void;
+  let closeConversation: () => void;
+  let closeAgents: () => void;
   let acknowledged = false;
 
   onMounted(() => {
     token = agentStore.beginConversationSelection(sessionId);
     if (version) watch(version, (value) => { void agentStore.selectConversationVersion(token, value); }, { immediate: true });
-    close = syncStore.openConversation(sessionId, (frame) => {
+    watch(() => syncStore.connectionState, (state) => {
+      if (state !== 'connected') agentStore.invalidateSelectedDetail(token);
+    }, { flush: 'sync' });
+    closeAgents = syncStore.openAgents((frame, lease) => agentStore.selectedDetailHint(token, frame, lease));
+    closeConversation = syncStore.openConversation(sessionId, (frame) => {
       acknowledged = true;
-      return Promise.all([
-        agentStore.refetchConversation(token, frame),
-        frame === null ? agentStore.fetchSelectedSession(token) : Promise.resolve(),
-      ]).then(() => undefined);
+      return agentStore.refetchConversation(token, frame);
     });
   });
 
   async function reload(): Promise<void> {
-    if (!acknowledged) return;
     await Promise.all([
-      agentStore.fetchConversation(token).catch(() => {}),
+      acknowledged ? agentStore.fetchConversation(token).catch(() => {}) : Promise.resolve(),
       agentStore.fetchSelectedSession(token),
     ]);
   }
@@ -43,7 +44,8 @@ export function useSelectedConversation(sessionId: ConversationSessionId, versio
   }
 
   onUnmounted(() => {
-    close();
+    closeConversation();
+    closeAgents();
     agentStore.clearConversationSelection(token);
   });
 

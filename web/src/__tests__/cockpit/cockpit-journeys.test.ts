@@ -84,7 +84,7 @@ function installDefaultFixtureApi(): void {
     ],
   });
   api.getAgentSession.mockImplementation(async (id: string) => ({
-    session: agentSession(id),
+    session: agentSession(id), provider_wait: null,
   }));
   api.getDebugGraphs.mockRejectedValue(new Error('Debug graphs unavailable'));
   api.getWorkflowPresentation.mockImplementation(async (cardType: string) => ({ ...cyclicCodePresentation(), card_type: cardType }));
@@ -290,7 +290,7 @@ describe('cockpit acceptance fixtures', () => {
   it('keeps an exact retained session inspectable with honest unavailable card flow (F11)', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    api.getAgentSession.mockResolvedValue({ session: agentSession('agent:executor:card-zzz') });
+    api.getAgentSession.mockResolvedValue({ session: agentSession('agent:executor:card-zzz'), provider_wait: null });
     const { OperatorApiError } = await import('../../api/client');
     api.getCard.mockRejectedValue(new OperatorApiError('cards.get', 404, { error: 'Card not found', cardId: 'card-zzz' }));
     const router = createOperatorRouter(createMemoryHistory());
@@ -314,7 +314,7 @@ describe('cockpit acceptance fixtures', () => {
   it('frames a global session with global purpose instead of a card header', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    api.getAgentSession.mockResolvedValue({ session: agentSession('agent:analyst:global', { agent_name: 'analyst' }) });
+    api.getAgentSession.mockResolvedValue({ session: agentSession('agent:analyst:global', { agent_name: 'analyst' }), provider_wait: null });
     const router = createOperatorRouter(createMemoryHistory());
     await router.push('/agents/agent:analyst:global');
     await router.isReady();

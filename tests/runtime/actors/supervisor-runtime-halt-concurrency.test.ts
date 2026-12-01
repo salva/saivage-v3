@@ -1275,12 +1275,14 @@ describe('Supervisor singular runtime halt concurrency', () => {
     const stop = h.supervisor.stopProject();
     expect(h.internals.activationOwners.size).toBe(2);
     expect(h.membershipRecords).toEqual([]);
+    h.runtimeChanged.mockClear();
 
     h.rootProcessor.join.resolve([]);
     h.childProcessor!.join.resolve([]);
     h.processTermination.resolve(processReport);
     await expect(stop).resolves.toEqual({ status: 'stopped', contained: true });
 
+    expect(h.runtimeChanged).toHaveBeenCalled();
     expect(h.membershipRecords).toHaveLength(2);
     expect(
       h.membershipRecords

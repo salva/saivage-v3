@@ -1725,14 +1725,43 @@ Invalid raw frames are rejected before subscription mutation or acknowledgement,
 The single WebSocket transport caps the entire reassembled inbound message at 1 MiB (`1_048_576` bytes); an oversized message closes with code 1009 before JSON parsing or subscription admission. This transport bound is separate from the REST content schema limit and explicit global REST body limit.
 
 Agent summaries require `id`, `agent_name`, `session_scope`, `card_id`, `started_at`, required nullable `compaction`, and exactly one valid liveness pair: `status:'active'` with `activity:'busy'`, or `status:'inactive'` with `activity:'idle'`. `compaction` is null unless that exact executing session owns current ephemeral progress; otherwise it is exactly `{strategy,started_at,folds_done,fold_in_flight}` with a nonnegative logical-success count.
-`GET /api/agents` derives the configured global Analyst and every active linked card's distinct compiled workflow agents.
+`GET /api/agents` derives candidates from the configured global Analyst and Oversight and every active linked card's distinct compiled workflow agents.
 `GET /api/cards/:id/agent-sessions` derives only that active card's candidates.
-Each summary-producing operation captures one request-local set of canonical session IDs from installed autonomous owners plus an already-instantiated Analyst runtime, then decorates each durable summary by exact ID membership.
+Each summary-producing operation captures one request-local map of executing LLM snapshots from installed autonomous owners and any already-instantiated Analyst and Oversight sessions, without creating either global session. It decorates each durable summary by exact session ID membership.
 Candidate admission and `started_at` remain canonical conversation-index facts: a live ID without a current conversation version synthesizes no inventory, and neither card lifecycle nor transcript history implies liveness.
 Exact retained-tombstone detail remains readable and is `inactive`/`idle`.
 Runtime-status payloads contain no Agent telemetry array.
 
-Existing card/global Agent-membership freshness targets prompt authoritative rereads after process-local projection changes; the no-argument actor callback is coarse transport and does not define public transition semantics.
+The existing operator-session `GET /api/agents/:id` (`agents.detail`) returns
+`{session, provider_wait}`. The nested `session` is the unchanged summary. The
+required response-level `provider_wait` is null when that exact session owns no
+observed sleep in the captured map; otherwise it is exactly
+`{purpose,reason,reevaluate_at}`. `purpose` is `primary` or `internal-summary`;
+`reason` is `standard`, `overload`, `rate_limit`, or `availability`;
+`reevaluate_at` is an ISO datetime. A non-null wait requires `active`/`busy`,
+and `internal-summary` also requires `session.compaction.fold_in_flight: true`.
+Detail uses the same captured map for both the summary and wait. Lists and
+transcripts do not carry the wait.
+
+The wait observes a positive-duration scheduler sleep for the current invoking
+operation. For an internal summary it belongs to the source conversation session,
+not a separate executing participant. The scheduled time is when eligibility is
+due to be checked again, not a candidate expiry or a promised dispatch. On wake or
+ordinary abort/rejection, the sleep observation ends before any further selection
+or send; revoking the operation also hides its wait. Pause alone, provider I/O
+and a logical fold without a scheduler sleep do not establish a wait. A null
+sample establishes neither dispatch nor outcome.
+
+Existing card/global Agent-membership freshness targets prompt authoritative
+rereads after process-local projection changes. An isolated wait change emits
+only that scoped hint, not a runtime invalidation or a conversation append.
+In the browser, only a successful detail read started and accepted for the
+selected session in its current acknowledged Agents lease interval makes the
+summary and wait current together. The interval is identified by the lease nonce,
+not a hint payload or connection status. Disconnect or refresh failure leaves
+any retained detail last-known; reconnect or acknowledgement alone does not make
+it current. Obsolete responses cannot update or clear it, and elapsed wall time
+does not clear it. Leaving the selection discards its detail.
 
 The conversation LLM actor separately owns nullable process-local compaction progress `{strategy,startedAt,foldsDone,foldInFlight}`. It begins at zero/false for each preventive, local-exact-admission, or authoritative-recovery compaction, including zero-call structural work. `foldInFlight` becomes true only after a fold is admitted immediately before logical invocation; validated success increments `foldsDone` and clears it, while a known failed logical fold clears it without increment before an eligible correction. Transient provider attempts do not increment the count. Ordinary completion, failure, cancellation, or disposal clears only current ownership. Publication-outcome uncertainty is delivered to the fatal owner first and permits no progress clear or later notification.
 Successful Supervisor halt first validates and clears the frozen authoritative owner graph and retains runtime invalidation, then emits one existing card-membership target for every removed owner while their absence is observable.

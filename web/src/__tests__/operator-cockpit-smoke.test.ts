@@ -74,7 +74,7 @@ function installOperatorApiFetch(): void {
       case '/api/cards/card-a/agent-sessions':
         return jsonResponse({ sessions: [] });
       case '/api/agents/agent:planner:card-a':
-        return jsonResponse({ session: { id: 'agent:planner:card-a', agent_name: 'planner', session_scope: 'card', card_id: 'card-a', started_at: '2026-01-01T00:00:00.000Z', status: 'inactive', activity: 'idle', compaction: null } });
+        return jsonResponse({ session: { id: 'agent:planner:card-a', agent_name: 'planner', session_scope: 'card', card_id: 'card-a', started_at: '2026-01-01T00:00:00.000Z', status: 'inactive', activity: 'idle', compaction: null }, provider_wait: null });
       case '/api/debug/graphs':
         return jsonResponse({ graphs: [], global_agents: [] });
       case '/api/files':

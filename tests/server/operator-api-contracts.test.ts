@@ -393,6 +393,10 @@ describe('operator API runtime contract without runtime ledgers', () => {
     const session = { id: 'agent:planner:project', agent_name: 'planner', session_scope: 'card', card_id: 'project', started_at: timestamp, status: 'inactive', activity: 'idle', compaction: null };
     expect(operatorApiModule.AgentListResponseSchema.safeParse({ sessions: [session], unexpected: true }).success).toBe(false);
     expect(operatorApiModule.AgentListResponseSchema.safeParse({ sessions: [{ ...session, unexpected: true }] }).success).toBe(false);
+    const detail = operatorApiModule.operatorApiContracts['agents.detail'].success;
+    expect(detail.parse({ session, provider_wait: null })).toEqual({ session, provider_wait: null });
+    expect(detail.safeParse({ session }).success).toBe(false);
+    expect(detail.safeParse({ session, provider_wait: null, unexpected: true }).success).toBe(false);
     expect(operatorApiModule.ChatSendRequestSchema.safeParse({ content: 'hello', unexpected: true }).success).toBe(false);
     expect(operatorApiModule.ChatSendRequestSchema.safeParse({ content: 'hello', workspaceContext: { view: null, entityId: null, refinement: null, unexpected: true } }).success).toBe(false);
 

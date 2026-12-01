@@ -382,6 +382,10 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     expect(recoveryArgs.input).toEqual({ ...fixture.input, providerConversation: compactedProjection });
     expect(recoveryArgs.input.preparedCompaction).toBe(fixture.input.preparedCompaction);
     expect(fixture.resume).toHaveBeenCalledTimes(1);
+    const observeWait = fixture.execute.mock.calls[0]![2];
+    expect(observeWait).toEqual(expect.any(Function));
+    expect(fixture.compact.mock.calls[0]![0].observeWait).toBe(observeWait);
+    expect(fixture.resume.mock.calls[0]![2]).toBe(observeWait);
     expect(terminal.mock.calls[0]![0].input).toBe(recoveryArgs.input);
     expect(fixture.pinnedPreflight).not.toHaveBeenCalled();
   });
@@ -598,6 +602,33 @@ describe('deferred raw invocation entry authority', () => {
 });
 
 describe('fresh logical bootstrap preparation and retained operation snapshots', () => {
+  it('ignores a completed operation observer while a replacement operation owns a wait', async () => {
+    const f = actorFixture();
+    const firstWait = { purpose: 'primary', reason: 'overload', reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
+    const secondWait = { ...firstWait, reevaluateAt: '2026-09-08T10:02:30.000Z' };
+    const completion = { result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } as const;
+    const result = () => ({ ...completion, provider_exchanges: [] });
+    f.execute.mockImplementationOnce(async (_admission, _signal, observeWait) => {
+      observeWait!(firstWait);
+      expect(f.actor.providerWait()).toBe(firstWait);
+      observeWait!(null);
+      return result();
+    });
+    await expect(f.actor.turn(f.input, undefined, jest.fn())).resolves.toMatchObject({ type: 'result' });
+    expect(f.actor.providerWait()).toBeNull();
+    const stale = f.execute.mock.calls[0]![2]!;
+    f.execute.mockImplementationOnce(async (_admission, _signal, observeWait) => {
+      observeWait!(secondWait);
+      stale(null);
+      stale(firstWait);
+      expect(f.actor.providerWait()).toBe(secondWait);
+      observeWait!(null);
+      return result();
+    });
+    await expect(f.actor.turn({ ...f.input, inputId: '00000000-0000-4000-8000-000000000003' }, undefined, jest.fn())).resolves.toMatchObject({ type: 'result' });
+    expect(f.actor.providerWait()).toBeNull();
+  });
+
   it('rejects missing required accepted bootstrap before compaction, admission, turn-start or provider work', async () => {
     const f = actorFixture();
     const store = new CardService(f.root);

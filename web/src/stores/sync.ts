@@ -20,7 +20,7 @@ export const useSyncStore = defineStore('sync', () => {
   ): () => void {
     return syncClient.openConversation(sessionId, refetch);
   }
-  const openAgents = (callback: (frame: LeaseInvalidation) => Promise<void>) =>
+  const openAgents = (callback: (frame: LeaseInvalidation, lease: string) => Promise<void>) =>
     syncClient.openAgents(callback);
   const openCardAgentSessions = (
     cardId: string,

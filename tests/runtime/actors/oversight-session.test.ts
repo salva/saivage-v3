@@ -513,22 +513,28 @@ describe('OversightSession owned check settlement', () => {
     const root = projectRoot();
     let release!: () => void;
     let check!: OversightSession;
-    const snapshots: boolean[] = [];
-    const changed = jest.fn(() => snapshots.push(check.executingLlmSnapshot() !== null));
-    const provider = scriptedAdmissionProvider(async () => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return finalMessage();
-    });
+    const snapshots: Array<ReturnType<OversightSession['executingLlmSnapshot']>> = [];
+    const changed = jest.fn(() => snapshots.push(check.executingLlmSnapshot()));
+    const wait = { purpose: 'primary', reason: 'standard', reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
+    const provider: LLMProviderPort = {
+      ...scriptedAdmissionProvider(async () => finalMessage()),
+      async executeAdmittedWithRecovery(_admitted, _signal, observeWait) {
+        observeWait!(wait);
+        await new Promise<void>((resolve) => { release = resolve; });
+        observeWait!(null);
+        return finalMessage();
+      },
+    };
     check = session(root, provider, changed);
     const task = check.run();
     while (!release) await Promise.resolve();
+    expect(snapshots.at(-1)).toMatchObject({ sessionId: 'agent:oversight:global', cardId: null, providerWait: wait });
     snapshots.length = 0;
     release();
     await expect(task).resolves.toBe('succeeded');
     expect(changed).toHaveBeenCalled();
-    expect(snapshots.at(-1)).toBe(false);
+    expect(snapshots[0]).toMatchObject({ sessionId: 'agent:oversight:global', providerWait: null });
+    expect(snapshots.at(-1)).toBeNull();
   });
 
   it('classifies known local exact-admission failure as reusable ordinary failure', async () => {
