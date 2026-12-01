@@ -804,14 +804,24 @@ remain binding; refusal recovery follows the check, retry, then cancel-and-recre
 policy and does not permit evidently disallowed work. Missing, partial, stale or conflicting evidence is qualified, not
 replaced by an invented baseline.
 
-Where a concrete recurring gap supports a useful next decision, qualified normal
-advice asks the nearest eligible responsible Planner to decide, for example, how to
-clarify the remainder from existing records, reuse evidence, reconsider optional
-expansion, or select an integration or handoff boundary. These are alternatives
-fitted to evidence, not a checklist. The Planner retains the decision. Healthy
-research, truthful red cycles and deep review remain legitimate; an unchanged
-remainder alone does not require advice. No new actionable concern means successful
-no-action. Advice gains no strategy, acceptance or guaranteed-attention authority.
+The bundled default `classic-typed` Oversight prompt bases normal advice on
+what it can add to the Planner's decision. One concrete, qualified observation
+can suffice; recurrence can strengthen the evidence but is not required. A plan
+that names a concern neither demonstrates corrective work nor gives a reason to
+notify. The prompt weighs the contribution against the response already evidenced:
+restating work already under way adds nothing. When supported by evidence, the
+advice can suggest a step or decision, such as selecting an integration boundary
+or reusing applicable evidence, and explain what it could achieve or what rework
+it could avoid. The other bundled Oversight prompts still call for a concrete
+recurring gap and a useful next decision.
+
+Normal advice goes through ordinary admission to the nearest eligible responsible
+Planner, who retains the decision. Healthy research, truthful red cycles and deep
+review remain legitimate; an unchanged remainder alone does not require advice.
+A check with nothing useful to add succeeds without action, and lack of observed
+handling does not make an equivalent notice worth repeating. Normal advice does not
+interrupt descendants, and urgency has its own test. Advice gains no strategy,
+acceptance or guaranteed-attention authority.
 
 The selected Oversight role is rendered afresh from the compiled registry for each
 check, independently of compaction. The configured global conversation is retained,
