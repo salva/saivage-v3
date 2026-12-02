@@ -185,13 +185,13 @@ const doneRecord = (f: ReturnType<typeof fixture>, card: string, name: string) =
 
 describe('newloop2 real owner semantic flows', () => {
   it.each([false, true])(
-    'qualifies reviewed incorporation and dependent admission (interrupt writer: %s)',
+    'qualifies reviewed incorporation and evidence-based consumer dispatch (interrupt writer: %s)',
     async (interrupt) => {
       const f = fixture([], 'Deliver quota 3 and its dependent calculation from the designated development line.');
       const { directory, base } = seedDeliveryWorkspace(f.root, interrupt);
       const containing = f.child('goal', 'project', 'Deliver the integrated quota and its dependent check; no parent delta.').id;
       const goal = f.child('goal', containing, 'Raise quota to 3, preserve widget label, and incorporate the reviewed result on development.').id;
-      const dependent = f.child('ops', containing, 'Derive next quota from the incorporated prerequisite, not parked input.', [goal]).id;
+      const dependent = f.child('ops', containing, 'Derive next quota from the incorporated prerequisite, not parked input.').id;
       const code = f.child('code', goal, 'Produce the quota candidate and affected test, without writing development.').id;
       const stale = f.child('ops', goal, 'Try only the assigned, expired writer turn; report refusal.').id;
       const writer = f.child('ops', goal, 'Submit the exact approved replacement only under the current turn.').id;
@@ -209,16 +209,12 @@ describe('newloop2 real owner semantic flows', () => {
         JSON.stringify({ base: baseId, identity, candidate, affectedCheck: true });
       const examine = (card: string, node: string, name: string) =>
         readPath(card, node, `project:///delivery/${name}`);
-      const deniedDependent = dispatch(containing, 'deliver', dependent, 'Check that dependent admission waits for prerequisite DONE.');
       const proof = { destination: 'development.json', base: baseId, identity: candidateId, value: replacement };
       f.script([
           ...framing('project', 'Deliver the consumer quota objective.'),
           dispatch('project', 'deliver', containing, 'Deliver the integrated quota objective; both child results must apply.'),
           ...framing(containing, 'Incorporate the prerequisite before deriving the dependent quota.'),
-          deniedDependent,
-          observe(dispatch(containing, 'deliver', goal, 'Deliver the reviewed quota adjustment to development.'), {
-            success: false, error: expect.stringContaining('incomplete dependencies'),
-          }),
+          dispatch(containing, 'deliver', goal, 'Deliver the reviewed quota adjustment to development.'),
           ...framing(goal, 'Prepare and review quota 3 without changing the label; incorporate only the exact replacement.'),
           dispatch(goal, 'deliver', code, `Prepare from approved development ${baseId}; do not submit.`),
           runDelivery(code, 'red', `node project.cjs check-base ${baseId}`),
@@ -350,10 +346,7 @@ describe('newloop2 real owner semantic flows', () => {
               success: true, data: { card_id: writer, card: { status: 'stopped' } },
             }),
             verdict('deliver', 'blocked', goal),
-            deniedDependent,
-            observe(author('deliver', 'Do not release dependent without a cleared prerequisite.', containing), {
-              success: false, error: expect.stringContaining('incomplete dependencies'),
-            }),
+            author('deliver', 'Withhold consumer dispatch because there is no verified incorporation receipt.', containing),
             verdict('deliver', 'blocked', containing),
             ...decision('deliver', 'blocked', 'Await authoritative incorporation evidence; no replacement writer.'),
           ]
@@ -444,6 +437,7 @@ describe('newloop2 real owner semantic flows', () => {
         expect(f.record('status.md', writer)?.accepted).toBeFalsy();
         expect(f.cards.read(goal)!.lifecycle.status).toBe('blocked');
         expect(f.cards.read(dependent)!.lifecycle.status).toBe('backlog');
+        expect(toolCalls(f, `agent:planner:${containing}`, 'activate_card').filter(({ card_id }) => card_id === dependent)).toEqual([]);
         expect(existsSync(join(directory, 'dependent.json'))).toBe(false);
         expect(f.requests.some((input) => selectedNode(input).card === dependent)).toBe(false);
       } else {
@@ -683,7 +677,6 @@ describe('newloop2 real owner semantic flows', () => {
           title: 'Inspect widget operating procedure',
           bootstrap_content:
             'Publish bounded source-grounded widget procedure evidence. This exploratory note is not the parent implementation.',
-          depends_on: [],
         },
       },
       activate(),

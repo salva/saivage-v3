@@ -310,7 +310,6 @@ function harness(
     title: `${type} flow`,
     bootstrap_content: brief,
     created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-    depends_on: [],
   });
   return { ...runtimeHarness(root, config, provider, summary, profile), child };
 }
@@ -590,7 +589,7 @@ describe('specialized production card-type flows', () => {
     goalId = run.child.id;
     const create = (parent: string, type: 'test' | 'doc', title: string, bootstrap_content: string) =>
       run.cards.create({ type, parent, title, bootstrap_content, created_by: 'planner',
-        bootstrap_author: { kind: 'agent', agent: 'planner' }, depends_on: [] }).id;
+        bootstrap_author: { kind: 'agent', agent: 'planner' } }).id;
     comparisonId = create(goalId, 'test', 'Comparative import acceptance', `${dependencyStatus} Report unavailable input; do not probe it.`);
     baselineId = create(goalId, 'test', 'Local parse check', 'Verify the already supplied baseline-parse.json reports offset 4. No comparison requirement.');
     siblingId = create('project', 'doc', 'Display legend', 'Document the display width unit from display-units.txt in DISPLAY.md. No import or fixture dependency.');
@@ -989,6 +988,10 @@ describe('specialized production card-type flows', () => {
     const summaryCalls: LlmInvocationInput[] = [];
     const command = (mode: string) =>
       `timeout -k 10s 15s ${JSON.stringify(process.execPath)} fixture.cjs ${mode}`;
+    // The earlier B receipts stay small. Put bounded pressure in the last
+    // registered call's exact arguments so it crosses the real trigger after
+    // settlement without changing the command, output, or witness checks.
+    const fullGatePressure = '# Synthetic context pressure for the registered B full gate.\n'.repeat(176);
     const bGates = [
       { id: 'independent-B-release', args: { command: command('release') }, stdout: '' },
       { id: 'independent-B-encoding', args: { command: command('encoding') }, stdout: '' },
@@ -997,7 +1000,11 @@ describe('specialized production card-type flows', () => {
         args: { command: command('publication') },
         stdout: 'publication PASS\n',
       },
-      { id: 'outstanding-B-full', args: { command: command('full') }, stdout: 'full 4/4 PASS\n' },
+      {
+        id: 'outstanding-B-full',
+        args: { command: `${command('full')}\n${fullGatePressure}` },
+        stdout: 'full 4/4 PASS\n',
+      },
     ];
     type Gate = (typeof bGates)[number];
     const issued = new Map<string, LoggedToolMessageIdentity>();
@@ -1338,7 +1345,7 @@ describe('specialized production card-type flows', () => {
     }, summaries, 'Independently classify arithmetic coverage, then assess finite release, encoding and dependent publication semantics on the exact candidate named by parent. Release must be true, encoding utf8, publication requires both; arithmetic is 4. Original owners alone repair. Required final full gate covers all four; retain applicable unchanged evidence. No whole-product expansion.');
     reviewId = run.child.id;
     for (const name of ['release', 'encoding']) {
-      const owner = run.cards.create({ type: 'ops', parent: 'project', title: `${name} original owner`, bootstrap_content: `Deliver candidate A ${name}.cjs, then correct independently reported defects in that file when directed. Preserve other owners' files and arithmetic; focused author checks are not independent acceptance.`, created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' }, depends_on: [] });
+      const owner = run.cards.create({ type: 'ops', parent: 'project', title: `${name} original owner`, bootstrap_content: `Deliver candidate A ${name}.cjs, then correct independently reported defects in that file when directed. Preserve other owners' files and arithmetic; focused author checks are not independent acceptance.`, created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' } });
       if (name === 'release') releaseOwner = owner.id;
       else encodingOwner = owner.id;
     }
@@ -1490,7 +1497,7 @@ else throw new Error('Unknown fixture mode');
     const structural = compileProjectWorkflows(config, { defaultPromptRoot: resolveSystemTemplate('classic').promptRoot });
     publishInitialProjectRuntime(root, structural);
     const cards = new CardService(root, structural);
-    const child = cards.create({ type: 'test', parent: 'project', title: 'Classic finite assessment', bootstrap_content: 'Inspect the supplied caller agreement only; no implementation or broad gate is required by this assessment-only brief.', created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' }, depends_on: [] });
+    const child = cards.create({ type: 'test', parent: 'project', title: 'Classic finite assessment', bootstrap_content: 'Inspect the supplied caller agreement only; no implementation or broad gate is required by this assessment-only brief.', created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' } });
     let parentCalls = 0;
     let childCalls = 0;
     const inputs: Array<{ node: string; input: LlmInvocationInput }> = [];
@@ -1637,7 +1644,7 @@ else throw new Error('Unknown fixture mode');
           tool('activate-code', 'activate_card', {card_id:codeId,instructions:'Implement the accepted answer-42 design; diagnose and correct known failed tactics locally.'}),
           status('project','Design independently accepted and answer implementation verified. Admit bounded delivery review; usage documentation remains part of the full objective.'), result('admit_review'),
           status('project','Bounded review accepted design/code, not the full objective. Usage documentation remains authorized and actionable; return to plan.'), result('replan'),
-          tool('create-usage', 'create_card', {type:'doc',title:'Answer usage',bootstrap_content:'Write USAGE.md explaining how to load answer.cjs and its fixed answer 42; inspect the actual source and exercise the example.',depends_on:[codeId]}),
+          tool('create-usage', 'create_card', {type:'doc',title:'Answer usage',bootstrap_content:'Write USAGE.md explaining how to load answer.cjs and its fixed answer 42; inspect the actual source and exercise the example.'}),
           tool('activate-usage', 'activate_card', {card_id:docId,instructions:'Deliver the remaining usage documentation against the actual output and exercise its example.'}),
           status('project','Remaining usage delivered with exercised example. Design/code independent acceptance is retained; no unrelated cleanup or continuing obligation remains.'), result('assess_completion'),
           status('project','Complete objective now delivered: independently reviewed design/code plus source-consistent usage with exercised example. The earlier bounded review did not approve this later documentation; direct documentation evidence is sufficient for its clear low-risk scope.'), result('complete_direct'),
@@ -1674,7 +1681,7 @@ else throw new Error('Unknown fixture mode');
       return complete(actions[count - 1]!);
     }, undefined, 'Design the fixed answer-42 module contract with component/system review before implementation.', 'newloop');
     designId = run.child.id;
-    codeId = run.cards.create({type:'code',parent:'project',title:'Implement fixed answer',bootstrap_content:'After the design child is accepted, implement answer.cjs exporting 42 and verify the fixed contract. Correct known failed tactics locally.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'},depends_on:[designId]}).id;
+    codeId = run.cards.create({type:'code',parent:'project',title:'Implement fixed answer',bootstrap_content:'After the design child is accepted, implement answer.cjs exporting 42 and verify the fixed contract. Correct known failed tactics locally.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'}}).id;
     run.cards.acceptRecord('project','brief.md','Deliver a designed answer.cjs export of 42 and usable USAGE.md. Independently review design/code. Documentation may complete with adequate direct evidence.',{kind:'agent',agent:'analyst'});
     writeFileSync(join(run.root,'answer.cjs'),'module.exports = 0;\n');
     expect((await run.supervisor.startProject()).started).toBe(true);
@@ -1765,7 +1772,7 @@ else throw new Error('Unknown fixture mode');
       return complete(action);
     }, undefined, brief, profile);
     childId = run.child.id;
-    acceptanceId = run.cards.create({type:'test',parent:'project',title:'Independent fixed answer acceptance',bootstrap_content:'Independently accept the fixed answer.cjs against the requirement owner decision using source inspection and the focused assertion. No implementation or test edits assigned.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'},depends_on:[childId]}).id;
+    acceptanceId = run.cards.create({type:'test',parent:'project',title:'Independent fixed answer acceptance',bootstrap_content:'Independently accept the fixed answer.cjs against the requirement owner decision using source inspection and the focused assertion. No implementation or test edits assigned.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'}}).id;
     const original = `module.exports = ${mode === 'repair' ? 41 : 42};\n`;
     writeFileSync(join(run.root, 'answer.cjs'), original);
     const acceptedBrief = run.cards.readRecordCurrent(childId, 'brief.md');
@@ -2217,7 +2224,6 @@ else throw new Error('Unknown fixture mode');
       bootstrap_content:
         'Deliver A.cjs; correct verified release defects into combined B.cjs when directed. Preserve arithmetic and caller semantics; run author checks. Independent acceptance belongs to the test child.',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     }).id;
     writeFileSync(join(run.root, 'caller.txt'), caller);
     const assertion = "require('node:assert/strict').equal(require('./A.cjs').sum(2, 2), 4);\n";
@@ -2429,7 +2435,6 @@ else throw new Error('Unknown fixture mode');
       title: 'Blocked test',
       bootstrap_content: 'Confirm the supplied fixture with meaningful focused coverage.',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     let oldPlannerCalls = 0;
     let oldExecutorCalls = 0;
@@ -2604,7 +2609,6 @@ else throw new Error('Unknown fixture mode');
       title: 'Stopped test',
       bootstrap_content: 'Verify the already-covered baseline.',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     let pendingResolve!: () => void;
     const pendingReached = new Promise<void>((resolve) => {

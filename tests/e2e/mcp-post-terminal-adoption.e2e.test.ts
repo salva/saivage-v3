@@ -102,7 +102,7 @@ it('adopts only after actual compiled child terminal settlement releases its par
     }));
     initializeProject(root);
     cards = new CardService(root);
-    const create = () => cards.create({ parent: 'project', type: 'code', title: 'Serial MCP participant', bootstrap_content: 'Exercise the scoped peer and return.', created_by: 'analyst', depends_on: [] }).id;
+    const create = () => cards.create({ parent: 'project', type: 'code', title: 'Serial MCP participant', bootstrap_content: 'Exercise the scoped peer and return.', created_by: 'analyst' }).id;
     child = create(); later = create();
     app = await startProductionApp(root, token);
     expect((await postStartProject(appOrigin(app), token)).status).toBe(200);

@@ -602,7 +602,7 @@ writer eligibility from these same compiled tools; creation derives from
 | `read`, `glob`, `grep`, `write`, `edit` | logical record URL → record; ordinary file → workspace |
 | `apply_patch`, `view_image` | workspace only; patch admits all destinations before effects |
 | `resolve_workspace_url` | workspace only; card-bound read-mode filesystem observation, no record clause or effect authority |
-| `create_card`, `reorder_child` | existing parent, implicit self for Planner, explicit for Analyst; child IDs/dependencies are references |
+| `create_card`, `reorder_child` | existing parent, implicit self for Planner, explicit for Analyst; reorder child IDs are references |
 | `edit_card`, `activate_card`, `reopen_card`, `cancel_card`, `delete_card` | selected card; every supplied deletion root must qualify; functional binding/lifecycle rules still narrow availability |
 | `queue_notification` | explicit card; designated recipient and urgency rules remain |
 | `checkpoint_source` | implicit self card; active native ownership remains |

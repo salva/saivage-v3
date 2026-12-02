@@ -27,6 +27,7 @@ import { providerConversationProjection } from '../../src/runtime/actors/convers
 import { openAIChatAdapter } from '../../src/agents/llm-openai-chat-adapter.js';
 import { projectCanonicalConversationRow } from '../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
+import { projectCardArtifactForOutbound } from '../../src/application/read-models/card-outbound.js';
 import type { AgentMessage, ConversationSessionId } from '../../src/schemas/index.js';
 
 const roots: string[] = [];
@@ -54,8 +55,8 @@ function settleExecution(surface: InvocationSurface, name: string, settlement: A
   );
 }
 
-function childInput(title: string, depends_on: string[] = []) {
-  return { type: 'code' as const, parent: 'project', title, bootstrap_content: 'Brief', created_by: 'planner' as const, depends_on };
+function childInput(title: string, parent = 'project') {
+  return { type: 'code' as const, parent, title, bootstrap_content: 'Brief', created_by: 'planner' as const };
 }
 
 describe('card version provider', () => {
@@ -76,11 +77,11 @@ describe('card version provider', () => {
     expect(await invokeTestTool(missing, 'list_card_versions', { card_id: child.id })).toMatchObject({ success: false, error: expect.stringContaining('not authorized') });
   });
 
-  it('preserves opaque old card-result facts through format12 retained history, materialization, outbound and actual OpenAI serialization', async () => {
+  it('preserves opaque old card-result facts through format-15 retained history, materialization, outbound and actual OpenAI serialization', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-card-opaque-history-')); roots.push(root); initProjectTree(root);
     const cards = new CardService(root);
     const child = cards.create(childInput('Useful card'));
-    const obsolete = { subtype: null, assigned_to: null, metrics: null, estimate: null, started_at: null, duration_ms: null, status_text_author_session_id: null, latest_self_report: null, metadata: null };
+    const obsolete = { subtype: null, assigned_to: null, metrics: null, estimate: null, started_at: null, duration_ms: null, status_text_author_session_id: null, latest_self_report: null, metadata: null, depends_on: ['card-z'] };
     const { pending_notifications: _pending, ...currentCard } = child;
     // Factual opaque observation of a former card shape, not a current canonical artifact.
      const oldCard = { ...currentCard, ...obsolete, lifecycle: { status: 'done', error: null, completed_at: '2026-10-10T00:00:00.000Z',
@@ -459,29 +460,67 @@ describe('card version provider', () => {
   it('pins an immutable card version row across pages and sections', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-card-version-pin-')); roots.push(root); initProjectTree(root);
     const cards = new CardService(root);
-    const dependencies = Array.from({ length: 40 }, (_, index) => cards.create(childInput(`dependency-${index}`)).id);
-    const child = cards.create(childInput('Card', dependencies));
+    const child = cards.create({ ...childInput('Card'), type: 'goal' });
+    const children = Array.from({ length: 40 }, (_, index) => cards.create(childInput(`child-${index}`, child.id)).id);
+    const version = cards.read(child.id)!.version_seq;
+    cards.deleteSubtrees([children[0]!], () => true);
+    cards.create(childInput('Later linked child', child.id));
     const surface = surfaceFor(cards);
 
-    const first = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version: 1, section: 'dependencies', response_bytes: 512 }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
+    const first = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version, section: 'children', response_bytes: 512 }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
     const firstData = (first.providerResult as { data: { artifact_sha256: string; entry_id: string; content: { total: number; returned: number; next: unknown; items: string[] } } }).data;
     expect(first.evidence).toMatchObject({ kind: 'canonical_locator' });
-    expect((first.evidence as { locator: string }).locator).toBe(`card:///${child.id}?v=1#entry=${firstData.entry_id}`);
-    expect(firstData.content.total).toBe(dependencies.length);
-    expect(firstData.content.returned).toBeLessThan(dependencies.length);
-    expect(firstData.content.items).toEqual(dependencies.slice(0, firstData.content.returned));
+    expect((first.evidence as { locator: string }).locator).toBe(`card:///${child.id}?v=${version}#entry=${firstData.entry_id}`);
+    expect(firstData.content.total).toBe(children.length);
+    expect(firstData.content.returned).toBeGreaterThan(0);
+    expect(firstData.content.returned).toBeLessThan(children.length);
+    expect(firstData.content.items).toEqual(children.slice(0, firstData.content.returned));
 
     const position = firstData.content.next as { item_index: number; item_byte_offset: number };
-    const second = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version: 1, section: 'dependencies', response_bytes: 32768, position }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
+    const second = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version, section: 'children', response_bytes: 32768, position }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
     const secondData = (second.providerResult as { data: { artifact_sha256: string; content: { items: string[] } } }).data;
-    expect(secondData.content.items[0]).toBe(dependencies[firstData.content.returned]);
+    expect(secondData.content.items).toEqual(children.slice(firstData.content.returned));
     expect(secondData.artifact_sha256).toBe(firstData.artifact_sha256);
     expect((second.evidence as { sha256: string }).sha256).toBe((first.evidence as { sha256: string }).sha256);
     expect((second.evidence as { locator: string }).locator).toBe((first.evidence as { locator: string }).locator);
 
-    const summary = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version: 1, section: 'summary' }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
+    const summary = settleExecution(surface, 'get_card_version', await invokeToolForLlm(surface, 'get_card_version', { card_id: child.id, version, section: 'summary' }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
     expect((summary.evidence as { locator: string }).locator).toBe((first.evidence as { locator: string }).locator);
     expect((summary.evidence as { sha256: string }).sha256).toBe((first.evidence as { sha256: string }).sha256);
+  });
+
+  it('packs a reached deletion diff over the exact projected ordinary and tombstone identities', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-tool-deletion-diff-')); roots.push(root); initProjectTree(root);
+    const cards = new CardService(root);
+    const child = cards.create(childInput('Before'));
+    const ordinary = cards.editCard(child.id, { title: '更新' });
+    cards.deleteSubtrees([child.id], () => true, 'planner');
+    const surface = surfaceFor(cards);
+    const from = cards.readCardVersion(child.id, child.version_seq);
+    const to = cards.readCardVersion(child.id, ordinary.version_seq + 1);
+    if (from.kind !== 'found' || to.kind !== 'found') throw new Error('Expected reached pivots');
+    expect(from.value).toMatchObject({ format_version: 8, kind: 'card-version' });
+    expect(to.value).toMatchObject({ format_version: 8, kind: 'card-tombstone' });
+    const args = { card_id: child.id, from_version: from.value.version, to_version: to.value.version };
+    const response = await invokeTestTool(surface, 'diff_card_versions', args);
+    expect(response.success).toBe(true);
+    const data = (response as { data: { diff: { content: string; total_bytes: number; utf8_bytes: number; next_offset_bytes: number | null } } }).data;
+    const diff = JSON.parse(data.diff.content);
+    expect(diff).toEqual(expect.arrayContaining([{ field: 'deleted', before: false, after: true }]));
+    expect(data.diff.content).not.toContain('pending_notifications');
+    const bytes = Buffer.byteLength(data.diff.content, 'utf8');
+    expect(bytes).toBeGreaterThan(data.diff.content.length);
+    expect(data.diff).toMatchObject({ total_bytes: bytes, utf8_bytes: bytes, next_offset_bytes: bytes });
+    const digest = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex');
+    const fromSha = digest(projectCardArtifactForOutbound(from.value));
+    const toSha = digest(projectCardArtifactForOutbound(to.value));
+    expect(data).toMatchObject({
+      ...args,
+      from_artifact: { entry_id: from.value.entry_id, artifact_sha256: fromSha },
+      to_artifact: { entry_id: to.value.entry_id, artifact_sha256: toSha },
+      observation_sha256: digest({ surface: 'diff_card_versions', ...args, from_sha256: fromSha, to_sha256: toSha, diff }),
+    });
+    await expect(invokeTestTool(surface, 'diff_card_versions', { ...args, to_version: 'current' })).resolves.toMatchObject({ success: false });
   });
 
 });

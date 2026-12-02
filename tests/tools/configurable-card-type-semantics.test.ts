@@ -34,7 +34,6 @@ describe('capability-based configurable card-type semantics', () => {
       title: 'Plan',
       bootstrap_content: 'plan',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const work = cards.create({
       type: 'task',
@@ -42,7 +41,6 @@ describe('capability-based configurable card-type semantics', () => {
       title: 'Work',
       bootstrap_content: 'work',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const notify = jest.fn(
       (_cardId: string, notice: Parameters<CardService['enqueueNotification']>[1]) => ({

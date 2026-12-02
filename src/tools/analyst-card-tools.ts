@@ -27,7 +27,6 @@ async function create_card(
     parent: params.parent,
     title: params.title,
     bootstrap_content: params.bootstrap_content,
-    depends_on: params.depends_on,
   };
   return runAuditedAnalystTool(
     ctx,

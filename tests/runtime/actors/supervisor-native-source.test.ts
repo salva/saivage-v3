@@ -91,25 +91,65 @@ test('real public Run enters root source and provider failure returns source bef
   } finally { await supervisor.cleanupForApplicationStop(); }
 }, 120000);
 
-test('parent checkpoint precedes child admission and failed child returns actual parent before its lease resumes', async () => {
+test.each([false, true])('parent checkpoint precedes fresh child admission (new lifecycle refuses: %s)', async (refuseFreshChild) => {
   const f = fixture();
   const child = f.store.create({ type: 'code', parent: 'project', title: 'Native child', bootstrap_content: 'Scoped work',
-    created_by: 'analyst', depends_on: [] });
+    created_by: 'analyst' });
   let stopped!: () => void;
   const settled = new Promise<void>(resolve => { stopped = resolve; });
   let rootCalls = 0, childCalls = 0;
+  let requested = false;
+  let checkpoint = false;
+  let freshSelectionServed = false;
+  const ordered: string[] = [];
+  const owners: Array<{ cards: string[]; current: string | null }> = [];
+  const read = f.store.read.bind(f.store);
+  const publish = f.store.publishGitFacts.bind(f.store);
+  if (refuseFreshChild) {
+    jest.spyOn(f.store, 'read').mockImplementation((id) => {
+      const card = read(id);
+      if (requested && id === child.id) {
+        if (!checkpoint) {
+          expect(card?.lifecycle.status).toBe('backlog');
+          ordered.push('exact child backlog');
+        } else if (!freshSelectionServed) {
+          if (!card) throw new Error('Expected real linked child');
+          freshSelectionServed = true;
+          ordered.push('fresh exact child cancelled');
+          const cancelled = { status: 'cancelled', result: null, error: null, completed_at: null } as const;
+          return { ...card, lifecycle: cancelled };
+        }
+      }
+      return card;
+    });
+    jest.spyOn(f.store, 'publishGitFacts').mockImplementation((id, facts) => {
+      const result = publish(id, facts);
+      if (requested && id === 'project' && !checkpoint && facts.observed_tip !== f.tip) {
+        expect(git(f.root, 'show', `${facts.observed_tip}:source.txt`)).toBe('parent remainder');
+        ordered.push('changed checkpoint published');
+        checkpoint = true;
+      }
+      return result;
+    });
+  }
+  const setStatus = jest.spyOn(f.store, 'setStatus');
+  const activateStopped = jest.spyOn(f.store, 'activateStopped');
   const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
     retrieval: createObservedCollections(f.root), selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store,
     conversations: { projectRoot: f.root }, runtimeGate: new RuntimeGate(),
     processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
     promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
-    freshness: NO_FRESHNESS_EFFECTS, runtimeStatusChanged: status => { if (status === 'stopped' && rootCalls) stopped(); },
+    freshness: { ...NO_FRESHNESS_EFFECTS, runtimeChanged() {
+      owners.push({ cards: supervisor.getActorRuntimeReadModel().cards.map(({ cardId }) => cardId),
+        current: supervisor.getStatus().currentCardId });
+    } }, runtimeStatusChanged: status => { if (status === 'stopped' && rootCalls) stopped(); },
     provider: scriptedAdmissionProvider(async input => {
       if (input.sessionId === 'agent:planner:project') {
         rootCalls++;
         if (rootCalls === 1) {
           writeFileSync(join(f.root, 'source.txt'), 'parent remainder\n');
+          requested = true;
           return { result: { kind: 'tool_calls', tool_calls: [{ id: 'native-child', type: 'function',
             function: { name: 'activate_card', arguments: JSON.stringify({ card_id: child.id, instructions: 'Bounded child work.' }) } }] },
             chatFinishControl: 'absent',
@@ -130,9 +170,26 @@ test('parent checkpoint precedes child admission and failed child returns actual
       writeFileSync(join(f.root, 'source.txt'), 'unfinished child work\n');
       throw new Error('synthetic child provider failure');
     }) });
+  const beginHalt = jest.spyOn(supervisor as unknown as {
+    beginHalt: (trigger: string, owner: unknown, error: Error) => Promise<void>;
+  }, 'beginHalt');
   try {
     await supervisor.startProject();
     await settled;
+    if (refuseFreshChild) {
+      // One provider precheck and one Supervisor admission read precede native work.
+      expect(ordered).toEqual(['exact child backlog', 'exact child backlog', 'changed checkpoint published', 'fresh exact child cancelled']);
+      expect(beginHalt).toHaveBeenCalledWith('runtime_failure', expect.objectContaining({ cardId: 'project' }),
+        new Error('Child is no longer activatable after source handoff.'));
+      expect(owners.some(({ cards, current }) => cards.includes('project') && current === 'project')).toBe(true);
+      expect(owners.every(({ cards, current }) => !cards.includes(child.id) && current !== child.id)).toBe(true);
+      expect(supervisor.getStatus()).toMatchObject({ status: 'stopped', currentCardId: null });
+      expect(setStatus.mock.calls.some(([id]) => id === child.id)).toBe(false);
+      expect(activateStopped.mock.calls.some(([id]) => id === child.id)).toBe(false);
+      expect(read(child.id)).toEqual(child);
+      expect(rootCalls).toBe(1); expect(childCalls).toBe(0);
+      return;
+    }
     expect(rootCalls).toBe(2); expect(childCalls).toBe(1);
     const current = f.store.read(child.id)!;
     expect(git(f.root, 'show', `${current.git!.observed_tip}:source.txt`)).toBe('unfinished child work');
@@ -177,7 +234,7 @@ test('Stop takes over the saved real native command settlement before root provi
 test.each(['cancel', 'urgent-root', 'urgent-held'] as const)('%s joins native source leaf-to-root before continuation', async mode => {
   const f = fixture();
   const child = f.store.create({ type: 'code', parent: 'project', title: 'Interrupted native child', bootstrap_content: 'Scoped work',
-    created_by: 'analyst', depends_on: [] });
+    created_by: 'analyst' });
   let entered!: () => void, resumed!: () => void;
   const active = new Promise<void>(resolve => { entered = resolve; });
   const continuation = new Promise<void>(resolve => { resumed = resolve; });

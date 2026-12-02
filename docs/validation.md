@@ -29,12 +29,20 @@ fixture-owned command protects the disposable `development.json` destination
 with a writer turn and expected base. The test distinguishes a candidate
 rejected on combined review despite a focused check, a stale turn denied by
 the command, and a reviewed replacement incorporated with observable destination
-contents and identity. After reassessment it checks terminal `review.md` export
-and continuation from the incorporated prerequisite rather than parked input.
+contents and identity. After the goal verifies incorporation and finishes, the
+test checks that the containing Planner observes the goal's DONE receipt with
+its terminal `review.md` export. The Planner then explicitly dispatches the
+consumer with the incorporated destination identity. The test checks that the
+consumer calculates its result from the actual destination rather than the parked input.
 In the interrupted case, Stop contains a real writer process after the fixture
 write but before verification is reported. The test checks the preserved effect,
-no repeated writer dispatch or write, and no goal clearance or dependent release
-while the effect remains uncertain to the workflow.
+no verified incorporation receipt, no repeated writer dispatch or write, no goal
+clearance and no consumer dispatch. The scripted Planner withholds the consumer
+for lack of usable evidence; the test does not expect a runtime admission refusal.
+
+The specialized card-type suite uses fixture-local context pressure to exercise
+real compaction and check retained raw and summary evidence. It does not change
+production compaction policy.
 
 Separate scenarios exercise a readable research report in an unversioned
 workspace without repository setup or submit, and a separately authorized
@@ -512,9 +520,12 @@ three selections. Include other affected owner checks as appropriate.
   requests, which do not invoke tools, and an occupied port that fails with `EADDRINUSE` without
   fallback. A separately selected subset exercises creation, reorder, dormant cancel,
   eligible reopen, record edit/read and deletion, with attribution, audit and receipts;
-  a separate case reopens an eligible root. It checks schema and unselected-tool rejection,
-  and operation denials including root cancel/delete and missing dependencies. An actual
-  Supervisor case denies intervention while pausing, then admits it when settled paused.
+  a separate case reopens an eligible root. It checks schema and unselected-tool rejection:
+  `create_card` with obsolete `depends_on`, even `[]`, returns SDK `InvalidParams` before
+  execution, with no mutation or control-action audit. The external receipt records
+  rejection before execution. Root cancel/delete are separate executed denials.
+  An actual Supervisor case denies intervention while pausing, then admits it when
+  settled paused.
 
 `tests/application/external-analyst-operations.test.ts` compares bound definitions for
 the compiled default inventory, a reduced selection and explicitly granted optional

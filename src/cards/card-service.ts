@@ -10,7 +10,6 @@ import {
   type AgentName,
   type RecordAuthor,
   type CardRecord,
-  type CardStatus,
   type RecordDefinition,
   parseRecordName,
 } from '../schemas/index.js';
@@ -66,7 +65,6 @@ import type { CompiledProjectWorkflows } from '../runtime/runtime-api.js';
 import { genericRecordDefinition } from '../schemas/index.js';
 import { NO_FRESHNESS_EFFECTS, type FreshnessEffects } from '../contracts/index.js';
 import type { LiveSyncCardRecordName } from '../contracts/index.js';
-import { CardIndex } from './card-index.js';
 import {
   assertSetStatusAdmission,
   buildSetStatusLifecycle,
@@ -84,14 +82,8 @@ import {
 } from './lifecycle.js';
 import { canCreateChildInStatus } from './card-status.js';
 import type { CardNotification } from '../schemas/index.js';
-import { CardServiceInvariantError } from './errors.js';
 import { cardDepth, cardParentId, MAX_CARD_DEPTH } from '../schemas/index.js';
 import type { CardActivationOutcome } from '../contracts/tool-api.js';
-
-type CardActivationAdmissionProjection = {
-  child: CardRecord;
-  dependencies: Array<{ id: string; status: CardStatus }>;
-};
 
 export interface CardDiffEntry {
   field: string;
@@ -340,15 +332,6 @@ export class CardService {
     return { card, definition: this.recordDefinitionFor(card, filename) };
   }
 
-  private buildFullIndex(): CardIndex {
-    const state = new CardIndex();
-    for (const { card } of [...listActiveCardTraversal(this.projectRoot)].sort(
-      (left, right) => cardDepth(left.card.id) - cardDepth(right.card.id),
-    ))
-      state.upsert(card);
-    return state;
-  }
-
   private publishCardVersionEffects(
     change: CardVersionChange,
     parentId: string | null,
@@ -374,18 +357,6 @@ export class CardService {
         record_name,
       });
     if (runtimeChanged) this.freshness.runtimeChanged();
-  }
-
-  readActivationAdmission(cardId: string): CardActivationAdmissionProjection | null {
-    const child = this.read(cardId);
-    if (!child) return null;
-    const dependencies = child.depends_on.map((id) => {
-      const dependency = this.read(id);
-      if (!dependency)
-        throw new CardServiceInvariantError(`Card '${child.id}' depends_on missing card '${id}'.`);
-      return { id, status: dependency.lifecycle.status };
-    });
-    return clone({ child, dependencies });
   }
 
   read(id: string): CardRecord | null {
@@ -904,9 +875,6 @@ export class CardService {
       throw new Error(
         `Cannot create non-leaf child type '${input.type}' at maximum card depth ${MAX_CARD_DEPTH}.`,
       );
-    for (const dependencyId of input.depends_on)
-      if (!this.read(dependencyId))
-        throw new Error(`Dependency card '${dependencyId}' does not exist.`);
     const card = publishInitialChildCard(this.projectRoot, input, childWorkflow);
     if (cardParentId(card.id) !== parent.id || cardDepth(card.id) !== depth)
       throw new Error(
@@ -1234,55 +1202,27 @@ export class CardService {
     agentName: import('../schemas/index.js').OperationActor,
   ): { deleted: string[]; requested: string[] } {
     if (requestedIds.length === 0) throw new Error('Deletion requires at least one card id.');
-    const state = this.buildFullIndex();
-    const roots = [...new Set(requestedIds)];
-    const intended = new Set<string>();
-    for (const id of roots) {
-      const card = state.get(id);
-      if (!card || id === 'project') throw new Error(`Card '${id}' cannot be deleted.`);
-      intended.add(id);
-      for (const child of state.descendantsOf(id)) intended.add(child);
-    }
-    for (const id of intended)
-      if (!allowed(state.get(id)!)) throw new Error(`Deletion denied for card '${id}'.`);
-    for (const survivor of state.list())
-      for (const dependency of survivor.depends_on)
-        if (!intended.has(survivor.id) && intended.has(dependency))
-          throw new Error(
-            `Surviving card '${survivor.id}' depends on deleted card '${dependency}'.`,
-          );
-    const outgoing = new Map<string, Set<string>>([...intended].map((id) => [id, new Set()]));
-    const indegree = new Map<string, number>([...intended].map((id) => [id, 0]));
-    const edge = (from: string, to: string): void => {
-      const set = outgoing.get(from)!;
-      if (!set.has(to)) {
-        set.add(to);
-        indegree.set(to, indegree.get(to)! + 1);
-      }
+    const active = new Map(
+      listActiveCardTraversal(this.projectRoot).map(({ card }) => [card.id, card]),
+    );
+    const requested = new Set(requestedIds);
+    for (const id of requested)
+      if (id === 'project' || !active.has(id)) throw new Error(`Card '${id}' cannot be deleted.`);
+    const roots = [...requested].sort().filter((id) => {
+      for (let parent = cardParentId(id); parent; parent = cardParentId(parent))
+        if (requested.has(parent)) return false;
+      return true;
+    });
+    const order: CardRecord[] = [];
+    const visit = (card: CardRecord): void => {
+      if (card.lifecycle.status === 'running' || !allowed(card))
+        throw new Error(`Deletion denied for card '${card.id}'.`);
+      for (const id of card.active_child_order.filter((id) => active.has(id)).sort())
+        visit(active.get(id)!);
+      order.push(card);
     };
-    for (const id of intended) {
-      const card = state.get(id)!;
-      const parent = cardParentId(id);
-      if (parent && intended.has(parent)) edge(id, parent);
-      for (const dependency of card.depends_on) if (intended.has(dependency)) edge(id, dependency);
-    }
-    const ready = [...intended].filter((id) => indegree.get(id) === 0).sort();
-    const order: string[] = [];
-    while (ready.length) {
-      const id = ready.shift()!;
-      order.push(id);
-      for (const next of outgoing.get(id)!) {
-        indegree.set(next, indegree.get(next)! - 1);
-        if (indegree.get(next) === 0) {
-          ready.push(next);
-          ready.sort();
-        }
-      }
-    }
-    if (order.length !== intended.size)
-      throw new Error('Deletion dependency and hierarchy constraints conflict.');
-    for (const id of order) {
-      const card = state.get(id)!;
+    for (const id of roots) visit(active.get(id)!);
+    for (const card of order) {
       const recordNames = [...this.workflows.cardTypes.get(card.type)!.records.keys()];
       const change = versionChange(
         card,
@@ -1293,10 +1233,10 @@ export class CardService {
         'analyst subtree deletion',
         agentName,
       );
-      publishCardTombstone(this.projectRoot, id, card, change, this.cardPublicationIo);
+      publishCardTombstone(this.projectRoot, card.id, card, change, this.cardPublicationIo);
       this.publishCardVersionEffects(change, cardParentId(card.id), true, recordNames);
       this.freshness.agentMembershipChanged({ scope: 'card', cardId: card.id });
     }
-    return { deleted: order, requested: roots };
+    return { deleted: order.map(({ id }) => id), requested: [...requested] };
   }
 }

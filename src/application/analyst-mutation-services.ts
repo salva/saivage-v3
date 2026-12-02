@@ -38,7 +38,6 @@ export interface CreateAnalystCardInput {
   parent: CardId;
   title: string;
   bootstrap_content: string;
-  depends_on?: string[];
 }
 
 interface AnalystCardMutationService {
@@ -179,9 +178,6 @@ class AnalystCardMutationImplementation implements AnalystCardMutationService {
       throw new Error(`No compiled workflow exists for card type '${input.type}'.`);
     if (depth === MAX_CARD_DEPTH && childWorkflow.permittedChildTypes.size > 0)
       return denied(`child at depth ${MAX_CARD_DEPTH} must use a leaf card type`);
-    for (const dependency of input.depends_on ?? []) {
-      if (!this.store.read(dependency)) return denied(`dependency '${dependency}' does not exist`);
-    }
     const card = this.store.create({
       type: input.type,
       parent,
@@ -189,7 +185,6 @@ class AnalystCardMutationImplementation implements AnalystCardMutationService {
       bootstrap_content: input.bootstrap_content,
       created_by: operationActor(this.author),
       bootstrap_author: this.author,
-      depends_on: input.depends_on ?? [],
     });
     const propagation = reportPropagation(() =>
       propagateChange(this.store, parent, `analyst created child card ${card.id}`, this.notifyCard),

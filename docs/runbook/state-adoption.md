@@ -29,11 +29,39 @@ Source completion authorizes no migration, deployment or [destructive reset](#de
 There is no binary-only upgrade over incompatible state; once format 15 has
 been written, reverting only to a binary that requires format 14 or 13 is unsupported.
 
+## Current card history cutover
+
+The current source requires immutable card history **format 8** for ordinary
+`card-version` and `card-tombstone` artifacts. Format-7 artifacts are incompatible
+even if they declared no prerequisites. Keep earlier or mixed retained card
+history stopped: consumed incompatible selections fail, and startup does not
+inspect every predecessor or convert any of them. Repair is not an adoption path.
+Installed applicability is unknown. See the
+[7→8 source record](../architecture/durable-format-changes.md#declared-card-prerequisite-removal-2026-12-02).
+
+For incompatible state, compare the pinned source and target releases before
+choosing a separately consented [destructive reset](#destructive-reset), which
+loses generated history, or an explicitly owner-requested
+[external offline migration](#explicit-external-offline-migration), if feasible.
+Migration requires all offline gates, including a complete preserved backup and
+strict complete candidate validation. It also requires an explicit fidelity
+decision for historical declarations and the enforcement they represented.
+Do not silently remove or reinterpret those facts, or fabricate acceptance.
+Disclose unavoidable concrete loss and obtain explicit consent before effecting
+it. Retained conversation format 15 still records past tool calls and results as
+evidence; this card change alone does not require rewriting that evidence.
+
+Deliberately reconcile selected materialized or custom Planner prompts with
+explicit activation on usable inputs, and update external clients to the current
+create and inspection schemas. Source completion does not update installations,
+supply a converter or authorize migration, reset, deployment, start or Run.
+Binary-only rollback after format-8 writes is unsupported.
+
 ## Historical adoption notes
 
 The format numbers below describe their named source boundaries, not the
-current release or any installed state. Use the current conversation cutover
-above for the conversation format required by this source.
+current release or any installed state. Use the current conversation and card
+history cutovers above for the formats required by this source.
 
 **Own-assignment review applicability — workflow7**
 
@@ -174,6 +202,7 @@ GC has no elapsed deadline; interruption/lost response never authorizes replay.
 | First upgrade to a release with the WORK-01 workspace layout, or a later upgrade with old `shell` paths not yet converted | Resolve [card workspace pathname adoption](#card-workspace-pathname-adoption) before starting the matching release |
 | Valid retained state matches every selected release contract | Authorized stopped deployment; retain it, without reset or migration |
 | Current-format selector or selected body is damaged | Separately backed-up, consented [exact-target repair](#current-format-repair), where supported |
+| A consumed card selection has a recognizable artifact with an unsupported format | Remain stopped; assess [card history adoption](#current-card-history-cutover), not restoration or discard |
 | Configuration or selected prompts need an identity-preserving change | [Reconcile stopped inputs](#selected-configuration-and-prompts), then authorized new server process |
 | Participating identities or durable contracts are incompatible | Remain stopped; choose explicit [destructive reset](#destructive-reset) or owner-requested [external migration](#explicit-external-offline-migration) |
 | Publication outcome is unknown | [Stop on uncertainty](#stop-on-uncertainty); no inspection or automatic retry |
@@ -397,7 +426,7 @@ closing, scans no history and never regenerates a head.
 
 | Target | Candidate and consequences |
 |---|---|
-| Card | Exact previous head plus selected documents. Fresh head UUID, never rename prev over current. May lose latest lifecycle, queue or membership and resurrect prior state/unlink descendants. Queue-only prev may select the same broken artifact. No older search. |
+| Card | Exact previous head plus selected documents. Fresh head UUID, never rename prev over current. May lose latest lifecycle, queue or membership and resurrect prior state/unlink descendants. Queue-only prev may select the same broken artifact. No older search. A recognizable unsupported card artifact in any inspected selection refuses before a proposal; repair does not try another slot after that refusal. |
 | Record | Complete previous accepted/draft selection. Latest draft/acceptance can be lost. Healthy current is no-op; genuinely absent optional record stays absent. Record damage never permits healthy-card discard. |
 | Conversation index | Exact valid previous index. Fresh-publish it before any reported now-current tail truncation. No replacement empty history or genesis discovery. |
 | Newest conversation body | With a strict-valid index, roll back only to its immediate **wholly valid** indexed predecessor. No first-segment rollback, corrupt predecessor salvage or historical-tail truncation to qualify. |
@@ -411,6 +440,9 @@ are blockers, not permission for discovery, normalization or synthetic history.
 ### Separately confirmed card loss
 
 Only independently unusable **current AND previous card selections** qualify.
+A recognizable unsupported card artifact in either inspected selection refuses
+before a proposal; it does not count toward discard eligibility. A healthy current
+selection refuses discard without inspecting the previous slot.
 Strict ancestor membership must prove reachability; repair a broken ancestor
 separately. Non-root type is explicit operational input, not recovered evidence:
 
@@ -428,10 +460,10 @@ The procedure moves only six exact own roots wholesale into a fresh attic UUID:
 `children` or the entire namespace. Parent link/siblings, child bytes, globals,
 source/work, identity/configuration/credentials and logs are unchanged. Former
 children stay unlinked and ignored forever, count/content unknown. **Project discard
-unlinks every prior project descendant.** Other dependencies can still block start.
+unlinks every prior project descendant.**
 
 Replacement is visibly synthetic `runtime:repair` FAILED v1, fresh artifact/head
-identities, empty membership/dependencies/pending, accepted loss status, honest
+identities, empty membership/order/pending, accepted loss status, honest
 placeholders for all required bootstrap records and empty conversation indexes for
 the card's configured agent sessions.
 No metadata, old approval or requirements are recovered. FAILED prevents direct

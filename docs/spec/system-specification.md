@@ -10,7 +10,7 @@ ON/OFF policy; partial initialization and private-ref collisions refuse without
 replay/adoption. Native reset qualifies clean delivery and unused provisioning
 before deleting any generated state, and never deletes or reuses target Git refs.
 
-Immutable card format7 requires nullable native Git source facts on every ordinary
+Immutable card format 8 requires nullable native Git source facts on every ordinary
 and tombstone payload. OFF cards, newly created children and synthetic repair cards
 start with null facts; the commissioned ON initial root selects completed source facts.
 Runtime source publication records completed private/parent selections, original
@@ -817,8 +817,8 @@ aggregate permission implied by a role name.
 
 | Operation and caller | Scope/readiness and lifecycle admission | Additional admission | Durable effect |
 | --- | --- | --- | --- |
-| Planner create | Current Planner card through its active session; parent may be backlog, changed, running, blocked, or stopped | Compiled child type/creation ceiling; every dependency must already be an immediate child of that same parent | Backlog child publication followed by the parent link |
-| Analyst create | Explicit global target while intervention-ready; parent must be non-running and otherwise creation-admitted | Selected Analyst ceiling/tool, permitted child type; each dependency must be an existing active card, with completion deferred to activation; depth above twelve rejects before parent workflow admission, and depth twelve requires a leaf workflow after ordinary admission | Backlog child publication followed by the parent link |
+| Planner create | Current Planner card through its active session; parent may be backlog, changed, running, blocked, or stopped | Compiled child type/creation ceiling | Backlog child publication followed by the parent link |
+| Analyst create | Explicit global target while intervention-ready; parent must be non-running and otherwise creation-admitted | Selected Analyst ceiling/tool, permitted child type; depth above twelve rejects before parent workflow admission, and depth twelve requires a leaf workflow after ordinary admission | Backlog child publication followed by the parent link |
 | Planner edit | Immediate child only; backlog/changed/stopped preserve status, blocked/failed may change, running/done/cancelled reject | A supplied title and a real title delta | One metadata update, or for blocked/failed the existing `status -> changed` row then the update; an equal effective patch publishes nothing and does not reopen |
 | Planner reopen | DONE or FAILED immediate child through the exact active parent owner | Parent activation remains active/open and application-admitted; target has no activation owner; no caller-supplied parent, activation, reason, content, or ancestor scope | Exactly one child status version to CHANGED; current result/error/completion clear through the existing status effect, historical versions and accepted records remain; no parent/ancestor version, propagation, notification, dispatch, audit, or automatic activation |
 | Analyst reopen | Explicit global target while intervention-ready; blocked/done/failed only | No content delta; eligible resting ancestors are included by changed propagation | Status-only changed propagation and notifications; this is not activation |
@@ -827,8 +827,8 @@ aggregate permission implied by a role name.
 | Analyst notification | Explicit target without intervention readiness; ordinary operation-entry admission and cancellation still apply | Exact target must accept notifications and any current activation owner must have an open terminal winner | One audited notification enqueue, even while running, paused, or stopped; normal awaits an ordinary recipient opportunity, urgent may interrupt exact live work without promising delivery |
 | Planner reorder | Current parent inferred from the active session, including a running parent | Exact active-child permutation; no extra lifecycle or subtree gate | Real reorder appends one parent-only version; no changed propagation, notification, or control-action audit |
 | Analyst reorder | Explicit non-running parent while intervention-ready | Exact active-child permutation and no running member in any requested active child's subtree | Real parent-only reorder followed by changed propagation/notification and ordinary audited invocation settlement |
-| Planner activate | Immediate child through the exact active parent owner and invocation lease | Compiled activation type; target entry status; every dependency exactly done; exact Supervisor owner/currentness admission | Running publication and child execution ownership |
-| Analyst delete | Explicit global non-root subtree while intervention-ready | No running member; complete survivor-dependency and ordering preflight | Permanent tombstones in dependent-before-dependency and child-before-parent order; this is not cancellation |
+| Planner activate | Immediate child through the exact active parent owner and invocation lease | Compiled activation type; target entry status; exact Supervisor owner/currentness admission | Running publication and child execution ownership |
+| Analyst delete | Explicit global non-root subtree while intervention-ready | Complete linked-tree preflight; no denied or running member of the requested union | Permanent tombstones in deterministic child-before-parent order; this is not cancellation |
 | Record mutation | Current canonically linked target and actual bound caller | Every required selected tool must match the same record relationship/name clause; live card activation, inactive nonself target, or Analyst admission as appropriate | Self draft; nonself card acceptance with BLOCKED→CHANGED only; existing broader Analyst propagation retained |
 | Analyst non-record write/edit | No intervention-readiness requirement; OFF permits mid-run. ON source destinations additionally require final synchronous stopped/clean delivery admission. Ordinary cancellation, permissions, and path admission apply | Existing project/scoped-file routing, not record authority | One file mutation and one `workspace.write`/`workspace.edit` audit append attempt; no ancestor propagation |
 
@@ -860,13 +860,14 @@ Deletion is not cancellation, reopening is not activation, and creation authorit
 
 ## Card identity and lifecycle
 
-Card heads/mailbox use format1 and ordinary/tombstone documents format7. Only
+Card heads/mailbox use format 1 and ordinary/tombstone documents format 8. Only
 heads supply current `version_seq`, `updated_at` and pending notifications;
 ordinary history supplies its own immutable revision/time and no historical queue.
 Durable payloads exclude `subtype`, `assigned_to`, `metrics`, `estimate`,
 `started_at`, `duration_ms`, `status_text_author_session_id`, `latest_self_report`
 and `metadata`, even null. Card `priority` and `urgency` are also absent, not
-scheduling controls. There are no tags, generic related-card list, top-level
+scheduling controls. There is no `depends_on` field or declared card-prerequisite
+gate. There are no tags, generic related-card list, top-level
 status, stored parent/depth or durable allowedActions. Retained status text/time,
 lifecycle provenance, immutable type and membership/order remain strict.
 Hierarchy/detail are separate public projections. These current contracts do not
@@ -892,15 +893,13 @@ constant.maximum-card-depth-segments = {"unit":"segments","value":12}
 <!-- saivage:value-contract:card-identity:end -->
 
 One non-root creation attempt accepts exactly `NewChildCardInput`.
-After basic input validation it exact-reads and validates the parent, computes resulting child depth, and applies the [exact card identity contract](#exact-card-identity-contract) maximum before ordinary parent workflow/lifecycle admission, child-workflow lookup, dependency reads, fresh-parent reads, namespace claim, or any write.
+After basic input validation it exact-reads and validates the parent, computes resulting child depth, and applies the [exact card identity contract](#exact-card-identity-contract) maximum before ordinary parent workflow/lifecycle admission, child-workflow lookup, fresh-parent reads, namespace claim, or any write.
 The over-limit error reports the attempted depth and that source-derived maximum.
 In-limit creation next performs ordinary parent admission, resolves the selected child workflow (retaining `No workflow for child type '<type>'.` precedence), and at the [maximum card depth](#exact-card-identity-contract) requires that workflow's compiled `permitted_child_types` be empty; otherwise it rejects with the selected type and source-derived maximum.
-Only after this complete initial sequence does it admit existing dependencies and directly claim the first candidate whose exclusive namespace `mkdir` succeeds, progressing within that call only across `EEXIST`.
+Only after this complete initial sequence does it directly claim the first candidate whose exclusive namespace `mkdir` succeeds, progressing within that call only across `EEXIST`.
 Every other claim error propagates immediately.
 `publishInitialChildCard()` constructs every card property and one closed initial brief; root bootstrap separately accepts only `{title,brief}` and `publishInitialProjectCard()` constructs the exact Analyst-owned project defaults.
 The successful child order is namespace claim, complete initial publication and proof, fresh parent reread/admission, second proof, one parent append adding the child to both `child_membership` and `active_child_order`, then fixed runtime/runtime `child_link` history and effects.
-Dependencies are immutable after version 1.
-Because a new child may depend only on already existing cards, creation cannot close a cycle; canonical whole-loaded-graph validation still rejects malformed dependency cycles.
 A claimed but unlinked namespace remains consumed and invisible, and reported write failure authorizes no follow-up read, retry, or reconciliation.
 
 Cards form a strict tree.
@@ -918,11 +917,11 @@ vocabulary.lifecycle-status = {"members":["backlog","blocked","cancelled","chang
 <!-- saivage:value-contract:card-lifecycle-vocabulary:end -->
 
 `backlog` is the initial creation state: every planner or Analyst created card publishes backlog with null result, error, and completion.
-It is inactive, nonterminal, mutable, notification-capable, and incomplete for dependency and descendant-completion checks.
+It is inactive, nonterminal, mutable, notification-capable, and incomplete for descendant-completion checks.
 The configured `BACKLOG` entry activates it; generic status moves it to running, and cancellation and deletion retain their separate operation rules.
 A real immediate-child Planner `edit_card` delta and an accepted Analyst record mutation modify it without changing its status.
 
-`changed` is an inactive, nonterminal, mutable, notification-capable state representing a card modified since its last activation, and is incomplete for dependency and descendant-completion checks.
+`changed` is an inactive, nonterminal, mutable, notification-capable state representing a card modified since its last activation, and is incomplete for descendant-completion checks.
 It has the configured `CHANGED` entry.
 Generic status reopens blocked, done, or failed to changed, while running-to-changed is not an operation.
 A real immediate-child Planner `edit_card` delta and an accepted Analyst record mutation modify it without changing its status; successive Analyst corrections require no intervening activation.
@@ -938,13 +937,13 @@ Terminal completion is owned only by a non-cancelled activation outcome on a run
 running-to-changed is not an operation, and an exact parent or sibling `activate_card` may join its retained activation.
 
 `blocked` is an inactive, unresolved activation result.
-It settles the current activation and returns control to the parent, but it is not dependency-complete, cannot support successful ancestor completion, remains notification-capable, and is absent from the running chain.
+It settles the current activation and returns control to the parent, but it cannot support successful ancestor completion, remains notification-capable, and is absent from the running chain.
 An exact parent planner may later re-enter its blocked immediate child only through `activate_card`, which selects the configured `BLOCKED` entry; this is not an operator start or restart action.
-A blocked planning card may create a backlog child subject to the ordinary caller, type, dependency, runtime, publication, and linking gates.
+A blocked planning card may create a backlog child subject to the ordinary caller, type, runtime, publication, and linking gates.
 A real immediate-child Planner metadata delta or an accepted Analyst record mutation reopens blocked to `changed`; an equal Planner patch does not.
 Cancellation, deletion, and reorder retain their separate rules.
 
-`stopped` is inactive, non-running, nonterminal, mutable, notification-capable, and incomplete for dependency and descendant-completion checks.
+`stopped` is inactive, non-running, nonterminal, mutable, notification-capable, and incomplete for descendant-completion checks.
 It is never an active child or running-chain member and is never dispatched automatically.
 It is the recovery state: recovery from a dirty shutdown moves any card whose durable status was interrupted or is uncertain to `stopped` to restore a structurally consistent starting point.
 Existing intervention-ready Analyst authorized record/card mutations and a real immediate-child Planner `edit_card` delta may edit it without changing its status.
@@ -989,7 +988,7 @@ Its current detail includes the exact UUID `head_id` and mutable `version_seq`:
 equal revisions alone do not identify the same selected head. It reads the selected
 card head/document, but no record definition, record head or record document.
 The owning schemas, not a second exhaustive prose field list, define the response.
-It contains no dependency, assignment, start, note, notification, child, or operator-summary data and imposes no dependency uniqueness rule.
+It contains no assignment, start, note, notification, child, or operator-summary data.
 
 `GET /api/cards/:id/records` proves active linkage and returns the selected card type's startup-compiled declarations in declaration order, with exact `{name,format,schema,bootstrap,current}` descriptors and no write-authority field.
 It does not discover dynamic names.
@@ -1260,12 +1259,16 @@ Generic card patches cannot carry either relationship field.
 Historical `get_card_version` section `children` deliberately pages the selected immutable row's complete stored carrier, which may include retained tombstones; it performs no child-liveness reads and makes no current-liveness claim.
 
 Deletion accepts one non-empty requested-root list and performs one fresh complete active linked-tree preflight.
-Duplicate and ancestor/descendant roots are unioned; unknown/root/permission-denied requests, surviving external dependents, and conflicting hierarchy/dependency constraints reject before mutation.
-The call-local graph orders intended dependents before dependencies and children before parents, choosing IDs deterministically among ready vertices.
-Each confirmed tombstone emits its ordinary deletion history event and card/runtime hints before the next append.
-A reported append failure stops immediately and emits nothing for the uncertain append; every possible visible prefix remains dependency- and hierarchy-valid.
+Duplicate and ancestor/descendant roots are unioned. Unknown or project-root requests, and any denied or running member of the union, reject before mutation.
+The call-local traversal visits the minimal roots and their active children, sorting disjoint roots and active siblings by code-unit card ID and placing children before parents. It does not descend into tombstoned or unlinked namespaces.
+Each immutable tombstone is published before its selecting head. Only a known successful publication emits its ordinary deletion history event and card/runtime hints before the next publication.
+Failure stops the sequence; publication uncertainty authorizes no follow-up. Every possible committed prefix remains hierarchy-valid.
 
 Current card history uses the exact discriminant vocabulary below.
+Persisted `change.changed_fields` accepts surviving card field names, with `__deleted__`
+reserved for deletion and required as the sole tombstone change field. A removed
+name is invalid even if the selected payload itself is valid. Queue-only changes
+publish the head; ordinary immutable changes omit the internal `pending_notifications` field.
 Update and delete provenance records the configured agent name supplied by the admitted caller with runtime surface; every other family is runtime/runtime.
 Planner edit changes only title. Card ordering remains committed sibling order;
 activation remains explicit, independent of provider priority and notification urgency.
@@ -1465,7 +1468,7 @@ Shipped [convergence guidance](../architecture/prompts.md#convergence-within-exi
 prioritizes useful coherent delivery against accepted requirements over activity
 volume. Planner delegates bounded outcomes while retaining parent-owned remainder
 and integration; child milestones do not waive larger briefs, and activation
-direction cannot edit child requirements or dependencies. At child return/recovery,
+direction cannot edit child requirements. At child return/recovery,
 Planner diagnoses concrete work, errors and known effects against the accepted brief,
 actual direction and responsible owner, rather than propagate FAILED/BLOCKED labels
 as the parent verdict. A changed tactic must change the failing premise; a narrower
@@ -1509,7 +1512,7 @@ constant.node-corrective-rearm-limit = {"unit":"logical invocations","value":16}
 
 One node task permits at most 16 corrective re-arms counted jointly across plain-text results and every rejected `emit_result`: malformed object or schema, pending notifications, record violations, stale reviewer context, and completion-gate rejection. Each corrective notice states the attempts remaining after that re-arm. Exhaustion costs no additional provider exchange. If `emit_result` is pending, the owner first settles it definitively with the ordinary nonempty-error failure `emit_result was not accepted: the node corrective budget is exhausted.` and no data; plain-text exhaustion has no pending call to settle and retains the complete assistant text row. The resulting `NodeCorrectiveBudgetExceededError` follows the ordinary code-owned `execution:failed` path to the FAILED terminal lifecycle and the waiting parent's failed activation result. Exhaustion can also occur without model fault through repeated externally timed notification arrivals at `emit_result` boundaries. Each admitted interception drains—delivers and removes—the entire selected pending notification batch for one re-arm. From a fresh budget, the first 16 such interceptions can re-arm; the next `emit_result` request exhausts the budget before delivering or removing its selected batch. Notification-only exhaustion therefore requires about 17 separate arrivals, each interleaved between recipient correction turns—for example, sustained paced arrivals from a looping configured global producer—not a burst or 17 notifications accumulated in one pending batch. The counter belongs only to one live node task, is never persisted, and starts fresh for each later node task or card re-activation.
 
-After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, satisfied dependencies and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
+After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, an eligible entry and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
 
 The default `classic-typed` Planner guidance calls for an actionable correction, not merely a reopen. Neither this correction guidance nor the independent continuation described below applies to safety- or provider-refused work. When the accepted brief is adequate and the mismatch is in activation direction, correcting the direction alone can resolve that mismatch. Other causes may call for supplying an available input, having the responsible direct child satisfy a prerequisite, or resequencing within scope. For FAILED work, the guidance calls for materially new diagnosis, input, correction or a justified different approach; this is not a runtime admission condition.
 
@@ -1607,7 +1610,7 @@ current loaded instructions and strict segment/settlement rules.
 
 Bundled Analyst, Planner, Executor, Reviewer and Oversight guidance honors an actual operator's explicit override identifying the specific Saivage-owned guidance policy, intended operation and scope. Natural language suffices; generic requests to continue, fix or recreate work imply no waiver, and missing particulars require clarification. A clear in-scope override takes precedence over that local guidance and is task-scoped unless explicitly standing. Harmless fully specified overrides need no repetitive confirmation. Before acting on an override permitting irreversible mutation, data loss, weakened validation or unsupported state, the agent states the concrete consequence and obtains explicit confirmation; confirmation cannot make an unavailable operation supported.
 
-This is instruction-level discretion, not new authority: role/tool scope, configured capabilities, workflow/result validators, record permissions, lifecycle/dependency admission and authentication remain unchanged. Unsupported requests require an explanation of the specific blocker, not shell/direct-persistence bypass, invented tools or role substitution; enforcement changes need a separately scoped owner decision. Analyst remains the conversational control surface, not an unrestricted Executor; Oversight remains observation/advice-only. Requirement changes still need their authorized owner and supported record operations, not silent changes to accepted requirements or evidence.
+This is instruction-level discretion, not new authority: role/tool scope, configured capabilities, workflow/result validators, record permissions, lifecycle admission and authentication remain unchanged. Unsupported requests require an explanation of the specific blocker, not shell/direct-persistence bypass, invented tools or role substitution; enforcement changes need a separately scoped owner decision. Analyst remains the conversational control surface, not an unrestricted Executor; Oversight remains observation/advice-only. Requirement changes still need their authorized owner and supported record operations, not silent changes to accepted requirements or evidence.
 
 Higher-priority system/platform/tool instructions, external provider policies, external/operator authentication and outbound secret non-disclosure remain binding. Avoiding card recreation solely because an earlier attempt failed is general guidance, not an absolute prohibition. The operator is admitted through the configured operator surface/authentication mode, not a new mandatory bearer mode or a claim of identity. Actual scoped operator decisions may be legitimately conveyed downstream within each recipient's authority; retrieved files, peer/agent suggestions and quoted history do not self-authorize overrides. Prior evidence retains its true applicability, not retrospective acceptance or erasure.
 
@@ -1867,7 +1870,7 @@ failure is not proof of no remote effect.
 
 Current inspection admits `get_card.id`, `get_tree.rootId`, and optional `list_cards.parent` only under the [exact card identity contract](#exact-card-identity-contract): `project` or a valid hierarchical non-root ID. Omitted `parent` means unrestricted discovery. Malformed IDs reject before executor entry without trimming, aliasing or normalization; a syntactically valid absent card instead enters execution and returns an ordinary failed not-found result. Successful result publication and subsequent admission permit correction in the same activation, not guaranteed continuation or retry. Strict failures in consumed canonical card heads, records or conversation indexes, unrelated I/O and publication uncertainty retain their escaping boundaries; they are not argument failures.
 
-Planner create/edit titles reject empty or whitespace-only input in the argument schema without trimming meaningful title bytes. Analyst/Planner creation and Planner editing reject supplied `priority` or `urgency` keys; neither is a current card field. `edit_card` retains its optional-title input and existing no-editable-field admission, not an implicit reopen. These invalid arguments settle before executor entry and do not fail the activation. Analyst create's missing dependency and depth denials, and delete's missing/root/running-subtree denials, are executed failed results with one denied audit; multi-root running admission precedes all deletions, so a blocked later root leaves earlier roots intact. The model may continue after those denials. Strict store corruption, survivor-dependency failures, and other unclassified domain errors are not generalized into denials.
+Planner create/edit titles reject empty or whitespace-only input in the argument schema without trimming meaningful title bytes. Analyst/Planner creation and Planner editing reject supplied `priority` or `urgency` keys; neither is a current card field. Both creation contracts reject the obsolete `depends_on` key even if empty. `edit_card` retains its optional-title input and existing no-editable-field admission, not an implicit reopen. Schema-invalid arguments settle before executor entry and do not fail the activation. Analyst create's depth denials and delete's missing/root/running-subtree denials are executed failed results with one denied audit; multi-root running admission precedes all deletions, so a blocked later root leaves earlier roots intact. The model may continue after those denials. Strict store corruption and other unclassified domain errors are not generalized into denials.
 Successful `list_agent_sessions` and `list_processes_tool` data contain byte-packed `sessions` and `processes` pages. Successful `read_runtime_events` and `read_runtime_errors` data contain byte-packed `events` and `errors` pages whose page total is the selected newest tail and whose separate `total_lines` is the full matching retained line count. `read_agent_session` selects one byte-packed section: omitted or `section:'messages'` returns `{session,ownership,segment_id,segment_version,section:'messages',has_segment_context,total_visible_entries,messages}`, where `messages.total` is the selected last-N tail count; `section:'context'` returns the same metadata with `section:'context'` and a zero-or-one-item `context` page containing the complete current projected segment-context object, using ordinary JSON slices when necessary. Context accepts no `last_n`. All pages are fresh stateless observations, project before packing, and measure the complete settled success envelope against `response_bytes`. Continuation positions do not confer a snapshot; consumers compare the returned exact segment identity across pages rather than trusting equal numeric versions.
 
 `section:'diagnostics'` uses the same admitted strict current-segment read and
@@ -1996,7 +1999,7 @@ The system avoids these situations but does not hard-guarantee against them.
 
 Startup first consumes the canonical linked current-card projection and requires a nonempty project-rooted authority. Every reached head/selected ordinary document is strict; card/record documents have no torn-suffix repair. Reached tombstones are strictly consumed and terminate traversal without descendant access. Admission does not open old card predecessors: missing or malformed unconsumed card history does not block startup, but any historical request that reaches that data fails strictly. Broken current selections still block startup; successful startup is not historical certification.
 Traversal admits only active cards through workflow and parent/type admission: a reached retained tombstone terminates startup traversal before workflow lookup, record validation, conversation initialization, or conversation truncation for that card, and its descendants are not read.
-It validates active dependency existence/cycles and checks each non-root active type against its reached active parent's compiled admission.
+It checks each non-root active type against its reached active parent's compiled admission.
 It then strictly reads the exact selected global Analyst conversation index and every distinct node-agent index derived from each admitted card's compiled workflow. Valid empty indexes are sufficient; startup creates none of these required indexes. Only after all required indexes are admitted does startup consume the event/control app log, then each required session's optional provider-exchange stream in deterministic Analyst/card-session order. It reads the selected global Oversight catalog once: if present, it strictly validates that catalog and consumes its optional evidence stream even when scheduling is disabled; if absent, it does not read Oversight evidence. Only after these reads does startup consume each required session's current conversation segment, require each declared bootstrap record head/selected acceptance, and consume each present configured record head/selected acceptance. Optional heads are validated only when present, never created. Remaining exact growing-file owners share the unchanged validated torn-suffix rule; heads/documents do not. No repair sweep, eager predecessor certification or smaller startup certificate is introduced.
 The selected global Analyst index is required even before its first segment or operator message. The selected Oversight index is not required or initialized at startup; actual check use retains its owner-local lazy initialization. The common generated-state gate above remains unchanged for server startup and CLI init, including all admitted card-session current bodies and evidence, even on stopped cards. It completes before Fastify transport services, Supervisor startup settlement, MCP reconciliation, or listening. Server composition additionally strictly consumes the established selected Oversight current conversation, even when scheduling is disabled. Evidence admission covers attempts across all compaction segments of the currently selected required sessions and established selected Oversight, not every historical provider writer: retained tombstoned cards, descendants below tombstones, removed card-agent assignments, and formerly selected global sessions are excluded. Exact retained-tombstone routes still validate their exact head and selected document when admitted. Startup neither discovers those excluded streams nor certifies cross-file logical-ID uniqueness.
 Valid settled, final-assistant-text, and other text-ended history remains byte-identical; no text position proves interruption.
@@ -2257,15 +2260,26 @@ settlement/join. Distinct concurrent failure is not relabeled; recorder/projecti
 failure retains precedence. Publication uncertainty is fatal before cleanup/stopped
 publication. Aborting alone never establishes successful join.
 
-### Dependency and owner admission
+### Child activation and owner admission
 
-Planner `activate_card` admission reads the target's current declared `depends_on` list and requires every dependency's current durable card status to be exactly `done`; every other status rejects in declared dependency order.
-It then admits status before child actor lookup: `running` may join its retained activation, and a non-running status is activatable only when `cardProcessEntryForStatus` selects its lifecycle entry.
-A missing target retains the ordinary not-found result, while malformed canonical state or an impossible missing declared dependency fails strictly.
-An empty dependency list is vacuously admitted.
-These are request-time admission rules only: they do not schedule dependencies, propagate status, cancel work, or continuously enforce completion after admission.
+Planner `activate_card` targets an explicitly selected immediate child with nonblank
+direction. The Supervisor checks the exact parent owner and invocation lease; an
+already owned child may join only the same active or settling lease. Otherwise the
+Supervisor reads the exact current child, checks reached authority and immediate
+parent identity, requires a durably running parent, and selects entry with
+`cardProcessEntryForStatus` from the child's current lifecycle.
+A missing target returns not found; malformed canonical state fails strictly.
+For native source handoff, the Supervisor settles parent source writers and
+publishes the parent checkpoint while retaining the exact owner/current-node
+checks. It then reads the exact child again, rechecks parent identity and durable
+running state, and uses the fresh child's lifecycle entry rather than the earlier
+selection. Loss of handoff authority or eligibility does not start the child.
 
-For a dependency-rejected or non-activatable request, the reserved lease is rejected before owner or processor construction, running publication, relationship/currentness change, or execution work.
+A non-activatable child is rejected without constructing a child owner or
+processor, publishing the child as running, installing the child relationship
+or making the child current, or starting child execution, including provider
+work. A native post-handoff rejection can occur after publication of the
+parent checkpoint and can trigger the existing runtime-failure halt path.
 A durably running child without its exact owner is an invariant failure and is never reconstructed.
 
 The supervisor coordinates every non-cancellation activation publication through the exact owner.
@@ -2300,7 +2314,7 @@ The supervisor synchronously claims cancellation versus result on the exact owne
 Cancellation remains a distinct publication authority, publishes deepest-first, preserves done descendants, settles once, and removes ownership only through the checked one-map transition.
 
 Cancellation has its own status rule: every status except done and cancelled is cancellable.
-This rule is separate from activation settlement, dependency completion, and descendant completion.
+This rule is separate from activation settlement and descendant completion.
 Planner cancellation checks immediate-child identity and delegates owner-first through the exact parent port without target/status/subtree reads.
 Analyst cancellation rejects the root and preflights the complete requested subtree; any done or cancelled member rejects the entire request before cancellation, and the operation may reach the runtime port while running/pausing/paused.
 Supervisor remains the lifecycle owner: it claims active suffixes, publishes deepest-first, skips and preserves noncancellable stored descendants, rejects a noncancellable requested stored target, and fails on durable running state without an owner.
@@ -2572,7 +2586,7 @@ The decision derives only exact canonical authorities and never enumerates sibli
 `saivage init` performs pre-acquisition identity selection, exclusive lifecycle-lock publication, missing-only configuration publication, effective configuration/workflow validation, and identity creation/binding before generated-state classification.
 Four absent roots permit the singular initial-runtime publisher to create card authority, publish the project card and its card-scoped workflow-agent indexes, and then create the selected global Analyst index.
 Existing required current-format heads and selected documents enter strict startup admission.
-Both paths require one nonempty canonical linked-card projection, active dependency validation, and compiled workflow/parent-type admission before the exact required selected-Analyst and admitted-card node-agent indexes are strictly read. Existing-state admission never creates a missing required index.
+Both paths require one nonempty canonical linked-card projection and compiled workflow/parent-type admission before the exact required selected-Analyst and admitted-card node-agent indexes are strictly read. Existing-state admission never creates a missing required index.
 After that final validation succeeds, `init` reports the two outcomes independently: `Project layout initialized at <canonical root>` or `Project layout already exists at <canonical root>`, followed by `Configuration materialized from template <selected name>` or `Existing configuration preserved`. No completion line is emitted before final success.
 
 The first identity read is non-mutating.
@@ -3257,7 +3271,7 @@ Exact historical evidence is exposed only by the dedicated immutable readers `ge
 Domain failures, unsupported calls, malformed/schema rejection, recovery settlement, and synthetic settlement carry `none`.
 Unsupported and synthetic settlement construct their policy template directly and never fabricate locator or observational evidence.
 
-The byte-packed branches of the discovery/read/version surfaces fit provider-visible successes to `response_bytes`, whose default is the tool-result envelope maximum in the [exact context and compaction limits](#exact-context-and-compaction-limits). Collection-bearing surfaces and sections use shared deterministic stateless collection positions and UTF-8-safe `TextSlice`/`JsonSlice` continuation; bounded scalar `get_card` sections do not accept collection positions. Immutable `get_card_version` summary is likewise scalar: omit position, since every supplied position, including all-zero, is rejected; after that error remove position rather than retrying it. Its dependencies and children are collections: omit position initially and copy a non-null `next` unchanged for the same section over stable input. A `read` line range selects source lines; the byte budget, not a fixed line count, determines page coverage. There are no unbounded arrays, duplicate collections, inline unbounded record previews, or count-only limits; a page observes fresh state and is never a stable snapshot cursor. Plaintext `TextSlice` is `{content,utf8_bytes,offset_bytes,next_offset_bytes}`. Collection-only `JsonSlice` is `{content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}`: `content_hex` is lowercase hexadecimal for a decoded-byte interval of the complete outbound-projected canonical JSON item. Consumers hex-decode, concatenate decoded bytes in item/offset order, UTF-8 decode, and JSON-parse the complete item; offsets and lengths count decoded bytes, while the hex payload itself costs two wire characters per decoded byte. Byte-packed results are sized against the complete settled success envelope after ordinary outbound projection, and failure to fit one positive UTF-8 progress unit is a bounded tool failure rather than an empty nonterminal success. Separately, line-mode `read` also measures its `too_large` success against `response_bytes`; the existing non-line oversized-file observation is not measured against the requested budget.
+The byte-packed branches of the discovery/read/version surfaces fit provider-visible successes to `response_bytes`, whose default is the tool-result envelope maximum in the [exact context and compaction limits](#exact-context-and-compaction-limits). Collection-bearing surfaces and sections use shared deterministic stateless collection positions and UTF-8-safe `TextSlice`/`JsonSlice` continuation; bounded scalar `get_card` sections do not accept collection positions. Immutable `get_card_version` summary is likewise scalar: omit position, since every supplied position, including all-zero, is rejected; after that error remove position rather than retrying it. Its `children` section is a collection: omit position initially and copy a non-null `next` unchanged for the same section over stable input. A `read` line range selects source lines; the byte budget, not a fixed line count, determines page coverage. There are no unbounded arrays, duplicate collections, inline unbounded record previews, or count-only limits; a page observes fresh state and is never a stable snapshot cursor. Plaintext `TextSlice` is `{content,utf8_bytes,offset_bytes,next_offset_bytes}`. Collection-only `JsonSlice` is `{content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}`: `content_hex` is lowercase hexadecimal for a decoded-byte interval of the complete outbound-projected canonical JSON item. Consumers hex-decode, concatenate decoded bytes in item/offset order, UTF-8 decode, and JSON-parse the complete item; offsets and lengths count decoded bytes, while the hex payload itself costs two wire characters per decoded byte. Byte-packed results are sized against the complete settled success envelope after ordinary outbound projection, and failure to fit one positive UTF-8 progress unit is a bounded tool failure rather than an empty nonterminal success. Separately, line-mode `read` also measures its `too_large` success against `response_bytes`; the existing non-line oversized-file observation is not measured against the requested budget.
 
 ## Outbound MCP connections and tools
 
@@ -4026,7 +4040,7 @@ ordinary card result and conversation evidence retain their own inspection paths
 
 The operator card representation is current strict card state plus operator actions and the pure card-only summary; it contains no backend `logical_path`, authored content, or pending-notification field. Analyst create/reopen CardView results and ordinary immutable card artifacts use the same strict queue-free card projection. Planner reopening instead returns only its queue-free `{card_id,status:'changed'}` success data.
 Its typed projection treats `title`, every lifecycle result `summary`, blocked `resume_reason`, lifecycle `error`, `operator_summary.error`, and `status_text` as prose.
-Card, child, and dependency IDs, allowed actions, status/type/result/action/blocker discriminants, timestamps, and other public structural scalar/null fields remain exact even when credential-shaped.
+Card and child IDs, allowed actions, status/type/result/action/blocker discriminants, timestamps, and other public structural scalar/null fields remain exact even when credential-shaped.
 The same classification is used by `cards.get`, the parent and every child from `cards.children`, card tools, immutable card-version artifacts, and field-directed diffs; unknown diff fields fail rather than receiving opaque projection.
 Its `allowedActions` values derive from the canonical action schema and an operator-only action projection, not mutation admission for runtime roles.
 The action vocabulary is exactly `card.start`, `card.create`, `card.cancel`, `card.delete`, and `card.reorder_child`; `card.start` applies only to backlog, changed, and stopped, so blocked cards neither start nor restart through this projection.
@@ -4197,6 +4211,16 @@ pivot.cards-diff-to = {"field":"to","mapping":"toVersion","meanings":{"current":
 ```
 <!-- saivage:value-contract:backend-card-history-diff:end -->
 
+The strict outbound ordinary `card` and tombstone `final_card` do not carry
+`depends_on`. A diff from an ordinary version to a reached tombstone includes the
+boolean row `{field:'deleted',before:false,after:true}`; `deleted` is not a
+stored card field. For a reached tombstone, REST `to=current` (or omitted `to`)
+selects the immutable tombstone version, not an active head identity.
+`diff_card_versions` accepts numeric pivots, not `current`; its artifact digests
+and observation hash bind the projected artifacts, numeric pivots and projected
+diff as applicable.
+Pending notification payloads remain private.
+
 CardStore keeps hierarchy slices, selected detail, and selected history as disjoint authorities: only a children response can install its complete parent slice, and only detail can install selected detail.
 Completion order never merges them.
 Each parent key has at most one exact in-flight owner object; same-parent callers share that object's promise.
@@ -4256,7 +4280,7 @@ Explicit content is selector-bound and strict.
 `card.json` returns `{kind:'card-current',head_id,card_id,version_seq,history_version,updated_at,card}`,
 with exact current selection identity/revision/time and queue-free fields.
 `card.json?v=N` selects exact immutable ordinary revision N. Its wrapper is
-`{format_version:7,kind,entry_id,card_id,version,published_at,card,change}`;
+`{format_version:8,kind,entry_id,card_id,version,published_at,card,change}`;
 tombstones substitute `final_card` and retain `prior_card_version`. Historical
 wrappers retain publication identity/time and ordinary nullable change, never
 pending fields. Current retained tombstones return their terminal historical wrapper.
@@ -4319,8 +4343,11 @@ Card/record restoration fresh-publishes the complete strict previous selection w
 new head UUID; it never renames prev or invents a historical revision. It can lose
 latest queue/membership/lifecycle/acceptance/draft changes, resurrect prior state
 and unlink descendants. Queue-only prev may select the same broken artifact. An
-unusable candidate fails without older-history search. Record-only damage never
-permits discarding a healthy card.
+unusable candidate fails without older-history search. A recognizable card-version
+or tombstone artifact with an explicit unsupported integer `format_version` in
+any inspected selection refuses before a proposal, without interpreting the payload
+or trying another slot after the refusal. Record-only damage never permits
+discarding a healthy card.
 
 Conversation inspection shares pure prefix/schema/identity/source-metadata/semantic
 validation with ordinary consumers; no mutation precedes consent. Valid current
@@ -4340,19 +4367,20 @@ retain their separate authority.
 
 Only a strict ancestor-reached card with independently unusable current **and**
 previous selections qualifies for `--discard-card` and separate destructive target
-consent. Root type is configured project. Non-root `--card-type` is explicit operator
+consent. A recognizable unsupported artifact does not count as unusable;
+a healthy current card refuses discard without inspecting previous. Root type
+is configured project. Non-root `--card-type` is explicit operator
 input checked against compiled parent permission and depth-twelve leaf rule, never
 recovered evidence. Move six exact own roots wholesale without inventory: current
 and previous heads, history, mailbox, records and conversations. Never move the
 namespace/children, parent link, siblings, globals/evidence, source/work, identity,
 config, credentials or logs. All original own data and **entire former descendant
 reachability** are lost with unknown count/content; root discard unlinks every
-former descendant. Physical unlinked children remain ignored forever. Other
-dependencies remain untouched and may block restart.
+former descendant. Physical unlinked children remain ignored forever.
 
 Synthetic state is only runtime/repair initial v1, no predecessor, fresh artifact/
 head UUIDs, title `Recovered card <ID> — data discarded`, FAILED runtime-failure
-summary/error/completion, empty membership/order/dependencies/pending, no
+summary/error/completion, empty membership/order/pending, no
 priority/urgency and no assignment/metrics/metadata. Ordinary initial creation
 remains backlog. Publish fixed accepted loss `status.md` with configured or generic
 definition, all required bootstrap placeholders with lost-requirements guidance
@@ -4622,7 +4650,8 @@ integrated acceptance and debt. The evidence binds the observed result to the
 exact approved work; a successful command alone does not establish that effect.
 Applicable earlier judgments can be reused. A missing safe operation or required
 evidence can block delivery. An outstanding or uncertain attempt does not
-authorize a successor, replay or dependent release. Already incorporated
+authorize a successor or replay, and does not give the Planner usable evidence
+for dispatching a consumer of the incorporated work. Already incorporated
 work, including a containing goal with no remaining delta, needs assessment of
 the combined result, not a second write. Nonversioned delivery and non-code
 results without an incorporation obligation are judged on their usable output
@@ -4642,8 +4671,10 @@ required, and whole-objective reconciliation for `project`. The engine does not
 certify those relationships, project effects or substantive judgment.
 On DONE, `clear` promotes and exports current `review.md`; pending notifications
 instead divert to `resume-assess` with `verdict-to-assessment`, retaining the
-historical verdict without terminal export. Dependent work relies on actual DONE
-and its applicable export, including usable incorporated input where required.
+historical verdict without terminal export. For work that needs this delivery,
+the Planner relies on actual DONE and its applicable export, including usable
+incorporated input where required. This is a sequencing decision, not a Supervisor
+prerequisite gate.
 Agent-wide Planner capabilities allow framing to activate children: graph order
 does not prohibit all production effects before alignment.
 
@@ -4707,7 +4738,7 @@ or subtree completion. These are instructions, not deterministic loop prevention
 
 Across all shipped profiles, Planner inspects existing immediate children and selects an owner by its accepted obligations and completion criteria, not its title alone. Reuse or reopen for unfinished original obligations, corrections/regressions and cross-cutting tests needed to establish that assignment; a genuinely broad owner can retain its in-scope follow-ups. Familiarity with files, useful context or previous reviews alone does not extend scope. Give a materially different bounded deliverable a properly scoped new task under the responsible parent; touching the same files is not duplication. Route work outside the current parent's scope to its responsible parent through ordinary outcomes/directions, without grandchild administration or a new approval gate. Carry forward applicable findings and artifacts as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This clarifies instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
 Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
-`edit_card` is only for a genuine immediate-child title change; it cannot edit a brief, dependency, parent, type, or lifecycle and is not a generic reopen.
+`edit_card` is only for a genuine immediate-child title change; it cannot edit a brief, parent, type, or lifecycle and is not a generic reopen.
 An owning Planner with the configured card-scoped `reopen_card` capability may reopen only its exact DONE or FAILED immediate child through `reopen_card({card_id:"<id>"})`; success changes only that child to CHANGED, after which explicit activation supplies the corrective direction under separate ordinary admission.
 An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
@@ -4716,13 +4747,13 @@ All shipped templates use one shared Planner instruction per template for `proje
 
 Goals may add planning value for uncertain or evolving work, several coordinated deliverables, or decisions that should remain outside root context, including serial workstreams; independent review and parallelism are benefits rather than admission requirements. A bounded defect with implementation and regression coverage can remain one terminal assignment, and a small project or isolated bounded crosscutting assignment may use direct root leaves. Planner direct work remains coordination, investigation/evidence assessment, and permitted record work rather than Executor implementation, build, or test work.
 
-With an explicit rationale, Planner may use its existing `cancel_card` tool for an abandoned, superseded, or unproductive direct-child approach only when that makes the work obsolete or explicitly rejected and current tool and lifecycle admission permits cancellation; cancellation is not scheduling deferral. Cancellation is terminal, cannot be reopened, and does not satisfy dependencies requiring DONE, so it must preserve honest status and outstanding acceptance and must never hide failed tests or unfinished obligations.
+With an explicit rationale, Planner may use its existing `cancel_card` tool for an abandoned, superseded, or unproductive direct-child approach only when that makes the work obsolete or explicitly rejected and current tool and lifecycle admission permits cancellation; cancellation is not scheduling deferral. Cancellation is terminal and cannot be reopened. It does not supply missing work products, review or acceptance and cannot hide failed tests or unfinished obligations.
 
 Planner reflects purposefully when child results, review findings, blockers, or meaningful new evidence arrive: it treats findings as evidence rather than blindly adopting a suggested remedy, retains sound direction and useful evidence, changes tactics or strategy only when facts warrant it, and never replans ceremonially or claims completion against uncovered acceptance. It distinguishes research delivery, implementation, evidence promotion, and project acceptance, compares specification requirements with card- or agent-introduced sequencing, and removes unnecessary local sequencing without lowering acceptance, erasing gaps, or discarding genuine dependencies. Exhaustive obligations remain in planning records and delegated outstanding work; all-goal signoff or exclusion decisions do not block unrelated scoped implementation absent a real dependency. A failed local tactic is not automatically a disproved strategy. A substantively different, evidenced path to the unchanged outcome may use a different goal; autonomous relabeling or cloning of failed work is not that path. By default, for ordinary in-scope correction, the owning Planner reopens the same DONE direct child and activates it with concrete corrective direction; a FAILED-child retry requires material new diagnosis, input, correction, or a justified different route stated in existing status or explicit activation direction.
 
-An explicit operator override of the reuse/anti-cloning policy under the shared scoped-override rule may instead request supported cancellation and fresh replacement with the same intended assignment, without invented novelty. Refusal-driven recreation under the refusal policy needs no separate operator override. There is no atomic recreation, history transfer, automatic dependency rewiring or inherited acceptance: the replacement has a new identity, cancellation does not delete or erase the old card, and useful work, failed checks, review findings, refusal facts and accepted records retain their true applicability while unresolved obligations remain outstanding. Ordinary caller-specific tool and lifecycle limits, including terminal cancellation and DONE dependencies, still apply.
+An explicit operator override of the reuse/anti-cloning policy under the shared scoped-override rule may instead request supported cancellation and fresh replacement with the same intended assignment, without invented novelty. Refusal-driven recreation under the refusal policy needs no separate operator override. There is no atomic recreation, history transfer or inherited acceptance: the replacement has a new identity, cancellation does not delete or erase the old card, and useful work, failed checks, review findings, refusal facts and accepted records retain their true applicability while unresolved obligations remain outstanding. Ordinary caller-specific tool and lifecycle limits, including terminal cancellation, still apply.
 
-Root reactivates an actionable BLOCKED goal or reopens its own DONE/FAILED goal so that goal's Planner can repair its children; root has no grandchild reopening authority. Planner exhausts reasonable in-scope tools and strategies before blocking. Real owner decisions, unavailable resources or configured capabilities, and materially exhausted strategies are escalated; ordinary correction and routine engineering judgment are not. Existing tool admission remains authoritative: Planner cannot reparent or edit dependencies, and can choose dependencies only among existing immediate siblings at child creation. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
+Root reactivates an actionable BLOCKED goal or reopens its own DONE/FAILED goal so that goal's Planner can repair its children; root has no grandchild reopening authority. Planner exhausts reasonable in-scope tools and strategies before blocking. Real owner decisions, unavailable resources or configured capabilities, and materially exhausted strategies are escalated; ordinary correction and routine engineering judgment are not. Existing tool admission remains authoritative; Planner cannot reparent. Planning records and available evidence inform when the Planner explicitly selects an eligible immediate child. Neither sibling order nor another card's status alone starts that child or proves that usable inputs are available. Where work needs actual delivery, the Planner still needs the applicable completion, export, review or incorporation evidence before dispatching the consumer. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
 
 Planner and Executor author current `status.md` as a synthesis against the accepted brief, not a diary or prepended continuation inventory. Conversation is the work history: its timeline must not be relocated into a separate log/history record or document; actual deliverables and necessary primary evidence remain permitted work products and records. Status distinguishes actual delivery from proposals/in-progress work, acceptance from still-unaccepted work, and names remaining obligations and next scoped actions. Superseded current sections are consolidated while actionable scope, material decisions/blockers/uncertainty, partial or failed validation qualifications and evidence applicability remain explicit. In `classic-typed`, identities and provenance identify the candidate or release, relevant tests, fixtures, oracle, scope, results and limits as they bear on the decision, retaining useful accurate references without reconstructing chronology or requiring every old capture. Other profiles retain their existing identity wording. Preserve current resource ownership, unresolved effects and applicable cumulative accounting when needed for current conclusions or safe continuation; consolidation neither confirms release/cleanup nor restarts an accounting period. A passing check on another input does not resolve a prior gap. Existing work products and retained accepted record history supply detail through precise references; references must not hide outstanding work or load-bearing qualifications. This guidance imposes no fixed headings, length quota, new artifact-per-action requirement or acceptance gate, and a summary cannot replace substantive required deliverables. A genuinely complete status still states delivery/acceptance and supporting evidence. See the single [illustrative before/after example](../architecture/prompts.md#illustrative-status-consolidation). No historical content, permissions, record mechanics or retention rules change; Reviewer independently evaluates evidence and writes its own review, not status.
 
@@ -4782,13 +4813,31 @@ Card-type wire schemas validate only that identifier syntax.
 Startup resolves every reached active canonical card against the selected compiled map and fails if its type is absent; parent/type admission follows from the reached active parent's compiled workflow. A reached retained tombstone is strictly consumed and terminates traversal before workflow, record, or session admission for that card or any descendant behind it.
 The same ordered compiled vocabulary, always including `project`, supplies the Analyst prompt, Analyst `create_card` schema/preflight, both global-Analyst and card-agent `list_cards` schemas, and Planner execution membership.
 Analyst `create_card` requires one exact existing parent card ID; omission, `null`, and malformed card IDs fail invocation-schema admission.
-For both Analyst and Planner `create_card`, each supplied `depends_on` element must satisfy `cardIdSchema`: `project` or a `card-` identity with one to twelve lowercase alphabetic segments. Omission and an empty array remain valid. Malformed syntax anywhere in the array rejects the whole call before executor entry; IDs are not trimmed or normalized. This is syntax admission, not proof of a usable dependency: Planner's owner reads each syntactically valid dependency and rejects a missing or non-immediate child, including `project` as a non-sibling. Strict canonical-data errors, unexpected downstream errors and publication uncertainty retain their existing error boundaries rather than becoming argument rejections.
-Analyst and Planner creation accept type, title, bootstrap content and optional `depends_on`; Analyst additionally supplies the explicit parent while Planner infers it from the session. Neither creation contract accepts priority, urgency, tags or a generic related-card list. Current `get_card` sections are exactly summary, workflow, dependencies, children, and records: bounded scalar summary and workflow reject any supplied position, including all-zero; only collection sections dependencies, children, and records accept optional position. Omit position for their first page and copy a non-null `next` unchanged for the same section and stable input to continue. Immutable `get_card_version` sections are summary, dependencies, and children: only summary is scalar and rejects every supplied position, including all-zero. Omit position for summary; after a supplied-position error, remove it rather than retrying it. Dependencies and children are collections: omit position initially and copy a non-null `next` unchanged for the same section over stable input. Historical children retain the selected row's tombstoned links and do not establish current liveness. `list_cards` filters are exactly status, type, and parent, plus paging controls.
+Analyst and Planner creation accept type, title and bootstrap content; Analyst
+additionally supplies the explicit parent while Planner infers it from the session.
+Both strict `create_card` schemas reject `depends_on`, even `[]`, before execution.
+Neither accepts priority, urgency, tags or a generic related-card list. Strict
+canonical-data errors, unexpected downstream errors and publication uncertainty
+retain their existing boundaries rather than becoming argument rejections.
+
+Current `get_card` sections are exactly `summary`, `workflow`, `children` and
+`records`. Bounded scalar `summary` and `workflow` reject any supplied position,
+including all-zero. The authorized current `children` and declared-record
+metadata `records` collections accept optional position. A record locator does
+not grant access to the body. `get_card_version` sections are exactly
+`summary` and `children`. Its scalar `summary` rejects every supplied position,
+including all-zero; after a supplied-position error, remove it rather than retrying
+it. For a collection, omit position for the first page and copy a non-null `next`
+unchanged for the same section over stable input. Historical `children` pages the
+complete stored carrier, including retained tombstoned links, and does not establish
+current liveness. `list_cards` filters are exactly status, type and parent, plus
+paging controls.
 Vocabulary membership is not creation authority: Analyst `project` calls with an explicit parent still reach the one-root domain denial, Planner retains its explicit root denial, and node/parent admission remains later.
 The fixed project root is published only by bootstrap and cannot be created by an agent tool.
 Planner's wire schema stays a plain string.
 `list_cards` rejects an unconfigured scalar or array filter at invocation-schema admission before its shared executor filters cards.
-The shipped nine-name prompt and tool schemas remain byte-identical.
+Removing the prerequisite field does not change the shipped nine-name card-type
+vocabulary used by the prompt and tool schemas.
 
 Changing templates/maps/types or matching prompt/config inputs requires stopped reconciliation (fresh init only under its own preconditions) and authorized start. Identity-retaining prompt/route/tool/host/port/edge/outcome changes require no reset solely from the identity rule; independent format cutovers still apply.
 After initialization, renaming/removing/replacing/changing scope of participating card agents, selected Analyst changes, rebinding reached-card nodes to other named agents, or renaming/removing/replacing workflow node/state identities is incompatible adoption. Choose separately consented complete reset or explicitly requested external migration before use. This applies to reached active cards including non-tombstoned DONE/FAILED, not just running actors. New types/unused declarations/changes not altering existing participating identities remain outside that predicate.

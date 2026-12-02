@@ -437,7 +437,6 @@ describe('exact authenticated execution evidence APIs', () => {
       title: 'Disposable execution',
       bootstrap_content: 'Finite fixture',
       created_by: 'analyst',
-      depends_on: [],
     });
     const s = { ...start(), card_id: child.id };
     appendCardExecutions(root, child.id, [s]);

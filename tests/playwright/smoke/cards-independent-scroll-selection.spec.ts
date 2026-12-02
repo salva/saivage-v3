@@ -21,7 +21,7 @@ function card(id: string, title: string, children: string[] = [], status: 'backl
     lifecycle: { status, result: status === 'blocked' ? { kind: 'workflow-result', terminal: 'BLOCKED', executor: { kind: 'agent', agent: 'executor' }, node_id: 'execute', outcome: 'blocked', summary: 'blocked', records: [] } : null, error: status === 'blocked' ? 'blocked' : null, completed_at: null },
     operator_summary: { blocked: status === 'blocked', hasError: false, error: null, completedAt: null, stale: false },
     created_by: 'analyst', created_at: now, updated_at: now,
-    git: null, depends_on: [], status_text: null, status_text_updated_at: null,
+    git: null, status_text: null, status_text_updated_at: null,
     allowedActions: [], version_seq: 1,
   };
 }

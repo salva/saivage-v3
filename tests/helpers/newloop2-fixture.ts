@@ -245,7 +245,7 @@ export function newloop2Fixture(
       if (result.kind !== 'found') throw new Error('Missing card');
       return result.value.projection;
     },
-    child(type: string, parent = 'project', brief = `Finite ${type} assignment.`, dependsOn = []) {
+    child(type: string, parent = 'project', brief = `Finite ${type} assignment.`) {
       return cards.create({
         type,
         parent,
@@ -253,7 +253,6 @@ export function newloop2Fixture(
         bootstrap_content: brief,
         created_by: 'planner',
         bootstrap_author: { kind: 'agent', agent: 'planner' },
-        depends_on: dependsOn,
       });
     },
     async cleanup() {

@@ -22,7 +22,7 @@ import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fix
 import type { PlannerChildControlPort } from '../../src/runtime/actors/card-activation-owner.js';
 
 const DEFAULT_TYPES=['project','goal','architecture','code','test','doc','data','research','ops'] as const;
-function card(id:string,type:string,children:string[]=[]):CardRecord{return {git:null,id,type,title:id,child_membership:children,active_child_order:children,created_by:'analyst',created_at:'2026-08-15T00:00:00.000Z',updated_at:'2026-08-15T00:00:00.000Z',version_seq:1,depends_on:[],lifecycle:{status:'backlog',result:null,error:null,completed_at:null},status_text:null,status_text_updated_at:null,pending_notifications:[]};}
+function card(id:string,type:string,children:string[]=[]):CardRecord{return {git:null,id,type,title:id,child_membership:children,active_child_order:children,created_by:'analyst',created_at:'2026-08-15T00:00:00.000Z',updated_at:'2026-08-15T00:00:00.000Z',version_seq:1,lifecycle:{status:'backlog',result:null,error:null,completed_at:null},status_text:null,status_text_updated_at:null,pending_notifications:[]};}
 const unusedParentControl: PlannerChildControlPort = {
   activateChild() { throw new Error('unused parent control'); },
   cancelChild() { throw new Error('unused parent control'); },
@@ -132,8 +132,8 @@ describe('configuration-bound card-type tool vocabulary',()=>{
     expect(store.create).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects malformed Analyst dependency arrays before entry and forwards current valid inputs', async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-dependency-input-'));
+  it('rejects the obsolete Analyst create key before entry and forwards current valid inputs', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-create-input-'));
     try {
       const create = jest.fn((_input: unknown) => ({
         kind: 'returned' as const,
@@ -158,37 +158,23 @@ describe('configuration-bound card-type tool vocabulary',()=>{
       const base = {
         type: 'custom-leaf', parent: 'project', title: 'Child', bootstrap_content: 'Brief',
       };
-      const invoke = (dependencies: { depends_on?: string[] }) => invokeToolForLlm(
-        surface, 'create_card', { ...base, ...dependencies },
+      const invoke = (overrides = {}) => invokeToolForLlm(
+        surface, 'create_card', { ...base, ...overrides },
         testLlmToolInvocationContext({ sessionId: 'agent:analyst:global', toolName: 'create_card' }),
       );
-      for (const depends_on of [
-        ['card-a,card-b'],
-        [' card-a '],
-        [`card-${Array(13).fill('a').join('-')}`],
-        ['card-a', 'card-b,card-c'],
-      ]) {
-        const settlement = await invoke({ depends_on });
-        expect(settlement.kind).toBe('rejected_before_execution');
-        if (settlement.kind === 'executed') throw new Error('Malformed dependencies entered execution.');
-        expect(settleToolActionOutcome(settlement.providerOutcome).providerResult)
-          .toMatchObject({ success: false });
-      }
+      const rejected = await invoke({ depends_on: [] });
+      expect(rejected.kind).toBe('rejected_before_execution');
       expect(executor).not.toHaveBeenCalled();
       expect(read).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
       expect(assertInterventionReady).not.toHaveBeenCalled();
-      for (const dependencies of [{}, { depends_on: [] }, { depends_on: ['card-a'] }]) {
-        const settlement = await invoke(dependencies);
-        expect(settlement.kind).toBe('executed');
-        if (settlement.kind !== 'executed') throw new Error('Expected Analyst creation execution.');
-        expect(settleToolActionOutcome(settlement.execution.providerOutcome).providerResult)
-          .toMatchObject({ success: true, data: { card: { id: 'card-b' } } });
-        expect(create).toHaveBeenLastCalledWith({
-          ...base, depends_on: 'depends_on' in dependencies ? dependencies.depends_on : undefined,
-        });
-      }
-      expect(create).toHaveBeenCalledTimes(3);
+      const settlement = await invoke();
+      expect(settlement.kind).toBe('executed');
+      if (settlement.kind !== 'executed') throw new Error('Expected Analyst creation execution.');
+      expect(settleToolActionOutcome(settlement.execution.providerOutcome).providerResult)
+        .toMatchObject({ success: true, data: { card: { id: 'card-b' } } });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(base);
     } finally {
       rmSync(projectRoot, { recursive: true, force: true });
     }

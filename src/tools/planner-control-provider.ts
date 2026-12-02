@@ -119,9 +119,6 @@ function createCard(
   if (!type.success) return failure(type.error);
   if (!ctx.childCreationTypes.has(type.type))
     return failure(`Child type '${type.type}' is not permitted for this node.`);
-  const dependsOn = record.depends_on ?? [];
-  const dependencyError = validateImmediateChildDependencies(ctx, dependsOn);
-  if (dependencyError) return failure(dependencyError);
   const parent = ctx.store.read(ctx.parentCardId);
   if (!parent) return failure(`Planner parent card '${ctx.parentCardId}' not found.`);
   assertPlannerTarget(ctx, 'create_card', parent.id);
@@ -133,7 +130,6 @@ function createCard(
     bootstrap_content: record.bootstrap_content,
     created_by: ctx.agentName,
     bootstrap_author: { kind: 'card-agent', agent: ctx.agentName, card_id: ctx.parentCardId },
-    depends_on: dependsOn,
   };
   return toolSucceeded({ card: compactPlannerToolCard(ctx.store.create(input)) });
 }
@@ -271,19 +267,6 @@ function requireImmediateChild(
   return { success: true, card: child };
 }
 
-function validateImmediateChildDependencies(
-  ctx: PlannerControlProviderContext,
-  dependsOn: string[],
-): string | null {
-  for (const dependencyId of dependsOn) {
-    const dependency = ctx.store.read(dependencyId);
-    if (!dependency) return `Dependency card '${dependencyId}' not found.`;
-    if (cardParentId(dependency.id) !== ctx.parentCardId)
-      return `Dependency '${dependencyId}' must be an immediate child of '${ctx.parentCardId}'.`;
-  }
-  return null;
-}
-
 function plannerCreatedType(
   value: string,
   cardTypeVocabulary: readonly CardTypeName[],
@@ -310,7 +293,6 @@ function compactPlannerToolCard(card: CardRecord): {
   parent: string | null;
   status: CardRecord['lifecycle']['status'];
   title: string;
-  depends_on: string[];
 } {
   return {
     id: card.id,
@@ -318,7 +300,6 @@ function compactPlannerToolCard(card: CardRecord): {
     parent: cardParentId(card.id),
     status: card.lifecycle.status,
     title: card.title,
-    depends_on: card.depends_on,
   };
 }
 

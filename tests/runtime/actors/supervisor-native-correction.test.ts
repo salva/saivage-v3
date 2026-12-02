@@ -611,7 +611,6 @@ test.each(['root', 'surviving'] as const)(
             title: 'Notification target',
             bootstrap_content: 'Scoped work',
             created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-            depends_on: [],
           })
         : null;
     let turn = 0,

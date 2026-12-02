@@ -39,7 +39,7 @@ source-era values; the table is not an installation inventory.
 | --- | --- | --- |
 | Native Git policy input | Optional YAML `git_workflow`; `schemas/saivage-config.ts`, workflow compiler | Initial `format_version:1`; strict OFF or explicit source/delivery/preservation/correction/review declarations. The opt-in classic-git bundle supports fresh lifecycle-owned commissioning; no retained-state adoption is available. |
 | Card current head / previous slot | Card namespace `card-head.json`, `card-head.prev.json`; `persistence/canonical-card-artifacts.ts`, `card-files.ts` | `format_version:1`, `kind:card-head`; fresh head UUID, ordinary selection and ordered current-only mailbox UUIDs. Previous slot shares this selector contract, not separate numbering. |
-| Immutable card history | `card-history/<UUID>.json`; same owners | `format_version:7`, `card-version` / `card-tombstone`; no card priority/urgency, title-only metadata updates; required nullable native source facts, runtime source publications and Git-blocked result; qualified action executor and external attribution, predecessor-linked sparse ordinary revisions, no historical queue. |
+| Immutable card history | `card-history/<UUID>.json`; same owners | `format_version:8`, `card-version` / `card-tombstone`; no declared prerequisites or card priority/urgency; strict persisted changed-field vocabulary, title-only metadata updates; required nullable native source facts, runtime source publications and Git-blocked result; qualified action executor and external attribution, predecessor-linked sparse ordinary revisions, no historical queue. |
 | Mailbox documents | `mailbox/<UUID>.json`; same owners | `format_version:1`, `kind:card-message`; exact message identity selected by current head, not a queue log. |
 | Record head / previous slot | `records/record-<stem>.json` and injective `.prev.json` sibling; `persistence/canonical-record-artifacts.ts`, `authored-record-files.ts` | `format_version:3`, `kind:record-head`; fresh UUID/mutation revision, current-only baseline0, explicit draft version/target and latest accepted reference. Baseline/draft0/empty is ineligible. |
 | Accepted record history | `records/accepted/<UUID>.json`; same owners | `format_version:6`, `kind:accepted-record`; consecutive document versions, immutable body/discriminated card-agent (actual author card), historical agent, external/runtime/action-output author with body-bound output descriptor and target ordinary card provenance. Historical projection has null current head/revision. |
@@ -69,7 +69,7 @@ inputs are not retrofitted.
 | Family or adoption question | Evidence |
 | --- | --- |
 | Conversation index, retained rows and images | [Private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-—-2026-10-07-conversation-format-4→5) and [ordered content 5→6](#known-incompatible-changes). |
-| Card/record history, authorship and action evidence | [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-—-2026-10-24); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-spine-—-2026-10-25). |
+| Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-—-2026-10-24); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-spine-—-2026-10-25). |
 | Workflow and inputs | [Own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-authority-—-2026-11-11); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
 | Private provider captures | [Introduction](#historical-introduction-private-failed-provider-diagnostic-family-2026-10-09); [protocol privacy](#protocol-owned-failed-provider-diagnostic-privacy-f-01-2026-10-09); [structural strings](#private-failed-provider-diagnostic-structural-strings-r03-05). |
 | Work path continuity and retention | [Shell area and WORK-01](#card-workspace-pathname-adoption); [optional work GC](#work-gc-retention-and-loss). |
@@ -79,6 +79,32 @@ inputs are not retrofitted.
 
 Each entry describes its named source boundary. “Unchanged” compares that
 entry's source and target, not its historical value to the current table.
+
+### Declared card prerequisite removal (2026-12-02)
+
+Compared with source baseline `265ab444b511c510d49c279ae0d87d6d917791a3`,
+immutable card history advances **`format_version` 7→8** in
+`persistence/canonical-card-artifacts.ts`. The strict `card-version.card` and
+`card-tombstone.final_card` payloads omit `depends_on`; the persisted
+`change.changed_fields` vocabulary in `schemas/card-version-change.ts` rejects
+the removed name. `persistence/card-files.ts` publishes the same format for
+initial project/child, ordinary updates, tombstone and synthetic repair artifacts,
+and strictly consumes it for current and reached historical selections. Work GC
+checks the discriminator in its narrower current-selection projection. Files
+immutable wrappers reflect format 8; the live `card-current` wrapper is versionless.
+
+Card head/previous slot 1, mailbox 1, workflow 7, record-head 3/accepted-record 6
+and execution evidence 3 are unchanged; record and execution provenance retain
+their meanings. Conversation 15 retains recorded arguments, results and hashes
+as past evidence, not inputs revalidated under the current create contract.
+
+Format 7 fails at consumption even for empty declarations. An unsupported
+recognizable card artifact refuses exact repair before any proposal, including
+discard; repair does not look for another slot after that refusal. Installed
+applicability is unknown. See [current card history adoption](../runbook/state-adoption.md#current-card-history-cutover)
+for the separate reset or external offline migration decision, including the
+fidelity decision for historical declarations and enforcement. No automatic
+conversion or binary-only rollback over format-8 writes is supported.
 
 ### Future Webfetch text results (R03-16)
 

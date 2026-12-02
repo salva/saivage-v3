@@ -19,7 +19,7 @@ function fixture() {
   initProjectTree(projectRoot);
   const store = new CardService(projectRoot);
   const create = (parent: string, type: string) => store.create({ parent, type, title: 'Target', bootstrap_content: 'Requirements',
-    created_by: 'analyst', depends_on: [] });
+    created_by: 'analyst' });
   const parent = create('project', 'goal');
   const child = create(parent.id, 'goal');
   const grandchild = create(child.id, 'code');
@@ -71,6 +71,9 @@ it('filters actual collection/related rows before totals, cursors and projection
     .toMatchObject({ success: true, data: { nodes: { total: 2, items: [{ id: f.parent.id }, { id: f.child.id }] } } });
   expect(await invokeTestTool(f.bind('get_card', ['self']), 'get_card', { id: f.parent.id, section: 'children' }))
     .toMatchObject({ success: true, data: { content: { total: 0, items: [] } } });
+  expect(await invokeTestTool(f.bind('get_card', ['self', 'children']), 'get_card',
+    { id: f.parent.id, section: 'children', response_bytes: 512 }))
+    .toMatchObject({ success: true, data: { content: { total: 1, items: [{ id: f.child.id }] } } });
   const metadata = jest.spyOn(f.store, 'listDeclaredRecordMetadata');
   expect(await invokeTestTool(f.bind('get_card', ['self']), 'get_card', { id: f.child.id, section: 'records' })).toMatchObject({ success: false });
   expect(metadata).not.toHaveBeenCalled();

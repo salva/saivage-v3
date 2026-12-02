@@ -158,7 +158,6 @@ describe('Supervisor restart full-chain recovery', () => {
         title: 'Current linked child',
         bootstrap_content: 'brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       writeFileSync(oldPath, 'complete malformed old card document\n');
       const app = await startProductionApp(projectRoot, TOKEN);
@@ -221,7 +220,6 @@ describe('Supervisor restart full-chain recovery', () => {
           title: `Depth ${depth}`,
           bootstrap_content: 'Recovery fixture.',
           created_by: 'planner', bootstrap_author: {kind:'agent',agent:'planner'},
-          depends_on: [],
         });
         parent = child.id;
         chain.push(parent);
@@ -376,7 +374,6 @@ describe('Supervisor restart full-chain recovery', () => {
           title: 'Graceful child',
           bootstrap_content: 'Hold the child.',
           created_by: 'planner', bootstrap_author: {kind:'agent',agent:'planner'},
-          depends_on: [],
         }).id,
       ).toBe('card-a');
       let app = await startProductionApp(projectRoot, TOKEN);
@@ -646,7 +643,6 @@ describe('Supervisor restart full-chain recovery', () => {
         title: 'Held child',
         bootstrap_content: 'Wait in the provider request.',
         created_by: 'planner', bootstrap_author: {kind:'agent',agent:'planner'},
-        depends_on: [],
       });
       expect(child.id).toBe('card-a');
       const stoppedChild = setupCards.create({
@@ -655,7 +651,6 @@ describe('Supervisor restart full-chain recovery', () => {
         title: 'Formerly used stopped child',
         bootstrap_content: 'Preserve this session.',
         created_by: 'planner', bootstrap_author: {kind:'agent',agent:'planner'},
-        depends_on: [],
       });
       setupCards.setStatus(stoppedChild.id, 'running');
       appendActivationMarker({ projectRoot }, `agent:executor:${stoppedChild.id}`, {

@@ -501,7 +501,6 @@ describe('current runtime composition', () => {
       title: 'deep planning scope',
       bootstrap_content: 'plan',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     const leaf = cardStore.create({
       type: 'code',
@@ -509,7 +508,6 @@ describe('current runtime composition', () => {
       title: 'deep active child',
       bootstrap_content: 'execute',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (request, init) => {
       const raw = String(init?.body ?? (request instanceof Request ? await request.clone().text() : ''));

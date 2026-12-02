@@ -72,7 +72,6 @@ describe('current generated state startup admission', () => {
         title: 'child',
         bootstrap_content: 'brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       if (fault === 'missing') rmSync(predecessor);
       else writeFileSync(predecessor, 'complete malformed predecessor\n');
@@ -173,7 +172,6 @@ describe('current generated state startup admission', () => {
         title: 'custom wire',
         bootstrap_content: 'brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       },
       customWorkflow,
     );
@@ -287,7 +285,6 @@ describe('current generated state startup admission', () => {
       title: 'child',
       bootstrap_content: 'brief',
       created_by: 'analyst',
-      depends_on: [],
     });
     const previousSessionId = cardAgentSessionId('executor', child.id);
     appendConversationBatch({ projectRoot: root }, [
@@ -412,31 +409,20 @@ describe('current generated state startup admission', () => {
     },
   );
 
-  it.each(['missing-dependency', 'dependency-cycle'] as const)(
-    'rejects a %s corruption before optional effects',
-    (fault) => {
+  it('rejects an obsolete current artifact or removed field before optional effects', () => {
+    for (const obsolete of ['version', 'field']) {
       const root = fixture();
-      const cards = new CardService(root);
-      if (fault === 'missing-dependency')
-        mutateCurrentCard(root, 'project', (card) => ({ ...card, depends_on: ['card-z'] }));
-      else {
-        const child = cards.create({
-          type: 'code',
-          parent: 'project',
-          title: 'child',
-          bootstrap_content: 'brief',
-          created_by: 'analyst',
-          depends_on: [],
-        });
-        mutateCurrentCard(root, 'project', (card) => ({ ...card, depends_on: [child.id] }));
-        mutateCurrentCard(root, child.id, (card) => ({ ...card, depends_on: ['project'] }));
-      }
+      const head = JSON.parse(readFileSync(cardHeadFile(root, 'project'), 'utf8'));
+      const path = cardHistoryFile(root, 'project', head.ordinary.entry_id);
+      const artifact = JSON.parse(readFileSync(path, 'utf8'));
+      if (obsolete === 'version') artifact.format_version = 7;
+      else artifact.card.depends_on = [];
+      writeFileSync(path, JSON.stringify(artifact));
       const effects = preparePhaseAEffectSentinels(root);
-
       expect(() => initializeAndValidateCurrentGeneratedState(root, TEST_WORKFLOWS)).toThrow();
       expectPhaseAEffectsAbsent(root, effects);
-    },
-  );
+    }
+  });
 
   it('terminates startup at a retained tombstone before workflow lookup and any operation below it', () => {
     const root = fixture();
@@ -447,7 +433,6 @@ describe('current generated state startup admission', () => {
       title: 'child',
       bootstrap_content: 'brief',
       created_by: 'analyst',
-      depends_on: [],
     });
     const agentName = [...TEST_WORKFLOWS.cardTypes.get('code')!.states.values()].flatMap((state) =>
       state.kind === 'node' && agentExecution(state).agent.session === 'card' ? [agentExecution(state).agent.name] : [],
@@ -491,7 +476,6 @@ describe('current generated state startup admission', () => {
       title: 'child',
       bootstrap_content: 'brief',
       created_by: 'analyst',
-      depends_on: [],
     });
     const cardTypes = new Map(TEST_WORKFLOWS.cardTypes);
     cardTypes.delete('code');
@@ -513,7 +497,6 @@ describe('current generated state startup admission', () => {
       title: 'child',
       bootstrap_content: 'brief',
       created_by: 'analyst',
-      depends_on: [],
     });
     const project = TEST_WORKFLOWS.cardTypes.get('project')!;
     const cardTypes = new Map(TEST_WORKFLOWS.cardTypes);

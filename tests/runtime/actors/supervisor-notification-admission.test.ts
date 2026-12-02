@@ -193,7 +193,7 @@ describe('bound runtime record acceptance',()=>{
         if(signal.aborted)reject(signal.reason);else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
       });
     }));
-    const child=h.cards.create({type:'goal',parent:'project',title:'Same child',bootstrap_content:'Original requirements',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst',depends_on:[]});childId=child.id;
+    const child=h.cards.create({type:'goal',parent:'project',title:'Same child',bootstrap_content:'Original requirements',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst'});childId=child.id;
     h.cards.setStatus(childId,'running');h.cards.commitActivationOutcome(childId,{status:'blocked',summary:'requirements proposal',result:workflowResult('BLOCKED','requirements proposal')},new Date().toISOString());
     try {
       await h.supervisor.startProject();await settled.promise;
@@ -211,7 +211,7 @@ describe('bound runtime record acceptance',()=>{
     const h=await recordMutationHarness();
     try {
       for(const status of ['backlog','blocked','changed','stopped'] as const){
-        const child=h.cards.create({type:'goal',parent:'project',title:status,bootstrap_content:'requirements',bootstrap_author:{kind:'card-agent',agent:'planner',card_id:'project'},created_by:'planner',depends_on:[]});
+        const child=h.cards.create({type:'goal',parent:'project',title:status,bootstrap_content:'requirements',bootstrap_author:{kind:'card-agent',agent:'planner',card_id:'project'},created_by:'planner'});
         if(status!=='backlog'){
           h.cards.setStatus(child.id,'running');
           if(status==='stopped')h.cards.stopRunning(child.id);
@@ -231,7 +231,7 @@ describe('bound runtime record acceptance',()=>{
   it.each([undefined,'newloop2'] as const)('checks actual caller/ordinal, target owner, pause, GC and native work before publication (%s)',async(profile)=>{
     const h=await recordMutationHarness(profile);
     const internals=h.supervisor as unknown as {status:string;workGcHold:unknown;activationOwners:Map<string,CardActivationOwner>;applicationAdmissionOpen:boolean};
-    const child=h.cards.create({type:'goal',parent:'project',title:'inactive',bootstrap_content:'requirements',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst',depends_on:[]});
+    const child=h.cards.create({type:'goal',parent:'project',title:'inactive',bootstrap_content:'requirements',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst'});
     const request={...h.request,path:`record:///brief.md?card=${child.id}`,content:'must refuse'};
     const before=h.cards.readRecordCurrent(child.id,'brief.md');
     const publish=jest.spyOn(h.cards,'acceptRecord');
@@ -256,7 +256,7 @@ describe('bound runtime record acceptance',()=>{
   it('reports known accepted/lifecycle partial effects and performs no follow-up after uncertainty',async()=>{
     const h=await recordMutationHarness();
     try {
-      const child=h.cards.create({type:'goal',parent:'project',title:'blocked',bootstrap_content:'old',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst',depends_on:[]});
+      const child=h.cards.create({type:'goal',parent:'project',title:'blocked',bootstrap_content:'old',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst'});
       h.cards.setStatus(child.id,'running');h.cards.commitActivationOutcome(child.id,{status:'blocked',summary:'blocked',result:workflowResult('BLOCKED','blocked')},new Date().toISOString());
       const request={...h.request,path:`record:///brief.md?card=${child.id}`,content:'accepted'};
       const setStatus=jest.spyOn(h.cards,'setStatus').mockImplementation(()=>{throw new Error('known lifecycle refusal');});
@@ -361,8 +361,8 @@ describe('Supervisor notification admission at terminal ownership', () => {
         projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
       };
     });
-    goalId = h.cards.create({ type: 'goal', parent: 'project', title: 'Goal', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'}, depends_on: [] }).id;
-    leafId = h.cards.create({ type: 'code', parent: goalId, title: 'Leaf', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'}, depends_on: [] }).id;
+    goalId = h.cards.create({ type: 'goal', parent: 'project', title: 'Goal', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
+    leafId = h.cards.create({ type: 'code', parent: goalId, title: 'Leaf', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
     const session = `agent:executor:${leafId}` as const;
     // Seed real retained source, not a compactor replacement or a faux attempt.
     appendActivationMarker({ projectRoot: h.projectRoot }, session, { event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'executor', card_id: leafId, input_id: '11111111-1111-4111-8111-111111111111' });
@@ -470,7 +470,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
   it('freshly rejects a stored cancel target changed after the Analyst subtree observation', async () => {
     const provider = scriptedAdmissionProvider(async () => { throw new Error('Unexpected provider call.'); });
     const h = harness(provider);
-    const target = h.cards.create({ type: 'code', parent: 'project', title: 'stored', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'}, depends_on: [] });
+    const target = h.cards.create({ type: 'code', parent: 'project', title: 'stored', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} });
     const notifyCard = jest.fn((_id: string, notification: { id: string }) => ({ ok: true as const, notificationId: notification.id }));
     let beforeOwner: Buffer | undefined;
     const mutations = createAnalystMutationServices({
@@ -679,7 +679,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Directed child',
       bootstrap_content: 'Complete the bounded task.',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const targetId = h.cards.create({
       type: 'code',
@@ -687,7 +686,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Advisory target',
       bootstrap_content: 'A separately scoped optional task.',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const owners = (
       h.supervisor as unknown as { activationOwners: Map<string, CardActivationOwner> }
@@ -870,7 +868,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Held summary',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     jest
       .spyOn(testAutonomousCompaction.compactor, 'shouldCompact')
@@ -1068,7 +1065,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Architecture',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     expect((await h.supervisor.startProject()).started).toBe(true);
     await waitFor(
@@ -1174,7 +1170,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
                     type: 'code',
                     title: 'Backlog child',
                     bootstrap_content: 'Brief',
-                    depends_on: [],
                   }),
                 }
               : goalCalls === 2
@@ -1212,7 +1207,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Failed workstream',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       competitorId = h.cards.create({
         type: 'code',
@@ -1220,7 +1214,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Competing work',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       expect((await h.supervisor.startProject()).started).toBe(true);
       await competitorEntered.promise;
@@ -1335,7 +1328,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Goal',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     targetId = h.cards.create({
       type: 'code',
@@ -1343,7 +1335,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Leaf',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     expect((await h.supervisor.startProject()).started).toBe(true);
     await rootEntered.promise;
@@ -1422,7 +1413,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Leaf',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     expect((await h.supervisor.startProject()).started).toBe(true);
     await firstLeafEntered.promise;
@@ -1656,7 +1646,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const start = await h.supervisor.startProject();
     expect(start.started).toBe(true);
@@ -1750,7 +1739,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Blocked target',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     h.cards.setStatus(blocked.id, 'running');
     h.cards.commitActivationOutcome(
@@ -1811,7 +1799,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive goal',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const target = h.cards.create({
       type: 'code',
@@ -1819,7 +1806,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive leaf',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     expect((await h.supervisor.startProject()).started).toBe(true);
     await firstEntered.promise;
@@ -1946,7 +1932,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Active goal',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const target = h.cards.create({
       type: 'code',
@@ -1954,7 +1939,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive target',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     competitorId = h.cards.create({
       type: 'code',
@@ -1962,7 +1946,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Competing child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     expect((await h.supervisor.startProject()).started).toBe(true);
     await competingEntered.promise;
@@ -2046,7 +2029,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Backlog',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     expect((await h.supervisor.startProject()).started).toBe(true);
     await claimEntered.promise;
@@ -2158,7 +2140,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Blocked',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       const descendant = h.cards.create({
         type: 'code',
@@ -2166,7 +2147,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Backlog',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       competitorId = h.cards.create({
         type: 'code',
@@ -2174,7 +2154,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Competitor',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       h.cards.setStatus(blockedId, 'running');
       h.cards.commitActivationOutcome(
@@ -2239,7 +2218,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Resting parent',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       const target = h.cards.create({
         type: 'code',
@@ -2247,7 +2225,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Backlog',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       h.cards.setStatus(parent.id, 'running');
       h.cards.commitActivationOutcome(
@@ -2334,7 +2311,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Failed parent',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const child = h.cards.create({
       type: 'code',
@@ -2342,7 +2318,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Backlog',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     for (const id of [parent.id, 'project']) {
       h.cards.setStatus(id, 'running');
@@ -2480,7 +2455,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Failed goal',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       const descendant = h.cards.create({
         type: 'code',
@@ -2488,7 +2462,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Backlog',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       competitorId = h.cards.create({
         type: 'code',
@@ -2496,7 +2469,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Competitor',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       h.cards.setStatus(goalId, 'running');
       h.cards.commitActivationOutcome(
@@ -2565,7 +2537,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const originalJoin = ConversationLLMActor.prototype.join;
     let failed = false;
@@ -2637,7 +2608,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     expect((await h.supervisor.startProject()).started).toBe(true);
     await firstEntered.promise;
@@ -2705,7 +2675,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Inactive',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       const originalJoin = ConversationLLMActor.prototype.join;
       let held = false;
@@ -2816,7 +2785,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Inactive',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       const originalJoin = ConversationLLMActor.prototype.join;
       let held = false;
@@ -2898,7 +2866,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Inactive',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     });
     const originalJoin = ConversationLLMActor.prototype.join;
     let held = false;
@@ -2987,7 +2954,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Inactive planning target',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       const originalJoin = ConversationLLMActor.prototype.join;
       let held = false;
@@ -3137,7 +3103,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
         title: 'Child',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       }).id;
       expect((await h.supervisor.startProject()).started).toBe(true);
       await childEntered.promise;
@@ -3213,7 +3178,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     await h.supervisor.start();
     expect((await h.supervisor.startProject()).started).toBe(true);
@@ -3281,7 +3245,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3384,7 +3347,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Goal',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     leafId = h.cards.create({
       type: 'code',
@@ -3392,7 +3354,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Leaf',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3515,7 +3476,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     armed = true;
     const started = await h.supervisor.startProject();
@@ -3573,7 +3533,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3655,7 +3614,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3737,7 +3695,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3831,7 +3788,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Process child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -3912,7 +3868,6 @@ describe('Supervisor notification admission at terminal ownership', () => {
       title: 'Child',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-      depends_on: [],
     }).id;
     const started = await h.supervisor.startProject();
     if (!started.started) throw new Error('Expected project start.');
@@ -4308,7 +4263,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       return { result: { kind: 'tool_calls' as const, tool_calls: [{ id: `${agent}-${call}`, type: 'function' as const, function: definition }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
     h = harness(provider);
-    childId = h.cards.create({ parent: 'project', type: 'goal', title: 'Reviewed child', bootstrap_content: 'Original brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'}, depends_on: [] }).id;
+    childId = h.cards.create({ parent: 'project', type: 'goal', title: 'Reviewed child', bootstrap_content: 'Original brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
     h.cards.setStatus(childId, 'running');
     h.cards.commitActivationOutcome(childId, { status: 'done', summary: 'Delivered', result: workflowResult('DONE', 'Delivered') }, new Date().toISOString());
     const started = await h.supervisor.startProject();

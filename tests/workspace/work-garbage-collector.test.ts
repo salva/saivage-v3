@@ -351,7 +351,7 @@ describe('indexed glob passes', () => {
     it.each([49, 50])('counts %i concrete card children plus tmp without marking tmp', async count => {
       const root = fixture(), w = workRoot(root), scope = join(w, 'cards/project');
       const child = new CardService(root).create({ type: 'code', parent: 'project', title: 'Spans',
-        bootstrap_content: 'brief', created_by: 'analyst', depends_on: [] });
+        bootstrap_content: 'brief', created_by: 'analyst' });
       const matches = Array.from({ length: count }, (_, i) => work(root, `cards/project/item-${i}/inside`));
       const unmatched = work(root, 'cards/project/tmp/unmatched');
       const noise = [work(root, `cards/${child.id}/item-0/inside`), work(root, 'tmp/stash/item-0/inside')];
@@ -859,7 +859,7 @@ describe('exact cardwork retention', () => {
   it('does not turn cross-card URLs into graph discovery or same-card paths', async () => {
     const root = fixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Linked', bootstrap_content: 'brief',
-      created_by: 'analyst', depends_on: [] });
+      created_by: 'analyst' });
     work(root, `cards/${child.id}/repos/checkout/selected.ts`, 'exact');
     work(root, 'cards/project/repos/checkout/selected.ts', 'x');
     work(root, 'cards/card-z/public/opaque.ts');
@@ -943,7 +943,7 @@ describe('work GC two-phase selection', () => {
   it('keeps cross-card but not global references from a wholly horizon-retained card', async () => {
     const root = fixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'brief',
-      created_by: 'analyst', depends_on: [] });
+      created_by: 'analyst' });
     const paths = [work(root, 'cards/project/tmp/own', 'data', Date.now()),
       work(root, `cards/${child.id}/tmp/selected`), work(root, 'tmp/stash/selected'),
       work(root, `cards/${child.id}/tmp/control`)];
@@ -954,7 +954,7 @@ describe('work GC two-phase selection', () => {
   it('binds relative structured, prose and native addresses to their originating card', async () => {
     const root = fixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Card origin',
-      bootstrap_content: 'brief', created_by: 'analyst', depends_on: [] });
+      bootstrap_content: 'brief', created_by: 'analyst' });
     const write = (card: string, path: string) => work(root, `cards/${card}/${path}`);
     const keep = [
       write('project', 'logs/relative.log'), write('project', 'tmp/logs/relative.log'),
@@ -1004,7 +1004,7 @@ describe('work GC two-phase selection', () => {
     const root = fixture(), cards = new CardService(root);
     for (let i = 0; i < 5; i++)
       cards.create({ type: 'code', parent: 'project', title: `Alias ${i}`,
-        bootstrap_content: 'brief', created_by: 'analyst', depends_on: [] });
+        bootstrap_content: 'brief', created_by: 'analyst' });
     const selected = work(root, 'cards/card-e/tmp/match.log');
     const unrelated = work(root, 'cards/project/tmp/match.log');
     const fallback = work(root, 'cards/project/tmp/missing-scope.log');
@@ -1688,7 +1688,7 @@ describe('work GC two-phase selection', () => {
 
   it('isolates two linked cards and keeps independently paired same-line assignment groups separate', async () => {
     const root = fixture(), child = new CardService(root).create({ type: 'code', parent: 'project',
-      title: 'scope child', bootstrap_content: 'scope brief', created_by: 'analyst', depends_on: [] });
+      title: 'scope child', bootstrap_content: 'scope brief', created_by: 'analyst' });
     const a = work(root, 'cards/project/tmp/search/one.asm');
     const b = work(root, `cards/${child.id}/tmp/search/one.asm`);
     const other = work(root, 'cards/project/tmp/other/two.txt');
@@ -2005,7 +2005,7 @@ describe('work GC two-phase selection', () => {
     const root = fixture(), cards = new CardService(root);
     const children = [0, 1].map(index => cards.create({
       type: 'code', parent: 'project', title: `Child ${index}`, bootstrap_content: 'brief',
-      created_by: 'analyst', depends_on: [],
+      created_by: 'analyst',
     }));
     const selected = ['dedup-one.bin', 'dedup-two.bin'].map(name =>
       work(root, `cards/project/tmp/shared/${name}`));
@@ -2270,7 +2270,7 @@ describe('work GC two-phase selection', () => {
     const root = fixture(), cards = new CardService(root);
     const linked = [cards.read('project')!];
     for (let i = 1; i < cardCount!; i++) linked.push(cards.create({ type: 'code', parent: 'project',
-      title: `bounded ${i}`, bootstrap_content: 'bounded brief', created_by: 'analyst', depends_on: [] }));
+      title: `bounded ${i}`, bootstrap_content: 'bounded brief', created_by: 'analyst' }));
     const segmentPaths = new Set<string>();
     let sessions = 0;
     for (const card of linked) {
@@ -3077,7 +3077,7 @@ describe('work GC two-phase selection', () => {
     const root = fixture();
     const cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'bounded', bootstrap_content: 'brief',
-      created_by: 'analyst', depends_on: [] });
+      created_by: 'analyst' });
     const selected = work(root, `cards/${child.id}/tmp/retained`);
     const unknown = work(root, 'cards/card-z/tmp/unlinked');
     const garbage = work(root, 'cards/project/tmp/garbage');

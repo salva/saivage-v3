@@ -30,7 +30,7 @@ function card(id: string, title: string, status: FixtureStatus, children: string
     },
     operator_summary: { blocked: false, hasError: false, error: null, completedAt: completed, stale: false },
     created_by: 'analyst', created_at: now, updated_at: now,
-    git: null, depends_on: [], status_text: null, status_text_updated_at: null,
+    git: null, status_text: null, status_text_updated_at: null,
     allowedActions: [], version_seq: 1,
   };
 }

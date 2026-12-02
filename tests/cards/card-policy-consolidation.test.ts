@@ -26,7 +26,7 @@ function fixture() {
 }
 
 function childInput(parent: string, title: string) {
-  return { type: 'code' as const, parent, title, bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' }, depends_on: [] as string[] };
+  return { type: 'code' as const, parent, title, bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' } };
 }
 
 function lifecycle(status: CardStatus): CardLifecycleState {
@@ -67,7 +67,7 @@ describe('card field ordering policy', () => {
   it('exports the exact complete card-record order', () => {
     expect(CARD_RECORD_FIELDS).toEqual([
       'git', 'id', 'type', 'child_membership', 'active_child_order', 'title', 'created_by', 'created_at',
-      'updated_at', 'version_seq', 'depends_on', 'lifecycle', 'status_text', 'status_text_updated_at', 'pending_notifications',
+      'updated_at', 'version_seq', 'lifecycle', 'status_text', 'status_text_updated_at', 'pending_notifications',
     ]);
   });
 
@@ -251,7 +251,7 @@ describe('reorder publication boundary', () => {
     const second = cards.create(childInput('project', 'second'));
     const parent = cards.read('project')!;
     const candidate = cardRecordSchema.parse({ ...parent, active_child_order: [second.id, first.id], version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' });
-    const change = { ...reorderChange(parent), ...metadata };
+    const change = cardVersionChangeSchema.parse({ ...reorderChange(parent), ...metadata });
     const { calls, io } = appendIo();
 
     expect(() => publishCardVersion(root, candidate, change, io)).toThrow();

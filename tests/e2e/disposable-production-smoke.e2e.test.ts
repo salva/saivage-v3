@@ -773,7 +773,6 @@ describe('disposable production-composition smoke', () => {
             parent: 'project',
             title: 'Inactive goal',
             bootstrap_content: 'Brief',
-            depends_on: [],
           },
         },
         {
@@ -783,7 +782,6 @@ describe('disposable production-composition smoke', () => {
             parent: 'card-a',
             title: 'Inactive leaf',
             bootstrap_content: 'Brief',
-            depends_on: [],
           },
         },
         {
@@ -1004,7 +1002,6 @@ describe('disposable production-composition smoke', () => {
           parent: 'project',
           title: 'Active child',
           bootstrap_content: 'Brief',
-          depends_on: [],
         },
       },
       { name: 'start_project', args: {} },
@@ -1523,7 +1520,6 @@ describe('disposable production-composition smoke', () => {
           parent: 'project',
           title: 'Promoted child',
           bootstrap_content: 'Produce and review child evidence.',
-          depends_on: [],
         },
       },
       {
@@ -1533,7 +1529,6 @@ describe('disposable production-composition smoke', () => {
           parent: 'card-a',
           title: 'Forbidden nested goal',
           bootstrap_content: 'Must be rejected by parent narrowing.',
-          depends_on: [],
         },
       },
       {

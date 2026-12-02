@@ -50,7 +50,6 @@ export interface CardRecord {
   created_at: string;
   updated_at: string;
   version_seq: number;
-  depends_on: string[];
   lifecycle: CardLifecycleState;
   status_text: string | null;
   status_text_updated_at: string | null;
@@ -69,7 +68,6 @@ export const CARD_RECORD_FIELDS = [
   'created_at',
   'updated_at',
   'version_seq',
-  'depends_on',
   'lifecycle',
   'status_text',
   'status_text_updated_at',

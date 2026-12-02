@@ -28,7 +28,6 @@ function child(cards: CardService, parent: string, type = 'goal') {
     title: 'Fixture',
     bootstrap_content: 'Brief',
     created_by: 'analyst',
-    depends_on: [],
   }).id;
 }
 function rest(cards: CardService, id: string, status: 'blocked' | 'done' | 'failed') {

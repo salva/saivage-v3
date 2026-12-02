@@ -593,8 +593,8 @@ The four typed test nodes additionally describe existing truthful BLOCKED return
 for another-owner assignment/correction, explicit reassignment or unavailable
 required input. These do not become generic blocking reasons for other nodes.
 Planner waits for the actual activation result, not notification delivery. Cancelling
-an obsolete/rejected child approach cannot defer actionable work, satisfy DONE
-dependencies or conceal unfinished acceptance; CANCELLED cannot reopen.
+an obsolete/rejected child approach is not a way to defer actionable work or conceal
+unfinished acceptance; CANCELLED cannot reopen or supply missing delivery evidence.
 
 ### Scoped operator policy overrides
 
@@ -643,13 +643,13 @@ instruction policies, not runtime gates, new outcomes or measured model improvem
 
 Shipped guidance aims at useful coherent requirement-satisfying delivery, not
 activity volume, tiny diffs or forced success. Planner delegates bounded outcomes
-with meaningful acceptance and necessary dependencies, retaining remaining scope
+with meaningful acceptance and necessary inputs, retaining remaining scope
 and integration at the responsible parent in existing records. Child Done is not
 parent Done; a milestone inside an unchanged larger child brief is not child
 completion. A narrower child acceptance boundary requires its actual requirement
 owner to adopt a changed accepted brief through supported operations, preserving
 the full parent remainder; proposed narrowing or activation direction cannot edit
-requirements or dependencies. Typed independent-correction and owner-reassignment
+requirements. Typed independent-correction and owner-reassignment
 handbacks retain their node-owned conditions.
 
 For ordinary assignment and workflow mismatches, the default `classic-typed`
@@ -657,7 +657,7 @@ Planner role distinguishes a wrong assignment from wrong activation direction.
 Neither its correction guidance nor its guidance on continuing independent work
 applies to safety- or provider-refused work.
 The Planner compares the child's actual return and applicable evidence with the accepted
-brief, direction, dependencies, selected workflow entry and known effects. When
+brief, direction, available inputs, selected workflow entry and known effects. When
 the brief is adequate and the mismatch is in the activation direction, correcting
 that direction alone can resolve the mismatch. Other causes may call for supplying
 an available input, having the responsible direct child satisfy a prerequisite,
@@ -670,8 +670,10 @@ CHANGED without dispatching or erasing history. For FAILED work, the guidance ca
 for materially new diagnosis, input, correction or a justified different approach;
 this is not a runtime admission condition. A BLOCKED child does not need
 reopening, but the guidance calls for a material change that makes its work
-actionable. `depends_on` is selected at
-creation from existing immediate siblings.
+actionable. The Planner decides when to activate a child based on usable inputs
+and applicable evidence; sibling order and declared card prerequisites do not
+control activation. Work that consumes another child's output still needs the
+actual output and any required review, export or incorporation evidence.
 Planner `edit_card` edits only the title: an actual title delta on BLOCKED or FAILED
 incidentally publishes CHANGED, but does not correct the assignment or activate
 the child.
@@ -947,8 +949,9 @@ alignment and finding-assessment method stays in the prepared Planner and Review
 roles and is not restated in those hosts. This is source and package closure only.
 
 The shared Planner role describes ownership through delivery and the evidence
-needed to release a dependent. Planner's `frame-plan` and Reviewer's `alignment`
-make the consumer, destination and evidence part of planning and its review.
+the Planner uses to decide whether to activate a consumer. Planner's `frame-plan`
+and Reviewer's `alignment` make the consumer, destination and evidence part of
+planning and its review.
 `deliver` distinguishes ordinary delivery from the goal-only return with incorporation
 outstanding; `objective-assessment` gives the root a whole-objective check, not
 a dispatch task. `resume-assess` uses current obligations and exact evidence,

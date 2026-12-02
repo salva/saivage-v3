@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WebSocket } from 'ws';
@@ -12,12 +12,12 @@ import { SyncHub } from '../../src/server/sync-hub.js';
 import { initProjectTree } from '../helpers/canonical-project.js';
 import { PublicationOutcomeUnknownError } from '../../src/contracts/publication-outcome.js';
 import { workflowResult } from '../helpers/workflow-result.js';
-import { cardHeadFile } from '../../src/persistence/layout.js';
+import { cardHeadFile, cardHistoryRoot } from '../../src/persistence/layout.js';
 
 const context = { actor: 'analyst' as const, surface: 'runtime' as const, reason: 'sync effects' };
 
 function input(parent = 'project') {
-  return { type: 'code' as const, parent, title: 'card', bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' }, depends_on: [] };
+  return { type: 'code' as const, parent, title: 'card', bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' } };
 }
 
 function versionFrames(cardId: string, parentId: string | null): LiveSyncInvalidateFrame[] {
@@ -69,8 +69,8 @@ describe('CardService scoped mutation-to-frame effects', () => {
     expect(frames().some((frame) => frame.resource === 'cards' && frame.card_id === child.id)).toBe(false);
   });
 
-  it('reads the parent once initially, dependencies next, and freshly admits it after complete child publication before linking', () => {
-    const dependency = cards.create(input());
+  it('reads only the parent initially and freshly admits it after complete child publication before linking', () => {
+    cards.create(input());
     const events: string[] = [];
     const io: ReplacementFileIo = {
       open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync,
@@ -85,8 +85,8 @@ describe('CardService scoped mutation-to-frame effects', () => {
       }
       return originalRead(id);
     });
-    service.create({ ...input(), depends_on: [dependency.id] });
-    expect(events).toEqual(['read:project', `read:${dependency.id}`, 'read:project', 'parent-link']);
+    service.create(input());
+    expect(events).toEqual(['read:project', 'read:project', 'parent-link']);
   });
 
   it('rejects post-publication parent admission before any link publication', () => {
@@ -179,6 +179,47 @@ describe('CardService scoped mutation-to-frame effects', () => {
       { t: 'invalidate', resource: 'cards', scope: 'record', card_id: parent.id, record_name: 'status.md' },
       { t: 'invalidate', resource: 'cards', scope: 'record', card_id: parent.id, record_name: 'review.md' },
     ]);
+  });
+
+  it('preflights the whole deletion union and emits no hints or later writes after simulated uncertainty', () => {
+    const goal = cards.create({ ...input(), type: 'goal' });
+    const leaf = cards.create(input(goal.id));
+    const other = cards.create(input());
+    const survivor = cards.create(input());
+    const survivorHead = readFileSync(cardHeadFile(root, survivor.id));
+    const targets = [other.id, leaf.id, goal.id, leaf.id];
+    flush(); clear();
+    const renames: string[] = [];
+    const io: ReplacementFileIo = {
+      open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync,
+      rename(from, to) {
+        renames.push(String(to));
+        if (to === cardHeadFile(root, goal.id)) throw new Error('test-only uncertain replacement');
+        renameSync(from, to);
+      },
+    };
+    const service = new CardService(root, hub, io);
+    expect(() => service.deleteSubtrees(targets, (card) => card.id !== other.id)).toThrow(/Deletion denied/);
+    expect(renames).toEqual([]);
+    expect(flush()).toEqual([]);
+    cards.setStatus(other.id, 'running'); flush(); clear();
+    expect(() => service.deleteSubtrees(targets, () => true)).toThrow(/Deletion denied/);
+    expect(renames).toEqual([]);
+    expect(flush()).toEqual([]);
+    cards.stopRunning(other.id); flush(); clear();
+
+    expect(() => service.deleteSubtrees(targets, () => true)).toThrow(PublicationOutcomeUnknownError);
+    expect(renames).toEqual([
+      expect.stringMatching(new RegExp(`^${cardHistoryRoot(root, leaf.id)}/`)), cardHeadFile(root, leaf.id),
+      expect.stringMatching(new RegExp(`^${cardHistoryRoot(root, goal.id)}/`)), cardHeadFile(root, goal.id),
+    ]);
+    expect(flush().filter((frame) => frame.resource === 'cards' && frame.scope === 'history'))
+      .toEqual([{ t: 'invalidate', resource: 'cards', scope: 'history', card_id: leaf.id }]);
+    // The test injected a known no-effect rename failure. Consume that fixture prefix independently.
+    const fresh = new CardService(root);
+    expect(fresh.list().map(({ id }) => id)).toEqual(['project', goal.id, other.id, survivor.id]);
+    expect(fresh.readCardVersion(leaf.id, leaf.version_seq + 1)).toMatchObject({ kind: 'found', value: { kind: 'card-tombstone' } });
+    expect(readFileSync(cardHeadFile(root, survivor.id))).toEqual(survivorHead);
   });
 
   it('emits no hint for no-op and outcome-unknown head publication failure', () => {

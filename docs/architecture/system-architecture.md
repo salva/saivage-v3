@@ -423,7 +423,8 @@ Saivage supplies no writer grant, version-control adapter or native-managed shel
 bypass. An accepted result or settled process does not independently verify
 incorporation. The handoff back to review uses observed destination evidence
 bound to the approved work. An uncertain attempt supplies no basis for replay
-or dependent release. Ordinary `ops` work can instead consume an exact reviewed
+or for the Planner to dispatch work that needs verified incorporation. Ordinary
+`ops` work can instead consume an exact reviewed
 architecture design under separate authorization, reporting actual observations
 in `status.md`; its design approval is not an execution result.
 
@@ -448,8 +449,8 @@ Init validates/compiles and binds identity/exclusion before generated admission;
 the bootstrap owner publishes complete root/card sessions and then required global
 Analyst index. Failure can leave a strict partial publication, not an implicit reset.
 
-`current-generated-graph.ts` traverses linked current cards, validates active
-dependencies and compiled parent/type membership, and stops at retained tombstones
+`current-generated-graph.ts` traverses linked current cards, validates compiled
+parent/type membership, and stops at retained tombstones
 before workflow/session/record admission. It reads required Analyst and each
 card's distinct configured-agent indexes deterministically, then app log, required
 session evidence, optional established Oversight evidence, current conversations
@@ -679,7 +680,12 @@ related-card rows with one canonical-membership relationship predicate before
 projection and pagination; `get_card` and `get_tree` check the requested or root card
 after its canonical current read. Card diffs select current and requested pivots in one
 owner read, authorize that target once, and reject reversed pivots before historical
-reads. Planner parent
+reads. `get_card` exposes scalar summary/workflow and paged authorized current
+children and declared records; `get_card_version` exposes scalar summary and
+paged stored child links, without resolving those links for current liveness.
+Outbound `card`/`final_card` omit declared prerequisites. The common diff
+projection preserves the boolean `deleted` row and excludes pending payloads;
+packing and hashes use projected content. Planner parent
 creation/order and child metadata effects, Analyst card mutations, Supervisor child
 controls, native checkpoints and model-origin notification publication consume the
 bound capability at their owning operation. Scope never relaxes immediate-parent,
@@ -1089,13 +1095,14 @@ is a separate Supervisor admission, not part of either reopening operation or
 within the Planner's authority. A settled Planner cannot provide fresh admission
 for its children.
 
-Planner `depends_on` selects existing immediate siblings at creation and is not
-editable; Analyst creation uses active card dependencies and rejects running
-parent. Activation requires dependencies done, not creation. Planner `edit_card`
+Planner creation targets its own card; Analyst creation names its parent and
+rejects a running parent. The Planner decides when usable inputs support explicit
+activation of an eligible immediate child. Sibling order does not dispatch work.
+Planner `edit_card`
 is title-only: a genuine title delta on BLOCKED or FAILED publishes CHANGED before
 the title change, without amending the brief or activating the child. Planner
 owner-first cancel differs from Analyst subtree/root/status
-preflight; deletion publishes tombstones with surviving-dependency checks, not cancel.
+preflight; deletion publishes tombstones, not cancellation.
 No-op metadata/reorder emits no publication/propagation; real Analyst reorder does
 changed propagation while Planner reorder remains parent-only.
 
@@ -1103,7 +1110,7 @@ Pure cards status predicates serve precise operations, not a universal terminal
 taxonomy: create/notifications admit backlog/changed/running/blocked/stopped;
 cancel excludes done/cancelled; Analyst record edits preserve backlog/changed/
 running/stopped, reopen blocked/done/failed and reject cancelled. Descendant
-completion is done-or-cancelled; dependency completion is done. Projected operator
+completion is done-or-cancelled. Projected operator
 actions do not substitute for caller admission.
 
 Record mutation consumes canonical relationship, same-clause name and every required
@@ -1371,27 +1378,41 @@ cancellation admission, never an agent-name-inferred fallback.
 
 Identity derives parent/depth, never membership. CardService exact target traversal
 proves only committed root-to-target membership and reached heads/selections;
-subtrees follow committed order. Narrow relationship reads do not validate unrelated
-dependencies. Disposable full active projections validate dependency references/
-cycles when required by list/delete; they are discarded after call.
+subtrees ordinarily follow committed order. Neither a narrow relationship read nor
+a full active traversal adds a declared-prerequisite graph. The full active
+projection used by deletion is local to that call.
 
-In the Analyst and Planner creation input schemas, `depends_on` is optional;
-each element of a supplied array must satisfy `cardIdSchema`. Invocation validates
-the complete argument before entering the executor, and publishes the tool
-definition from that same schema. The Planner creation owner then reads
-syntactically valid dependencies and checks immediate-child membership; syntax
-alone does not establish existence or relationship. Strict reader and unexpected
-errors are not reclassified as schema failures, and publication uncertainty
-retains its fatal boundary.
+The strict Analyst and Planner creation schemas reject `depends_on`, even an empty
+array. Tool discovery publishes definitions from the same schemas used to validate
+arguments before executor entry. Strict reader and unexpected errors are not
+reclassified as schema failures, and publication uncertainty retains its fatal
+boundary.
 
 Creation starts parent-local segment a every time and exclusively mkdir-claims each
 forward-derived candidate; **only** that mkdir's EEXIST advances spreadsheet sequence.
 No candidate/sibling inspection or allocation from history. Exact parent read comes
 first, then overdepth rejection; in-limit workflow/lifecycle/child permissions and
-depth-twelve leaf check precede dependency work/claim/publication. Complete child
+depth-twelve leaf check precede claim/publication. Complete child
 bootstrap, configured sessions, artifact/head precede one parent snapshot/head adding
 both monotonic membership and complete active order. Failed claimed namespaces stay
 consumed and ignored. Tombstones retain membership/order and terminate traversal.
+
+The Supervisor owns `activate_card` admission. It joins only the same active or
+settling lease when an owner already exists; otherwise it reads the exact current
+child, checks reached authority and immediate parent identity, and checks the
+durably running parent before choosing a lifecycle entry. Native handoff settles
+parent source writers and publishes the checkpoint under current owner/node
+checks, then reads the exact child again and selects entry from that fresh read
+after rechecking parent identity and durable running state. It does not carry an
+earlier entry through handoff. No sibling read supplies an activation gate.
+
+`CardService.deleteSubtrees` preflights the complete active linked tree once,
+unions overlapping roots and rejects missing or project-root requests and denied
+or running members before writes. It visits active children and disjoint roots in
+code-unit ID order, collects child-before-parent order and publishes each
+tombstone before its selecting head. Effects follow known successful
+publications only. Each committed prefix remains valid without reading unlinked
+namespaces or rewriting survivors.
 
 ### File owners and selection
 
@@ -1406,7 +1427,7 @@ consumed and ignored. Tombstones retain membership/order and terminate traversal
 | `config-file.ts`, `auth-profile-file.ts`, `project-identity.ts` | Exact configuration/credentials/identity files under their owning contracts. |
 | `runtime/lock.ts` | Exceptional process exclusion, not durable application state coordination. |
 
-Current family labels are card ordinary/tombstone 7, head/mailbox 1, accepted 6,
+Current family labels are card ordinary/tombstone 8, head/mailbox 1, accepted 6,
 record-head 3, conversation 15 (nested refusal marker 3) and shared app/provider
 rows 2. Versions are change labels, not revisions, segment ordinals, currentness
 or whole-project compatibility.
@@ -1418,14 +1439,17 @@ child, synthetic repair and tombstone `final_card` bodies. Creation arguments re
 both keys; `edit_card` retains title-only metadata editing and its existing no-op
 and lifecycle admission. Provider routing priority and notification urgency are
 independent; committed `active_child_order` and explicit activation are unchanged.
-The card owner advances ordinary/tombstone format6→7 for this removal and reduced
-update grammar; head/mailbox identities, record provenance and opaque conversation
-observations do not change. Files historical wrappers follow card format7, not a
-separate durable family. Old/mixed card history fails when consumed; retained-state
+Card format 6→7 removed priority/urgency and their update grammar. The subsequent
+7→8 change removes `depends_on` from ordinary and tombstone bodies and from the
+persisted changed-field vocabulary. Head/mailbox identities, record provenance and
+opaque conversation observations do not change. Files historical wrappers follow
+card format 8, not a separate durable family; the live `card-current` wrapper is
+versionless. Old/mixed card history fails when consumed; retained-state
 adoption requires separately authorized external offline migration or destructive
 reset, never a dual reader or automatic conversion. Selected materialized Planner
-hosts must be deliberately reconciled with the title-only contract; source changes
-do not hot-update installed custom prompts. See [state adoption](../runbook/state-adoption.md).
+hosts require deliberate reconciliation with the title-only and explicit
+activation contracts; source changes do not hot-update installed custom prompts.
+See [state adoption](../runbook/state-adoption.md).
 
 Current projections pair exact fresh head UUID with mutable revision. Historical
 accepted selections have null current identity/revision, not fabricated old heads.

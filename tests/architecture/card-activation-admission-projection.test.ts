@@ -17,7 +17,7 @@ function functionBody(source: string, signature: string): string {
   throw new Error(`Unclosed source body for '${signature}'.`);
 }
 
-describe('card activation admission projection call graph', () => {
+describe('card activation admission call graph', () => {
   it('uses one plain activation-owner map with no callback or readiness authority outside the supervisor', () => {
     const supervisor = readFileSync(join(root, 'src/runtime/actors/supervisor-runtime-api.ts'), 'utf8');
     const owner = readFileSync(join(root, 'src/runtime/actors/card-activation-owner.ts'), 'utf8');
@@ -26,7 +26,7 @@ describe('card activation admission projection call graph', () => {
     expect(supervisor).toContain('activationOwners = new Map<string, CardActivationOwner>()');
     expect(supervisor).not.toMatch(/cardActors|liveCardActors/);
     expect(owner).not.toContain('BaseActor');
-    expect(provider).not.toMatch(/readActivationAdmission|beginStructuralWait|endStructuralWait|children\.get/);
+    expect(provider).not.toMatch(/beginStructuralWait|endStructuralWait|children\.get/);
     expect(provider).toContain('parentControl.activateChild'); expect(provider).toContain('parentControl.cancelChild');
     const obsoleteBinding = ['Runtime', 'Intervention', 'Binding'].join('');
     const obsoleteSynchronization = new RegExp(['markNot', 'markPaused', 'markStopped'].map((prefix) => `${prefix}Ready`).join('|'));
@@ -60,13 +60,15 @@ describe('card activation admission projection call graph', () => {
     expect(analyst).not.toMatch(/childInvocation\s*:/);
   });
 
-  it('uses exact target and dependency reads without list or tree projection', () => {
+  it('selects only the exact child initially and again after native checkpoint publication', () => {
     const serviceSource = readFileSync(join(root, 'src/cards/card-service.ts'), 'utf8');
-    const admission = functionBody(serviceSource, 'readActivationAdmission(cardId: string)');
-    expect(admission).toMatch(/this\.read\(cardId\)/);
-    expect(admission).toMatch(/child\.depends_on\.map/);
-    for (const forbidden of [/this\.state\s*\(/, /this\.list\s*\(/, /listCards\s*\(/]) {
-      expect(admission).not.toMatch(forbidden);
-    }
+    const supervisor = readFileSync(join(root, 'src/runtime/actors/supervisor-runtime-api.ts'), 'utf8');
+    const admission = functionBody(supervisor, 'private activateChild(');
+    expect(admission.match(/actorStore\.read\([^)]*\)/g)).toEqual([
+      'actorStore.read(childCardId)', 'actorStore.read(childCardId)',
+    ]);
+    expect(admission).toMatch(/publishSource\(parent,[\s\S]*const freshChild = this\.behavior\.actorStore\.read\(childCardId\)/);
+    expect(admission).not.toMatch(/actorStore\.(?:list|listChildren|readCurrentSubtree)\(/);
+    expect(functionBody(serviceSource, 'read(id: string)')).toContain('readCard(this.projectRoot, id)');
   });
 });

@@ -62,7 +62,6 @@ const cardRecordShape = {
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
   version_seq: positiveSafeIntegerSchema,
-  depends_on: z.array(cardIdSchema),
   status_text: z.string().nullable(),
   status_text_updated_at: z.string().datetime().nullable(),
   pending_notifications: z.array(uuidV4Schema),

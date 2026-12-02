@@ -39,7 +39,7 @@ function setup() {
   const cards = new CardService(root);
   const create = (parent: string, type: 'goal' | 'code') => cards.create({
     parent, type, title: 'Scoped MCP fixture', bootstrap_content: 'Exercise exact MCP admission.',
-    created_by: 'analyst', depends_on: [],
+    created_by: 'analyst',
   });
   const a = create('project', 'goal');
   const b = create('project', 'goal');

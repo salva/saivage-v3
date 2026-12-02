@@ -79,7 +79,6 @@ describe('custom card type execution admission', () => {
       title: 'Initiative',
       bootstrap_content: 'plan',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     const taskCard = cards.create({
       type: 'task',
@@ -87,11 +86,10 @@ describe('custom card type execution admission', () => {
       title: 'Task',
       bootstrap_content: 'execute',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-      depends_on: [],
     });
     const sibling = cards.create({
       type: 'task', parent: initiativeCard.id, title: 'Unselected sibling', bootstrap_content: 'remain inactive',
-      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' }, depends_on: [],
+      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
     });
     expect([initiativeCard.type, taskCard.type]).toEqual(['initiative', 'task']);
     const admitted = deferred<LlmInvocationInput>();

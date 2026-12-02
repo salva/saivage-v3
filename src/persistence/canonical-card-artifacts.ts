@@ -18,6 +18,8 @@ import {
 
 export { cardVersionChangeSchema } from '../schemas/index.js';
 
+export const CARD_ARTIFACT_FORMAT_VERSION = 8;
+
 export const cardArtifactReferenceSchema = z
   .object({ entry_id: uuidV4Schema, version: positiveSafeIntegerSchema })
   .strict();
@@ -63,7 +65,7 @@ export function ordinaryCardPayload(card: CardRecord): z.infer<typeof ordinaryCa
 
 export const cardVersionArtifactSchema = z
   .object({
-    format_version: z.literal(7),
+    format_version: z.literal(CARD_ARTIFACT_FORMAT_VERSION),
     kind: z.literal('card-version'),
     entry_id: uuidV4Schema,
     card_id: cardIdSchema,
@@ -124,7 +126,7 @@ export const cardVersionArtifactSchema = z
 
 export const cardTombstoneArtifactSchema = z
   .object({
-    format_version: z.literal(7),
+    format_version: z.literal(CARD_ARTIFACT_FORMAT_VERSION),
     kind: z.literal('card-tombstone'),
     entry_id: uuidV4Schema,
     card_id: nonRootCardIdSchema,
@@ -263,7 +265,6 @@ export function validateInitialCard(card: CardRecord, path: string): void {
   if (card.created_by === 'runtime:repair') {
     if (
       card.title !== `Recovered card ${card.id} — data discarded` ||
-      card.depends_on.length !== 0 ||
       card.lifecycle.status !== 'failed' ||
       card.lifecycle.result.kind !== 'runtime-failure' ||
       card.lifecycle.result.summary !== REPAIR_CARD_LOSS_SUMMARY ||
@@ -277,11 +278,7 @@ export function validateInitialCard(card: CardRecord, path: string): void {
   }
   if (card.lifecycle.status !== 'backlog') fail(path, 'has an invalid ordinary initial lifecycle');
   if (card.id === 'project') {
-    if (
-      card.type !== 'project' ||
-      card.created_by !== 'runtime:bootstrap' ||
-      card.depends_on.length !== 0
-    )
+    if (card.type !== 'project' || card.created_by !== 'runtime:bootstrap')
       fail(path, 'has an invalid initial project card');
   } else if (card.type === 'project') fail(path, 'has an invalid initial child card');
 }
@@ -367,7 +364,7 @@ export function validateCardTransition(
       : next.version_seq <= prior.version_seq)
   )
     fail(path, 'has inconsistent change linkage');
-  for (const field of ['id', 'type', 'created_at', 'created_by', 'depends_on'] as const)
+  for (const field of ['id', 'type', 'created_at', 'created_by'] as const)
     if (!valuesEqual(next[field], prior[field])) fail(path, `mutates immutable field '${field}'`);
   switch (change.kind) {
     case 'git_source': {

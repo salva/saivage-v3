@@ -108,7 +108,7 @@ describe('reviewer rework completion E2E', () => {
       initProjectTree(projectRoot);
       const cards = new CardService(projectRoot);
       const create = (parent: string, type: 'goal' | 'code', title: string) => cards.create({
-        parent, type, title, bootstrap_content: `Deliver ${title}.`, created_by: 'planner', depends_on: [],
+        parent, type, title, bootstrap_content: `Deliver ${title}.`, created_by: 'planner',
       });
       const descendants: Array<{ id: string; type: string; title: string }> = [];
       if (change !== 'empty') {
@@ -287,7 +287,6 @@ describe('reviewer rework completion E2E', () => {
       title: 'Completed child',
       bootstrap_content: 'Complete the child.',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus(child.id, 'running');
     cards.commitActivationOutcome(
@@ -305,7 +304,6 @@ describe('reviewer rework completion E2E', () => {
       title: 'Unselected child',
       bootstrap_content: 'Remain unselected.',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus(untouched.id, 'cancelled');
     const oldReviewerInputId = '00000000-0000-4000-8000-000000000091';
@@ -632,7 +630,6 @@ describe('reviewer rework completion E2E', () => {
       title: 'Reviewed goal',
       bootstrap_content: 'Deliver the implementation and correct review findings.',
       created_by: 'planner',
-      depends_on: [],
     });
     const implementation = cards.create({
       type: 'code',
@@ -640,7 +637,6 @@ describe('reviewer rework completion E2E', () => {
       title: 'Implementation',
       bootstrap_content: 'Implement the reviewed behavior.',
       created_by: 'planner',
-      depends_on: [],
     });
     const correction =
       'Correction required: preserve the explicit cleanup guarantee when finalization throws.';

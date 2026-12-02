@@ -275,6 +275,13 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     .map(({ function: { name, description, parameters } }) => ({ name, description, inputSchema: { ...parameters, type: 'object' } })));
   const resource = await f.client.readResource({ uri: 'saivage://analyst/context' });
   expect(JSON.parse((resource.contents[0] as { text: string }).text)).toMatchObject({ mode: 'external', principal: 'test-operator' });
+  const createSchema = tools.find(({ name }) => name === 'create_card')!.inputSchema;
+  expect(createSchema).toMatchObject({
+    additionalProperties: false,
+    required: expect.arrayContaining(['parent', 'type', 'title', 'bootstrap_content']),
+    properties: { type: { enum: cards.workflows.cardTypeVocabulary } },
+  });
+  expect(createSchema.properties).not.toHaveProperty('depends_on');
 
   const transcript = readConversation(f.root, 'agent:analyst:global');
   const calls = new EventQueryService(f.root);
@@ -299,11 +306,14 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
   for (const [name, args] of [
     ['get_status', {}],
     ['unknown_fixture_tool', {}],
-    ['create_card', { ...childInput, depends_on: ['not a card id'] }],
+    ['create_card', { ...childInput, depends_on: [] }],
   ] as const) {
     await expect(call(name, args)).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   }
   expect(listControlActions(f.root)).toEqual(beforeAudit);
+  expect(calls.queryExternalToolCalls().map(({ execution }) => execution)).toEqual([
+    'rejected_before_execution', 'rejected_before_execution', 'rejected_before_execution',
+  ]);
   expect(readHead('project')).toEqual(initialRoot);
   expect(cards.listChildren('project')).toEqual([]);
 
@@ -312,7 +322,6 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
       isError: true, structuredContent: { result: { data: { code: 'analyst_mutation_denied', reason } } },
     });
   };
-  await expectDenial('create_card', { ...childInput, depends_on: ['card-missing'] }, "dependency 'card-missing' does not exist");
   await expectDenial('cancel_card', { cardId: 'project' }, 'root project card cannot be cancelled');
   await expectDenial('delete_card', { ids: ['project'] }, 'root project card cannot be deleted');
   expect(readHead('project')).toEqual(initialRoot);
@@ -380,7 +389,6 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
 
   const audit = listControlActions(f.root);
   for (const [action, safety_class, target_id, outcome] of [
-    ['card.create', 'low', null, 'denied'],
     ['card.create', 'low', null, 'ok'],
     ['card.reorder_child', 'low', 'project', 'ok'],
     ['card.cancel', 'destructive', 'project', 'denied'],
@@ -397,7 +405,6 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     ['<unsupported>', 'rejected_before_execution', 'error'],
     ['<unsupported>', 'rejected_before_execution', 'error'],
     ['create_card', 'rejected_before_execution', 'error'],
-    ['create_card', 'executed', 'denied'],
     ['cancel_card', 'executed', 'denied'],
     ['delete_card', 'executed', 'denied'],
     ['create_card', 'executed', 'ok'],
@@ -668,7 +675,7 @@ it('uses the actual Supervisor for external Run, Pause, Resume and Stop with scr
     };
     expect(await readContextStatus()).toBe('stopped');
     const dormant = cards.create({ parent: 'project', type: 'code', title: 'Dormant intervention target',
-      bootstrap_content: 'Synthetic dormant work', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' }, depends_on: [] });
+      bootstrap_content: 'Synthetic dormant work', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' } });
     settleCard(cards, dormant.id, 'blocked');
     expect(await f.client.callTool({name:'start_project',arguments:{}})).toMatchObject({isError:false});
     await waitFor(()=>entered,'real root Planner provider entry');

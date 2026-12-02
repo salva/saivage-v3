@@ -64,10 +64,12 @@ advisory and cannot turn an accepted DONE into an unaccepted result.
 1. After deployment and model configuration, you settle the root objective and
    acceptance criteria with the Analyst, inspect the accepted brief, then explicitly
    request a **Run**. Startup alone does not start work.
-2. The runtime activates the root. Its configured Planner can create and activate
-   children, supplying current direction through the supported activation operation.
-3. Agents use their tools; actions use their declared capabilities. Record gates,
-   dependency rules and configured outcomes govern acceptance.
+2. The runtime activates the root. Its configured Planner can create children and
+   explicitly select an eligible immediate child to activate with current direction.
+   The Planner decides when the child has usable inputs. Sibling order does not
+   start work, and the runtime does not enforce declared card prerequisites.
+3. Agents use their tools; actions use their declared capabilities. Record gates
+   and configured outcomes still govern acceptance.
 4. Results return to the parent. It assesses delivery and can arrange configured
    review, reopen its own done/failed child for justified correction, replan, or
    report a missing decision. Reviewer assessment is a distinct responsibility,

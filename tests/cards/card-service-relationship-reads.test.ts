@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
-import { cardRecordSchema, type CardRecord } from '../../src/schemas/index.js';
-import { cardVersionChangeSchema } from '../../src/schemas/index.js';
-import { publishCardVersion, publishInitialChildCard } from '../../src/persistence/card-files.js';
+import { publishInitialChildCard } from '../../src/persistence/card-files.js';
 import { cardHeadFile } from '../../src/persistence/layout.js';
 
 const roots: string[] = [];
@@ -20,21 +17,8 @@ function project(): { root: string; cards: CardService } {
   return { root, cards: new CardService(root) };
 }
 
-function input(parent: string, type: 'goal' | 'code' = 'code', depends_on: string[] = []) {
-  return { type, parent, title: `${parent} child`, bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' }, depends_on };
-}
-
-function link(root: string, parent: CardRecord, childId: string): CardRecord {
-  const changedAt = new Date().toISOString();
-  const next = cardRecordSchema.parse({ ...parent, child_membership: [...parent.child_membership, childId], active_child_order: [...parent.active_child_order, childId], version_seq: parent.version_seq + 1, updated_at: changedAt });
-  const change = cardVersionChangeSchema.parse({ entry_id: randomUUID(), kind: 'child_link', card_id: parent.id, resulting_version: next.version_seq, changed_at: changedAt, changed_by_actor: 'runtime', changed_by_surface: 'runtime', changed_fields: ['child_membership', 'active_child_order'], change_summary: `linked child ${childId}`, change_reason: 'child linked', terminal_summary: null });
-  publishCardVersion(root, next, change);
-  return next;
-}
-
-function publishLinked(root: string, parent: CardRecord, dependsOn: string[]): { parent: CardRecord; child: CardRecord } {
-  const child = publishInitialChildCard(root, input(parent.id, 'code', dependsOn), TEST_WORKFLOWS.cardTypes.get('code')!);
-  return { parent: link(root, parent, child.id), child };
+function input(parent: string, type: 'goal' | 'code' = 'code') {
+  return { type, parent, title: `${parent} child`, bootstrap_content: 'brief', created_by: 'analyst' as const, bootstrap_author: { kind: 'agent' as const, agent: 'analyst' } };
 }
 
 function corruptCurrent(root: string, id: string): void {
@@ -104,7 +88,7 @@ describe('CardService scoped relationship reads', () => {
     const goal = cards.create(input('project', 'goal'));
     const first = cards.create(input(goal.id, 'goal'));
     const nested = cards.create(input(first.id));
-    const second = cards.create(input(goal.id, 'goal', [first.id]));
+    const second = cards.create(input(goal.id, 'goal'));
     const secondNested = cards.create(input(second.id));
 
     expect(cards.getParent('project')).toBeNull();
@@ -119,16 +103,14 @@ describe('CardService scoped relationship reads', () => {
   it('returns independent nested lists and sees subsequent supported updates freshly', () => {
     const { cards } = project();
     const first = cards.create(input('project'));
-    const second = cards.create(input('project', 'code', [first.id]));
+    const second = cards.create(input('project'));
     const held = cards.list();
     const edited = cards.list();
     edited[0]!.child_membership.length = 0;
     edited[0]!.active_child_order.reverse();
-    edited[2]!.depends_on.length = 0;
     edited[2]!.lifecycle.status = 'running';
     expect(held[0]!.child_membership).toEqual([first.id, second.id]);
     expect(held[0]!.active_child_order).toEqual([first.id, second.id]);
-    expect(held[2]!.depends_on).toEqual([first.id]);
     expect(held[2]!.lifecycle.status).toBe('backlog');
     expect(cards.list()).toEqual(held);
     cards.setStatus(second.id, 'running');
@@ -144,7 +126,6 @@ describe('CardService scoped relationship reads', () => {
     const edited = cards.readCurrentSubtree(goal.id);
     edited[0]!.child_membership.length = 0;
     edited[0]!.active_child_order.reverse();
-    edited[1]!.depends_on.push('card-z');
     edited[1]!.lifecycle.status = 'running';
     expect(cards.readCurrentSubtree(goal.id)).toEqual(held);
     cards.setStatus(child.id, 'running');
@@ -205,57 +186,4 @@ describe('CardService scoped relationship reads', () => {
     expect(() => cards.readCurrentSubtree(healthy.id)).toThrow();
   });
 
-  it('does not validate missing dependencies on reached cards while full projections reject them', () => {
-    const { root, cards } = project();
-    let rootCard = cards.read('project')!;
-    const goalPublished = publishLinked(root, rootCard, ['card-z']); rootCard = goalPublished.parent;
-    const childPublished = publishLinked(root, goalPublished.child, ['card-z']);
-
-    expect(cards.getParent(goalPublished.child.id)).toBe('project');
-    expect(cards.getAncestors(goalPublished.child.id)).toEqual(['project']);
-    expect(cards.readCurrentSubtree(goalPublished.child.id).map((card) => card.id)).toEqual([goalPublished.child.id, childPublished.child.id]);
-    expect(() => cards.list()).toThrow(/depends_on missing card 'card-z'/);
-    expect(rootCard.child_membership).toContain(goalPublished.child.id);
-  });
-
-  it('does not validate reached dependency cycles while full projections reject them', () => {
-    const { root, cards } = project();
-    let rootCard = cards.read('project')!;
-    const first = publishLinked(root, rootCard, ['card-b']); rootCard = first.parent;
-    const second = publishLinked(root, rootCard, [first.child.id]);
-
-    expect(first.child.id).toBe('card-a');
-    expect(second.child.id).toBe('card-b');
-    expect(cards.getParent(first.child.id)).toBe('project');
-    expect(cards.getAncestors(second.child.id)).toEqual(['project']);
-    expect(cards.readCurrentSubtree('project').map((card) => card.id)).toEqual(['project', first.child.id, second.child.id]);
-    expect(() => cards.list()).toThrow(/dependency graph contains a cycle/);
-  });
-
-  it('isolates healthy relationships from schema-valid dependency errors in another branch', () => {
-    const { root, cards } = project();
-    let rootCard = cards.read('project')!;
-    const healthy = publishLinked(root, rootCard, []); rootCard = healthy.parent;
-    publishLinked(root, rootCard, ['card-z']);
-
-    expect(cards.getParent(healthy.child.id)).toBe('project');
-    expect(cards.getAncestors(healthy.child.id)).toEqual(['project']);
-    expect(cards.readCurrentSubtree(healthy.child.id).map((card) => card.id)).toEqual([healthy.child.id]);
-    expect(() => cards.list()).toThrow(/depends_on missing card 'card-z'/);
-  });
-
-  it('isolates healthy relationships from a schema-valid dependency cycle in another branch', () => {
-    const { root, cards } = project();
-    let rootCard = cards.read('project')!;
-    const healthy = publishLinked(root, rootCard, []); rootCard = healthy.parent;
-    const firstCycle = publishLinked(root, rootCard, ['card-c']); rootCard = firstCycle.parent;
-    const secondCycle = publishLinked(root, rootCard, [firstCycle.child.id]);
-
-    expect(firstCycle.child.id).toBe('card-b');
-    expect(secondCycle.child.id).toBe('card-c');
-    expect(cards.getParent(healthy.child.id)).toBe('project');
-    expect(cards.getAncestors(healthy.child.id)).toEqual(['project']);
-    expect(cards.readCurrentSubtree(healthy.child.id).map((card) => card.id)).toEqual([healthy.child.id]);
-    expect(() => cards.list()).toThrow(/dependency graph contains a cycle/);
-  });
 });

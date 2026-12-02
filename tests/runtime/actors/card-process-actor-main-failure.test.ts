@@ -598,7 +598,6 @@ describe('real CardProcess actor-main fatal containment', () => {
       title: 'Fatal child',
       bootstrap_content: 'Fail in actor callback',
       created_by: 'planner',
-      depends_on: [],
     }).id;
     const commit = jest.spyOn(h.cards, 'commitActivationOutcome');
     const notification = fatalNotificationSpy(h.supervisor);

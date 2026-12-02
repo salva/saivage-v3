@@ -24,6 +24,9 @@ it('projects a current card without validating change, lifecycle or predecessor'
   const root = fixture(), head = JSON.parse(readFileSync(cardHeadFile(root, 'project'), 'utf8'));
   const path = cardHistoryFile(root, 'project', head.ordinary.entry_id);
   const value = JSON.parse(readFileSync(path, 'utf8'));
+  expect(value.format_version).toBe(8);
+  writeFileSync(path, JSON.stringify({ ...value, format_version: 7 }));
+  expect(() => readWorkGcCard(root, 'project')).toThrow(/format_version/);
   Object.assign(value, { predecessor: 'not a reference', change: 12 });
   Object.assign(value.card, { git: 42, status: {}, dependencies: 'invalid' });
   writeFileSync(path, JSON.stringify(value));

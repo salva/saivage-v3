@@ -5,6 +5,7 @@ import { externalActorSchema } from './operation-author.js';
 import { cardIdSchema } from './card-id.js';
 import { ConversationSessionIdSchema } from './conversation-session-id.js';
 import { positiveSafeIntegerSchema } from './validators.js';
+import { CARD_RECORD_FIELDS } from './types.js';
 
 export const cardVersionChangeSchema = z
   .object({
@@ -25,7 +26,7 @@ export const cardVersionChangeSchema = z
     changed_at: z.string().datetime(),
     changed_by_actor: z.union([agentNameSchema, externalActorSchema, z.literal('runtime')]),
     changed_by_surface: z.literal('runtime'),
-    changed_fields: z.array(z.string().min(1)).min(1),
+    changed_fields: z.array(z.enum([...CARD_RECORD_FIELDS, '__deleted__'])).min(1),
     change_summary: z.string().min(1),
     change_reason: z.string().min(1),
     terminal_summary: z
@@ -54,6 +55,12 @@ export const cardVersionChangeSchema = z
   })
   .strict()
   .superRefine((change, ctx) => {
+    if (change.kind !== 'delete' && change.changed_fields.includes('__deleted__'))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'The deletion marker is only valid for a delete change.',
+        path: ['changed_fields'],
+      });
     if (new Set(change.changed_fields).size !== change.changed_fields.length)
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

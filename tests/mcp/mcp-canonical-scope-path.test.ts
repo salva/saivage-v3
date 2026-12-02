@@ -31,8 +31,8 @@ function measuredFixture() {
   const root = fs.mkdtempSync(join(tmpdir(), 'mcp-local-selection-'));
   initProjectTree(root);
   const cards = new CardService(root);
-  const a = cards.create({ parent: 'project', type: 'goal', title: 'A', bootstrap_content: 'Exact A.', created_by: 'analyst', depends_on: [] }).id;
-  const b = cards.create({ parent: 'project', type: 'goal', title: 'B', bootstrap_content: 'Exact B.', created_by: 'analyst', depends_on: [] }).id;
+  const a = cards.create({ parent: 'project', type: 'goal', title: 'A', bootstrap_content: 'Exact A.', created_by: 'analyst' }).id;
+  const b = cards.create({ parent: 'project', type: 'goal', title: 'B', bootstrap_content: 'Exact B.', created_by: 'analyst' }).id;
   const groups = new ManagedProcessGroupRegistry();
   const authority = createTestConfigAuthority(root);
   const paths = jest.fn((id: string) => cards.readCanonicalLivePath(id));
@@ -208,7 +208,7 @@ it('uses only committed exact paths despite reordered siblings, poisoned unlinke
   const root = fs.mkdtempSync(join(tmpdir(), 'mcp-canonical-path-'));
   initProjectTree(root);
   const cards = new CardService(root);
-  const create = (parent: string, type: 'goal' | 'code') => cards.create({ parent, type, title: 'Exact path', bootstrap_content: 'Canonical scope fixture.', created_by: 'analyst', depends_on: [] }).id;
+  const create = (parent: string, type: 'goal' | 'code') => cards.create({ parent, type, title: 'Exact path', bootstrap_content: 'Canonical scope fixture.', created_by: 'analyst' }).id;
   const a = create('project', 'goal'), b = create('project', 'goal'), child = create(a, 'code');
   const orphan = `${a}-z`;
   fs.mkdirSync(cardNamespace(root, orphan), { recursive: true });

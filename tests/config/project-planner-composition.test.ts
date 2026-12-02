@@ -29,6 +29,7 @@ import type { CardActivationInput } from '../../src/runtime/actors/card-activati
 import { templateConfig } from '../helpers/system-template-config.js';
 import { BoundAgentToolSet, effectiveCardNodeToolReferences, surfaceToolContracts } from '../../src/tools/runtime-tool-catalog.js';
 import { surfaceToolDefinitions, EMIT_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
+import { formatVocabularySnippet } from '../../src/tools/prompt-api.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
 import { unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
@@ -173,7 +174,7 @@ describe('shipped project Planner semantic composition', () => {
     const card = cardType === 'project' ? store.read('project')! : store.create({
       type: 'goal', parent: 'project', title: 'Delivery goal',
       bootstrap_content: 'FULL ACCEPTED BRIEF\nwith all configured content',
-      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' }, depends_on: [],
+      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
     });
     const registry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(compiled, new ModelRouter(registry), registry,
@@ -317,6 +318,28 @@ describe('shipped project Planner semantic composition', () => {
         artifactObserver: ({ path }) => selectedPaths.add(resolve(path)),
       });
       const registry = createPromptTemplateRegistry(workflows);
+      const override = readFileSync(join(template.promptRoot, 'fragments', '_shared', 'operator-policy-overrides.md'), 'utf8').trim();
+      expect(override).toContain('lifecycle admission or authentication');
+      expect(override).not.toMatch(/dependency admission/i);
+      const vocabularySnippet = formatVocabularySnippet(workflows.cardTypeVocabulary);
+      const globals = [workflows.analyst.name, workflows.oversight.name].map((agent) => ({
+        agent, role: registry.render({ kind: 'global-agent' }, agent, { vocabularySnippet }),
+      }));
+      for (const { role } of globals) expect(role).toContain(override);
+      const owningRoles = new Set<string>();
+      for (const [cardType, workflow] of workflows.cardTypes) {
+        for (const [stateId, state] of workflow.states) {
+          if (state.kind !== 'node' || state.execution.kind !== 'agent') continue;
+          const execution = agentExecution(state);
+          if (!['planner', 'executor', 'reviewer'].includes(execution.selectedAgentPrompt.reference)) continue;
+          owningRoles.add(execution.selectedAgentPrompt.reference);
+          const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, {
+            contractDescription: describeNodeResultContract(workflow, stateId),
+          });
+          expect(role).toContain(override);
+        }
+      }
+      expect([...owningRoles].sort()).toEqual(['executor', 'planner', 'reviewer']);
       const bindings = (['project', 'goal'] as const).map(cardType => {
         const process = workflows.cardTypes.get(cardType)!;
         const cardId = cardType === 'project' ? 'project' : 'card-a';
@@ -341,6 +364,15 @@ describe('shipped project Planner semantic composition', () => {
           const terminalTool = nodeResultToolDefinition(process, stateId);
           const tools = [...surfaceToolDefinitions(surface), terminalTool];
           expect(role.split(contract)).toHaveLength(2);
+          if (execution.selectedAgentPrompt.reference === 'planner') {
+            expect(role).not.toMatch(/depends_on|declared (?:card )?dependencies|dependency admission/i);
+            const create = tools.find(({ function: tool }) => tool.name === 'create_card');
+            if (create) {
+              expect(create.function.parameters).toMatchObject({ additionalProperties: false });
+              expect(create.function.parameters.properties).not.toHaveProperty('depends_on');
+              expect(create.function.parameters.properties).not.toHaveProperty('parent');
+            }
+          }
           expect(tools.at(-1)!.function.name).toBe('emit_result');
           return [{
             stateId, agent: execution.agent.name, role, contract,
@@ -392,7 +424,7 @@ describe('shipped project Planner semantic composition', () => {
       if (evidence) {
         mkdirSync(evidence, { recursive: true });
         writeFileSync(join(evidence, `static-${profile}-project-goal.json`), JSON.stringify({
-           kind: 'static rendered bindings', profile, selectedPaths: [...selectedPaths].sort(), bindings,
+           kind: 'static rendered bindings', profile, selectedPaths: [...selectedPaths].sort(), bindings, globals,
         }, null, 2));
       }
     },

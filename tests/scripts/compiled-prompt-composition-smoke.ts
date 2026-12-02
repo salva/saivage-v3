@@ -84,8 +84,15 @@ function assertGuidanceComposition(text: string, promptRoot: string, role: Shipp
   const fragmentRoot = join(promptRoot, 'fragments', '_shared');
   const common = readFileSync(join(fragmentRoot, 'project-guidance-common.md'), 'utf8');
   const matching = readFileSync(join(fragmentRoot, `project-guidance-${role}.md`), 'utf8');
+  const override = readFileSync(join(fragmentRoot, 'operator-policy-overrides.md'), 'utf8');
   if (text.split(common).length - 1 !== 1) throw new Error(`Common project guidance is not rendered exactly once for ${context}.`);
   if (text.split(matching).length - 1 !== 1) throw new Error(`Matching project guidance is not rendered exactly once for ${context}.`);
+  if (text.split(override).length - 1 !== 1 || !override.includes('lifecycle admission or authentication') || /dependency admission/i.test(override)) {
+    throw new Error(`Current operator override boundaries are not composed exactly once for ${context}.`);
+  }
+  if (role === 'planner' && /depends_on|declared (?:card )?dependencies|dependency admission/i.test(text)) {
+    throw new Error(`Planner composition retains obsolete dependency admission for ${context}.`);
+  }
   for (const otherRole of SHIPPED_ROLES) {
     if (otherRole === role) continue;
     const other = readFileSync(join(fragmentRoot, `project-guidance-${otherRole}.md`), 'utf8');

@@ -147,11 +147,13 @@ Usage:
       roots and declared backup. Ordinary project source-side paths are allowed.
       Previous selections are fresh-published, never renamed over current. Pure
       inspection does not truncate; only reported postconsent current tails do.
+      Repair refuses if an inspected selection contains a recognizable card artifact
+      with an unsupported format. Such a selection does not qualify for discard.
       --discard-card requires both unusable own card selections and a second
       destructive confirmation. Non-root discard requires supplied --card-type.
       Type must be compiled/parent-permitted (depth 12 leaf); project type is fixed.
       Moves only six own roots, never children. Record-only damage cannot qualify.
-      Partial effects/dependencies may still block restart. Attic is retained by reset.
+      Partial effects may still block restart. Attic is retained by reset.
       FAILED is not an operator-only hold: later ancestor Run can Planner-reopen
       the synthetic card and execute its placeholder requirements.
   saivage help

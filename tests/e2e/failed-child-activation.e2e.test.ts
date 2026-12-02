@@ -160,7 +160,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'Refusal child',
       bootstrap_content: 'Perform scoped work',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus('project', 'running');
     let plannerCalls = 0;
@@ -353,7 +352,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'Parent',
       bootstrap_content: 'Plan children',
       created_by: 'planner',
-      depends_on: [],
     });
     const failedChild = cards.create({
       type: 'code',
@@ -361,7 +359,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'A',
       bootstrap_content: 'Fail once',
       created_by: 'planner',
-      depends_on: [],
     });
     const sibling = cards.create({
       type: 'code',
@@ -369,7 +366,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'B',
       bootstrap_content: 'Run second',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus('project', 'running');
 
@@ -599,7 +595,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'Retry child',
       bootstrap_content: 'Fail, change, and retry',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus('project', 'running');
     const retryAdmitted = deferred<void>();
@@ -729,7 +724,6 @@ describe('failed child activation lifecycle E2E', () => {
       title: 'Cleanup',
       bootstrap_content: 'Fail cleanup',
       created_by: 'planner',
-      depends_on: [],
     });
     cards.setStatus('project', 'running');
     const initialVersion = cards.read(child.id)!.version_seq;

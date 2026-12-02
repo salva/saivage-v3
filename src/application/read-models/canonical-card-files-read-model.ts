@@ -98,7 +98,7 @@ function projectCardDocument(artifact: CardArtifact): unknown {
   const projected = projectCardArtifactForOutbound(artifact);
   if (artifact.kind === 'card-version') {
     return {
-      format_version: 7,
+      format_version: artifact.format_version,
       entry_id: artifact.entry_id,
       card_id: artifact.card_id,
       version: artifact.version,
@@ -107,7 +107,7 @@ function projectCardDocument(artifact: CardArtifact): unknown {
     };
   }
   return {
-    format_version: 7,
+    format_version: artifact.format_version,
     entry_id: artifact.entry_id,
     card_id: artifact.card_id,
     version: artifact.version,

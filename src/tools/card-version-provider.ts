@@ -27,7 +27,6 @@ import {
 import {
   projectCardDiff,
   projectCardArtifactForOutbound,
-  projectCardRecordForOutbound,
   projectCardVersionChangeForOutbound,
 } from '../application/index.js';
 import type { CardArtifact } from '../persistence/index.js';
@@ -62,7 +61,7 @@ export const cardVersionToolBinders: readonly ToolBinder<CardVersionProviderCont
     }),
     defineToolBinder({
       name: 'get_card_version',
-      description: `Read exactly one committed immutable card version summary, dependencies, or children section. Summary is a bounded scalar: omit position; every supplied position, including all-zero, is rejected. After that error, remove position rather than retrying it. Pending delivery context is not readable. The 'children' section is that row's complete active_child_order carrier and may include retained tombstoned links. Dependencies and children are byte-bounded collections: omit position initially. ${COLLECTION_HELP}`,
+      description: `Read exactly one committed immutable card version section: summary or children. Summary is a bounded scalar: omit position; every supplied position, including all-zero, is rejected. After that error, remove position rather than retrying it. Pending delivery context is not readable. The children section is a byte-bounded collection over that row's complete stored active_child_order, which may include retained tombstoned links. Omit position for the first page. ${COLLECTION_HELP}`,
       resultPolicyTemplate: CANONICAL_LOCATOR_RESULT_POLICY_TEMPLATE,
       inputSchema: () => getCardVersionInputSchema,
       executor: (ctx, args) => executeCanonicalLocatorToolAction(() => getCardVersion(ctx, args)),
@@ -187,10 +186,7 @@ function getCardVersion(
       sha256,
     });
   }
-  const projected = projectCardRecordForOutbound(card);
-  let items: readonly unknown[];
-  if (params.section === 'dependencies') items = [...projected.depends_on];
-  else items = [...projected.active_child_order];
+  const items = card.active_child_order;
   const { data } = packCollectionData({
     cap: params.response_bytes ?? DISCOVERY_RESPONSE_MAX_BYTES,
     total: items.length,

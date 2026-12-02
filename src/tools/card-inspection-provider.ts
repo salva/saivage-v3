@@ -73,7 +73,7 @@ export const cardInspectionToolBinders: readonly ToolBinder<CardInspectionProvid
     }),
     defineToolBinder({
       name: 'get_card',
-      description: `Observe exactly one current-card summary, workflow policy, dependencies, children, or records section per call. Workflow reports the designated recipient and planning-notification eligibility but never queue state. Pending delivery context is not readable. Summary and workflow are bounded scalar sections: omit position; any supplied position, including all-zero, is rejected. Only dependencies, children, and records are byte-bounded collection sections accepting position: omit it for the first page, then copy a non-null next unchanged for the same section and stable input. If a scalar call fails for a supplied position, remove position rather than retrying the same arguments. ${COLLECTION_HELP}`,
+      description: `Observe exactly one current-card section per call: summary, workflow, children, or records. Workflow reports the designated recipient and planning-notification eligibility but never queue state. Pending delivery context is not readable. Summary and workflow are bounded scalar sections: omit position; any supplied position, including all-zero, is rejected. Children pages contain authorized current child summaries. Records pages contain the selected card's declared-record metadata, not record bodies; state 'absent' means there is no current record. A locator does not grant record read access. Both collections are byte-bounded. Omit position for the first page, then copy a non-null next unchanged for the same section and stable input. If a scalar call fails for a supplied position, remove position rather than retrying the same arguments. ${COLLECTION_HELP}`,
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => getCardInputSchema,
       executor: (ctx, args) =>
@@ -264,7 +264,6 @@ function getCard(
     headId = result.value.headId;
     sectionItems = recordMetadataItems(result.value.card.id, result.value.definitions);
   }
-  const projected = projectCardRecordForOutbound(card);
   const base = { card_id: card.id, head_id: headId, version_seq: card.version_seq, section };
   if (section === 'summary') {
     if (position !== undefined)
@@ -294,18 +293,7 @@ function getCard(
       );
     return toolSucceeded(data);
   }
-  let items: () => readonly unknown[];
-  if (section === 'dependencies')
-    items = () =>
-      projected.depends_on.filter((id) => {
-        const reached = store.getCanonicalCard(id);
-        return (
-          reached.kind === 'found' &&
-          allowsReachedObject(ctx.authority, 'get_card', { kind: 'card', cardId: id })
-        );
-      });
-  else items = () => sectionItems!;
-  const complete = items();
+  const complete = sectionItems!;
   const observation = canonicalValueSha256({
     surface: 'get_card',
     card_id: card.id,

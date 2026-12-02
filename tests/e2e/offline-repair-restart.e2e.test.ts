@@ -191,14 +191,13 @@ async function repair(
   if (failure) throw failure;
   return { code, report, output };
 }
-function create(cards: CardService, type = 'code', parent = 'project', depends_on: string[] = []) {
+function create(cards: CardService, type = 'code', parent = 'project') {
   return cards.create({
     type,
     parent,
     title: 'Original card',
     bootstrap_content: 'Original requirements',
     created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-    depends_on,
   });
 }
 it('spawned prev repairs fresh-publish identities and disclose pending/draft loss, then restart without provider work', async () => {
@@ -556,7 +555,7 @@ it('spawned child discard preserves namespace/sibling/parent; restart launches n
   }
 }, 60_000);
 
-it.each(['project-discard', 'record-refusal', 'dangling-dependencies'] as const)('spawned repair preserves unrelated selections: %s', async (scenario) => {
+it.each(['project-discard', 'record-refusal', 'unlinked-descendants'] as const)('spawned repair preserves unrelated selections: %s', async (scenario) => {
   let calls = 0;
   const provider = createServer((_req, res) => {
     calls++;
@@ -609,14 +608,16 @@ it.each(['project-discard', 'record-refusal', 'dangling-dependencies'] as const)
       const h = fixture(port);
       const goal = create(h.cards, 'goal');
       const lost = create(h.cards, 'code', goal.id);
-      const dependent = create(h.cards, 'code', 'project', [lost.id]);
-      const dep = snapshot([cardHeadFile(h.root, dependent.id)]);
+      const survivor = create(h.cards, 'code');
+      const kept = snapshot([cardHeadFile(h.root, survivor.id), cardHeadFile(h.root, lost.id)]);
       breakHeads(h.root, goal.id);
       expect(
         (await repair(h, `card:${goal.id}`, ['--discard-card', '--card-type', 'goal'])).code,
       ).toBe(0);
-      await expect(startProductionApp(h.root, TOKEN)).rejects.toThrow(/current linked card graph/);
-      unchanged(dep);
+      await ready(h.root, () => calls);
+      expect(h.cards.read(lost.id)).toBeNull();
+      expect(h.cards.read(survivor.id)?.lifecycle.status).toBe('backlog');
+      unchanged(kept);
     }
     expect(calls).toBe(0);
   } finally {

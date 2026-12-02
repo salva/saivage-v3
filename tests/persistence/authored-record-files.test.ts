@@ -59,7 +59,6 @@ function setup() {
     title: 'card',
     bootstrap_content: 'brief',
     created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-    depends_on: [],
   });
   return { root, cards, card };
 }
@@ -504,7 +503,7 @@ describe('exact record heads and accepted predecessor chains', () => {
       predecessor: { entry_id: prior.accepted!.source_entry_id, version: prior.revision },
     });
     const cardArtifact = cards.readCardVersion(card.id, ordinary.version);
-    expect(cardArtifact).toMatchObject({ kind: 'found', value: { format_version: 7, entry_id: ordinary.entry_id, version: ordinary.version } });
+    expect(cardArtifact).toMatchObject({ kind: 'found', value: { format_version: 8, entry_id: ordinary.entry_id, version: ordinary.version } });
     expect(readFileSync(brokenPath, 'utf8')).toBe('{broken');
   });
   it.each(['accept', 'close'] as const)('freshly admits later %s after queue and ordinary card changes', (mutation) => {

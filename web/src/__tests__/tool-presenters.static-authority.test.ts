@@ -6,17 +6,19 @@ import { collection, slice } from './tool-presenters/fixtures';
 
 const present = (tool: string, data: unknown, success = true) => presentToolResult(JSON.stringify(success ? { success, data } : { success, error: 'Recorded refusal', data }), { tool });
 const details = (view: ReturnType<typeof present>) => JSON.stringify(view.sections);
-const compact = { id: 'card-a', type: 'code', parent: 'project', status: 'stopped', title: 'Recorded title', depends_on: ['card-b'], priority: 0, urgency: 'normal' };
+const compact = { id: 'card-a', type: 'code', parent: 'project', status: 'stopped', title: 'Recorded title' };
 const draft = { card_id: 'card-a', name: 'brief.md', state: 'open', surface: 'card_agent', revision: 7, head_id: '11111111-1111-4111-8111-111111111111', current_url: 'record:///brief.md?card=card-a', accepted_version_url: 'record:///brief.md?card=card-a&v=4', bytes: 10, written: true };
 
 describe('current family semantic authority', () => {
   it('omits removed card fields from curated inspection while preserving opaque historical raw disclosure', () => {
-    const args = { title: 'Recorded old card', type: 'code', priority: 42, urgency: 'high' };
+    const args = { title: 'Recorded old card', type: 'code', priority: 42, urgency: 'high', depends_on: ['card-obsolete'] };
     const call = presentToolCall(callEnvelope('create_card', args));
-    const result = present('create_card', { card: { ...compact, priority: 42, urgency: 'high' } });
-    for (const view of [call, result]) {
+    const edit = presentToolCall(callEnvelope('edit_card', { card_id: 'card-a', title: args.title, depends_on: args.depends_on }));
+    const result = present('create_card', { card: { ...compact, ...args } });
+    for (const view of [call, edit, result]) {
       const labels = view.sections.flatMap(section => section.fields?.map(field => field.label) ?? []);
       expect(labels).not.toContain('priority'); expect(labels).not.toContain('urgency');
+      expect(JSON.stringify(view.sections)).not.toMatch(/depends[ _]on|card-obsolete/);
     }
   });
   it.each([
@@ -49,7 +51,7 @@ describe('current family semantic authority', () => {
   });
   it('exposes current Analyst CardView lifecycle, operator errors and partial propagation without adding Planner facts', () => {
     const analyst = present('reopen_card', {
-      card: { id: 'card-a', type: 'code', title: 'Recorded Analyst title', depends_on: ['card-b'], priority: 0, urgency: 'normal', version_seq: 7, lifecycle: { status: 'changed', result: null, error: 'Recorded card failure', completed_at: null } },
+      card: { id: 'card-a', type: 'code', title: 'Recorded Analyst title', version_seq: 7, lifecycle: { status: 'changed', result: null, error: 'Recorded card failure', completed_at: null } },
       status: 'changed', parent: 'project', logical_path: '1',
       operator_summary: { blocked: false, hasError: true, error: 'Recorded card failure', completedAt: null, stale: true },
       propagation: { ok: false, partial: true, error: 'Known propagation failure' },

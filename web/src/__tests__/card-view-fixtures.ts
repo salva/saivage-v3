@@ -20,7 +20,7 @@ export function historyCard(id: string, overrides: Partial<HistoryCard> = {}): H
     id, type: id === 'project' ? 'project' : 'code', child_membership: [], active_child_order: [], title: id === 'project' ? 'Project' : 'Card',
     lifecycle: lifecycleFor('backlog'), created_by: 'analyst',
     created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', version_seq: 1,
-    git: null, depends_on: [], status_text: null, status_text_updated_at: null, ...overrides,
+    git: null, status_text: null, status_text_updated_at: null, ...overrides,
   };
 }
 

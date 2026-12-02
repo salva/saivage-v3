@@ -55,6 +55,8 @@ available through ordinary nonterminal acceptance and fresh review. The incompat
 accepted-record6/conversation13 cutover needs separate [input/state adoption](docs/runbook/state-adoption.md);
 record-head3 is unchanged. For the separate, current conversation format 15
 requirement, see [current conversation adoption](docs/runbook/state-adoption.md#current-conversation-cutover).
+For current immutable card history format 8, see
+[current card history adoption](docs/runbook/state-adoption.md#current-card-history-cutover).
 Old or mixed selections remain a stopped blocker; installed applicability is unknown.
 Explicit [JS/typed-TS/Python quality actions](docs/reference/configuration.md#quality-actions)
 require preprovisioned pinned native tools; they are not enabled by default.
@@ -166,6 +168,8 @@ Optional direct access to the external Analyst MCP listener from a specific addr
 
 For retained state, do not use fresh init, reset or repair as a default upgrade
 step. Start with [the adoption decision](docs/runbook/state-adoption.md#choose-the-operation).
+Immutable card history format 7 is incompatible with the current format 8,
+even for cards with no declared prerequisites.
 Reset is destructive; exact current-format repair is not migration; external
 offline migration requires an explicit identified-project request and its full gates.
 

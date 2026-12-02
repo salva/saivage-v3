@@ -50,17 +50,18 @@ describe('semantic ToolChip', () => {
     expect(fetch).not.toHaveBeenCalled();
     wrapper.unmount();
   });
-  it('keeps opaque old card ranking fields only in exact safe-original disclosures', async () => {
-    const old = { title: 'Recorded old card', type: 'code', priority: 42, urgency: 'high' };
+  it('keeps opaque old card fields only in exact safe-original disclosures', async () => {
+    const old = { title: 'Recorded old card', type: 'code', depends_on: ['card-historical'], priority: 42, urgency: 'high' };
     const c = call('create_card', old);
     const r = result('create_card', { card: { id: 'card-a', ...old } });
     const wrapper = await mounted({ entry: c, mate: r });
-    expect(wrapper.findAll('.semantic-section').map(section => section.text()).join(' ')).not.toMatch(/priority|urgency/);
+    expect(wrapper.findAll('.semantic-section').map(section => section.text()).join(' ')).not.toMatch(/priority|urgency|depends on|card-historical/);
     for (const [half, entry] of [['request', c], ['result', r]] as const) {
       const raw = wrapper.get(`.tool-${half} .safe-original`);
       (raw.element as HTMLDetailsElement).open = true;
       expect(raw.get('code').element.textContent).toBe(entry.content);
       expect(raw.text()).toContain('priority'); expect(raw.text()).toContain('urgency');
+      expect(raw.text()).toContain('depends_on'); expect(raw.text()).toContain('card-historical');
     }
   });
   it('keeps native disclosure, exact name, opaque anchor, timestamp and independently focusable links', async () => {

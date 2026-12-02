@@ -252,7 +252,7 @@ describe('FilesView', () => {
     const path = `${cardPath}${selector}`;
     const card = { lifecycle: { status: 'blocked' }, title: 'api_key: ordinary-card-canary' };
     const content = JSON.stringify(selector
-      ? { card, card_id: 'card-a', change: null, entry_id: '00000000-0000-4000-8000-000000000001', format_version: 7, kind: 'card-version', published_at: '2026-09-21T00:00:00.000Z', version: 2 }
+      ? { card, card_id: 'card-a', change: null, entry_id: '00000000-0000-4000-8000-000000000001', format_version: 8, kind: 'card-version', published_at: '2026-09-21T00:00:00.000Z', version: 2 }
       : { card, card_id: 'card-a', head_id: '00000000-0000-4000-8000-000000000002', history_version: 2, kind: 'card-current', updated_at: '2026-09-21T00:00:00.000Z', version_seq: 4 }, null, 2);
     const size = new TextEncoder().encode(content).length;
     vi.mocked(getFileContent).mockResolvedValue({

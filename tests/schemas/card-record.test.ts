@@ -33,7 +33,7 @@ describe('card record hierarchy shape', () => {
 
   it.each(['child_membership', 'active_child_order'] as const)('rejects non-direct ids in %s at schema parsing', (field) => {
     const { cards } = fixture();
-    const child = cards.create({ type: 'code', parent: 'project', title: 'child', bootstrap_content: 'brief', created_by: 'analyst', depends_on: [] });
+    const child = cards.create({ type: 'code', parent: 'project', title: 'child', bootstrap_content: 'brief', created_by: 'analyst' });
     const parsed = cardRecordSchema.safeParse({ ...child, child_membership: ['card-a-a-a'], active_child_order: ['card-a-a-a'], [field]: ['project'] });
     expect(parsed.success).toBe(false);
     if (!parsed.success) expect(parsed.error.issues).toEqual(expect.arrayContaining([expect.objectContaining({ path: [field], message: `Card ${field} must contain only direct child ids.` })]));
@@ -58,7 +58,7 @@ describe('card record hierarchy shape', () => {
     expect(() => cardRecordSchema.parse(missingOrder)).toThrow();
   });
 
-  it.each(['tags', 'related', 'priority', 'urgency'] as const)('strictly rejects removed %s on durable and outbound records', (field) => {
+  it.each(['tags', 'related', 'priority', 'urgency', 'depends_on'] as const)('strictly rejects removed %s on durable and outbound records', (field) => {
     const project = fixture().cards.read('project')!;
     const { pending_notifications: _pending, ...outbound } = project;
     expect(cardRecordSchema.safeParse({ ...project, [field]: [] }).success).toBe(false);

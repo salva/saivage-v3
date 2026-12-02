@@ -98,7 +98,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Execute', created_by: 'planner', depends_on: [] });
+    const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(child.id, 'running');
     const inputs: LlmInvocationInput[] = [];
@@ -153,8 +153,8 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const active = cards.create({ type: 'code', parent: 'project', title: 'Active', bootstrap_content: 'Execute', created_by: 'planner', depends_on: [] });
-    const done = cards.create({ type: 'test', parent: 'project', title: 'Done', bootstrap_content: 'Done', created_by: 'planner', depends_on: [] });
+    const active = cards.create({ type: 'code', parent: 'project', title: 'Active', bootstrap_content: 'Execute', created_by: 'planner' });
+    const done = cards.create({ type: 'test', parent: 'project', title: 'Done', bootstrap_content: 'Done', created_by: 'planner' });
     cards.setStatus(done.id, 'running');
     cards.commitActivationOutcome(done.id, { status: 'done', summary: 'kept', result: workflowResult('DONE','kept') }, '2026-07-16T00:00:00.000Z');
     cards.setStatus('project', 'running');
@@ -190,7 +190,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const leaf = cards.create({ type: 'code', parent: 'project', title: 'Interrupted leaf', bootstrap_content: 'Execute', created_by: 'planner', depends_on: [] });
+    const leaf = cards.create({ type: 'code', parent: 'project', title: 'Interrupted leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(leaf.id, 'running');
     appendOpenMatchedRound(projectRoot, leaf.id);
@@ -219,8 +219,8 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner', depends_on: [] });
-    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner', depends_on: [] });
+    const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner' });
+    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(leaf.id, 'running');
     const versions = new Map(cards.list().map((card) => [card.id, card.version_seq]));
@@ -242,8 +242,8 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner', depends_on: [] });
-    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner', depends_on: [] });
+    const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner' });
+    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     const runtime = supervisor(projectRoot, cards, scriptedAdmissionProvider(jest.fn(async () => { throw new Error('Provider is unused.'); })));
     await runtime.start();
     cards.setStatus('project', 'running');

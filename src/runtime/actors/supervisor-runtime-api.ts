@@ -1082,44 +1082,34 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       throw new Error(`Child '${childCardId}' already has a different activation owner.`);
     }
     this.requireOwnerAuthority(parent);
-    const admission = this.behavior.actorStore.readActivationAdmission(childCardId);
-    if (!admission)
+    const initialChild = this.behavior.actorStore.read(childCardId);
+    if (!initialChild)
       return this.rejectLease(lease, new Error(`Child card '${childCardId}' not found.`));
     try {
       assertReachedObjectAuthority(authority, 'activate_card', {
         kind: 'card',
-        cardId: admission.child.id,
+        cardId: initialChild.id,
       });
     } catch (error) {
       return this.rejectLease(lease, error as Error);
     }
-    if (cardParentId(admission.child.id) !== parent.cardId)
+    if (cardParentId(initialChild.id) !== parent.cardId)
       return this.rejectLease(
         lease,
         new Error(`Planner can activate only immediate children of '${parent.cardId}'.`),
       );
-    this.assertDurableParentRunning(parent, admission.child);
-    const incomplete = admission.dependencies.filter(({ status }) => status !== 'done');
-    if (incomplete.length)
+    this.assertDurableParentRunning(parent, initialChild);
+    const initialEntry = cardProcessEntryForStatus(initialChild.lifecycle.status);
+    if (initialEntry === null)
       return this.rejectLease(
         lease,
         new Error(
-          `Child card '${childCardId}' has incomplete dependencies: ${incomplete.map(({ id, status }) => `${id} (${status})`).join(', ')}.`,
+          `Card '${childCardId}' in status '${initialChild.lifecycle.status}' is not activatable.`,
         ),
       );
-    const entry = cardProcessEntryForStatus(admission.child.lifecycle.status);
-    if (entry === null)
-      return this.rejectLease(
-        lease,
-        new Error(
-          `Card '${childCardId}' in status '${admission.child.lifecycle.status}' is not activatable.`,
-        ),
-      );
-    const initialAdmission = admission,
-      initialEntry = entry;
     const admit = async (): Promise<void> => {
-      let admission = initialAdmission,
-        entry = initialEntry;
+      let child = initialChild;
+      let entry = initialEntry;
       if (this.behavior.workflows.gitPolicy) {
         const position = parent.processor.processPosition();
         if (position.kind !== 'node')
@@ -1156,16 +1146,12 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
             });
           });
           current();
-          const freshAdmission = this.behavior.actorStore.readActivationAdmission(childCardId);
-          if (
-            !freshAdmission ||
-            cardParentId(freshAdmission.child.id) !== parent.cardId ||
-            freshAdmission.dependencies.some(({ status }) => status !== 'done')
-          )
+          const freshChild = this.behavior.actorStore.read(childCardId);
+          if (!freshChild || cardParentId(freshChild.id) !== parent.cardId)
             throw new Error('Child admission changed during source handoff.');
-          admission = freshAdmission;
-          this.assertDurableParentRunning(parent, admission.child);
-          const freshEntry = cardProcessEntryForStatus(admission.child.lifecycle.status);
+          child = freshChild;
+          this.assertDurableParentRunning(parent, child);
+          const freshEntry = cardProcessEntryForStatus(child.lifecycle.status);
           if (freshEntry === null)
             throw new Error('Child is no longer activatable after source handoff.');
           entry = freshEntry;
@@ -1182,7 +1168,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         instructions,
         invocation: lease,
       });
-      const owner = this.createOwner(admission.child, entry, 'child_admission', relationship);
+      const owner = this.createOwner(child, entry, 'child_admission', relationship);
       this.ownershipTransition(true, () => {
         this.requireOwnerAuthority(parent);
         this.activationOwners.set(childCardId, owner);
@@ -1203,7 +1189,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         this.requireOwnerAuthority(owner);
       }
       const running = this.publish(owner, () =>
-        admission.child.lifecycle.status === 'stopped'
+        child.lifecycle.status === 'stopped'
           ? this.behavior.actorStore.activateStopped(childCardId)
           : this.behavior.actorStore.setStatus(childCardId, 'running'),
       );

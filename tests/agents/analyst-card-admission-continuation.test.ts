@@ -23,7 +23,7 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 function create(cards: CardService, parent = 'project', type = 'goal') {
-  return cards.create({ parent, type, title: 'fixture', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' }, depends_on: [] });
+  return cards.create({ parent, type, title: 'fixture', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' } });
 }
 
 function chain(cards: CardService, depth: number, finalType = 'goal'): string {
@@ -160,8 +160,18 @@ describe('Analyst card admission through real session continuation', () => {
     await denied(harness(), 'delete_card', { ids: [id] }, id === 'project' ? 'root project card cannot be deleted' : 'does not exist');
   });
 
-  it('settles missing create dependencies without namespace publication', async () => {
-    await denied(harness(), 'create_card', { parent: 'project', type: 'code', title: 'new', bootstrap_content: 'Brief', depends_on: ['card-missing'] }, "dependency 'card-missing' does not exist");
+  it('rejects the obsolete create key before executor, readiness, mutation or audit', async () => {
+    const h = harness();
+    const before = cardBytes(h.projectRoot);
+    const executor = jest.spyOn(h.surface.tools.get('create_card')!, 'executor');
+    const settlement = await invokeToolForLlm(h.surface, 'create_card',
+      { parent: 'project', type: 'code', title: 'new', bootstrap_content: 'Brief', depends_on: [] },
+      testLlmToolInvocationContext({ toolName: 'create_card' }));
+    expect(settlement.kind).toBe('rejected_before_execution');
+    expect(executor).not.toHaveBeenCalled();
+    expect(h.readiness).not.toHaveBeenCalled();
+    expect(readAppLogEntries(h.projectRoot, 'control_action')).toEqual([]);
+    expect(cardBytes(h.projectRoot)).toEqual(before);
   });
 
   it('rejects depth thirteen before running-parent and child-workflow admission', async () => {
@@ -184,20 +194,21 @@ describe('Analyst card admission through real session continuation', () => {
     await denied(h, 'create_card', { parent, type: 'goal', title: 'nonleaf', bootstrap_content: 'Brief' }, "child type 'goal' is not permitted under 'code'");
   });
 
-  it('creates a maximum-depth leaf with an existing nonsibling dependency', async () => {
-    const h = harness(); const dependency = create(h.cards, 'project', 'code'); const parent = chain(h.cards, 11);
-    const observation = await submit(h, 'create_card', { parent, type: 'code', title: 'maximum-depth leaf', bootstrap_content: 'Brief', depends_on: [dependency.id] });
+  it('creates a maximum-depth leaf and continues from its executed receipt', async () => {
+    const h = harness(); const parent = chain(h.cards, 11);
+    const observation = await submit(h, 'create_card', { parent, type: 'code', title: 'maximum-depth leaf', bootstrap_content: 'Brief' });
     expect(observation.result).toMatchObject({ success: true });
-    expect(observation.audits[0]).toMatchObject({ outcome: 'ok' });
+    expect(observation.audits[0]).toMatchObject({ action: 'card.create', outcome: 'ok' });
     const child = h.cards.read(h.cards.listChildren(parent)[0]!)!;
-    expect(child).toMatchObject({ title: 'maximum-depth leaf', depends_on: [dependency.id] });
+    expect(child).toMatchObject({ title: 'maximum-depth leaf', type: 'code' });
+    expect(cardParentId(child.id)).toBe(parent);
     expect(child.id.split('-').length - 1).toBe(12);
   });
 
   it('allows ordinary deletion including overlapping roots', async () => {
     const h = harness(); const root = create(h.cards); const child = create(h.cards, root.id, 'code');
     const observation = await submit(h, 'delete_card', { ids: [root.id, child.id] });
-    expect(observation.result).toMatchObject({ success: true, data: { deleted: expect.arrayContaining([root.id, child.id]) } });
+    expect(observation.result).toMatchObject({ success: true, data: { deleted: [child.id, root.id], top_level_deleted: [root.id, child.id] } });
     expect(observation.audits[0]).toMatchObject({ outcome: 'ok' });
     expect(h.cards.read(root.id)).toBeNull(); expect(h.cards.read(child.id)).toBeNull();
   });

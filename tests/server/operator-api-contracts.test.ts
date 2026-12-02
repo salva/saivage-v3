@@ -58,7 +58,7 @@ const runtimeState = {
 
 const canonicalCard = {
   id: 'project', type: 'project', child_membership: [], active_child_order: [], title: 'Project', created_by: 'analyst', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', version_seq: 1,
-  depends_on: [], lifecycle: { status: 'backlog', result: null, error: null, completed_at: null },
+  lifecycle: { status: 'backlog', result: null, error: null, completed_at: null },
   git: null, status_text: null, status_text_updated_at: null, pending_notifications: [],
 } as const;
 const oversight={agent_name:'oversight',session_id:'agent:oversight:global',enabled:true,eligible:true,eligibility_reason:null,state:'waiting',remaining_wait_ms:7_200_000,last_attempt:null,last_successful_at:null,service_epoch:'2026-01-01T00:00:00.000Z'} as const;
@@ -67,7 +67,7 @@ const canonicalCardDetail = { source:{mode:'off',facts:null},head_id:'11111111-1
 const canonicalHierarchyCard = { id:'project',type:'project',title:'Project',status:'backlog',permitted_child_types:['goal','code'] } as const;
 const canonicalHierarchyChild = { id:'card-a',type:'code',title:'Card',status:'backlog',permitted_child_types:[] } as const;
 const canonicalRecordDescriptors = [{ name: 'brief.md', format: 'markdown', schema: 'card-brief.v1', bootstrap: true, current: null }] as const;
-const outboundCanonicalCardKeys = ['id', 'type', 'child_membership', 'active_child_order', 'title', 'created_by', 'created_at', 'updated_at', 'version_seq', 'depends_on', 'lifecycle', 'status_text', 'status_text_updated_at'] as const;
+const outboundCanonicalCardKeys = ['id', 'type', 'child_membership', 'active_child_order', 'title', 'created_by', 'created_at', 'updated_at', 'version_seq', 'lifecycle', 'status_text', 'status_text_updated_at'] as const;
 const validOperatorApiRow: OperatorApiCardDiffRow = { field: 'title', before: null, after: 'new' };
 // @ts-expect-error CardDiffRow requires before through operator-api.ts.
 const missingBefore: OperatorApiCardDiffRow = { field: 'title', after: 'new' };
@@ -667,11 +667,13 @@ describe('operator API runtime contract without runtime ledgers', () => {
     const entry = { card_id: 'project', version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: '2026-01-01T00:00:00.000Z', artifact: { kind: 'card-version', card: outboundCanonicalCard, change: null } } as const;
     expect((parseOperatorResponse('cards.history.get', 200, entry) as any).artifact.card).toEqual(outboundCanonicalCard);
     expect(() => parseOperatorResponse('cards.history.get', 200, { ...entry, artifact: { ...entry.artifact, card: canonicalCard } })).toThrow();
-    for (const change of [{ actor: 'runtime' }, { kind: 'update', changed_at: canonicalCard.created_at }, { summary: 'changed', changed_fields: ['pending_notifications'], actor: null }]) expect(() => parseOperatorResponse('cards.history.get', 200, { ...entry, artifact: { ...entry.artifact, change } })).toThrow();
+    expect(() => parseOperatorResponse('cards.history.get', 200, { ...entry, artifact: { ...entry.artifact, card: { ...outboundCanonicalCard, depends_on: [] } } })).toThrow();
+    for (const change of [{ actor: 'runtime' }, { kind: 'update', changed_at: canonicalCard.created_at }, ...['pending_notifications', 'depends_on'].map((field) => ({ summary: 'changed', changed_fields: [field], actor: null }))]) expect(() => parseOperatorResponse('cards.history.get', 200, { ...entry, artifact: { ...entry.artifact, change } })).toThrow();
     const tombstone = { ...entry, version: 2, artifact: { kind: 'card-tombstone' as const, final_card: outboundCanonicalCard, change: { summary: 'card deleted', changed_fields: ['deleted'] as const, actor: 'analyst' as const } } };
     expect((parseOperatorResponse('cards.history.get', 200, tombstone) as any).artifact).toEqual(tombstone.artifact);
     expect(() => parseOperatorResponse('cards.history.get', 200, { ...tombstone, artifact: { ...tombstone.artifact, change: { summary: 'card deleted', changed_fields: ['deleted'], actor: 'Runtime' } } })).toThrow();
     expect(() => parseOperatorResponse('cards.history.get', 200, { ...tombstone, artifact: { ...tombstone.artifact, final_card: canonicalCard } })).toThrow();
+    expect(() => parseOperatorResponse('cards.history.get', 200, { ...tombstone, artifact: { ...tombstone.artifact, final_card: { ...outboundCanonicalCard, depends_on: [] } } })).toThrow();
 
     for (const key of outboundCanonicalCardKeys) {
       const incompleteSnapshot = { ...outboundCanonicalCard } as Record<string, unknown>;

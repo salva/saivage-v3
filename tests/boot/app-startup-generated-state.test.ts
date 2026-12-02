@@ -236,7 +236,6 @@ describe('application startup generated-state admission', () => {
       title: 'Running child',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     cards.setStatus('project', 'running');
     cards.setStatus(child.id, 'running');
@@ -288,7 +287,6 @@ describe('application startup generated-state admission', () => {
       title: 'Stopped child',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     cards.setStatus(child.id, 'running');
     const sessionId = cardAgentSessionId('executor', child.id);
@@ -411,7 +409,6 @@ describe('application startup generated-state admission', () => {
       title: 'Left',
       bootstrap_content: 'Left brief.',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     const right = cards.create({
       type: 'code',
@@ -419,7 +416,6 @@ describe('application startup generated-state admission', () => {
       title: 'Right',
       bootstrap_content: 'Right brief.',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     for (const id of ['project', left.id, right.id]) cards.setStatus(id, 'running');
     const reconcile = jest.spyOn(McpManager.prototype, 'reconcilePersistedConfig');
@@ -675,7 +671,6 @@ describe('application startup generated-state admission', () => {
         title: 'Retained child',
         bootstrap_content: 'Retained brief.',
         created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-        depends_on: [],
       });
       const timestamp = '2026-08-14T00:00:00.000Z';
       const oldSessionId = cardAgentSessionId('executor', child.id);
@@ -836,7 +831,6 @@ describe('application startup generated-state admission', () => {
       title: 'Fixture-family child',
       bootstrap_content: 'Fixture-family authority.',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     expect(() => initializeAndValidateCurrentGeneratedState(root, explicitWorkflows)).not.toThrow();
 

@@ -74,7 +74,6 @@ function card(
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
     version_seq: 1,
-    depends_on: [],
     pending_notifications: [],
     lifecycle: { status: 'running', result: null, error: null, completed_at: null },
     status_text: null,
@@ -165,17 +164,6 @@ function harness(withChild = false, fatalPort: ApplicationFatalPort = testApplic
       ...card(id),
       lifecycle: { ...card(id).lifecycle, status: lifecycle.get(id) ?? 'running' },
     })),
-    readActivationAdmission: jest.fn((id: string) =>
-      id === 'card-a'
-        ? {
-            child: {
-              ...card('card-a'),
-              lifecycle: { ...card('card-a').lifecycle, status: lifecycle.get(id)! },
-            },
-            dependencies: [],
-          }
-        : null,
-    ),
     commitActivationOutcome: jest.fn(
       (_id: string, outcome: Exclude<CardActivationOutcome, { status: 'cancelled' }>) => ({
         card: {
@@ -609,7 +597,6 @@ describe('Supervisor singular runtime halt concurrency', () => {
         title: 'child',
         bootstrap_content: 'brief',
         created_by: 'planner',
-        depends_on: [],
       });
       cards.setStatus('project', 'running');
       cards.setStatus(child.id, 'running');
@@ -876,7 +863,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
         'Runtime invariant failed: operation=activate_child parent=project parent_status=blocked child=card-a child_status=running parent_activation=root-activation.',
       ),
     );
-    expect(h.store.readActivationAdmission).toHaveBeenCalledTimes(1);
+    expect(h.store.read.mock.calls.filter(([id]) => id === 'card-a')).toEqual([['card-a']]);
     expect(h.internals.activationOwners.has('card-a')).toBe(false);
     expect(createOwner).not.toHaveBeenCalled();
     expect(h.root.childCardId).toBeNull();

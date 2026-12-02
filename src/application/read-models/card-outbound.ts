@@ -32,7 +32,6 @@ export function projectCardRecordForOutbound(card: CardRecord): OutboundCardReco
     created_at: parsed.created_at,
     updated_at: parsed.updated_at,
     version_seq: parsed.version_seq,
-    depends_on: [...parsed.depends_on],
     status_text: parsed.status_text,
     status_text_updated_at: parsed.status_text_updated_at,
   });
@@ -107,6 +106,8 @@ function projectDiffValue(field: string, value: unknown): unknown {
       return value === null || typeof value === 'string' ? value : failDiffType(field);
     case 'lifecycle':
       return cardLifecycleStateSchema.parse(value);
+    case 'deleted':
+      return typeof value === 'boolean' ? value : failDiffType(field);
     case 'id':
     case 'type':
     case 'child_membership':
@@ -115,7 +116,6 @@ function projectDiffValue(field: string, value: unknown): unknown {
     case 'created_at':
     case 'updated_at':
     case 'version_seq':
-    case 'depends_on':
     case 'status_text_updated_at':
       return structuredClone(value);
     default:

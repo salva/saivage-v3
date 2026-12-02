@@ -449,7 +449,6 @@ it('pins a historical selection across real compaction and current advancement, 
       title: 'Retained image reader',
       bootstrap_content: 'Brief',
       created_by: 'analyst',
-      depends_on: [],
     });
     const childSession = `agent:executor:${child.id}` as ConversationSessionId;
     const childImage = publishConversationImage(root, childSession, bytes, { width: 5, height: 3 });

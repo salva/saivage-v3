@@ -23,7 +23,7 @@ afterEach(() => { jest.restoreAllMocks(); for (const root of roots.splice(0)) rm
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'workspace-authority-')); roots.push(root);
   initProjectTree(root); const cards = new CardService(root);
-  const child = cards.create({ parent: 'project', type: 'goal', title: 'child', bootstrap_content: 'child needle', created_by: 'analyst', depends_on: [] });
+  const child = cards.create({ parent: 'project', type: 'goal', title: 'child', bootstrap_content: 'child needle', created_by: 'analyst' });
   return { root, cards, child };
 }
 function recordAuthority(): DirectObjectAuthority {
@@ -83,7 +83,7 @@ describe('workspace direct-object consumption and effects', () => {
 
   it('hands off the exact original sibling patch receipt and applies its literal text through bound tools', async () => {
     const { root, cards, child: author } = fixture();
-    const verifier = cards.create({ parent: 'project', type: 'goal', title: 'Verifier', bootstrap_content: 'Verify the patch', created_by: 'analyst', depends_on: [] });
+    const verifier = cards.create({ parent: 'project', type: 'goal', title: 'Verifier', bootstrap_content: 'Verify the patch', created_by: 'analyst' });
     const bind = (projectRoot: string, store: CardService, cardId: string, names: string[]) => {
       const agentName = 'executor';
       const sessionId = cardAgentSessionId(agentName, cardId);
@@ -131,7 +131,7 @@ describe('workspace direct-object consumption and effects', () => {
 
     const other = fixture();
     expect(other.child.id).toBe(author.id);
-    const otherVerifier = other.cards.create({ parent: 'project', type: 'goal', title: 'Other verifier', bootstrap_content: 'Inspect the other project', created_by: 'analyst', depends_on: [] });
+    const otherVerifier = other.cards.create({ parent: 'project', type: 'goal', title: 'Other verifier', bootstrap_content: 'Inspect the other project', created_by: 'analyst' });
     expect(otherVerifier.id).toBe(verifier.id);
     const otherAuthorCall = bind(other.root, other.cards, other.child.id, ['write']);
     expect(await otherAuthorCall('write', { path: target, content: 'separate project\n' })).toMatchObject({ success: true });
@@ -257,7 +257,7 @@ describe('workspace direct-object consumption and effects', () => {
 
   it('applies relative scope and same-clause name matching to current and versioned VFS reads', async () => {
     const { root, cards, child } = fixture();
-    const grandchild = cards.create({ parent: child.id, type: 'code', title: 'grandchild', bootstrap_content: 'grandchild', created_by: 'analyst', depends_on: [] });
+    const grandchild = cards.create({ parent: child.id, type: 'code', title: 'grandchild', bootstrap_content: 'grandchild', created_by: 'analyst' });
     for (const scopes of [['self'], ['children'], ['descendants'], ['all']] as const) {
       const ctx: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'planner', store: cards, authority: { anchorCardId: 'project', tools: [resolveRuntimeTool('card', 'read', [{ kind: 'record', scopes: [...scopes], patterns: ['brief.md'] }])] } };
       for (const id of ['project', child.id, grandchild.id]) for (const suffix of ['', '&v=1']) {

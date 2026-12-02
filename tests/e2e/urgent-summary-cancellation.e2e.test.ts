@@ -146,7 +146,6 @@ describe('offline urgent cancellation through summary, Analyst and HTTP owners',
         title: 'Goal',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       const leaf = cards.create({
         type: 'code',
@@ -154,7 +153,6 @@ describe('offline urgent cancellation through summary, Analyst and HTTP owners',
         title: 'Leaf',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
-        depends_on: [],
       });
       const session = `agent:executor:${leaf.id}` as const;
       appendActivationMarker({ projectRoot }, session, {

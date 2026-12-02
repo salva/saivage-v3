@@ -236,7 +236,6 @@ describe('Analyst project context', () => {
       title: 'Child',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     const retained = persisted.create({
       type: 'goal',
@@ -244,7 +243,6 @@ describe('Analyst project context', () => {
       title: 'Retained tombstone',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     const second = persisted.create({
       type: 'goal',
@@ -252,7 +250,6 @@ describe('Analyst project context', () => {
       title: 'Second',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     persisted.deleteSubtrees([retained.id], () => true, 'analyst');
     persisted.reorderChildren('project', [second.id, child.id]);
@@ -322,7 +319,6 @@ describe('Analyst project context', () => {
       title: 'Child',
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     });
     const render = jest.fn(() => 'rendered prompt');
     const providerInputs: unknown[] = [];

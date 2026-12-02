@@ -124,7 +124,6 @@ export async function createInstructionFlow(scene: InstructionScene) {
       title: `${scene} instruction flow`,
       bootstrap_content: `Synthetic ${scene} acceptance.`,
       created_by: 'planner', bootstrap_author: {kind:'agent',agent:'planner'},
-      depends_on: [],
     });
     const starts: Array<{
       session: ReturnType<typeof parseConversationSessionId>;

@@ -77,7 +77,6 @@ function fixture() {
     title: 'first',
     bootstrap_content: 'brief',
     created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
   });
   return {
     root,
@@ -584,7 +583,6 @@ it('discards only six exact own roots with no inventory, preserves children/sibl
     title: 'lost goal',
     bootstrap_content: 'lost requirements',
     created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
   });
   const descendant = f.cards.create({
     type: 'code',
@@ -592,7 +590,6 @@ it('discards only six exact own roots with no inventory, preserves children/sibl
     title: 'unlinked child',
     bootstrap_content: 'child brief',
     created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
   });
   initializeAndValidateCurrentGeneratedState(f.root, TEST_WORKFLOWS);
   appendAppLogEntry(f.root, 'event', () => ({
@@ -670,7 +667,6 @@ it('discards only six exact own roots with no inventory, preserves children/sibl
     title: `Recovered card ${goal.id} — data discarded`,
     child_membership: [],
     active_child_order: [],
-    depends_on: [],
     pending_notifications: [],
     lifecycle: {
       status: 'failed',
@@ -686,7 +682,7 @@ it('discards only six exact own roots with no inventory, preserves children/sibl
   expect(synthetic).not.toHaveProperty('urgency');
   const syntheticHead = JSON.parse(fs.readFileSync(cardHeadFile(f.root, goal.id), 'utf8'));
   expect(syntheticHead.format_version).toBe(1);
-  expect(JSON.parse(fs.readFileSync(cardHistoryFile(f.root, goal.id, syntheticHead.ordinary.entry_id), 'utf8'))).toMatchObject({ format_version: 7, kind: 'card-version', card: { created_by: 'runtime:repair', git: null } });
+  expect(JSON.parse(fs.readFileSync(cardHistoryFile(f.root, goal.id, syntheticHead.ordinary.entry_id), 'utf8'))).toMatchObject({ format_version: 8, kind: 'card-version', card: { created_by: 'runtime:repair', git: null } });
   expect(() =>
     validateInitialCard({ ...synthetic, title: 'invented original title' }, 'repair test'),
   ).toThrow(/synthetic/);
@@ -699,9 +695,6 @@ it('discards only six exact own roots with no inventory, preserves children/sibl
       'repair test',
     ),
   ).toThrow(/synthetic/);
-  expect(() => validateInitialCard({ ...synthetic, depends_on: ['card-z'] }, 'repair test')).toThrow(
-    /synthetic/,
-  );
   expect(f.cards.read(descendant.id)).toBeNull();
   expect(fs.existsSync(cardHeadFile(f.root, descendant.id))).toBe(true);
   for (const name of ['brief.md', 'status.md'])
@@ -805,7 +798,6 @@ it('refuses a supplied non-leaf type at depth twelve before any discard effect',
       title: `level ${depth}`,
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-      depends_on: [],
     }).id;
   const leaf = f.cards.create({
     type: 'code',
@@ -813,7 +805,6 @@ it('refuses a supplied non-leaf type at depth twelve before any discard effect',
     title: 'level 12',
     bootstrap_content: 'brief',
     created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
   });
   breakSelections(f.root, leaf.id);
   const target = `card:${leaf.id}`;
@@ -825,44 +816,29 @@ it('refuses a supplied non-leaf type at depth twelve before any discard effect',
   expect(fs.readFileSync(cardHeadFile(f.root, leaf.id))).toEqual(before);
   expect(fs.existsSync(join(f.root, '.saivage', 'repair-attic'))).toBe(false);
 });
-it('leaves unrelated dangling dependencies byte-identical and lets strict graph admission fail honestly', async () => {
-  const f = fixture();
-  const goal = f.cards.create({
-    type: 'goal',
-    parent: 'project',
-    title: 'goal',
-    bootstrap_content: 'brief',
-    created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
-  });
-  const leaf = f.cards.create({
-    type: 'code',
-    parent: goal.id,
-    title: 'dependency',
-    bootstrap_content: 'brief',
-    created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [],
-  });
-  const dependent = f.cards.create({
-    type: 'code',
-    parent: 'project',
-    title: 'dependent',
-    bootstrap_content: 'brief',
-    created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
-    depends_on: [leaf.id],
-  });
-  const path = cardHeadFile(f.root, dependent.id);
-  const before = fs.readFileSync(path);
-  breakSelections(f.root, goal.id);
-  const target = `card:${goal.id}`;
-  consentDiscard(target);
-  await run([...f.args(target), '--discard-card', '--card-type', 'goal']);
-  expect(fs.readFileSync(path)).toEqual(before);
-  expect(() => initializeAndValidateCurrentGeneratedState(f.root, TEST_WORKFLOWS)).toThrow(
-    /current linked card graph/,
-  );
-  expect(fs.readFileSync(path)).toEqual(before);
-});
+it.each(['discard-no-previous', 'discard-unsupported-previous', 'restore-usable-previous'] as const)(
+  'refuses unsupported card artifact before report, effect consent or selection changes (%s)', async (scenario) => {
+    const f = fixture();
+    const target = `card:${f.child.id}`;
+    const current = cardHeadFile(f.root, f.child.id);
+    const previous = cardPreviousHeadFile(f.root, f.child.id);
+    if (scenario !== 'discard-no-previous') f.cards.editCard(f.child.id, { title: 'second' });
+    const artifactPath = (selector: string) => cardHistoryFile(f.root, f.child.id, JSON.parse(fs.readFileSync(selector, 'utf8')).ordinary.entry_id);
+    const selected = artifactPath(scenario === 'discard-unsupported-previous' ? previous : current);
+    fs.writeFileSync(selected, JSON.stringify({ ...JSON.parse(fs.readFileSync(selected, 'utf8')), format_version: 7 }));
+    if (scenario === 'discard-unsupported-previous') fs.writeFileSync(artifactPath(current), 'malformed current');
+    const observed = [current, previous, selected].filter((path) => fs.existsSync(path))
+      .map((path) => [path, fs.readFileSync(path)] as const);
+    question.mockResolvedValue(`BACKUP COMPLETE ${target}`);
+    const args = scenario === 'restore-usable-previous' ? [] : ['--discard-card', '--card-type', 'code'];
+    await expect(run([...f.args(target), ...args])).rejects.toThrow('Repair stopped');
+    expect(question).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(f.report)).toBe(false);
+    expect(fs.existsSync(join(f.root, '.saivage', 'repair-attic'))).toBe(false);
+    expect(fs.existsSync(previous)).toBe(scenario !== 'discard-no-previous');
+    for (const [path, before] of observed) expect(fs.readFileSync(path)).toEqual(before);
+  },
+);
 it.each(['ftruncate', 'fsync', 'close'] as const)(
   'tail %s uncertainty reaches fatal without report update, follow-up reads or descriptor/lock/prompt cleanup',
   async (phase) => {

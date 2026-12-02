@@ -85,7 +85,6 @@ describe('conversation compaction file persistence', () => {
           title: 'Directed goal',
           bootstrap_content: 'Current accepted goal.',
           created_by: 'analyst',
-          depends_on: [],
         });
         const session = `agent:planner:${child.id}` as const;
         for (let ordinal = 1; ordinal <= 7; ordinal++)

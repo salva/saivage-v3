@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { validateParsedCards } from '../cards/status-api.js';
 import { summarizeChangedFields } from '../cards/status-api.js';
 import type { NewChildCardInput } from '../cards/store-api.js';
 import {
@@ -33,6 +32,7 @@ import {
 } from './authored-record-files.js';
 import { initializeConversation } from './conversation-file.js';
 import {
+  CARD_ARTIFACT_FORMAT_VERSION,
   cardArtifactSchema,
   cardTombstoneArtifactSchema,
   cardVersionArtifactSchema,
@@ -129,7 +129,7 @@ export function readWorkGcCard(projectRoot: string, cardId: string) {
     throw new Error('Ambiguous GC pending selection.');
   const artifact = z
     .object({
-      format_version: z.literal(7),
+      format_version: z.literal(CARD_ARTIFACT_FORMAT_VERSION),
       kind: z.enum(['card-version', 'card-tombstone']),
       card_id: z.literal(cardId),
       entry_id: z.literal(head.ordinary.entry_id),
@@ -187,17 +187,34 @@ function readExactCard(
   );
 }
 
+export class UnsupportedCardArtifactFormatError extends Error {
+  constructor(cardId: string, version: number) {
+    super(`Card '${cardId}' has unsupported card artifact format_version ${version}.`);
+    this.name = 'UnsupportedCardArtifactFormatError';
+  }
+}
+
 function readArtifact(
   projectRoot: string,
   cardId: string,
   reference: CardArtifactReference,
   instrumentation?: CanonicalReadInstrumentation,
 ): CardArtifact {
-  const artifact = cardArtifactSchema.parse(
-    parseJson(
-      readCanonicalBytes(cardHistoryFile(projectRoot, cardId, reference.entry_id), instrumentation),
-    ),
+  const document = parseJson(
+    readCanonicalBytes(cardHistoryFile(projectRoot, cardId, reference.entry_id), instrumentation),
   );
+  if (
+    document !== null &&
+    typeof document === 'object' &&
+    'kind' in document &&
+    (document.kind === 'card-version' || document.kind === 'card-tombstone') &&
+    'format_version' in document &&
+    typeof document.format_version === 'number' &&
+    Number.isInteger(document.format_version) &&
+    document.format_version !== CARD_ARTIFACT_FORMAT_VERSION
+  )
+    throw new UnsupportedCardArtifactFormatError(cardId, document.format_version);
+  const artifact = cardArtifactSchema.parse(document);
   if (
     artifact.card_id !== cardId ||
     artifact.entry_id !== reference.entry_id ||
@@ -611,9 +628,7 @@ export function listActiveCardTraversal(
   const realProjectRoot = resolve(projectRoot);
   const root = readRoot(realProjectRoot, instrumentation);
   if (!root) return [];
-  const rows = walkActivePreorder(realProjectRoot, root, instrumentation);
-  validateParsedCards({ cards: rows.map(({ card }) => card) });
-  return rows;
+  return walkActivePreorder(realProjectRoot, root, instrumentation);
 }
 export function readActiveCardSubtree(
   projectRoot: string,
@@ -860,7 +875,6 @@ export function publishInitialChildCard(
     created_at: stamp,
     updated_at: stamp,
     version_seq: 1,
-    depends_on: input.depends_on,
     lifecycle: { status: 'backlog', result: null, error: null, completed_at: null },
     status_text: null,
     status_text_updated_at: null,
@@ -927,7 +941,6 @@ export function publishInitialProjectCard(
     created_at: stamp,
     updated_at: stamp,
     version_seq: 1,
-    depends_on: [],
     lifecycle: { status: 'backlog', result: null, error: null, completed_at: null },
     status_text: null,
     status_text_updated_at: null,
@@ -973,7 +986,6 @@ export function publishDiscardedCard(
     created_at: stamp,
     updated_at: stamp,
     version_seq: 1,
-    depends_on: [],
     lifecycle: {
       status: 'failed',
       result: { kind: 'runtime-failure', summary: REPAIR_CARD_LOSS_SUMMARY },
@@ -1039,7 +1051,7 @@ export function publishCardVersion(
     card = cardRecordSchema.parse(card);
     validateInitialCard(card, path);
     const artifact = cardVersionArtifactSchema.parse({
-      format_version: 7,
+      format_version: CARD_ARTIFACT_FORMAT_VERSION,
       kind: 'card-version',
       entry_id: initialEntryId ?? randomUUID(),
       card_id: card.id,
@@ -1117,7 +1129,7 @@ export function publishCardVersion(
     return null;
   }
   const artifact = cardVersionArtifactSchema.parse({
-    format_version: 7,
+    format_version: CARD_ARTIFACT_FORMAT_VERSION,
     kind: 'card-version',
     entry_id: change.entry_id,
     card_id: card.id,
@@ -1167,7 +1179,7 @@ export function publishCardTombstone(
   if (!valuesEqual(fold.current.card, finalCard))
     throw new Error(`Card '${cardId}' tombstone final card must equal current.`);
   const artifact = cardTombstoneArtifactSchema.parse({
-    format_version: 7,
+    format_version: CARD_ARTIFACT_FORMAT_VERSION,
     kind: 'card-tombstone',
     entry_id: change.entry_id,
     card_id: cardId,

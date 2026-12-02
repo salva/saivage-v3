@@ -70,10 +70,10 @@ const discoveryReadPositionSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 const cardSectionSchema = z
-  .enum(['summary', 'workflow', 'dependencies', 'children', 'records'])
+  .enum(['summary', 'workflow', 'children', 'records'])
   .describe('Exactly one current-card section per call. Pending delivery context is not readable.');
 const cardVersionSectionSchema = z
-  .enum(['summary', 'dependencies', 'children'])
+  .enum(['summary', 'children'])
   .describe(
     "Exactly one card-artifact-owned section per call. The children section is the selected immutable row's complete active_child_order carrier and may include retained tombstoned links. Pending delivery context is not readable.",
   );
@@ -94,10 +94,6 @@ export const createAnalystCreateCardInputSchema = (cardTypeVocabulary: readonly 
         .trim()
         .min(1)
         .describe('Non-empty Markdown content for the child type configured bootstrap record.'),
-      depends_on: z
-        .array(cardIdSchema.describe('A card ID'))
-        .optional()
-        .describe('Optional dependency list.'),
     })
     .strict();
 export type AnalystCreateCardInput = z.infer<ReturnType<typeof createAnalystCreateCardInputSchema>>;
@@ -371,7 +367,6 @@ export const plannerCreateCardInputSchema = z
     type: z.string(),
     title: z.string().regex(/\S/),
     bootstrap_content: z.string().trim().min(1),
-    depends_on: z.array(cardIdSchema).optional(),
   })
   .strict();
 export const plannerEditCardInputSchema = z

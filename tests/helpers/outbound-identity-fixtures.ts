@@ -29,7 +29,6 @@ export function credentialShapedCard(overrides: Partial<CardRecord> = {}): CardR
     created_at: OUTBOUND_TIMESTAMP,
     updated_at: OUTBOUND_TIMESTAMP,
     version_seq: 7,
-    depends_on: ['card-sk'],
     status_text: OUTBOUND_TEXT_MARKER,
     status_text_updated_at: OUTBOUND_TIMESTAMP,
     git: null,

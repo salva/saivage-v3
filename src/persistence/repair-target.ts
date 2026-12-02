@@ -24,6 +24,7 @@ import { cardHeadSchema } from './canonical-card-artifacts.js';
 import { recordHeadSchema } from './canonical-record-artifacts.js';
 import {
   CardSelectionInvalidError,
+  UnsupportedCardArtifactFormatError,
   inspectCardSelection,
   inspectRepairSelectedChildren,
   readCardRepairParent,
@@ -176,6 +177,7 @@ export function inspectRepairTarget(
         currentType = candidate.current.card.type;
         // Workflow/configuration damage is outside previous-selection repair.
       } catch (error) {
+        if (error instanceof UnsupportedCardArtifactFormatError) throw error;
         corruption(error);
         failedPath = consumedFailurePath().path;
         if (error instanceof CardSelectionInvalidError || failedPath === currentPath)
@@ -194,6 +196,7 @@ export function inspectRepairTarget(
           inspectCardSelection(root, target.cardId, previous, instrumentation);
           previousUsable = true;
         } catch (error) {
+          if (error instanceof UnsupportedCardArtifactFormatError) throw error;
           corruption(error);
         }
       }
@@ -216,7 +219,7 @@ export function inspectRepairTarget(
       summary.push(
         `Explicit synthetic type: ${type}; non-root supplied type is operational input, not recovered metadata.`,
         'DESTRUCTIVE: Both own card selections are unusable. Discard all own generated history, mailbox, drafts, records and conversations; original metadata and requirements are lost. No prior completion/reviewer verdict is retained.',
-        'The entire former descendant reachability is lost, with UNKNOWN count/content. Children are not inspected or moved. Parent link, siblings, globals, source, config, credentials and logs stay untouched. Unrelated dependencies may remain invalid and block restart; no consistency guarantee.',
+        'The entire former descendant reachability is lost, with UNKNOWN count/content. Children are not inspected or moved. Parent link, siblings, globals, source, config, credentials and logs stay untouched. No consistency guarantee.',
         'Repair/startup launch no work. FAILED blocks direct activation only while FAILED: a later explicit ancestor Run may let its Planner reopen to CHANGED and execute the card with placeholder requirements, without operator replacement. Replace requirements first as a recommendation, not an enforced prerequisite.',
       );
       if (target.cardId === 'project')

@@ -28,7 +28,7 @@ export const smokeOperatorCard = {
   version_seq: 3,
 };
 const card = smokeOperatorCard;
-const outboundCard = { git:null,id:smokeCardId,type:'code',child_membership:[],active_child_order:[],title:card.title,lifecycle:card.lifecycle,created_by:'analyst',created_at:now,updated_at:now,version_seq:3,depends_on:[],status_text:'synthetic result',status_text_updated_at:now };
+const outboundCard = { git:null,id:smokeCardId,type:'code',child_membership:[],active_child_order:[],title:card.title,lifecycle:card.lifecycle,created_by:'analyst',created_at:now,updated_at:now,version_seq:3,status_text:'synthetic result',status_text_updated_at:now };
 const priorCard = {
   ...outboundCard,
   lifecycle: { status: 'running' as const, result: null, error: null, completed_at: null },

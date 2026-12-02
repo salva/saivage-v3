@@ -18,7 +18,6 @@ export interface NewChildCardInput {
   bootstrap_content: string;
   bootstrap_author: import('../schemas/index.js').RecordAuthor;
   created_by: CreatedBy;
-  depends_on: string[];
 }
 
 export type CardEditPatch = Partial<Pick<CardRecord, 'title'>>;

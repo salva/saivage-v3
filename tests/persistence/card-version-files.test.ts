@@ -21,7 +21,7 @@ afterEach(() => { jest.useRealTimers(); while (roots.length) rmSync(roots.pop()!
 function fixture(io?: ReplacementFileIo) {
   const root = mkdtempSync(join(tmpdir(), 'saivage-card-head-')); roots.push(root); initProjectTree(root);
   const cards = new CardService(root, undefined, io);
-  const child = cards.create({ type: 'code', parent: 'project', title: 'before', bootstrap_content: 'brief', created_by: 'analyst', depends_on: [] });
+  const child = cards.create({ type: 'code', parent: 'project', title: 'before', bootstrap_content: 'brief', created_by: 'analyst' });
   return { root, cards, child };
 }
 function head(root: string, id: string) { return cardHeadSchema.parse(JSON.parse(readFileSync(cardHeadFile(root, id), 'utf8'))); }
@@ -54,7 +54,7 @@ describe('card immutable history and pending-only mailbox', () => {
     cards.deleteSubtrees([child.id], () => true, 'analyst');
     const selected = head(root, child.id);
     const tombstone = JSON.parse(readFileSync(cardHistoryFile(root, child.id, selected.ordinary.entry_id), 'utf8'));
-    expect(tombstone).toMatchObject({ format_version: 7, final_card: { git: facts } });
+    expect(tombstone).toMatchObject({ format_version: 8, final_card: { git: facts } });
     const { git: _git, ...missing } = tombstone.final_card;
     writeFileSync(cardHistoryFile(root, child.id, selected.ordinary.entry_id), JSON.stringify({ ...tombstone, final_card: missing }));
     expect(() => cards.readCardVersion(child.id, selected.ordinary.version)).toThrow();
@@ -70,7 +70,7 @@ describe('card immutable history and pending-only mailbox', () => {
     expect(projectCardRecordForOutbound(published.card).lifecycle.result).toEqual(result);
     expect(cards.readCardVersion(child.id, published.card.version_seq)).toMatchObject({ kind: 'found', value: { change: { terminal_summary: { result_kind: 'git-workflow-blocked', content_policy: null } } } });
   });
-  it.each(['card-version', 'card-tombstone'] as const)('publishes strict format7 %s bodies while selectors/messages remain format1', kind => {
+  it.each(['card-version', 'card-tombstone'] as const)('publishes strict format8 %s bodies while selectors/messages remain format1', kind => {
     const { root, cards, child } = fixture();
     const message = notice(); cards.enqueueNotification(child.id, message);
     expect(JSON.parse(readFileSync(cardMailboxFile(root, child.id, message.id), 'utf8')).format_version).toBe(1);
@@ -79,25 +79,49 @@ describe('card immutable history and pending-only mailbox', () => {
     const selected = head(root, child.id); expect(selected.format_version).toBe(1);
     const path = cardHistoryFile(root, child.id, selected.ordinary.entry_id);
     const artifact = JSON.parse(readFileSync(path, 'utf8'));
-    expect(artifact).toMatchObject({ format_version: 7, kind });
+    expect(artifact).toMatchObject({ format_version: 8, kind });
     const body = kind === 'card-version' ? artifact.card : artifact.final_card;
     expect(body).not.toHaveProperty('subtype'); expect(body).not.toHaveProperty('metadata');
     expect(body).not.toHaveProperty('priority'); expect(body).not.toHaveProperty('urgency');
     expect(cards.readCardVersion(child.id, artifact.version).kind).toBe('found');
     const files = new CanonicalCardFilesReadModel(() => cards).content(`.saivage/cards/project/children/a/card.json?v=${artifact.version}`);
     if (!('content' in files.body)) throw new Error('Expected historical Files body');
-    expect(JSON.parse(files.body.content)).toMatchObject({ format_version: 7, kind });
-     for (const format_version of [1, 2, 5, 6]) {
+    expect(JSON.parse(files.body.content)).toMatchObject({ format_version: 8, kind });
+     for (const format_version of [1, 2, 5, 6, 7]) {
        writeFileSync(path, JSON.stringify({ ...artifact, format_version }));
        expect(() => cards.read(child.id)).toThrow();
        expect(() => cards.readCardVersion(child.id, artifact.version)).toThrow();
      }
-    for (const removed of [{ subtype: null }, { priority: 0 }, { urgency: 'normal' }]) {
+    for (const removed of [{ subtype: null }, { priority: 0 }, { urgency: 'normal' }, { depends_on: [] }]) {
       writeFileSync(path, JSON.stringify({ ...artifact, [kind === 'card-version' ? 'card' : 'final_card']: { ...body, ...removed } }));
       expect(() => cards.read(child.id)).toThrow();
       expect(() => cards.readCardVersion(child.id, artifact.version)).toThrow();
       expect(() => inspectCardSelection(root, child.id, readFileSync(cardHeadFile(root, child.id)))).toThrow();
     }
+  });
+
+  it('rejects a selected standalone illegal format-8 change without reading the predecessor', () => {
+    const { root, cards, child } = fixture();
+    cards.editCard(child.id, { title: '更新' });
+    const selectorPath = cardHeadFile(root, child.id);
+    const selected = head(root, child.id);
+    const artifactPath = cardHistoryFile(root, child.id, selected.ordinary.entry_id);
+    const artifact = JSON.parse(readFileSync(artifactPath, 'utf8'));
+    expect(artifact).toMatchObject({ format_version: 8, card: { title: '更新' }, change: { changed_fields: ['title'] } });
+    const predecessorPath = cardHistoryFile(root, child.id, artifact.predecessor.entry_id);
+    const predecessor = JSON.parse(readFileSync(predecessorPath, 'utf8'));
+    writeFileSync(predecessorPath, JSON.stringify({ ...predecessor, format_version: 7 }));
+    expect(cards.read(child.id)?.title).toBe('更新');
+    expect(() => cards.readCardVersion(child.id, artifact.predecessor.version)).toThrow(/unsupported card artifact format_version 7/);
+    writeFileSync(artifactPath, JSON.stringify({
+      ...artifact, change: { ...artifact.change, changed_fields: ['depends_on'] },
+    }));
+    expect(() => cards.read(child.id)).toThrow(/changed_fields/);
+    const reads: string[] = [];
+    expect(() => inspectCardSelection(root, child.id, readFileSync(selectorPath), {
+      onRead: (path) => reads.push(path),
+    })).toThrow(/changed_fields/);
+    expect(reads).toEqual([artifactPath]);
   });
 
   it.each(['blocked', 'failed'] as const)('keeps title no-op and real-edit lifecycle semantics for %s cards', status => {

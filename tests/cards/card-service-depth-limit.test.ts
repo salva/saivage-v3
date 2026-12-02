@@ -18,11 +18,10 @@ const childInput = (parent: string, type: 'goal' | 'code') => ({
   title: `${type} child`,
   bootstrap_content: `${type} child brief.`,
   created_by: 'planner' as const, bootstrap_author: { kind: 'agent' as const, agent: 'planner' },
-  depends_on: [],
 });
 
 describe('CardService maximum depth admission', () => {
-  it.each(['parent-workflow', 'child-workflow', 'child-type', 'dependency'] as const)('rejects invalid %s before namespace claim', fault => {
+  it.each(['parent-workflow', 'child-workflow', 'child-type', 'blank-bootstrap'] as const)('rejects invalid %s before namespace claim', fault => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-card-admission-')); roots.push(root); initProjectTree(root);
     const cardTypes = new Map(TEST_WORKFLOWS.cardTypes);
     if (fault === 'parent-workflow') cardTypes.delete('project');
@@ -30,7 +29,7 @@ describe('CardService maximum depth admission', () => {
     const input = {
       ...childInput('project', 'code'),
       type: fault === 'child-workflow' ? 'missing' : fault === 'child-type' ? 'project' : 'code',
-      depends_on: fault === 'dependency' ? ['card-z'] : [],
+      bootstrap_content: fault === 'blank-bootstrap' ? ' \n' : 'Brief',
     };
     expect(() => cards.create(input)).toThrow();
     expect(existsSync(cardChildrenRoot(root, 'project'))).toBe(false);
@@ -69,7 +68,7 @@ describe('CardService maximum depth admission', () => {
     };
 
     const read = jest.spyOn(cards, 'read');
-    expect(() => cards.create({ ...childInput(leaf.id, 'goal'), depends_on: ['missing-card'] })).toThrow('Cannot create card at depth 13. Maximum allowed depth is 12.');
+    expect(() => cards.create(childInput(leaf.id, 'goal'))).toThrow('Cannot create card at depth 13. Maximum allowed depth is 12.');
     expect(read.mock.calls).toEqual([[leaf.id]]);
     expect(existsSync(cardChildrenRoot(root, leaf.id))).toBe(false);
     expect(cardProjectionChanged).toHaveBeenCalledTimes(effectsAfterLeaf.card);
