@@ -113,18 +113,19 @@ describe('AppShell persistent analyst panel', () => {
     wrapper.unmount();
   });
 
-  it('handles one bubbling descendant numeric shortcut with one navigation', async () => {
+  it('leaves numeric keys alone outside editable fields', async () => {
     const wrapper = mount(AppShell, { attachTo: document.body, global: { plugins: [createPinia(), router] } });
     await flushPromises();
     const push = vi.spyOn(router, 'push');
 
-    wrapper.get('.workspace-content').element.dispatchEvent(
-      new KeyboardEvent('keydown', { key: '2', bubbles: true }),
-    );
+    const workspace = wrapper.get('.workspace-content').element;
+    for (const key of ['1', '2', '3']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      expect(workspace.dispatchEvent(event)).toBe(true);
+    }
     await flushPromises();
 
-    expect(push).toHaveBeenCalledOnce();
-    expect(push).toHaveBeenCalledWith({ name: 'files' });
+    expect(push).not.toHaveBeenCalled();
     wrapper.unmount();
     push.mockRestore();
   });

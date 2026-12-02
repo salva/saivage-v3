@@ -20,7 +20,7 @@
 
       <nav class="strip-nav" aria-label="Primary navigation">
         <router-link v-for="item in navItems" :key="item.id" :to="item.to" class="strip-nav-link" :aria-current="isNavActive(item) ? 'page' : undefined">
-          <span>{{ item.label }}</span><kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>
+          {{ item.label }}
         </router-link>
       </nav>
 
@@ -97,9 +97,9 @@ const {
 const { connectionState } = storeToRefs(syncStore);
 
 const navItems = [
-  { id: 'cockpit', label: 'Cockpit', shortcut: '1', to: { name: 'home' }, routeNames: ['home', 'cards', 'card-detail', 'agent-detail'] },
-  { id: 'files', label: 'Files', shortcut: '2', to: { name: 'files' }, routeNames: ['files'] },
-  { id: 'system', label: 'System', shortcut: '3', to: { name: 'system' }, routeNames: ['system'] },
+  { id: 'cockpit', label: 'Cockpit', to: { name: 'home' }, routeNames: ['home', 'cards', 'card-detail', 'agent-detail'] },
+  { id: 'files', label: 'Files', to: { name: 'files' }, routeNames: ['files'] },
+  { id: 'system', label: 'System', to: { name: 'system' }, routeNames: ['system'] },
 ] as const;
 
 function isNavActive(item: (typeof navItems)[number]): boolean {
@@ -238,17 +238,13 @@ async function restartServer(): Promise<void> {
 .strip-current a { color: var(--accent-2); text-decoration: underline; }
 .strip-nav { display: flex; gap: 2px; margin-left: 8px; }
 .strip-nav-link {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center;
   padding: 4px 10px; border-radius: 6px;
   font-size: 12px; font-weight: 600; color: var(--text-muted);
   text-decoration: none;
 }
 .strip-nav-link:hover { color: var(--text); background: var(--surface-3); }
 .strip-nav-link.router-link-active { color: var(--accent-2); background: var(--entry-user-bg); }
-.strip-nav-link kbd {
-  padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 3px;
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); background: var(--surface-2);
-}
 .strip-observations { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .strip-chip {
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px;

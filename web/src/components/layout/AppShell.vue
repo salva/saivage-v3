@@ -94,10 +94,6 @@
           </button>
         </div>
         <dl class="shortcut-list">
-          <div class="shortcut-row">
-            <dt><kbd>1</kbd>–<kbd>3</kbd></dt>
-            <dd>Switch workspace destination (Cockpit, Files, System)</dd>
-          </div>
           <div v-if="showAnalystPane" class="shortcut-row">
             <dt><kbd>/</kbd></dt>
             <dd>Focus Analyst chat</dd>
@@ -118,7 +114,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import GlobalStrip from './GlobalStrip.vue';
 import AnalystChatPanel from '../chat/AnalystChatPanel.vue';
 import GlobalToaster from '../feedback/GlobalToaster.vue';
@@ -131,7 +127,6 @@ const runtimeStore = useRuntimeStore();
 const analystChat = useAnalystChat();
 
 const route = useRoute();
-const router = useRouter();
 
 const projectName = computed(() => runtimeStore.projectId ?? 'saivage');
 const mobileActivePane = ref<'workspace' | 'analyst'>('workspace');
@@ -201,15 +196,6 @@ function handleKeydown(event: KeyboardEvent): void {
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
     return;
   const key = event.key;
-  const map: Record<string, string> = {
-    '1': 'home',
-    '2': 'files',
-    '3': 'system',
-  };
-  if (map[key] && !event.ctrlKey && !event.metaKey && !event.altKey) {
-    event.preventDefault();
-    void router.push({ name: map[key] });
-  }
   if (key === '/' && !event.ctrlKey && !event.metaKey) {
     if (suppressAnalystPane.value) return;
     event.preventDefault();

@@ -22,7 +22,7 @@ async function initializeRouterFromBrowserLocation(router: Router): Promise<void
 async function startOperatorApp(): Promise<void> {
   const router = createOperatorRouter();
 
-  // Expose router for keyboard shortcut navigation in AppShell and browser smoke inspection.
+  // Expose router for browser smoke inspection.
   (window as unknown as Record<string, unknown>).__vueRouter = router;
 
   const app = createApp(App);
