@@ -481,7 +481,7 @@ test('card conversations retain cockpit context through automatic, explicit, fac
   const rest = await setup(page);
   await page.goto('/');
   await expect(page.getByTestId('facet-overview')).toBeVisible();
-  const siblingToggle = page.getByRole('button', { name: 'Expand Synthetic sibling goal', exact: true });
+  const siblingToggle = page.getByRole('button', { name: 'Discover children of Synthetic sibling goal', exact: true });
   await siblingToggle.focus();
   await expect(siblingToggle).toBeFocused();
   await siblingToggle.click();

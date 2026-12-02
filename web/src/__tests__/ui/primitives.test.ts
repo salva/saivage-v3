@@ -34,12 +34,17 @@ describe('ui primitives', () => {
     expect(wrapper.find('button').text()).toBe('Retry');
   });
 
-  it('emits SelectableRow select from click and keyboard activation', async () => {
-    const wrapper = mount(SelectableRow, { props: { as: 'div' }, slots: { default: 'Row' } });
-    await wrapper.trigger('click');
+  it('uses a native SelectableRow button and emits select on click', async () => {
+    const wrapper = mount(SelectableRow, { props: { selected: true }, slots: { default: 'Row' } });
+    expect(wrapper.element.tagName).toBe('BUTTON');
+    expect(wrapper.attributes('type')).toBe('button');
+    expect(wrapper.attributes('aria-current')).toBe('true');
+    expect(wrapper.text()).toBe('Row');
     await wrapper.trigger('keydown', { key: 'Enter' });
     await wrapper.trigger('keydown', { key: ' ' });
-    expect(wrapper.emitted('select')).toHaveLength(3);
+    expect(wrapper.emitted('select')).toBeUndefined();
+    await wrapper.trigger('click');
+    expect(wrapper.emitted('select')).toEqual([[]]);
   });
 
   it('renders Dialog visibility and slot content', async () => {

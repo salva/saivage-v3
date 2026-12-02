@@ -1,6 +1,5 @@
 <template>
   <button
-    v-if="as === 'button'"
     type="button"
     class="selectable-row"
     :class="rowClasses"
@@ -9,28 +8,14 @@
   >
     <slot />
   </button>
-  <div
-    v-else
-    class="selectable-row"
-    :class="rowClasses"
-    role="button"
-    :tabindex="0"
-    :aria-current="selected ? 'true' : undefined"
-    @click="emit('select')"
-    @keydown.enter.prevent="emit('select')"
-    @keydown.space.prevent="emit('select')"
-  >
-    <slot />
-  </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 
 const props = withDefaults(defineProps<{
-  as?: 'button' | 'div';
   selected?: boolean;
-}>(), { as: 'button', selected: false });
+}>(), { selected: false });
 
 const emit = defineEmits<{ select: [] }>();
 const rowClasses = computed(() => [{ selected: props.selected }]);

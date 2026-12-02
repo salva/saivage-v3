@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
@@ -56,14 +56,15 @@ const recordsFor = (id: string) => id === targetId ? [
 ];
 
 type RecordReply = { status: number; content?: string };
-type Fixture = { requests: string[]; omitNewEdge: boolean; missingDetails: Set<string>; detailDelay: Map<string, Promise<void>>; hierarchyDelay: Map<string, Promise<void>>; recordDelay: Map<string, Promise<void>>; historyDelay: Map<string, Promise<void>>; recordReplies: Map<string, RecordReply[]> };
+type BranchReply = { result: 'children' | 'empty' | 'failure'; pending?: Promise<void> };
+type Fixture = { requests: string[]; omitNewEdge: boolean; missingDetails: Set<string>; detailDelay: Map<string, Promise<void>>; hierarchyDelay: Map<string, Promise<void>>; goalReplies: BranchReply[]; recordDelay: Map<string, Promise<void>>; historyDelay: Map<string, Promise<void>>; recordReplies: Map<string, RecordReply[]> };
 async function json(route: Route, payload: unknown, status = 200) { await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) }); }
 
 async function install(page: Page): Promise<Fixture> {
   await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
   await installOperatorWebSocketShim(page);
   await installOperatorRestRoutes(page);
-  const fixture: Fixture = { requests: [], omitNewEdge: false, missingDetails: new Set(), detailDelay: new Map(), hierarchyDelay: new Map(), recordDelay: new Map(), historyDelay: new Map(), recordReplies: new Map() };
+  const fixture: Fixture = { requests: [], omitNewEdge: false, missingDetails: new Set(), detailDelay: new Map(), hierarchyDelay: new Map(), goalReplies: [], recordDelay: new Map(), historyDelay: new Map(), recordReplies: new Map() };
   await page.route('**/api/cards**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -74,7 +75,11 @@ async function install(page: Page): Promise<Fixture> {
       return json(route, parseOperatorResponse('cards.children', 200, { parent: hierarchy(project), children: [source, goal, ...overflow].map(hierarchy) }));
     }
     if (url.pathname === `/api/cards/${goalId}/children`) {
-      return json(route, parseOperatorResponse('cards.children', 200, { parent: hierarchy(goal), children: (fixture.omitNewEdge ? [target] : [target, newlyLinked]).map(hierarchy) }));
+      const reply = fixture.goalReplies.shift();
+      await reply?.pending;
+      if (reply?.result === 'failure') return json(route, parseOperatorResponse('cards.children', 500, { error: 'InternalServerError', message: branchFailure }), 500);
+      const children = reply?.result === 'empty' ? [] : fixture.omitNewEdge ? [target] : [target, newlyLinked];
+      return json(route, parseOperatorResponse('cards.children', 200, { parent: hierarchy(goal), children: children.map(hierarchy) }));
     }
     if (url.pathname === `/api/cards/${targetId}/history`) {
       await fixture.historyDelay.get(targetId);
@@ -117,8 +122,52 @@ async function install(page: Page): Promise<Fixture> {
   return fixture;
 }
 
-function selected(page: Page) { return page.locator('.tree-node[aria-current="true"]'); }
+const branchFailure = 'Internal server error';
+const branchRequest = `GET /api/cards/${goalId}/children`;
+function treeTitle(page: Page, title: string) {
+  return page.getByText(title, { exact: true }).and(page.locator('.node-title'));
+}
+function treeButton(page: Page, title: string) {
+  return page.locator('.node-select').filter({ has: treeTitle(page, title) });
+}
+function selected(page: Page) { return page.locator('.tree-node > .node-select[aria-current="true"]'); }
 function flowTitle(page: Page) { return page.getByTestId('card-flow-title'); }
+function holdGoalReply(fixture: Fixture, result: BranchReply['result']): () => void {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  fixture.goalReplies.push({ result, pending });
+  return release;
+}
+async function expectVisibleKeyboardFocus(button: Locator): Promise<void> {
+  await expect(button).toBeFocused();
+  await expect.poll(() => button.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return element.matches(':focus-visible') && (style.boxShadow !== 'none'
+      || (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0));
+  })).toBe(true);
+}
+async function expectInspected(page: Page, id: string, title: string): Promise<void> {
+  await expect(page).toHaveURL(`/cards/${id}`);
+  await expect(selected(page)).toHaveCount(1);
+  await expect(selected(page).locator('.node-title')).toHaveText(title);
+  await expect(flowTitle(page)).toHaveText(title);
+  await expect(page.getByTestId('card-flow-id')).toHaveText(id);
+}
+function goalControls(page: Page) {
+  const row = page.locator('.tree-node').filter({ has: treeTitle(page, goal.title) });
+  return {
+    toggle: row.locator('button.node-toggle'),
+    choice: row.locator('button.node-select'),
+    retry: row.locator('button.node-retry'),
+    diagnostic: page.locator('.tree-list > li').filter({ has: row }).locator('.node-error'),
+  };
+}
+function ownedReads(fixture: Fixture): string[] {
+  return fixture.requests.filter((entry) => /^GET \/api\/cards\/[^/]+(?:\/children)?$/.test(entry));
+}
+async function invalidateGoal(page: Page): Promise<void> {
+  await page.evaluate((id) => window.__saivageWsFixture?.emit({ t: 'invalidate', resource: 'cards', scope: 'children', card_id: id }), goalId);
+}
 async function navigateSpa(page: Page, path: string): Promise<void> {
   await page.evaluate((nextPath) => {
     window.history.pushState({}, '', nextPath);
@@ -145,7 +194,7 @@ test('collapsed branch is lazy, expands once in committed order, and never refre
   await page.goto('/cards');
   await expect(page.locator('.tree-node').filter({ hasText: 'Collapsed ancestor goal' })).toBeVisible();
   expect(fixture.requests).not.toContain(`GET /api/cards/${goalId}/children`);
-  await page.getByRole('button', { name: 'Expand Collapsed ancestor goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Discover children of Collapsed ancestor goal', exact: true }).click();
   await expect(page.locator('.tree-node').filter({ hasText: 'Deep linked target' })).toBeVisible();
   const branchRows = page.locator('.tree-node').filter({ hasText: /Deep linked target|Current detail outside retained slice/ });
   await expect(branchRows).toHaveCount(2);
@@ -153,6 +202,225 @@ test('collapsed branch is lazy, expands once in committed order, and never refre
   await page.getByRole('button', { name: 'Expand Collapsed ancestor goal', exact: true }).click();
   expect(fixture.requests.filter((entry) => entry === `GET /api/cards/${goalId}/children`)).toHaveLength(1);
 });
+
+for (const activation of ['mouse', 'Enter', 'Space'] as const) {
+  test(`branch actions and exact child selection are independent by ${activation}`, async ({ page }) => {
+    const fixture = await install(page);
+    const releaseDiscover = holdGoalReply(fixture, 'failure');
+    const releaseRetry = holdGoalReply(fixture, 'children');
+    const { toggle, choice, retry, diagnostic } = goalControls(page);
+    const child = treeButton(page, target.title);
+    const keyboard = activation !== 'mouse';
+    const reader = activation === 'Enter' && process.env.SAIVAGE_TREE_SCREEN_READER === '1';
+
+    await page.goto(`/cards/${sourceId}`);
+    await expectInspected(page, sourceId, source.title);
+    const baseline = ownedReads(fixture);
+    expect(baseline).not.toContain(branchRequest);
+    const checkBranchOnly = async (count: number) => {
+      await expectInspected(page, sourceId, source.title);
+      expect(ownedReads(fixture)).toEqual([...baseline, ...Array<string>(count).fill(branchRequest)]);
+    };
+    const activate = async (control: Locator, manual = false) => {
+      if (!keyboard) return control.click();
+      await expect(control).toBeFocused();
+      if (reader && manual) await page.pause();
+      else await page.keyboard.press(activation);
+    };
+
+    const forced = page.getByRole('button', { name: `${project.title}: Expanded to show selected card`, exact: true });
+    await expect(forced).toBeDisabled();
+    await expect(forced).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAccessibleName(`Discover children of ${goal.title}`);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    if (keyboard) {
+      await treeButton(page, project.title).focus();
+      await page.keyboard.press('Tab');
+      await expect(selected(page)).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expectVisibleKeyboardFocus(toggle);
+    }
+
+    await activate(toggle, true);
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAccessibleName(`Loading children of ${goal.title}`);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(child).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    if (keyboard) await expectVisibleKeyboardFocus(choice);
+    await checkBranchOnly(1);
+    if (reader) await page.pause();
+    releaseDiscover();
+    await expect(toggle).toHaveAccessibleName(`Keep ${goal.title} closed after retry`);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(child).toHaveCount(0);
+    await expect(diagnostic).toContainText(branchFailure);
+    await expect(retry).toHaveAccessibleName(`Retry children of ${goal.title}`);
+    await expect(retry).toHaveAccessibleDescription(branchFailure);
+    await expect(toggle).toHaveAccessibleDescription(branchFailure);
+    if (keyboard) {
+      await expectVisibleKeyboardFocus(choice);
+      await page.keyboard.press('Shift+Tab');
+    }
+    await checkBranchOnly(1);
+
+    for (const name of [`Show children of ${goal.title} if retry succeeds`, `Keep ${goal.title} closed after retry`]) {
+      await activate(toggle, true);
+      await expect(toggle).toHaveAccessibleName(name);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(diagnostic).toContainText(branchFailure);
+      await expect(retry).toBeVisible();
+      await expect(child).toHaveCount(0);
+      if (keyboard) await expectVisibleKeyboardFocus(toggle);
+      await checkBranchOnly(1);
+    }
+    if (keyboard) {
+      await page.keyboard.press('Tab');
+      await expect(choice).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expectVisibleKeyboardFocus(retry);
+    }
+    await activate(retry, true);
+    await expect(retry).toHaveCount(0);
+    await expect(toggle).toBeDisabled();
+    if (keyboard) await expectVisibleKeyboardFocus(choice);
+    await checkBranchOnly(2);
+    if (reader) await page.pause();
+    releaseRetry();
+    await expect(child).toBeVisible();
+    await expect(toggle).toHaveAccessibleName(`Collapse ${goal.title}`);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(retry).toHaveCount(0);
+    if (keyboard) {
+      await expectVisibleKeyboardFocus(choice);
+      await page.keyboard.press('Shift+Tab');
+    }
+    await checkBranchOnly(2);
+
+    await activate(toggle);
+    await expect(child).toHaveCount(0);
+    await expect(toggle).toHaveAccessibleName(`Expand ${goal.title}`);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    if (keyboard) await expectVisibleKeyboardFocus(toggle);
+    await checkBranchOnly(2);
+    await activate(toggle);
+    await expect(child).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    if (keyboard) await expectVisibleKeyboardFocus(toggle);
+    await checkBranchOnly(2);
+
+    if (keyboard) {
+      await page.keyboard.press('Tab');
+      await expect(choice).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expectVisibleKeyboardFocus(child);
+    }
+    await activate(child, true);
+    await expectInspected(page, targetId, target.title);
+    expect(ownedReads(fixture)).toEqual([...baseline, branchRequest, branchRequest, `GET /api/cards/${targetId}`]);
+    await page.goBack();
+    await expectInspected(page, sourceId, source.title);
+  });
+}
+
+for (const moveFocus of [false, true]) {
+  test(`held Discover accepts empty without ${moveFocus ? 'reclaiming moved focus' : 'losing the handoff'}`, async ({ page }) => {
+    const fixture = await install(page);
+    const release = holdGoalReply(fixture, 'empty');
+    const { toggle, choice, retry } = goalControls(page);
+    await page.goto(`/cards/${sourceId}`);
+    await expectInspected(page, sourceId, source.title);
+    const baseline = ownedReads(fixture);
+    await selected(page).focus();
+    await page.keyboard.press('Tab');
+    await expectVisibleKeyboardFocus(toggle);
+    await page.keyboard.press('Enter');
+    await expect(toggle).toBeDisabled();
+    await expectVisibleKeyboardFocus(choice);
+    await expectInspected(page, sourceId, source.title);
+    expect(ownedReads(fixture)).toEqual([...baseline, branchRequest]);
+    const focus = moveFocus ? treeButton(page, 'Overflow 1') : choice;
+    if (moveFocus) await page.keyboard.press('Tab');
+    await expectVisibleKeyboardFocus(focus);
+    release();
+    await expect(toggle).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    await expect(treeButton(page, target.title)).toHaveCount(0);
+    await expectVisibleKeyboardFocus(focus);
+    await expectInspected(page, sourceId, source.title);
+    expect(ownedReads(fixture)).toEqual([...baseline, branchRequest]);
+  });
+}
+
+test.describe('held Retry on a failed refresh', () => {
+  for (const moveFocus of [false, true]) {
+    test(`accepts empty without ${moveFocus ? 'reclaiming moved focus' : 'losing the handoff'}`, async ({ page }) => {
+      await retryFailedRefresh(page, moveFocus);
+    });
+  }
+});
+
+async function retryFailedRefresh(page: Page, moveFocus: boolean) {
+  const fixture = await install(page);
+  const { toggle, choice, retry, diagnostic } = goalControls(page);
+  const child = treeButton(page, target.title);
+  await page.goto(`/cards/${sourceId}`);
+  await expectInspected(page, sourceId, source.title);
+  const baseline = ownedReads(fixture);
+  await toggle.click();
+  await expect(child).toBeVisible();
+  fixture.goalReplies.push({ result: 'failure' });
+  await invalidateGoal(page);
+  await expect(retry).toBeVisible();
+  await expect(diagnostic).toContainText(`Stale: ${branchFailure}`);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(child).toBeVisible();
+  await expectInspected(page, sourceId, source.title);
+  expect(ownedReads(fixture)).toEqual([...baseline, branchRequest, branchRequest]);
+
+  const releaseFailure = holdGoalReply(fixture, 'failure');
+  await choice.focus();
+  await page.keyboard.press('Tab');
+  await expectVisibleKeyboardFocus(retry);
+  await page.keyboard.press('Space');
+  await expect(retry).toHaveCount(0);
+  await expectVisibleKeyboardFocus(choice);
+  await expect(child).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expectInspected(page, sourceId, source.title);
+  expect(ownedReads(fixture)).toEqual([...baseline, ...Array<string>(3).fill(branchRequest)]);
+  releaseFailure();
+  await expect(retry).toBeVisible();
+  await expect(diagnostic).toContainText(branchFailure);
+  await expectVisibleKeyboardFocus(choice);
+  await expectInspected(page, sourceId, source.title);
+  expect(ownedReads(fixture)).toEqual([...baseline, ...Array<string>(3).fill(branchRequest)]);
+
+  const releaseEmpty = holdGoalReply(fixture, 'empty');
+  await page.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(retry).toHaveCount(0);
+  await expectVisibleKeyboardFocus(choice);
+  await expect(child).toBeVisible();
+  await expectInspected(page, sourceId, source.title);
+  expect(ownedReads(fixture)).toEqual([...baseline, ...Array<string>(4).fill(branchRequest)]);
+  const focus = moveFocus ? treeButton(page, 'Overflow 1') : choice;
+  if (moveFocus) {
+    for (const title of [target.title, newlyLinked.title, 'Overflow 1']) {
+      await page.keyboard.press('Tab');
+      await expectVisibleKeyboardFocus(treeButton(page, title));
+    }
+  }
+  releaseEmpty();
+  await expect(toggle).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  await expect(diagnostic).toHaveCount(0);
+  await expect(child).toHaveCount(0);
+  await expectVisibleKeyboardFocus(focus);
+  await expectInspected(page, sourceId, source.title);
+  expect(ownedReads(fixture)).toEqual([...baseline, ...Array<string>(4).fill(branchRequest)]);
+}
 
 test('retained stale slice can leave current detail visible without a selected row', async ({ page }) => {
   const fixture = await install(page);
@@ -284,7 +552,7 @@ test('tree remains mounted and independently scrollable while detail is delayed'
   await tree.evaluate((element) => element.setAttribute('data-identity', 'retained'));
   const sourceRow = page.locator('.tree-node').filter({ hasText: 'Source card' });
   await expect(sourceRow).toBeVisible();
-  await sourceRow.click();
+  await sourceRow.locator('button.node-select').click();
   await expect(page.getByText('Loading card', { exact: true })).toBeVisible();
   await expect(tree).toHaveAttribute('data-identity', 'retained');
   release();
@@ -301,7 +569,7 @@ test('narrow viewport keeps the structural tree beside the inspected card and br
   await page.goto('/cards');
   const sourceRow = page.locator('.tree-node').filter({ hasText: 'Source card' });
   await expect(sourceRow).toBeVisible();
-  await sourceRow.click();
+  await sourceRow.locator('button.node-select').click();
   await expect(page).toHaveURL(`/cards/${sourceId}`);
   await expect(flowTitle(page)).toContainText('Source card');
   await expect(sourceRow).toBeVisible();

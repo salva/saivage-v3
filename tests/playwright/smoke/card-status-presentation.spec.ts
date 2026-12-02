@@ -133,7 +133,7 @@ test('stopped card presentation is purple and unringed across tree, detail, and 
     const url = new URL(response.url());
     return response.request().method() === 'GET' && url.pathname === `/api/cards/${goalId}/children` && response.status() === 200;
   });
-  await page.getByRole('button', { name: 'Expand Representative status goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Discover children of Representative status goal', exact: true }).click();
   await goalResponse;
 
   expect(requests.filter((entry) => entry === `GET /api/cards/${goalId}/children`)).toHaveLength(1);

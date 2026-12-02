@@ -612,12 +612,38 @@ nothing. Runtime refresh-failure retention is unchanged.
 
 ## Card tree and hierarchy
 
-- Hierarchy slices are the sole render authority. Discovery states are
-  `undiscovered`, loading, error, loaded-empty (configured-empty types),
-  loaded-nonempty, and `confirmed-leaf`; disclosure means "discover
-  children", not "has children". Committed sibling order comes only from the
-  parent's accepted slice. Stable identity is distinct from the mutable
-  display path (`logical_path`).
+- The row itself is passive. Disclosure, selection, and Retry are separate
+  native buttons, when present, in that visual and Tab order. Each enabled
+  button is a distinct pointer and keyboard target with visible keyboard focus.
+  Only the selection button can carry `aria-current`. Activating it navigates
+  to `/cards/:id` with the card's exact stable ID, not its mutable display path
+  (`logical_path`). Disclosure and Retry act on their own branch without changing
+  the inspected card or its route.
+- Accepted hierarchy slices determine which children can be shown and in what
+  sibling order. Disclosure reports `aria-expanded="true"` only when accepted
+  children are actually shown, including retained stale children. An eligible
+  `undiscovered` branch offers **Discover children of [title]**; that offer
+  does not imply children exist. Disclosure is disabled during initial loading
+  or when the route forces a represented ancestor open.
+- After an initial branch read fails, no children are shown. Disclosure changes
+  only the preference for showing children after a successful Retry; it makes
+  no request and leaves the diagnostic visible. The separate, card-specific
+  **Retry** button requests the read after an initial failure or a failed
+  refresh. Branch diagnostics are associated with the row's buttons.
+  No configured child types means discovery is ineligible;
+  an accepted empty slice instead establishes `confirmed-leaf`. Neither has a
+  disclosure button, but a failed refresh of an accepted empty slice still
+  offers Retry independently.
+- Activating a focused Discover or Retry button moves focus synchronously to
+  that row's selection button before requesting the read. Keyboard focus is
+  visible there without selecting the card. Toggles that do not start a read
+  keep focus on disclosure. When a branch read settles, the tree does not
+  programmatically move or reclaim focus. A refresh can still remove a focused
+  control if the newly accepted slice no longer includes its card.
+- Dense rows keep distinct depth indentation and give the title priority over
+  path and type as space tightens. The selection button's accessible name and
+  native hover text retain the full title, mutable logical path when present,
+  and displayed type, even when the row clips or hides metadata.
 - Tree rows are color-only (owner decision 2026-09-25); lifecycle text remains
   available on selected-card surfaces, not repeated on every tree row. The
   cockpit provides no card title/state search or filter. Operator card/work

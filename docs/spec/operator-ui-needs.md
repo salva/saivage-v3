@@ -203,8 +203,10 @@ problem text rather than exposing it as last-known evidence.
 ### B. Understand the work, not just individual cards
 
 **F6 — Must — Hierarchy orientation.** Let the operator identify a selected card's
-represented ancestors, siblings, ordered children, title, type, and lifecycle. Check
-deep and wide branches: undiscovered relationships are not described as empty; stable
+represented ancestors, siblings, ordered children, title, type, and lifecycle. Let
+the operator recognize titles even deep in a narrow tree and inspect branches by
+opening, closing, or retrying them without changing the inspected card. Check deep
+and wide branches: undiscovered relationships are not described as empty; stable
 identity remains distinct from a display path that can change after reorder.
 
 **F7 — Must — Large-tree comprehension.** At 1,500+ active cards, let the operator locate

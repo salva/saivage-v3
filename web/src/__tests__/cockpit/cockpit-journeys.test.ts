@@ -301,7 +301,7 @@ describe('cockpit acceptance fixtures', () => {
     const parentRow = wrapper.findAll('.tree-node').find((row) => row.get('.node-title').text() === 'Waiting parent goal');
     expect(parentRow).toBeDefined();
 
-    await parentRow!.trigger('click');
+    await parentRow!.get('button.node-select').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/cards/card-a');
     wrapper.unmount();
