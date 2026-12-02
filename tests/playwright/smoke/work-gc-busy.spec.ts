@@ -5,12 +5,23 @@ import { installOperatorRestRoutes, smokeCardId, smokeServerAvailability } from 
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { seedTokenBeforeNavigation, waitForRuntimePair } from './fixtures/operator-preview-sync.js';
 
+function opaqueSrgbLuminance(color: string): number {
+  const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  if (!rgb) throw new Error(`Expected opaque sRGB, received ${color}`);
+  const [red, green, blue] = rgb.slice(1).map((channel) => {
+    const srgb = Number(channel) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
 // Presentation-only route fixture: real hold ownership/deletion is covered by server E2E.
 // Runtime/MCP lifecycle controls are intentionally absent from the current UI.
 // Light/dark are browser preferences, not a claim that the fixed UI palette has two themes.
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`GC busy preserves Analyst error and read-only views (${colorScheme} preference)`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme });
+    await page.clock.install();
     const pageErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     await seedTokenBeforeNavigation(page, 'synthetic-gc-token');
@@ -59,12 +70,41 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const composer = page.getByLabel('Analyst chat composer');
     await composer.fill('Inspect this synthetic GC hold');
     await composer.press('Enter');
-    await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByRole('alert')).toHaveText(WORK_GC_BUSY_ERROR.message);
-    await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByRole('alert')).toBeVisible();
+    const inlineError = page.getByRole('region', { name: 'Analyst chat', exact: true }).getByRole('alert');
+    await expect(inlineError).toHaveText(WORK_GC_BUSY_ERROR.message);
+    await expect(inlineError).toBeVisible();
     await expect(composer).toHaveValue('Inspect this synthetic GC hold');
     await expect(composer).toBeEnabled();
-    await page.getByRole('button', { name: 'Dismiss Failed to send Analyst message', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByRole('alert')).toBeVisible();
+
+    const toast = page.locator('.global-toaster').getByRole('alert', { includeHidden: true });
+    const dismiss = toast.getByRole('button', { name: 'Dismiss Failed to send Analyst message', exact: true });
+    await expect(toast).toBeVisible();
+    await expect(toast.locator('.toast-message')).toHaveText(WORK_GC_BUSY_ERROR.message);
+    await page.mouse.move(0, 0);
+    expect(await toast.evaluate((item) => item.matches(':hover'))).toBe(false);
+    const background = opaqueSrgbLuminance(await toast.evaluate((item) => getComputedStyle(item).backgroundColor));
+    for (const [part, locator] of [
+      ['title', toast.locator('.toast-title')],
+      ['detail', toast.locator('.toast-message')],
+      ['Dismiss button', dismiss],
+    ] as const) {
+      const foreground = opaqueSrgbLuminance(await locator.evaluate((element) => getComputedStyle(element).color));
+      const contrast = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      expect(contrast, `${part} contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+
+    await expect(composer).toBeFocused();
+    await page.keyboard.press('Tab'); // Pause auto-scroll
+    await page.keyboard.press('Tab'); // Send
+    await page.keyboard.press('Tab'); // Dismiss
+    await expect(dismiss).toBeFocused();
+    await page.clock.runFor(8001);
+    await expect(toast).toBeVisible();
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(toast).toHaveCount(0);
+    await expect(inlineError).toBeVisible();
+    await expect(inlineError).toHaveText(WORK_GC_BUSY_ERROR.message);
     await page.screenshot({ path: testInfo.outputPath(`analyst-busy-${colorScheme}.png`), fullPage: true });
 
     // These are explicit browser API observations, NOT nonexistent UI button tests.

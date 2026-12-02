@@ -294,6 +294,16 @@ retain their existing meaning. The operator surface remains light, independent
 of OS dark preference; no brand/theme selector is introduced. The favicon is the
 original SVG, not a theme-dependent variant.
 
+Transient shell feedback notices use an opaque `--surface-1` background with
+`--text` for the title and `--text-muted` for the detail and idle close glyph.
+Each notice has its own expiry timer. Hovering over the notice or keeping focus
+anywhere inside it suspends automatic expiry. When neither hold remains, the
+full configured delay starts again, not just the time left before the hold.
+The default is 4000 ms; Analyst send-failure notices use 8000 ms. A nonpositive
+delay disables automatic expiry. The native **Dismiss** button works by keyboard
+or pointer even while expiry is held. The stack keeps at most the three newest
+notices; adding a fourth evicts the oldest even if its expiry is held.
+
 Beside the lifecycle chip, a native **Runtime guidance** disclosure provides
 keyboard-, touch- and narrow-screen-accessible ordinary help, not a problem alert.
 The chip also has a concise description from the same lifecycle projection. Help

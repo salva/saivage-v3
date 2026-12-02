@@ -549,6 +549,9 @@ accepted restart: restart acceptance means scheduled shutdown, not replacement
 readiness. An independent observation failure does not undo an accepted effect;
 no action-specific follow-up observation is required. Never auto-replay.
 External response loss likewise proves neither failure nor absence of effects; later ordinary reads are fresh observations, not automatic reconciliation.
+Make transient action notices readable. Give operators time to read a notice
+while hovering over it or while keyboard focus is inside it, and let them
+dismiss it manually with the keyboard or pointer.
 
 **F29 — Must — Shared Analyst semantics.** Make clear that the Analyst conversation is
 shared, not a private browser task. Check overlapping submissions: a losing busy request

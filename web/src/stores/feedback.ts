@@ -11,16 +11,13 @@ export interface FeedbackToast {
   autoDismissMs?: number;
 }
 
-function toastId(): string {
-  return `toast-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 export const useFeedbackStore = defineStore('feedback', () => {
   const toasts = ref<FeedbackToast[]>([]);
+  let nextId = 0;
 
-  function notify(toast: Omit<FeedbackToast, 'id'> & { id?: string }): string {
-    const id = toast.id ?? toastId();
-    toasts.value = [...toasts.value.filter((item) => item.id !== id), { ...toast, id }].slice(-3);
+  function notify(toast: Omit<FeedbackToast, 'id'>): string {
+    const id = `toast-${++nextId}`;
+    toasts.value = [...toasts.value, { ...toast, id }].slice(-3);
     return id;
   }
 
