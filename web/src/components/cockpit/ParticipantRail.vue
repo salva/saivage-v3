@@ -56,6 +56,7 @@
           </span>
           <span class="rail-session-pair">{{ session.status }} · {{ session.activity }}</span>
           <span class="rail-session-identity mono">{{ session.id }}</span>
+          <span class="rail-session-action">View status and conversation</span>
         </button>
       </div>
       <p v-if="hasUnassociatedMetadata" class="rail-note">
@@ -278,6 +279,10 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+}
+.rail-session-action {
+  font-size: 11px;
+  color: var(--accent-2);
 }
 .rail-note {
   margin: 8px 0 0;

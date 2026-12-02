@@ -3,7 +3,7 @@ import { livenessPhrase, positionGloss, resultOneLiner, scopeWord, compactUuid, 
 
 describe('livenessPhrase', () => {
   it('maps exactly the two contract-enforced pairs', () => {
-    expect(livenessPhrase('active', 'busy')).toBe('Active — working now');
+    expect(livenessPhrase('active', 'busy')).toBe('Active session');
     expect(livenessPhrase('inactive', 'idle')).toBe('Idle — no current work');
   });
 

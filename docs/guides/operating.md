@@ -117,7 +117,19 @@ not an assumption of running/completed work or a retry of the old command.
 
 ## Read a conversation without losing your place
 
-Choose a participant, then use **Segment history** for an exact retained segment.
+In card **Overview**, follow **Open [agent name] session status and conversation**
+to open that exact session. **Open Conversations…** opens the card's Conversations
+facet instead. In **Conversations**, choose the participant's session button
+marked **View status and conversation**. **Active session** is a summary, not
+evidence that the agent is making progress or waiting for a provider.
+
+In the reader, **Waiting for provider** describes the selected session, not the
+transcript segment on screen. **Scheduled reevaluation** is when eligibility is
+scheduled to be checked again, not a dispatch time, evidence of progress, or a
+timing guarantee. Treat **Last-known provider wait** as an earlier observation;
+neither reconnection alone nor the scheduled time passing establishes current status.
+
+Use **Segment history** for an exact retained segment.
 It does not stitch all segments into one transcript. **Activation entries** links
 to markers retained in that segment; absence of a marker or completion is not a
 liveness signal. Direct session/entry links retain the same contextual cockpit.

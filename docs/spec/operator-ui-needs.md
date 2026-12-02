@@ -157,20 +157,25 @@ Missing chain, activation, or workflow evidence is identified, not inferred. See
 
 **F3 — Must — Active participation.** From current-work orientation, identify available
 executing named-agent evidence and its card or global scope without searching a global
-roster. Check an executing child, its waiting parent, and an interval-waiting Oversight:
-none is classified as executing solely because a conversation exists. An admitted
+roster. An **Active session** summary in card Overview or the Conversations
+participant rail identifies a session to inspect, not observed progress or a
+provider wait. Check an executing child, its waiting parent, and an interval-waiting
+Oversight: none is classified as executing solely because a conversation exists. An admitted
 invocation remains outstanding during provider overload/backoff; executing does not
 prove bytes are currently in flight. See N1.
 
 **F4 — Must — Progress evidence.** Provide an immediately discoverable route from current
-work to its latest available activity or result evidence. Check a running scenario, one
-with no recent recorded activity, and a provider wait in a selected conversation.
+work to its latest available activity or result evidence. From both card Overview
+and the Conversations participant rail, provide a visible action to open that exact
+session's status and conversation without promising a current observation.
+Check a running scenario, one with no recent recorded activity, and a provider
+wait in a selected conversation.
 Show the wait in direct card and global Cockpit conversations and in Participants,
 without requiring a transcript update. Identify the exact source session and its
 card or global scope, even when reading an older segment. Distinguish an ordinary
 request from compacting history, with a safe reason and the scheduled time to check
-eligibility again. This is an observed sleep, not advisory provider availability
-or a promise to send.
+eligibility again. The wait is an observed sleep, not advisory provider availability.
+The scheduled check is not a dispatch time, a progress signal, or a timing guarantee.
 
 Show compaction as logical work (completed summary calls, logical call state, elapsed
 time), not as agent liveness or bytes in flight. Missing compaction progress does

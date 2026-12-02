@@ -6,6 +6,9 @@ import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim
 const token = 'synthetic-overview-clarity-token';
 const now = '2026-09-28T12:00:00.000Z';
 const sessionId = `agent:executor:${smokeCardId}`;
+const otherSessionId = `agent:reviewer:${smokeCardId}`;
+const reevaluateAt = '2026-09-28T12:05:00.000Z';
+const sessionDetailPath = (id: string) => `/api/agents/${encodeURIComponent(id)}`;
 const objectiveName = 'mission-custom.md';
 const extraNames = ['constraints.md', 'source-notes.md', 'review-custom.md'] as const;
 const longTailMarker = 'OBJECTIVE-FULL-CONTENT-LAST-MARKER';
@@ -57,6 +60,7 @@ const railSessions = [
     const agentName = `fixture-worker-${suffix}`;
     return { id: `agent:${agentName}:${smokeCardId}`, agent_name: agentName, session_scope: 'card', card_id: smokeCardId, started_at: now, status: 'inactive', activity: 'idle', compaction: null };
   }),
+  { id: otherSessionId, agent_name: 'reviewer', session_scope: 'card', card_id: smokeCardId, started_at: now, status: 'active', activity: 'busy', compaction: null },
 ] as const;
 
 function acceptedRecord(name: string, content: string, headRevision: number, documentVersion: number) {
@@ -185,10 +189,18 @@ async function installClarityFixture(page: Page): Promise<Fixture> {
       return json(route, acceptedRecord(name, contents[name]!, current.revision, current.accepted_source_version));
     }
     if (path === `/api/cards/${smokeCardId}/agent-sessions`) return json(route, parseOperatorResponse('agents.cardSessions', 200, { card_id: smokeCardId, sessions: railSessions }));
-    if (path === `/api/agents/${encodeURIComponent(sessionId)}`) return json(route, parseOperatorResponse('agents.detail', 200, { session: { id: sessionId, agent_name: 'executor', session_scope: 'card', card_id: smokeCardId, started_at: now, status: 'active', activity: 'busy', compaction: null }, provider_wait: null }));
-    if (path === `/api/agents/${encodeURIComponent(sessionId)}/conversation`) {
-      const entries = transcriptEntries();
-      return json(route, parseOperatorResponse('agents.conversation', 200, { session_id: sessionId, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null, entries, cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: entries.at(-1)!.id } }));
+    if (path === sessionDetailPath(sessionId) || path === sessionDetailPath(otherSessionId)) {
+      const session = railSessions.find(({ id }) => path === sessionDetailPath(id))!;
+      return json(route, parseOperatorResponse('agents.detail', 200, {
+        session,
+        provider_wait: session.id === sessionId ? { purpose: 'primary', reason: 'overload', reevaluate_at: reevaluateAt } : null,
+      }));
+    }
+    if (path === `${sessionDetailPath(sessionId)}/conversation` || path === `${sessionDetailPath(otherSessionId)}/conversation`) {
+      const id = decodeURIComponent(path.split('/')[3]!);
+      const entries = id === sessionId ? transcriptEntries() : [];
+      const segmentId = '11111111-1111-4111-8111-111111111111';
+      return json(route, parseOperatorResponse('agents.conversation', 200, { session_id: id, segment_id: segmentId, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segmentId, segment_version: 1, message_id: entries.at(-1)?.id ?? null } }));
     }
     if (path === `/api/workflows/${graph.card_type}/presentation`) return json(route, parseOperatorResponse('workflows.presentation', 200, {
       card_type: graph.card_type,
@@ -209,6 +221,10 @@ async function setup(page: Page): Promise<{ base: Awaited<ReturnType<typeof inst
   const base = await installOperatorRestRoutes(page);
   const fixture = await installClarityFixture(page);
   return { base, fixture };
+}
+
+function detailReads(fixture: Fixture): string[] {
+  return fixture.requests.filter((path) => /^\/api\/agents\/[^/]+$/.test(path));
 }
 
 async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise<string> {
@@ -234,7 +250,14 @@ test('work-first Overview uses custom current sources without request fan-out at
   await expect(objectivePreview).toContainText(`From ${objectiveName}`);
   await expect(objectivePreview.getByTestId('record-source-state')).toHaveText('Draft for v3');
   await expect(objectivePreview.getByTestId('record-excerpt')).toContainText('Make the operator overview');
-  await expect(overview.getByTestId('overview-participants')).toContainText('Active — working now');
+  const participants = overview.getByTestId('overview-participants');
+  await expect(participants.locator('[data-liveness="active-busy"]')).toHaveText(['Active session', 'Active session']);
+  const executorRow = participants.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Open executor session status and conversation' }) });
+  const rawPair = executorRow.getByText('active · busy', { exact: true });
+  await expect(rawPair).toBeHidden();
+  await openDetailsByKeyboard(page, executorRow.getByText('Session details', { exact: true }));
+  await expect(rawPair).toBeVisible();
+  await openDetailsByKeyboard(page, executorRow.getByText('Session details', { exact: true }));
   await expect(overview.getByTestId('overview-result-line')).toContainText('The source refresh failed');
   await expect(overview.getByText('Synthetic blocked source: upstream evidence could not be refreshed.')).toBeVisible();
   await expect(overview.getByTestId('overview-records').locator('article > h4')).toHaveText([...extraNames]);
@@ -262,6 +285,7 @@ test('work-first Overview uses custom current sources without request fan-out at
   ]);
   expect(fixture.requests.some((path) => path.includes('/history') || path.includes('/diff'))).toBe(false);
   expect(fixture.requests).not.toContain(`/api/agents/${encodeURIComponent(sessionId)}/conversation`);
+  expect(detailReads(fixture)).toEqual([]);
   expect(base.counts.get('GET /api/agents') ?? 0).toBe(0);
 
   await page.evaluate(({ cardId }) => window.__saivageWsFixture?.emit({ t: 'invalidate', resource: 'cards', scope: 'record', card_id: cardId, record_name: 'constraints.md' }), { cardId: smokeCardId });
@@ -345,7 +369,11 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await header.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await screenshot(page, testInfo, 'cockpit-overview-expanded-900x700.png');
 
-  await page.goto(`/agents/${encodeURIComponent(sessionId)}`);
+  const openSession = overview.getByRole('link', { name: 'Open executor session status and conversation', exact: true });
+  await expect(openSession).toBeVisible();
+  expect(detailReads(fixture)).toEqual([]);
+  await openSession.click();
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.pathname) === `/agents/${sessionId}`);
   const session = page.getByTestId('route-cockpit');
   await expect(page.getByLabel('Analyst chat composer')).toBeVisible();
   await expect(session.getByTestId('card-flow-title')).toHaveText(longCardTitle);
@@ -354,9 +382,21 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await expect(conversationsTab).toHaveClass(/active/);
   await conversationsTab.focus();
   await expect(conversationsTab).toBeFocused();
-  const selectedParticipant = session.getByRole('button', { name: new RegExp(sessionId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+  const participantRail = session.getByRole('complementary', { name: 'Card participants' });
+  const selectedParticipant = participantRail.getByRole('button', { name: /Active session/ }).filter({ hasText: sessionId });
+  await expect(selectedParticipant).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedParticipant.getByText('active · busy', { exact: true })).toBeVisible();
+  await expect(selectedParticipant.getByText('View status and conversation', { exact: true })).toBeVisible();
   await selectedParticipant.focus();
   await expect(selectedParticipant).toBeFocused();
+  const reader = session.getByRole('region', { name: 'Focused conversation reader' });
+  const wait = reader.getByTestId('provider-wait');
+  await expect(wait).toContainText('Waiting for provider');
+  await expect(wait).toContainText(`Source session ${sessionId} · ${smokeCardId}`);
+  await expect(wait).toContainText('Ordinary request · Provider overloaded');
+  await expect(wait).toContainText(`Scheduled reevaluation: ${reevaluateAt}`);
+  await expect(participantRail.getByTestId('provider-wait')).toHaveCount(0);
+  expect(detailReads(fixture)).toEqual([sessionDetailPath(sessionId), sessionDetailPath(sessionId)]);
   const firstTranscriptMessage = session.getByText(/^Real synthetic fixture transcript message 1:/);
   await expect(firstTranscriptMessage).toBeAttached();
   const sessionHeader = session.locator('.card-flow-header');
@@ -380,7 +420,6 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   expect(sessionMetrics.transcript.right).toBeLessThanOrEqual(sessionMetrics.viewport.width + 1);
 
   const treeScroll = session.locator('.cockpit-tree-scroll');
-  const participantRail = session.locator('.participant-rail');
   const independentScrollMetrics = await Promise.all([
     treeScroll.evaluate((element) => ({ client: element.clientHeight, scroll: element.scrollHeight })),
     participantRail.evaluate((element) => ({ client: element.clientHeight, scroll: element.scrollHeight })),
@@ -420,6 +459,25 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await rounds.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(session.getByText(transcriptLastMarker)).toBeVisible();
   await screenshot(page, testInfo, 'cockpit-conversation-expanded-900x700.png');
+
+  const otherParticipant = participantRail.getByRole('button', { name: /View status and conversation/ }).filter({ hasText: otherSessionId });
+  const otherCue = otherParticipant.getByText('View status and conversation', { exact: true });
+  await otherCue.scrollIntoViewIfNeeded();
+  await expect(otherCue).toBeInViewport({ ratio: 1 });
+  await expect(otherParticipant.getByText('Active session', { exact: true })).toBeVisible();
+  await expect(otherParticipant.getByText('active · busy', { exact: true })).toBeVisible();
+  await expect(otherParticipant).toHaveAttribute('aria-pressed', 'false');
+  await otherParticipant.focus();
+  await expect(otherParticipant).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.pathname) === `/agents/${otherSessionId}`);
+  await expect(otherParticipant).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedParticipant).toHaveAttribute('aria-pressed', 'false');
+  await expect(reader.locator('.conv-header')).toHaveText('reviewer');
+  await expect(reader.getByTestId('activation-index')).toContainText(`Session ${otherSessionId} · segment 1`);
+  await expect(wait).toHaveCount(0);
+  const detailPaths = [sessionDetailPath(sessionId), sessionDetailPath(otherSessionId)];
+  expect(detailReads(fixture)).toEqual(detailPaths.flatMap((path) => [path, path]));
 
   expect(base.unknown).toEqual([]);
   expect(base.counts.get('GET /api/debug/graphs') ?? 0).toBe(0);

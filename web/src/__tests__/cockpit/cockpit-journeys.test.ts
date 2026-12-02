@@ -8,8 +8,10 @@ import RestartServerDialog from '../../components/cockpit/RestartServerDialog.vu
 import CardFlowHeader from '../../components/cockpit/CardFlowHeader.vue';
 import GlobalStrip from '../../components/layout/GlobalStrip.vue';
 import { OperatorApiError } from '../../api/client';
+import { parseOperatorResponse } from '../../api/contracts';
 import { useRuntimeStore } from '../../stores/runtime';
 import { useCardStore } from '../../stores/cards';
+import { useCardAgentSessionsStore } from '../../stores/cardAgentSessions';
 import { useWorkflowPresentationStore } from '../../stores/workflowPresentation';
 import { createOperatorRouter } from '../../router';
 import { formatTimestamp } from '../../utils/timestamp';
@@ -34,6 +36,7 @@ const api = vi.hoisted(() => ({
   listCardRecords: vi.fn(),
   getCardRecord: vi.fn(),
 }));
+const openAgents = vi.hoisted(() => vi.fn((_callback: (frame: null, lease: string) => Promise<void>) => () => {}));
 
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
@@ -58,7 +61,7 @@ vi.mock('../../stores/sync', () => ({
       void callback();
       return () => {};
     },
-    openAgents: vi.fn(() => vi.fn()),
+    openAgents,
     openConversation: vi.fn(() => vi.fn()),
   }),
 }));
@@ -167,11 +170,92 @@ describe('cockpit acceptance fixtures', () => {
     expect(chain).toContain('Running deep child');
 
     const participants = wrapper.get('[data-testid="overview-participants"]').text();
-    expect(participants).toContain('Active — working now');
+    expect(participants).toContain('Active session');
     expect(participants).toContain('Idle — no current work');
     expect(wrapper.findAll('.session-details').every((details) => details.attributes('open') === undefined)).toBe(true);
     expect(participants).not.toContain('is executing');
 
+    api.getCardAgentSessions.mockRejectedValueOnce(new Error('Participant refresh failed'));
+    await expect(useCardAgentSessionsStore(pinia).fetchScope('card-a-b')).rejects.toThrow('Participant refresh failed');
+    await flushPromises();
+    expect(wrapper.get('[role="alert"].overview-stale').text()).toContain('Last loaded sessions remain visible. Refresh failed: Participant refresh failed');
+    expect(wrapper.get('[data-testid="overview-participants"]').text()).toBe(participants);
+    expect(api.getAgentSession).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it('opens exact selected status from either participant surface without decorating unselected summaries', async () => {
+    const cardId = 'card-a-b';
+    const waiting = agentSession(`agent:executor:${cardId}`, { status: 'active', activity: 'busy' });
+    const notWaiting = agentSession(`agent:reviewer:${cardId}`, { status: 'active', activity: 'busy' });
+    const sessions = [waiting, notWaiting];
+    const reevaluateAt = '2026-09-24T12:05:00.000Z';
+    const pinia = createPinia();
+    api.getCardAgentSessions.mockResolvedValue(parseOperatorResponse('agents.cardSessions', 200, {
+      card_id: cardId,
+      sessions,
+    }));
+    api.getAgentSession.mockImplementation(async (id: string) => parseOperatorResponse('agents.detail', 200, {
+      session: sessions.find((session) => session.id === id),
+      provider_wait: id === waiting.id ? { purpose: 'primary', reason: 'overload', reevaluate_at: reevaluateAt } : null,
+    }));
+    const { wrapper, router } = await mountAt(`/cards/${cardId}`, pinia);
+    const overview = wrapper.get('[data-testid="facet-overview"]');
+    const participants = overview.get('[data-testid="overview-participants"]');
+    expect(participants.findAll('[data-liveness]').map((label) => label.text())).toEqual(['Active session', 'Active session']);
+    expect(participants.findAll('details').map((details) => {
+      expect(details.attributes('open')).toBeUndefined();
+      return details.get('span').text();
+    })).toEqual(['active · busy', 'active · busy']);
+    expect(overview.findAll('a').find((link) => link.text() === 'Open Conversations…')?.attributes('href'))
+      .toBe(`/cards/${cardId}?facet=conversations`);
+    expect(api.getAgentSession).not.toHaveBeenCalled();
+    const link = participants.findAll('a').find((candidate) => candidate.text() === 'Open executor session status and conversation')!;
+    expect(link.attributes('href')).toBe(`/agents/${waiting.id}`);
+    await link.trigger('click');
+    await flushPromises();
+
+    const railButton = (id: string) => wrapper.get(`.participant-rail button[title="${id}"]`);
+    const reader = () => wrapper.get('[aria-label="Focused conversation reader"]');
+    const waitSelector = '[data-testid="provider-wait"]';
+    const readIds = () => api.getAgentSession.mock.calls.map(([id]) => id);
+    const expectSelection = (selected: string, unselected: string) => {
+      expect(router.currentRoute.value.name).toBe('agent-detail');
+      expect(router.currentRoute.value.params.id).toBe(selected);
+      expect(railButton(selected).attributes('aria-pressed')).toBe('true');
+      expect(railButton(unselected).attributes('aria-pressed')).toBe('false');
+    };
+    expectSelection(waiting.id, notWaiting.id);
+    for (const session of sessions) {
+      const button = railButton(session.id);
+      expect(button.get('[data-liveness]').text()).toBe('Active session');
+      expect(button.text()).toContain('active · busy');
+      expect(button.text()).toContain(session.id);
+      expect(button.text()).toContain('View status and conversation');
+    }
+    expect(readIds()).toEqual([waiting.id]); // Route scope only, not selected status.
+    expect(reader().find(waitSelector).exists()).toBe(false);
+    await openAgents.mock.lastCall![0](null, 'waiting-detail');
+    await flushPromises();
+    const wait = reader().get(waitSelector);
+    expect(wait.text()).toContain('Waiting for provider');
+    expect(wait.text()).toContain(`Source session ${waiting.id} · ${cardId}`);
+    expect(wait.text()).toContain('Ordinary request · Provider overloaded');
+    expect(wait.text()).toContain(`Scheduled reevaluation: ${reevaluateAt}`);
+    expect(wait.get('time').attributes('datetime')).toBe(reevaluateAt);
+    expect(wrapper.get('.participant-rail').find(waitSelector).exists()).toBe(false);
+    expect(readIds()).toEqual([waiting.id, waiting.id]);
+
+    await railButton(notWaiting.id).trigger('click');
+    await flushPromises();
+    expectSelection(notWaiting.id, waiting.id);
+    await openAgents.mock.lastCall![0](null, 'null-detail');
+    await flushPromises();
+    expect(reader().get('.conv-header').text()).toBe('reviewer');
+    expect(reader().find(waitSelector).exists()).toBe(false);
+    expect(railButton(notWaiting.id).get('[data-liveness]').text()).toBe('Active session');
+    expect(readIds()).toEqual([waiting.id, waiting.id, notWaiting.id, notWaiting.id]);
     wrapper.unmount();
   });
 

@@ -1,7 +1,7 @@
 import type { CardWorkflowPosition } from '../api/types';
 
 const livenessPhrases: ReadonlyMap<string, string> = new Map([
-  ['active·busy', 'Active — working now'],
+  ['active·busy', 'Active session'],
   ['inactive·idle', 'Idle — no current work'],
 ]);
 

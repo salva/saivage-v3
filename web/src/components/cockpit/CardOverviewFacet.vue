@@ -41,7 +41,7 @@
         <p v-if="sessionsState.error" class="overview-stale" role="alert">Last loaded sessions remain visible. Refresh failed: {{ sessionsState.error }} <button type="button" @click="refreshSessions">Retry</button></p>
         <ul class="overview-sessions" data-testid="overview-participants">
           <li v-for="session in sessionsState.sessions" :key="session.id">
-            <router-link :to="{ name: 'agent-detail', params: { id: session.id } }">{{ session.agent_name }}</router-link>
+            <router-link :to="{ name: 'agent-detail', params: { id: session.id } }">Open {{ session.agent_name }} session status and conversation</router-link>
             <span class="overview-session-liveness" :data-liveness="`${session.status}-${session.activity}`">{{ livenessPhrase(session.status, session.activity) }}</span>
             <details class="session-details">
               <summary>Session details</summary>

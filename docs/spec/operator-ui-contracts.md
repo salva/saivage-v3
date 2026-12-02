@@ -1114,12 +1114,18 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   disposition, or coverage objects. This changes no rendered history needs,
   segment identities, cursors, catalog navigation, or separation of context from
   transcript evidence.
-- Participant rails show backend-decorated `active · busy` or
-  `inactive · idle` meaning only. The browser performs no join with actor
-  state, process state, or graph agent mappings, and derives no
-  agent/session liveness or ownership from them. Configured node/role labels
-  are workflow facts; one agent on several nodes shows every association
-  with one exact session selection.
+- The Conversations participant rail shows the shared liveness label
+  (**Active session** for `active · busy`) alongside the exact backend pair.
+  The label is a session summary, not progress or provider-wait evidence.
+  The session button includes **View status and conversation** and opens the
+  exact `agent-detail` reader for that session. The browser does not fetch or
+  join wait evidence for summary rows. The rail matches sessions to compiled
+  workflow nodes by agent name to display configured node/role labels. Those
+  labels are workflow facts; one agent on several nodes shows every
+  association with one exact session selection. The browser does not use
+  actor state, process state, or these workflow mappings to infer agent/session
+  liveness, ownership, provider wait, or progress. See
+  [the selected-detail wait contract](#segment-selection-reading-and-tool-exchanges).
 - For a direct session entry, the exact session scope resolves first. Card scope
   then claims the existing CardStore selection/detail owner; no detached card
   context reader exists, while the transcript remains independently usable.
@@ -1394,9 +1400,14 @@ honesty-rule changes. Owners: `web/src/utils/legibility.ts` and
   Overview, in the adjacent **Session details** disclosure;
   Tertiary exact identities (IDs, UUIDs, hashes, raw payloads) remain exact
   and copyable but never lead.
-- `livenessPhrase` maps exactly the two contract-enforced pairs
-  (`active · busy`, `inactive · idle`); any other pair renders the exact
-  backend words unchanged.
+- In card Overview and the Conversations participant rail, `livenessPhrase`
+  maps `active · busy` to **Active session** and `inactive · idle` to
+  **Idle — no current work**. Any other pair renders as `status · activity`
+  using the exact backend words. The raw pair is in Overview's
+  **Session details** disclosure (closed by default) and visible on the rail.
+  Overview's **Open [agent name] session status and conversation** link opens the
+  exact `agent-detail` reader for that row, unlike the card-wide
+  **Open Conversations…** link. The summary itself supplies no wait evidence.
 - `positionGloss` supplies the primary **Observed workflow step** only from the
   per-type compiled-workflow presentation (node → owning agent's step; terminal → configured end
   states). Exact raw position belongs in **Workflow & technical details**;
