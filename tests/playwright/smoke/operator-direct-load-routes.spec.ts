@@ -219,7 +219,15 @@ test('production browser directly loads System and preserves section-owned resou
 
   await waitForRuntimePair(page, () => page.goto('/system?section=workflows', { waitUntil: 'networkidle' }));
   await expect(page.getByTestId('debug-graphs-tab')).toContainText('Compiled Workflow Graphs');
-  await expect(page.getByTestId('debug-graph-svg').locator('svg')).toHaveCount(1);
+  const graphCanvas = page.getByTestId('debug-graph-svg');
+  await expect(graphCanvas.locator('svg')).toHaveCount(1);
+  await expect(graphCanvas).toHaveCSS('min-height', '630px');
+  const canvasBounds = (await graphCanvas.boundingBox())!;
+  const detailsBounds = (await page.getByRole('complementary').filter({
+    has: page.getByRole('heading', { name: 'Graph details', exact: true }),
+  }).boundingBox())!;
+  expect(detailsBounds.y).toBeGreaterThan(canvasBounds.y + canvasBounds.height);
+  expect(detailsBounds.width).toBeCloseTo(canvasBounds.width);
   await expect(page.getByLabel('Card type')).toHaveValue('code');
   await expect(page.getByText('status.md · work-status.v1')).toBeVisible();
   await page.getByLabel('Card type').selectOption('goal');

@@ -319,16 +319,15 @@ const detailJson = computed(() => JSON.stringify(selectedDetail.value, null, 2))
 <style scoped>
 .graph-inspector {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 34%);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  align-items: start;
 }
 .graph-canvas {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-1);
-  min-height: 420px;
+  min-height: 630px;
 }
 svg {
   display: block;
@@ -405,8 +404,6 @@ text {
   border-radius: 8px;
   background: var(--surface-1);
   padding: 12px;
-  position: sticky;
-  top: 0;
 }
 .graph-details h5 {
   margin: 0 0 10px;
@@ -432,13 +429,5 @@ text {
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-@media (max-width: 900px) {
-  .graph-inspector {
-    grid-template-columns: 1fr;
-  }
-  .graph-details {
-    position: static;
-  }
 }
 </style>
