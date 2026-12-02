@@ -394,6 +394,14 @@ Select `tests/e2e/process-inline-output.e2e.test.ts` through `test:e2e:direct` f
 the interaction: a bound command clones a local fixture into a named private
 checkout, bound workspace tools read and edit its file through `cardwork:///` under
 existing grants, and a later command sees the edit while the origin is unchanged.
+The offered default Executor also resolves the checkout URL and uses the returned
+file and parent as quoted command arguments. The provider result and command
+output witness the handoff. Run this exact file with Git and real process fixtures:
+
+```bash
+npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/process-inline-output.e2e.test.ts
+```
+
 These are process and tool-integration witnesses, not workflow prompt tests.
 
 For cross-card workspace admission, select `tests/tools/workspace-direct-authority.test.ts`
@@ -415,6 +423,38 @@ pre-request refusal without HTTP or directory creation, exact target receipts
 and fresh save admission when a previously admitted root vanishes or a checkout
 becomes a symlink. Neither witness establishes general race safety or replaces
 the same-card checkout E2E above.
+
+For workspace URL resolution, select these exact backend owner groups through
+`npm run test:direct -- --runInBand --runTestsByPath`:
+
+| Boundary | Test files |
+| --- | --- |
+| Read-mode admission, confidentiality and native byte identity | `tests/tools/workspace-direct-authority.test.ts`, `tests/tools/project-file-tools-read-confidentiality.test.ts`, `tests/workspace/scoped-path-schemes.test.ts`, `tests/workspace/vfs-retained-security.test.ts` (Linux native filename fixture for the invalid UTF-8 witness) |
+| Profile and authority selection, result policy and selected schema settlement | `tests/config/system-template-registry.test.ts`, `tests/runtime/card-process/agent-capabilities.test.ts`, `tests/tools/tool-result-policy-catalog.test.ts`, `tests/tools/agent-invocation-surface.test.ts`, `tests/tools/workspace-tool-settlement.test.ts` |
+| Live/retained projection, diagnostics and both model audiences | `tests/tools/tool-invocation-outbound.test.ts`, `tests/application/canonical-conversation-outbound.test.ts`, `tests/agents/failed-provider-diagnostics-privacy.test.ts`, `tests/agents/failed-provider-diagnostics-pipeline.test.ts`, `tests/runtime/actors/context/composition-projector.test.ts` |
+| Native replay and actual serialized candidate | `tests/agents/llm-openai-responses-mapper.test.ts`, `tests/agents/candidate-request.test.ts` |
+| Advisory-only GC selection | `tests/persistence/work-gc-projections.test.ts`, `tests/workspace/work-garbage-collector.test.ts` |
+| Grouped shipped inventories, claim handling and guard regressions | `tests/scripts/verify-doc-routes-contract-values.test.js`, `tests/scripts/verify-doc-routes-contract-discovery.test.js`, `tests/scripts/verify-doc-routes-declaration-parity.test.js`, `tests/scripts/verify-doc-routes-inventories.test.js` |
+
+The replay witness checks the serialized request, not just projected rows:
+encodings with duplicate or escape-equivalent keys receive the fixed safe
+arguments on both producer-account paths, while a valid one-member encoding
+retains its original whitespace and escapes. Keep the existing credential and
+account-bound reasoning witnesses. Run `npm run typecheck`, `npm run check:export-consumers`,
+`npm run test:import-boundaries` and `npm run validate:docs` separately. New public
+barrel exports also require full `npm test` with the
+[native prerequisites and matching build](#isolated-native-quality-prerequisites),
+including ordinary Jest and the isolated redaction and terminal launchers; the
+focused sets are not substitutes.
+
+For presentation, select `npm run web:typecheck`, the Vitest file
+`web/src/__tests__/tool-presenters.static-authority.test.ts` and the Playwright
+file `tests/playwright/smoke/tool-semantic-inspection.spec.ts`. The preview-smoke
+configuration builds the matching web sources and needs installed web dependencies,
+matching Playwright Chromium and its host libraries. Vitest covers success,
+failure and malformed result presentation; the browser witness checks inert
+recorded text without Files requests, not filesystem access. These focused
+checks do not establish an aggregate, release or security qualification.
 
 Keep natural exits, exact commands, source/lock identities, toolchain executable,
 versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
@@ -905,8 +945,9 @@ it before docs verification.
 The observer materializes every registered template, using the shared synthetic
 provisioning fixture for the provision-required template, and checks the actual
 source/effective schemas and ordered grants. Separate structural and semantic
-guards check source ownership, prompt selection, policy, inventory order, native
-delta and presenter relationships. An emission or observer failure, timeout, or
+guards check source ownership, prompt selection, policy, ordered inventories
+by OFF-profile group, native delta against unextended `classic`, and presenter
+relationships. An emission or observer failure, timeout, or
 invalid output fails verification. Each independent observation has fresh output;
 the aggregate shares one observation across its tool claims. On settled success or
 failure the verifier removes only its exact allocated output directory, reporting
@@ -940,8 +981,9 @@ broken fragments, pages, output and prefix checks.
 builds docs/web, then runs `npm run test:compiled-prompt-composition` and
 `npm run test:static-serving`. Packaging independently compiles each profile,
 checks its exact source and output closure and copies its selected artifacts.
-PAAD/newloop configuration equality includes ordered tools; no cross-profile prompt
-path or byte equality is required. Composition compares source/package bytes and
+Packaging compares `paad-typed` and `newloop` independently against the unextended
+`CLASSIC_TYPED_BASE_CONFIG`, including ordered tools. No cross-profile prompt path
+or byte equality is required. Composition compares source/package bytes and
 all five selected roles. Routine does not run these build checks.
 
 Static smoke uses actual Fastify against freshly built assets: `/docs` redirect,

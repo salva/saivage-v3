@@ -152,9 +152,14 @@ try {
       summarizer_candidate: { provider: 'test', account: null, model: 'test-model' },
     },
   });
-  const { card_types: _defaultCardTypes, ...globals } = structuredClone(baseConfig);
-  const classicTestConfig = effectiveSaivageConfigSchema.parse({ ...structuredClone(globals), card_types: structuredClone(classic.config.card_types) });
-  const typedTestConfig = effectiveSaivageConfigSchema.parse({ ...structuredClone(globals), card_types: structuredClone(classicTyped.config.card_types) });
+  const { agents: _defaultAgents, card_types: _defaultCardTypes, ...globals } = baseConfig;
+  const configFor = (template: typeof classic) => effectiveSaivageConfigSchema.parse({
+    ...structuredClone(globals),
+    agents: structuredClone(template.config.agents),
+    card_types: structuredClone(template.config.card_types),
+  });
+  const classicTestConfig = configFor(classic);
+  const typedTestConfig = configFor(classicTyped);
   const classicWorkflows = compileProjectWorkflows(classicTestConfig, { defaultPromptRoot: classic.promptRoot, projectRoot, artifactObserver: observeInside('classic', classic.promptRoot) });
   const typedWorkflows = compileProjectWorkflows(typedTestConfig, { defaultPromptRoot: classicTyped.promptRoot, projectRoot, artifactObserver: observeInside('classic-typed', classicTyped.promptRoot) });
   const classicSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', 'classic', 'prompts');
@@ -242,19 +247,19 @@ try {
   assertRoleComposition('classic', classic.promptRoot, classicSourceRoot, classicWorkflows, classicSourceWorkflows);
   assertRoleComposition('classic-typed', classicTyped.promptRoot, typedSourceRoot, typedWorkflows, typedSourceWorkflows);
   const paad = resolveSystemTemplate('paad-typed');
-  const paadConfig = effectiveSaivageConfigSchema.parse({ ...structuredClone(globals), card_types: structuredClone(paad.config.card_types) });
+  const paadConfig = configFor(paad);
   const paadSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', paad.name, 'prompts');
   const paadWorkflows = compileProjectWorkflows(paadConfig, { defaultPromptRoot: paad.promptRoot, projectRoot, artifactObserver: observeInside(paad.name, paad.promptRoot) });
   const paadSourceWorkflows = compileProjectWorkflows(paadConfig, { defaultPromptRoot: paadSourceRoot, projectRoot, artifactObserver: observeInside('paad source', paadSourceRoot) });
   assertRoleComposition(paad.name, paad.promptRoot, paadSourceRoot, paadWorkflows, paadSourceWorkflows);
   const newloop = resolveSystemTemplate('newloop');
-  const newloopConfig = effectiveSaivageConfigSchema.parse({ ...structuredClone(globals), card_types: structuredClone(newloop.config.card_types) });
+  const newloopConfig = configFor(newloop);
   const newloopSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', newloop.name, 'prompts');
   const newloopWorkflows = compileProjectWorkflows(newloopConfig, { defaultPromptRoot: newloop.promptRoot, projectRoot, artifactObserver: observeInside(newloop.name, newloop.promptRoot) });
   const newloopSourceWorkflows = compileProjectWorkflows(newloopConfig, { defaultPromptRoot: newloopSourceRoot, projectRoot, artifactObserver: observeInside('newloop source', newloopSourceRoot) });
   assertRoleComposition(newloop.name, newloop.promptRoot, newloopSourceRoot, newloopWorkflows, newloopSourceWorkflows);
   const newloop2 = resolveSystemTemplate('newloop2');
-  const newloop2Config = effectiveSaivageConfigSchema.parse({ ...structuredClone(globals), card_types: structuredClone(newloop2.config.card_types) });
+  const newloop2Config = configFor(newloop2);
   const newloop2SourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', newloop2.name, 'prompts');
   const newloop2Workflows = compileProjectWorkflows(newloop2Config, { defaultPromptRoot: newloop2.promptRoot, projectRoot, artifactObserver: observeInside(newloop2.name, newloop2.promptRoot) });
   const newloop2SourceWorkflows = compileProjectWorkflows(newloop2Config, { defaultPromptRoot: newloop2SourceRoot, projectRoot, artifactObserver: observeInside('newloop2 source', newloop2SourceRoot) });

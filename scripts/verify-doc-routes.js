@@ -307,11 +307,15 @@ function stringArray(node, context) {
 }
 
 const CLASSIC_FACTORY_SOURCE = 'src/config/system-templates/classic-shared.ts';
+const CLASSIC_TYPED_SOURCE = 'src/config/system-templates/classic-typed/template.ts';
+const CLASSIC_TYPED_BASE = 'CLASSIC_TYPED_BASE_CONFIG';
+const WORKSPACE_RESOLVER = 'resolve_workspace_url';
+const WORKSPACE_RESOLVER_ROLES = ['planner', 'executor', 'reviewer'];
 const OVERSIGHT_POLICY_SOURCE = 'src/contracts/oversight-tool-policy.ts';
 const SHIPPED_TEMPLATE_SOURCES = [
   'src/config/system-templates/newloop2/template.ts',
   'src/config/system-templates/classic-git/template.ts',
-  'src/config/system-templates/classic-typed/template.ts',
+  CLASSIC_TYPED_SOURCE,
   'src/config/system-templates/classic/template.ts',
   'src/config/system-templates/paad-typed/template.ts',
   'src/config/system-templates/newloop/template.ts',
@@ -372,7 +376,7 @@ function inspectClassicFactory(projectRoot) {
   const { ast } = sourceAst(projectRoot, CLASSIC_FACTORY_SOURCE);
   const factory = ast.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === 'createClassicConfig');
   if (!factory?.body || !factory.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-    || factory.parameters.length !== 1 || factory.parameters[0].type?.getText(ast) !== 'CardTypesSource'
+    || factory.parameters.length !== 2 || factory.parameters[0].type?.getText(ast) !== 'CardTypesSource'
     || factory.type?.getText(ast) !== 'SaivageConfigSource') {
     throw new Error(`${CLASSIC_FACTORY_SOURCE} must export the typed createClassicConfig factory`);
   }
@@ -637,13 +641,20 @@ function normalizeErrorClaim(value, context) {
 }
 function normalizeToolClaim(key, value) {
   if (key === 'tools.shipped-role-inventories') {
-    const object = claimObject(value, ['templates', 'agents'], key);
-    const agents = claimArray(object.agents, `${key}.agents`).map((agent, index) => {
-      const candidate = claimObject(agent, ['name', 'tools'], `${key}.agents[${index}]`);
-      return { name: claimString(candidate.name, `${key}.agents[${index}].name`), tools: claimStrings(candidate.tools, `${key}.agents[${index}].tools`) };
+    const object = claimObject(value, ['groups'], key);
+    const groups = claimArray(object.groups, `${key}.groups`).map((group, index) => {
+      const context = `${key}.groups[${index}]`;
+      const candidate = claimObject(group, ['templates', 'agents'], context);
+      const agents = claimArray(candidate.agents, `${context}.agents`).map((agent, agentIndex) => {
+        const agentContext = `${context}.agents[${agentIndex}]`;
+        const entry = claimObject(agent, ['name', 'tools'], agentContext);
+        return { name: claimString(entry.name, `${agentContext}.name`), tools: claimStrings(entry.tools, `${agentContext}.tools`) };
+      });
+      if (new Set(agents.map((agent) => agent.name)).size !== agents.length) throw new Error(`${context}.agents contains duplicate names`);
+      return { templates: claimStrings(candidate.templates, `${context}.templates`, true), agents: mathematicalSet(agents, `${context}.agents`) };
     });
-    if (new Set(agents.map((agent) => agent.name)).size !== agents.length) throw new Error(`${key}.agents contains duplicate names`);
-    return { templates: claimStrings(object.templates, `${key}.templates`, true), agents: mathematicalSet(agents, `${key}.agents`) };
+    mathematicalSet(groups.flatMap(group => group.templates), `${key} template names`);
+    return { groups: mathematicalSet(groups, `${key}.groups`) };
   }
   if (key === 'tools.projector-presenter-equality') {
     const object = claimObject(value, ['names', 'sources', 'gates'], key);
@@ -1060,14 +1071,17 @@ function directIdentifierCall(node, name, context) {
   if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression) || value.expression.text !== name) throw new Error(`${context} must call ${name}`);
   return value;
 }
-function inspectTemplateStructure(projectRoot, path, templateName) {
-  const { ast } = sourceAst(projectRoot, path);
+function requireExportedConst(ast, path, name) {
   if (!ast.statements.some((statement) => ts.isVariableStatement(statement)
     && (statement.declarationList.flags & ts.NodeFlags.Const)
     && statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-    && statement.declarationList.declarations.some((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === templateName))) {
-    throw new Error(`${path} must export const ${templateName}`);
+    && statement.declarationList.declarations.some((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name))) {
+    throw new Error(`${path} must export const ${name}`);
   }
+}
+function inspectTemplateStructure(projectRoot, path, templateName) {
+  const { ast } = sourceAst(projectRoot, path);
+  requireExportedConst(ast, path, templateName);
   const initializers = constInitializers(ast);
   const freeze = callNamed(requiredInitializer(initializers, templateName, path), 'Object', 'freeze');
   if (!freeze || freeze.arguments.length !== 1) throw new Error(`${path} ${templateName} must use Object.freeze`);
@@ -1092,16 +1106,31 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
       throw new Error(`${path} native builder must use createClassicConfig with CLASSIC_TEMPLATE.config.card_types`);
     }
   } else if (path === 'src/config/system-templates/paad-typed/template.ts' || path === 'src/config/system-templates/newloop/template.ts') {
-    requireNamedImport(ast, '../classic-typed/template.js', 'CLASSIC_TYPED_TEMPLATE');
-    if (name !== (path.includes('/newloop/') ? 'newloop' : 'paad-typed') || !ts.isPropertyAccessExpression(configExpression)
-      || identifierText(configExpression.expression, `${path} config owner`) !== 'CLASSIC_TYPED_TEMPLATE'
-      || configExpression.name.text !== 'config') throw new Error(`${path} must directly reuse CLASSIC_TYPED_TEMPLATE.config`);
-    inspectTemplateStructure(projectRoot, 'src/config/system-templates/classic-typed/template.ts', 'CLASSIC_TYPED_TEMPLATE');
+    requireNamedImport(ast, '../classic-typed/template.js', CLASSIC_TYPED_BASE);
+    if (name !== (path.includes('/newloop/') ? 'newloop' : 'paad-typed')
+      || !ts.isIdentifier(configExpression) || configExpression.text !== CLASSIC_TYPED_BASE) {
+      throw new Error(`${path} must directly reuse ${CLASSIC_TYPED_BASE}`);
+    }
+    inspectTemplateStructure(projectRoot, CLASSIC_TYPED_SOURCE, 'CLASSIC_TYPED_TEMPLATE');
   } else {
     requireNamedImport(ast, '../classic-shared.js', 'createClassicConfig');
     const configName = identifierText(configExpression, `${path} ${templateName}.config`);
     const configCall = directIdentifierCall(requiredInitializer(initializers, configName, path), 'createClassicConfig', `${path} ${configName}`);
-    if (configCall.arguments.length !== 1 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes') {
+    if (path === CLASSIC_TYPED_SOURCE) {
+      if (name !== 'classic-typed') throw new Error(`${path} must declare the classic-typed profile`);
+      requireExportedConst(ast, path, CLASSIC_TYPED_BASE);
+      const base = directIdentifierCall(requiredInitializer(initializers, CLASSIC_TYPED_BASE, path), 'createClassicConfig', `${path} ${CLASSIC_TYPED_BASE}`);
+      if (base.arguments.length !== 1 || identifierText(base.arguments[0], `${path} base argument`) !== 'cardTypes') {
+        throw new Error(`${path} ${CLASSIC_TYPED_BASE} must call createClassicConfig(cardTypes)`);
+      }
+      const options = configCall.arguments[1] && unwrapExpression(configCall.arguments[1]);
+      const option = options && ts.isObjectLiteralExpression(options) && options.properties.length === 1 && options.properties[0];
+      if (configCall.arguments.length !== 2 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes'
+        || !option || !ts.isPropertyAssignment(option) || propertyName(option.name) !== 'resolveWorkspaceUrl'
+        || unwrapExpression(option.initializer).kind !== ts.SyntaxKind.TrueKeyword) {
+        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })`);
+      }
+    } else if (configCall.arguments.length !== 1 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes') {
       throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes)`);
     }
     const cardTypes = requiredInitializer(initializers, 'cardTypes', path);
@@ -1150,7 +1179,19 @@ function registeredInventories(projectRoot) {
     const oversight = template.agents.find(agent => agent.name === 'oversight');
     if (!oversight || !sameArray(oversight.tools, policy)) throw new Error('Observed Oversight grants differ from public policy');
   }
-  const baseline = observation.templates.find(template => template.name === observation.defaultTemplate);
+  const baseline = observation.templates.find(template => template.name === 'classic' && !template.provisioningRequired);
+  if (!baseline || observation.defaultTemplate !== 'classic-typed') throw new Error('Expected unextended classic and default classic-typed inventories');
+  if (baseline.agents.some(agent => agent.tools.includes(WORKSPACE_RESOLVER))) throw new Error(`Classic must not select ${WORKSPACE_RESOLVER}`);
+  const extended = baseline.agents.map(agent => {
+    if (!WORKSPACE_RESOLVER_ROLES.includes(agent.name)) return agent;
+    const read = agent.tools.indexOf('read');
+    if (read < 0) throw new Error(`Classic ${agent.name} must select read before workspace resolution`);
+    return { name: agent.name, tools: agent.tools.toSpliced(read + 1, 0, WORKSPACE_RESOLVER) };
+  });
+  for (const template of observation.templates.filter(template => !template.provisioningRequired)) {
+    const expected = template.name === 'classic-typed' ? extended : baseline.agents;
+    if (canonicalJson(template.agents) !== canonicalJson(expected)) throw new Error(`Shipped ${template.name} role/tool inventory delta differs`);
+  }
   const exclusions = ['run_command', 'wait_process', 'kill_process', 'mcp_tool_call', 'mcp_server_control', 'mcp_tools'];
   for (const template of observation.templates.filter(template => template.provisioningRequired)) {
     if (!sameArray(template.agents.map(agent => agent.name), baseline.agents.map(agent => agent.name))) throw new Error('Native roles differ');
@@ -1164,13 +1205,16 @@ function registeredInventories(projectRoot) {
   return observation;
 }
 function shippedToolInventories(projectRoot, observation = registeredInventories(projectRoot)) {
-  // This claim describes the fixed OFF inventories. Native provisioning is a
-  // distinct selection, included in the tool union and exclusive-role checks.
-  const templates = observation.templates.filter(template => !template.provisioningRequired);
-  if (templates.length === 0) throw new Error('SYSTEM_TEMPLATES must contain a shipped template');
-  const [first, ...rest] = templates;
-  for (const template of rest) if (canonicalJson(first.agents) !== canonicalJson(template.agents)) throw new Error('Shipped template role/tool inventories differ');
-  return { templates: templates.map((template) => template.name), agents: first.agents };
+  // Native provisioning has a separate delta; it still participates in the
+  // known-name union and exclusive-role claims.
+  const groups = new Map();
+  for (const { name, provisioningRequired, agents } of observation.templates) {
+    if (provisioningRequired) continue;
+    const inventory = canonicalJson(agents);
+    if (!groups.has(inventory)) groups.set(inventory, { templates: [], agents });
+    groups.get(inventory).templates.push(name);
+  }
+  return { groups: [...groups.values()] };
 }
 function objectKeys(projectRoot, path, name) {
   const { ast } = sourceAst(projectRoot, path);
@@ -1519,7 +1563,7 @@ const VALUE_CONTRACT_CLAIMS = Object.freeze({
   'constant.summarizer-completion-tokens': defineClaim('constants', sourcePathSet(['src/runtime/actors/compaction/summarizer.ts']), (root) => constantValue(root, 'src/runtime/actors/compaction/summarizer.ts', 'SUMMARY_COMPLETION_TOKENS', 'tokens', [['src/runtime/actors/compaction/summarizer.ts', 7]])),
   'constant.summarizer-output-target-bytes': defineClaim('constants', sourcePathSet(['src/runtime/actors/compaction/summarizer.ts']), (root) => constantValue(root, 'src/runtime/actors/compaction/summarizer.ts', 'SUMMARY_OUTPUT_TARGET_BYTES', 'bytes', [['src/runtime/actors/compaction/summarizer.ts', 1]])),
   'constant.sync-hub-debounce-ms': defineClaim('constants', sourcePathSet(['src/server/sync-hub.ts']), (root) => constantValue(root, 'src/server/sync-hub.ts', 'SYNC_HUB_DEBOUNCE_MS', 'milliseconds', [['src/server/sync-hub.ts', 2]])),
-  'constant.tool-result-envelope-max-bytes': defineClaim('constants', sourcePathSet(['src/contracts/builtin-tool-inputs.ts', 'src/tools/card-inspection-provider.ts', 'src/tools/card-version-provider.ts', 'src/tools/project-file-tools.ts', 'src/tools/response-packer.ts']), (root) => constantValue(root, 'src/contracts/builtin-tool-inputs.ts', 'DISCOVERY_RESPONSE_MAX_BYTES', 'bytes', [['src/contracts/builtin-tool-inputs.ts', 5], ['src/tools/card-inspection-provider.ts', 4], ['src/tools/card-version-provider.ts', 6], ['src/tools/project-file-tools.ts', 4], ['src/tools/response-packer.ts', 2]])),
+  'constant.tool-result-envelope-max-bytes': defineClaim('constants', sourcePathSet(['src/contracts/builtin-tool-inputs.ts', 'src/tools/card-inspection-provider.ts', 'src/tools/card-version-provider.ts', 'src/tools/project-file-tools.ts', 'src/tools/response-packer.ts']), (root) => constantValue(root, 'src/contracts/builtin-tool-inputs.ts', 'DISCOVERY_RESPONSE_MAX_BYTES', 'bytes', [['src/contracts/builtin-tool-inputs.ts', 5], ['src/tools/card-inspection-provider.ts', 4], ['src/tools/card-version-provider.ts', 6], ['src/tools/project-file-tools.ts', 5], ['src/tools/response-packer.ts', 2]])),
   'error.analyst-turn-busy': defineClaim('errors', PATHS.analystBusy, selectAnalystBusy),
   'error.cards-diff-404': defineClaim('errors', PATHS.cardErrors, (root) => selectCardNotFoundUnion(root, 'CardDiffNotFoundUnionSchema', 'cards.diff')),
   'error.cards-history-404': defineClaim('errors', PATHS.cardErrors, (root) => selectCardNotFoundUnion(root, 'CardHistoryEntryNotFoundUnionSchema', 'cards.history.get')),

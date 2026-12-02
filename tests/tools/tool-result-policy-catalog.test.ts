@@ -19,7 +19,7 @@ function selectedResources(name: string): CapabilityResource[] | undefined {
 
 const OBSERVATIONAL_READERS = new Set([
   'list_observed_collections', 'query_observed_collections',
-  'get_card', 'list_cards', 'get_tree', 'read', 'view_image', 'glob', 'grep', 'skill', 'get_status', 'show_config',
+  'get_card', 'list_cards', 'get_tree', 'read', 'view_image', 'resolve_workspace_url', 'glob', 'grep', 'skill', 'get_status', 'show_config',
   'read_runtime_events', 'read_runtime_errors', 'read_control_actions', 'list_processes_tool', 'list_agent_sessions', 'read_agent_session',
   'list_card_versions', 'diff_card_versions',
 ]);
@@ -55,6 +55,13 @@ describe('runtime tool result policy catalog', () => {
       expect(templateFor(name)).toEqual(CANONICAL_LOCATOR_RESULT_POLICY_TEMPLATE);
       expect(templateFor(name)).toEqual({ storage: 'durable', replacement: { kind: 'retain' }, settledAudience: 'summarizer_only', evidenceMode: 'canonical_locator' });
     }
+  });
+
+  it('retains the workspace resolution observation for both model audiences', () => {
+    expect(templateFor('resolve_workspace_url')).toEqual({
+      storage: 'durable', replacement: { kind: 'retain' },
+      settledAudience: 'primary_and_summarizer', evidenceMode: 'observational_query',
+    });
   });
 
   it('classifies mutation and settlement surfaces as durable primary_and_summarizer with none evidence', () => {

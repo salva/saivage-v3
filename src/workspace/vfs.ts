@@ -1,11 +1,14 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { normalizeRel } from './glob-matcher.js';
 export { globToRegExp } from './glob-matcher.js';
 import {
   inspectAgentReadPath,
+  isAgentReadBlocked,
+  isSelectedConfigPath,
   isWithinReadRoot,
+  losslessRealPath,
   resolveNativeReadPath,
 } from './agent-read-path.js';
 
@@ -16,27 +19,39 @@ type CompleteRecordReader = Pick<
   CardService,
   'readRecordCurrent' | 'readRecordVersion' | 'listDeclaredRecordMetadata'
 >;
-import { isReadBlocked, resolveLexicalProjectPath } from './file-access-security.js';
+import {
+  isReadBlocked,
+  isReplacementTempPath,
+  resolveLexicalProjectPath,
+} from './file-access-security.js';
 import { looksLikeSecretPath } from './secret-paths.js';
 import {
   buildScopedPathUrl,
+  classifyWorkspaceUrlSyntax,
   parseScopedPathUrl,
   ModelRecordTargetWireSchema,
   type ModelRecordTargetWire,
 } from '../contracts/index.js';
 import {
   admitCardworkChild,
+  checkCardworkReadPath,
   isCardworkComponentVisible,
   parseScopedPathScheme,
+  requireAgent,
   resolveRecordReadTarget,
   resolveRecordWriteTarget,
   scopedPathResolvers,
+  selectCardworkPath,
   validRecordSegment,
   workUrlFromAbsolutePath,
   type ResolvedCardworkPath,
   type ScopedPathScheme,
 } from './scoped-path-schemes.js';
-import { SAIVAGE_WORK_RELATIVE_DIR, saivageWorkRoot } from '../persistence/index.js';
+import {
+  cardTmpRelativePath,
+  SAIVAGE_WORK_RELATIVE_DIR,
+  saivageWorkRoot,
+} from '../persistence/index.js';
 import {
   isProjectDirectoryExcluded,
   loadProjectSearchIgnore,
@@ -442,6 +457,108 @@ export function resolveAgentReadPath(
   if (blocked)
     throw ctx.fail(`Access to '${resolved.relativePath}' is blocked for security reasons.`);
   return { ...resolved, realPath };
+}
+
+type WorkspaceUrlResolution =
+  | { kind: 'file'; path: string; directory: string }
+  | { kind: 'directory'; path: string };
+
+export function resolveWorkspaceUrlPath(
+  ctx: VfsContext & { selectedConfigPath: string },
+  raw: string,
+): WorkspaceUrlResolution {
+  const syntax = classifyWorkspaceUrlSyntax(raw);
+  if (syntax.kind === 'logical')
+    throw ctx.fail(`${syntax.scheme}:/// is a logical address with no workspace filesystem path.`);
+  if (syntax.kind === 'invalid') throw ctx.fail('Expected a valid workspace filesystem URL.');
+
+  const projectRoot = resolve(ctx.projectRoot);
+  const cardwork =
+    syntax.scheme === 'cardwork' ? selectCardworkPath(ctx, syntax.address, raw, 'read') : undefined;
+  let lexicalPath: string;
+  let lexicalFloor: string | undefined;
+  let directoryRoot = false;
+  switch (syntax.scheme) {
+    case 'cardwork':
+      lexicalPath = cardwork!.absolutePath;
+      lexicalFloor = saivageWorkRoot(projectRoot);
+      break;
+    case 'tmp': {
+      requireAgent(ctx, 'tmp:///');
+      const [cardId, ...suffix] = syntax.segments;
+      lexicalFloor = resolve(projectRoot, cardTmpRelativePath(cardId!));
+      lexicalPath = join(lexicalFloor, suffix.join('/'));
+      break;
+    }
+    case 'work':
+      lexicalFloor = saivageWorkRoot(projectRoot);
+      lexicalPath = join(lexicalFloor, syntax.segments.join('/'));
+      directoryRoot = syntax.segments.length === 0;
+      break;
+    case 'project':
+    case 'system':
+      lexicalPath = join(syntax.scheme === 'project' ? projectRoot : '/', syntax.segments.join('/'));
+      directoryRoot = syntax.segments.length === 0;
+      break;
+  }
+
+  const blocked = () => ctx.fail('Access to this workspace path is blocked.');
+  const checkSpelling = (path: string, floor?: string) => {
+    if (path.split('/').some(isReplacementTempPath) || isAgentReadBlocked(path, floor))
+      throw blocked();
+  };
+  checkSpelling(lexicalPath, lexicalFloor);
+  if (lexicalPath === resolve(ctx.selectedConfigPath)) throw blocked();
+
+  const realPathOf = (path: string): string => {
+    const realPath = losslessRealPath(path);
+    if (realPath === undefined) throw ctx.fail('Workspace path is not representable as UTF-8.');
+    return realPath;
+  };
+  try {
+    if (syntax.scheme === 'cardwork') checkCardworkReadPath(ctx, syntax.address, cardwork!);
+    const path = realPathOf(lexicalPath);
+    let realFloor: string | undefined;
+    if (syntax.scheme !== 'system') {
+      const realProject = lexicalPath === projectRoot ? path : realPathOf(projectRoot);
+      if (!isWithinReadRoot(realProject, path)) throw blocked();
+      if (lexicalFloor !== undefined) {
+        const intendedFloor = join(realProject, relative(projectRoot, lexicalFloor));
+        if (directoryRoot && path !== intendedFloor) throw blocked();
+        if (cardwork) {
+          if (path !== join(realProject, cardwork.relativePath)) throw blocked();
+          realFloor = intendedFloor;
+        } else if (isWithinReadRoot(intendedFloor, path)) {
+          // A redirected floor cannot grant access to private names.
+          const reachedFloor = lexicalPath === lexicalFloor ? path : realPathOf(lexicalFloor);
+          if (reachedFloor !== intendedFloor) throw blocked();
+          realFloor = intendedFloor;
+        }
+      }
+    }
+    checkSpelling(path, realFloor);
+    if (isSelectedConfigPath(lexicalPath, ctx.selectedConfigPath, path, losslessRealPath))
+      throw blocked();
+    const stat = statSync(path);
+    if (stat.isDirectory()) return { kind: 'directory', path };
+    if (!directoryRoot && stat.isFile()) return { kind: 'file', path, directory: dirname(path) };
+    throw ctx.fail('Workspace URL must address an ordinary file or directory.');
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      switch (error.code) {
+        case 'ENOENT':
+        case 'ENOTDIR':
+          throw ctx.fail('Workspace path does not exist.');
+        case 'EACCES':
+        case 'EPERM':
+          throw ctx.fail('Workspace path is inaccessible.');
+        case 'ELOOP':
+        case 'ENAMETOOLONG':
+          throw ctx.fail('Workspace path cannot be resolved.');
+      }
+    }
+    throw error;
+  }
 }
 
 type AgentReadPath =

@@ -55,6 +55,15 @@ like `./.saivage/work/cards/card-e/tmp/report.md` names that card using the proj
 root. A supported exact locator, an absolute path or a bounded alias can also
 name a specific card other than the originating one.
 
+For `resolve_workspace_url`, GC considers the call's `url` once as an advisory
+locator only if its spelling passes the resolver's filesystem syntax
+(`project:///`, `work:///`, `system:///`, `tmp:///` or `cardwork:///`).
+From a successful result recorded as executed, GC considers the returned `path`
+once as literal native data. It ignores the derived `directory` of a file
+result, so that field does not protect siblings. The tool name alone supplies
+no execution evidence; neither slot is a required receipt or extends protection
+to global work. Independent content and failed-result handling are unchanged.
+
 A whole canonical `cardwork:///card-n/public/case%3F.ts` names `case?.ts`,
 not its neighbors. In the same directory, `case%2A.ts` names `case*.ts` and
 `case%253F.ts` names `case%3F.ts`. In structured content or a filesystem `glob`

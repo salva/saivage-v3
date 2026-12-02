@@ -27,6 +27,7 @@ export {
   resolveScopedPath,
   resolveAgentReadPath,
   resolveLexicalImagePath,
+  resolveWorkspaceUrlPath,
   visitScopedFiles,
   type VfsResolved,
 } from './vfs.js';

@@ -6,10 +6,11 @@ config-absent target, select `saivage init --profile paad-typed`; `classic-typed
 still the default. See [profile selection](../../../../docs/guides/configuration.md#choose-a-fresh-profile)
 and [prompt composition](../../../../docs/architecture/prompts.md#optional-paad-typed-guidance).
 
-The [template](./template.ts) reuses classic-typed's deeply frozen configuration
-unchanged while selecting its own complete physical prompt tree. It adds prose,
-not new workflow gates, tool authority, a review scheduler or a measured
-model-quality guarantee.
+The [template](./template.ts) reuses the deeply frozen `CLASSIC_TYPED_BASE_CONFIG`
+shared with `newloop`, without the default `classic-typed` Planner, Executor and
+Reviewer grants for `resolve_workspace_url`. Its own complete physical prompt
+tree adds prose, not new workflow gates, tool authority, a review scheduler or
+a measured model-quality guarantee.
 
 ## Deliberate PAAD adaptation
 

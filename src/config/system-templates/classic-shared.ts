@@ -164,7 +164,11 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-export function createClassicConfig(cardTypes: CardTypesSource): SaivageConfigSource {
+export function createClassicConfig(
+  cardTypes: CardTypesSource,
+  { resolveWorkspaceUrl = false }: { resolveWorkspaceUrl?: boolean } = {},
+): SaivageConfigSource {
+  const workspaceResolution = () => resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : [];
   const agents: SaivageConfigSource['agents'] = {
     analyst: {
       prompt: prompt('analyst'),
@@ -258,6 +262,7 @@ export function createClassicConfig(cardTypes: CardTypesSource): SaivageConfigSo
         grant(['reorder_child'], [{ kind: 'card', scopes: ['self'] }]),
         grant(['list_cards', 'get_card', 'get_tree'], allCards),
         grant(['read'], allReads),
+        ...workspaceResolution(),
         grant(['write', 'edit'], plannerWrites),
         grant(['glob', 'grep'], allReads),
         grant(['list_card_versions', 'get_card_version', 'diff_card_versions'], allCards),
@@ -274,6 +279,7 @@ export function createClassicConfig(cardTypes: CardTypesSource): SaivageConfigSo
       prompt: prompt('reviewer'),
       capabilities: capabilities(
         grant(['read'], allReads),
+        ...workspaceResolution(),
         grant(['view_image'], [workspace]),
         grant(['write', 'edit'], reviewerWrites),
         grant(['glob', 'grep'], allReads),
@@ -291,6 +297,7 @@ export function createClassicConfig(cardTypes: CardTypesSource): SaivageConfigSo
       prompt: prompt('executor'),
       capabilities: capabilities(
         grant(['read'], allReads),
+        ...workspaceResolution(),
         grant(['view_image'], [workspace]),
         grant(['write', 'edit'], executorWrites),
         grant(['glob', 'grep'], allReads),

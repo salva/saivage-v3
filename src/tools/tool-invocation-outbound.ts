@@ -9,6 +9,7 @@ import {
   projectDynamicForOutbound,
   projectMcpConnectionDefinitionSlots,
   projectPrivateToolUrl,
+  projectWorkspaceUrlArguments,
 } from '../redaction/index.js';
 
 export const KNOWN_TOOL_INVOCATION_NAMES = [
@@ -47,6 +48,7 @@ export const KNOWN_TOOL_INVOCATION_NAMES = [
   'diff_card_versions',
   'read_record_version',
   'read',
+  'resolve_workspace_url',
   'view_image',
   'write',
   'edit',
@@ -81,6 +83,8 @@ export function malformedPrivateToolArguments(toolName: string): string | undefi
   switch (toolName) {
     case 'webfetch':
       return '[Invalid Webfetch input suppressed]';
+    case 'resolve_workspace_url':
+      return '[Invalid workspace URL input suppressed]';
     case 'mcp_server_register':
     case 'mcp_server_replace':
       return '[Invalid MCP connection input suppressed]';
@@ -117,9 +121,9 @@ export function projectToolInvocation(
         };
       }
       const malformed = malformedPrivateToolArguments(toolName);
-      if (malformed !== undefined && !isArgumentObject(parsed))
-        return { shape: 'call-row', identity, arguments: malformed };
       const projectedArguments = projectParsedArguments(toolName, parsed);
+      if (malformed !== undefined && projectedArguments === malformed)
+        return { shape: 'call-row', identity, arguments: malformed };
       return { shape: 'call-row', identity, arguments: JSON.stringify(projectedArguments) };
     }
     case 'result-row':
@@ -159,6 +163,8 @@ function isArgumentObject(value: unknown): value is Record<string, unknown> {
 
 function projectParsedArguments(toolName: KnownToolInvocationName, value: unknown): unknown {
   const malformed = malformedPrivateToolArguments(toolName);
+  if (toolName === 'resolve_workspace_url')
+    return projectWorkspaceUrlArguments(value) ?? malformed;
   if (malformed !== undefined && !isArgumentObject(value)) return malformed;
   if (toolName === 'mcp_server_register' || toolName === 'mcp_server_replace')
     return projectDynamicForOutbound(projectMcpConnectionDefinitionSlots(value));

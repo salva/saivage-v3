@@ -187,6 +187,56 @@ it('projects owned call slots just once and leaves independent bodies as content
       { kind: 'content', value: { content: './independent.md' } }]);
 });
 
+it('projects only admitted workspace resolver URL slots as advisory locators', () => {
+  const tool = 'resolve_workspace_url';
+  const project = (url: unknown) => [...rowWorkReferences({ kind: 'tool_call', tool,
+    content: JSON.stringify({ tool_calls: [{ function: { name: tool,
+      arguments: JSON.stringify({ url, independent: './keep.md' }),
+    } }] }),
+  })];
+  const independent = { kind: 'content', value: { independent: './keep.md' } };
+  for (const url of [
+    'project:///a%20b', 'work:///cards/project/a%3F', 'system:///a%2A',
+    'tmp:///project/a%23', 'cardwork:///project/public/a%2523',
+  ]) {
+    expect(project(url)).toEqual([{ kind: 'address', syntax: 'locator', value: url }, independent]);
+  }
+  for (const url of [
+    '/path/to/file', 'relative/file', 'file:///path/to/file', 'record:///project/requirements.md',
+    'card:///project', 'other:///path/to/file', 'WORK:///cards/project/a',
+    'https://fixture.invalid/?path=tmp%3A%2F%2F%2Fproject%2Fignored',
+    'work:///cards/project/%00', 'project:///broken%escape', 'tmp:///project',
+    'project:///file#fragment', 'project:///file?query=ignored', { nested: 'tmp:///project/ignored' },
+  ]) {
+    expect(project(url)).toEqual([independent]);
+  }
+});
+
+it('projects the workspace resolver result path only on same-row execution, without its derived parent', () => {
+  const path = '/native/a ?#%3F${name}*.txt', directory = '/native';
+  const data = { kind: 'file', path, directory, independent: './keep.md' };
+  const result = (origin: string | undefined, payload: unknown) => [...rowWorkReferences({
+    kind: 'tool_result', tool: 'resolve_workspace_url', context_policy: { settlement_origin: origin },
+    content: JSON.stringify(payload),
+  })];
+  const success = { success: true, data, content: [{ type: 'text', text: './result.md' }] };
+  const independent = [
+    { kind: 'content', value: { independent: './keep.md' } },
+    { kind: 'content', value: './result.md' },
+  ];
+  expect(result('executed', success)).toEqual([
+    { kind: 'address', syntax: 'native', value: path }, ...independent,
+  ]);
+  expect(result('unsupported_tool', success)).toEqual(independent);
+  expect(result(undefined, success)).toEqual(independent);
+  expect(result('executed', { success: true, data: { kind: 'directory', path: directory } })).toEqual([
+    { kind: 'address', syntax: 'native', value: directory }, { kind: 'content', value: {} },
+  ]);
+  expect(result('executed', { success: false, error: './failure.md', data })).toEqual([
+    { kind: 'content', value: './failure.md' }, { kind: 'content', value: data },
+  ]);
+});
+
 it('projects both same-branch Webfetch copies without deriving requiredness from adjacent data', () => {
   const data = { saved_as: 'cardwork:///project/public/one%3F', write: {
     kind: 'workspace_file', data: { destination_kind: 'cardwork_url', target: 'cardwork:///project/public/two%2A' },

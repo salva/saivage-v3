@@ -90,7 +90,7 @@ export function validRecordSegment(
   return value;
 }
 
-function requireAgent(ctx: ResolveScopedPathContext, scheme: string): ScopedAgentContext {
+export function requireAgent(ctx: ResolveScopedPathContext, scheme: string): ScopedAgentContext {
   if (!ctx.agent?.agentName) throw ctx.fail(`${scheme} paths require an active named agent.`);
   return ctx.agent;
 }
@@ -202,11 +202,26 @@ function resolveCardworkPath(
   } catch {
     throw ctx.fail('Invalid cardwork URL.');
   }
+  const resolved = selectCardworkPath(ctx, address, raw, mode);
+  if (mode === 'write') checkOrdinaryWritePath(ctx, resolved.absolutePath, resolved.writeFloor);
+  else checkCardworkReadPath(ctx, address, resolved);
+  return resolved;
+}
+
+function selectsCardworkDirectory({ area, pathSegments }: CardworkAddress): boolean {
+  return pathSegments.length < (area === 'repos' ? 2 : 1);
+}
+
+export function selectCardworkPath(
+  ctx: ResolveScopedPathContext,
+  address: CardworkAddress,
+  raw: string,
+  mode: ScopedPathMode,
+): ResolvedCardworkPath {
   const { cardId, area, pathSegments } = address;
   const callerCardId = requireWorkspaceCard(ctx, 'cardwork:///');
   const writing = mode === 'write';
-  const directory = pathSegments.length < (area === 'repos' ? 2 : 1);
-  if (writing && directory)
+  if (writing && selectsCardworkDirectory(address))
     throw ctx.fail('Cardwork writes require a file below public or an existing repos checkout.');
   const base = (area === 'public' ? cardPublicWorkRoot : cardReposWorkRoot)(
     ctx.projectRoot,
@@ -226,10 +241,6 @@ function resolveCardworkPath(
       : cardId !== callerCardId
         ? cardWorkRoot(ctx.projectRoot, cardId)
         : undefined;
-  if (writing) checkOrdinaryWritePath(ctx, absolutePath, writeFloor);
-  else {
-    checkOrdinaryPath(ctx, absolutePath, directory ? 'directory' : 'either');
-  }
   return {
     kind: 'cardwork',
     absolutePath,
@@ -239,6 +250,14 @@ function resolveCardworkPath(
     checkoutChildrenOnly: area === 'repos' && pathSegments.length === 0,
     writeFloor,
   };
+}
+
+export function checkCardworkReadPath(
+  ctx: ResolveScopedPathContext,
+  address: CardworkAddress,
+  path: ResolvedCardworkPath,
+): void {
+  checkOrdinaryPath(ctx, path.absolutePath, selectsCardworkDirectory(address) ? 'directory' : 'either');
 }
 
 export function resolveRecordWriteTarget(
@@ -416,7 +435,7 @@ export function parseScopedPathScheme(raw: string): ScopedPathScheme | null {
   const match = /^([a-z][a-z0-9+.-]*):\/\//i.exec(raw);
   if (!match) return null;
   const scheme = match[1] as ScopedPathScheme;
-  if (!(scheme in scopedPathResolvers))
+  if (!Object.hasOwn(scopedPathResolvers, scheme))
     throw new Error(`Unsupported scoped URL scheme '${match[1]}'.`);
   if (!raw.startsWith(`${scheme}:///`))
     throw new Error(

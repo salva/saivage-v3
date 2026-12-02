@@ -1,6 +1,7 @@
 import {
   projectMcpConnectionDefinitionSlots,
   projectPrivateToolUrl,
+  projectWorkspaceUrlArguments,
   SECRET_REDACTION_PLACEHOLDER,
 } from '../redaction/index.js';
 import { providerOutcomePresentation } from './provider-outcome-presentation.js';
@@ -148,15 +149,21 @@ export function projectFailedProviderRequest(
     };
     let projected: string;
     try {
-      projected = JSON.stringify(
-        name === 'mcp_server_register' || name === 'mcp_server_replace'
-          ? projectMcpConnectionDefinitionSlots(decoded, privateSlot, members)
-          : name === 'webfetch'
-            ? members(decoded, (key, child) =>
-                key === 'url' ? projectPrivateToolUrl(child, privateSlot) : child,
-              )
-            : members(decoded),
-      );
+      if (name === 'resolve_workspace_url') {
+        const slots = projectWorkspaceUrlArguments(decoded, privateSlot);
+        if (slots === undefined) return omit();
+        projected = JSON.stringify(slots);
+      } else {
+        projected = JSON.stringify(
+          name === 'mcp_server_register' || name === 'mcp_server_replace'
+            ? projectMcpConnectionDefinitionSlots(decoded, privateSlot, members)
+            : name === 'webfetch'
+              ? members(decoded, (key, child) =>
+                  key === 'url' ? projectPrivateToolUrl(child, privateSlot) : child,
+                )
+              : members(decoded),
+        );
+      }
     } catch (error) {
       // An opaque native slot can contain JSON outside the representable size/depth or numeric range.
       if (!(error instanceof RangeError)) throw error;

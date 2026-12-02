@@ -12,6 +12,23 @@ const PRODUCER = responsesProducerAccountId({ provider: 'openai', account: null 
 const base = { context_policy: TEXT_ROW_POLICY, session_id: 'agent:analyst:global' as const, round_id: 'r-user-00000000000000000000000000000000', message_index: 1, block_index: 0, timestamp: TS };
 
 describe('OpenAI Responses provider conversation mapper', () => {
+  it('recognizes escaped quotes and punctuation inside the one native resolver member', () => {
+    const result = '{"success":false,"error":"Fixture miss."}';
+    const rows = responsesBundle(base.session_id, SOURCE, RESPONSES_A, result);
+    const content = JSON.parse(rows[0]!.content);
+    const original = String.raw` { "url": "project:///brace{\"fake\":\"marker\"},value" } `;
+    const native = { ...content.output[3], name: 'resolve_workspace_url', arguments: original };
+    content.output[3] = native;
+    rows[0] = { ...rows[0]!, content: JSON.stringify(content) };
+    const visible = JSON.parse(rows[1]!.content);
+    visible.tool_calls[0].function = { name: native.name, arguments: original };
+    rows[1] = { ...rows[1]!, tool: native.name, content: JSON.stringify(visible) };
+    rows[2] = { ...rows[2]!, tool: native.name };
+    const composed = composeContextProjection({ sourceSessionId: base.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
+    const output = responsesInputFromProviderConversation(providerConversationFromComposedContext(composed), responsesProducerAccountId(RESPONSES_A));
+    expect(output.slice(-2)).toEqual([native, { type: 'function_call_output', call_id: native.call_id, output: result }]);
+  });
+
   it('uses local provider/account identity, excluding model and distinguishing null and explicit aliases', () => {
     const identity = responsesProducerAccountId(RESPONSES_A);
     expect(identity).toMatch(/^[a-f0-9]{64}$/);

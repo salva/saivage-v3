@@ -282,7 +282,10 @@ const INVENTED_SHAPES = {
   'error.unexpected-internal': { strict: true, variants: [{ strict: true, fields: { inventedLiteral: { kind: 'literal', value: 'fixture' } } }, { strict: true, fields: { inventedSchema: { kind: 'schema', name: 'FixtureSchema' } } }, { strict: true, fields: { inventedType: { kind: 'type', name: 'boolean' } } }] },
   'vocabulary.availability-state': { members: ['fixture-z', 'fixture-a'] },
   'constant.sync-hub-debounce-ms': { unit: 'milliseconds', value: 17 },
-  'tools.shipped-role-inventories': { templates: ['template-z', 'template-a'], agents: [{ name: 'role-z', tools: ['second', 'first'] }, { name: 'role-a', tools: ['only'] }] },
+  'tools.shipped-role-inventories': { groups: [
+    { templates: ['template-z', 'template-a'], agents: [{ name: 'role-z', tools: ['second', 'first'] }, { name: 'role-a', tools: ['only'] }] },
+    { templates: ['template-default'], agents: [{ name: 'role-z', tools: ['second', 'first', 'extra'] }] },
+  ] },
   'tools.projector-presenter-equality': { names: ['tool-z', 'tool-a'], sources: ['source-z', 'source-a'], gates: ['gate-z', 'gate-a'] },
   'tools.exclusive-identities': { analystPresenterOnly: ['analyst-z', 'analyst-a'], plannerOnly: ['planner-z', 'planner-a'] },
   'identity.card': { alternatives: [{ kind: 'literal', value: 'root-fixture' }, { kind: 'pattern', source: '^fixture$' }], pattern: { source: '^fixture$', flags: 'u', anchored: true }, segment: { source: '^x+$', flags: 'u', anchored: true }, stem: 'fixture', separator: '.', minimumSegments: 2, maximumSegments: 7 },
@@ -808,11 +811,14 @@ describe('documentation value contracts', () => {
     const vocabulary = { members: ['z', 'a'] };
     expect(serializeValueContractClaim('vocabulary.logged-event-kind', vocabulary))
       .toBe(serializeValueContractClaim('vocabulary.logged-event-kind', { members: [...vocabulary.members].reverse() }));
-    const tools = INVENTED_SHAPES['tools.shipped-role-inventories'];
-    expect(serializeValueContractClaim('tools.shipped-role-inventories', tools))
-      .toBe(serializeValueContractClaim('tools.shipped-role-inventories', { ...tools, agents: [...tools.agents].reverse(), templates: [...tools.templates].reverse() }));
-    expect(serializeValueContractClaim('tools.shipped-role-inventories', tools))
-      .not.toBe(serializeValueContractClaim('tools.shipped-role-inventories', { ...tools, agents: [{ ...tools.agents[0], tools: [...tools.agents[0].tools].reverse() }, tools.agents[1]] }));
+    const key = 'tools.shipped-role-inventories';
+    const tools = INVENTED_SHAPES[key];
+    const [base, extended] = tools.groups;
+    expect(serializeValueContractClaim(key, tools))
+      .toBe(serializeValueContractClaim(key, { groups: [extended, { agents: [...base.agents].reverse(), templates: [...base.templates].reverse() }] }));
+    expect(serializeValueContractClaim(key, tools))
+      .not.toBe(serializeValueContractClaim(key, { groups: [{ ...base, agents: [{ ...base.agents[0], tools: [...base.agents[0].tools].reverse() }, base.agents[1]] }, extended] }));
+    expect(() => serializeValueContractClaim(key, { groups: [base, { ...extended, templates: [base.templates[0]] }] })).toThrow('template names contains duplicates');
     const error = INVENTED_SHAPES['error.unexpected-internal'];
     expect(serializeValueContractClaim('error.unexpected-internal', error))
       .toBe(serializeValueContractClaim('error.unexpected-internal', { ...error, variants: [...error.variants].reverse() }));
@@ -843,8 +849,8 @@ describe('documentation value contracts', () => {
 
   it('rejects detached template-factory wiring and keeps registry admission restricted to actual templates', () => {
     for (const profile of ['paad-typed', 'newloop']) for (const [before, after] of [
-      ['config: CLASSIC_TYPED_TEMPLATE.config', 'config: { ...CLASSIC_TYPED_TEMPLATE.config }'],
-      ['config: CLASSIC_TYPED_TEMPLATE.config', 'config: CLASSIC_TYPED_TEMPLATE.other'],
+      ['config: CLASSIC_TYPED_BASE_CONFIG', 'config: { ...CLASSIC_TYPED_BASE_CONFIG }'],
+      ['config: CLASSIC_TYPED_BASE_CONFIG', 'config: CLASSIC_TYPED_TEMPLATE.config'],
       ["from '../classic-typed/template.js'", "from '../classic/template.js'"],
       ["new URL('./prompts/', import.meta.url)", "new URL('../classic-typed/prompts/', import.meta.url)"],
     ]) withProject(root => {
@@ -864,9 +870,46 @@ describe('documentation value contracts', () => {
         expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
       });
     }
+    for (const [before, after] of [
+      ['export const CLASSIC_TYPED_BASE_CONFIG', 'const CLASSIC_TYPED_BASE_CONFIG'],
+      ['createClassicConfig(cardTypes)', 'createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })'],
+      ['createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })', 'createClassicConfig(otherCardTypes, { resolveWorkspaceUrl: true })'],
+      ['createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })', 'createClassicConfig(cardTypes)'],
+    ]) withProject(root => {
+      replaceChecked(root, 'src/config/system-templates/classic-typed/template.ts', before, after);
+      expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
+        type: 'value-contract-source', claim: 'tools.shipped-role-inventories',
+      }));
+    });
     withProject((root) => {
       replaceChecked(root, 'src/config/system-templates/registry.ts', "from './classic/template.js'", "from './classic-shared.js'");
       expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
+    });
+  });
+
+  it.each([
+    ['src/config/system-templates/classic-shared.ts',
+      "grant(['read'], allReads),\n        ...workspaceResolution(),\n        grant(['write', 'edit'], plannerWrites),",
+      "grant(['read'], allReads),\n        grant(['write', 'edit'], plannerWrites),\n        ...workspaceResolution(),",
+      'Shipped classic-typed role/tool inventory delta differs'],
+    ['src/config/system-templates/classic-shared.ts',
+      "grant(['write', 'edit'], analystWrites),",
+      "...workspaceResolution(),\n        grant(['write', 'edit'], analystWrites),",
+      'Shipped classic-typed role/tool inventory delta differs'],
+    ['src/config/system-templates/classic-shared.ts',
+      "resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : []",
+      "[grant(['resolve_workspace_url'], [workspace])]",
+      'Classic must not select resolve_workspace_url'],
+    ['src/config/system-templates/classic-git/template.ts',
+      "tools: ['checkpoint_source']",
+      "tools: ['checkpoint_source', 'resolve_workspace_url']",
+      'Native executor tool delta differs'],
+  ])('rejects unauthorized materialized resolver deltas in %s', (path, before, after, diagnostic) => {
+    withProject(root => {
+      replaceChecked(root, path, before, after);
+      expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
+        type: 'value-contract-source', claim: 'tools.shipped-role-inventories', message: expect.stringContaining(diagnostic),
+      }));
     });
   });
 

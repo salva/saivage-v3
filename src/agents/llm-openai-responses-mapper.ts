@@ -5,9 +5,20 @@ import {
   parseToolCallMessageForModel,
   type ProviderConversationProjection,
 } from '../contracts/index.js';
+import {
+  OMITTED_WORKSPACE_URL_ARGUMENTS_JSON,
+  projectWorkspaceUrlArgumentsForModel,
+} from '../redaction/index.js';
 import { openAIContentParts, openAIToolResultOutput } from './openai-content-serializer.js';
 
 type ResponsesInputItem = Record<string, unknown>;
+
+// Exact replay cannot rely on JSON.parse alone: duplicate keys hide earlier wire values.
+const jsonWhitespace = String.raw`[ \t\r\n]*`;
+const jsonString = String.raw`"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"`;
+const singleStringMember = new RegExp(
+  String.raw`^${jsonWhitespace}\{${jsonWhitespace}${jsonString}${jsonWhitespace}:${jsonWhitespace}${jsonString}${jsonWhitespace}\}${jsonWhitespace}(?![\s\S])`,
+);
 
 export function responsesInputFromProviderConversation(
   providerConversation: ProviderConversationProjection,
@@ -50,7 +61,17 @@ export function responsesInputFromProviderConversation(
           Object.hasOwn(item, 'encrypted_content')
         )
           continue;
-        input.push(item as ResponsesInputItem);
+        const native = item as ResponsesInputItem;
+        if (
+          native?.type === 'function_call' &&
+          native.name === 'resolve_workspace_url' &&
+          (typeof native.arguments !== 'string' ||
+            !singleStringMember.test(native.arguments) ||
+            projectWorkspaceUrlArgumentsForModel(native.arguments) ===
+              OMITTED_WORKSPACE_URL_ARGUMENTS_JSON)
+        )
+          input.push({ ...native, arguments: OMITTED_WORKSPACE_URL_ARGUMENTS_JSON });
+        else input.push(native);
       }
       continue;
     }

@@ -267,6 +267,9 @@ const expected = {
   ],
 } as const;
 
+const withWorkspaceResolver = (tools: readonly string[]) =>
+  tools.flatMap(tool => tool === 'read' ? [tool, 'resolve_workspace_url'] : [tool]);
+
 describe('named-agent inventories and composition', () => {
   it.each(['analyst', 'oversight'] as const)('delivers the actual bound %s session navigation and result through offline provider requests with its selected role', async (agentName) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-diagnostic-composition-'));
@@ -324,7 +327,9 @@ describe('named-agent inventories and composition', () => {
         'executor',
       ]);
       for (const [name, originalTools] of Object.entries(expected)) {
-        const tools = template.name !== 'classic-git' ? originalTools : name === 'analyst'
+        const tools = template.name === 'classic-typed' && name !== 'analyst' && name !== 'oversight'
+          ? withWorkspaceResolver(originalTools)
+          : template.name !== 'classic-git' ? originalTools : name === 'analyst'
           ? originalTools.filter(tool => !['run_command','wait_process','kill_process','mcp_tool_call','mcp_server_control','mcp_tools'].includes(tool))
           : name === 'executor' ? [...originalTools, 'checkpoint_source'] : originalTools;
         expect(config.agents[name]!.capabilities.grants.flatMap((grant) => grant.tools)).toEqual(tools);
@@ -483,9 +488,9 @@ describe('named-agent inventories and composition', () => {
       processRunner: {} as never,
       mcpToolInvocation: {} as never,
     });
-    expect([...surface.tools.keys()]).toEqual(expected.reviewer);
+    expect([...surface.tools.keys()]).toEqual(withWorkspaceResolver(expected.reviewer));
     expect(surfaceToolDefinitions(surface).map((tool) => tool.function.name)).toEqual(
-      expected.reviewer,
+      withWorkspaceResolver(expected.reviewer),
     );
     expect(surface.providers.map((provider) => provider.providerName)).toEqual([
       'card-version',
@@ -572,6 +577,7 @@ describe('named-agent inventories and composition', () => {
         'card-version',
       ]);
       for (const forbidden of [
+        'resolve_workspace_url',
         'write',
         'edit',
         'apply_patch',

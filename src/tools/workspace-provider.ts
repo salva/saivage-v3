@@ -5,6 +5,7 @@ import {
   grepProject,
   readProject,
   readWorkspaceImageSource,
+  resolveWorkspaceUrl,
   WorkspaceToolInputError,
   writeProject,
   type WorkspaceMutationOutcome,
@@ -15,6 +16,7 @@ import {
   globWorkspaceInputSchema,
   grepWorkspaceInputSchema,
   readWorkspaceInputSchema,
+  resolveWorkspaceUrlInputSchema,
   writeWorkspaceInputSchema,
   toolFailed,
   toolSucceeded,
@@ -176,7 +178,7 @@ const operational = (action: () => Promise<ToolActionOutcome>) => executeToolAct
 
 const imageDescription =
   'With the selected workspace grant, inspect one explicitly named non-secret PNG/JPEG at a contained project path, project:/// URL or work:/// URL. For tmp:///<cardId>/<path>, you must also be an active named agent bound to your own card; use a valid target card ID, which need not be your own. cardwork:/// is not an image address. After address and grant checks, a reserved publication-shaped name is refused before filesystem access to the candidate, even if missing or a directory. Resolved reserved file names, selected configuration and other protected sources are refused before loading pixels. Use only images safe to send; do not submit credential or configuration screens. Returns a normalized PNG: internal LLM calls retain an immutable conversation selection; external calls receive PNG bytes without an internal transcript. Default longest side 1600; max_dimension integer 1..16384 or original overrides local resizing only. Orientation precedes aspect-preserving reduction; no upscaling or source edits. Provider detail is omitted (auto); local original does not force provider-original pixels. Source <=32 MiB/40 million pixels, single frame; selected PNG <=16 MiB. For illegible text, use a larger override or an admitted focused screenshot; do not infer unreadable text.';
-const imagePolicy = Object.freeze({
+const primaryObservationPolicy = Object.freeze({
   ...OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   settledAudience: 'primary_and_summarizer' as const,
 });
@@ -247,9 +249,25 @@ function auditedWorkspaceMutation<P extends { path: string }>(
 export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderContext, any>[] =
   Object.freeze([
     defineToolBinder({
+      name: 'resolve_workspace_url',
+      description:
+        `Resolve one exact workspace URL for an existing ordinary file or directory. Pass only {url: string}. Use project:///, work:/// (read-only evidence), or system:/// for a root or a path below it; tmp:///<cardId>/<suffix> requires a card ID and a nonempty suffix. For your card or a peer in the same project, use a canonical cardwork:///<cardId>/public or cardwork:///<cardId>/repos URL, optionally followed by a path below public or a checkout name and optional path below repos. For cardwork, encode each segment in UTF-8 with uppercase percent escapes for bytes outside the URI unreserved set (for example, * becomes %2A), keeping / between segments. Use whole URLs without queries or fragments. Native paths and other schemes are rejected; record:/// and card:/// are logical addresses with no filesystem path here. On success, data is {kind:"file",path,directory} or {kind:"directory",path}. The strings are complete absolute native paths; a file's directory is its parent for context only. This tool does not read contents, list directories, or create anything. Failure returns no partial path. For an independently authorized Bash command, treat each returned path as literal data: single-quote it as one argument, closing the quote, emitting a backslash-escaped apostrophe, and reopening the quote for each embedded apostrophe. The tool supplies no shell escaping and grants no later access or write authority; the target may no longer exist when used.`,
+      resultPolicyTemplate: primaryObservationPolicy,
+      inputSchema: () => resolveWorkspaceUrlInputSchema,
+      executor: async (ctx, args) => {
+        try {
+          return executedToolOutcome('observational_query', toolSucceeded(resolveWorkspaceUrl(ctx, args)));
+        } catch (error) {
+          if (!(error instanceof WorkspaceToolInputError) && !isExpectedToolInputFailure(error))
+            throw error;
+          return executedToolOutcome('observational_query', failureFromError(error));
+        }
+      },
+    }),
+    defineToolBinder({
       name: 'view_image',
       description: imageDescription,
-      resultPolicyTemplate: imagePolicy,
+      resultPolicyTemplate: primaryObservationPolicy,
       inputSchema: () => viewImageInputSchema,
       executor: (ctx, args, signal) => viewImage(ctx, args, signal),
     }),
@@ -314,7 +332,7 @@ const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, Globa
 const globalImageBinder = defineToolBinder<typeof viewImageInputSchema, GlobalWorkspaceContext>({
   name: 'view_image',
   description: imageDescription,
-  resultPolicyTemplate: imagePolicy,
+  resultPolicyTemplate: primaryObservationPolicy,
   inputSchema: () => viewImageInputSchema,
   executor: (ctx, args, signal) => viewImage(analystWorkspace(ctx), args, signal),
 });

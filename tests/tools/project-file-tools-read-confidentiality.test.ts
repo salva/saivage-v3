@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { replacementTempPath } from '../../src/persistence/replace-file.js';
 
 const fs = await import('node:fs');
-const realpathSync = jest.fn(fs.realpathSync);
+const realpathNative = jest.fn(fs.realpathSync.native);
+const realpathSync = Object.assign(jest.fn(fs.realpathSync), { native: realpathNative });
 const openSync = jest.fn(fs.openSync);
 const readSync = jest.fn<(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: number | bigint | null) => number>(fs.readSync);
 const closeSync = jest.fn(fs.closeSync);
@@ -21,7 +23,7 @@ const fsPromises = await import('node:fs/promises');
 const readdir = jest.fn(fsPromises.readdir);
 const lstat = jest.fn(fsPromises.lstat);
 jest.unstable_mockModule('node:fs/promises', () => ({ ...fsPromises, readdir, lstat }));
-const { readProject, globProject, grepProject, readWorkspaceImageSource, MAX_READ_FILE_BYTES } = await import('../../src/tools/project-file-tools.js');
+const { readProject, globProject, grepProject, readWorkspaceImageSource, resolveWorkspaceUrl, MAX_READ_FILE_BYTES } = await import('../../src/tools/project-file-tools.js');
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
 const { buildScopedPathUrl } = await import('../../src/contracts/scoped-path-url.js');
 const systemUrl = (path: string) => buildScopedPathUrl('system', path.split('/').filter(Boolean));
@@ -29,6 +31,7 @@ const roots: string[] = [];
 const position = { kind: 'lines', start_line: 1, end_line: 2 } as const;
 afterEach(() => {
   realpathSync.mockImplementation(fs.realpathSync).mockClear();
+  realpathNative.mockImplementation(fs.realpathSync.native).mockClear();
   openSync.mockImplementation(fs.openSync).mockClear();
   readSync.mockImplementation(fs.readSync).mockClear();
   closeSync.mockImplementation(fs.closeSync).mockClear();
@@ -53,6 +56,134 @@ function fixture() {
   fs.mkdirSync(sibling);
   return { projectRoot, sibling, selectedConfigPath: TEST_SELECTED_CONFIG_PATH };
 }
+
+function resolverContext(projectRoot: string, selectedConfigPath = TEST_SELECTED_CONFIG_PATH) {
+  const authority = testWorkspaceAuthority('card-a');
+  const image = authority.tools.find(({ name }) => name === 'view_image')!;
+  return {
+    projectRoot, selectedConfigPath, cardId: 'card-a', agentName: 'executor' as const,
+    authority: { ...authority, tools: [{ ...image, name: 'resolve_workspace_url' }] },
+  };
+}
+
+describe('workspace URL resolution before content access', () => {
+  it('returns only exact native strings for admitted roots, files and aliases without reading or listing', () => {
+    const { projectRoot, sibling } = fixture();
+    const ctx = resolverContext(projectRoot);
+    const work = join(projectRoot, '.saivage/work');
+    const tmp = join(work, 'cards/card-b/tmp');
+    const publicRoot = join(work, 'cards/card-b/public');
+    const repos = join(work, 'cards/card-b/repos');
+    const checkout = join(repos, 'sample');
+    for (const dir of [tmp, publicRoot, checkout]) fs.mkdirSync(dir, { recursive: true });
+    const name = "space '$#?%é.txt";
+    const encoded = 'space%20%27%24%23%3F%25%C3%A9.txt';
+    for (const dir of [projectRoot, sibling, work, tmp, publicRoot, checkout])
+      fs.writeFileSync(join(dir, name), 'not part of result');
+    fs.symlinkSync(join(projectRoot, name), join(projectRoot, 'alias'));
+    for (const [url, path] of [
+      ['project:///', projectRoot], ['work:///', work], ['system:///', '/'],
+      [systemUrl(sibling), sibling], ['cardwork:///card-b/public', publicRoot],
+      ['cardwork:///card-b/repos', repos], ['cardwork:///card-b/repos/sample', checkout],
+    ]) expect(resolveWorkspaceUrl(ctx, { url })).toEqual({ kind: 'directory', path });
+    for (const [url, directory] of [
+      [`project:///${encoded}`, projectRoot], ['project:///alias', projectRoot],
+      [systemUrl(join(sibling, name)), sibling], [`work:///${encoded}`, work],
+      [`tmp:///card-b/${encoded}`, tmp], [`cardwork:///card-b/public/${encoded}`, publicRoot],
+      [`cardwork:///card-b/repos/sample/${encoded}`, checkout],
+    ]) expect(resolveWorkspaceUrl(ctx, { url })).toEqual({ kind: 'file', path: join(directory, name), directory });
+    expect(realpathNative).toHaveBeenCalledWith(join(projectRoot, 'alias'), { encoding: 'buffer' });
+    expect(statSync).not.toHaveBeenCalledWith(join(projectRoot, 'alias'));
+    for (const spy of [openSync, readSync, readFileSync, readdirSync, readdir, createReadStream])
+      expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('rejects logical and malformed input before metadata and never reads the store', () => {
+    const { projectRoot } = fixture();
+    const readStore = jest.fn(() => { throw new Error('unexpected record read'); });
+    const ctx = { ...resolverContext(projectRoot), store: {
+      readRecordCurrent: readStore, readRecordVersion: readStore, listDeclaredRecordMetadata: readStore,
+    } as unknown as NonNullable<Parameters<typeof resolveWorkspaceUrl>[0]['store']> };
+    for (const url of ['record:///card-a', 'record:///brief.md?card=card-a', 'record:///brief.md?card=card-a&v=1', 'card:///opaque'])
+      expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/logical address with no workspace filesystem path/);
+    for (const url of ['', '/native', 'file:///native', 'https://example.test/?synthetic-query', 'constructor:///a', 'project:///%00', 'tmp:///card-b'])
+      expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/^Expected a valid workspace filesystem URL\.$/);
+    for (const spy of [readStore, realpathSync, realpathNative, lstatSync, statSync, existsSync])
+      expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('rejects decoded publication components before any metadata and refuses protected real identities', () => {
+    const { projectRoot } = fixture();
+    const work = join(projectRoot, '.saivage/work');
+    const publicRoot = join(work, 'cards/card-b/public');
+    const config = join(publicRoot, 'arbitrary-settings.yaml');
+    const configAlias = join(projectRoot, 'config-alias');
+    const hidden = join(publicRoot, '.env');
+    const temp = replacementTempPath(join(publicRoot, 'ordinary'), '12345678-1234-4abc-8def-123456789abc');
+    fs.mkdirSync(publicRoot, { recursive: true });
+    for (const path of [config, hidden]) fs.writeFileSync(path, 'synthetic protected bytes');
+    fs.mkdirSync(temp);
+    fs.writeFileSync(join(temp, 'descendant'), 'synthetic reserved bytes');
+    fs.symlinkSync(config, configAlias);
+    fs.symlinkSync(hidden, join(projectRoot, 'secret-alias'));
+    fs.symlinkSync(temp, join(projectRoot, 'reserved-alias'));
+    fs.symlinkSync(publicRoot, join(projectRoot, 'private-alias'));
+    const ctx = resolverContext(projectRoot, configAlias);
+    const reserved = `%2E${basename(temp).slice(1)}`;
+    for (const url of [
+      `cardwork:///card-b/public/${basename(temp)}/descendant`,
+      `work:///cards/card-b/public/${reserved}/descendant`,
+      systemUrl(join(temp, 'descendant')).replace(basename(temp), reserved),
+    ]) expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/blocked/);
+    for (const spy of [realpathSync, realpathNative, lstatSync, statSync, existsSync])
+      expect(spy).not.toHaveBeenCalled();
+    for (const url of [
+      'cardwork:///card-b/public/arbitrary-settings.yaml', 'project:///config-alias',
+      'project:///secret-alias', 'project:///reserved-alias/descendant', 'project:///private-alias',
+      systemUrl(join(projectRoot, 'private-alias')), 'cardwork:///card-b/public/.env',
+    ]) expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/^Access to this (cardwork|workspace) path is blocked\.$/);
+    expect(statSync).not.toHaveBeenCalled();
+    expect(readFileSync).not.toHaveBeenCalled();
+  });
+
+  it('bounds path failures without creating lazy areas or trimming an oversize result', () => {
+    const { projectRoot } = fixture();
+    const ctx = resolverContext(projectRoot);
+    fs.symlinkSync('absent', join(projectRoot, 'dangling'));
+    fs.symlinkSync('loop', join(projectRoot, 'loop'));
+    const fifo = join(projectRoot, 'named-pipe');
+    execFileSync('mkfifo', [fifo]);
+    for (const url of ['project:///missing', 'project:///dangling', 'cardwork:///card-b/public', 'work:///'])
+      expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/^Workspace path does not exist\.$/);
+    expect(fs.existsSync(join(projectRoot, '.saivage'))).toBe(false);
+    for (const url of ['project:///loop', `project:///${'x'.repeat(256)}`])
+      expect(() => resolveWorkspaceUrl(ctx, { url })).toThrow(/^Workspace path cannot be resolved\.$/);
+    expect(() => resolveWorkspaceUrl(ctx, { url: 'project:///named-pipe' })).toThrow(/ordinary file or directory/);
+
+    // Both native strings fit the OS path limit individually, but JSON escaping
+    // of control bytes makes the complete file-result envelope exceed its cap.
+    const segments = Array<string>(14).fill('\x01'.repeat(200));
+    const deep = join(projectRoot, ...segments);
+    fs.mkdirSync(deep, { recursive: true });
+    fs.writeFileSync(join(deep, 'file'), 'not part of result');
+    expect(() => resolveWorkspaceUrl(ctx, { url: buildScopedPathUrl('project', [...segments, 'file']) }))
+      .toThrow(/^Workspace resolution exceeds the response byte limit\.$/);
+    expect(readFileSync).not.toHaveBeenCalled();
+  });
+
+  it('bounds native permission failures but propagates unexpected faults', () => {
+    const { projectRoot } = fixture();
+    const ctx = resolverContext(projectRoot);
+    realpathNative.mockImplementationOnce(() => {
+      throw Object.assign(new Error('synthetic private OS detail'), { code: 'EACCES' });
+    });
+    expect(() => resolveWorkspaceUrl(ctx, { url: 'project:///ordinary' }))
+      .toThrow(/^Workspace path is inaccessible\.$/);
+    const fault = new Error('injected unexpected fault');
+    realpathNative.mockImplementationOnce(() => { throw fault; });
+    expect(() => resolveWorkspaceUrl(ctx, { url: 'project:///ordinary' })).toThrow(fault);
+  });
+});
 
 describe('agent filesystem confidentiality before content access', () => {
   it('denies punctuation-named work secret aliases and returns admitted punctuation text exactly', async () => {

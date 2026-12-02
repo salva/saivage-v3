@@ -62,7 +62,7 @@ describe('process inline output production composition', () => {
     roots.push(parent);
     const executable = join(parent, 'Node 24 \' " $HOME `node`');
     symlinkSync(process.execPath, executable);
-    const projectRoot = join(parent, 'project');
+    const projectRoot = join(parent, "project ' $HOME");
     const sibling = join(parent, 'sibling');
     const releasePath = join(parent, 'wait-release');
     const origin = join(parent, 'origin');
@@ -98,12 +98,13 @@ describe('process inline output production composition', () => {
         const tools = offeredToolNames(body);
         if (tools.includes('start_project')) {
           analystCalls += 1;
+          expect(tools).not.toContain('resolve_workspace_url');
           if (analystCalls === 1) sendToolCall(response, 'analyst-start', 'start_project', {});
           else if (analystCalls === 2) sendFinalMessage(response, 'Project started.');
           else throw new Error(`Unexpected Analyst request ${analystCalls}.`);
           return;
         }
-        if (!['run_command', 'wait_process', 'kill_process', 'read', 'edit', 'emit_result'].every(tool => tools.includes(tool)))
+        if (!['run_command', 'wait_process', 'kill_process', 'read', 'edit', 'resolve_workspace_url', 'emit_result'].every(tool => tools.includes(tool)))
           throw new Error(`Unexpected executor tool set: ${tools.join(',')}.`);
 
         executorCalls += 1;
@@ -191,6 +192,22 @@ describe('process inline output production composition', () => {
           });
         } else if (executorCalls === 13) {
           expect(resultFor('read-edited-from-command').data).toMatchObject({ status: 'exited', exit_code: 0, stdout: edited });
+          call('resolve-checkout', 'resolve_workspace_url', { url: checkoutFile });
+        } else if (executorCalls === 14) {
+          const { kind, path, directory } = resultFor('resolve-checkout').data;
+          if (kind !== 'file' || typeof path !== 'string' || typeof directory !== 'string')
+            throw new Error('Expected the resolved checkout file and its parent.');
+          const checkout = join(fs.realpathSync(projectRoot), '.saivage', 'work', 'cards', 'project', 'repos', 'candidate');
+          expect({ kind, path, directory }).toEqual({ kind: 'file', path: join(checkout, filename), directory: checkout });
+          call('read-resolved-checkout', 'run_command', {
+            command: `cd -- ${quoteBashWord(directory)} && pwd && cat -- ${quoteBashWord(path)}`,
+            timeout_ms: 2_000,
+          });
+        } else if (executorCalls === 15) {
+          const checkout = join(fs.realpathSync(projectRoot), '.saivage', 'work', 'cards', 'project', 'repos', 'candidate');
+          expect(resultFor('read-resolved-checkout').data).toMatchObject({
+            status: 'exited', exit_code: 0, stdout: `${checkout}\n${edited}`, stdout_complete: true,
+          });
           sendToolCall(response, 'root-terminal', 'emit_result', { outcome: 'done', summary: 'Process lifecycle and managed checkout edit verified.' });
         } else throw new Error(`Unexpected executor request ${executorCalls}.`);
       } catch (error) {
@@ -254,7 +271,7 @@ describe('process inline output production composition', () => {
       expect(durableRows.indexOf(marker)).toBeLessThan(durableRows.indexOf(entryPrompt));
       expect(providerRequests.every(request => !JSON.stringify(request).includes('instruction_origin'))).toBe(true);
       const processResults = durableRows.filter((row) => row.kind === 'tool_result' && ['run_command', 'wait_process', 'kill_process'].includes(row.tool ?? '')).map((row) => JSON.parse(row.content).data as Record<string, unknown>);
-      expect(processResults).toHaveLength(9);
+      expect(processResults).toHaveLength(10);
       expect(processResults.every(result => !('content_author' in result) && !('author' in result))).toBe(true);
       expect(processResults.every((result) => typeof result.stdout_url === 'string' && typeof result.stderr_url === 'string')).toBe(true);
       expect(processResults[0]).toMatchObject({ stdout: 'short-out', stdout_complete: true, stderr_complete: false });
@@ -316,7 +333,7 @@ describe('process inline output production composition', () => {
       expect(processesResponse).toEqual({ status: 200, body: { processes: [] } });
       expect(observedPrimaryResults).toHaveLength(7);
       expect(providerRequests.length).toBe(analystCalls + executorCalls);
-      expect({ analystCalls, executorCalls }).toEqual({ analystCalls: 2, executorCalls: 13 });
+      expect({ analystCalls, executorCalls }).toEqual({ analystCalls: 2, executorCalls: 15 });
       apps.delete(app); await app.stop();
       const overrideDirectory = join(projectRoot,'.saivage','config','prompts','agents','_shared');
       mkdirSync(overrideDirectory,{recursive:true});

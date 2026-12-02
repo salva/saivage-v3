@@ -80,8 +80,9 @@ Run target-local commands from the exact project root with the identified releas
 
 The [command-selection matrix](../reference/configuration.md#command-specific-input-selection)
 distinguishes Start, exact-cwd offline commands and ancestor-selected controls.
-Newloop offers the same typed configuration with intent-to-delivery guidance for
-code or other assets, not a new runtime phase or measured model-quality guarantee.
+Newloop shares the typed graphs but not the default `classic-typed` resolver
+grants. Its intent-to-delivery guidance for code or other assets is not a new
+runtime phase or measured model-quality guarantee.
 Existing-config init preserves YAML, prompts and marker; an explicit profile must
 match retained metadata. It cannot switch profiles. Later adoption uses
 [selected-input reconciliation](./state-adoption.md#selected-configuration-and-prompts)

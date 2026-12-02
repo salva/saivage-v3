@@ -8,10 +8,14 @@ export function isSelectedConfigPath(
   absolutePath: string,
   selectedConfigPath: string,
   realPath?: string,
+  resolveConfigRealPath: (path: string) => string | undefined = realpathSync,
 ): boolean {
   const requested = resolve(absolutePath);
   const selected = resolve(selectedConfigPath);
-  return requested === selected || (realPath ?? realpathSync(requested)) === realpathSync(selected);
+  return (
+    requested === selected ||
+    (realPath ?? realpathSync(requested)) === resolveConfigRealPath(selected)
+  );
 }
 
 export function isWithinReadRoot(root: string, target: string): boolean {
@@ -37,13 +41,19 @@ export function resolveNativeReadPath(
 }
 
 /** Explicit work/tmp resources admit only their own namespace, not other private state. */
-function isAgentReadBlocked(absolutePath: string, resourceRoot?: string): boolean {
+export function isAgentReadBlocked(absolutePath: string, resourceRoot?: string): boolean {
   if (looksLikeSecretPath(absolutePath)) return true;
   const identity =
     resourceRoot && isWithinReadRoot(resourceRoot, absolutePath)
       ? relative(resourceRoot, absolutePath)
       : absolutePath;
   return identity.split('/').includes('.saivage');
+}
+
+export function losslessRealPath(absolutePath: string): string | undefined {
+  const bytes = realpathSync.native(absolutePath, { encoding: 'buffer' });
+  const path = bytes.toString('utf8');
+  return Buffer.from(path, 'utf8').equals(bytes) ? path : undefined;
 }
 
 export function inspectAgentReadPath(

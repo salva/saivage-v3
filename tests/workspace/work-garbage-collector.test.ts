@@ -8,6 +8,7 @@ import {
   renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import type { CardExecutionStart } from '../../src/persistence/card-execution-log.js';
@@ -2820,6 +2821,52 @@ describe('work GC two-phase selection', () => {
     await parity(root, captures, owner ? captures : card ? captures.filter((_, i) => projected[i]) : [],
       owner ? { protection: { retainAll: false, capturePaths: [captures[0]!] } } : {});
   }
+
+  it('previews resolver URL and executed native path suggestions without broadening their advisory authority', async () => {
+    const root = fixture();
+    const tool = 'resolve_workspace_url', session = 'agent:planner:project';
+    const fromCall = work(root, 'cards/project/public/from call?.txt', 'a');
+    const fromResult = work(root, 'cards/project/public/result/case ?#%3F${name}*.txt', 'ab');
+    const sibling = work(root, 'cards/project/public/result/case X#%3F${name}Y.txt');
+    const raw = work(root, 'cards/project/public/raw.txt');
+    const file = work(root, 'cards/project/public/file-url.txt');
+    const unexecuted = work(root, 'cards/project/public/unexecuted.txt');
+    const stash = work(root, 'tmp/stash/global.txt');
+    const capture = work(root, 'processes/proc-gc/stdout.log');
+    const failed = JSON.stringify({ success: false, error: 'Fixture failure.' });
+    const found = (path: string) => JSON.stringify({
+      success: true, data: { kind: 'file', path, directory: dirname(path) },
+    });
+    const append = (url: string, result = failed) =>
+      appendConversationBatch({ projectRoot: root }, toolExchange(tool, result, JSON.stringify({ url }), session));
+    append(publicUrl('from call?.txt'));
+    append(publicUrl('absent.txt'), found(fromResult));
+    append(raw);
+    append(pathToFileURL(file).href);
+    append('work:///tmp/stash/global.txt');
+    append(publicUrl('absent.txt'), found(capture));
+    append(publicUrl('absent.txt'), found(unexecuted));
+    // Ordinary consumption rejects synthetic successes. Alter only this disposable row's
+    // origin to exercise the GC projection's execution gate without relying on strict admission.
+    const { entry } = readCurrentConversationSegment(root, session)!;
+    const segmentPath = cardConversationVersionFile(root, 'project', 'planner', entry.filename);
+    const lines = readFileSync(segmentPath, 'utf8').trimEnd().split('\n');
+    const envelope = JSON.parse(lines.pop()!);
+    expect(envelope.rows.at(-1)).toMatchObject({ kind: 'tool_result', tool, content: found(unexecuted) });
+    envelope.rows.at(-1).context_policy.settlement_origin = 'unsupported_tool';
+    writeFileSync(segmentPath, [...lines, JSON.stringify(envelope), ''].join('\n'));
+
+    const eligible = [sibling, raw, file, unexecuted, stash, capture];
+    const paths = [fromCall, fromResult, ...eligible];
+    const before = await canonicalBytes(root);
+    expect(await collectWorkGarbage(await inventory(root), { mode: 'dry_run', before: 2000 }, context()))
+      .toMatchObject({ first_global_protection: null, observed_count: paths.length,
+        retained: { protected: 2 }, would_delete_count: eligible.length, would_delete_logical_bytes: 24 });
+    // Both intended protections are smaller than every eligible file, so an exchanged protection
+    // cannot satisfy both the count and the byte total.
+    expect(paths.every(existsSync)).toBe(true);
+    expect(await canonicalBytes(root)).toEqual(before);
+  });
 
   it('selects current typed result data/content and unmatched arguments without scanning call policy or row provenance', async () => {
     const root = fixture();

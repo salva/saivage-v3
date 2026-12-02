@@ -69,6 +69,48 @@ afterEach(() => {
 });
 
 describe('private diagnostic wire-derived projection and finite activation', () => {
+  it.each(['openai-responses', 'openai-codex-backend', 'openai-chat-completions'])(
+    'omits rejected workspace slots and malformed containers from captured %s arguments',
+    (protocol) => {
+      const f = fixture();
+      const sentinel = 'synthetic-diagnostic-workspace-private';
+      const credential = 'active-fixture-literal';
+      const locator = 'project:///space%20%2A%3F%23%25.txt';
+      const rejected = `https://reader:${sentinel}@example.test/?q=${sentinel}#${sentinel}`;
+      const chat = protocol === 'openai-chat-completions';
+      const calls = [
+        JSON.stringify({ url: rejected }),
+        JSON.stringify({ url: { nested: rejected } }),
+        JSON.stringify({ url: locator, [sentinel]: rejected }),
+        JSON.stringify([rejected]),
+        `{"url":"${rejected}"`,
+        JSON.stringify({ url: locator }),
+        JSON.stringify({ url: `project:///${credential}.txt` }),
+      ].map((args) => ({ name: 'resolve_workspace_url', arguments: args }));
+      const body = JSON.stringify(chat
+        ? { messages: [{ role: 'assistant', tool_calls: calls.map(fn => ({ type: 'function', function: fn })) }] }
+        : { input: calls.map(fn => ({ type: 'function_call', ...fn })) });
+      f.capture(body, protocol);
+      const [{ document, text }] = f.documents();
+      const stored = JSON.parse(document.stored_body);
+      expect((chat
+        ? stored.messages[0].tool_calls.map((call: { function: { arguments: string } }) => call.function)
+        : stored.input
+      ).map((call: { arguments: string }) => call.arguments)).toEqual([
+        '{"url":"[OMITTED_WORKSPACE_URL]"}',
+        '{"url":"[OMITTED_WORKSPACE_URL]"}',
+        ...Array(3).fill('[OMITTED_TOOL_ARGUMENTS]'),
+        JSON.stringify({ url: locator }),
+        '{"url":""}',
+      ]);
+      expect(document.counts).toMatchObject({
+        structured_private: 2, tool_arguments_reencoded: 4, unprojectable_tool_arguments: 3, text_redactions: 1,
+      });
+      expect(text).not.toContain(sentinel);
+      expect(text).not.toContain(credential);
+    },
+  );
+
   it('keeps ordinary names, resembling credentials and own JSON members unchanged', () => {
     const f = fixture();
     const ordinary = JSON.parse('{"__proto__":{"safe":true},"monkey":17,"ésecret":false,"headers":"Bearer synthetic","displayConfig":{"token":"sk-example"}}');

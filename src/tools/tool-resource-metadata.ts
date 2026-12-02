@@ -30,7 +30,7 @@ const cardTools = new Set([
   'checkpoint_source',
 ]);
 const mixedTools = new Set(['read', 'glob', 'grep', 'write', 'edit']);
-const workspaceTools = new Set(['apply_patch', 'view_image']);
+const workspaceTools = new Set(['apply_patch', 'view_image', 'resolve_workspace_url']);
 const targetlessTools = new Set([
   'start_project',
   'pause_runtime',

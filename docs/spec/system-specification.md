@@ -1342,7 +1342,7 @@ Every descendant-context record must be declared by every transitively reachable
 Terminal edges select `DONE | FAILED | BLOCKED`, ordered exports required by that source node, and `current` or reachable `latest_node` promotion. Every DONE edge from a nonrecipient node declares one `pending_notifications` alternative to an existing node run by the recipient, with its own process prompt; recipient DONE edges and all other edges forbid that declaration.
 
 Classic `project` adds objective assessment to the visible plan/review loop; `goal` retains its direct/review completion paths. The other seven classic types independently preserve one-node execution.
-`classic-typed` supplies the [typed profile graphs](#shipped-project-completion-and-profile-graphs) without changing runtime classification; `paad-typed` and `newloop` use the identical typed configuration with distinct optional methodology guidance only. Provision-required `classic-git` instead adds native source ownership to classic graphs.
+`classic-typed` supplies the [typed profile graphs](#shipped-project-completion-and-profile-graphs) without changing runtime classification. `paad-typed` and `newloop` share the unextended typed base, without the default's `resolve_workspace_url` grants, and select distinct optional methodology guidance. Provision-required `classic-git` instead adds native source ownership to classic graphs.
 These names are configuration values, not runtime classifications.
 Default Reviewer omits MCP, while default Analyst and Executor list unrestricted configured `mcp_tool_call`.
 
@@ -2494,6 +2494,11 @@ Purpose-named children of `public`, such as `"$SAIVAGE_CARD_PUBLIC_ROOT/install-
 The managed-process registry consumes child `error` events immediately from spawn return, so a handled OS launch failure cannot independently crash the runtime, and it never registers a process group without a positive leader PID.
 Raw output-readable `error` events and ordinary output append-open failures are recorded by the launch's capture owner rather than thrown from stream handlers. After registry-confirmed absence and both readable drains, they force the final presentation to `failed` while retaining any known leader exit code/signal, and the original error reaches terminal-settlement awaiters including command tools and the stdio MCP observer.
 
+A separately selected [`resolve_workspace_url`](#resolve-a-workspace-url) can
+observe the native path behind a filesystem workspace URL for independently
+authorized command use. `run_command` does not interpret workspace URLs in
+shell text, and a resolution does not confer command or source-write authority.
+
 Workspace `read.read_mode` supports only `auto` and `text`; it controls the workspace tool's scoped text reads and is not the web fetch option.
 Separately, `webfetch.read_mode` also supports only `auto` and `text`.
 Ordinary web content fetches retain the 500,000-byte default and 1,000,000-byte hard `max_bytes` ceiling, existing text inference, binary metadata, and save behavior. Every path except a successful no-save text response fails immediately with the existing max-bytes error when a delivered byte beyond the ceiling is observed, before HTTP status or body classification can supersede it. A successful no-save text response instead retains at most the raw ceiling and sets `fetch_truncated:true` only after positively reading an additional body byte; equality, `Content-Length`, decoding or head omission never imply fetch truncation.
@@ -3201,7 +3206,23 @@ OpenAI Responses private/visible rows and tool call/result pairs remain atomic u
 
 Each new Responses private row records the successful candidate's required `producer_account_id`: lowercase 64-hex SHA-256 of `JSON.stringify(['openai-responses-account', candidate.provider, candidate.account])`. This is an opaque local configuration comparison identity, not encryption, anonymization, organization discovery, or proof of credential sameness. Provider namespaces and explicit account aliases differ; null denotes the existing implicit provider account. Model is excluded. Changed credentials under the same alias still compare equal; two aliases sharing credentials compare different. Operators intending a distinct boundary must use distinct local account identities.
 
-Before canonical request serialization, hash, measurement and admission, each Responses candidate compares every private row's producer independently. Equal identity replays all original native items unchanged. Different identity omits only a whole `reasoning` object with its own `encrypted_content` property, including that item's summary; nonencrypted reasoning and all other native items remain unchanged and ordered. Native assistant text coexisting with a function call, function name/arguments/call ID, and the later matching result survive exactly once. Generic and synthetic history remain unchanged. Normal routing/failover remains available; successful alternate output records the alternate's identity. Requests and retries do not mutate durable rows or reuse another candidate's projection.
+Before canonical request serialization, hash, measurement and admission, each
+Responses candidate compares every private row's producer independently.
+Different identity omits a whole `reasoning` object with its own
+`encrypted_content` property, including that item's summary; equal identity
+does not omit it. Independently of account identity, a native
+`resolve_workspace_url` function call keeps its original encoded arguments only
+if the entire encoding is a JSON object with exactly one string member whose
+decoded name is `url` and whose decoded value is a syntactically admitted
+filesystem locator. Valid JSON whitespace and escapes survive exactly. Any
+other shape, including duplicate or escape-equivalent keys hidden by parsing,
+or a rejected locator gets `{"url":"[OMITTED_WORKSPACE_URL]"}` as the outbound
+argument string. No other fields are replaced: coexisting native assistant text,
+call names and IDs, other native items and the matching result retain their order
+and pairing without duplicating the marked mate. Generic and synthetic history
+retain their normal projection. Normal routing/failover remains available;
+successful alternate output records the alternate's identity. Requests and retries
+do not mutate durable rows or reuse another candidate's projection.
 
 Before accepting a completion, the attempt refuses an exact nonempty active
 credential match in indivisible native replay material or selected executable
@@ -3210,8 +3231,10 @@ the selected serialization and assembled visible text for native replay, and
 raw argument strings and individually decodable JSON string tokens in the
 argument encoding, even in malformed input. No syntax error alone establishes a
 match. Refusal is `provider_protocol_error` with one failed exchange and no
-accepted call, assistant row or replay mate; no tool runs. Accepted native
-material retains the original replay contract without patching or dropping items.
+accepted call, assistant row or replay mate; no tool runs. This acceptance
+check is independent of the later account-based reasoning omission and resolver
+argument projection. Accepted native material is stored without patching or
+dropping items; candidate replay applies the outbound rules above.
 
 Retained private tail rows preserve exact content/producer, including mixed producers.
 Covered bundles follow ordinary summary/declared omission; private bytes/producer
@@ -3532,6 +3555,54 @@ Each segment uses UTF-8 with only URI unreserved characters raw and uppercase pe
 The `cardwork:///` resolver rejects symlink components, including existing ancestors of missing leaves, `.git` and nested `.saivage`, blocked or secret paths, and nonregular file targets. Ordinary names such as `.gitignore` are not rejected by the `.git` rule. Canonical encoding and UTF-8 round trips are required. A filesystem Webfetch save checks both `webfetch` and `write` workspace grants and the destination before any HTTP request without creating directories, then checks both grants and the destination afresh at save time. Commands can still produce names the managed tools cannot address; refusal neither renames nor removes them.
 
 The reusable locator is the complete admitted `path` returned by an ordinary `read`, a whole glob match string, grep match `path`, write `target`, edit `path`, or both `saved_as` and `write.data.target` in a successful Webfetch save. Directory entries are `{name,type}`, not URLs. Metadata-only path text slices, collection JSON fragments, previews and separately projected call arguments carry no whole-locator or precise GC-reference guarantee. These addresses add no operator Files, image or capture-descriptor form; `card:///` remains immutable card version evidence.
+
+### Resolve a workspace URL
+
+`resolve_workspace_url({url:string})` requires its own workspace grant on a bound
+card agent. It takes exactly one case-sensitive filesystem locator and observes
+one existing ordinary file or directory under read-mode admission:
+
+| Locator | Address and authority |
+|---|---|
+| `project:///` | Project directory root or a path within the real project. |
+| `work:///` | The existing work directory root or read-only evidence addressed through it, within the real project. |
+| `system:///` | Filesystem directory root or an admitted path; the target may be outside the project. |
+| `tmp:///<cardId>/<suffix>` | Names the card's tmp area in the caller's project and requires a nonempty suffix and named caller, as for tmp reads. |
+| `cardwork:///<cardId>/…` | Canonical own or peer `public` or `repos` area roots, checkout directories or ordinary descendants in the same project. The named caller must match the selected card anchor. No symlink traversal, checkout-file exception, membership lookup or lazy area creation. |
+
+`record:///` and `card:///` are logical addresses and fail without checking
+their contents or existence. Native paths, `file:`, HTTP(S), other schemes and
+malformed locators fail. In addition to ordinary read containment, the operation
+checks the exact decoded lexical and resolved spellings for protected sources,
+including secret paths, private namespaces, reserved publication names and the
+selected configuration even at a custom path or through an alias. For work
+and tmp, aliases cannot redirect the private-prefix exception to another floor;
+bare `work:///` must resolve to the intended work directory itself. Permitted
+aliases elsewhere in the admitted filesystem are not categorically refused.
+Input components and the native real path must be losslessly representable in
+UTF-8; a replacement character cannot stand for an undecodable filename.
+
+Success data is exactly `{kind:"file",path,directory}` for a file and
+`{kind:"directory",path}` for a directory. Strings are complete absolute real
+native paths; a file's `directory` is its derived parent, not a second selection.
+Missing, inaccessible, blocked and nonordinary targets fail without a partial
+path. A result that would exceed the fixed 32,768-byte successful settlement
+envelope limit (measured in UTF-8) also fails rather than returning a slice.
+This retained `observational_query` reads metadata only: it does not
+list, read contents, write, start a process or access the network. A subsequent
+authorized command must pass the returned strings as quoted literal data, not
+paste them as shell syntax. Resolution neither grants further access nor
+establishes later existence or permission.
+
+For a selected call that fails the strict argument schema, the result is
+`rejected_before_execution` with `Tool arguments do not match the selected tool schema.`
+The executor is not entered. Outbound invocation views and failed-provider
+diagnostics preserve a syntactically admitted filesystem slot verbatim subject
+to existing secret handling, replace a rejected slot with
+`[OMITTED_WORKSPACE_URL]`, and suppress malformed argument containers rather
+than echoing extras. Primary and summarizer argument projections use
+`{"url":"[OMITTED_WORKSPACE_URL]"}` for rejected input. Canonical call and result
+rows are not rewritten.
 
 ### Process results at actual primary use
 
@@ -4413,10 +4484,11 @@ Mapping/object forms and malformed members fail selected-YAML validation as a co
 
 ### Shipped project completion and profile graphs
 
-The six registered system templates are `classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop` and `newloop2`; `classic-typed` is the registry default for omitted `card_types` and the non-native bundled prompt root. Each template is materialized whole by fresh `saivage init --profile <name>`, or the default when the profile is omitted; `classic-git` alone requires explicit provisioning and commissioning rather than supplying a default effective config. Hand-authored inputs relying on omission or fallback can resolve differently or fail under a new release; this does not certify retained-state adoption. Newloop2 owns a different explicit review loop, not the original three typed profiles' identical configuration.
+The six registered system templates are `classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop` and `newloop2`; `classic-typed` is the registry default for omitted `card_types` and the non-native bundled prompt root. Each template is materialized whole by fresh `saivage init --profile <name>`, or the default when the profile is omitted; `classic-git` alone requires explicit provisioning and commissioning rather than supplying a default effective config. Hand-authored inputs relying on omission or fallback can resolve differently or fail under a new release; this does not certify retained-state adoption. Newloop2 owns a different explicit review loop from the other three typed profiles.
 All are complete definitions containing `project`, `goal`, `architecture`, `code`, `test`, `doc`, `data`, `research`, and `ops`, in that declaration order.
-`paad-typed` reuses classic-typed's immutable configuration exactly: graphs, outcomes, ordered tools/routes, record initialization and prompt declarations/retention are identical. Its independent physical tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). Existing-config init preserves YAML, prompts and marker, never upgrading or switching profiles. Later adoption requires separately authorized stopped reconciliation and independent identity/format compatibility assessment.
-`newloop` directly reuses the same frozen typed configuration, including named agents, ordered tools/routes, child permissions, record initialization/feeding and generated result contracts. Its independent tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
+`paad-typed` and `newloop` directly reuse the frozen unextended `CLASSIC_TYPED_BASE_CONFIG`. The default `classic-typed` adds a standalone workspace-only `resolve_workspace_url` grant immediately after `read` for Planner, Executor and Reviewer. No other shipped profile adds it, `read` does not imply it, and there is no global binding. Graphs, outcomes, route order, record initialization and prompt declarations/retention are unchanged by this grant split. Existing-config init preserves YAML, prompts and marker, never upgrading or switching profiles. Later adoption requires separately authorized stopped reconciliation and independent identity/format compatibility assessment.
+
+The independent `paad-typed` tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). The independent `newloop` tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
 
 Newloop's operating policy connects critical interpretation of accepted intent, appropriate design, progressive planning, delivery and evidence-grounded assessment for code **or other assets**. These are existing-node responsibilities, not mandatory stages/documents. Planner examines relevant facts and premises, resolves ordinary choices autonomously, details the next coherent slice while retaining the full remainder, and executes the plan through direct children—not delivery edits/builds/tests. Architecture or research children may inform implementation when useful. Meaningful returns distinguish execution mistakes, plan gaps, design faults and requirement decisions; correction goes to the actual owner and revisits a faulty premise rather than reopening unchanged work. Necessary out-of-authority decisions use truthful BLOCKED with evidence, impact, options and the decision needed. Parent direction cannot amend a child's accepted brief; requirement changes reach the actual requirement owner through supported operations. A failed tactic is not automatic objective failure, but conclusive failure and evidenced exhaustion remain honest boundaries; uncertain effects never justify replay, and refusal recovery follows the check, retry, then cancel-and-recreate policy without circumventing security or admission limits.
 

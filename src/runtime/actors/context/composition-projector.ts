@@ -29,6 +29,7 @@ import { validateProcessToolResult } from '../../../contracts/index.js';
 import { selectLatestContextBlocks, type ContextEvidence } from './context-blocks.js';
 import { sha256Hex } from '../../../schemas/index.js';
 import { type ContextBlock } from '../../../contracts/index.js';
+import { projectWorkspaceUrlArgumentsForModel } from '../../../redaction/index.js';
 import {
   classifyConversationRowPolicy,
   settledToolBundlePolicy,
@@ -226,7 +227,7 @@ export function composeContextProjection(args: {
       continue;
     }
     if (policy.kind === 'tool_exchange') {
-      primary.push({ origin: 'canonical', row, semantic: 'direct' });
+      primary.push({ origin: 'canonical', row: projectWorkspaceUrlCall(row), semantic: 'direct' });
       if (row.kind === 'tool_result') {
         const identity = requireToolResultIdentity(row);
         const bundle = settledBundles.get(loggedToolCallKey(identity));
@@ -294,6 +295,14 @@ export function composeContextProjection(args: {
     refusalNoticeMessageId: refusalNoticeId(selection, args.effectiveHistory),
     summarizer: Object.freeze(summarizer),
   });
+}
+
+function projectWorkspaceUrlCall(row: AgentMessage): AgentMessage {
+  if (row.kind !== 'tool_call' || row.tool !== 'resolve_workspace_url') return row;
+  const content = JSON.parse(row.content);
+  const { arguments: encoded } = parseToolCallMessageForModel(content);
+  content.tool_calls[0].function.arguments = projectWorkspaceUrlArgumentsForModel(encoded);
+  return { ...row, content: JSON.stringify(content) };
 }
 
 export function providerConversationFromComposedContext(
@@ -481,7 +490,10 @@ function groupSettledToolBundles(rows: readonly AgentMessage[]): Map<string, Set
         call,
         result: row,
         policy: settledToolBundlePolicy(call, row),
-        callArguments: embedded.arguments,
+        callArguments:
+          embedded.name === 'resolve_workspace_url'
+            ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
+            : embedded.arguments,
         responsesPrivateMessageId: call.provider_projection?.private_message_id ?? null,
       }),
     );

@@ -431,6 +431,41 @@ describe('bounded repeated-event rule', () => {
 });
 
 describe('tool bundle indivisibility', () => {
+  it('projects resolver arguments into both model audiences after pairing the original rows', () => {
+    const tool = 'resolve_workspace_url';
+    const sentinel = 'synthetic-composition-workspace-private';
+    const locator = 'project:///space%20%2A%3F%23%25.txt';
+    const success = '{"success":true,"data":{"kind":"file","path":"/fixture/space *?#%.txt","directory":"/fixture"}}';
+    const failure = '{"success":false,"error":"Workspace URL rejected."}';
+    const safeArgs = '{"url":"[OMITTED_WORKSPACE_URL]"}';
+    const template = { ...OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, settledAudience: 'primary_and_summarizer' } as const;
+    for (const [encoded, expected, result] of [
+      [JSON.stringify({ url: locator }), JSON.stringify({ url: locator }), success],
+      [JSON.stringify({ url: `https://reader:${sentinel}@example.test/?q=${sentinel}` }), safeArgs, failure],
+      [JSON.stringify({ url: { nested: sentinel } }), safeArgs, failure],
+      [JSON.stringify({ url: locator, [sentinel]: true }), safeArgs, failure],
+      [JSON.stringify([sentinel]), safeArgs, failure],
+      [`{"url":"${sentinel}"`, safeArgs, failure],
+    ]) {
+      const call = callRow(INPUT_A, 'resolver-call', tool, template, encoded);
+      const settled = resultRow(INPUT_A, 'resolver-call', tool, result, template,
+        result === success ? { kind: 'observational_query', observedSha256: sha256Hex(result) } : undefined);
+      const original = JSON.stringify([call, settled]);
+      const composed = compose([call, settled]);
+      const primary = providerConversationFromComposedContext(composed).messages.slice(-2);
+      expect(primary[0]).toMatchObject({ id: call.id, tool_call_id: 'resolver-call' });
+      expect(JSON.parse(primary[0]!.content).tool_calls[0].function).toEqual({ name: tool, arguments: expected });
+      expect(primary[1]).toEqual(settled);
+      expect(composed.summarizer).toMatchObject([{
+        kind: 'settled_tool_bundle',
+        identity: { session_id: SESSION, source_input_id: INPUT_A, tool_call_id: 'resolver-call' },
+        toolName: tool, callArguments: expected, resultContent: result,
+      }]);
+      expect(JSON.stringify([primary, composed.summarizer])).not.toContain(sentinel);
+      expect(JSON.stringify([call, settled])).toBe(original);
+    }
+  });
+
   it('projects one indivisible settled bundle and keeps an unmatched final call visible but uncoverable', () => {
     const resultContent = JSON.stringify({ success: true, data: { card: 'a' } });
     const observed = createHash('sha256').update(resultContent, 'utf8').digest('hex');

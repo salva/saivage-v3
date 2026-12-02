@@ -112,7 +112,9 @@ function runCopySystemTemplatePromptsTest() {
       expectThrows(() => check({ templates: [] }), /requires system template/u);
       const changed = copyTemplate(name, `${name}-config-drift`);
       changed.config.agents.executor.capabilities.grants.reverse();
-      expectThrows(() => check({ templates: [resolveSystemTemplate('classic-typed'), changed] }), /configuration differs/u);
+      expectThrows(() => check({ templates: [changed] }), /configuration differs/u);
+      changed.config = structuredClone(resolveSystemTemplate('classic-typed').config);
+      expectThrows(() => check({ templates: [changed] }), /configuration differs/u);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

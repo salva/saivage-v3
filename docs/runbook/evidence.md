@@ -341,6 +341,17 @@ Webfetch save checks both the `webfetch` and `write` grants before the request
 and again at save time. Native text access does not widen patch, `view_image`
 or authenticated operator Files authority.
 
+When a card agent with the separate `resolve_workspace_url` grant needs a
+native path for an independently authorized command, the tool can resolve the
+whole admitted workspace URL rather than guessing its on-disk layout. A file
+result gives `path` and its parent `directory`; a directory result gives only
+`path`. For Bash, treat each returned string as literal data: pass it as one
+single-quoted argument, representing an embedded apostrophe with `'\''`.
+The result is not already shell-escaped. It grants no command, read or write
+permission and does not establish that the target still exists when used.
+`record:///` and `card:///` are logical evidence addresses, not input to this
+filesystem workflow.
+
 These are mutable workspace addresses, not immutable evidence selectors. A read
 observes the bytes at that time; another granted writer can change them, and
 ordinary work GC rules still apply. A receipt or status reference does not

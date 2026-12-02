@@ -298,6 +298,8 @@ export const readRecordVersionInputSchema = z
   })
   .strict();
 
+export const resolveWorkspaceUrlInputSchema = z.object({ url: z.string() }).strict();
+
 export const readWorkspaceInputSchema = z
   .object({
     path: z.string(),

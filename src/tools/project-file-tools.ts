@@ -36,6 +36,7 @@ import {
   resolveScopedPath,
   resolveAgentReadPath,
   resolveLexicalImagePath,
+  resolveWorkspaceUrlPath,
   visitScopedFiles,
   type VfsResolved,
 } from '../workspace/index.js';
@@ -48,6 +49,7 @@ import {
   globWorkspaceInputSchema,
   grepWorkspaceInputSchema,
   type readWorkspaceInputSchema,
+  type resolveWorkspaceUrlInputSchema,
   settledSuccessBytes,
 } from '../contracts/index.js';
 import { ToolArgumentValidationError } from './invocation.js';
@@ -413,6 +415,18 @@ export function readWorkspaceImageSource(
   if (bytes.length > maxBytes)
     throw toolInputError('Image source exceeds 32 MiB; generate a smaller source.');
   return { bytes, sourcePath: displayPathForResolved(ctx.projectRoot, resolved) };
+}
+
+export function resolveWorkspaceUrl(
+  ctx: WorkspaceContentContext,
+  { url }: z.infer<typeof resolveWorkspaceUrlInputSchema>,
+): ReturnType<typeof resolveWorkspaceUrlPath> {
+  const context = vfsCtx(ctx, 'resolve_workspace_url');
+  assertWorkspaceAuthority(ctx, ['resolve_workspace_url']);
+  const data = resolveWorkspaceUrlPath({ ...context, selectedConfigPath: ctx.selectedConfigPath }, url);
+  if (utf8ByteLength(settledSuccessBytes(data)) > DISCOVERY_RESPONSE_MAX_BYTES)
+    throw toolInputError('Workspace resolution exceeds the response byte limit.');
+  return data;
 }
 
 type GlobProjectParams = z.input<typeof globWorkspaceInputSchema>;

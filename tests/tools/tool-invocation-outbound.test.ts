@@ -52,6 +52,7 @@ it('projects the Webfetch URL and save location independently of admission in co
 
 it.each([
   ['webfetch', '[Invalid Webfetch input suppressed]'],
+  ['resolve_workspace_url', '[Invalid workspace URL input suppressed]'],
   ['mcp_server_register', '[Invalid MCP connection input suppressed]'],
   ['mcp_server_replace', '[Invalid MCP connection input suppressed]'],
 ])('omits nonobject and broken %s argument containers without exposing their contents', (toolName, expected) => {
@@ -63,6 +64,32 @@ it.each([
   }
   const broken = { shape: 'call-row' as const, identity: callIdentity(toolName), arguments: '{"connection":"inert-private-argument"' };
   expect(projectToolInvocation(broken)).toEqual({ ...broken, arguments: expected });
+});
+
+it('projects only the resolver URL slot and leaves the observed native path exact', () => {
+  const toolName = 'resolve_workspace_url';
+  const sentinel = 'synthetic-workspace-private-component';
+  const locator = 'cardwork:///project/public/space%20%2A%3F%23%25.txt';
+  const directory = '/fixture/private path';
+  const result = { success: true as const, data: { kind: 'file', path: `${directory}/space *?#%.txt`, directory } };
+  const omitted = { url: '[OMITTED_WORKSPACE_URL]' };
+  for (const [args, expected] of [
+    [{ url: locator }, { url: locator }],
+    [{ url: `https://fixture:${sentinel}@example.test/?q=${sentinel}#${sentinel}` }, omitted],
+    [{ url: `record:///brief.md?${sentinel}` }, omitted],
+    [{ url: `project:///${sentinel}%ZZ` }, omitted],
+    [{ url: { nested: sentinel } }, omitted],
+    [{ url: locator, [sentinel]: true }, '[Invalid workspace URL input suppressed]'],
+    [{ [sentinel]: locator }, '[Invalid workspace URL input suppressed]'],
+  ] as const) {
+    const complete = { shape: 'complete' as const, identity: identity(toolName), arguments: args, result };
+    for (const output of [projectToolInvocation(complete), projectLiveToolInvocation(complete)])
+      expect(output).toEqual({ ...complete, arguments: expected });
+    const call = { shape: 'call-row' as const, identity: callIdentity(toolName), arguments: JSON.stringify(args) };
+    const projected = projectToolInvocation(call);
+    expect(projected).toEqual({ ...call, arguments: typeof expected === 'string' ? expected : JSON.stringify(expected) });
+    expect(JSON.stringify(projected)).not.toContain(sentinel);
+  }
 });
 
 it('still projects cardwork call locations separately from an exact settled result receipt', () => {
@@ -167,6 +194,7 @@ const validArguments: Record<KnownToolInvocationName, unknown> = {
   diff_card_versions: { card_id: 'card-a', from_version: 1, to_version: 2 },
   read_record_version: { card_id: 'card-a', record_name: 'status.md', version: 1, byte_offset: 0 },
   read: { path: 'project:///notes', position: { kind: 'text', byte_offset: 0 } },
+  resolve_workspace_url: { url: 'project:///space%20%23notes' },
   write: { path: 'project:///notes', content: marker },
   edit: { path: 'project:///notes', old_string: marker, new_string: marker, replace_all: false },
   glob: { directory: 'project:///', pattern: marker, max_results: 1 },

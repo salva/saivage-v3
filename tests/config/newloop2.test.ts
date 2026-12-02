@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { CLASSIC_TYPED_BASE_CONFIG } from '../../src/config/system-templates/classic-typed/template.js';
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import {
   compileProjectWorkflows,
@@ -19,7 +20,7 @@ const compiled = compileProjectWorkflows(
 );
 describe('newloop2 standalone compiled declarations', () => {
   it('owns an independent deeply frozen graph without changing shared grants, routes or OFF policy', () => {
-    const typed = resolveSystemTemplate('classic-typed').config;
+    const typed = CLASSIC_TYPED_BASE_CONFIG;
     expect(template.config).not.toBe(typed);
     const { card_types: _new, ...globals } = template.config;
     const { card_types: _old, ...oldGlobals } = typed;

@@ -7,7 +7,7 @@ import { cardHeadFile, cardPublicWorkRoot, cardRecordHeadFile, cardReposWorkRoot
 import { cardAgentSessionId } from '../../src/schemas/index.js';
 import { resolveScopedPath } from '../../src/workspace/vfs.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
-import { readProject, globProject, grepProject, writeProject, editProject, applyProjectPatch, readWorkspaceImageSource, type WorkspaceContext, type WorkspaceContentContext } from '../../src/tools/project-file-tools.js';
+import { readProject, globProject, grepProject, writeProject, editProject, applyProjectPatch, readWorkspaceImageSource, resolveWorkspaceUrl, type WorkspaceContext, type WorkspaceContentContext } from '../../src/tools/project-file-tools.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import type { DirectObjectAuthority } from '../../src/tools/direct-object-authority.js';
 import { testWorkspaceAuthority, UNUSED_CARD_RECORD_MUTATIONS } from '../helpers/capability-grants.js';
@@ -38,6 +38,49 @@ function cardWorkspace(projectRoot: string, cardId: string): WorkspaceContentCon
 }
 
 describe('workspace direct-object consumption and effects', () => {
+  it('resolves an exact peer path only with its own selected card workspace grant', async () => {
+    const { root, cards, child } = fixture();
+    const name = 'resolve_workspace_url';
+    const directory = cardPublicWorkRoot(root, child.id);
+    const path = join(directory, "a b*'$.txt");
+    const args = { url: `cardwork:///${child.id}/public/a%20b%2A%27%24.txt` };
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(path, 'not a result field');
+    const reference = resolveRuntimeTool('card', name, [{ kind: 'workspace' }]);
+    const sessionId = cardAgentSessionId('executor', 'project');
+    const runtime = {
+      scope: 'card' as const, projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+      store: cards, cardId: 'project', agentName: 'executor' as const, sessionId,
+      recordMutations: UNUSED_CARD_RECORD_MUTATIONS,
+      childCreationTypes: new Set<string>(), childActivationTypes: new Set<string>(),
+      cardTypeVocabulary: cards.workflows.cardTypeVocabulary,
+      parentControl: {} as never, notifyCard: () => { throw new Error('Unexpected notification'); },
+      processRunner: {} as never, mcpToolInvocation: {} as never,
+    };
+    const surface = new BoundAgentToolSet([reference]).bind(runtime);
+    expect([...surface.tools.keys()]).toEqual([name]);
+    expect(surface.tools.get(name)!.inputSchema.safeParse({ ...args, path }).success).toBe(false);
+    const invocation = testLlmToolInvocationContext({ sessionId, toolName: name });
+    expect(await invokeTestTool(surface, name, args, undefined, invocation)).toEqual({
+      success: true, data: { kind: 'file', path, directory },
+    });
+    expect(await invokeTestTool(surface, name, { url: 'cardwork:///card-z/public/missing.txt' }, undefined, invocation)).toEqual({
+      success: false, error: 'Workspace path does not exist.',
+    });
+    expect(existsSync(cardWorkRoot(root, 'card-z'))).toBe(false);
+
+    const readOnly = new BoundAgentToolSet([resolveRuntimeTool('card', 'read', [{ kind: 'workspace' }])]).bind(runtime);
+    expect(await invokeTestTool(readOnly, name, args, undefined, invocation)).toMatchObject({
+      success: false, error: expect.stringContaining('Unsupported tool'),
+    });
+    expect(() => resolveRuntimeTool('card', name, [{ kind: 'record', scopes: ['self'], patterns: ['*'] }]))
+      .toThrow(/does not support record/);
+    expect(() => resolveWorkspaceUrl({
+      ...cardWorkspace(root, 'project'),
+      authority: { anchorCardId: child.id, tools: [reference] },
+    }, args)).toThrow(/caller's card binding/);
+  });
+
   it('hands off the exact original sibling patch receipt and applies its literal text through bound tools', async () => {
     const { root, cards, child: author } = fixture();
     const verifier = cards.create({ parent: 'project', type: 'goal', title: 'Verifier', bootstrap_content: 'Verify the patch', created_by: 'analyst', depends_on: [] });

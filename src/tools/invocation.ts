@@ -285,7 +285,7 @@ export async function invokeTool(
     if (!parsed.success)
       return syntheticToolSettlement(
         'rejected_before_execution',
-        context.kind === 'external'
+        context.kind === 'external' || name === 'resolve_workspace_url'
           ? 'Tool arguments do not match the selected tool schema.'
           : parsed.error.message,
       );

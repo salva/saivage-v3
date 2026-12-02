@@ -11,9 +11,10 @@ the real Executor correction participant on every type. Selected role overrides
 must retain the `native-source` (card) or `native-global` capability include.
 
 Registered profiles are `classic`, `classic-typed` (default), `paad-typed`,
-`classic-git`, `newloop` and `newloop2`. The original three typed profiles share the exact frozen
-configuration, including graphs, agents, tools, routes, records and permissions;
-PAAD and newloop select independent prompt closures with their own adapted guidance;
+`classic-git`, `newloop` and `newloop2`. `paad-typed` and `newloop` share the
+frozen `CLASSIC_TYPED_BASE_CONFIG` and select independent prompt closures with
+their own adapted guidance. The default `classic-typed` uses the same typed
+declarations but adds the three `resolve_workspace_url` grants described below;
 cross-profile byte or path equality is not required. Newloop applies critical intent examination, progressive
 planning and evidence-grounded quality assessment to code or other assets, not a
 new workflow format or enforced quality guarantee. All except provision-required
@@ -600,6 +601,7 @@ writer eligibility from these same compiled tools; creation derives from
 | `read_record_version` | record owner/name, including accepted history |
 | `read`, `glob`, `grep`, `write`, `edit` | logical record URL → record; ordinary file → workspace |
 | `apply_patch`, `view_image` | workspace only; patch admits all destinations before effects |
+| `resolve_workspace_url` | workspace only; card-bound read-mode filesystem observation, no record clause or effect authority |
 | `create_card`, `reorder_child` | existing parent, implicit self for Planner, explicit for Analyst; child IDs/dependencies are references |
 | `edit_card`, `activate_card`, `reopen_card`, `cancel_card`, `delete_card` | selected card; every supplied deletion root must qualify; functional binding/lifecycle rules still narrow availability |
 | `queue_notification` | explicit card; designated recipient and urgency rules remain |
@@ -607,6 +609,14 @@ writer eligibility from these same compiled tools; creation derives from
 | `webfetch` | optional record/workspace save target; omit resources for no-save-only fetch |
 | Runtime/control/config/navigation, process/shell, global evidence/session observations, websearch, skill/retrieval, MCP and quality tools | targetless here; omit resources; existing owning restrictions remain |
 | `emit_result`, configured actions, hooks, internal publishers | not ordinary agent grants; their explicit framework owners remain |
+
+The default `classic-typed` source selects `resolve_workspace_url` immediately
+after `read` for Planner, Executor and Reviewer. No other bundled profile
+selects it, and global agents cannot select it. To opt in for a card agent in an
+existing explicit configuration, add a separate entry under that card agent's
+`capabilities.grants`: `{tools: [resolve_workspace_url], resources: [{kind: workspace}]}`.
+Selecting `read` does not select the resolver, and initializing an existing
+configuration does not add the grant.
 
 Webfetch selection permits no-save requests; a save needs both Webfetch's destination
 clause and selected `write` on that destination, checked before network and freshly

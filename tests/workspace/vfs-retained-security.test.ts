@@ -19,7 +19,7 @@ jest.unstable_mockModule('node:fs/promises', () => ({
 }));
 
 const { CardService, initProjectTree } = await import('../helpers/canonical-project.js');
-const { displayPathForResolved, listScopedPath, resolveAgentReadPath, resolveScopedPath, visitFiles, visitScopedFiles } = await import('../../src/workspace/vfs.js');
+const { displayPathForResolved, listScopedPath, resolveAgentReadPath, resolveScopedPath, resolveWorkspaceUrlPath, visitFiles, visitScopedFiles } = await import('../../src/workspace/vfs.js');
 const { authorizeWriteProject, editProject, globProject, grepProject, readProject: readWithObservations, writeProject } = await import('../../src/tools/project-file-tools.js');
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
 const readProject = async (...args: Parameters<typeof readWithObservations>) => (await readWithObservations(...args)).data;
@@ -41,6 +41,104 @@ function systemUrl(absolutePath: string): string {
 }
 
 describe('workspace VFS and project-file security', () => {
+  it('only exempts the intended work and tmp floors, including when the project root is an alias', () => {
+    const root = mkdtempSync(join(tmpdir(), 'workspace-resolution-floors-'));
+    roots.push(root);
+    const project = join(root, 'project');
+    const outside = join(root, 'outside');
+    const privateRoot = join(project, '.saivage/cards');
+    const work = join(project, '.saivage/work');
+    const tmp = join(work, 'cards/card-b/tmp');
+    const aliasRoot = join(root, 'project-alias');
+    for (const dir of [privateRoot, outside]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(privateRoot, 'state'), 'synthetic private state');
+    writeFileSync(join(project, 'ordinary'), 'ordinary project bytes');
+    symlinkSync(project, aliasRoot);
+    const ctx = {
+      projectRoot: aliasRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, fail,
+      agent: { cardId: 'card-a', agentName: 'executor' as const },
+    };
+    symlinkSync(outside, work);
+    expect(() => resolveWorkspaceUrlPath(ctx, 'work:///')).toThrow(/blocked/);
+    rmSync(work);
+    symlinkSync(privateRoot, work);
+    for (const url of ['work:///', 'work:///state'])
+      expect(() => resolveWorkspaceUrlPath(ctx, url)).toThrow(/blocked/);
+    rmSync(work);
+    mkdirSync(join(tmp, '..'), { recursive: true });
+    symlinkSync(privateRoot, tmp);
+    expect(() => resolveWorkspaceUrlPath(ctx, 'tmp:///card-b/state')).toThrow(/blocked/);
+    rmSync(tmp);
+    mkdirSync(tmp);
+    writeFileSync(join(tmp, 'temporary'), 'ordinary tmp');
+    symlinkSync(join(project, 'ordinary'), join(tmp, 'allowed-alias'));
+    symlinkSync(join(project, 'ordinary'), join(work, 'allowed-alias'));
+    symlinkSync(join(privateRoot, 'state'), join(tmp, 'private-alias'));
+    expect(() => resolveWorkspaceUrlPath(ctx, 'tmp:///card-b/private-alias')).toThrow(/blocked/);
+    expect(resolveWorkspaceUrlPath(ctx, 'project:///')).toEqual({ kind: 'directory', path: project });
+    expect(resolveWorkspaceUrlPath(ctx, 'work:///')).toEqual({ kind: 'directory', path: work });
+    expect(resolveWorkspaceUrlPath(ctx, 'tmp:///card-b/temporary')).toEqual({
+      kind: 'file', path: join(tmp, 'temporary'), directory: tmp,
+    });
+    for (const url of ['work:///allowed-alias', 'tmp:///card-b/allowed-alias'])
+      expect(resolveWorkspaceUrlPath(ctx, url)).toEqual({
+        kind: 'file', path: join(project, 'ordinary'), directory: project,
+      });
+  });
+
+  it('uses the ordinary cardwork component rules for own and peer paths, not a checkout-file or link exception', () => {
+    const root = mkdtempSync(join(tmpdir(), 'workspace-resolution-cardwork-'));
+    roots.push(root);
+    const project = join(root, 'project');
+    const aliasRoot = join(root, 'project-alias');
+    const ownPublic = cardPublicWorkRoot(project, 'card-a');
+    const peerRepos = cardReposWorkRoot(project, 'card-b');
+    const peerPublic = cardPublicWorkRoot(project, 'card-b');
+    for (const path of [ownPublic, peerRepos, peerPublic])
+      mkdirSync(path, { recursive: true });
+    symlinkSync(project, aliasRoot);
+    writeFileSync(join(peerRepos, 'not-a-checkout'), 'ordinary bytes');
+    writeFileSync(join(ownPublic, 'own'), 'ordinary bytes');
+    symlinkSync(join(ownPublic, 'own'), join(peerPublic, 'leaf'));
+    symlinkSync(ownPublic, join(peerRepos, 'linked-checkout'));
+    const authority = testWorkspaceAuthority('card-a');
+    const image = authority.tools.find(({ name }) => name === 'view_image')!;
+    const ctx = {
+      projectRoot: aliasRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, fail,
+      agent: { cardId: 'card-a', agentName: 'executor' as const },
+      selection: { tool: 'resolve_workspace_url', authority: {
+        ...authority, tools: [{ ...image, name: 'resolve_workspace_url' }],
+      } },
+    };
+    expect(resolveWorkspaceUrlPath(ctx, 'cardwork:///card-a/public/own')).toEqual({
+      kind: 'file', path: join(ownPublic, 'own'), directory: ownPublic,
+    });
+    expect(resolveWorkspaceUrlPath(ctx, 'cardwork:///card-b/public')).toEqual({ kind: 'directory', path: peerPublic });
+    for (const url of ['cardwork:///card-b/repos/not-a-checkout', 'cardwork:///card-b/repos/linked-checkout/own', 'cardwork:///card-b/public/leaf'])
+      expect(() => resolveWorkspaceUrlPath(ctx, url)).toThrow(/ordinary directories and files/);
+  });
+
+  (process.platform === 'linux' ? it : it.skip)('refuses lossy real target and project anchor bytes despite a replacement-character decoy', () => {
+    const root = mkdtempSync(join(tmpdir(), 'workspace-resolution-real-bytes-'));
+    roots.push(root);
+    const invalid = (prefix: string) => Buffer.concat([Buffer.from(join(root, prefix)), Buffer.from([0xff])]);
+    writeFileSync(invalid('real-'), 'unrepresentable');
+    writeFileSync(join(root, 'real-�'), 'distinct decoy');
+    symlinkSync(invalid('real-'), join(root, 'ordinary-alias'));
+    const ctx = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, fail };
+    for (const url of ['project:///ordinary-alias', systemUrl(join(root, 'ordinary-alias'))])
+      expect(() => resolveWorkspaceUrlPath(ctx, url)).toThrow(/^Workspace path is not representable as UTF-8\.$/);
+    expect(resolveWorkspaceUrlPath(ctx, 'project:///real-%EF%BF%BD')).toEqual({
+      kind: 'file', path: join(root, 'real-�'), directory: root,
+    });
+
+    mkdirSync(invalid('anchor-'));
+    mkdirSync(join(root, 'anchor-�'));
+    symlinkSync(invalid('anchor-'), join(root, 'anchor-alias'));
+    const aliasCtx = { ...ctx, projectRoot: join(root, 'anchor-alias') };
+    expect(() => resolveWorkspaceUrlPath(aliasCtx, 'project:///')).toThrow(/^Workspace path is not representable as UTF-8\.$/);
+  });
+
   it('keeps peer writes inside ordinary target destinations without granting legacy aliases', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cardwork-authored-destinations-'));
     roots.push(root);

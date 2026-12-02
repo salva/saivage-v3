@@ -65,6 +65,29 @@ const classifiedProjector: ToolInvocationProjector = (input) => {
 };
 
 describe('canonical conversation outbound row projection', () => {
+  it('folds resolver calls without exposing rejected URL bytes and leaves exact results intact', () => {
+    const tool = 'resolve_workspace_url';
+    const sentinel = 'synthetic-canonical-workspace-secret';
+    const locator = 'project:///space%20%2A%3F%23%25.txt';
+    const resultContent = canonicalJson({ success: true, data: { kind: 'file', path: '/fixture/space *?#%.txt', directory: '/fixture' } });
+    for (const [encoded, expected] of [
+      [JSON.stringify({ url: locator }), JSON.stringify({ url: locator })],
+      [JSON.stringify({ url: `https://reader:${sentinel}@example.test/?private=${sentinel}` }), '{"url":"[OMITTED_WORKSPACE_URL]"}'],
+      [JSON.stringify({ url: { nested: sentinel } }), '{"url":"[OMITTED_WORKSPACE_URL]"}'],
+      [JSON.stringify([sentinel]), '[Invalid workspace URL input suppressed]'],
+      [`{"url":"${sentinel}"`, '[Invalid workspace URL input suppressed]'],
+    ]) {
+      const sourceCall = call({ tool, arguments: encoded });
+      const settled = resultFor(tool, resultContent);
+      const before = JSON.stringify([sourceCall, settled]);
+      const outbound = foldHistoricalConversationRows([sourceCall, settled]);
+      expect(JSON.parse(outbound[0]!.content).tool_calls[0].function).toEqual({ name: tool, arguments: expected });
+      expect(JSON.parse(outbound[1]!.content)).toEqual(JSON.parse(resultContent));
+      expect(JSON.stringify(outbound)).not.toContain(sentinel);
+      expect(JSON.stringify([sourceCall, settled])).toBe(before);
+    }
+  });
+
   it('projects only outward refusal metadata after validating the private row', () => {
     const providerResponse = 'Fixture prose token=ordinary-example';
     const candidate = { provider: 'test', account: 'fixture-account', model: 'fixture-model' };
@@ -635,10 +658,11 @@ function call(
   options: {
     session?: ConversationSessionId;
     arguments?: string;
+    tool?: string;
   } = {},
 ): AgentMessage {
   const toolCallId = 'call-a';
-  const tool = 'webfetch';
+  const tool = options.tool ?? 'webfetch';
   return {
     id: `${source}:tool-call:${toolCallId}`,
     session_id: options.session ?? sessionId,

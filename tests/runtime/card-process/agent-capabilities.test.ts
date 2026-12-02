@@ -68,6 +68,8 @@ describe('compiled direct-object capabilities', () => {
     ['card', 'read_record_version', [{kind:'workspace'}]],
     ['card', 'run_command', [{kind:'card',scopes:['self']}]],
     ['card', 'view_image', [{kind:'record',scopes:['self'],patterns:['*']}]],
+    ['card', 'resolve_workspace_url', [{kind:'record',scopes:['self'],patterns:['*']}]],
+    ['global', 'resolve_workspace_url', [{kind:'workspace'}]],
     ['card', 'get_card', [{kind:'card',scopes:['all'],patterns:['brief.md']}]],
     ['card', 'get_card', [{kind:'card',scopes:['self','self']}]],
     ['card', 'read', [{kind:'record',scopes:['all'],patterns:['../brief.md']}]],
@@ -80,6 +82,7 @@ describe('compiled direct-object capabilities', () => {
   it('distinguishes optional Webfetch destinations from required and targetless tools', () => {
     expect(resolveRuntimeTool('card', 'webfetch').resources).toEqual([]);
     expect(() => resolveRuntimeTool('card','write')).toThrow(/requires resources/);
+    expect(() => resolveRuntimeTool('card','resolve_workspace_url')).toThrow(/requires resources/);
     expect(() => resolveRuntimeTool('card','webfetch',[])).toThrow(/nonempty/);
     expect(() => resolveRuntimeTool('card','websearch',[])).toThrow(/targetless/);
     expect(() => resolveRuntimeTool('card','not_a_tool')).toThrow(/unknown tool/);

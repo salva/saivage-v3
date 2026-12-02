@@ -122,8 +122,10 @@ export interface SourceConstantClaimValue {
 }
 
 export interface ShippedRoleInventoriesClaimValue {
-  templates: string[];
-  agents: Array<{ name: string; tools: string[] }>;
+  groups: Array<{
+    templates: string[];
+    agents: Array<{ name: string; tools: string[] }>;
+  }>;
 }
 
 export interface ProjectorPresenterEqualityClaimValue {

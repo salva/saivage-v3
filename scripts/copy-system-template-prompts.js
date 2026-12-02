@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } fr
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYSTEM_TEMPLATES, materializeSystemTemplate } from '../src/config/system-templates/registry.js';
+import { CLASSIC_TYPED_BASE_CONFIG } from '../src/config/system-templates/classic-typed/template.js';
 import { effectiveSaivageConfigSchema } from '../src/schemas/saivage-config.js';
 import { compileProjectWorkflows } from '../src/runtime/card-process/card-process-config.js';
 import { SYNTHETIC_GIT_PROVISIONING } from './system-template-fixtures.js';
@@ -61,12 +62,9 @@ function assertEqualPaths(actual, expected, message) {
 
 /** Preserve the currently shared functional configuration, including tool order. */
 export function assertPaadTypedConfigurationEquality({ templates = SYSTEM_TEMPLATES } = {}) {
-  const [typed, paad] = ['classic-typed', 'paad-typed'].map((name) => {
-    const template = templates.find((entry) => entry.name === name);
-    if (!template) throw new Error(`PAAD typed configuration requires system template '${name}'.`);
-    return template;
-  });
-  if (JSON.stringify(typed.config) !== JSON.stringify(paad.config)) throw new Error('PAAD typed configuration differs from classic-typed.');
+  const paad = templates.find((entry) => entry.name === 'paad-typed');
+  if (!paad) throw new Error("PAAD typed configuration requires system template 'paad-typed'.");
+  if (JSON.stringify(CLASSIC_TYPED_BASE_CONFIG) !== JSON.stringify(paad.config)) throw new Error('PAAD typed configuration differs from the unextended classic-typed base.');
 }
 
 function assertExactTree(root, closure, templateName) {
@@ -76,12 +74,9 @@ function assertExactTree(root, closure, templateName) {
 
 /** Preserve the currently shared functional configuration, including tool order. */
 export function assertNewloopConfigurationEquality({ templates = SYSTEM_TEMPLATES } = {}) {
-  const [typed, newloop] = ['classic-typed', 'newloop'].map((name) => {
-    const template = templates.find((entry) => entry.name === name);
-    if (!template) throw new Error(`Newloop configuration requires system template '${name}'.`);
-    return template;
-  });
-  if (JSON.stringify(typed.config) !== JSON.stringify(newloop.config)) throw new Error('Newloop configuration differs from classic-typed.');
+  const newloop = templates.find((entry) => entry.name === 'newloop');
+  if (!newloop) throw new Error("Newloop configuration requires system template 'newloop'.");
+  if (JSON.stringify(CLASSIC_TYPED_BASE_CONFIG) !== JSON.stringify(newloop.config)) throw new Error('Newloop configuration differs from the unextended classic-typed base.');
 }
 
 function copyTree(sourceRoot, outputRoot, closure, templateName) {

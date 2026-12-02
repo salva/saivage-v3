@@ -275,6 +275,7 @@ export {
   applyPatchInputSchema,
   editWorkspaceInputSchema,
   readWorkspaceInputSchema,
+  resolveWorkspaceUrlInputSchema,
   websearchInputSchema,
   writeWorkspaceInputSchema,
 } from './builtin-tool-inputs.js';
@@ -326,6 +327,7 @@ export {
 export {
   buildScopedPathUrl,
   parseScopedPathUrl,
+  classifyWorkspaceUrlSyntax,
   buildCardworkUrl,
   parseCardworkUrl,
   encodeCardworkSegment,

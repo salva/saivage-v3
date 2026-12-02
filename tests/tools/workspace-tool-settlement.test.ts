@@ -34,6 +34,51 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('workspace tool settlement', () => {
+  it('settles a selected resolver schema refusal without reflecting a credential-shaped extra key', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'workspace-url-settlement-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const store = new CardService(projectRoot);
+    const sessionId = 'agent:planner:project' as const;
+    const name = 'resolve_workspace_url';
+    const provider = bindToolProvider('workspace', workspaceToolBinders, {
+      ...recordBinding(store), projectRoot, cardId: 'project', agentName: 'planner', store,
+    });
+    const surface = buildInvocationSurfaceFixture('planner', [provider]);
+    const definition = surface.tools.get(name)!;
+    const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
+    const execute = jest.spyOn(definition, 'executor');
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    const inputId = randomUUID();
+    const toolCallId = randomUUID();
+    const sentinel = 'ghp_SYNTHETIC_WORKSPACE_EXTRA_KEY_SENTINEL';
+    const args = { url: 'project:///', [sentinel]: true };
+    const rawArguments = JSON.stringify(args);
+    const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
+    appendLlmTurnToolCallBatch({ projectRoot }, input,
+      { id: toolCallId, type: 'function', function: { name, arguments: rawArguments } }, resultPolicy);
+    const settlement = await invokeToolForLlm(surface, name, args,
+      testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: name }));
+    const facts = appendToolResult({ projectRoot }, {
+      session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
+      tool_name: name, resultPolicy, settlement,
+    });
+    const result = { success: false, error: 'Tool arguments do not match the selected tool schema.' };
+    expect(facts.settlementOrigin).toBe('rejected_before_execution');
+    expect(facts.providerResult).toEqual(result);
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    const reopened = readConversation(projectRoot, sessionId);
+    expect(reopened.unmatchedCall).toBeNull();
+    const [call, settled] = reopened.physicalRows.slice(-2);
+    expect(JSON.parse(call!.content).tool_calls[0].function.arguments).toBe(rawArguments);
+    expect(settled!.context_policy).toMatchObject({ settlement_origin: 'rejected_before_execution' });
+    const outward = [call!, settled!].map(row => projectCanonicalConversationRow(row, projectToolInvocation));
+    expect(JSON.parse(outward[0]!.content).tool_calls[0].function.arguments).toBe('[Invalid workspace URL input suppressed]');
+    expect(JSON.parse(outward[1]!.content)).toEqual(result);
+    expect(JSON.stringify(outward)).not.toContain(sentinel);
+  });
+
   const publicLine = 'apiKey: ordinary-line';
   it.each([
     ['read', { path: 'src/settings.yaml' }, { success: false, error: 'Raw file content is unavailable.' }],

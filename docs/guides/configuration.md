@@ -92,10 +92,10 @@ Run `saivage init --profile NAME` from the fresh target directory, or omit
 | Profile | Choose it for | Difference |
 | --- | --- | --- |
 | `classic` | A simpler first project | Planning/review on project and goal; most leaf types use one execute node |
-| `classic-typed` (default) | Specialized work loops | Typed code/test/research/data/doc/ops and architecture graphs using the ordinary engine |
-| `paad-typed` | The same typed graphs with optional adapted planning guidance | PAAD-adapted role and architecture-review guidance, not new tools, routing or outcomes; [attribution and scope](../architecture/prompts.md#optional-paad-typed-guidance) |
+| `classic-typed` (default) | Specialized work loops | Typed code/test/research/data/doc/ops and architecture graphs; Planner, Executor and Reviewer select `resolve_workspace_url` |
+| `paad-typed` | The same typed graphs with optional adapted planning guidance | Shared unextended typed base, without the default's resolver grants; PAAD-adapted role and architecture-review guidance; [attribution and scope](../architecture/prompts.md#optional-paad-typed-guidance) |
 | `classic-git` | Native source ownership on classic graphs | Requires all four explicit `--git-*` provisioning options and clean-repository commissioning described above; not an OFF-profile toggle |
-| `newloop` | Intent-to-delivery quality for code or other assets | Identical typed configuration; adapted guidance foregrounds critical analysis, progressive planning and substantive assessment; [method and limits](../architecture/prompts.md#optional-newloop-guidance) |
+| `newloop` | Intent-to-delivery quality for code or other assets | Same unextended typed base as `paad-typed`; adapted guidance foregrounds critical analysis, progressive planning and substantive assessment; [method and limits](../architecture/prompts.md#optional-newloop-guidance) |
 | `newloop2` | Explicit early challenge, integrated acceptance and debt decision | Independent nine-type graph, selective reentry, shared native-OFF capabilities; extra goal handoffs, not proven model quality. [Exact loop and limits](../spec/system-specification.md#newloop2-explicit-review-loop) |
 
 All include nine types: project, goal, architecture, code, test, doc, data, research

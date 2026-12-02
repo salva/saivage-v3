@@ -374,7 +374,8 @@ const cardTypes: CardTypesSource = {
   ops: classicRecordContext(simpleExecutionCardType()),
 };
 
-const config = createClassicConfig(cardTypes);
+export const CLASSIC_TYPED_BASE_CONFIG = createClassicConfig(cardTypes);
+const config = createClassicConfig(cardTypes, { resolveWorkspaceUrl: true });
 
 export const CLASSIC_TYPED_TEMPLATE = Object.freeze({
   name: 'classic-typed',

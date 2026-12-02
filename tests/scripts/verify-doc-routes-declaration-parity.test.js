@@ -15,8 +15,9 @@ function interfaceBody(name, source) {
 }
 
 describe('verify-doc-routes.d.ts declaration parity', () => {
-  it('retains both typed semantic tool claims with exact shared-declaration evidence', () => {
+  it('retains typed profile groups and semantic tool claims with exact source evidence', () => {
     const body = interfaceBody('ShippedRoleInventoriesClaimValue', DTS);
+    expect(body).toContain('groups:');
     expect(body).toContain('templates:');
     expect(body).toContain('agents:');
     const result = verifyToolContractDocs({ projectRoot: process.cwd() });

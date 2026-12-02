@@ -8,6 +8,7 @@ import { resolveRecordReadTarget, resolveRecordWriteTarget, scopedPathResolvers,
 import { resolveScopedPath } from '../../src/workspace/vfs.js';
 import { initProjectTree } from '../helpers/canonical-project.js';
 import { saivageWorkRoot } from '../../src/persistence/layout.js';
+import { classifyWorkspaceUrlSyntax, resolveWorkspaceUrlInputSchema } from '../../src/contracts/index.js';
 
 const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -39,6 +40,37 @@ async function expectWorkspaceToolInputError(action: () => unknown): Promise<voi
 }
 
 describe('scoped path resolvers', () => {
+  it('classifies exact workspace URL syntax without path or record admission', () => {
+    for (const scheme of ['project', 'system', 'work'])
+      expect(classifyWorkspaceUrlSyntax(`${scheme}:///`)).toEqual({ kind: 'filesystem', scheme, segments: [] });
+    expect(classifyWorkspaceUrlSyntax('tmp:///card-a/a%2523%3F')).toEqual({
+      kind: 'filesystem', scheme: 'tmp', segments: ['card-a', 'a%23?'],
+    });
+    expect(classifyWorkspaceUrlSyntax('cardwork:///card-a/public/a%20%3F%27')).toEqual({
+      kind: 'filesystem', scheme: 'cardwork',
+      address: { cardId: 'card-a', area: 'public', pathSegments: ["a ?'"] },
+    });
+    expect(classifyWorkspaceUrlSyntax('record:///brief.md?card=project&v=1')).toEqual({ kind: 'logical', scheme: 'record' });
+    expect(classifyWorkspaceUrlSyntax('card:///opaque')).toEqual({ kind: 'logical', scheme: 'card' });
+    for (const raw of [
+      '', 'relative.txt', '/native.txt', 'file:///ordinary', 'https://example.test/a',
+      'constructor:///a', '__proto__:///a', 'Project:///path', 'project://authority/path',
+      'project:////path', 'project:///a/', 'system:///?', 'work:///#', 'project:///%00',
+      'project:///x\0', 'work:///%FF', 'work:///%ZZ', 'project:///\ud800', 'work:///%2E%2E',
+      'system:///%2F', 'tmp:///', 'tmp:///card-a', 'cardwork:///card-a/public/%61',
+      'cardwork:///card-a/public/\ud800', 'cardwork:///card-a/public/%3f',
+    ]) expect(classifyWorkspaceUrlSyntax(raw)).toEqual({ kind: 'invalid' });
+    expect(resolveWorkspaceUrlInputSchema.parse({ url: 'project:///' })).toEqual({ url: 'project:///' });
+    for (const input of [{}, { url: 1 }, { url: { nested: 'project:///' } }, { url: 'project:///', extra: true }])
+      expect(resolveWorkspaceUrlInputSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('does not classify unexpected parser faults as invalid input', () => {
+    const fault = new Error('decoder fault');
+    jest.spyOn(globalThis, 'decodeURIComponent').mockImplementation(() => { throw fault; });
+    expect(() => classifyWorkspaceUrlSyntax('project:///ordinary')).toThrow(fault);
+  });
+
   it.each([resolveRecordReadTarget, resolveRecordWriteTarget])('preserves unexpected parser errors rather than invoking fail', (resolver) => {
     const fault = new Error('decoder fault'); const failSpy = jest.fn(fail);
     jest.spyOn(globalThis, 'decodeURIComponent').mockImplementation(() => { throw fault; });

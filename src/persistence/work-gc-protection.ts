@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { classifyWorkspaceUrlSyntax } from '../contracts/index.js';
 import type { QualityToolBindings } from '../schemas/index.js';
 
 type QualityConfig = NonNullable<
@@ -56,6 +57,13 @@ function* address(
 
 function* callReferences(name: string, args: unknown): Generator<WorkGcReference> {
   switch (name) {
+    case 'resolve_workspace_url': {
+      const { url, ...rest } = object(args);
+      if (typeof url === 'string' && classifyWorkspaceUrlSyntax(url).kind === 'filesystem')
+        yield* address(url, 'locator');
+      yield content(rest);
+      return;
+    }
     case 'read':
     case 'view_image':
     case 'edit':
@@ -116,6 +124,12 @@ function* writeAddress(
 
 function* resultData(tool: string, value: unknown, executed: boolean): Generator<WorkGcReference> {
   switch (tool) {
+    case 'resolve_workspace_url': {
+      const { kind: _kind, path, directory: _directory, ...rest } = object(value);
+      if (executed) yield* address(path, 'native');
+      yield content(rest);
+      return;
+    }
     case 'glob':
     case 'grep': {
       const { matches, ...rest } = object(value);

@@ -342,6 +342,47 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
   });
 }
 
+test('workspace URL resolution remains inert recorded text', async ({ page }) => {
+  const tool = 'resolve_workspace_url';
+  const id = 'workspace-resolution';
+  const url = 'work:///demo%20folder/a%3F%23%24.txt';
+  const directory = '/synthetic/demo  folder';
+  const path = `${directory}/a?#$.txt`;
+  const entries = pair(executor, id, tool, { url }, { success: true, data: { kind: 'file', path, directory } });
+  const inspection = `/agents/${executor}?segment=1`;
+  const filesRequests: string[] = [];
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.startsWith('/api/files/')) filesRequests.push(pathname);
+  });
+  await seedTokenBeforeNavigation(page, 'synthetic-semantic-token');
+  await installOperatorWebSocketShim(page);
+  const rest = await installOperatorRestRoutes(page);
+  await page.route('**/api/agents/*/conversation**', async route => {
+    const requestUrl = new URL(route.request().url());
+    if (decodeURIComponent(requestUrl.pathname.split('/')[3]!) !== executor || !requestUrl.pathname.endsWith('/versions/1')) return route.fallback();
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(
+      parseOperatorResponse('agents.conversationVersions.get', 200, { session_id: executor, version: 1, entry_id: segment, published_at: timestamp, segment_context: null, entries }),
+    ) });
+  });
+
+  await page.goto(inspection);
+  const row = chip(page.locator('.conversation-reading-surface'), id);
+  await expect(row.locator('.tool-chip-status')).toHaveText('Resolution recorded');
+  await expand(row);
+  const request = row.locator('.tool-request .semantic-section');
+  const result = row.locator('.tool-result .semantic-section');
+  await expect(request.getByRole('heading', { name: 'Requested workspace URL' })).toBeVisible();
+  await expect(result.getByRole('heading', { name: 'Recorded workspace resolution' })).toBeVisible();
+  expect(await request.locator('dd').allTextContents()).toEqual([url]);
+  expect(await result.locator('dd').allTextContents()).toEqual(['file', path, directory]);
+  await expect(row.locator('a, .tool-chip-links')).toHaveCount(0);
+  await expect(row.locator('.semantic-section').getByRole('button')).toHaveCount(0);
+  await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === inspection);
+  expect(filesRequests).toEqual([]);
+  expect(rest.unknown).toEqual([]);
+});
+
 test('observed result opens exact Files source preview', async ({ page }) => {
   const path = 'docs/guide.md';
   const excerpt = 'api_key: ordinary-indexed-guide-canary';

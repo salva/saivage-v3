@@ -160,6 +160,31 @@ function readResult(ctx: ResultPresenterContext): ResultPresenterResult {
     ? count(r?.entries ?? r?.records, 'entries') : typeof r?.total_bytes === 'number' ? `${r.total_bytes} source bytes` : 'Content coverage not reported';
   return observed(str(r?.message) || detail, [fields('Returned location and metadata', r, ['path', 'record_url', 'card_id', 'name', 'format', 'state', ['revision', 'Mutable revision'], 'head_id', 'version', 'accepted_version_url', 'committed_at', 'metadata_only', 'is_directory', 'entries_count', 'total_entries', 'size', 'mtime', 'total_bytes', 'too_large', 'max_bytes', 'message']), ...(asRecord(r?.path) ? content('Returned path slice', r?.path) : []), ...content('Recorded content', r?.content), ...page('Directory entries', r?.entries, ['name', 'type']), ...page('Records', r?.records, recordFields), ...readLinePage(r?.lines)], outcome, target);
 }
+const workspaceResolutionPresenter: ToolPresenter = {
+  action: 'Resolve workspace URL',
+  call: (args) => {
+    const url = typeof args.url === 'string' && Object.keys(args).length === 1 ? args.url : 'URL omitted';
+    return {
+      headline: textPart(url, 48),
+      sections: [{ title: 'Requested workspace URL', fields: [{ label: 'URL', parts: textPart(url) }] }],
+    };
+  },
+  result: ({ envelope, dataRecord: data }) => {
+    if (envelope.success === false) return observed('', []);
+    const file = data?.kind === 'file' && typeof data.directory === 'string';
+    const directory = data?.kind === 'directory';
+    if (typeof data?.path !== 'string' || (!file && !directory) || Object.keys(data).length !== (file ? 3 : 2))
+      return observed('', [], 'Presentation unavailable');
+    return observed('', [{
+      title: 'Recorded workspace resolution',
+      fields: [
+        { label: 'Kind', parts: textPart(data.kind) },
+        { label: 'Path', parts: textPart(data.path) },
+        ...(file ? [{ label: 'Parent directory', parts: textPart(data.directory) }] : []),
+      ],
+    }], 'Resolution recorded');
+  },
+};
 function inspection(ctx: ResultPresenterContext): ResultPresenterResult {
   const r = ctx.dataRecord;
   const catalogKey = ({ list_cards: 'cards', get_tree: 'nodes', list_card_versions: 'versions' } as Facts)[ctx.name];
@@ -303,6 +328,7 @@ export const TOOL_PRESENTERS: Readonly<Record<string, ToolPresenter>> = {
   wait_process: { action: 'Wait for process', call: request('wait', ['process_id', 'timeout_ms'], (a) => textPart(a.process_id)), result: processResult },
   kill_process: { action: 'Signal process', call: request('signal', ['process_id'], (a) => textPart(a.process_id)), result: processResult },
   read: { action: 'Read', call: request('read', ['path', 'read_mode', 'metadata_only', 'position', 'response_bytes'], pathTarget), result: readResult },
+  resolve_workspace_url: workspaceResolutionPresenter,
   view_image: { action: 'Inspect image', call: (a) => ({ headline: textPart(pathLabel(a.path)), sections: [{ title: 'Requested image inspection', fields: [{ label: 'path', parts: textPart(a.path) }, { label: 'max dimension', parts: textPart(a.max_dimension === undefined ? 'Local default 1600' : a.max_dimension) }] }] }), result: (ctx) => {
     if (ctx.envelope.success === false) return observed('', [], 'Image snapshot not recorded');
     const r = ctx.dataRecord;

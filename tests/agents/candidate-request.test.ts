@@ -10,6 +10,8 @@ import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import type { MaterializedImage, ProviderConversationItem } from '../../src/contracts/index.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
+import { responsesBundle } from '../helpers/responses-producer-fixture.js';
+import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
 
 const tools: ToolDefinition[] = [
   { type: 'function', function: { name: 'read_file', description: 'Read a file.', parameters: { type: 'object' } } },
@@ -72,6 +74,60 @@ const replayCases = [
 ];
 
 describe('candidate request admission artifact', () => {
+  const nativeSentinel = 'synthetic-native-workspace-private';
+  const rejectedUrl = `https://reader:${nativeSentinel}@example.test/?q=${nativeSentinel}`;
+  const admittedUrl = 'project:///space%20%2A%3F%23%25.txt';
+  const fixedArgs = '{"url":"[OMITTED_WORKSPACE_URL]"}';
+  const exactAdmitted = ' \t{\r\n  "u\\u0072l"\t:\r"project:\\/\\/\\/space\\u002520%2A%3F%23%25.txt"\n}\t\r\n';
+  it.each([
+    ['rejected URL', `{"url":"${rejectedUrl}"}`, fixedArgs],
+    ['nested URL', `{"url":{"nested":"${rejectedUrl}"}}`, fixedArgs],
+    ['malformed JSON', `{"url":"${rejectedUrl}"`, fixedArgs],
+    ['non-object', `["${rejectedUrl}"]`, fixedArgs],
+    ['trailing non-JSON whitespace', `{"url":"${admittedUrl}"}\u2028`, fixedArgs],
+    ['extra member', `{"url":"${admittedUrl}","${nativeSentinel}":"${rejectedUrl}"}`, fixedArgs],
+    ['duplicate key', `{"url":"${rejectedUrl}","url":"${admittedUrl}"}`, fixedArgs],
+    ['escape-equivalent duplicate key', `{"u\\u0072l":"${rejectedUrl}","url":"${admittedUrl}"}`, fixedArgs],
+    ['one escaped member', exactAdmitted, exactAdmitted],
+  ])('emits the exact admitted resolver argument bytes in the Responses body for %s', (label, encoded, expected) => {
+    const transport = 'openai-responses' as const;
+    const result = '{"success":false,"error":"Synthetic workspace failure."}';
+    const rows = responsesBundle(rowBase.session_id, options.inputId, base.candidate, result);
+    const privateContent = JSON.parse(rows[0]!.content);
+    const mateContent = JSON.parse(rows[1]!.content);
+    const tool = 'resolve_workspace_url';
+    const nativeCall = { ...privateContent.output[3], name: tool, id: 'native-function-id', status: 'completed', arguments: encoded };
+    privateContent.output[3] = nativeCall;
+    // Both duplicate-key cases look completely safe when the visible copy is parsed.
+    const mateArguments = label.includes('duplicate key') ? JSON.stringify(JSON.parse(encoded)) : encoded;
+    mateContent.tool_calls[0].function = { name: tool, arguments: mateArguments };
+    rows[0] = { ...rows[0]!, content: JSON.stringify(privateContent) };
+    rows[1] = { ...rows[1]!, tool, content: JSON.stringify(mateContent) };
+    rows[2] = { ...rows[2]!, tool };
+    const original = JSON.stringify(rows);
+    const composed = composeContextProjection({ sourceSessionId: rowBase.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
+    const providerConversation = providerConversationFromComposedContext(composed);
+    const providerBefore = JSON.stringify(providerConversation);
+    for (const account of [null, 'alternate']) {
+      const { request } = buildCandidateRequest({
+        ...base, candidate: { ...base.candidate, account }, providerConversation, options: { ...options, tools: [] },
+        capabilities: capabilities(transport), adapter: selectLlmProtocolAdapter(transport),
+      });
+      const { serializedBody } = request;
+      const { input } = JSON.parse(serializedBody);
+      expect(input.slice(1)).toEqual([
+        ...privateContent.output.slice(account === null ? 0 : 1, 3),
+        { ...nativeCall, arguments: expected },
+        { type: 'function_call_output', call_id: nativeCall.call_id, output: result },
+      ]);
+      expect(serializedBody).not.toContain(nativeSentinel);
+      expect(request.requestHash).toBe(createHash('sha256').update(serializedBody).digest('hex'));
+      expect(request.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(serializedBody, 'utf8') / 4));
+      expect(JSON.stringify(rows)).toBe(original);
+      expect(JSON.stringify(providerConversation)).toBe(providerBefore);
+    }
+  });
+
   it.each(wireCases)('retains $transport materialization and synthetic-role rejection before emission', ({ transport }) => {
     const tool = mixedConversation.messages[0]!;
     if (tool.kind !== 'tool_result') throw new Error('Expected tool result fixture.');

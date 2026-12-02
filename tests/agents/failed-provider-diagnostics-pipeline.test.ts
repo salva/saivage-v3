@@ -233,10 +233,13 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('projects actual parsed, published and replayed native Responses without altering durable or wire replay', async () => {
+  it.each(['lookup', 'resolve_workspace_url'])('projects actual parsed, published and replayed native Responses for %s without altering durable evidence', async (tool) => {
     const f = fixture('openai-responses');
-    const args =
-      '{ "type": "reasoning", "id": "row-7", "file_id": "document-3", "auth": {"value":"ordinary-argument"} }';
+    const sentinel = 'synthetic-resolver-pipeline-private';
+    const args = tool === 'lookup'
+      ? '{ "type": "reasoning", "id": "row-7", "file_id": "document-3", "auth": {"value":"ordinary-argument"} }'
+      : JSON.stringify({ url: `https://reader:${sentinel}@example.test/?q=${sentinel}#${sentinel}` });
+    const replayArgs = tool === 'lookup' ? args : '{"url":"[OMITTED_WORKSPACE_URL]"}';
     const output = [
       {
         type: 'message',
@@ -269,7 +272,7 @@ describe('failed diagnostics through real invocation owners', () => {
         id: 'hidden-call-id',
         status: 'completed',
         call_id: 'call-native',
-        name: 'lookup',
+        name: tool,
         arguments: args,
       },
     ];
@@ -364,7 +367,10 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     const submitted = String(fetch.mock.calls[1]![1]!.body);
     const raw = JSON.parse(submitted);
-    expect(raw.input.slice(1, output.length + 1)).toEqual(output);
+    expect(raw.input.slice(1, output.length + 1)).toEqual([
+      ...output.slice(0, -1), { ...output.at(-1), arguments: replayArgs },
+    ]);
+    expect(submitted).not.toContain(sentinel);
     expect(
       raw.input.filter((item: { type: string }) => item.type === 'function_call'),
     ).toHaveLength(1);
@@ -419,15 +425,10 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(stored.input[5]).toMatchObject({
       type: 'function_call',
       status: 'completed',
-      name: 'lookup',
+      name: tool,
       call_id: 'call-native',
     });
-    expect(JSON.parse(stored.input[5].arguments)).toEqual({
-      type: 'reasoning',
-      id: 'row-7',
-      file_id: 'document-3',
-      auth: { value: 'ordinary-argument' },
-    });
+    expect(JSON.parse(stored.input[5].arguments)).toEqual(JSON.parse(replayArgs));
     expect(stored.input[6]).toMatchObject({
       type: 'function_call_output',
       call_id: 'call-native',
@@ -436,6 +437,35 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(dump.stored_body).not.toContain('hidden-');
     expect(dump.stored_body).not.toContain('annotations');
     expect(dump.stored_body).not.toContain('UElYRUxT');
+    expect(JSON.stringify(dump)).not.toContain(sentinel);
+  });
+
+  it('still refuses a native resolver completion carrying the exact active credential', async () => {
+    const credential = 'synthetic-active-workspace-credential';
+    const f = fixture('openai-responses', true, undefined, credential);
+    const before = readConversation(f.root, session).physicalRows;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        status: 'completed',
+        output: [{
+          type: 'function_call', call_id: 'resolver-native-call', name: 'resolve_workspace_url',
+          arguments: `{"u\\u0072l":"https://reader:${credential[0]}\\u0079${credential.slice(2)}@example.test/","url":"project:///"}`,
+        }],
+      }), { status: 200 }),
+    );
+    const preflight = f.service.preflightPinnedContentPolicyRequest({
+      inputId, agentName: 'planner', sessionId: session, systemPrompt: 'system',
+      providerConversation: { sourceSessionId: session, messages: [] },
+      tools: [], terminalToolNames: [], modelParams: { temperature: 0, maxTokens: 100 },
+      capabilityRequest: {}, routePass: { kind: 'pinned-content-policy-retry', candidate: f.candidate },
+    });
+    if (preflight.kind !== 'admitted') throw new Error('must admit');
+    await expect(f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }))
+      .rejects.toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error' } } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe(`Bearer ${credential}`);
+    expect(readConversation(f.root, session).physicalRows).toEqual(before);
+    expect(JSON.stringify(f.dumps())).not.toContain(credential);
   });
 
   it.each([false, true])(

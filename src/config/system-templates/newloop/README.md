@@ -60,10 +60,11 @@ For the separate, current conversation format 15 requirement, see
 [current conversation adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
 
 The [template](./template.ts) selects its own complete standalone physical prompt
-tree and directly reuses `CLASSIC_TYPED_TEMPLATE.config`, the same deeply frozen
-object. Graphs, tools and ordering, agents, routes, child permissions, record
-initialization/feeding and generated result contracts are identical. Native Git
-remains OFF; no provisioning or optional quality tools are enabled.
+tree and directly reuses the deeply frozen `CLASSIC_TYPED_BASE_CONFIG` shared
+with `paad-typed`. This retains the typed graphs, agents, routes, child permissions,
+record initialization/feeding and generated result contracts without the default
+`classic-typed` Planner, Executor and Reviewer grants for `resolve_workspace_url`.
+Native Git remains OFF; no provisioning or optional quality tools are enabled.
 
 The original adaptation introduced guidance in these hosts under `prompts/`;
 this is not an exhaustive comparison with the current default:

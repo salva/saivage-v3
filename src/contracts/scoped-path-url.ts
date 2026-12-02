@@ -6,10 +6,12 @@ export interface ParsedScopedPathUrl {
   hadFragment: boolean;
 }
 
+class ScopedPathUrlInputError extends Error {}
+
 export function parseScopedPathUrl(raw: string, scheme: string): ParsedScopedPathUrl {
   const prefix = `${scheme}:///`;
   if (!raw.startsWith(prefix))
-    throw new Error(`Invalid ${scheme} URL '${raw}' (expected ${prefix}).`);
+    throw new ScopedPathUrlInputError(`Invalid ${scheme} URL '${raw}' (expected ${prefix}).`);
   const rest = raw.slice(prefix.length);
   const firstQ = rest.indexOf('?');
   const firstH = rest.indexOf('#');
@@ -23,15 +25,20 @@ export function parseScopedPathUrl(raw: string, scheme: string): ParsedScopedPat
   const segments: string[] = [];
   for (const rawSeg of pathPart === '' ? [] : pathPart.split('/')) {
     if (rawSeg === '')
-      throw new Error(`Invalid ${scheme} URL '${raw}' (empty/double/trailing slash).`);
+      throw new ScopedPathUrlInputError(
+        `Invalid ${scheme} URL '${raw}' (empty/double/trailing slash).`,
+      );
     let seg: string;
     try {
       seg = decodeURIComponent(rawSeg);
-    } catch {
-      throw new Error(`Invalid ${scheme} URL '${raw}' (bad encoding).`);
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      throw new ScopedPathUrlInputError(`Invalid ${scheme} URL '${raw}' (bad encoding).`);
     }
     if (seg === '.' || seg === '..' || seg.includes('/') || seg.includes('\\'))
-      throw new Error(`Invalid ${scheme} URL '${raw}' (traversal or separator in segment).`);
+      throw new ScopedPathUrlInputError(
+        `Invalid ${scheme} URL '${raw}' (traversal or separator in segment).`,
+      );
     segments.push(seg);
   }
   const query = queryPart === null ? null : new URLSearchParams(queryPart);
@@ -56,7 +63,7 @@ export interface CardworkAddress {
 
 export function encodeCardworkSegment(segment: string): string {
   if (segment === '' || segment === '.' || segment === '..' || /[/\\\0]/.test(segment))
-    throw new Error('Invalid cardwork path segment.');
+    throw new ScopedPathUrlInputError('Invalid cardwork path segment.');
   return encodeURIComponent(segment).replace(
     /[!'()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -65,7 +72,7 @@ export function encodeCardworkSegment(segment: string): string {
 
 export function buildCardworkUrl({ cardId, area, pathSegments }: CardworkAddress): string {
   if (!cardIdSchema.safeParse(cardId).success || (area !== 'public' && area !== 'repos'))
-    throw new Error('Invalid cardwork owner or area.');
+    throw new ScopedPathUrlInputError('Invalid cardwork owner or area.');
   return `cardwork:///${[cardId, area, ...pathSegments].map(encodeCardworkSegment).join('/')}`;
 }
 
@@ -76,8 +83,37 @@ export function parseCardworkUrl(raw: string): CardworkAddress {
     hadFragment,
   } = parseScopedPathUrl(raw, 'cardwork');
   if (query !== null || hadFragment || (area !== 'public' && area !== 'repos'))
-    throw new Error('Invalid cardwork URL.');
+    throw new ScopedPathUrlInputError('Invalid cardwork URL.');
   const address: CardworkAddress = { cardId, area, pathSegments };
-  if (buildCardworkUrl(address) !== raw) throw new Error('Noncanonical cardwork URL.');
+  if (buildCardworkUrl(address) !== raw) throw new ScopedPathUrlInputError('Noncanonical cardwork URL.');
   return address;
+}
+
+type WorkspaceUrlSyntax =
+  | { kind: 'filesystem'; scheme: 'cardwork'; address: CardworkAddress }
+  | { kind: 'filesystem'; scheme: 'project' | 'work' | 'system' | 'tmp'; segments: string[] }
+  | { kind: 'logical'; scheme: 'record' | 'card' }
+  | { kind: 'invalid' };
+
+export function classifyWorkspaceUrlSyntax(raw: string): WorkspaceUrlSyntax {
+  const scheme = /^([a-z]+):\/\/\//.exec(raw)?.[1];
+  if (scheme === 'record' || scheme === 'card') return { kind: 'logical', scheme };
+  if (/[\0\uD800-\uDFFF]/u.test(raw)) return { kind: 'invalid' };
+  try {
+    if (scheme === 'cardwork')
+      return { kind: 'filesystem', scheme, address: parseCardworkUrl(raw) };
+    if (scheme === 'project' || scheme === 'work' || scheme === 'system' || scheme === 'tmp') {
+      const { segments, query, hadFragment } = parseScopedPathUrl(raw, scheme);
+      if (
+        query === null &&
+        !hadFragment &&
+        (scheme !== 'tmp' || segments.length >= 2) &&
+        segments.every((segment) => !segment.includes('\0'))
+      )
+        return { kind: 'filesystem', scheme, segments };
+    }
+  } catch (error) {
+    if (!(error instanceof ScopedPathUrlInputError)) throw error;
+  }
+  return { kind: 'invalid' };
 }

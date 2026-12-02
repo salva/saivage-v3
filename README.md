@@ -124,8 +124,10 @@ inside the isolated deployment. It separates these decisions:
    `bin/saivage.js` in the built checkout. The default is `classic-typed`;
    explicit `classic` remains available, while
    [paad-typed](src/config/system-templates/paad-typed/README.md) and
-   [newloop](src/config/system-templates/newloop/README.md) use identical typed
-   configurations. Newloop foregrounds critical intent examination, design,
+   [newloop](src/config/system-templates/newloop/README.md) share the same typed
+   base without the default's `resolve_workspace_url` grants for Planner, Executor
+   and Reviewer. Existing materialized configurations are not updated by this
+   source change. Newloop foregrounds critical intent examination, design,
    progressive planning, delivery and evidence-grounded assessment for code **or
     other assets**, without adding stages or gates. PAAD and newloop retain
     separate original adaptations; these are not an exhaustive comparison with

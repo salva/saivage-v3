@@ -866,7 +866,11 @@ first use, peer writes below existing work roots, and writes below existing
 named checkouts. The `edit` help requires existing content. Image help admits
 `tmp:///` subject to its checks and excludes `cardwork:///`. `web-tools.ts`
 describes the two selected grants and the initial and fresh destination
-admissions required for Webfetch saves. This is bundled
+admissions required for Webfetch saves. The separate `resolve_workspace_url`
+binder carries its own help about accepted URLs, complete native results, refusal
+and literal shell quoting; no shared role prompt adds that authority. It is
+offered only where the card agent selects its workspace grant, as bundled for
+Planner, Executor and Reviewer in `classic-typed`. This is bundled
 source guidance, not a change to the runtime node gates or evidence that an
 installed or customized prompt has changed.
 
@@ -991,15 +995,15 @@ empirical model wisdom, compliance or improved output quality.
 
 `classic-typed` is the default and supplies typed graphs; explicit `classic`
 supplies simpler graphs, while provisioned `classic-git` adds native source
-ownership to classic graphs. Opt-in `paad-typed` uses the same frozen typed config
-with adapted guidance; opt-in `newloop`
-uses that exact config with original guidance for intent-to-delivery
-quality across code and other assets. Neither variant changes tools, records,
-routes, identities or native-Git OFF policy. Packaging compiles
+ownership to classic graphs. Opt-in `paad-typed` and `newloop` both use the frozen
+`CLASSIC_TYPED_BASE_CONFIG`, without the default's `resolve_workspace_url` grants.
+Each has adapted guidance; newloop focuses on intent-to-delivery quality across
+code and other assets. Records, routes, identities and native-Git OFF policy are
+unchanged. Packaging compiles
 each registered template standalone, observes the complete selected artifact closure
 and checks each physical source and copied output against its own closure. Source/
-output byte fidelity is qualified per profile. PAAD and newloop retain typed
-configuration equality checks, including ordered tools, but no cross-profile prompt
+output byte fidelity is qualified per profile. PAAD and newloop retain exact
+base reuse and unextended ordered-tool checks, but no cross-profile prompt
 path or byte equality is required. There is no union tree or maintained
 numeric closure count.
 All closures include five shared roles, six project-guidance fragments, the shared
@@ -1074,8 +1078,8 @@ an exhaustive comparison against the current default:
 | `process/architecture/architecture-system-review.md` | Integration/operational/persistence lens, preserving immutable component evidence. |
 
 These are prepared role/node instructions, not conditional record or one-time
-procedures. The typed configuration, including graphs, tools, outcomes and
-feeding/retention, remains identical. This adapts Curtis “Ovid” Poe's PAAD
+procedures. The adaptation preserves the typed graphs, outcomes and
+feeding/retention and uses the unextended typed base. This adapts Curtis “Ovid” Poe's PAAD
 (Pushback, Alignment, Architecture, Discipline), not the full upstream plugin.
 The [profile README](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/paad-typed/README.md)
 records pinned sources/exclusions. Its full pinned MIT notice travels with Planner;
@@ -1198,4 +1202,4 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/actors/compaction/summarizer.ts` | Refine instruction/source composition and source-owned attempt evidence. |
 | `src/application/read-models/agent-operator-read-model.ts` | Current loaded instructions and exact historical/image inspection. |
 | `src/config/system-templates/<name>/prompts/**` | Per-template complete bundled closure. |
-| `scripts/copy-system-template-prompts.js` | Per-profile compiler-derived closure and byte-preserving package copying; typed configuration equality checks. |
+| `scripts/copy-system-template-prompts.js` | Per-profile compiler-derived closure and byte-preserving package copying; `paad-typed` and `newloop` config equality against `CLASSIC_TYPED_BASE_CONFIG`. |

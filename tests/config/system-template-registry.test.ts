@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_SAIVAGE_CONFIG,DEFAULT_SYSTEM_TEMPLATE,SYSTEM_TEMPLATES,resolveSystemTemplate,validateSystemTemplates } from '../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { createClassicConfig } from '../../src/config/system-templates/classic-shared.js';
+import { CLASSIC_TYPED_BASE_CONFIG } from '../../src/config/system-templates/classic-typed/template.js';
 import { OVERSIGHT_ALLOWED_TOOL_NAMES } from '../../src/contracts/index.js';
 import { minimalSystemTemplate,secondSystemTemplate } from '../fixtures/system-templates/minimal.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
@@ -145,12 +146,33 @@ describe('system template registry',()=>{
     }
   });
 
-  it('reuses the complete frozen typed config with an independently selected PAAD closure',()=>{
-    const typed=resolveSystemTemplate('classic-typed');const paad=resolveSystemTemplate('paad-typed');
-    expect(paad.config).toBe(typed.config);
+  it('reuses the complete frozen unextended typed config with an independently selected PAAD closure',()=>{
+    const paad=resolveSystemTemplate('paad-typed');
+    expect(paad.config).toBe(CLASSIC_TYPED_BASE_CONFIG);
     expect(Object.isFrozen(paad.config)).toBe(true);
     expect(collectTemplatePromptClosure({template:paad})).toContain('process/project/specialized-plan.md');
     expect(()=>assertPaadTypedConfigurationEquality()).not.toThrow();
+  });
+
+  it('adds only the ordered workspace resolver grants to the classic-typed base',()=>{
+    const resolver='resolve_workspace_url';
+    const roles=['planner','executor','reviewer'];
+    const expected=structuredClone(CLASSIC_TYPED_BASE_CONFIG);
+    for (const role of roles) {
+      const {grants}=expected.agents[role]!.capabilities;
+      const read=grants.findIndex(grant=>grant.tools.includes('read'));
+      expect(read).toBeGreaterThanOrEqual(0);
+      grants.splice(read+1,0,{tools:[resolver],resources:[{kind:'workspace'}]});
+    }
+    const typed=resolveSystemTemplate('classic-typed');
+    expect(typed.config.card_types).toBe(CLASSIC_TYPED_BASE_CONFIG.card_types);
+    expect(templateConfig(typed)).toEqual(expected);
+    for (const template of SYSTEM_TEMPLATES) {
+      const selected=Object.entries(templateConfig(template).agents)
+        .filter(([,agent])=>agent.capabilities.grants.some(grant=>grant.tools.includes(resolver)))
+        .map(([role])=>role);
+      expect(selected.sort()).toEqual(template===typed?[...roles].sort():[]);
+    }
   });
 
   it('materializes fresh typed classic config declarations and freezes the complete graph',()=>{
@@ -171,9 +193,9 @@ describe('system template registry',()=>{
     expect(Object.isFrozen(first.models.routes)).toBe(true);
   });
 
-  it('keeps newloop on the identical deeply frozen typed config with independent closure',()=>{
-    const typed=resolveSystemTemplate('classic-typed');const newloop=resolveSystemTemplate('newloop');
-    expect(newloop.config).toBe(typed.config);
+  it('keeps newloop on the deeply frozen unextended typed config with independent closure',()=>{
+    const newloop=resolveSystemTemplate('newloop');
+    expect(newloop.config).toBe(CLASSIC_TYPED_BASE_CONFIG);
     expect(Object.isFrozen(newloop.config.card_types!.project!.workflow.nodes)).toBe(true);
     expect(Object.isFrozen(newloop.config.agents)).toBe(true);
     expect(collectTemplatePromptClosure({template:newloop})).toContain('process/project/specialized-plan.md');

@@ -960,10 +960,18 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   selected history.
   Ordinary recorded workspace locations in Request, safe-original JSON and full
   copy are not scanned for private text. The server explicitly projects private
-  input slots such as `webfetch.url`, including on rejected calls and calls with
-  no recorded result. **Safe original** refers to this public projection, not a
-  guarantee that ordinary values are safe to share. Strict valid record selections
-  and exact evidence/source identities remain usable.
+  input slots such as `webfetch.url` and `resolve_workspace_url.url`, including
+  on rejected calls and calls with no recorded result. **Safe original** refers
+  to this public projection, not a guarantee that ordinary values are safe to
+  share. Strict valid record selections and exact evidence/source identities
+  remain usable.
+- **Resolve workspace URL** shows the projected URL under **Requested workspace URL**,
+  separately from the result. On success, the chip shows **Resolution recorded**.
+  **Recorded workspace resolution** presents **Kind**, **Path** and, for a file
+  only, **Parent directory**. These are literal
+  text, not links, Files targets or command actions. Failures retain the shared
+  error presentation; unexpected success shapes show **Presentation unavailable**.
+  Safe originals use the exact received public values, not a fresh path lookup.
 - A numbered `read` result shows its returned path and **Lines — recorded coverage**
   (`total`, `position`, `returned`, `next`). The total counts existing lines in the
   selected interval, not the whole file. Items appear in returned order. A whole

@@ -409,7 +409,7 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(compiled.cardTypes.get('code')?.states.get('node:red')).toMatchObject({kind:'node',nodeId:'red'});
     expect(compiled.cardTypes.get('architecture')?.states.get('node:draft')).toMatchObject({kind:'node',nodeId:'draft'});
     expect(compiled.cardTypes.get('test')?.states.get('node:diagnose')).toMatchObject({kind:'node',nodeId:'diagnose'});
-    expect(compiled.agents.get('planner')?.tools.map((tool)=>tool.name)).toEqual(['create_card','edit_card','cancel_card','activate_card','reopen_card','reorder_child','list_cards','get_card','get_tree','read','write','edit','glob','grep','list_card_versions','get_card_version','diff_card_versions','read_record_version','websearch','webfetch','list_observed_collections','query_observed_collections']);
+    expect(compiled.agents.get('planner')?.tools.map((tool)=>tool.name)).toEqual(['create_card','edit_card','cancel_card','activate_card','reopen_card','reorder_child','list_cards','get_card','get_tree','read','resolve_workspace_url','write','edit','glob','grep','list_card_versions','get_card_version','diff_card_versions','read_record_version','websearch','webfetch','list_observed_collections','query_observed_collections']);
     expect(compiled.agents.get('reviewer')?.tools.map((tool)=>tool.name)).not.toContain('mcp_tool_call');
     expect(compiled.agents.get('executor')?.tools.map((tool)=>tool.name)).toContain('mcp_tool_call');
     expect(compiled.agents.get('analyst')?.tools.map((tool)=>tool.name)).toEqual(source().agents.analyst!.capabilities.grants.flatMap((grant)=>grant.tools));
