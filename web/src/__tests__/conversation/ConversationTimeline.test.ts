@@ -6,6 +6,31 @@ import { entriesToTimeline } from '../../utils/agent-timeline';
 import { call, result, entry, processData, refusalEntry } from '../tool-presenters/fixtures';
 
 describe('ordered shared ConversationTimeline', () => {
+  it('labels only matching opening prose at an author change, preserving full source row order', () => {
+    const user = { role: 'user', round_id: 'r-user-0000000000000000000000000000000b' } as const;
+    const assistant = { role: 'assistant', round_id: 'r-assistant-0000000000000000000000000000000c' } as const;
+    const rows = [
+      entry('user-start', 'text', 'First user paragraph.\n\nLast paragraph, still present.', user),
+      entry('user-continued', 'text', 'Unlabeled user continuation.', { ...user, round_id: 'r-user-0000000000000000000000000000000d' }),
+      entry('assistant-start', 'text', 'Assistant answer in full.', assistant),
+      entry('recorded-system', 'text', 'Recorded system opening.', { ...user, role: 'system' }),
+      entry('after-system', 'text', 'User prose after system context.', user),
+      entry('recorded-instruction', 'text', 'Recorded workflow instruction body.', { ...assistant, instruction_origin: 'workflow_prompt' }),
+      entry('after-instruction', 'text', 'Assistant prose after the instruction.', assistant),
+    ];
+    const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline(rows), expandedIds: new Set<string>() } });
+    expect(wrapper.findAll('.round-head').map(label => [label.text(), label.element.closest('article')?.dataset.entryId]))
+      .toEqual([['user', 'user-start'], ['assistant', 'assistant-start'], ['user', undefined], ['assistant', undefined]]);
+    expect(wrapper.findAll('[data-entry-id]').map(row => row.attributes('data-entry-id'))).toEqual(rows.map(row => row.id));
+    const messages = wrapper.findAll('.msg-body p').map(p => p.text());
+    expect(messages).toEqual([
+      'First user paragraph.', 'Last paragraph, still present.', rows[1]!.content, rows[2]!.content, rows[4]!.content, rows[6]!.content,
+    ]);
+    expect(wrapper.get('[data-entry-id="recorded-system"] summary').text()).toBe('Recorded system context');
+    expect(wrapper.get('[data-entry-id="recorded-instruction"] summary').text()).toBe('Recorded workflow instruction');
+    wrapper.unmount();
+  });
+
   it('renders one exchange at the call position with separate source anchors and chronological diagnostics', async () => {
     const c = call('run_command', { command: 'npm test' });
     const correction = entry('correction', 'text', 'Correction before settlement');
@@ -23,6 +48,8 @@ describe('ordered shared ConversationTimeline', () => {
     expect(wrapper.findAll('.tool-chip')[0].text()).toContain('2 retained entries between request and result');
     expect(wrapper.find('.tool-result').text()).toContain(r.timestamp);
     expect(wrapper.find('.tool-request').text()).toContain('npm test');
+    expect(wrapper.get('.round-card > .round-head').text()).toBe('assistant');
+    expect(wrapper.find('article .round-head').exists()).toBe(false);
     wrapper.unmount();
   });
   it('renders unmatched results with no requested-context substitution and no grouping', () => {

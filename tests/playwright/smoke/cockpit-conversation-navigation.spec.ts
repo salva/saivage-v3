@@ -12,6 +12,27 @@ const reviewer = `agent:reviewer:${smokeCardId}`;
 const marker = '99999999-9999-4999-8999-999999999999';
 const now = '2026-09-28T12:00:00.000Z';
 
+function inspectorReading(scroller: Locator, id: string) {
+  return scroller.evaluate((el, id) => {
+    const body = el.querySelector(`[data-entry-id="${id}"] .msg-body > p`)!;
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    const fragments = [...range.getClientRects()];
+    const box = el.getBoundingClientRect();
+    const left = box.left + el.clientLeft;
+    const top = box.top + el.clientTop;
+    const bottom = top + el.clientHeight;
+    return {
+      readable: fragments.length > 0 && fragments.every(rect => rect.width > 0
+        && rect.left >= left - 1 && rect.right <= left + el.clientWidth + 1
+        && rect.top >= top - 1 && rect.bottom <= bottom + 1),
+      textBottom: Math.max(...fragments.map(rect => rect.bottom)) - bottom,
+      offset: el.scrollTop,
+      gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+    };
+  }, id);
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {
   test(`selected genesis and recorded context remain independent and stable ${viewport.width}`, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -31,11 +52,22 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     const pair = callRows('context-call', 'r-assistant-33333333333343338333333333333333', 0);
     const text = (id: string, content: string, role = 'assistant') => ({ ...context.protected_prompts[0]!.message, id, role, content,
       context_policy: { kind: 'content', compactable: true } });
+    const turn = (index: number) => {
+      const role = index % 2 ? 'assistant' : 'user';
+      return { ...text(`ongoing-${index}`, `Ongoing work ${index}.`, role), kind: 'text',
+        round_id: `r-${role}-${(index + 100).toString(16).padStart(32, '0')}` };
+    };
     const rows = [pair[0], text('recorded-system-row', 'Recorded node-looking text, not current authority. final-system-Z', 'system'),
       text('interleaved-prose', 'Correction before the result'), pair[1],
       { ...text('visible-diagnostic', '{"message":"visible recovery issue"}', 'system'), kind: 'model_issue', context_policy: { kind: 'structural', behavior: 'provider_failure' } },
-      ...Array.from({ length: 35 }, (_, index) => text(`ongoing-${index}`, `Ongoing work ${index}. ${'Readable source prose. '.repeat(12)}`))];
-    const identity = () => mode === 2 ? 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      ...Array.from({ length: 50 }, (_, index) => turn(index))];
+    const firstArrival = turn(50);
+    const pinnedArrivals = Array.from({ length: 24 }, (_, index) => turn(index + 51));
+    const lastArrival = pinnedArrivals.at(-1)!;
+    const currentSegment = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const replacementSegment = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const identity = () => mode === 3 ? replacementSegment : currentSegment;
+    const incrementalReads: string[] = [];
     await page.route('**/api/agents/*/conversation**', async route => {
       const url = new URL(route.request().url());
       if (decodeURIComponent(url.pathname.split('/')[3]!) !== executor) return route.fallback();
@@ -49,10 +81,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
         session_id: executor, version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: now, segment_context: null, entries: [text('old-only-row', 'Exact old source, no current summary')],
       })) });
       reads++;
-      const selectedRows = url.searchParams.has('since') ? [text('live-arrival', 'New live arrival')] : rows;
+      const since = url.searchParams.get('since');
+      if (since !== null) incrementalReads.push(since);
+      const selected = mode === 2 ? [...rows, firstArrival, ...pinnedArrivals] : mode === 1 ? [...rows, firstArrival] : rows;
+      const selectedRows = selected.slice(selected.findIndex(row => row?.id === since) + 1);
       const body = parseOperatorResponse('agents.conversation', 200, {
-        session_id: executor, segment_id: identity(), segment_version: 2, segment_context: mode === 2 ? context : inheritedContext,
-        entries: selectedRows, cursor: { segment_id: identity(), segment_version: 2, message_id: selectedRows.at(-1)!.id },
+        session_id: executor, segment_id: identity(), segment_version: 2, segment_context: mode === 3 ? context : inheritedContext,
+        entries: selectedRows, cursor: { segment_id: identity(), segment_version: 2, message_id: selected.at(-1)!.id },
       });
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
@@ -104,17 +139,53 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await summary.locator('summary').click();
     expect(await scroller.evaluate(el => el.scrollTop)).toBeLessThan(before + 80);
     await summary.locator('summary').click();
-    mode = 1;
+    const earlier = 'ongoing-16';
+    await scroller.evaluate((el, id) => {
+      const body = el.querySelector(`[data-entry-id="${id}"] .msg-body > p`)!;
+      el.scrollTop += body.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop - 8;
+      el.dispatchEvent(new Event('scroll'));
+    }, earlier);
+    const earlierBody = scroller.locator(`[data-entry-id="${earlier}"] .msg-body`);
+    await expect(earlierBody).toHaveText('Ongoing work 16.');
+    await expect.poll(async () => (await inspectorReading(scroller, earlier)).readable).toBe(true);
+    const offBottom = await inspectorReading(scroller, earlier);
+    expect(offBottom.gap).toBeGreaterThan(64);
+
+    const invalidate = (segment_id: string, visible_message_id: string) => page.evaluate(
+      frame => window.__saivageWsFixture!.emit(frame),
+      { t: 'invalidate', resource: 'conversation', id: executor, segment_id, segment_version: 2, visible_message_id },
+    );
     const priorReads = reads;
-    await page.evaluate(id => window.__saivageWsFixture!.emit({ t: 'invalidate', resource: 'conversation', id, segment_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', segment_version: 2, visible_message_id: 'live-arrival' }), executor);
+    mode = 1;
+    await invalidate(currentSegment, firstArrival.id);
     await expect.poll(() => reads).toBeGreaterThan(priorReads);
+    await expect(scroller.locator(`[data-entry-id="${firstArrival.id}"] .msg-body`)).toHaveText(firstArrival.content);
+    await scroller.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(incrementalReads.at(-1)).toBe(rows.at(-1)!.id);
     await expect(summary).toHaveAttribute('open', '');
     await expect(recorded.locator('details')).toHaveAttribute('open', '');
-    expect(await scroller.evaluate(el => el.scrollTop)).toBeLessThan(before + 80);
+    const afterArrival = await inspectorReading(scroller, earlier);
+    expect(afterArrival.readable).toBe(true);
+    expect(Math.abs(afterArrival.offset - offBottom.offset)).toBeLessThanOrEqual(1);
+
     await inspector.getByRole('button', { name: /Jump to latest/ }).click();
-    await expect(scroller.getByText('New live arrival', { exact: true })).toBeVisible();
+    await expect.poll(async () => {
+      const reading = await inspectorReading(scroller, firstArrival.id);
+      return reading.readable && reading.gap <= 64;
+    }).toBe(true);
+    const pinned = await inspectorReading(scroller, firstArrival.id);
     mode = 2;
-    await page.evaluate(id => window.__saivageWsFixture!.emit({ t: 'invalidate', resource: 'conversation', id, segment_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', segment_version: 2, visible_message_id: 'replacement' }), executor);
+    await invalidate(currentSegment, lastArrival.id);
+    await expect(scroller.locator(`[data-entry-id="${lastArrival.id}"] .msg-body`)).toHaveText(lastArrival.content);
+    await expect.poll(async () => {
+      const reading = await inspectorReading(scroller, lastArrival.id);
+      const advance = reading.offset - pinned.offset;
+      return reading.readable && advance > 0 && reading.textBottom + advance > 1;
+    }).toBe(true);
+    expect(incrementalReads.at(-1)).toBe(firstArrival.id);
+
+    mode = 3;
+    await invalidate(replacementSegment, 'replacement');
     await expect(summary).not.toHaveAttribute('open', '');
     await expect(genesis).toContainText('between rounds');
     await inspector.locator('.version-history > summary').click();

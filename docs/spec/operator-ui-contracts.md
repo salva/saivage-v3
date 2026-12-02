@@ -880,6 +880,12 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   timeline; expanded prose, code, instructions, stdout/stderr and raw payloads grow in
   normal flow, not nested vertical scrollports. Tree and Analyst remain independent panes.
   **About this conversation** is initially closed and explains retained basis and grouping.
+- At a user or assistant author boundary that opens with ordinary, unmarked prose by
+  that author, the existing label sits beside the prose when both fit. Otherwise the
+  label sits above the prose, leaving it the full reading width. Attribution and the
+  full selectable prose stay visible without an extra disclosure or navigation step.
+  Same-author continuations do not repeat the label; other openings keep their existing
+  presentation.
 - Actual selected compacted genesis is separate from source rows, under initially closed
   **Compacted context · from segment N**. Counts, source/selected segments, required-fact
   presence and between-rounds or inherited-open-round continuation appear inside.

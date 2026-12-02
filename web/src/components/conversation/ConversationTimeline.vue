@@ -6,15 +6,19 @@
       :key="round.id"
       class="round-card"
       data-testid="round-card"
-      :class="[`round-${round.kind}`, { 'continues-author': !isAuthorBoundary(index) }]"
+      :class="[`round-${round.kind}`, { 'continues-author': !isAuthorBoundary(index), 'opens-with-prose': round.opensWithProse }]"
     >
       <CompactedCluster v-if="round.kind === 'compacted'" :entries="round.entries" />
       <template v-else>
-        <header v-if="isAuthorBoundary(index)" class="round-head">
+        <header v-if="isAuthorBoundary(index) && !round.opensWithProse" class="round-head">
           {{ round.kind }}
         </header>
-        <template v-for="row in round.rows" :key="row.entry.id">
-          <ContextBlock v-if="row.entry.kind === 'text' || row.entry.kind === 'record_prompt' || row.entry.kind === 'content_policy_refusal'" :entry="row.entry" />
+        <template v-for="(row, rowIndex) in round.rows" :key="row.entry.id">
+          <ContextBlock
+            v-if="row.entry.kind === 'text' || row.entry.kind === 'record_prompt' || row.entry.kind === 'content_policy_refusal'"
+            :entry="row.entry"
+            :round-label="rowIndex === 0 && round.opensWithProse && isAuthorBoundary(index) ? round.kind : undefined"
+          />
           <div v-else-if="row.activation" :data-entry-id="row.entry.id" tabindex="-1" class="activation-marker">
             <strong>Activation entry recorded</strong>
             <template v-if="row.activation.instructions.kind === 'prepared'">
@@ -77,16 +81,22 @@ function provenance(entry: AgentConversationEntry): string {
 function observationEntry(row: TimelineRow): AgentConversationEntry | null { return row.entry.kind === 'tool_call' ? row.mate : row.entry; }
 
 const props = defineProps<{ timeline: AgentTimeline; expandedIds: Set<string>; imageContext?: ImageContext }>();
-const presentedRounds = computed(() => props.timeline.rounds.map(round => ({
-  ...round,
-  rows: round.kind === 'compacted' ? [] : round.rows.map(row => {
-    const activation = activationEntry(row.entry);
-    if (row.entry.kind !== 'tool_call' && row.entry.kind !== 'tool_result') return { ...row, activation, tool: null };
-    const display = buildToolDisplay(row);
-    const result = row.entry.kind === 'tool_result' ? row.entry : row.mate;
-    return { ...row, activation, tool: { display, images: conversationImages(result, props.imageContext, display.toolName) } };
-  }),
-})));
+const presentedRounds = computed(() => props.timeline.rounds.map(round => {
+  const first = round.rows[0]?.entry;
+  const opensWithProse = (round.kind === 'user' || round.kind === 'assistant')
+    && first?.kind === 'text' && first.role === round.kind && !first.instruction_origin;
+  return {
+    ...round,
+    opensWithProse,
+    rows: round.kind === 'compacted' ? [] : round.rows.map(row => {
+      const activation = activationEntry(row.entry);
+      if (row.entry.kind !== 'tool_call' && row.entry.kind !== 'tool_result') return { ...row, activation, tool: null };
+      const display = buildToolDisplay(row);
+      const result = row.entry.kind === 'tool_result' ? row.entry : row.mate;
+      return { ...row, activation, tool: { display, images: conversationImages(result, props.imageContext, display.toolName) } };
+    }),
+  };
+}));
 const firstSourceRow = computed(() => presentedRounds.value.find(round => round.kind !== 'compacted')?.rows[0]);
 const emit = defineEmits<{ toggle: [id: string]; inspecting: [open: boolean] }>();
 const inspection = ref<{ images: ImageSelection[]; index: number } | null>(null);
@@ -108,8 +118,9 @@ function isAuthorBoundary(index: number): boolean {
 .conversation-timeline {
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }
+.conversation-timeline > * + .round-card { margin-top: 12px; }
+.round-card.opens-with-prose + .round-card.opens-with-prose { margin-top: 5px; }
 .activation-marker { padding: 8px; border: 1px solid var(--border); font-size: 15px; color: var(--text); }
 .activation-marker pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .round-card {
@@ -126,17 +137,18 @@ function isAuthorBoundary(index: number): boolean {
   padding-top: 8px;
   border-top: 1px solid var(--surface-3);
 }
+.round-card.opens-with-prose { padding-top: 3px; }
 .round-card.continues-author {
   padding-top: 0;
   border-top: none;
 }
-.round-head {
+.round-card :deep(.round-head) {
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
   text-transform: capitalize;
 }
-.round-card.round-assistant .round-head {
+.round-card.round-assistant :deep(.round-head) {
   font-weight: 500;
 }
 .conversation-timeline { font-size:15px; line-height:1.5; color:var(--text); min-width:0; overflow-wrap:anywhere; }

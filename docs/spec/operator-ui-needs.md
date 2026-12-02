@@ -320,7 +320,10 @@ Analyst or Oversight shows global scope, not a fabricated card context.
 
 **F12 — Must — Inspect the recorded conversation.** Read a selected session's indexed
 segment on one conversation-owned scroll surface, with legible prose and secondary author,
-entry identity, source coordinates and time. Compact tool summaries keep abbreviated targets
+entry identity, source coordinates and time. Fit more complete short turns in view where
+space permits, without losing attribution or hiding any prose. Keep the full prose
+selectable and give it the full reading width when it cannot fit beside its author label.
+Compact tool summaries keep abbreviated targets
 on one visual line, with small intentional stacking in narrow panes rather than long
 payload-proportional wrapping; full semantic detail expands directly in the same surface.
 Matched tool exchanges appear once at the
