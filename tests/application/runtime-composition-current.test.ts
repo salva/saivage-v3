@@ -245,7 +245,7 @@ describe('current runtime composition', () => {
     expect(request.routePass).not.toBe(input.routePass);
     if (admission.kind !== 'admitted') throw new Error('Expected admitted primary request');
     await provider.executeAdmittedWithRecovery(admission, signal);
-    expect(admittedExecution).toHaveBeenCalledWith(admission, signal);
+    expect(admittedExecution).toHaveBeenCalledWith(admission, signal, undefined);
     const context = { assistantOutputIds: [], terminalConversationOutputId: null };
     provider.projectProviderExchanges!('agent:planner:project', 'primary', 'turn', [], context);
     expect(projectProviderExchanges).toHaveBeenCalledWith(
