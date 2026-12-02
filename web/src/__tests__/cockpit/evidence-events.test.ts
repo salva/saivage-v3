@@ -50,6 +50,17 @@ function diagnosticEvent(id: string, cardId: string | null) {
   return { id, kind: 'runtime_diagnostic' as const, timestamp: `2026-09-24T12:0${id.length}:00.000Z`, error_message: `boom ${id}`, ...(cardId ? { card_id: cardId } : {}) };
 }
 
+function numberedEvent(number: number) {
+  return {
+    ...diagnosticEvent(`event-${number}`, null),
+    timestamp: new Date(Date.UTC(2026, 8, 24, 12, 0, number)).toISOString(),
+  };
+}
+
+function mountSystemEvents(pinia = createPinia()) {
+  return mount(EventsPanel, { props: { scope: { cardId: null } }, global: { plugins: [pinia] } });
+}
+
 describe('events store bounded observation', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -129,18 +140,149 @@ describe('evidence facet and system sections', () => {
     wrapper.unmount();
   });
 
-  it('renders the unscoped system events panel with refresh and explicit oldest-page browsing', async () => {
+  it('pages in retained order and keeps Refresh and Retry on the accepted page until a fresh tail succeeds', async () => {
     const pinia = createPinia();
-    setActivePinia(pinia);
-    api.listEvents.mockResolvedValue({ events: [diagnosticEvent('a1', null)], total: 200 });
-    const wrapper = mount(EventsPanel, { props: { scope: { cardId: null } }, global: { plugins: [pinia], stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] } } } });
+    const state = useEventsStore(pinia).scope({ cardId: null });
+    const retained = Array.from({ length: 105 }, (_, index) => numberedEvent(index + 1));
+    const read = ({ selection, limit, offset }: { selection: string; limit: number; offset: number }) => ({
+      events: selection === 'newest_tail' ? retained.slice(-limit) : retained.slice(offset, offset + limit),
+      total: retained.length,
+    });
+    api.listEvents.mockImplementation(async (query) => read(query));
+    const wrapper = mountSystemEvents(pinia);
+    const button = (label: string) => wrapper.findAll('button').find((candidate) => candidate.text() === label)!;
+    const browse = () => button('Browse from the oldest page');
+    const older = () => button('Older page');
+    const newer = () => button('Newer page');
+    const tail = () => button('Return to newest events');
+    const refresh = () => wrapper.get('[data-testid="events-refresh"]');
+    const assertRead = (selection: 'newest_tail' | 'oldest_page', offset: number) => {
+      expect(api.listEvents).toHaveBeenLastCalledWith({
+        cardId: undefined, selection, limit: 50, offset, signal: expect.any(AbortSignal),
+      });
+    };
+    const assertShowing = (first: number, last: number, mode: 'newest_tail' | 'oldest_page', offset: number, total = 105) => {
+      const expected = retained.slice(first - 1, last);
+      expect(wrapper.findAll('.events-summary').map((row) => row.text())).toEqual(expected.map((event) => event.error_message));
+      expect(wrapper.findAll('.events-time').map((row) => row.attributes('title'))).toEqual(expected.map((event) => event.timestamp));
+      expect(state).toMatchObject({ mode, offset, total });
+      const coverage = mode === 'newest_tail' ? 'the newest events' : `retained page at offset ${offset}`;
+      expect(wrapper.get('.events-toolbar .events-coverage').text()).toBe(
+        `Showing ${coverage}: ${last - first + 1} of ${total} retained events · no card filter`,
+      );
+    };
     await flushPromises();
-    expect(wrapper.text()).toContain('Showing the newest events: 1 of 200 retained events');
-    expect(wrapper.text()).toContain('no card filter');
+    assertRead('newest_tail', 0);
+    assertShowing(56, 105, 'newest_tail', 0);
 
-    await wrapper.get('[data-testid="events-refresh"]').trigger('click');
+    let finishRefresh!: () => void;
+    api.listEvents.mockImplementationOnce((query) => new Promise((resolve) => {
+      finishRefresh = () => resolve(read(query));
+    }));
+    await refresh().trigger('click');
+    expect(browse().attributes('disabled')).toBeDefined();
+    finishRefresh();
     await flushPromises();
-    expect(api.listEvents).toHaveBeenCalledTimes(2);
+    expect(browse().attributes('disabled')).toBeUndefined();
+
+    await browse().trigger('click');
+    await flushPromises();
+    assertRead('oldest_page', 0);
+    assertShowing(1, 50, 'oldest_page', 0);
+    expect(older().attributes('disabled')).toBeDefined();
+    expect(newer().attributes('disabled')).toBeUndefined();
+
+    await newer().trigger('click');
+    await flushPromises();
+    assertRead('oldest_page', 50);
+    assertShowing(51, 100, 'oldest_page', 50);
+
+    await newer().trigger('click');
+    await flushPromises();
+    assertRead('oldest_page', 100);
+    assertShowing(101, 105, 'oldest_page', 100);
+    expect(newer().attributes('disabled')).toBeDefined();
+    expect(older().attributes('disabled')).toBeUndefined();
+    expect(tail().attributes('disabled')).toBeUndefined();
+
+    await older().trigger('click');
+    await flushPromises();
+    assertRead('oldest_page', 50);
+    assertShowing(51, 100, 'oldest_page', 50);
+
+    const readsBeforeRefresh = api.listEvents.mock.calls.length;
+    await refresh().trigger('click');
+    await flushPromises();
+    expect(api.listEvents).toHaveBeenCalledTimes(readsBeforeRefresh + 1);
+    assertRead('oldest_page', 50);
+    assertShowing(51, 100, 'oldest_page', 50);
+
+    let failTail!: (error: Error) => void;
+    api.listEvents.mockImplementationOnce(() => new Promise((_, reject) => { failTail = reject; }));
+    await tail().trigger('click');
+    assertRead('newest_tail', 0);
+    assertShowing(51, 100, 'oldest_page', 50);
+    for (const control of [older(), newer(), tail(), refresh()]) expect(control.attributes('disabled')).toBeDefined();
+    failTail(new Error('tail unavailable'));
+    await flushPromises();
+    assertShowing(51, 100, 'oldest_page', 50);
+    expect(wrapper.text()).toContain('Last successful observation is retained; the latest read failed: tail unavailable');
+    for (const control of [older(), newer(), tail()]) expect(control.attributes('disabled')).toBeUndefined();
+
+    await wrapper.get('[data-testid="events-retry"]').trigger('click');
+    await flushPromises();
+    assertRead('oldest_page', 50);
+    assertShowing(51, 100, 'oldest_page', 50);
+    expect(wrapper.text()).not.toContain('tail unavailable');
+    expect(wrapper.find('[data-testid="events-retry"]').exists()).toBe(false);
+
+    retained.push(numberedEvent(106));
+    await tail().trigger('click');
+    await flushPromises();
+    assertRead('newest_tail', 0);
+    assertShowing(57, 106, 'newest_tail', 0, 106);
+    expect(tail()).toBeUndefined();
+    expect(browse().attributes('disabled')).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('retries a first-load failure as the default tail and offers no browse when the tail covers the total', async () => {
+    api.listEvents.mockRejectedValueOnce(new Error('initial read failed'));
+    api.listEvents.mockResolvedValue({ events: [numberedEvent(1)], total: 1 });
+    const wrapper = mountSystemEvents();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Events unavailable');
+    expect(wrapper.text()).toContain('initial read failed');
+    expect(wrapper.text()).not.toContain('Last successful observation is retained');
+    expect(wrapper.find('[data-testid="events-list"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="events-retry"]').trigger('click');
+    await flushPromises();
+    expect(api.listEvents).toHaveBeenLastCalledWith({
+      cardId: undefined, selection: 'newest_tail', limit: 50, offset: 0, signal: expect.any(AbortSignal),
+    });
+    expect(wrapper.text()).toContain('Showing the newest events: 1 of 1 retained events');
+    expect(wrapper.text()).not.toContain('Browse from the oldest page');
+    expect(wrapper.text()).not.toContain('Events unavailable');
+    wrapper.unmount();
+  });
+
+  it('keeps an already accepted empty historical page on mount and offers a fresh tail', async () => {
+    const pinia = createPinia();
+    const store = useEventsStore(pinia);
+    api.listEvents.mockResolvedValueOnce({ events: [], total: 1 });
+    await store.browseOldest({ cardId: null }, 50);
+    const wrapper = mountSystemEvents(pinia);
+    await flushPromises();
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain('No retained events in this bounded read');
+    expect(wrapper.text()).toContain('Showing retained page at offset 50: 0 of 1 retained events');
+    const tail = wrapper.findAll('button').find((candidate) => candidate.text() === 'Return to newest events')!;
+    expect(tail.attributes('disabled')).toBeUndefined();
+    api.listEvents.mockResolvedValueOnce({ events: [numberedEvent(1)], total: 1 });
+    await tail.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Showing the newest events: 1 of 1 retained events');
     wrapper.unmount();
   });
 

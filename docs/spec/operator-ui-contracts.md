@@ -1333,14 +1333,25 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 - Evidence is a source-labeled navigation index: card-version, per-record
   revision, and per-session segment catalogs open on demand with exact links
   into their owning readers and coverage labels. A session segment link includes
-  `segment=N`, rather than merely opening the session's current content. The card events tail uses
-  `GET /api/events` with `selection:'newest_tail'`, limit 50, offset 0, and
-  the card filter; explicit oldest-page browsing uses contract-valid
-  offset/limit. Each response is a fresh bounded observation with returned
-  coverage/total; chronological physical order is preserved within a
-  response; no session/since filter, polling, WebSocket replay, or invented
-  invalidation exists. Independent sources are juxtaposed only as grouped
-  facts anchored in durable publication order, never as one canonical
+  `segment=N`, rather than merely opening the session's current content. The shared
+  Events panel uses `GET /api/events` with the exact selected card as its filter
+  in Evidence and no card filter in System. An unloaded scope starts with
+  `selection:'newest_tail'`, limit 50, and effective offset 0. If the tail shows
+  fewer rows than the matching total, **Browse from the oldest page** opens
+  `selection:'oldest_page'` at offset 0. **Older page** subtracts one page size
+  (clamped at 0) and is disabled at offset 0; **Newer page** adds one page size
+  and is disabled when the offset plus the returned count is at least the total.
+  The historical coverage label shows the accepted offset, count, total and
+  scope. **Return to newest events** makes a fresh newest-tail read, even from
+  the last or an empty historical page. Paging and mode switches are disabled
+  during a read. **Refresh** and **Retry** reread the last accepted mode and
+  offset; after an initial failure, **Retry** reads the default tail. A failed
+  move leaves the last accepted view in place. Each page is a fresh, independent
+  bounded read in retained physical order. Paging does not use a cursor, preserve
+  a stable snapshot, or establish that history is complete and gap-free. There
+  is no session/since filter, polling, WebSocket replay, or invented invalidation.
+  Independent sources are juxtaposed only as
+  grouped facts anchored in durable publication order, never as one canonical
   cross-session order.
 
 ## System surface
@@ -1374,6 +1385,8 @@ Attempt/success and service-epoch dates retain their actual-history meaning. Nei
   existing safe projection and formatting. Instruction bodies remain prose;
   installed bindings remain distinct from saved configuration.
 
+- System Events uses the [shared Events paging interaction](#process-observations-and-evidence-navigation)
+  without a card filter.
 - Events presents informational `operator_runtime_control` rows with their bounded
   `result`: **Pause/Resume returned runtime status: …**, **Stop returned stopped;
   execution contained (contained: true)** or **execution not newly contained

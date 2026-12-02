@@ -19,11 +19,12 @@
         </li>
       </ol>
       <div v-if="state.mode === 'oldest_page' && state.total !== null" class="events-paging">
-        <button type="button" class="events-command" :disabled="state.offset === 0 || state.loading" @click="browse(Math.max(0, state.offset - tailLimit))">Newer page</button>
-        <button type="button" class="events-command" :disabled="state.offset + state.events.length >= state.total || state.loading" @click="browse(state.offset + tailLimit)">Older page</button>
+        <button type="button" class="events-command" :disabled="state.offset === 0 || state.loading" @click="browse(Math.max(0, state.offset - tailLimit))">Older page</button>
+        <button type="button" class="events-command" :disabled="state.offset + state.events.length >= state.total || state.loading" @click="browse(state.offset + tailLimit)">Newer page</button>
+        <button type="button" class="events-command" :disabled="state.loading" @click="returnToNewest">Return to newest events</button>
         <span class="events-coverage">Explicit oldest-page browsing: each response is a fresh bounded observation, not a snapshot cursor or gap-free history.</span>
       </div>
-      <button v-else-if="state.mode === 'newest_tail' && state.total !== null && state.events.length < state.total" type="button" class="events-command events-older" @click="browse(0)">Browse from the oldest page</button>
+      <button v-else-if="state.mode === 'newest_tail' && state.total !== null && state.events.length < state.total" type="button" class="events-command events-older" :disabled="state.loading" @click="browse(0)">Browse from the oldest page</button>
     </template>
     <p class="events-note">Events are a bounded retained observation with no invalidation, polling, or replay. Use Refresh to request a new bounded read.</p>
     <p v-if="!scope.cardId" class="events-note">Direct runtime controls record only known handler returns and explicit handler rejections. Status reads, pre-handler denials, thrown failures and transport loss have no promised row. Missing evidence does not authorize repeating a command; restart scheduled does not prove shutdown or replacement readiness.</p>
@@ -52,10 +53,11 @@ onMounted(() => {
 function refresh(): void { void eventsStore.refresh(props.scope); }
 function retry(): void { void eventsStore.retry(props.scope); }
 function browse(offset: number): void { void eventsStore.browseOldest(props.scope, offset); }
+function returnToNewest(): void { void eventsStore.read(props.scope, { mode: 'newest_tail' }); }
 
 const coverageLabel = computed(() => {
   if (!state.value.loaded) return '';
-  const mode = state.value.mode === 'newest_tail' ? 'the newest events' : `the oldest retained events (page at offset ${state.value.offset})`;
+  const mode = state.value.mode === 'newest_tail' ? 'the newest events' : `retained page at offset ${state.value.offset}`;
   const filter = props.scope.cardId ? ` · card ${props.scope.cardId}` : ' · no card filter';
   return `Showing ${mode}: ${state.value.events.length} of ${state.value.total ?? 'unknown'} retained events${filter}`;
 });

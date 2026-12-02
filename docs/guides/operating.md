@@ -186,6 +186,16 @@ is not proof of hot-loaded workflow changes. **Updates** explains socket hints
 versus manual Refresh. System is not a provider-secret editor or general runtime
 control console; MCP observations do not launch a browser for you.
 
+Open **System > Events** to browse without a card filter, or open a card's
+**Evidence** to browse only that card's events. The first load starts with the
+newest retained events. If **Browse from the oldest page** is available, select
+it to start at the oldest retained page.
+Use **Older page** or **Newer page** to move through retained pages, and
+**Return to newest events** to reload the newest rows. **Refresh** and **Retry**
+reread the last page or newest view that loaded successfully. If nothing has
+loaded yet, **Retry** reads the newest events. Each page is a fresh, limited read,
+so paging does not show a stable snapshot or prove the history is complete.
+
 For no readiness, unauthorized views, provider errors or capacity refusal, use the
 [diagnosis chapter](../runbook/diagnosis.md). For an upgrade or corrupt current data,
 use [state-adoption decisions](../runbook/state-adoption.md#choose-the-operation).

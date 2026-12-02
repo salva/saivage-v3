@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
-import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
+import { operatorApiContracts, parseOperatorResponse, type OperatorApiQuery } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, smokeCardId, retainedInstructionContext, publicToolPolicies } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
@@ -755,6 +755,86 @@ test('System Events shows scheduled restart evidence without replacement readine
   await screenshot(page, testInfo, 'runtime-control-event.png');
   expect(rest.unknown).toEqual([]);
 });
+
+for (const scoped of [false, true]) {
+  test(`Events paging through ${scoped ? 'card Evidence' : 'System Events'}`, async ({ page }) => {
+    const rest = await setup(page);
+    const event = (number: number) => ({
+      id: `event-${number}`,
+      kind: 'runtime_diagnostic',
+      // Interior timestamps 61 and 62 are inverted; the panel must keep physical order.
+      timestamp: new Date(Date.UTC(2026, 8, 28, 12, 0, number === 61 ? 62 : number === 62 ? 61 : number)).toISOString(),
+      card_id: number === 3 || number === 104 ? 'card-b' : smokeCardId,
+      error_message: `Retained event ${number}`,
+    });
+    const retained = Array.from({ length: 107 }, (_, index) => event(index + 1));
+    const reads: OperatorApiQuery<'events.list'>[] = [];
+    await page.route(/\/api\/events(?:\?.*)?$/, async (route) => {
+      expect(route.request().method()).toBe('GET');
+      const { searchParams } = new URL(route.request().url());
+      const query = operatorApiContracts['events.list'].query.parse(Object.fromEntries(searchParams));
+      const { selection, limit, offset = 0, card_id, kind } = query;
+      reads.push({ ...query, offset });
+      const matching = retained.filter((row) => (!card_id || row.card_id === card_id) && (!kind || row.kind === kind));
+      const size = limit ?? 50;
+      const events = selection === 'newest_tail' ? matching.slice(-size) : matching.slice(offset, offset + size);
+      return route.fulfill({ json: parseOperatorResponse('events.list', 200, { events, total: matching.length }) });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (scoped) {
+      await page.goto(`/cards/${smokeCardId}`);
+      await page.getByTestId('cockpit-facet-nav').getByRole('link', { name: 'Evidence', exact: true }).click();
+      await expect(page).toHaveURL(`/cards/${smokeCardId}?facet=evidence`);
+      await expect(page.getByTestId('facet-evidence')).toBeVisible();
+    } else {
+      await page.goto('/system');
+      await page.getByRole('button', { name: 'Events', exact: true }).click();
+      await expect(page).toHaveURL('/system?section=events');
+    }
+
+    const panel = page.getByTestId(scoped ? 'evidence-events' : 'system-events');
+    await expect(panel).toBeVisible();
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const older = button('Older page');
+    const newer = button('Newer page');
+    const tail = button('Return to newest events');
+    const expectedReads: typeof reads = [];
+    const expectPage = async (selection: 'newest_tail' | 'oldest_page', offset: number, first: number, last: number) => {
+      const expected = retained.slice(first - 1, last).filter((row) => !scoped || row.card_id === smokeCardId);
+      const rows = panel.getByTestId('events-list').locator('li');
+      await expect(rows.locator('.events-summary')).toHaveText(expected.map((row) => row.error_message));
+      await expect(rows.locator('.events-time')).toHaveCount(expected.length);
+      expect(await rows.locator('.events-time').evaluateAll((times) => times.map((time) => time.getAttribute('title'))))
+        .toEqual(expected.map((row) => row.timestamp));
+      const coverage = selection === 'newest_tail' ? 'the newest events' : `retained page at offset ${offset}`;
+      const scopeLabel = scoped ? `card ${smokeCardId}` : 'no card filter';
+      const total = retained.length - (scoped ? 2 : 0);
+      await expect(panel.locator('.events-toolbar .events-coverage')).toHaveText(
+        `Showing ${coverage}: ${expected.length} of ${total} retained events · ${scopeLabel}`,
+      );
+      expectedReads.push({ selection, offset, limit: 50, ...(scoped ? { card_id: smokeCardId } : {}) });
+      expect(reads).toStrictEqual(expectedReads);
+    };
+
+    await expectPage('newest_tail', 0, scoped ? 57 : 58, 107);
+    await button('Browse from the oldest page').click();
+    await expectPage('oldest_page', 0, 1, scoped ? 51 : 50);
+    await expect(older).toBeDisabled();
+    await newer.click();
+    await expectPage('oldest_page', 50, scoped ? 52 : 51, scoped ? 101 : 100);
+    await newer.click();
+    await expectPage('oldest_page', 100, scoped ? 102 : 101, 107);
+    await expect(newer).toBeDisabled();
+    await expect(tail).toBeEnabled();
+    await older.click();
+    await expectPage('oldest_page', 50, scoped ? 52 : 51, scoped ? 101 : 100);
+    retained.push(event(108));
+    await tail.click();
+    await expectPage('newest_tail', 0, scoped ? 58 : 59, 108);
+    expect(rest.unknown).toEqual([]);
+  });
+}
 
 test('diagnostic exact targets open at source position and retain truth through refresh and Back', async ({ page }, testInfo) => {
   const rest = await setup(page);
