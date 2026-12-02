@@ -42,6 +42,12 @@ describe('shared historical instruction presentation from source compiler/public
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });
     const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline(rows), expandedIds: new Set<string>() }, global: { plugins: [router] } });
     const activation = wrapper.get('.activation-marker');
+    expect(activation.attributes('tabindex')).toBe('-1');
+    const header = activation.get('.activation-summary').text().replace(/\s+/g, ' ');
+    expect(header).toBe(`Activation entry recorded · Prepared instructions · executor · execute · ${prepared.timestamp} — not proof of model delivery or interpretation.`);
+    expect(activation.get('.activation-evidence').findAll(':scope > details > summary').map(summary => summary.text())).toEqual([
+      'Role instructions', 'Node execute instructions', 'Parent activation direction', 'Caller and card orientation', 'Recorded activation details',
+    ]);
     const disclosures = activation.findAll('.instruction-disclosure');
     expect(disclosures.map(d => d.get('summary').text())).toEqual(['Role instructions', 'Node execute instructions', 'Parent activation direction', 'Caller and card orientation']);
     const orientation = JSON.stringify({ activation_id: parentInstructions.activation_id, caller: parentInstructions.caller, card: parentInstructions.card }, null, 2);
@@ -61,6 +67,7 @@ describe('shared historical instruction presentation from source compiler/public
     await wrapper.setProps({ timeline: entriesToTimeline([unavailable]) });
     expect(wrapper.findAll('.activation-marker')).toHaveLength(1);
     expect(wrapper.findAll('.instruction-disclosure')).toHaveLength(0);
+    expect(wrapper.find('.activation-summary, .activation-evidence').exists()).toBe(false);
     expect(wrapper.text()).toContain('Historical instructions unavailable — not recorded');
     expect(wrapper.text()).not.toContain('FINAL-ROLE');
     wrapper.unmount();
@@ -71,10 +78,14 @@ describe('shared historical instruction presentation from source compiler/public
     const instructions: ActivationInstructions = { kind: 'prepared', role_text: 'Recorded role', activation_id: global ? null : inputId,
       caller: { kind: global ? 'global' : 'root' }, card: global ? null : { cardId: 'project', cardType: 'project', title: 'Root' },
       node: global ? null : { node_id: 'plan', text: 'Root node' }, parent_direction: null };
-    const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline([marker(session, instructions)]), expandedIds: new Set<string>() } });
-    expect(wrapper.text()).toContain(`No parent direction · ${global ? 'global' : 'root'} caller`);
-    expect(wrapper.findAll('.instruction-disclosure')).toHaveLength(global ? 2 : 3);
-    expect(wrapper.text()).not.toContain('Parent activation direction');
+    const prepared = marker(session, instructions);
+    const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline([prepared]), expandedIds: new Set<string>() } });
+    expect(wrapper.get('.activation-summary').text().replace(/\s+/g, ' ')).toBe(
+      `Activation entry recorded · Prepared instructions · ${global ? 'analyst' : 'executor · plan'} · ${prepared.timestamp} — not proof of model delivery or interpretation. · No parent direction · ${global ? 'global' : 'root'} caller`,
+    );
+    expect(wrapper.findAll('.activation-evidence > details > summary').map(summary => summary.text())).toEqual([
+      'Role instructions', ...(global ? [] : ['Node plan instructions']), 'Caller and card orientation', 'Recorded activation details',
+    ]);
     wrapper.unmount();
   });
 
@@ -127,7 +138,11 @@ describe('shared historical instruction presentation from source compiler/public
        expect(wrapper.text()).toContain('Historical instructions unavailable — not recorded');
        expect(wrapper.text()).toContain('No model invocation for this ingress');
        expect(wrapper.findAll('.activation-marker').map(row => row.attributes('data-entry-id'))).toEqual([ingress[0].id, absent[0].id, confirmation[0].id]);
-       expect(wrapper.findAll('.activation-marker').slice(1).every(row => row.find('.instruction-disclosure').exists() === false)).toBe(true);
+       for (const [index, row] of wrapper.findAll('.activation-marker').slice(1).entries()) {
+         expect(row.find('.activation-summary, .activation-evidence, .instruction-disclosure').exists()).toBe(false);
+         expect(row.findAll('summary').map(summary => summary.text())).toEqual(['Recorded activation details']);
+         expect(row.get('pre').element.textContent).toBe(rows.filter(entry => entry.kind === 'activity')[index + 1]!.content);
+       }
       const roleDisclosure = wrapper.get('.activation-marker .instruction-disclosure');
       expect(roleDisclosure.get('summary').text()).toBe('Role instructions');
       expect(roleDisclosure.get('pre').element.textContent).toBe(role);

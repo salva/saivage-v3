@@ -3059,7 +3059,9 @@ The ordinary exact-session conversation reader has a separate browser-local **Ac
 The activation index is initially closed with **Activation entries · N** summary and
 coverage inside; malformed-marker
 warnings remain visible outside. Marker existence remains visible in the transcript as
-**Activation entry recorded**; raw identities, JSON and time are secondary details.
+**Activation entry recorded**. A prepared marker shows its recorded time even when
+all disclosures are closed; raw provenance (including identities and time) and JSON
+are available by opening **Recorded activation details**.
 Provider **Technical details** is also initially closed/lazy and remains latest recorded
 session exchange, not selected historical evidence. `model_repair` presents an instruction,
 not achieved repair; `model_recovered` presents interrupted activation/effects uncertainty,

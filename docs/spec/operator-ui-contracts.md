@@ -852,14 +852,24 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   assembly, not an exact model request. Recorded prepared role/node evidence is
   inspectable at source boundaries; tool definitions, arbitrary dynamic context,
   protocol encoding and private replay are not reconstructed here.
-- Each source activation retains **Activation entry recorded** and shows
-  **Prepared instructions**, agent/node identity and recorded time. Independently
-  expandable **Role instructions** and **Node &lt;id&gt; instructions** use a labeled
-  instruction band/border/background, not color alone; full safe text wraps inline
-  and Copy copies all public text. Explain **privacy-filtered recorded instructions**
-  and preparation, not delivery or interpretation. Admission, cancellation, routing
-  failure, turn-start or successful exchange never upgrades this to Delivered.
-  Raw activation details contain only projected public fields.
+- Each prepared source activation keeps one marker at its own transcript position,
+  even when the same node appears again. Its visible header wraps and shows
+  **Activation entry recorded**, **Prepared instructions**, the recorded agent,
+  the node ID when recorded, the exact recorded timestamp and the qualification
+  “not proof of model delivery or interpretation.” Without parent direction the
+  header also shows **No parent direction · &lt;caller kind&gt; caller**.
+  Independent native disclosures wrap in this order: **Role instructions**,
+  **Node &lt;id&gt; instructions** when recorded, **Parent activation direction**
+  when present, **Caller and card orientation**, and **Recorded activation details**.
+  Each open disclosure takes the full available width inline, with its content
+  before the next summary; more than one can stay open. Instruction disclosures
+  retain their labeled band/border/background, not color alone, and identify
+  **privacy-filtered recorded instructions**. Parent direction is advisory, not
+  acceptance. Full safe text and orientation JSON wrap inline, and Copy copies
+  all public text in those disclosures. Raw activation details contain only
+  projected public provenance and JSON, with no separate Copy action. Admission,
+  cancellation, routing failure, turn-start or successful exchange never upgrades
+  preparation to Delivered.
 - Explicit absence reads **Historical instructions unavailable — not recorded**;
   non-model ingress reads **No model invocation for this ingress**. Never substitute
   current templates. Marked user text is **Recorded workflow instruction** at its
@@ -1118,8 +1128,10 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   changes no runtime repair/recovery behavior.
 - **Technical details** is initially closed and lazily fetches existing session-scoped
   latest recorded exchange metadata, with Refresh; it is not historical-segment metadata
-  or an exact request. Activation raw identities/JSON/time are secondary inline details;
-  marker existence remains visible as **Activation entry recorded**.
+  or an exact request. The transcript marker remains visible as **Activation entry
+  recorded**. A prepared marker shows its recorded time even when all disclosures
+  are closed; raw provenance (including identities and time) and JSON are available
+  inline by opening **Recorded activation details**.
 - **Currently configured instructions** is a separate initially closed inline disclosure
   in both readers. `agents.currentInstructions` reads composed static text from loaded
   server configuration, not latest disk bytes, historical snapshots or in-flight inputs.

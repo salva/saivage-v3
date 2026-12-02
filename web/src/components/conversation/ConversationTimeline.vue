@@ -20,18 +20,27 @@
             :round-label="rowIndex === 0 && round.opensWithProse && isAuthorBoundary(index) ? round.kind : undefined"
           />
           <div v-else-if="row.activation" :data-entry-id="row.entry.id" tabindex="-1" class="activation-marker">
-            <strong>Activation entry recorded</strong>
-            <template v-if="row.activation.instructions.kind === 'prepared'">
-              <p>Prepared instructions · {{ row.activation.agentName }} · {{ row.entry.timestamp }} — historical rendered instructions prepared for this activation; not proof of model delivery or interpretation.</p>
-              <InstructionDisclosure label="Role instructions" :text="row.activation.instructions.role_text" explanation="Prepared instructions" />
-              <InstructionDisclosure v-if="row.activation.instructions.node" :label="`Node ${row.activation.instructions.node.node_id} instructions`" :text="row.activation.instructions.node.text" explanation="Prepared instructions" />
-              <InstructionDisclosure v-if="row.activation.instructions.parent_direction" label="Parent activation direction" :text="row.activation.instructions.parent_direction.text" explanation="Activation-scoped advisory direction, not acceptance" />
-              <p v-else>No parent direction · {{ row.activation.instructions.caller.kind }} caller</p>
-              <InstructionDisclosure label="Caller and card orientation" :text="JSON.stringify({ activation_id: row.activation.instructions.activation_id, caller: row.activation.instructions.caller, card: row.activation.instructions.card }, null, 2)" explanation="Recorded preparation provenance" metadata />
+            <p v-if="row.activation.instructions.kind === 'prepared'" class="activation-summary">
+              <strong>Activation entry recorded</strong> · <strong>Prepared instructions</strong>
+              · {{ row.activation.agentName }}<template v-if="row.activation.instructions.node"> · {{ row.activation.instructions.node.node_id }}</template>
+              · {{ row.entry.timestamp }} — not proof of model delivery or interpretation.<template v-if="!row.activation.instructions.parent_direction">
+                · No parent direction · {{ row.activation.instructions.caller.kind }} caller
+              </template>
+            </p>
+            <template v-else>
+              <strong>Activation entry recorded</strong>
+              <p v-if="row.activation.instructions.kind === 'unavailable'">Historical instructions unavailable — not recorded</p>
+              <p v-else>No model invocation for this ingress</p>
             </template>
-            <p v-else-if="row.activation.instructions.kind === 'unavailable'">Historical instructions unavailable — not recorded</p>
-            <p v-else>No model invocation for this ingress</p>
-            <details><summary>Recorded activation details</summary><p>{{ provenance(row.entry) }}</p><pre><JsonText :text="row.entry.content" /></pre></details>
+            <div :class="{ 'activation-evidence': row.activation.instructions.kind === 'prepared' }">
+              <template v-if="row.activation.instructions.kind === 'prepared'">
+                <InstructionDisclosure label="Role instructions" :text="row.activation.instructions.role_text" explanation="Prepared instructions" />
+                <InstructionDisclosure v-if="row.activation.instructions.node" :label="`Node ${row.activation.instructions.node.node_id} instructions`" :text="row.activation.instructions.node.text" explanation="Prepared instructions" />
+                <InstructionDisclosure v-if="row.activation.instructions.parent_direction" label="Parent activation direction" :text="row.activation.instructions.parent_direction.text" explanation="Activation-scoped advisory direction, not acceptance" />
+                <InstructionDisclosure label="Caller and card orientation" :text="JSON.stringify({ activation_id: row.activation.instructions.activation_id, caller: row.activation.instructions.caller, card: row.activation.instructions.card }, null, 2)" explanation="Recorded preparation provenance" metadata />
+              </template>
+              <details><summary>Recorded activation details</summary><p>{{ provenance(row.entry) }}</p><pre><JsonText :text="row.entry.content" /></pre></details>
+            </div>
           </div>
           <DiagnosticRow v-else-if="['model_issue', 'model_repair', 'model_recovered'].includes(row.entry.kind)" :entry="row.entry" />
           <ToolChip
@@ -123,6 +132,11 @@ function isAuthorBoundary(index: number): boolean {
 .round-card.opens-with-prose + .round-card.opens-with-prose { margin-top: 5px; }
 .activation-marker { padding: 8px; border: 1px solid var(--border); font-size: 15px; color: var(--text); }
 .activation-marker pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.activation-summary { margin: 0 0 4px; overflow-wrap: anywhere; }
+.activation-evidence { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.activation-evidence > details { box-sizing: border-box; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.activation-evidence > details:not([open]) { padding: 2px 6px; }
+.activation-evidence > details[open] { flex: 0 0 100%; }
 .round-card {
   display: flex;
   flex-direction: column;

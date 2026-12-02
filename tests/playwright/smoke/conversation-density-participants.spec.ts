@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { projectCanonicalConversationRow } from '../../../src/application/read-models/canonical-conversation-outbound.js';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
+import { STRUCTURAL_ROW_POLICY } from '../../../src/schemas/context-policy.js';
 import { installOperatorRestRoutes, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
@@ -118,6 +120,146 @@ test('selected Participants transcript keeps its narrow reading width and native
   const remaining = await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
   await page.mouse.wheel(0, remaining);
   await expect.poll(() => readable(latest)).toBe(true);
+  expect(await surroundingScroll()).toEqual(surroundingBefore);
+  expect(rest.unknown).toEqual([]);
+});
+
+test('Participants reads prepared evidence inline on its own narrow scrollport', async ({ page }) => {
+  await page.setViewportSize({ width: 620, height: 1200 });
+  await seedTokenBeforeNavigation(page, 'synthetic-participants-activation-token');
+  await installOperatorWebSocketShim(page, { autoAcknowledge: false });
+  const rest = await installOperatorRestRoutes(page);
+  const inputId = '33333333-3333-4333-8333-333333333333';
+  const markerId = 'participant-prepared-entry';
+  const timestamp = '2026-05-19T13:00:00.000Z';
+  const lastLine = 'Last prepared role line §';
+  const roleText = `${Array.from({ length: 28 }, (_, i) =>
+    `Instruction ${i + 1}: read the whole recorded line, even when it needs to wrap in this narrow pane.`).join('\n')}\n${lastLine}`;
+  const entry = projectCanonicalConversationRow({
+    id: markerId, session_id: session, role: 'system', kind: 'activity', timestamp,
+    context_policy: STRUCTURAL_ROW_POLICY.activation_boundary,
+    round_id: `r-pre-${inputId.replaceAll('-', '')}`, message_index: 0, block_index: 0,
+    content: JSON.stringify({
+      event: 'activation_open', agent_name: 'executor', card_id: smokeCardId, input_id: inputId, timestamp,
+      instructions: {
+        kind: 'prepared', role_text: roleText, activation_id: inputId,
+        caller: { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project',
+          sourceInputId: '44444444-4444-4444-8444-444444444444', toolCallId: 'participants-parent', toolName: 'activate_card' },
+        card: { cardId: smokeCardId, cardType: 'code', title: 'Recorded Participants card' },
+        node: { node_id: 'execute', text: 'Recorded Participants node instructions.' },
+        parent_direction: { text: 'Recorded Participants parent direction.' },
+      },
+    }),
+  }, () => { throw new Error('The Participants preparation fixture has no tool invocations.'); });
+  const fixture = parseOperatorResponse('agents.conversation', 200, {
+    session_id: session, segment_id: segment, segment_version: 1, segment_context: null, entries: [entry],
+    cursor: { segment_id: segment, segment_version: 1, message_id: entry.id },
+  });
+  await page.route(url => decodeURIComponent(url.pathname) === `/api/agents/${session}/conversation`, route =>
+    route.fulfill({ json: fixture }));
+  await page.goto('/system?section=participants');
+  await acknowledge(page, 'agents');
+  await page.locator('.agent-debug-session').filter({ hasText: session }).click();
+  await acknowledge(page, 'conversation', session);
+  const pane = page.locator(`.agent-debug-detail[data-session-id="${session}"][data-detail-kind="conversation"] .agent-debug-conversation`);
+  const marker = pane.locator(`.activation-marker[data-entry-id="${markerId}"]`);
+  const summaries = marker.locator('.activation-evidence > details > summary');
+  await expect(pane).toBeVisible();
+  await expect(marker).toContainText('not proof of model delivery or interpretation.', { useInnerText: true });
+  await expect(summaries).toHaveText([
+    'Role instructions', 'Node execute instructions', 'Parent activation direction', 'Caller and card orientation', 'Recorded activation details',
+  ]);
+  await expect(marker.locator('details[open]')).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await pane.evaluate(el => el.clientWidth > 0 && el.clientWidth < 400)).toBe(true);
+
+  const closedLabels = await summaries.evaluateAll(labels => {
+    const owner = labels[0]!.closest<HTMLElement>('.agent-debug-conversation')!;
+    const pane = owner.getBoundingClientRect();
+    const system = owner.closest('.system-content')!.getBoundingClientRect();
+    const left = Math.max(0, pane.left + owner.clientLeft);
+    const right = Math.min(innerWidth, pane.left + owner.clientLeft + owner.clientWidth);
+    const top = Math.max(0, pane.top + owner.clientTop, system.top);
+    const bottom = Math.min(innerHeight, pane.top + owner.clientTop + owner.clientHeight, system.bottom);
+    const bounds = labels.map(label => label.getBoundingClientRect());
+    const fitted = labels.every((label, index) => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const fragments = Array.from(range.getClientRects());
+      const box = bounds[index]!;
+      return fragments.length > 0 && fragments.every(rect => rect.width > 0
+        && rect.left >= Math.max(left, box.left) - 1 && rect.right <= Math.min(right, box.right) + 1
+        && rect.top >= Math.max(top, box.top) - 1 && rect.bottom <= Math.min(bottom, box.bottom) + 1
+        && label.contains(document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)));
+    });
+    const ordered = bounds.slice(1).every((box, index) =>
+      box.top >= bounds[index]!.bottom - 1 || (box.top >= bounds[index]!.top - 1 && box.left >= bounds[index]!.right - 1));
+    const wrapped = bounds.some((box, index) => index > 0 && box.top >= bounds[index - 1]!.bottom - 1);
+    return { fitted, ordered, wrapped };
+  });
+  expect(closedLabels).toEqual({ fitted: true, ordered: true, wrapped: true });
+
+  const surroundingScroll = () => pane.evaluate(el => {
+    const offsets = [scrollX, scrollY];
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) offsets.push(parent.scrollTop, parent.scrollLeft);
+    return offsets;
+  });
+  const surroundingBefore = await surroundingScroll();
+  await marker.focus();
+  await page.keyboard.press('Tab');
+  await expect(summaries.first()).toBeFocused();
+  expect(await summaries.first().evaluate(el => el.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(summaries.first()).toBeFocused();
+  const role = marker.locator('details[open]');
+  await expect(role).toHaveCount(1);
+  const code = role.locator('pre code');
+  expect(await code.textContent()).toBe(roleText);
+  const geometry = () => code.evaluate((el, lastLine) => {
+    const owner = el.closest<HTMLElement>('.agent-debug-conversation')!;
+    const marker = el.closest('.activation-marker')!;
+    const group = marker.querySelector('.activation-evidence')!.getBoundingClientRect();
+    const opened = el.closest('details')!.getBoundingClientRect();
+    const next = marker.querySelectorAll('details > summary')[1]!.getBoundingClientRect();
+    const pane = owner.getBoundingClientRect();
+    const system = owner.closest('.system-content')!.getBoundingClientRect();
+    const top = Math.max(0, pane.top + owner.clientTop, system.top);
+    const bottom = Math.min(innerHeight, pane.top + owner.clientTop + owner.clientHeight, system.bottom);
+    const left = pane.left + owner.clientLeft;
+    const right = left + owner.clientWidth;
+    const text = el.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, text.textContent!.length - lastLine.length);
+    range.setEndAfter(text);
+    const last = range.getBoundingClientRect();
+    const fits = (rect: DOMRect) => rect.width > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1
+      && rect.left >= left - 1 && rect.right <= right + 1;
+    return {
+      lastVisible: fits(last), nextVisible: fits(next),
+      distanceToLast: last.bottom - (top + bottom) / 2,
+      distanceToNext: next.bottom - (top + bottom) / 2,
+      inline: last.bottom <= next.top + 1 && Math.abs(opened.left - group.left) <= 1 && Math.abs(opened.right - group.right) <= 1,
+      noHorizontalScroll: owner.scrollWidth <= owner.clientWidth + 1 && owner.scrollLeft === 0,
+      noNestedScroll: Array.from(marker.querySelectorAll<HTMLElement>('*')).every(child => {
+        const style = getComputedStyle(child);
+        return (!['scroll', 'auto'].includes(style.overflowX) || child.scrollWidth <= child.clientWidth + 1)
+          && (!['scroll', 'auto'].includes(style.overflowY) || child.scrollHeight <= child.clientHeight + 1);
+      }),
+    };
+  }, lastLine);
+
+  const initial = await geometry();
+  expect(initial).toMatchObject({ lastVisible: false, inline: true, noHorizontalScroll: true, noNestedScroll: true });
+  const start = await pane.evaluate(el => el.scrollTop);
+  // Keep the wheel over the visible top of the owning pane even when its lower portion is clipped by the system view.
+  await summaries.first().hover();
+  await page.mouse.wheel(0, initial.distanceToLast);
+  await expect.poll(async () => (await geometry()).lastVisible).toBe(true);
+  expect(await pane.evaluate(el => el.scrollTop)).toBeGreaterThan(start);
+  const afterLast = await geometry();
+  if (!afterLast.nextVisible) await page.mouse.wheel(0, afterLast.distanceToNext);
+  await expect.poll(async () => (await geometry()).nextVisible).toBe(true);
+  expect(await geometry()).toMatchObject({ inline: true, noHorizontalScroll: true, noNestedScroll: true });
   expect(await surroundingScroll()).toEqual(surroundingBefore);
   expect(rest.unknown).toEqual([]);
 });

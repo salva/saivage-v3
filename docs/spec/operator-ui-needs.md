@@ -243,12 +243,16 @@ Conversation freshness likewise pairs the immutable segment UUID with its displa
 
 #### Instructions and record context
 
-Historical preparation distinguishes actual activation identity, root/parent/global
-caller, stable card orientation and exact recorded parent direction from current
-configured instructions. Parent text is privacy-filtered advisory direction, not
-acceptance, wire delivery or model recall. Globals have no synthetic card/parent
-context. Non-model ingress is not applicable; unrecorded text is unavailable, and
-no current template or record fills missing historical bytes.
+Operators can scan each prepared activation without opening its evidence: the
+recorded agent, node when present, and time are visible, and repeated activations
+of the same node remain distinct in source order. The marker records preparation,
+not proof of model delivery or interpretation. Historical evidence distinguishes
+actual activation identity, root/parent/global caller, stable card orientation and
+exact recorded parent direction from current configured instructions. Parent text is
+privacy-filtered advisory direction, not acceptance, wire delivery or model recall.
+Globals have no synthetic card/parent context. Non-model ingress is not applicable;
+unrecorded text is unavailable, and no current template or record fills missing
+historical bytes.
 
 Show rendered role/node text in actual node chronology, even when a named-agent
 session spans several nodes. At the activation row, **Prepared instructions** has

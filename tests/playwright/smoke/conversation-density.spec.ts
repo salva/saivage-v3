@@ -76,7 +76,7 @@ async function measure(scrollport: Locator, sample: Sample) {
     const anchor = rows[anchorIndex]!;
     const anchorTop = () => sample === 'continuation' ? anchor.body.getBoundingClientRect().top
       : Math.min(anchor.article.getBoundingClientRect().top, anchor.label!.getBoundingClientRect().top);
-    const clientBox = (element: HTMLElement) => {
+    const clientBox = (element: Element) => {
       const rect = element.getBoundingClientRect();
       const left = rect.left + element.clientLeft;
       const top = rect.top + element.clientTop;
