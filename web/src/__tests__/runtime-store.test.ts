@@ -1,7 +1,8 @@
 import { setActivePinia, createPinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRuntimeStore } from '../stores/runtime';
-import { getRuntimeState, getRuntimeStatus } from '../api/client';
+import { getRuntimeState, getRuntimeStatus, OperatorApiError } from '../api/client';
+import { flushPromises } from '@vue/test-utils';
 
 const serverAvailability = {
   generatedAt: '2026-08-14T00:00:00.000Z',
@@ -38,6 +39,7 @@ describe('runtime store S06 read-only projection', () => {
     vi.mocked(getRuntimeState).mockResolvedValue({ projectId: 'fixture-project', runtime: null, serverAvailability });
     vi.mocked(getRuntimeStatus).mockResolvedValue(stoppedStatus);
   });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('does not expose removed runtime mutation actions', () => {
     const store = useRuntimeStore();
@@ -112,6 +114,8 @@ describe('runtime store S06 read-only projection', () => {
   });
 
   it('classifies a request after accepted null as a retained-state refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-24T12:00:00Z'));
     const store = useRuntimeStore();
     await store.fetchState();
     const completedAt = store.lastFetchedAt;
@@ -121,6 +125,7 @@ describe('runtime store S06 read-only projection', () => {
     const request = store.fetchState();
     expect(store.loading).toBe(false);
     expect(store.refreshing).toBe(true);
+    expect(store.lastKnownStatusAt).toBeNull();
     refresh.reject(new Error('refresh failed'));
     await expect(request).rejects.toThrow('refresh failed');
     expect(store.refreshing).toBe(false);
@@ -130,7 +135,89 @@ describe('runtime store S06 read-only projection', () => {
     expect(store.refreshError).toBe('Failed to fetch runtime state');
     expect(store.oversight).toEqual(oversight);
     expect(store.lastFetchedAt).toBe(completedAt);
+    expect(store.lastKnownStatusAt).toBe(completedAt);
     expect(store.lifecycleGuidance?.description).toContain('Last observed lifecycle: Stopped.');
+
+    vi.setSystemTime(new Date('2026-09-24T12:05:00Z'));
+    const status = deferred<Awaited<ReturnType<typeof getRuntimeStatus>>>();
+    vi.mocked(getRuntimeState).mockResolvedValueOnce({ projectId: 'new-project', runtime: null, serverAvailability });
+    vi.mocked(getRuntimeStatus).mockReturnValueOnce(status.promise);
+    const retry = store.fetchState();
+    await flushPromises();
+    expect(store.refreshing).toBe(true);
+    expect(store.projectId).toBe('fixture-project');
+    expect(store.currentCardId).toBeNull();
+    expect(store.lastKnownStatusAt).toBe(completedAt);
+    status.resolve({ ...stoppedStatus, runtime: 'running', currentCardId: 'card-b' });
+    await retry;
+    expect(store.currentCardId).toBe('card-b');
+    expect(store.projectId).toBe('new-project');
+    expect(store.lastFetchedAt).toBe('2026-09-24T12:05:00.000Z');
+    expect(store.lastKnownStatusAt).toBeNull();
+  });
+
+  it.each([
+    ['runtime.getState', 'ordinary'],
+    ['runtime.getState', 'denial'],
+    ['runtime.status', 'ordinary'],
+    ['runtime.status', 'denial'],
+  ] as const)('reports a first %s pair failure (%s first) without waiting for its sibling', async (deniedOperation, first) => {
+    const store = useRuntimeStore();
+    await store.fetchState();
+    const completedAt = store.lastFetchedAt;
+    const state = deferred<never>();
+    const status = deferred<never>();
+    vi.mocked(getRuntimeState).mockReturnValueOnce(state.promise);
+    vi.mocked(getRuntimeStatus).mockReturnValueOnce(status.promise);
+    const denial = new OperatorApiError(deniedOperation, 401, { error: 'Unauthorized', statusCode: 401 });
+    const ordinary = deniedOperation === 'runtime.getState'
+      ? new OperatorApiError('runtime.status', 500, { error: 'InternalServerError', message: 'Internal server error' })
+      : new Error('network failure');
+    const [deniedLeg, ordinaryLeg] = deniedOperation === 'runtime.getState' ? [state, status] : [status, state];
+
+    const request = store.fetchState();
+    if (first === 'denial') deniedLeg.reject(denial); else ordinaryLeg.reject(ordinary);
+    await expect(request).rejects.toBe(first === 'denial' ? denial : ordinary);
+    const firstReport = first === 'denial' ? denial.message : ordinary instanceof OperatorApiError ? ordinary.message : 'Failed to fetch runtime state';
+    expect(store.refreshError).toBe(firstReport);
+    expect(store.refreshing).toBe(false);
+    expect(store.unauthorized).toBe(first === 'denial');
+    expect(store.lastKnownStatusAt).toBe(first === 'denial' ? null : completedAt);
+    if (first === 'denial') ordinaryLeg.reject(ordinary); else deniedLeg.reject(denial);
+    await flushPromises();
+    expect(store.unauthorized).toBe(true);
+    expect(store.lastKnownStatusAt).toBeNull();
+    expect(store.refreshError).toBe(firstReport);
+    expect(store.lastFetchedAt).toBe(completedAt);
+    expect(store.projectId).toBe('fixture-project');
+  });
+
+  it.each(['denial', 'abort'] as const)('fences late %s after superseding a failed pair with a pending sibling', async (late) => {
+    const store = useRuntimeStore();
+    const obsoleteStatus = deferred<never>();
+    const winningStatus = deferred<Awaited<ReturnType<typeof getRuntimeStatus>>>();
+    const obsoleteSignal = vi.fn();
+    vi.mocked(getRuntimeState).mockRejectedValueOnce(new Error('initial read failed'));
+    vi.mocked(getRuntimeStatus).mockImplementationOnce((signal) => {
+      obsoleteSignal(signal);
+      return obsoleteStatus.promise;
+    }).mockReturnValueOnce(winningStatus.promise);
+    await expect(store.fetchState()).rejects.toThrow('initial read failed');
+
+    const winning = store.fetchState();
+    expect(obsoleteSignal.mock.calls[0]![0].aborted).toBe(true);
+    obsoleteStatus.reject(late === 'denial'
+      ? new OperatorApiError('runtime.status', 401, { error: 'Unauthorized', statusCode: 401 })
+      : new DOMException('Aborted', 'AbortError'));
+    await flushPromises();
+    expect(store.loading).toBe(true);
+    expect(store.unauthorized).toBe(false);
+    expect(store.lastFetchedAt).toBeNull();
+    winningStatus.resolve({ ...stoppedStatus, currentCardId: 'card-b' });
+    await winning;
+    expect(store.loading).toBe(false);
+    expect(store.unauthorized).toBe(false);
+    expect(store.currentCardId).toBe('card-b');
   });
 
   it('does not allow a superseded response to replace the current epoch', async () => {

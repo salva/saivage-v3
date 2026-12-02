@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 function header(detail: ReturnType<typeof cardDetail> | null = null) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'card-detail', path: '/cards/:id', component: { template: '<div />' } }] });
-  return mount(CardFlowHeader, { props: { cardId: 'card-a', detail, position: { kind: 'node', cardType: 'code', stateId: 'node:execute', nodeId: 'execute', executionOrdinal: 1 } }, global: { plugins: [router] } });
+  return mount(CardFlowHeader, { props: { cardId: 'card-a', detail, position: { kind: 'node', cardType: 'code', stateId: 'node:execute', nodeId: 'execute', executionOrdinal: 1 }, lastKnownStatusAt: null }, global: { plugins: [router] } });
 }
 describe('cockpit workflow presentation ownership', () => {
   it('labels action identity and case routes without associating the action with an agent session', async () => {

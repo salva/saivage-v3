@@ -2,24 +2,33 @@
   <div class="debug-tab-content">
     <section class="debug-section" data-testid="debug-runtime-state">
       <h4 class="debug-section-title">Runtime State</h4>
-      <ViewState v-if="!runtimeLoaded && runtimeLoading" state="loading" title="Loading runtime state..." />
+      <ViewState v-if="runtimeUnauthorized" state="unauthorized" title="Runtime observation unauthorized">
+        <template #action><button type="button" class="sv-fetch-btn" :disabled="runtimeBusy" @click="emit('refresh')">Retry runtime observation</button></template>
+      </ViewState>
+      <ViewState v-else-if="runtimeLoading" state="loading" title="Loading runtime state..." />
       <ViewState
-        v-else-if="!runtimeLoaded && runtimeError"
+        v-else-if="runtimeError"
         state="error"
         title="Failed to load runtime state"
         :message="runtimeError"
-      />
-      <StatusBanner v-if="runtimeRefreshing" tone="stale" message="Refreshing runtime state…" />
-      <StatusBanner v-else-if="runtimeRefreshError" tone="warning" :message="runtimeRefreshError" />
-      <div v-if="runtime" class="debug-grid">
+      >
+        <template #action><button type="button" class="sv-fetch-btn" @click="emit('refresh')">Retry runtime observation</button></template>
+      </ViewState>
+      <ViewState v-else-if="!statusSnapshot" state="empty" title="Runtime state not loaded." />
+      <template v-else>
+      <StatusBanner v-if="lastKnownStatusAt && runtimeRefreshError" tone="warning" :title="`Runtime refresh failed · Last observed ${formatTimestamp(lastKnownStatusAt)}`" :message="runtimeRefreshError">
+        <template #action><button type="button" class="sv-fetch-btn" :disabled="runtimeBusy" @click="emit('refresh')">Retry runtime observation</button></template>
+      </StatusBanner>
+      <StatusBanner v-else-if="runtimeRefreshing" tone="stale" message="Refreshing runtime state…" />
+      <div class="debug-grid">
         <div class="debug-grid-item">
-          <span class="dg-key">Status:</span><span class="dg-value">{{ runtime.status }}</span>
+          <span class="dg-key">Status:</span><span class="dg-value">{{ statusSnapshot.runtime }}</span>
         </div>
         <div class="debug-grid-item">
-          <span class="dg-key">PID:</span><span class="dg-value">{{ runtime.pid }}</span>
+          <span class="dg-key">PID:</span><span class="dg-value">{{ runtime?.pid ?? 'unavailable' }}</span>
         </div>
         <div class="debug-grid-item">
-          <span class="dg-key">Started:</span><span class="dg-value">{{ fmtDate(runtime.started_at) }}</span>
+          <span class="dg-key">Started:</span><span class="dg-value">{{ runtime ? fmtDate(runtime.started_at) : 'unavailable' }}</span>
         </div>
         <div class="debug-grid-item">
           <span class="dg-key">Current Card:</span><span class="dg-value">
@@ -29,8 +38,6 @@
           </span>
         </div>
       </div>
-      <ViewState v-else-if="runtimeLoaded" state="empty" title="No live runtime." />
-      <ViewState v-else state="empty" title="Runtime state not loaded." />
       <section v-if="oversight" class="debug-section" data-testid="debug-oversight-state">
         <h4 class="debug-section-title">Project Oversight</h4>
         <div class="debug-grid">
@@ -47,16 +54,16 @@
           <div class="debug-grid-item"><span class="dg-key">Last success:</span><span class="dg-value">{{ oversight.last_successful_at ? fmtDate(oversight.last_successful_at) : 'none' }}</span></div>
         </div>
       </section>
+      </template>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, type DeepReadonly } from 'vue';
 import ExactValue from '../ui/ExactValue.vue';
-import type { RuntimeState } from '../../api/types';
-import type { OperatorApiSuccess } from '../../api/contracts';
-import { formatRecentTimestamp } from '../../utils/timestamp';
+import type { RuntimeState, RuntimeStatusResponse } from '../../api/types';
+import { formatRecentTimestamp, formatTimestamp } from '../../utils/timestamp';
 import { formatOversightWait } from '../../utils/oversight';
 import { useCardStore } from '../../stores/cards';
 import StatusBanner from '../ui/StatusBanner.vue';
@@ -64,17 +71,21 @@ import ViewState from '../ui/ViewState.vue';
 
 const props = defineProps<{
   runtime: RuntimeState | null;
-  runtimeLoaded: boolean;
+  statusSnapshot: DeepReadonly<RuntimeStatusResponse> | null;
+  runtimeUnauthorized: boolean;
   runtimeLoading: boolean;
   runtimeError: string | null;
   runtimeRefreshing: boolean;
   runtimeRefreshError: string | null;
-  currentCardId: string | null;
-  oversight:OperatorApiSuccess<'runtime.status'>['oversight']|null;
+  lastKnownStatusAt: string | null;
 }>();
+const emit = defineEmits<{ refresh: [] }>();
 
 const cardStore = useCardStore();
-const currentCardTitle = computed(() => (props.currentCardId ? cardStore.hierarchyCardById(props.currentCardId)?.title ?? null : null));
+const runtimeBusy = computed(() => props.runtimeLoading || props.runtimeRefreshing);
+const currentCardId = computed(() => props.statusSnapshot?.currentCardId ?? null);
+const currentCardTitle = computed(() => currentCardId.value ? cardStore.hierarchyCardById(currentCardId.value)?.title ?? null : null);
+const oversight = computed(() => props.statusSnapshot?.oversight);
 
 function fmtDate(timestamp: string): string {
   return formatRecentTimestamp(timestamp);

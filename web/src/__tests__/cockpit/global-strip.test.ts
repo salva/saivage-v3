@@ -103,6 +103,9 @@ describe('global strip runtime controls', () => {
     expect(guidance().text()).toContain('Last observed lifecycle: Paused.');
     expect(guidance().text()).toContain('other holds may still refuse them');
     expect(wrapper.get('[data-testid="strip-rest"]').attributes('title')).toContain('Last successful observation is retained');
+    const absence = wrapper.get('[data-testid="strip-current-work"]');
+    expect(absence.text()).toContain('no current card was observed');
+    expect(absence.get('time').attributes('datetime')).toBe(useRuntimeStore().lastFetchedAt);
 
     api.getRuntimeStatus.mockRejectedValueOnce(new OperatorApiError('runtime.status', 401, { error: 'Unauthorized', statusCode: 401 }));
     await expect(useRuntimeStore().fetchState()).rejects.toThrow(); await flushPromises();

@@ -1012,10 +1012,10 @@ The complete wire union is:
 ```
 
 The only unscoped invalidation resource is `runtime`; `timeline`, `files`, and `processes` are not wire values.
-A runtime frame is only a lossy trigger for a new combined runtime REST read; it neither authors that response nor supplies age or provenance.
-RuntimeStore separately owns whether a current-epoch combined response has been accepted, its payload, initial loading/error, retained-state refreshing/refresh error, and the absolute completion instant of the last accepted response.
-Before acceptance runtime status is unknown; accepted `runtime:null` means stopped with no live runtime; an accepted non-null payload supplies its exact status.
-The browser has no runtime callback-provenance or age-derived stale model.
+A runtime frame is only a lossy trigger to repeat the paired runtime REST reads; it supplies neither response data nor age or provenance.
+RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status` results together only when both succeed for the current request epoch. This is one browser acceptance, not one server-side sample.
+Before acceptance, observed lifecycle and current work are unknown. After acceptance, `runtime.status` supplies observed lifecycle (`runtime`), current-card selection (`currentCardId`, including null for no observed selection), and workflow positions (`actorRuntime.cards`). Null `/api/state.runtime` makes its auxiliary PID and start time unavailable; it does not establish stopped lifecycle, absent selection, or absent workflow position.
+RuntimeStore distinguishes initial loading or failure from refreshing an accepted pair. An ordinary refresh failure retains the pair and its browser acceptance time. A validated authorization denial from either read of the current epoch takes precedence over retained orientation until a pair succeeds. The browser has no runtime callback-provenance or age-derived stale model; a socket condition alone does not make the REST observation stale.
 Browser-to-server input is limited to strict live-sync subscribe/unsubscribe frames; Analyst input uses REST only.
 Server event egress contains only the strict `status` connected envelope, with content exactly `{event:'connected',timestamp,clientCount}`. It has no activity, error, message, thinking, or open member. Live-sync subscribed/invalidate frames are separate strict observations.
 Every server envelope and content variant is an exact strict object: an undeclared key is structurally invalid.

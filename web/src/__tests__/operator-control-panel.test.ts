@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import OperatorControlPanel from '../components/debug/OperatorControlPanel.vue';
+import { noCurrentRuntimeStatus } from './cockpit/fixtures';
 
 describe('Operator observation panel', () => {
   it('presents current diagnostic and project lifecycle guidance and emits Refresh', async () => {
     const wrapper = mount(OperatorControlPanel, {
       props: {
-        runtime: null, runtimeLoaded: true, runtimeLoading: false, runtimeError: null,
-        runtimeRefreshError: null, runtimeLastFetchedAt: null, runtimeStatusLabel: 'stopped',
-        currentCardId: null, operatorPanelBusy: false,
+        statusSnapshot: noCurrentRuntimeStatus(), runtimeUnauthorized: false, runtimeLoading: false, runtimeError: null,
+        runtimeRefreshError: null, runtimeLastFetchedAt: null, lastKnownStatusAt: null, operatorPanelBusy: false,
       },
     });
     const text = wrapper.text().replace(/\s+/g, ' ');

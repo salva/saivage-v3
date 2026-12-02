@@ -37,19 +37,24 @@
     </p>
 
     <p class="flow-position" data-testid="card-flow-position">
-      <strong>Observed workflow step:</strong> {{ observedPosition }}
+      <strong>{{ lastKnownStatusAt && position ? 'Last-observed workflow step:' : 'Observed workflow step:' }}</strong>
+      {{ observedPosition }}
+      <time v-if="position && lastKnownStatusAt" :datetime="lastKnownStatusAt"> · {{ formatTimestamp(lastKnownStatusAt) }}</time>
     </p>
 
     <details class="flow-technical" data-testid="card-flow-technical">
       <summary>Workflow &amp; technical details</summary>
       <div class="flow-technical-body">
         <section>
-          <h3>Exact workflow observation</h3>
+          <h3>{{ lastKnownStatusAt && position ? 'Exact last-observed workflow position' : 'Exact workflow observation' }}</h3>
           <p v-if="position" class="mono" data-testid="card-flow-exact-position">
             {{ exactPosition }}
           </p>
           <p v-else>
             No current workflow position is available. This does not mean idle or finished.
+          </p>
+          <p v-if="position && lastKnownStatusAt">
+            Last observed <time :datetime="lastKnownStatusAt">{{ formatTimestamp(lastKnownStatusAt) }}</time>; not a current position.
           </p>
           <p>
             Workflow position is a runtime observation; it does not prove that an agent or session
@@ -80,6 +85,7 @@
               The observed terminal has no configured outgoing outcomes.
             </p>
             <p v-else>The observation is not pinned to configured outgoing outcomes.</p>
+            <p v-if="position && lastKnownStatusAt">These outcomes are conditional on the last-observed position.</p>
             <p>Configured outcomes are possibilities, not predictions or history.</p>
           </template>
           <ViewState
@@ -157,7 +163,7 @@ import { computed, watch } from 'vue';
 import type { CardDetail, CardWorkflowPosition } from '../../api/types';
 import { cardRouteChain, useCardStore } from '../../stores/cards';
 import { useWorkflowPresentationStore } from '../../stores/workflowPresentation';
-import { formatRecentTimestamp } from '../../utils/timestamp';
+import { formatRecentTimestamp, formatTimestamp } from '../../utils/timestamp';
 import { labelForCardType, statusForCard } from '../../utils/status';
 import { positionGloss } from '../../utils/legibility';
 import StatusBadge from '../ui/StatusBadge.vue';
@@ -168,6 +174,7 @@ const props = defineProps<{
   detail: CardDetail | null;
   flowUnavailable?: boolean;
   position: CardWorkflowPosition | null;
+  lastKnownStatusAt: string | null;
 }>();
 
 const cardStore = useCardStore();

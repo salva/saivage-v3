@@ -2,13 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { ref } from 'vue';
 import CockpitView from '../../views/CockpitView.vue';
 import RestartServerDialog from '../../components/cockpit/RestartServerDialog.vue';
 import CardFlowHeader from '../../components/cockpit/CardFlowHeader.vue';
+import GlobalStrip from '../../components/layout/GlobalStrip.vue';
+import { OperatorApiError } from '../../api/client';
 import { useRuntimeStore } from '../../stores/runtime';
 import { useCardStore } from '../../stores/cards';
 import { useWorkflowPresentationStore } from '../../stores/workflowPresentation';
 import { createOperatorRouter } from '../../router';
+import { formatTimestamp } from '../../utils/timestamp';
 import {
   agentSession,
   cardDetail,
@@ -47,7 +51,7 @@ vi.mock('../../api/client', async (importOriginal) => ({
 
 vi.mock('../../stores/sync', () => ({
   useSyncStore: () => ({
-    connectionState: 'offline',
+    connectionState: ref('offline'),
     connect: vi.fn(),
     registerResource: vi.fn(() => vi.fn()),
     openCardAgentSessions: (_cardId: string, callback: () => Promise<void>) => {
@@ -108,11 +112,20 @@ function installDefaultFixtureApi(): void {
   }));
 }
 
-async function mountAt(path: string, pinia: ReturnType<typeof createPinia>): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+async function mountAt(path: string, pinia: ReturnType<typeof createPinia>, withStrip = false): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
   const router = createOperatorRouter(createMemoryHistory());
   await router.push(path);
   await router.isReady();
-  const wrapper = mount(CockpitView, { global: { plugins: [pinia, router] } });
+  const wrapper = withStrip
+    ? mount({ components: { GlobalStrip }, template: '<GlobalStrip /><RouterView />' }, { global: { plugins: [pinia, router] } })
+    : mount(CockpitView, { global: { plugins: [pinia, router] } });
   await flushPromises();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await flushPromises();
@@ -121,12 +134,15 @@ async function mountAt(path: string, pinia: ReturnType<typeof createPinia>): Pro
 
 describe('cockpit acceptance fixtures', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     document.body.innerHTML = '';
     localStorage.clear();
     installDefaultFixtureApi();
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     document.body.innerHTML = '';
   });
 
@@ -237,6 +253,143 @@ describe('cockpit acceptance fixtures', () => {
     wrapper.unmount();
   });
 
+  it.each([
+    ['/', 'card-a-b', true],
+    ['/', null, false],
+    ['/cards/card-zzz', 'card-a-b', false],
+    ['/agents/agent:executor:card-a-b', 'card-a-b', true],
+    ['/agents/agent:executor:card-a-b', null, false],
+  ] as const)('qualifies the accepted selection locally on %s after failure (card %s)', async (path, acceptedId, hasPosition) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-24T12:00:00Z'));
+    const pinia = createPinia();
+    const runtime = useRuntimeStore(pinia);
+    if (acceptedId === null) api.getRuntimeStatus.mockResolvedValue(noCurrentRuntimeStatus());
+    await runtime.fetchState();
+    const { wrapper, router } = await mountAt(path, pinia);
+    const acceptedAt = runtime.lastFetchedAt;
+    const selected = useCardStore(pinia).selectedCardId;
+    const next = runtimeStatusSnapshot({ currentCardId: 'card-a' });
+    api.getRuntimeStatus.mockResolvedValue(next);
+    api.getRuntimeState.mockRejectedValueOnce(new Error('offline'));
+    await expect(runtime.fetchState()).rejects.toThrow('offline');
+    await flushPromises();
+    const note = () => wrapper.get(path === '/' && acceptedId === null ? '[data-testid="home-no-current"]' : '[data-testid="cockpit-last-observed"]');
+    expect(note().text()).toContain(formatTimestamp(acceptedAt));
+    if (acceptedId === null) expect(note().text()).toMatch(/no current card was observed/i);
+    else {
+      expect(note().get('a').attributes('href')).toBe('/cards/card-a-b');
+      expect(note().get('a').text()).toMatch(/^Inspect /);
+    }
+    if (hasPosition) {
+      const step = wrapper.get('[data-testid="card-flow-position"]');
+      expect(step.text()).toContain('Last-observed workflow step');
+      expect(step.get('time').attributes('datetime')).toBe(acceptedAt);
+      const details = wrapper.get('[data-testid="card-flow-technical"]');
+      expect(details.text()).toContain('Exact last-observed workflow position');
+      expect(details.text()).toContain('conditional on the last-observed position');
+    } else if (selected) {
+      expect(wrapper.get('[data-testid="card-flow-position"]').text()).toContain('No current workflow position is available');
+      expect(wrapper.find('[data-testid="card-flow-exact-position"]').exists()).toBe(false);
+    }
+    expect(wrapper.text()).not.toContain('Card detail is stale');
+    expect(useCardStore(pinia).selectedCardId).toBe(selected);
+    expect(router.currentRoute.value.path).toBe(path);
+
+    vi.setSystemTime(new Date('2026-09-24T12:01:00Z'));
+    const retry = deferred<typeof next>();
+    api.getRuntimeStatus.mockReturnValueOnce(retry.promise);
+    const beforeRetry = [api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length];
+    await note().get('button').trigger('click');
+    expect(note().get('button').attributes('disabled')).toBeDefined();
+    expect(note().text()).toContain(formatTimestamp(acceptedAt));
+    expect([api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length])
+      .toEqual([beforeRetry[0]! + 1, beforeRetry[1]! + 1, beforeRetry[2]]);
+    retry.resolve(next);
+    await flushPromises();
+    expect(runtime.lastFetchedAt).toBe('2026-09-24T12:01:00.000Z');
+    expect(wrapper.find('[data-testid="cockpit-last-observed"]').exists()).toBe(false);
+    expect(router.currentRoute.value.path).toBe(path);
+    expect(useCardStore(pinia).selectedCardId).toBe(path === '/' ? 'card-a' : selected);
+    wrapper.unmount();
+  });
+
+  it('keeps retained orientation denied across a pending and then ordinarily failed retry', async () => {
+    const pinia = createPinia();
+    const runtime = useRuntimeStore(pinia);
+    await runtime.fetchState();
+    const firstGetCard = api.getCard.getMockImplementation()!;
+    api.getCard.mockImplementation(async (id: string) => {
+      const result = await firstGetCard(id);
+      return id !== 'card-a-b' ? result : { card: cardDetail(id, { lifecycle: {
+        status: 'failed', error: 'Prior attributed problem', result: { kind: 'runtime-failure', summary: 'Prior problem' },
+        completed_at: '2026-09-24T12:00:00.000Z',
+      } }) };
+    });
+    const path = '/agents/agent:executor:card-a-b';
+    const { wrapper, router } = await mountAt(path, pinia, true);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const current = () => wrapper.get('[data-testid="strip-current-work"]');
+    const step = () => wrapper.get('[data-testid="card-flow-position"]');
+    const stripRetry = () => wrapper.get('[data-testid="strip-runtime-retry"]');
+    expect(current().get('a').text()).toBe('card-a-b');
+    expect(step().text()).toContain('Observed workflow step');
+    expect(wrapper.text()).toContain('Prior attributed problem');
+    const denied = new OperatorApiError('runtime.status', 401, { error: 'Unauthorized', statusCode: 401 });
+    api.getRuntimeStatus.mockRejectedValueOnce(denied);
+    await expect(runtime.fetchState()).rejects.toBe(denied);
+    await flushPromises();
+    function expectDenied() {
+      expect(current().text()).toBe('Current work unavailable');
+      expect(current().find('a').exists()).toBe(false);
+      expect(step().text()).toContain('No current workflow position is available');
+      expect(wrapper.find('[data-testid="card-flow-exact-position"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="strip-runtime-guidance"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Prior attributed problem');
+      expect(router.currentRoute.value.path).toBe(path);
+      expect(useCardStore(pinia).selectedCardId).toBe('card-a-b');
+    }
+    expectDenied();
+    const state = deferred<typeof runningState>();
+    api.getRuntimeState.mockReturnValueOnce(state.promise);
+    const reads = [api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length];
+    await stripRetry().trigger('click');
+    expect(stripRetry().attributes('disabled')).toBeDefined();
+    expectDenied();
+    expect([api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length])
+      .toEqual([reads[0]! + 1, reads[1]! + 1, reads[2]]);
+    state.reject(new Error('ordinary retry failure'));
+    await flushPromises();
+    expectDenied();
+    expect(stripRetry().attributes('disabled')).toBeUndefined();
+    api.getRuntimeStatus.mockResolvedValue(runtimeStatusSnapshot({ currentCardId: 'card-a', actorRuntime: { pauseMode: 'running', cards: [] } }));
+    await stripRetry().trigger('click');
+    await flushPromises();
+    expect(current().get('a').text()).toBe('card-a');
+    expect(wrapper.find('[data-testid="go-to-current-work"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Prior attributed problem');
+    expect(router.currentRoute.value.path).toBe(path);
+    expect(fetch.mock.calls.filter(([input, init]) => (init?.method ?? (input instanceof Request ? input.method : 'GET')) !== 'GET')).toEqual([]);
+    wrapper.unmount();
+  });
+
+  it('does not follow a retained non-null ID at home after a runtime denial', async () => {
+    const pinia = createPinia();
+    const runtime = useRuntimeStore(pinia);
+    await runtime.fetchState();
+    const { wrapper } = await mountAt('/', pinia);
+    expect(wrapper.find('[data-testid="cockpit-inspecting"]').exists()).toBe(true);
+    const denial = new OperatorApiError('runtime.getState', 401, { error: 'Unauthorized', statusCode: 401 });
+    api.getRuntimeState.mockRejectedValueOnce(denial);
+    await expect(runtime.fetchState()).rejects.toBe(denial);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Runtime observation unauthorized');
+    expect(wrapper.find('[data-testid="cockpit-inspecting"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="home-no-current"]').exists()).toBe(false);
+    expect(runtime.currentCardId).toBe('card-a-b');
+    wrapper.unmount();
+  });
+
   it('labels configured outcomes for the observed node, including cycles, as possibilities not history', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -245,6 +398,7 @@ describe('cockpit acceptance fixtures', () => {
         cardId: 'card-a-b',
         detail: cardDetail('card-a-b'),
         position: { cardType: 'code', stateId: 'execute', kind: 'node', nodeId: 'execute', executionOrdinal: 12 },
+        lastKnownStatusAt: null,
       },
       global: { plugins: [pinia], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     });
@@ -277,7 +431,7 @@ describe('cockpit acceptance fixtures', () => {
       const pinia = createPinia();
       setActivePinia(pinia);
       const wrapper = mount(CardFlowHeader, {
-        props: { cardId: 'card-a-b', detail: cardDetail('card-a-b'), position },
+        props: { cardId: 'card-a-b', detail: cardDetail('card-a-b'), position, lastKnownStatusAt: null },
         global: { plugins: [pinia], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
       });
       await flushPromises();

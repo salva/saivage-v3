@@ -356,11 +356,12 @@ tool/child/process barrier. Exchanges may appear only at settlement. Pause can
 remain `pausing` while admitted work continues; Stop is containment, not evidence
 that every effect was undone.
 
-- The browser runtime authority is the accepted `runtime.status` observation
-  used together: `runtime` lifecycle label, `currentCardId`, and
-  `actorRuntime.cards` positions. `GET /api/state` supplies project identity
-  and its separately qualified facts (availability). There is no fallback
-  between these independently sampled fields, and `/api/state`'s
+- The browser accepts the independently sampled `GET /api/state` and
+  `runtime.status` results together only on paired success for the winning
+  request epoch. The accepted `runtime.status` supplies the `runtime` lifecycle
+  label, `currentCardId`, and `actorRuntime.cards` positions. `GET /api/state`
+  supplies project identity, availability, and auxiliary process facts. There
+  is no fallback between these observations; `/api/state`'s
   `runtime.current_card_id` is not a selector rule for the UI.
 - After successful fresh startup settlement, accepted runtime and fresh card
   detail/tree/cockpit observations show stopped runtime, null current card,
@@ -374,34 +375,56 @@ that every effect was undone.
   A startup-produced configured-global failed mate means uncertain prior effects,
   not a new submission/check, recovery notice, or active owner. Existing tool-result
   presentation applies; no new UI state or action is inferred.
-- Socket connection and REST acceptance are independent observations, each
-  displayed with its own condition (loading, refreshing, refresh-failed,
-  retained error, unauthorized, not loaded). No aggregate green light; the
-  strip may say some observations are unavailable while individual facts
-  retain their last successful labels. Age-based staleness is never inferred.
+- Socket connection and REST acceptance are displayed separately. An initial
+  REST failure is distinct from a failed refresh with retained values. A failed
+  refresh qualifies the retained observation with the time the browser accepted
+  it, not a server sample time. Starting a retry does not remove that
+  qualification. Elapsed time, socket disconnect or reconnect, and a pending
+  refresh after success do not by themselves make the REST observation last-known.
+- A validated runtime authorization denial from either GET takes precedence
+  as soon as it is known for the current request epoch, even after the sibling
+  read reported an ordinary failure. The unauthorized presentation persists
+  through pending and failed retries until both reads succeed for an accepted
+  pair. Superseded responses cannot change it.
+- The strip offers **Retry runtime observation** on initial failure, failed
+  refresh, or runtime denial. Retrying an ordinary initial failure clears the
+  error and hides the button as REST shows **Loading**. If the button remains
+  visible, it is disabled while the runtime store is loading or refreshing.
+  The store reports a failed read and clears the busy state without waiting for
+  the other GET to settle. Runtime retries on the strip, Cockpit, and System read only the
+  runtime REST pair. They do not directly reload detail or invoke a mutation.
+  A newly accepted observation can still trigger independent reads under their
+  existing selection and admission rules.
 - Terminal socket **Unauthorized** appears only on a validated ticket-endpoint
   401 or close code 1008; every other failure is an ordinary reconnect.
-- Current-work identity/link comes only from the accepted runtime observation:
-  **Current work unknown** before acceptance, **Current work unavailable** on runtime
-  unauthorized (no retained identity link), the observed card ID, or **No current
-  work** for accepted null. Selected-card inspection never supplies this identity.
-  Current-card detail has a separate admission-local outcome. Exact notice copy is:
+- Current-work identity comes only from the accepted runtime observation.
+  The strip shows **Current work unknown** before acceptance and **Current work
+  unavailable** on runtime denial, with no retained card link or lifecycle
+  guidance. An authorized accepted ID links to that exact card. An accepted
+  null without refresh failure shows **No current work**. On failed refresh,
+  **Last observed** and the browser acceptance time precede the retained card
+  link or **no current card was observed**. Selected-card inspection never
+  supplies current-work identity. The strip's current-card detail read has a
+  separate admission-local outcome:
 
   | Detail/runtime condition | Strip notice and problem attribution |
   | --- | --- |
-  | B loading | `Current card B details loading.`; retained A problem is `Last-known card A: <error>` or `Last-known card A is <status>.` |
-  | B authoritative 404 | `Current card B details unavailable (card not found).`; retained problem stays last-known, primary identity stays B |
-  | B transport/server/parse failure | `Current card B details could not be loaded.`; retained problem stays last-known |
-  | B successfully observed with matching detail | `Current card B: <error>` or `Current card B is <status>.`, when a lifecycle problem exists |
+  | B detail loading | `<B attribution> details loading.`; retained A problem is `Last-known card A: <error>` or `Last-known card A is <status>.` |
+  | B detail authoritative 404 | `<B attribution> details unavailable (card not found).`; retained problem stays last-known, primary identity stays B |
+  | B detail transport/server/parse failure | `<B attribution> details could not be loaded.`; retained problem stays last-known |
+  | B successfully observed with matching detail | `<B attribution>: <error>` or `<B attribution> is <status>.`, when a lifecycle problem exists |
   | Accepted null or unknown runtime | Retained problems are last-known; no current-detail loading/missing claim |
-  | Return A, pending or failed new read | Retained A remains last-known even though IDs match |
+  | Return to A, pending or failed new detail read | Retained A remains last-known even though IDs match |
   | Runtime or detail unauthorized | `Current card details unavailable (unauthorized).`; no retained lifecycle problem text |
 
+  `<B attribution>` is `Current card B` without a runtime refresh failure and
+  `Last-known card B` after one, including when B detail successfully loaded.
   `<status>` is failed, blocked or cancelled when there is no lifecycle error.
   Notices use fixed safe wording, never raw request errors; authorized server-filtered
   lifecycle errors use text interpolation, not HTML. Healthy retained detail creates
-  no historical notice. “Current” requires matching runtime identity and success for
-  this admission, not atomic synchronization, continuous freshness or socket liveness.
+  no historical notice. A “Current” lifecycle problem requires matching runtime
+  identity, no runtime refresh failure, and detail success for this admission.
+  This does not imply atomic synchronization, continuous freshness or socket liveness.
 - Restart availability comes solely from the `restart_server_available`
   boolean. The confirmation dialog explains shutdown versus project halt,
   requires exact text `RESTART SERVER`, supports Cancel, traps/restores
@@ -488,15 +511,26 @@ Malformed card routes make no detail request and share typed **Card not found**.
 
 ### Exact routes and workspace history
 
-- The singular route table is `/` (cockpit home: accepted current work,
-  accepted **No current work**, or honest unknown/loading/error before
-  acceptance), `/cards` (explicit tree/selection surface),
+- The singular route table is `/` (cockpit home follows accepted runtime selection),
+  `/cards` (explicit tree/selection surface),
   `/cards/:id?facet=overview|conversations|executions|records|evidence` (card cockpit),
   `/agents/:id?entry=…` (the sole exact-session address, presented by the
   shared cockpit owner), `/files`, and
   `/system?section=…&process=…`. Retired destinations
   (`/dashboard`, `/agents` list, `/debug`) are removed with ordinary
   route-not-found and no redirects or aliases.
+- Cockpit home follows the accepted card ID or shows **No current work** for
+  accepted null without refresh failure. Unknown, loading, first failure and
+  runtime denial are not accepted absence. An ordinary runtime refresh failure
+  leaves home on the retained selection (including null) without redirecting.
+  The subject bar, or the empty home surface for retained null, shows the
+  last-observed selection or absence with the browser acceptance time and
+  **Retry runtime observation**. On an exact card or card-session route, the
+  subject bar qualifies the runtime observation even when its retained ID
+  matches the inspected card. The link opens inspection of the observed card,
+  not a claim that it is still executing. Runtime denial hides retained
+  orientation, including home selection, without replacing an independently
+  admitted exact card or session.
 - Evidence-link grammar `/agents/<session>?entry=<marker>` is retained.
   `entry` targeting is validated separately, located only in the addressed
   source, and reported missing without searching elsewhere.
@@ -531,6 +565,14 @@ Malformed card routes make no detail request and share typed **Card not found**.
 - The shared card header stays compact on every cockpit facet and on the
   exact card-session reader: title, type, one lifecycle badge, exact identity,
   represented path, and one plain-language **Observed workflow step** lead.
+  Both header presentations look up the position for the inspected card,
+  not for a different card selected by runtime. After a runtime refresh failure,
+  a matching position uses **Last-observed workflow step** and the browser
+  acceptance time. The expanded position is likewise last observed, and
+  configured outcomes are conditional on that observation. If no applicable
+  position is available, including on runtime denial, the header says so
+  without inferring idle or finished. The exact global-session reader has
+  no card header.
   Exact position/state/node/ordinal, configured outcomes and conditions, the
   complete configured workflow, and publication facts live in the initially
   closed **Workflow & technical details** disclosure. Header and Participants
@@ -1271,6 +1313,20 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 
 ## System surface
 
+- State and Operator observation show lifecycle and current-card selection
+  from the same accepted `runtime.status` response. Only accepted null
+  `currentCardId` displays **none**. Not yet loaded, loading, initial failure,
+  and runtime denial are separate presentations, not observed absence.
+  After refresh failure, a visible **Runtime refresh failed · Last observed**
+  banner with the browser acceptance time qualifies both retained values.
+  Runtime denial takes precedence, including during retry. State offers
+  **Retry runtime observation** for initial failure, refresh failure, or
+  denial; Operator observation offers **Refresh**.
+- State links the observed card by exact ID and uses its hierarchy title when
+  available. Only State shows PID and start time from `/api/state.runtime`;
+  a null auxiliary object makes those fields **unavailable**, not evidence
+  of stopped lifecycle, no selected card, or no live runtime.
+
 ### Oversight timing observations
 
 The Global Strip keeps the compact `Oversight waiting/checking/unavailable` state chip. Its diagnostic title includes **Remaining timer wait at last observation**, the shared approximate duration, and the qualification that this is sampled server monotonic time, not a live countdown; host sleep can pause the wait and no wall-clock check deadline or catch-up is promised. The state is authoritative, never inferred from a duration.
@@ -1279,7 +1335,7 @@ System > State (Debug State) labels the timing row **Remaining timer wait at las
 
 > Sampled server monotonic time, not a live countdown. Host sleep can pause this wait; no wall-clock check deadline or catch-up is promised.
 
-Attempt/success and service-epoch dates retain their actual-history meaning. Neither surface ticks, subtracts browser wall time, extrapolates a due date or infers overdue/failure from the sample. A retained response after sleep or refresh failure stays explicitly a last observation; ordinary existing refresh can replace it. Existing REST freshness/error presentation remains unchanged. No polling, extra invalidation stream or manual check trigger is implied.
+Attempt/success and service-epoch dates retain their actual-history meaning. Neither surface ticks, subtracts browser wall time, extrapolates a due date or infers overdue/failure from the sample. A retained response after sleep or ordinary refresh failure stays explicitly a last observation; successful paired acceptance can replace it. On runtime denial, the strip hides the Oversight chip and State hides the timing row, including during retries until paired success. The browser acceptance time shown after refresh failure is separate from the sampled timer wait. No polling, extra invalidation stream or manual check trigger is implied.
 
 - Configuration, provider exchange metadata and technical graph/error JSON use
   the [shared JSON data-display contract](#shared-json-data-display), after their
@@ -1305,10 +1361,13 @@ Attempt/success and service-epoch dates retain their actual-history meaning. Nei
 - System consolidates State, Operator observation, Participants (global and
   cross-card inventory), Errors, Events (no card filter), Processes, MCP,
   Provider availability, Configuration, Installed workflows/bindings,
-  Actions, and manual Doctor. Sections read on selection; opening System
-  fetches none of them.
+  Actions, and manual Doctor. State and Operator observation display the
+  shared shell runtime observation; opening either section does not itself
+  refresh runtime. Their explicit **Retry runtime observation** and
+  **Refresh** controls request the runtime REST pair. Other sections retain
+  their own read triggers.
 - Operator observation is diagnostic-only: it directs operators to Cockpit for
-  current runtime and activation ownership and System > Errors for durable
+  runtime observation and activation ownership and System > Errors for durable
   command, precondition, activation, and actionable-error evidence. Ask the
   Analyst to run, pause, resume, or stop the project; project Stop does not
   shut down the server or replace the distinct confirmed Restart Server action.

@@ -148,6 +148,31 @@ describe('rendered current versus retained orientation', () => {
     view.wrapper.unmount();
   });
 
+  it('qualifies attribution after runtime failure without reacquiring matching detail or conflating its failure', async () => {
+    api.getCard.mockResolvedValueOnce(response('card-a', 'matched problem'));
+    const view = await renderStrip();
+    const failRuntime = async () => {
+      api.getRuntimeStatus.mockRejectedValueOnce(new Error('runtime unavailable'));
+      await expect(view.runtime.fetchState()).rejects.toThrow('runtime unavailable');
+      await flushPromises();
+    };
+    await failRuntime();
+    const work = view.wrapper.get('[data-testid="strip-current-work"]');
+    expect(work.get('a').attributes('href')).toBe('/cards/card-a');
+    expect(work.get('time').attributes('datetime')).toBe(view.runtime.lastFetchedAt);
+    expect(view.notices()).toEqual(['Last-known card card-a: matched problem']);
+    expect(api.getCard).toHaveBeenCalledTimes(1);
+    const b = deferred<ReturnType<typeof response>>();
+    api.getCard.mockReturnValueOnce(b.promise);
+    await view.observe('card-b');
+    await failRuntime();
+    expect(view.notices()).toEqual(['Last-known card card-b details loading.', 'Last-known card card-a: matched problem']);
+    b.reject(new Error('detail unavailable'));
+    await flushPromises();
+    expect(view.notices()).toEqual(['Last-known card card-b details could not be loaded.', 'Last-known card card-a: matched problem']);
+    view.wrapper.unmount();
+  });
+
   it.each([['failed', () => new Error('private error body'), 'could not be loaded.'], ['not-found', missing, 'unavailable (card not found).']] as const)(
     'distinguishes %s and rereads A after B and null without claiming retained same-ID freshness', async (_outcome, failure, copy) => {
       const a2 = deferred<ReturnType<typeof response>>();

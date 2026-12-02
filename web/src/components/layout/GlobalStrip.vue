@@ -4,7 +4,7 @@
       <div class="strip-identity">
         <img class="strip-brand" src="/saivage-original.svg" alt="Saivage" width="32" height="32">
         <span class="strip-project" data-testid="strip-project">{{ projectId ?? 'saivage' }}</span>
-        <span id="strip-lifecycle" class="strip-chip" :class="`lifecycle-${statusLabel}`" :title="lifecycleGuidance?.description" :aria-description="lifecycleGuidance?.description" data-testid="strip-lifecycle">{{ runtimeModeLabel }}</span>
+        <span id="strip-lifecycle" class="strip-chip" :class="`lifecycle-${unauthorized ? 'unknown' : statusLabel}`" :title="lifecycleGuidance?.description" :aria-description="lifecycleGuidance?.description" data-testid="strip-lifecycle">{{ unauthorized ? 'Unavailable' : runtimeModeLabel }}</span>
         <details v-if="lifecycleGuidance" class="strip-guidance" data-testid="strip-runtime-guidance">
           <summary aria-describedby="strip-lifecycle">Runtime guidance</summary>
           <div class="strip-guidance-body">
@@ -12,7 +12,8 @@
             <p>{{ lifecycleGuidance.detail }}</p>
           </div>
         </details>
-        <span v-if="currentWorkLabel" class="strip-current" data-testid="strip-current-work">
+        <span class="strip-current" data-testid="strip-current-work">
+          <template v-if="lastKnownStatusAt">Last observed <time :datetime="lastKnownStatusAt">{{ formatTimestamp(lastKnownStatusAt) }}</time>: </template>
           <router-link v-if="loaded && !unauthorized && currentCardId" :to="{ name: 'card-detail', params: { id: currentCardId } }">{{ currentWorkLabel }}</router-link>
           <template v-else>{{ currentWorkLabel }}</template>
         </span>
@@ -27,10 +28,12 @@
       <div class="strip-observations">
         <span class="strip-chip" :class="`rest-${restState}`" :title="restTitle" data-testid="strip-rest">REST {{ restLabel }}</span>
         <span class="strip-chip" :class="`ws-${connectionState}`" :title="socketDetail" data-testid="strip-socket">{{ socketLabel }}</span>
-        <span class="strip-chip" :title="oversightTitle" data-testid="strip-oversight">Oversight {{ oversightView.state }}</span>
+        <span v-if="!unauthorized" class="strip-chip" :title="oversightTitle" data-testid="strip-oversight">Oversight {{ oversightView.state }}</span>
       </div>
 
       <div class="strip-controls">
+        <button v-if="unauthorized || refreshError || runtimeError" type="button" class="strip-command"
+          data-testid="strip-runtime-retry" :disabled="loading || refreshing" @click="retryRuntime">Retry runtime observation</button>
         <button
           v-if="restartServerAvailable"
           type="button"
@@ -66,6 +69,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { formatOversightWait } from '../../utils/oversight';
+import { formatTimestamp } from '../../utils/timestamp';
 import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useRuntimeStore } from '../../stores/runtime';
@@ -83,6 +87,7 @@ const {
   loading,
   refreshing,
   refreshError,
+  lastKnownStatusAt,
   error: runtimeError,
   unauthorized,
   status,
@@ -117,14 +122,16 @@ const socketDetail = computed(() => selectSocketDetail(connectionStateLabel.valu
 const currentWorkLabel = computed(() => {
   if (unauthorized.value) return 'Current work unavailable';
   if (!loaded.value) return 'Current work unknown';
+  if (lastKnownStatusAt.value) return currentCardId.value ?? 'no current card was observed';
   return currentCardId.value ?? 'No current work';
 });
 
 const restState = computed(() => {
+  if (unauthorized.value) return 'unauthorized';
   if (!loaded.value && loading.value) return 'loading';
-  if (!loaded.value) return unauthorized.value ? 'unauthorized' : runtimeError.value ? 'error' : 'not-loaded';
-  if (refreshing.value) return 'refreshing';
+  if (!loaded.value) return runtimeError.value ? 'error' : 'not-loaded';
   if (refreshError.value) return 'refresh-failed';
+  if (refreshing.value) return 'refreshing';
   return 'loaded';
 });
 const restLabel = computed(() => ({
@@ -162,7 +169,7 @@ const oversightTitle = computed(() => {
 
 const problemNotices = computed<string[]>(() => {
   const notices: string[] = [];
-  if (loaded.value && status.value === 'error') notices.push('Runtime reported an error state. Inspect System for recovery evidence.');
+  if (loaded.value && !unauthorized.value && status.value === 'error') notices.push('Runtime reported an error state. Inspect System for recovery evidence.');
   if (loaded.value && availabilityDetail.value && !unauthorized.value) {
     notices.push(availabilityDetail.value);
   }
@@ -176,7 +183,7 @@ const detailUnauthorized = computed(() => unauthorized.value || currentCardOrien
 const currentCardNotice = computed<string | null>(() => {
   if (detailUnauthorized.value) return 'Current card details unavailable (unauthorized).';
   if (!loaded.value || currentCardId.value === null) return null;
-  const prefix = `Current card ${currentCardId.value} details`;
+  const prefix = `${lastKnownStatusAt.value ? 'Last-known card' : 'Current card'} ${currentCardId.value} details`;
   switch (currentCardOrientation.outcome.value) {
     case 'loading': return `${prefix} loading.`;
     case 'not-found': return `${prefix} unavailable (card not found).`;
@@ -188,7 +195,7 @@ const currentCardProblem = computed<string | null>(() => {
   if (detailUnauthorized.value) return null;
   const detail = currentCardOrientation.detail.value;
   if (!detail) return null;
-  const attribution = loaded.value && currentCardId.value === detail.id && currentCardOrientation.outcome.value === 'observed'
+  const attribution = loaded.value && !lastKnownStatusAt.value && currentCardId.value === detail.id && currentCardOrientation.outcome.value === 'observed'
     ? 'Current card' : 'Last-known card';
   if (detail.lifecycle.error) return `${attribution} ${detail.id}: ${detail.lifecycle.error}`;
   if (['failed', 'blocked', 'cancelled'].includes(detail.lifecycle.status)) {
@@ -196,6 +203,8 @@ const currentCardProblem = computed<string | null>(() => {
   }
   return null;
 });
+
+function retryRuntime(): void { void runtimeStore.fetchState().catch(() => {}); }
 
 async function restartServer(): Promise<void> {
   restartError.value = null;
@@ -234,7 +243,7 @@ async function restartServer(): Promise<void> {
 .strip-guidance-body p { margin: 6px 0; }
 .strip-brand { width: 32px; height: 32px; flex: 0 0 32px; image-rendering: pixelated; }
 .strip-project { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; }
-.strip-current { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip-current { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .strip-current a { color: var(--accent-2); text-decoration: underline; }
 .strip-nav { display: flex; gap: 2px; margin-left: 8px; }
 .strip-nav-link {

@@ -15,29 +15,28 @@
         </div>
       </div>
 
-      <div v-if="runtimeLastFetchedAt" class="operator-freshness" role="status">
-        Last refreshed {{ absoluteDate(runtimeLastFetchedAt) }}
-      </div>
-      <div v-else class="operator-freshness" role="status">Not refreshed yet.</div>
-
-      <ViewState v-if="!runtimeLoaded && runtimeLoading" state="loading" title="Loading runtime control state..." />
+      <ViewState v-if="runtimeUnauthorized" state="unauthorized" title="Runtime observation unauthorized" />
+      <ViewState v-else-if="runtimeLoading" state="loading" title="Loading runtime control state..." />
       <ViewState
-        v-else-if="!runtimeLoaded && runtimeError"
+        v-else-if="runtimeError"
         state="error"
         title="Failed to load runtime state"
         :message="runtimeError"
       />
+      <ViewState v-else-if="!statusSnapshot" state="empty" title="Runtime state not loaded." />
       <div v-else class="operator-runtime-card">
+        <StatusBanner v-if="lastKnownStatusAt && runtimeRefreshError" tone="warning" :title="`Runtime refresh failed · Last observed ${formatTimestamp(lastKnownStatusAt)}`" :message="runtimeRefreshError" />
+        <div v-else-if="runtimeLastFetchedAt" class="operator-freshness" role="status">
+          Last refreshed {{ formatTimestamp(runtimeLastFetchedAt) }}
+        </div>
         <div class="operator-runtime-summary">
           <div class="debug-grid-item">
-            <span class="dg-key">Status:</span><StatusBadge :status="statusForRuntimeStatus(runtimeStatusLabel)" />
+            <span class="dg-key">Status:</span><StatusBadge :status="statusForRuntimeStatus(statusSnapshot.runtime)" />
           </div>
           <div class="debug-grid-item">
-            <span class="dg-key">Current Card:</span><span class="dg-value mono">{{ currentCardId || 'none' }}</span>
+            <span class="dg-key">Current Card:</span><span class="dg-value mono">{{ statusSnapshot.currentCardId ?? 'none' }}</span>
           </div>
         </div>
-        <StatusBanner v-if="runtimeRefreshError" tone="warning" :message="runtimeRefreshError" />
-        <ViewState v-if="runtimeLoaded && !runtime" state="empty" title="No live runtime." />
         <div class="operator-runtime-guidance" role="note">
           System is diagnostic-only. Project lifecycle changes are Analyst-owned; stopping the project
           does not shut down the server. Cockpit shows current runtime and activation ownership;
@@ -62,7 +61,8 @@
 </template>
 
 <script setup lang="ts">
-import type { RuntimeState } from '../../api/types';
+import type { DeepReadonly } from 'vue';
+import type { RuntimeStatusResponse } from '../../api/types';
 import { statusForRuntimeStatus } from '../../utils/status';
 import { formatTimestamp } from '../../utils/timestamp';
 import StatusBadge from '../ui/StatusBadge.vue';
@@ -70,22 +70,17 @@ import StatusBanner from '../ui/StatusBanner.vue';
 import ViewState from '../ui/ViewState.vue';
 
 defineProps<{
-  runtime: RuntimeState | null;
-  runtimeLoaded: boolean;
+  statusSnapshot: DeepReadonly<RuntimeStatusResponse> | null;
+  runtimeUnauthorized: boolean;
   runtimeLoading: boolean;
   runtimeError: string | null;
   runtimeRefreshError: string | null;
   runtimeLastFetchedAt: string | null;
-  runtimeStatusLabel: string;
-  currentCardId: string | null;
+  lastKnownStatusAt: string | null;
   operatorPanelBusy: boolean;
 }>();
 
 const emit = defineEmits<{ refresh: [] }>();
-
-function absoluteDate(timestamp: string): string {
-  return formatTimestamp(timestamp, 'absolute');
-}
 </script>
 
 <style scoped>

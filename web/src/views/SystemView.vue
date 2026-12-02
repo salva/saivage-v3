@@ -16,24 +16,24 @@
       <StatePanel
         v-if="activeSection === 'state'"
         :runtime="runtime"
-        :runtime-loaded="runtimeLoaded"
+        :status-snapshot="statusSnapshot"
+        :runtime-unauthorized="runtimeUnauthorized"
         :runtime-loading="runtimeLoading"
         :runtime-error="runtimeError"
         :runtime-refreshing="runtimeRefreshing"
         :runtime-refresh-error="runtimeRefreshError"
-        :current-card-id="currentCardId"
-        :oversight="oversight"
+        :last-known-status-at="lastKnownStatusAt"
+        @refresh="refreshOperatorControl"
       />
       <OperatorControlPanel
         v-if="activeSection === 'operator'"
-        :runtime="runtime"
-        :runtime-loaded="runtimeLoaded"
+        :status-snapshot="statusSnapshot"
+        :runtime-unauthorized="runtimeUnauthorized"
         :runtime-loading="runtimeLoading"
         :runtime-error="runtimeError"
         :runtime-refresh-error="runtimeRefreshError"
         :runtime-last-fetched-at="runtimeLastFetchedAt"
-        :runtime-status-label="runtimeStatusLabel"
-        :current-card-id="currentCardId"
+        :last-known-status-at="lastKnownStatusAt"
         :operator-panel-busy="operatorPanelBusy"
         @refresh="refreshOperatorControl"
       />
@@ -192,14 +192,14 @@ const {
 } = storeToRefs(debugStore);
 const {
   runtime,
-  loaded: runtimeLoaded,
+  statusSnapshot,
+  unauthorized: runtimeUnauthorized,
   loading: runtimeLoading,
   refreshing: runtimeRefreshing,
   error: runtimeError,
   refreshError: runtimeRefreshError,
   lastFetchedAt: runtimeLastFetchedAt,
-  oversight,
-  currentCardId,
+  lastKnownStatusAt,
 } = storeToRefs(runtimeStore);
 const {
   sessions,
@@ -221,7 +221,6 @@ const {
   lastRefreshed: mcpLastRefreshed,
 } = storeToRefs(mcpStore);
 
-const runtimeStatusLabel = computed(() => runtimeStore.statusLabel);
 const operatorPanelBusy = computed(() => runtimeLoading.value || runtimeRefreshing.value);
 const sortedProcesses = computed(() => selectSortedProcesses(debugStore.processes ?? []));
 const errorSourceEntries = computed<ErrorSourceEntry[]>(() => {

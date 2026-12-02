@@ -32,7 +32,9 @@ async function fixture(page: Page) {
   await installOperatorWebSocketShim(page);
   const base = await installOperatorRestRoutes(page);
   let current: string | null = 'card-a';
+  let failNextStatus = false;
   const reads: string[] = [];
+  const runtimeReads: string[] = [];
   const aborted: string[] = [];
   const queued = new Map<string, Array<{ reply: Promise<Reply>; complete: () => void }>>();
   page.on('requestfailed', (request) => {
@@ -42,6 +44,13 @@ async function fixture(page: Page) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() !== 'GET') return route.fallback();
+    if (path === '/api/state' || path === '/api/runtime/status') runtimeReads.push(path);
+    if (path === '/api/runtime/status' && failNextStatus) {
+      failNextStatus = false;
+      return json(route, { status: 500, body: parseOperatorResponse('runtime.status', 500, {
+        error: 'InternalServerError', message: 'Internal server error',
+      }) });
+    }
     if (path === '/api/state') return json(route, { status: 200, body: parseOperatorResponse('runtime.getState', 200, {
       projectId: 'project', runtime: current === null ? null : { status: 'running', project_id: 'project', pid: 4242, started_at: now, current_card_id: current, updated_at: now }, serverAvailability: smokeServerAvailability,
     }) });
@@ -73,8 +82,47 @@ async function fixture(page: Page) {
     await page.evaluate(() => window.__saivageWsFixture!.emitRuntimeUpdate());
     await expect(page.getByTestId('strip-current-work')).toHaveText(id ?? 'No current work');
   }
-  return { base, reads, aborted, hold, observe };
+  async function failRefreshToward(id: string | null) {
+    current = id;
+    failNextStatus = true;
+    await page.evaluate(() => window.__saivageWsFixture!.emitRuntimeUpdate());
+    await expect(page.getByTestId('strip-rest')).toHaveText('REST Refresh failed');
+  }
+  return { base, reads, runtimeReads, aborted, hold, observe, failRefreshToward };
 }
+
+test('connected shell qualifies the retained observation locally and retries the pair without navigating', async ({ page }) => {
+  const f = await fixture(page);
+  await page.goto(`/cards/${smokeCardId}`);
+  const current = page.getByTestId('strip-current-work');
+  const local = page.getByTestId('cockpit-last-observed');
+  const socket = page.getByTestId('strip-socket');
+  const notices = page.getByTestId('strip-problems');
+  await expect(page.getByTestId('card-flow-title')).toHaveText(smokeOperatorCard.title);
+  await expect(current).toHaveText('card-a');
+  await expect(notices).toHaveText('Current card card-a: card-a problem');
+  await expect(socket).toHaveText('Connected');
+
+  await f.failRefreshToward(null);
+  await expect(socket).toHaveText('Connected');
+  await expect(current).toContainText('Last observed');
+  await expect(current.locator('time')).toBeVisible();
+  await expect(current.getByRole('link')).toHaveAttribute('href', '/cards/card-a');
+  await expect(local).toContainText(await current.locator('time').innerText());
+  await expect(local.getByRole('link')).toHaveAttribute('href', '/cards/card-a');
+  await expect(notices).toHaveText('Last-known card card-a: card-a problem');
+  expect(f.reads).toEqual(['card-a']);
+
+  const from = f.runtimeReads.length;
+  await page.getByTestId('strip-runtime-retry').click();
+  await expect(page.getByTestId('strip-rest')).toHaveText('REST Observed');
+  await expect(current).toHaveText('No current work');
+  await expect(local).toHaveCount(0);
+  await expect(page.getByTestId('card-flow-title')).toHaveText(smokeOperatorCard.title);
+  await expect(page).toHaveURL(new RegExp(`/cards/${smokeCardId}$`));
+  expect(f.runtimeReads.slice(from).sort()).toEqual(['/api/runtime/status', '/api/state']);
+  expect(f.base.unknown).toEqual([]);
+});
 
 test('production shell distinguishes current runtime identity from retained detail through acquisition, failure and return', async ({ page }, testInfo) => {
   const f = await fixture(page);

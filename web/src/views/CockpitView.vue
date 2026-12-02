@@ -44,7 +44,21 @@
       <template v-else>
         <div v-if="subjectCardId" class="cockpit-subject-bar" data-testid="cockpit-subject-bar">
           <span class="cockpit-subject-title" data-testid="cockpit-inspecting">Inspecting {{ subjectTitle }}</span>
-          <span v-if="runtimeLoaded && currentCardId && currentCardId !== subjectCardId" class="cockpit-current-note">
+          <span v-if="runtimeUnauthorized" class="cockpit-current-note">
+            Runtime observation unauthorized.
+            <button type="button" class="cockpit-goto-current" :disabled="runtimeBusy" @click="retryRuntime">Retry runtime observation</button>
+          </span>
+          <span v-else-if="lastKnownStatusAt" class="cockpit-current-note" data-testid="cockpit-last-observed">
+            Last observed {{ formatTimestamp(lastKnownStatusAt) }}:
+            <template v-if="currentCardId">
+              selected card {{ currentWorkTitle }}.
+              <router-link :to="{ name: 'card-detail', params: { id: currentCardId } }">Inspect {{ currentWorkTitle }}</router-link>
+            </template>
+            <template v-else>no current card was observed.</template>
+            Runtime refresh failed.
+            <button type="button" class="cockpit-goto-current" :disabled="runtimeBusy" @click="retryRuntime">Retry runtime observation</button>
+          </span>
+          <span v-else-if="runtimeLoaded && currentCardId && currentCardId !== subjectCardId" class="cockpit-current-note">
             Current work: <router-link :to="{ name: 'card-detail', params: { id: currentCardId } }">{{ currentWorkTitle }}</router-link>
             <button type="button" class="cockpit-goto-current" data-testid="go-to-current-work" @click="goToCurrentWork">Go to current work</button>
           </span>
@@ -59,12 +73,17 @@
         </nav>
 
         <template v-if="routeMode === 'home' && !subjectCardId">
-          <ViewState v-if="!runtimeLoaded && runtimeLoading" state="loading" title="Observing runtime" message="The current work selection appears once the runtime observation is accepted." />
-          <ViewState v-else-if="runtimeUnauthorized" state="unauthorized" title="Runtime observation unauthorized" message="The operator API rejected this browser. Runtime-controlled selection is unavailable." />
+          <ViewState v-if="runtimeUnauthorized" state="unauthorized" title="Runtime observation unauthorized" message="The operator API rejected this browser. Runtime-controlled selection is unavailable.">
+            <template #action><button type="button" :disabled="runtimeBusy" @click="retryRuntime">Retry runtime observation</button></template>
+          </ViewState>
+          <ViewState v-else-if="!runtimeLoaded && runtimeLoading" state="loading" title="Observing runtime" message="The current work selection appears once the runtime observation is accepted." />
           <ViewState v-else-if="!runtimeLoaded && runtimeError" state="error" title="Runtime observation failed" :message="runtimeError">
             <template #action><button type="button" @click="retryRuntime">Retry</button></template>
           </ViewState>
           <ViewState v-else-if="!runtimeLoaded" state="loading" title="Runtime observation not yet accepted" message="Current work is unknown until the runtime observation is accepted; absence is not guessed." />
+          <ViewState v-else-if="lastKnownStatusAt" state="stale" title="No current card was observed" :message="`Last observed ${formatTimestamp(lastKnownStatusAt)}. Runtime refresh failed.`" data-testid="home-no-current">
+            <template #action><button type="button" :disabled="runtimeBusy" @click="retryRuntime">Retry runtime observation</button></template>
+          </ViewState>
           <ViewState v-else state="empty" title="No current work" message="The project is not executing a current card. This is accepted absence, not an executing root." data-testid="home-no-current" />
         </template>
         <ViewState v-else-if="routeMode === 'cards' && !subjectCardId" state="empty" title="Select a card to inspect" message="The tree is the cockpit's structural spine. Exact card URLs always take precedence over automatic selection." />
@@ -77,6 +96,7 @@
             :detail="subjectDetail"
             :flow-unavailable="cardUnavailable"
             :position="subjectPosition"
+            :last-known-status-at="lastKnownStatusAt"
           />
           <StatusBanner v-if="selectedDetailFreshness.stale" tone="warning" title="Card detail is stale" :message="selectedDetailFreshness.refreshError ?? 'Refreshing card detail.'">
             <template #action><button v-if="selectedDetailFreshness.staleReason === 'refresh-failed'" type="button" @click="retryDetail">Retry</button></template>
@@ -106,7 +126,7 @@
             <StatusBanner v-if="selectedDetailFreshness.stale" tone="warning" title="Card detail is stale" :message="selectedDetailFreshness.refreshError ?? 'Refreshing card detail.'">
               <template #action><button v-if="selectedDetailFreshness.staleReason === 'refresh-failed'" type="button" @click="retryDetail">Retry</button></template>
             </StatusBanner>
-            <CardFlowHeader :card-id="subjectCardId" :detail="subjectDetail" :position="subjectPosition" />
+            <CardFlowHeader :card-id="subjectCardId" :detail="subjectDetail" :position="subjectPosition" :last-known-status-at="lastKnownStatusAt" />
             <CardOverviewFacet v-if="facet === 'overview'" :card-id="subjectCardId" :detail="subjectDetail" />
             <CardConversationsFacet v-else-if="facet === 'conversations'" :card-id="subjectCardId" :detail="subjectDetail" :selected-session-id="null" :entry-id="null" :rail-admitted="true" />
             <CardExecutionsFacet v-else-if="facet === 'executions'" :card-id="subjectCardId" />
@@ -128,6 +148,7 @@ import { cardRouteChain, useCardStore } from '../stores/cards';
 import { useRuntimeStore } from '../stores/runtime';
 import { useCardBrowserReadModel } from '../composables/useCardBrowserReadModel';
 import { useExactSessionRoute } from '../composables/useExactSessionRoute';
+import { formatTimestamp } from '../utils/timestamp';
 import CardsTreeView from '../components/cards/CardsTreeView.vue';
 import AgentConversationView from '../components/agents/AgentConversationView.vue';
 import CardFlowHeader from '../components/cockpit/CardFlowHeader.vue';
@@ -147,7 +168,8 @@ const cardStore = useCardStore();
 const runtimeStore = useRuntimeStore();
 const exactRoute = useExactSessionRoute();
 const { selectedDetail, selectedDetailError, selectedDetailLoading, selectedDetailFreshness } = storeToRefs(cardStore);
-const { loaded: runtimeLoaded, loading: runtimeLoading, error: runtimeError, unauthorized: runtimeUnauthorized, currentCardId } = storeToRefs(runtimeStore);
+const { loaded: runtimeLoaded, loading: runtimeLoading, refreshing: runtimeRefreshing, error: runtimeError, unauthorized: runtimeUnauthorized, currentCardId, lastKnownStatusAt } = storeToRefs(runtimeStore);
+const runtimeBusy = computed(() => runtimeLoading.value || runtimeRefreshing.value);
 
 const isAgentRoute = computed(() => route.name === 'agent-detail');
 const routeMode = computed<'home' | 'cards' | 'agent'>(() => route.name === 'home' ? 'home' : isAgentRoute.value ? 'agent' : 'cards');
@@ -156,7 +178,7 @@ const globalSession = computed<AgentSession | null>(() => exactRoute.summary.val
 const isCardSession = computed(() => cardSession.value !== null);
 const subjectCardId = computed<string | null>(() => {
   if (cardSession.value) return cardSession.value.card_id;
-  if (routeMode.value === 'home') return runtimeLoaded.value ? currentCardId.value : null;
+  if (routeMode.value === 'home') return runtimeLoaded.value && !runtimeUnauthorized.value ? currentCardId.value : null;
   if (routeMode.value === 'cards') return typeof route.params.id === 'string' ? route.params.id || null : null;
   return null;
 });
@@ -194,7 +216,7 @@ const detailErrorTitle = computed(() => {
     default: return 'Card detail error';
   }
 });
-const subjectPosition = computed(() => subjectCardId.value ? runtimeStore.cardWorkflowPosition(subjectCardId.value) : null);
+const subjectPosition = computed(() => subjectCardId.value && !runtimeUnauthorized.value ? runtimeStore.cardWorkflowPosition(subjectCardId.value) : null);
 const subjectTitle = computed(() => subjectDetail.value?.title ?? subjectCardId.value ?? '');
 const currentWorkTitle = computed(() => currentCardId.value ? cardStore.hierarchyCardById(currentCardId.value)?.title ?? currentCardId.value : '');
 

@@ -2124,8 +2124,16 @@ scoped. An inventory callback cannot delay selected detail. Generations fence ol
 callback completions. Ordinary non-Cards refetch registrations use one active plus
 latest trailing function; Cards has its separate invalidation/reconnect branch.
 
-RuntimeStore owns combined REST state/status acceptance, not socket state; accepted
-null is stopped/no-live and refresh failure retains last success. CardStore owns
+RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status`
+results as a pair for the winning request epoch. The accepted `runtime.status`
+response owns observed lifecycle, current-card selection and card workflow positions.
+Null `currentCardId` means no card was observed as current. Null `/api/state.runtime`
+leaves PID and start time unavailable even if status reports running with a card
+selected. A refresh failure retains the last accepted pair and its browser
+acceptance time; a validated denial from either read takes precedence in
+presentation until paired success. Socket state is independent.
+
+CardStore owns
 parent-keyed hierarchy, selected detail, ordered exact record slots and independent
 catalog/version/diff. Each request owner/AbortController compares exact identity on
 success/error/finally; reset/selection replacement aborts first. Record current responses

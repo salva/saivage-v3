@@ -130,19 +130,30 @@ Accessibility, consistent vocabulary, and progressive disclosure apply to every 
 **F1 — Must — First-screen orientation.** On ordinary initial entry, identify the project,
 runtime status, current work or its absence, and observation/connection condition without
 navigating to another resource. Check: an operator familiar with the vocabulary can
-answer those four questions within ten seconds after initial reads settle; failed reads
-yield explicit unknown/error answers. Network time is measured separately, not hidden.
+answer those four questions within ten seconds after initial reads settle. A failed
+first runtime observation leaves status and current work unknown, not stopped or absent.
+If a later refresh fails, distinguish retained orientation (including observed absence)
+from current fact and show when the browser accepted it. Unauthorized runtime
+observation is distinct from both failure states and must not expose retained
+runtime orientation. Keep connection condition separate and offer a read-only retry
+after a runtime observation fails or is denied. Network time is measured separately, not hidden.
 Product branding must remain distinguishable from the target project's identity;
 the Saivage mark must not replace the project name or current-work orientation.
 
-**F2 — Must — Active work in context.** Identify the current card and its relationship
-to the represented parent chain that led to the current activation, with access to each
-represented card's detail. Identify its trajectory through the card's current workflow
-position, configured outcome transitions, and represented children where applicable.
+**F2 — Must — Active work in context.** From an accepted runtime observation, identify
+the current card and its relationship to the represented parent chain that led to the
+observed activation, with access to each represented card's detail. Identify its
+trajectory through the card's observed workflow position, configured outcome transitions,
+and represented children where applicable.
 Check a multi-level activation and a card mid-workflow: the leaf is not confused with
-a parent awaiting its child; the current position and possible next steps are identifiable;
+a parent awaiting its child; the observed position and possible next steps are identifiable;
 static configured possibilities remain distinguishable from observed execution history
-(F9). Missing chain, activation, or workflow evidence is identified, not inferred. See N1.
+(F9). After a runtime refresh failure, identify the retained selection (or observed
+absence) and any applicable position for the inspected card as last observed, with the
+browser acceptance time. Let operators inspect the observed card without implying it
+is still executing or replacing an explicitly inspected card or session. A failed first
+observation supplies no work identity or position; denial supplies no runtime orientation.
+Missing chain, activation, or workflow evidence is identified, not inferred. See N1.
 
 **F3 — Must — Active participation.** From current-work orientation, identify available
 executing named-agent evidence and its card or global scope without searching a global
@@ -281,10 +292,13 @@ participant selection changes the one exact reader without leaving that context.
 a session is inspected, expose its owning
 card's exact identity or global scope and the session's named-agent identity. For a card
 session, expose that agent's configured workflow role/node(s) from the current compiled
-graph (which may be plural), the card's observed current workflow position where the
-runtime projection supplies it, and the card's place in its represented chain where
-available. Static configured roles, observed current card state, and transcript history
-remain distinct facts; old node-looking transcript rows are not position authority.
+graph (which may be plural), the card's observed workflow position where the runtime
+projection supplies it for that card, and the card's place in its represented chain
+where available. After a runtime refresh failure, label an applicable position as
+last observed with the browser acceptance time, not as current workflow state.
+Treat a missing or unauthorized position as unavailable. Configured roles,
+runtime observation, and transcript history remain distinct facts; old node-looking
+transcript rows are not position authority.
 The other card facets remain available only where that flow is admitted under the exact
 card contract. If it is unavailable, including for an exact retained
 session whose card is absent from active projections, retain the exact card identity/scope

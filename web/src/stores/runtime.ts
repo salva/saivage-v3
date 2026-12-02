@@ -53,6 +53,9 @@ export const useRuntimeStore = defineStore('runtime', () => {
 
   const status = computed<RuntimeStatus | null>(() => loaded.value && statusSnapshot.value ? statusSnapshot.value.runtime : null);
   const currentCardId = computed(() => selectStatusCurrentCardId(statusSnapshot.value));
+  const lastKnownStatusAt = computed(() =>
+    statusSnapshot.value && !unauthorized.value && refreshError.value ? lastFetchedAt.value : null,
+  );
   const actorCards = computed<RuntimeStatusResponse['actorRuntime']['cards']>(() => statusSnapshot.value?.actorRuntime.cards ?? []);
   const statusLabel = computed<string>(() => selectRuntimeStatusLabel({ loaded: loaded.value, statusSnapshot: statusSnapshot.value }));
 
@@ -63,20 +66,27 @@ export const useRuntimeStore = defineStore('runtime', () => {
     unauthorized: unauthorized.value,
     status: status.value,
   }));
-  function markRestSync(): void {
-    lastFetchedAt.value = nowIso();
-  }
-
   async function fetchState(): Promise<void> {
     const epoch = ++requestEpoch;
     requestController?.abort();
-    requestController = new AbortController();
+    const controller = new AbortController();
+    requestController = controller;
     const initial = !loaded.value;
     if (initial) loading.value = true; else refreshing.value = true;
-    if (initial) error.value = null; else refreshError.value = null;
-    unauthorized.value = false;
+    if (initial) error.value = null;
+    // Either read can establish denial, including after the join reported its first failure.
+    function observeDenial(err: unknown): never {
+      if (epoch === requestEpoch && err instanceof OperatorApiError && err.isUnauthorized) {
+        unauthorized.value = true;
+        if (initial) projectId.value = null;
+      }
+      throw err;
+    }
     try {
-      const [response, liveStatus] = await Promise.all([getRuntimeState(requestController.signal), getRuntimeStatus(requestController.signal)]);
+      const [response, liveStatus] = await Promise.all([
+        getRuntimeState(controller.signal).catch(observeDenial),
+        getRuntimeStatus(controller.signal).catch(observeDenial),
+      ]);
       if (epoch !== requestEpoch) return;
       runtime.value = response.runtime;
       projectId.value = response.projectId;
@@ -85,17 +95,14 @@ export const useRuntimeStore = defineStore('runtime', () => {
       restartServerAvailable.value = liveStatus.restart_server_available;
       oversight.value = liveStatus.oversight;
       loaded.value = true;
-      markRestSync();
+      lastFetchedAt.value = nowIso();
       error.value = null;
       refreshError.value = null;
+      unauthorized.value = false;
     } catch (err) {
       if (epoch !== requestEpoch || (err instanceof DOMException && err.name === 'AbortError')) return;
       const msg = err instanceof OperatorApiError ? err.message : 'Failed to fetch runtime state';
       if (initial) error.value = msg; else refreshError.value = msg;
-      unauthorized.value = err instanceof OperatorApiError && err.isUnauthorized;
-      if (unauthorized.value && initial) {
-        projectId.value = null;
-      }
       log.error('fetchState', msg);
       throw err;
     } finally {
@@ -125,6 +132,7 @@ export const useRuntimeStore = defineStore('runtime', () => {
     refreshError: readonly(refreshError),
     error: readonly(error),
     lastFetchedAt: readonly(lastFetchedAt),
+    lastKnownStatusAt,
     unauthorized: readonly(unauthorized),
     status,
     currentCardId,
