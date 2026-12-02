@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
-import type { AgentName, RecordDefinition } from '../schemas/index.js';
+import { cardIdSchema, type AgentName, type RecordDefinition } from '../schemas/index.js';
 import type { RecordProjection } from '../persistence/index.js';
 import type { CardService } from '../cards/store-api.js';
 type CompleteRecordReader = Pick<CardService, 'readRecordCurrent' | 'readRecordVersion'>;
@@ -31,6 +31,7 @@ import {
   cardPublicWorkRoot,
   cardReposWorkRoot,
   cardTmpRelativePath,
+  cardWorkRoot,
   saivageWorkRelativePath,
   saivageWorkRoot,
 } from '../persistence/index.js';
@@ -49,6 +50,7 @@ type ResolvedScopedPath =
       absolutePath: string;
       relativePath: string;
       workRoot?: string;
+      writeFloor?: string;
     }
   | ({ kind: 'record' } & ResolvedRecordReadTarget);
 
@@ -59,6 +61,7 @@ export interface ResolvedCardworkPath {
   locator: string;
   isRoot: boolean;
   checkoutChildrenOnly: boolean;
+  writeFloor?: string;
 }
 
 export interface ResolveScopedPathContext {
@@ -90,6 +93,15 @@ export function validRecordSegment(
 function requireAgent(ctx: ResolveScopedPathContext, scheme: string): ScopedAgentContext {
   if (!ctx.agent?.agentName) throw ctx.fail(`${scheme} paths require an active named agent.`);
   return ctx.agent;
+}
+
+function requireWorkspaceCard(ctx: ResolveScopedPathContext, scheme: string): string {
+  const { cardId } = requireAgent(ctx, scheme);
+  const selection = ctx.selection;
+  if (!cardId || !selection || selection.authority.anchorCardId !== cardId)
+    throw ctx.fail(`${scheme} paths require the caller's card binding.`);
+  assertReachedObjectAuthority(selection.authority, selection.tool, { kind: 'workspace' });
+  return cardId;
 }
 
 function rejectQueryAndFragment(
@@ -141,6 +153,15 @@ function checkOrdinaryPath(
   }
 }
 
+function checkOrdinaryWritePath(
+  ctx: ResolveScopedPathContext,
+  absolutePath: string,
+  writeFloor: string | undefined,
+): void {
+  const requiredComponents = writeFloor ? relative(ctx.projectRoot, writeFloor).split(sep).length : 0;
+  checkOrdinaryPath(ctx, absolutePath, 'file', requiredComponents);
+}
+
 export function isCardworkComponentVisible(name: string, absolutePath: string): boolean {
   return (
     name !== '.git' &&
@@ -182,10 +203,7 @@ function resolveCardworkPath(
     throw ctx.fail('Invalid cardwork URL.');
   }
   const { cardId, area, pathSegments } = address;
-  const agent = requireAgent(ctx, 'cardwork:///');
-  if (agent.cardId !== cardId || ctx.selection?.authority.anchorCardId !== cardId)
-    throw ctx.fail('Cardwork paths require the owning card binding.');
-  assertReachedObjectAuthority(ctx.selection.authority, ctx.selection.tool, { kind: 'workspace' });
+  const callerCardId = requireWorkspaceCard(ctx, 'cardwork:///');
   const writing = mode === 'write';
   const directory = pathSegments.length < (area === 'repos' ? 2 : 1);
   if (writing && directory)
@@ -201,11 +219,15 @@ function resolveCardworkPath(
       throw ctx.fail('Access to this cardwork path is blocked.');
   }
   const relativePath = relative(ctx.projectRoot, absolutePath);
-  if (writing) {
-    const requiredComponents =
-      area === 'repos' ? relative(ctx.projectRoot, base).split(sep).length + 1 : 0;
-    checkOrdinaryPath(ctx, absolutePath, 'file', requiredComponents);
-  } else {
+  const writeFloor = !writing
+    ? undefined
+    : area === 'repos'
+      ? join(base, pathSegments[0]!)
+      : cardId !== callerCardId
+        ? cardWorkRoot(ctx.projectRoot, cardId)
+        : undefined;
+  if (writing) checkOrdinaryWritePath(ctx, absolutePath, writeFloor);
+  else {
     checkOrdinaryPath(ctx, absolutePath, directory ? 'directory' : 'either');
   }
   return {
@@ -215,6 +237,7 @@ function resolveCardworkPath(
     locator: raw,
     isRoot: pathSegments.length === 0,
     checkoutChildrenOnly: area === 'repos' && pathSegments.length === 0,
+    writeFloor,
   };
 }
 
@@ -326,18 +349,23 @@ export const scopedPathResolvers = {
     raw: string,
     mode: ScopedPathMode | 'lexical',
   ): ResolvedScopedPath {
-    const agent = requireAgent(ctx, 'tmp:///');
+    const callerCardId =
+      mode === 'write' || mode === 'lexical' ? requireWorkspaceCard(ctx, 'tmp:///') : undefined;
+    if (callerCardId === undefined) requireAgent(ctx, 'tmp:///');
     const parsed = parseScopedPathUrl(raw, 'tmp');
     rejectQueryAndFragment(raw, 'tmp', parsed, ctx.fail);
     if (parsed.segments.length < 2) throw ctx.fail(`Invalid tmp URL '${raw}'.`);
     const [cardId, ...rest] = parsed.segments;
-    if (mode === 'write' && cardId !== agent.cardId)
-      throw ctx.fail('Card-scoped agents may write tmp files only for their current card.');
+    if (callerCardId !== undefined && !cardIdSchema.safeParse(cardId).success)
+      throw ctx.fail('Invalid target card ID in tmp URL.');
     const rel = cardTmpRelativePath(cardId!, ...rest);
-    if (mode === 'write') checkOrdinaryPath(ctx, resolve(ctx.projectRoot, rel), 'file', 0);
+    const writeFloor =
+      mode === 'write' && cardId !== callerCardId ? cardWorkRoot(ctx.projectRoot, cardId!) : undefined;
+    if (mode === 'write') checkOrdinaryWritePath(ctx, resolve(ctx.projectRoot, rel), writeFloor);
     return {
       kind: 'tmp',
       ...resolveContained(ctx, rel, 'tmp path', mode === 'lexical'),
+      writeFloor,
     };
   },
   record(ctx: ResolveScopedPathContext, raw: string, mode: ScopedPathMode): ResolvedScopedPath {

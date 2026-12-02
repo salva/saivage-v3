@@ -107,24 +107,38 @@ describe('explicit immutable workspace image observations', () => {
     expect([...data.subarray((16 * info.width + 40) * info.channels, (16 * info.width + 40) * info.channels + 3)]).not.toEqual([12, 23, 34]);
   });
 
-  it('admits exact project/work/own tmp, blocks secret/internal/alias/outside and directories', async () => {
+  it('admits exact project/work/own and peer tmp, blocks secret/internal/alias/outside and directories', async () => {
     const projectRoot = root();
     const outside = root();
     const bytes = await png(10, 10);
     const ctx = { authority: testWorkspaceAuthority('project'), projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor' as AgentName };
-    for (const path of ['screen.png', '.saivage/work/screen.png', '.saivage/work/cards/project/tmp/screen.png']) {
+    for (const path of ['screen.png', '.saivage/work/screen.png', '.saivage/work/cards/project/tmp/screen.png', '.saivage/work/cards/card-a/tmp/screen?.png', '.saivage/work/cards/invalid/tmp/screen.png']) {
       mkdirSync(join(projectRoot, path, '..'), { recursive: true }); writeFileSync(join(projectRoot, path), bytes);
     }
     for (const path of ['screen.png', 'project:///screen.png', 'work:///screen.png', 'tmp:///project/screen.png'])
       expect(readWorkspaceImageSource(ctx, path, MAX_IMAGE_SOURCE_BYTES).bytes).toEqual(bytes);
+    const peerPath = 'tmp:///card-a/screen%3F.png';
+    const peerSource = readWorkspaceImageSource(ctx, peerPath, MAX_IMAGE_SOURCE_BYTES);
+    expect(peerSource.bytes).toEqual(bytes);
+    const sourcePath = '.saivage/work/cards/card-a/tmp/screen?.png';
+    expect(peerSource.sourcePath).toBe(sourcePath);
+    expect((await normalizeWorkspaceImage(peerSource.bytes, peerSource.sourcePath)).data)
+      .toMatchObject({ source_path: sourcePath, sent_dimensions: { width: 10, height: 10 } });
+    for (const unbound of [
+      { ...ctx, cardId: undefined, authority: testWorkspaceAuthority() },
+      { ...ctx, authority: testWorkspaceAuthority('card-a') },
+      { ...ctx, agentName: undefined },
+    ]) expect(() => readWorkspaceImageSource(unbound, peerPath, MAX_IMAGE_SOURCE_BYTES)).toThrow(/binding|named agent/);
+    expect(() => readWorkspaceImageSource(ctx, 'tmp:///invalid/screen.png', MAX_IMAGE_SOURCE_BYTES)).toThrow('Invalid target card ID');
     writeFileSync(join(projectRoot, '.env'), bytes);
     writeFileSync(join(outside, 'screen.png'), bytes);
     symlinkSync(join(outside, 'screen.png'), join(projectRoot, 'outside.png'));
     symlinkSync(join(projectRoot, '.env'), join(projectRoot, 'secret.png'));
+    symlinkSync(join(projectRoot, '.env'), join(projectRoot, '.saivage/work/cards/card-a/tmp/alias.png'));
     mkdirSync(join(projectRoot, '.saivage/repair-attic'), { recursive: true });
     writeFileSync(join(projectRoot, '.saivage/repair-attic/screen.png'), bytes);
     symlinkSync(join(projectRoot, '.saivage/repair-attic/screen.png'), join(projectRoot, 'attic-alias.png'));
-    for (const path of ['.env', '.saivage/work/screen.png', '.saivage/repair-attic/screen.png', 'attic-alias.png', 'secret.png', 'outside.png', '.', 'system:///screen.png', 'record:///screen.png', 'tmp:///card-a/screen.png'])
+    for (const path of ['.env', '.saivage/work/screen.png', '.saivage/repair-attic/screen.png', 'attic-alias.png', 'secret.png', 'outside.png', '.', 'system:///screen.png', 'record:///screen.png', 'cardwork:///card-a/public/screen.png', 'tmp:///card-a/alias.png'])
       expect(() => readWorkspaceImageSource(ctx, path, MAX_IMAGE_SOURCE_BYTES)).toThrow();
   });
 

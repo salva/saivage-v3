@@ -24,7 +24,7 @@ const { authorizeWriteProject, editProject, globProject, grepProject, readProjec
 const { testWorkspaceAuthority } = await import('../helpers/capability-grants.js');
 const readProject = async (...args: Parameters<typeof readWithObservations>) => (await readWithObservations(...args)).data;
 import { buildScopedPathUrl } from '../../src/contracts/scoped-path-url.js';
-const { cardNamespace, cardPublicWorkRoot, cardReposWorkRoot } = await import('../../src/persistence/layout.js');
+const { cardNamespace, cardPublicWorkRoot, cardReposWorkRoot, cardWorkRoot } = await import('../../src/persistence/layout.js');
 
 const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -41,12 +41,13 @@ function systemUrl(absolutePath: string): string {
 }
 
 describe('workspace VFS and project-file security', () => {
-  it('keeps managed writes inside ordinary owned destinations without granting legacy aliases', async () => {
+  it('keeps peer writes inside ordinary target destinations without granting legacy aliases', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cardwork-authored-destinations-'));
     roots.push(root);
-    const ctx = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'card-a', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-a') };
-    const publicRoot = cardPublicWorkRoot(root, ctx.cardId);
-    const repos = cardReposWorkRoot(root, ctx.cardId);
+    const ctx = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'card-b', agentName: 'executor' as const, authority: testWorkspaceAuthority('card-b') };
+    const publicRoot = cardPublicWorkRoot(root, 'card-a');
+    const repos = cardReposWorkRoot(root, 'card-a');
+    mkdirSync(cardWorkRoot(root, 'card-a'), { recursive: true });
     const work = 'cardwork:///card-a';
     const file = `${work}/public/purpose/where-plan.ts`;
     await expect(writeProject(ctx, { path: file, content: 'before' })).resolves.toMatchObject({ kind: 'applied', data: { target: file } });
@@ -56,6 +57,16 @@ describe('workspace VFS and project-file security', () => {
     const checkoutFile = `${work}/repos/checkout/src/case%253F.ts`;
     await expect(writeProject(ctx, { path: checkoutFile, content: 'ordinary' })).resolves.toMatchObject({ data: { target: checkoutFile } });
     expect(readFileSync(join(repos, 'checkout/src/case%3F.ts'), 'utf8')).toBe('ordinary');
+    await expect(editProject(ctx, { path: checkoutFile, old_string: 'ordinary', new_string: 'edited by peer' })).resolves.toMatchObject({ data: { path: checkoutFile, replacements: 1 } });
+    expect(readFileSync(join(repos, 'checkout/src/case%3F.ts'), 'utf8')).toBe('edited by peer');
+    await expect(writeProject(ctx, { path: `${work}/repos/absent/new.ts`, content: 'no' })).rejects.toThrow();
+    expect(existsSync(join(repos, 'absent'))).toBe(false);
+    expect(existsSync(cardWorkRoot(root, ctx.cardId))).toBe(false);
+    symlinkSync(cardWorkRoot(root, 'card-a'), cardWorkRoot(root, 'card-c'));
+    for (const path of ['cardwork:///card-c/public/no.txt', 'tmp:///card-c/no.txt'])
+      await expect(writeProject(ctx, { path, content: 'no' })).rejects.toThrow(/ordinary directories/);
+    expect(existsSync(join(publicRoot, 'no.txt'))).toBe(false);
+    expect(existsSync(join(cardWorkRoot(root, 'card-a'), 'tmp'))).toBe(false);
     writeFileSync(join(repos, 'not-a-checkout.ts'), 'ordinary bytes but not a checkout');
     await expect(readProject(ctx, { path: `${work}/repos/not-a-checkout.ts` })).rejects.toThrow();
     await expect(readProject(ctx, { path: `${work}/repos` })).resolves.toMatchObject({ entries: { items: [{ name: 'checkout', type: 'dir' }] } });

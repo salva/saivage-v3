@@ -327,14 +327,28 @@ can narrow recursive scope without changing direct access.
 Credential paths/generic `.saivage` namespaces fail before access, including aliases
 and system resources. Use intended `record:///`, read-only `work:///`, admitted
 `tmp:///`; `project:///` stays contained. A capture or stash under `work:///` is
-read-only evidence subject to availability, not a write address. Ordinary card
-files can be addressed for write, edit or Webfetch save only through the
-[managed card workspace contract](../spec/system-specification.md#managed-card-workspace-addresses)
-when targeting `public` or a named `repos` checkout: the exact `cardwork:///`
-address, owning card binding and required grants must all be admitted. A command
-locator or old `shell` alias supplies no such authority. These mutable workspace
-addresses are not immutable evidence selectors. Native text access does not widen
-patch, `view_image` or operator Files authority. No copying workaround.
+read-only evidence subject to availability, not a write address.
+
+To inspect another card's file through a bound workspace tool, use the whole
+original `cardwork:///` address from the handback or receipt. No copy or
+translation to `work:///` is needed. The caller needs its own card binding and
+the selected tool's workspace grant; a locator, command variable or old `shell`
+alias cannot grant access. For write, edit or Webfetch save, use the
+[managed card workspace contract](../spec/system-specification.md#managed-card-workspace-addresses).
+A peer write to `public` or `tmp` needs an existing ordinary target work root;
+a `repos` write needs an existing ordinary named checkout for either caller.
+Webfetch save checks both the `webfetch` and `write` grants before the request
+and again at save time. Native text access does not widen patch, `view_image`
+or authenticated operator Files authority.
+
+These are mutable workspace addresses, not immutable evidence selectors. A read
+observes the bytes at that time; another granted writer can change them, and
+ordinary work GC rules still apply. A receipt or status reference does not
+guarantee the bytes remain available, unchanged or accepted. Check them when a
+decision depends on them. If required bytes cannot be read, record what is missing
+and what it prevents, and route the gap to the responsible owner rather than
+crediting delivery. Missing optional scratch alone does not reopen settled work.
+
 Current glob/grep envelopes are512..32768 requested bytes with stateless
 `matches.next`; historical opaque results are not rewritten/retroactively bounded.
 

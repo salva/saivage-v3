@@ -396,6 +396,26 @@ checkout, bound workspace tools read and edit its file through `cardwork:///` un
 existing grants, and a later command sees the edit while the origin is unchanged.
 These are process and tool-integration witnesses, not workflow prompt tests.
 
+For cross-card workspace admission, select `tests/tools/workspace-direct-authority.test.ts`
+through `test:direct` with Git available for the patch fixture. The bound sibling
+handoff uses explicit invocation sessions for the actual author and verifier. The
+verifier reads the author's exact returned `cardwork:///` target and passes the
+complete text to `apply_patch`. Assertions cover changed fixture bytes, unchanged
+author bytes and no intermediate patch file. A separate read assertion checks
+`record_observations: []`, and a second project uses the same address with
+different bytes to check project isolation.
+
+The same suite checks refusal without directory creation for a missing peer
+root and successful peer creation below a root established by the owner. Its
+writer-side cases remove the empty required root or named checkout after final
+path admission in the source-write guard callback and assert that neither the
+required directory nor the nested destination is created. This is distinct from
+the mocked-fetch cases in `tests/tools/web-provider.test.ts`, which cover
+pre-request refusal without HTTP or directory creation, exact target receipts
+and fresh save admission when a previously admitted root vanishes or a checkout
+becomes a symlink. Neither witness establishes general race safety or replaces
+the same-card checkout E2E above.
+
 Keep natural exits, exact commands, source/lock identities, toolchain executable,
 versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
 If an aggregate run is interrupted, retain observed results, including failures,

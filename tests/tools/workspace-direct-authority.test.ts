@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
-import { cardHeadFile, cardRecordHeadFile } from '../../src/persistence/layout.js';
+import { cardHeadFile, cardPublicWorkRoot, cardRecordHeadFile, cardReposWorkRoot, cardWorkRoot } from '../../src/persistence/layout.js';
+import { cardAgentSessionId } from '../../src/schemas/index.js';
 import { resolveScopedPath } from '../../src/workspace/vfs.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { readProject, globProject, grepProject, writeProject, editProject, applyProjectPatch, readWorkspaceImageSource, type WorkspaceContext, type WorkspaceContentContext } from '../../src/tools/project-file-tools.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import type { DirectObjectAuthority } from '../../src/tools/direct-object-authority.js';
-import { testWorkspaceAuthority } from '../helpers/capability-grants.js';
+import { testWorkspaceAuthority, UNUSED_CARD_RECORD_MUTATIONS } from '../helpers/capability-grants.js';
 import { webToolBinders } from '../../src/tools/web-tools.js';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
 import { invokeTestTool } from '../helpers/invoke-test-tool.js';
+import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { readAppLogEntries } from '../../src/persistence/app-log.js';
 
 const roots: string[] = [];
@@ -31,19 +33,90 @@ function recordAuthority(): DirectObjectAuthority {
   ])) };
 }
 
+function cardWorkspace(projectRoot: string, cardId: string): WorkspaceContentContext {
+  return { projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId, agentName: 'executor', authority: testWorkspaceAuthority(cardId) };
+}
+
 describe('workspace direct-object consumption and effects', () => {
+  it('hands off the exact original sibling patch receipt and applies its literal text through bound tools', async () => {
+    const { root, cards, child: author } = fixture();
+    const verifier = cards.create({ parent: 'project', type: 'goal', title: 'Verifier', bootstrap_content: 'Verify the patch', created_by: 'analyst', depends_on: [] });
+    const bind = (projectRoot: string, store: CardService, cardId: string, names: string[]) => {
+      const agentName = 'executor';
+      const sessionId = cardAgentSessionId(agentName, cardId);
+      const surface = new BoundAgentToolSet(names.map(name => resolveRuntimeTool('card', name, [{ kind: 'workspace' }]))).bind({
+        scope: 'card', projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, cardId, agentName, sessionId,
+        recordMutations: UNUSED_CARD_RECORD_MUTATIONS,
+        childCreationTypes: new Set(), childActivationTypes: new Set(), cardTypeVocabulary: store.workflows.cardTypeVocabulary,
+        parentControl: {} as never, notifyCard: () => { throw new Error('Unexpected notification'); },
+        processRunner: {} as never, mcpToolInvocation: {} as never,
+      });
+      return (name: string, args: unknown) =>
+        invokeTestTool(surface, name, args, undefined, testLlmToolInvocationContext({ sessionId, toolName: name }));
+    };
+    const authorCall = bind(root, cards, author.id, ['write', 'read']);
+    const verify = bind(root, cards, verifier.id, ['read', 'glob', 'grep', 'apply_patch', 'write']);
+    const area = `cardwork:///${author.id}/public`;
+    const patch = '--- a/ordinary.txt\n+++ b/ordinary.txt\n@@ -1 +1 @@\n-before\n+after\n';
+    const fixtureFile = join(root, 'ordinary.txt');
+    writeFileSync(fixtureFile, 'before\n');
+    const rootEntries = readdirSync(root);
+    const written = await authorCall('write', { path: `${area}/change%3F.patch`, content: patch });
+    expect(written).toMatchObject({ success: true, data: { target: `${area}/change%3F.patch`, destination_kind: 'cardwork_url' } });
+    if (!written.success) throw new Error(written.error);
+    const { target } = written.data as { target: string };
+    const expectedRead = { success: true, data: { path: target, content: { content: patch, next_offset_bytes: Buffer.byteLength(patch) } } };
+    expect(await authorCall('read', { path: target })).toMatchObject(expectedRead);
+    const read = await verify('read', { path: target });
+    expect(read).toMatchObject(expectedRead);
+    if (!read.success) throw new Error(read.error);
+    const { content: { content: exactPatch } } = read.data as { content: { content: string } };
+    expect(await verify('apply_patch', { patch: exactPatch })).toMatchObject({ success: true });
+    expect(readFileSync(fixtureFile, 'utf8')).toBe('after\n');
+    expect(readFileSync(join(cardPublicWorkRoot(root, author.id), 'change?.patch'), 'utf8')).toBe(patch);
+    expect(readdirSync(root)).toEqual(rootEntries);
+    expect(readdirSync(cardPublicWorkRoot(root, author.id))).toEqual(['change?.patch']);
+    expect(existsSync(cardWorkRoot(root, verifier.id))).toBe(false);
+
+    const position = { kind: 'lines', start_line: 5, end_line: 5 };
+    expect(await verify('read', { path: target, position })).toMatchObject({ success: true, data: { path: target, lines: { items: [{ line: 5, text: '+after' }] } } });
+    expect(await verify('read', { path: target, metadata_only: true })).toMatchObject({ success: true, data: { path: { content: target }, is_directory: false, size: Buffer.byteLength(patch) } });
+    expect(await verify('read', { path: area })).toMatchObject({ success: true, data: { path: area, entries: { items: [{ name: 'change?.patch', type: 'file' }] } } });
+    expect(await verify('glob', { directory: area, pattern: '*.patch' })).toMatchObject({ success: true, data: { matches: { items: [target] } } });
+    expect(await verify('grep', { path: area, pattern: 'after' })).toMatchObject({ success: true, data: { matches: { items: [{ path: target, preview: '+after' }] } } });
+    await expect(readProject(cardWorkspace(root, verifier.id), { path: target })).resolves.toMatchObject({ record_observations: [] });
+
+    const other = fixture();
+    expect(other.child.id).toBe(author.id);
+    const otherVerifier = other.cards.create({ parent: 'project', type: 'goal', title: 'Other verifier', bootstrap_content: 'Inspect the other project', created_by: 'analyst', depends_on: [] });
+    expect(otherVerifier.id).toBe(verifier.id);
+    const otherAuthorCall = bind(other.root, other.cards, other.child.id, ['write']);
+    expect(await otherAuthorCall('write', { path: target, content: 'separate project\n' })).toMatchObject({ success: true });
+    const otherVerify = bind(other.root, other.cards, otherVerifier.id, ['read']);
+    expect(await otherVerify('read', { path: target })).toMatchObject({ success: true, data: { path: target, content: { content: 'separate project\n' } } });
+    expect(await verify('read', { path: target })).toMatchObject(expectedRead);
+
+    for (const path of ['cardwork:///card-z/public/new/absent.txt', 'tmp:///card-z/new/absent.txt'])
+      expect(await verify('write', { path, content: 'never create this root' })).toMatchObject({ success: false });
+    expect(existsSync(cardWorkRoot(root, 'card-z'))).toBe(false);
+  });
+
   it('requires the named card binding and selected workspace grants for cardwork', async () => {
     const { root, child } = fixture();
     const path = 'cardwork:///project/public/own.ts';
     const position = { kind: 'lines', start_line: 1, end_line: 1 } as const;
-    const self: WorkspaceContentContext = { projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, cardId: 'project', agentName: 'executor', authority: testWorkspaceAuthority('project') };
+    const self = cardWorkspace(root, 'project');
+    const recordOnly = ['read', 'glob', 'grep', 'write', 'edit'].map(name =>
+      resolveRuntimeTool('card', name, [{ kind: 'record', scopes: ['self'], patterns: ['*'] }]));
     await expect(writeProject(self, { path, content: 'root card is a bound card' })).resolves.toMatchObject({ kind: 'applied' });
     for (const ctx of [
-      { ...self, cardId: child.id, authority: testWorkspaceAuthority(child.id) },
+      { ...self, cardId: child.id }, // The selected anchor matches the target, not the caller.
       { ...self, cardId: undefined, authority: testWorkspaceAuthority() },
+      { ...self, cardId: undefined },
       { ...self, authority: testWorkspaceAuthority() },
       { ...self, agentName: undefined },
-      { ...self, authority: recordAuthority() },
+      { ...self, authority: { anchorCardId: 'project', tools: recordOnly } },
+      { ...self, authority: { anchorCardId: 'project', tools: [] } },
     ]) {
       await expect(readProject(ctx, { path })).rejects.toThrow();
       await expect(readProject(ctx, { path, position })).rejects.toThrow();
@@ -58,6 +131,54 @@ describe('workspace direct-object consumption and effects', () => {
       data: { path, lines: { items: [{ line: 1, text: 'root card is a bound card' }] } },
       record_observations: [],
     });
+    await expect(readProject(cardWorkspace(root, child.id), { path })).resolves.toMatchObject({ data: { path, content: { content: 'root card is a bound card' } } });
+  });
+
+  it.each(['public', 'tmp'] as const)('allows an owner to establish its root through %s, then a peer to create below it', async firstArea => {
+    const { root, child } = fixture();
+    const targetRoot = cardWorkRoot(root, child.id);
+    const owner = cardWorkspace(root, child.id);
+    const peer = cardWorkspace(root, 'project');
+    const publicAddress = `cardwork:///${child.id}/public`;
+    const tmpAddress = `tmp:///${child.id}`;
+    const [ownArea, peerArea] = firstArea === 'public' ? [publicAddress, tmpAddress] : [tmpAddress, publicAddress];
+    const nextArea = firstArea === 'public' ? 'tmp' : 'public';
+    expect(existsSync(targetRoot)).toBe(false);
+    await expect(writeProject(peer, { path: `${peerArea}/nested/new.txt`, content: 'denied' })).rejects.toThrow(/ENOENT/);
+    expect(existsSync(targetRoot)).toBe(false);
+    await expect(writeProject(owner, { path: `${ownArea}/origin.txt`, content: 'owner bytes' })).resolves.toMatchObject({ kind: 'applied' });
+    expect(existsSync(join(targetRoot, nextArea))).toBe(false);
+    const path = `${peerArea}/nested/new.txt`;
+    await expect(writeProject(peer, { path, content: 'peer bytes' })).resolves.toMatchObject({ kind: 'applied', data: { target: path } });
+    await expect(editProject(peer, { path, old_string: 'peer', new_string: 'edited' })).resolves.toMatchObject({ kind: 'applied' });
+    expect(readFileSync(join(targetRoot, nextArea, 'nested/new.txt'), 'utf8')).toBe('edited bytes');
+    expect(readFileSync(join(targetRoot, firstArea, 'origin.txt'), 'utf8')).toBe('owner bytes');
+    await expect(writeProject(peer, { path: 'tmp:///invalid/new.txt', content: 'denied' })).rejects.toThrow('Invalid target card ID');
+    expect(existsSync(cardWorkRoot(root, 'invalid'))).toBe(false);
+  });
+
+  it.each(['public', 'tmp', 'checkout'] as const)('does not recreate a removed peer %s floor during real write', async area => {
+    const { root, child } = fixture();
+    const cardRoot = cardWorkRoot(root, child.id);
+    const checkout = join(cardReposWorkRoot(root, child.id), 'checkout');
+    const floor = area === 'checkout' ? checkout : cardRoot;
+    const [address, base] = area === 'checkout'
+      ? [`cardwork:///${child.id}/repos/checkout`, checkout]
+      : [area === 'public' ? `cardwork:///${child.id}/public` : `tmp:///${child.id}`, join(cardRoot, area)];
+    mkdirSync(floor, { recursive: true });
+    const checked: string[] = [];
+    const ctx = {
+      ...cardWorkspace(root, 'project'),
+      assertGlobalSourceWrite(destination: string) {
+        checked.push(destination);
+        rmdirSync(floor);
+      },
+    };
+    const destination = join(base, 'nested/deeper/file.txt');
+    await expect(writeProject(ctx, { path: `${address}/nested/deeper/file.txt`, content: 'not written' })).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(checked).toEqual([destination]);
+    expect(existsSync(floor)).toBe(false);
+    expect(existsSync(destination)).toBe(false);
   });
 
   it('integrates current/versioned generic reads once, preserves optional absence, and checks before protected heads', async () => {
@@ -244,12 +365,15 @@ describe('workspace direct-object consumption and effects', () => {
     }
     expect(fetchSpy).not.toHaveBeenCalled();
     expect((await invoke(authority(false, false))).success).toBe(true);
-    const selected = authority(true, true);
-    fetchSpy.mockImplementationOnce(async () => {
-      (selected.tools as any[]).splice(1, 1);
-      return new Response('late', { headers: { 'content-type': 'text/plain' } });
-    });
-    expect((await invoke(selected, 'saved.txt')).success).toBe(false); expect(existsSync(join(root, 'saved.txt'))).toBe(false);
+    for (const index of [0, 1]) {
+      const selected = authority(true, true);
+      fetchSpy.mockImplementationOnce(async () => {
+        (selected.tools as any[]).splice(index, 1);
+        return new Response('late', { headers: { 'content-type': 'text/plain' } });
+      });
+      expect((await invoke(selected, 'saved.txt')).success).toBe(false);
+      expect(existsSync(join(root, 'saved.txt'))).toBe(false);
+    }
     expect((await invoke(authority(true, true), 'saved.txt')).success).toBe(true);
     expect(readFileSync(join(root, 'saved.txt'), 'utf8')).toBe('fetched');
   });

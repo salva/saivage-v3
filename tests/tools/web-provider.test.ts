@@ -1,7 +1,7 @@
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -14,7 +14,7 @@ import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { WebfetchDataSchema, WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
 import { buildCardworkUrl, projectHistoricalToolResultForOutbound } from '../../src/contracts/index.js';
 import { canonicalJson } from '../../src/schemas/index.js';
-import { cardPublicWorkRoot, cardReposWorkRoot } from '../../src/persistence/layout.js';
+import { cardPublicWorkRoot, cardReposWorkRoot, cardWorkRoot } from '../../src/persistence/layout.js';
 import { resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { CardService, initProjectTree, testAnalystMutationServices } from '../helpers/canonical-project.js';
 import { readAppLogEntries } from '../../src/persistence/app-log.js';
@@ -113,18 +113,18 @@ describe('WebProvider', () => {
     }
   });
 
-  it('requires both workspace clauses before fetch and freshly admits the managed save after fetch', async () => {
+  it('requires both workspace clauses before peer fetch and freshly admits the peer checkout at save', async () => {
     const root = mkdtempSync(join(tmpdir(), 'webfetch-cardwork-final-admission-'));
-    const cardId = 'card-a';
-    const checkout = join(cardReposWorkRoot(root, cardId), 'checkout');
+    const cardId = 'card-b';
+    const checkout = join(cardReposWorkRoot(root, 'card-a'), 'checkout');
     const context = { projectRoot: root, cardId, agentName: 'executor' as const };
     const args = { url: 'https://93.184.216.34', save_as: 'cardwork:///card-a/repos/checkout/target.txt' };
     mkdirSync(checkout, { recursive: true });
-    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      rmdirSync(checkout);
-      symlinkSync(root, checkout);
-      return new Response('not saved', { headers: { 'content-type': 'text/plain' } });
-    });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response('peer save bytes', { headers: { 'content-type': 'text/plain' } }));
+    const invoke = (surface: ReturnType<typeof buildInvocationSurfaceFixture>, save_as = args.save_as) =>
+      invokeTestTool(surface, 'webfetch', { ...args, save_as }, undefined,
+        testLlmToolInvocationContext({ sessionId: `agent:executor:${cardId}`, toolName: 'webfetch' }));
     try {
       for (const denied of ['write', 'webfetch']) {
         const authority = { anchorCardId: cardId, tools: ['write', 'webfetch'].map((tool) =>
@@ -133,13 +133,60 @@ describe('WebProvider', () => {
             : [{ kind: 'workspace' }]),
         ) };
         const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ ...context, authority })]);
-        expect(await invokeTestTool(surface, 'webfetch', args)).toMatchObject({ success: false, error: expect.stringContaining(denied) });
+        expect(await invoke(surface)).toMatchObject({ success: false, error: expect.stringContaining(denied) });
       }
       expect(fetchSpy).not.toHaveBeenCalled();
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb(context)]);
-      expect(await invokeTestTool(surface, 'webfetch', args)).toMatchObject({ success: false, error: expect.stringContaining('ordinary directories') });
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(await invoke(surface)).toMatchObject({ success: true, data: { saved_as: args.save_as,
+        write: { kind: 'workspace_file', data: { target: args.save_as, destination_kind: 'cardwork_url', written: true } } } });
+      const checkoutFile = join(checkout, 'target.txt');
+      expect(readFileSync(checkoutFile, 'utf8')).toBe('peer save bytes');
+      unlinkSync(checkoutFile);
+      fetchSpy.mockImplementationOnce(async () => {
+        rmdirSync(checkout);
+        symlinkSync(root, checkout);
+        return new Response('not saved', { headers: { 'content-type': 'text/plain' } });
+      });
+      expect(await invoke(surface)).toMatchObject({ success: false, error: expect.stringContaining('ordinary directories') });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(existsSync(join(root, 'target.txt'))).toBe(false);
+      expect(existsSync(checkoutFile)).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses missing, invalid and vanished peer roots without creating them during save admission', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'webfetch-peer-root-admission-'));
+    const cardId = 'card-b';
+    const targetRoot = cardWorkRoot(root, 'card-a');
+    const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, cardId, agentName: 'executor' })]);
+    const invoke = (save_as: string) => invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', save_as }, undefined,
+      testLlmToolInvocationContext({ sessionId: `agent:executor:${cardId}`, toolName: 'webfetch' }));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response('peer tmp bytes', { headers: { 'content-type': 'text/plain' } }));
+    try {
+      for (const path of ['cardwork:///card-z/public/nested/file.txt', 'tmp:///card-z/nested/file.txt'])
+        expect(await invoke(path)).toMatchObject({ success: false, error: expect.stringContaining('ENOENT') });
+      expect(await invoke('tmp:///invalid/nested/file.txt')).toMatchObject({ success: false, error: expect.stringContaining('Invalid target card ID') });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(existsSync(cardWorkRoot(root, 'card-z'))).toBe(false);
+      expect(existsSync(cardWorkRoot(root, 'invalid'))).toBe(false);
+      mkdirSync(targetRoot, { recursive: true });
+      fetchSpy.mockImplementationOnce(async () => {
+        expect(existsSync(join(targetRoot, 'public'))).toBe(false);
+        rmdirSync(targetRoot);
+        return new Response('not saved', { headers: { 'content-type': 'text/plain' } });
+      });
+      expect(await invoke('cardwork:///card-a/public/nested/file.txt')).toMatchObject({ success: false, error: expect.stringContaining('ENOENT') });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(existsSync(targetRoot)).toBe(false);
+      mkdirSync(targetRoot);
+      const tmp = 'tmp:///card-a/nested/file.txt';
+      expect(await invoke(tmp)).toMatchObject({ success: true, data: { saved_as: tmp,
+        write: { kind: 'workspace_file', data: { target: tmp, destination_kind: 'tmp_url', written: true } } } });
+      expect(readFileSync(join(targetRoot, 'tmp/nested/file.txt'), 'utf8')).toBe('peer tmp bytes');
     } finally {
       fetchSpy.mockRestore();
       rmSync(root, { recursive: true, force: true });

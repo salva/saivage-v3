@@ -296,7 +296,7 @@ describe('agent filesystem confidentiality before content access', () => {
     expect(readFileSync).not.toHaveBeenCalled();
   });
 
-  it('refuses a reachable selected cardwork source but retains its metadata and name', async () => {
+  it('refuses peer selected cardwork bytes but retains metadata and names', async () => {
     const { projectRoot } = fixture();
     const work = join(projectRoot, '.saivage/work/cards/project/public');
     fs.mkdirSync(work, { recursive: true });
@@ -312,7 +312,7 @@ describe('agent filesystem confidentiality before content access', () => {
     lstat.mockImplementation(((path: string, ...args: unknown[]) =>
       Reflect.apply(fsPromises.lstat, undefined, [path === shaped ? ordinary : path, ...args])
     ) as typeof fsPromises.lstat);
-    const ctx = { authority: testWorkspaceAuthority('project'), projectRoot, selectedConfigPath, cardId: 'project', agentName: 'executor' };
+    const ctx = { authority: testWorkspaceAuthority('card-b'), projectRoot, selectedConfigPath, cardId: 'card-b', agentName: 'executor' };
     const path = 'cardwork:///project/public/settings.yaml';
     await expect(readProject(ctx, { path })).rejects.toThrow('Raw file content is unavailable.');
     await expect(readProject(ctx, { path, position })).rejects.toThrow('Raw file content is unavailable.');

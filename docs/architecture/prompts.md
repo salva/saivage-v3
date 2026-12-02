@@ -844,20 +844,31 @@ remaining work when consequential. Later success does not erase an earlier relev
 failure or confirm release. Reviewer still owns `review.md`, not `status.md`.
 No fixed template, quota or new acceptance gate follows.
 
-In the bundled default `classic-typed` Planner role, a child handback separates
-decision-relevant findings, which can go in permitted record text, from primary
+In the bundled default `classic-typed` Planner and Executor roles, a child
+handback separates findings, which can go in permitted record text, from primary
 bytes the parent still needs. Current `status.md` can carry the exact established
 locator and purpose of a still-needed card-work file, but the record does not
-contain those bytes. The child's `cardwork:///` receipt is bound to the owning
-card even for reads. When the parent needs bytes from the child's card work,
-the child Executor supplies the exact, already-established read-only `work:///`
-address if the parent's ordinary workspace admission and containment permit
-that route.
-That address alone does not establish that the bytes are available or usable.
+contain those bytes. The Executor's handback identifies the original
+`cardwork:///` address or an established read-only `work:///` evidence address.
+When the Planner's decision depends on primary bytes, the guidance has it check
+the bytes at that address through its own selected workspace read grant and normal
+path admission. The address itself establishes neither access nor usable bytes.
 When required bytes, an authorized destination or a recipient read route is
 missing, the handback records the gap and its consequence without crediting
 delivery, and routes it through the responsible owner or an existing node
 outcome. Missing optional scratch does not by itself block or reopen settled work.
+
+The bundled tool descriptions explain admission independently of the role
+handback. `workspace-provider.ts` composes common address help into `read`,
+`glob` and `grep`: it distinguishes card-bound `cardwork:///` from admitted
+named global tmp text access. Its card-bound `write` help distinguishes own
+first use, peer writes below existing work roots, and writes below existing
+named checkouts. The `edit` help requires existing content. Image help admits
+`tmp:///` subject to its checks and excludes `cardwork:///`. `web-tools.ts`
+describes the two selected grants and the initial and fresh destination
+admissions required for Webfetch saves. This is bundled
+source guidance, not a change to the runtime node gates or evidence that an
+installed or customized prompt has changed.
 
 ### Illustrative status consolidation
 

@@ -263,17 +263,17 @@ function isWithinDestination(root: string, destination: string): boolean {
   );
 }
 
-function vfsCtx(ctx: WorkspaceContext, tool?: string) {
-  if (tool && !ctx.authority)
+function vfsCtx(ctx: WorkspaceContext, tool: string) {
+  if (!ctx.authority)
     throw new Error('Workspace tools require bound direct-object authority.');
-  if (tool && !ctx.authority!.tools.some(({ name }) => name === tool))
+  if (!ctx.authority.tools.some(({ name }) => name === tool))
     throw new ToolArgumentValidationError(`Tool '${tool}' is not selected.`);
   return {
     projectRoot: ctx.projectRoot,
     records: ctx.store,
     agent: { cardId: ctx.cardId, agentName: ctx.agentName },
     fail: toolInputError,
-    ...(tool ? { selection: { authority: ctx.authority!, tool } } : {}),
+    selection: { authority: ctx.authority, tool },
   };
 }
 
@@ -370,16 +370,7 @@ export function readWorkspaceImageSource(
   maxBytes: number,
 ): { bytes: Buffer; sourcePath: string } {
   assertWorkspaceAuthority(ctx, ['view_image']);
-  if (
-    path.startsWith('record:///') ||
-    path.startsWith('system:///') ||
-    path.startsWith('cardwork://')
-  )
-    throw toolInputError('view_image supports project, work and own-card tmp paths only.');
-  if (path.startsWith('tmp:///') && parseScopedPathUrl(path, 'tmp').segments[0] !== ctx.cardId)
-    throw toolInputError('view_image tmp paths require the owning card context.');
-  // Images retain their independently contained project/work/own-tmp contract.
-  const resolved = resolveLexicalImagePath(vfsCtx(ctx), path);
+  const resolved = resolveLexicalImagePath(vfsCtx(ctx, 'view_image'), path);
   if (
     resolved.kind === 'project' &&
     (resolved.relativePath === '.saivage' || resolved.relativePath.startsWith('.saivage/'))
@@ -762,6 +753,22 @@ function assertWorkspaceAuthority(ctx: WorkspaceContext, tools: readonly string[
     assertReachedObjectAuthority(ctx.authority, tool, { kind: 'workspace' });
 }
 
+function createWriteParents(parent: string, writeFloor: string | undefined): void {
+  if (writeFloor === undefined) {
+    mkdirSync(parent, { recursive: true });
+    return;
+  }
+  // Recursive mkdir would recreate a required floor removed after admission.
+  if (parent === writeFloor) return;
+  let current = writeFloor;
+  for (const component of relative(writeFloor, parent).split(sep)) {
+    current = join(current, component);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (stat === undefined) mkdirSync(current);
+    else if (!stat.isDirectory()) throw toolInputError('Write parents require ordinary directories.');
+  }
+}
+
 export async function writeProject(
   ctx: WorkspaceContext,
   params: { path: string; content: string },
@@ -800,7 +807,7 @@ export async function writeProject(
             parseScopedPathUrl(params.path, resolved.kind).segments,
           );
   admitSourceWrite(ctx, absolutePath);
-  mkdirSync(dirname(absolutePath), { recursive: true });
+  createWriteParents(dirname(absolutePath), resolved.writeFloor);
   writeFileSync(absolutePath, params.content, 'utf8');
   return {
     kind: 'applied',

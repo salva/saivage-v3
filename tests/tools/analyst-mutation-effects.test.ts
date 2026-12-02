@@ -146,11 +146,16 @@ describe('Analyst non-record editor audit', () => {
     const h = harness(); fs.writeFileSync(join(h.projectRoot, 'existing.txt'), 'unchanged');
     const before = fileWrites;
     expect(await h.invoke('write', { path: '../outside.txt', content: 'blocked' })).toMatchObject({ success: false });
-    // Global Analyst has no current-card tmp authority; audit must preserve that
-    // existing routing permission rather than confer a card scope.
+    // Global Analyst has no caller card for tmp mutations, even for an existing file.
+    const tmp = join(h.projectRoot, '.saivage/work/cards/project/tmp');
+    fs.mkdirSync(tmp, { recursive: true });
+    fs.writeFileSync(join(tmp, 'scoped.txt'), 'existing tmp bytes');
+    expect(await h.invoke('read', { path: 'tmp:///project/scoped.txt' }))
+      .toMatchObject({ success: true, data: { content: { content: 'existing tmp bytes' } } });
     expect(await h.invoke('write', { path: 'tmp:///project/scoped.txt', content: 'blocked' })).toMatchObject({ success: false });
     expect(await h.invoke('edit', { path: 'existing.txt', old_string: 'absent', new_string: 'changed' })).toMatchObject({ success: false });
     expect(fileWrites).toBe(before);
+    expect(fs.readFileSync(join(tmp, 'scoped.txt'), 'utf8')).toBe('existing tmp bytes');
     expect(fs.readFileSync(join(h.projectRoot, 'existing.txt'), 'utf8')).toBe('unchanged');
     expect(h.audits().map((entry) => entry.outcome)).toEqual(['error', 'error', 'error']);
     expect(h.readiness).not.toHaveBeenCalled();

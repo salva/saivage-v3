@@ -63,6 +63,7 @@ export type VfsResolved =
       absolutePath: string;
       relativePath: string;
       workRoot?: string;
+      writeFloor?: string;
       native?: boolean;
       isRoot: boolean;
     }
@@ -395,7 +396,7 @@ export function resolveLexicalImagePath(ctx: VfsContext, raw: string): FsResolve
   const scheme = parseScheme(ctx, raw);
   if (scheme !== null) {
     if (scheme !== 'project' && scheme !== 'work' && scheme !== 'tmp')
-      throw ctx.fail('view_image supports project, work and own-card tmp paths only.');
+      throw ctx.fail('view_image supports project, work and admitted tmp paths only.');
     return delegateDirectoryScheme(ctx, raw, 'lexical', scheme);
   }
   const path = resolveLexicalProjectPath(ctx.projectRoot, raw);

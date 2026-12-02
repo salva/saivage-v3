@@ -690,12 +690,19 @@ the canonical declared-record reader, filtering names and reached relationships
 before selected heads/bodies, totals, cursors or metadata projection. Exact record reads,
 current and versioned, pass the bound selection into the owning card reader, which checks
 the exact target at its reached boundary before protected record or predecessor content.
-Ordinary file reads, writes, edits, patches and images require that tool's workspace clause;
-existing path, secret, attic, native-source and tmp ownership rules still apply.
-Every patch destination is admitted before effects. Optional no-save Webfetch needs
-only tool selection; saves require both its own destination clause and the selected
-write destination clause before network access and freshly at final save. Global
-workspace adapters preserve the bound global grants and existing Analyst audit.
+Ordinary file reads, searches, writes, edits, patches and images require the
+selected tool's workspace clause. For `cardwork:///`, and for `tmp:///` writes,
+edits, saves and images, the actual named caller's card must match the selected
+authority anchor; the address selects the target within the caller's project.
+Neither tool selection nor a target record supplies a caller card. Named global
+callers retain their admitted tmp text read/search routes, not the card-bound
+operations. Existing path, secret, attic and native-source rules still apply.
+`apply_patch` consumes patch text and admits every project destination before
+effects. No-save Webfetch needs only tool selection for workspace authority;
+saves require both its own destination clause and the selected write destination
+clause before network access and freshly at final save. Global workspace adapters
+preserve the bound global grants and existing Analyst audit; these routes do not
+change operator admission.
 
 Filesystem scoped paths share one segment encoder/parser: builders encode native
 filename data, and parsers split raw query/fragment syntax before decoding segments
@@ -706,18 +713,35 @@ containment/confidentiality admission; native result paths stay native, and logi
 record identities and queries keep their own grammar.
 
 `contracts/scoped-path-url.ts` owns the stricter exact `cardwork:///` codec shared
-by VFS and work GC. The codec identifies the card, area and native components;
-it grants no access. `workspace/scoped-path-schemes.ts` checks the owning card
-binding and selected workspace grant, component visibility, and ordinary file or
-directory admission without symlinks. `workspace/vfs.ts` shares the raw-name
-admission for listing and traversal: names must round-trip as UTF-8 and encode
+by VFS and work GC. The codec identifies the target card, area and native
+components; it grants no access. `workspace/scoped-path-schemes.ts` checks the
+caller binding and selected workspace grant. It resolves the addressed work
+tree under the caller's project root without consulting linked card membership.
+For cardwork it checks component visibility and ordinary file or directory
+admission without symlinks. Own `public` and `tmp` writes can establish the work
+root. Peer `public` and `tmp` writes require an existing ordinary target work
+root, even for a linked card; either caller needs the existing ordinary named
+checkout for a `repos` write. The admitted required prefix, when any, goes with
+the resolved write path.
+
+`workspace/vfs.ts` shares raw-name admission for cardwork listing and
+traversal: names must round-trip as UTF-8 and encode
 as canonical segments before joining; visibility and no-follow type checks are
 separate. Whole result locators use the exact admitted components, independently
 of relative match paths. Raw content admission remains separate from discovery.
-`tools/project-file-tools.ts` owns write/edit effects and preserves the admitted
-locator in their receipts. Webfetch checks the destination before network access
-and re-enters the write gate at save time. GC uses the codec for reference
-interpretation, not VFS grant or content admission.
+VFS also routes lexical image resolution to the tmp caller and target-ID checks
+without admitting `cardwork:///` as an image form. `tools/project-file-tools.ts`
+owns write/edit effects and preserves the admitted target in their receipts.
+When a write has a required existing prefix, the writer creates missing parents
+one at a time strictly below it. A removed prefix is not recreated, but this
+does not protect against general external path races. If an admitted write or
+Webfetch save fails after creating parents below the prefix, the writer does not
+roll them back. Webfetch admission before the request creates no directories;
+the save re-enters the write gate. A receipt names
+the target without changing caller attribution. GC uses the codec to interpret
+the explicit target independently of the caller anchor, not for VFS grant or
+content admission. Existing selection, protection and unreached-work rules
+still apply.
 
 Card record tools carry those exact references through a bound activation-local
 record-mutation port. Supervisor consumes the actual live node ordinal, agent and
