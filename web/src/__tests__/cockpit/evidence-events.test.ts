@@ -7,6 +7,7 @@ import ActionsPanel from '../../components/system/ActionsPanel.vue';
 import CardEvidenceFacet from '../../components/cockpit/CardEvidenceFacet.vue';
 import { useEventsStore } from '../../stores/events';
 import { useSystemResourcesStore } from '../../stores/systemResources';
+import { formatRecentTimestamp } from '../../utils/timestamp';
 import { agentSession } from './fixtures';
 
 const api = vi.hoisted(() => ({
@@ -115,23 +116,84 @@ describe('evidence facet and system sections', () => {
     api.listEvents.mockResolvedValue({ events: [diagnosticEvent('e9', 'card-a')], total: 9 });
   });
 
-  it('exposes the card-version catalog with coverage-honest links and the card events tail', async () => {
+  it('indexes distinct card and accepted record versions, with lazy per-record reads and a bounded card events tail', async () => {
+    const publishedAt = '2026-09-24T13:00:00.000Z';
+    const ordinaryPublishedAt = '2026-09-24T12:00:00.000Z';
+    api.listCardHistory.mockResolvedValue({
+      card_id: 'card-a',
+      versions: [
+        { entry_id: '00000000-0000-4000-8000-000000000003', version: 3, published_at: publishedAt, artifact_kind: 'card-version', change: null },
+        { entry_id: '00000000-0000-4000-8000-000000000001', version: 2, published_at: ordinaryPublishedAt, artifact_kind: 'card-version',
+          change: { summary: 'title updated', changed_fields: ['title'], actor: 'planner' } },
+      ],
+      total: 2,
+    });
+    api.listCardRecords.mockResolvedValue({
+      card_id: 'card-a',
+      records: [
+        { name: 'brief.md', format: 'markdown', schema: 'brief.v1', bootstrap: true, current: null },
+        { name: 'status.md', format: 'markdown', schema: 'status.v1', bootstrap: false, current: null },
+      ],
+    });
+    api.listRecordHistory.mockResolvedValueOnce({
+      card_id: 'card-a', name: 'brief.md', total: 1,
+      versions: [{ entry_id: '00000000-0000-4000-8000-000000000002', version: 2, published_at: publishedAt, version_url: 'record:///brief.md?card=card-a&v=2' }],
+    }).mockResolvedValueOnce({ card_id: 'card-a', name: 'status.md', versions: [], total: 0 });
     const pinia = createPinia();
     setActivePinia(pinia);
     const cardStoreUse = await import('../../stores/cards');
     const cardStore = cardStoreUse.useCardStore(pinia);
     await cardStore.fetchCardDetail('card-a');
+    api.listCardRecords.mockClear();
     const wrapper = mount(CardEvidenceFacet, {
       props: { cardId: 'card-a' },
-      global: { plugins: [pinia], stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] } } },
+      global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } },
     });
     await flushPromises();
     await new Promise((resolve) => setTimeout(resolve, 0));
     await flushPromises();
 
+    expect(wrapper.get('h2').isVisible()).toBe(true);
+    expect(wrapper.get('h2').text()).toBe('Evidence index');
+    expect(wrapper.get('.evidence-header p').isVisible()).toBe(true);
+    expect(wrapper.get('.evidence-header p').text()).toBe('This card’s retained sources. See Conversations and Executions for details.');
+    expect(wrapper.findAll('section > h3.evidence-label').map((heading) => heading.text())).toEqual([
+      'Card versions', 'Accepted record versions', 'Session segments', 'Retained events (card scope)',
+    ]);
+    expect(api.listCardHistory).toHaveBeenCalledExactlyOnceWith('card-a');
+    expect(api.listCardRecords).toHaveBeenCalledExactlyOnceWith('card-a', expect.any(AbortSignal));
+    expect(api.getCardAgentSessions).toHaveBeenCalledExactlyOnceWith('card-a', expect.any(AbortSignal));
+    expect(api.listRecordHistory).not.toHaveBeenCalled();
+    expect(api.listAgentConversationVersions).not.toHaveBeenCalled();
+
     const versions = wrapper.get('[data-testid="evidence-card-versions"]');
-    expect(versions.text()).toContain('v2');
-    expect(versions.text()).toContain('change metadata unavailable');
+    const [unattributed, attributed] = versions.findAll('li');
+    expect(unattributed!.get('a').text()).toBe('Card version · v3');
+    expect(unattributed!.text()).toContain('change metadata unavailable');
+    const ordinary = attributed!.getComponent({ name: 'RouterLink' });
+    expect(ordinary.text()).toBe('title updated · v2');
+    expect(ordinary.props('to')).toEqual({ name: 'card-detail', params: { id: 'card-a' }, query: { facet: 'records', version: '2' } });
+    expect(attributed!.get('.evidence-meta').text()).toBe(`published ${formatRecentTimestamp(ordinaryPublishedAt)} · actor planner`);
+
+    const [brief, status] = wrapper.findAll('.evidence-record');
+    expect(brief!.get('h4').text()).toBe('brief.md');
+    expect(brief!.get('button').text()).toBe('Load accepted versions');
+    await brief!.get('button').trigger('click');
+    await flushPromises();
+    expect(api.listRecordHistory).toHaveBeenCalledExactlyOnceWith('card-a', 'brief.md');
+    const accepted = brief!.getComponent({ name: 'RouterLink' });
+    expect(accepted.text()).toBe('v2 · accepted');
+    expect(accepted.props('to')).toEqual({ name: 'card-detail', params: { id: 'card-a' }, query: { facet: 'records', record: 'brief.md', version: '2' } });
+    expect(brief!.get('li').element.children).toHaveLength(2);
+    expect(brief!.get('li .evidence-meta').text()).toBe(`published ${formatRecentTimestamp(publishedAt)}`);
+
+    expect(status!.get('h4').text()).toBe('status.md');
+    expect(status!.get('button').text()).toBe('Load accepted versions');
+    expect(status!.text()).not.toContain('No accepted versions retained');
+    await status!.get('button').trigger('click');
+    await flushPromises();
+    expect(api.listRecordHistory.mock.calls).toEqual([['card-a', 'brief.md'], ['card-a', 'status.md']]);
+    expect(status!.get('.evidence-meta').text()).toBe('No accepted versions retained for this record.');
 
     const events = wrapper.get('[data-testid="evidence-events"]');
     expect(events.text()).toContain('boom e9');
@@ -292,8 +354,10 @@ describe('evidence facet and system sections', () => {
     const pinia = createPinia();
     const wrapper = mount(CardEvidenceFacet, { props: { cardId: 'card-a' }, global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } } });
     await flushPromises();
+    expect(api.listAgentConversationVersions).not.toHaveBeenCalled();
     await wrapper.findAll('button').find((button) => button.text() === 'Load segment catalog')!.trigger('click');
     await flushPromises();
+    expect(api.listAgentConversationVersions).toHaveBeenCalledExactlyOnceWith('agent:executor:card-a');
     const link = wrapper.findAllComponents({ name: 'RouterLink' }).find((link) => link.text().includes('Segment 7'))!;
     expect(link.props('to')).toEqual({ name: 'agent-detail', params: { id: 'agent:executor:card-a' }, query: { segment: '7' } });
     wrapper.unmount();

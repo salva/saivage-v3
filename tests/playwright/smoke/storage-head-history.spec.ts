@@ -126,8 +126,43 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
     return json(route, 'files.content', { path, size: Buffer.byteLength(content), contentType: 'application/json', content, redacted: false, sensitivity: 'virtual-card', version: historical ? 1 : revision, modifiedAt: now });
   });
 
-  await waitForRuntimePair(page, () => page.goto(`/cards/${smokeCardId}?facet=records`));
+  const cardPath = `/cards/${smokeCardId}`;
+  const evidencePath = `${cardPath}?facet=evidence`;
+  const recordCatalogPath = `/api${cardPath}/records/${recordName}/history`;
+  const readSelection = () => {
+    const url = new URL(page.url());
+    return { path: url.pathname, query: [...url.searchParams.entries()].sort() };
+  };
+  await waitForRuntimePair(page, () => page.goto(evidencePath));
+  const evidence = page.getByTestId('facet-evidence');
+  await expect(evidence.getByRole('heading', { name: 'Evidence index', exact: true })).toBeVisible();
+  const cardVersions = evidence.locator('section').filter({ has: page.getByRole('heading', { name: 'Card versions', exact: true }) });
+  const ordinaryLink = cardVersions.getByRole('link', { name: 'Card version · v1', exact: true });
+  const brief = evidence.locator('.evidence-record').filter({ has: page.getByRole('heading', { name: recordName, exact: true }) });
+  const loadAccepted = brief.getByRole('button', { name: 'Load accepted versions', exact: true });
+  await expect(ordinaryLink).toBeVisible();
+  await expect(loadAccepted).toBeVisible();
+  expect(requests).not.toContain(recordCatalogPath);
+  await loadAccepted.click();
+  await expect.poll(() => requests.includes(recordCatalogPath)).toBe(true);
+  const acceptedLink = brief.getByRole('link', { name: 'v1 · accepted', exact: true });
+  await expect(acceptedLink).toBeVisible();
+  expect(requests).not.toContain(`/api${cardPath}/records/${recordName}/versions/1`);
+  await acceptedLink.click();
+  await expect.poll(readSelection).toEqual({ path: cardPath, query: [['facet', 'records'], ['record', recordName], ['version', '1']] });
   const facet = page.getByTestId('facet-records');
+  const selected = facet.locator('.selected-record');
+  await expect(selected).toContainText(acceptedText);
+  await expect(selected).toContainText('Agent · analyst');
+  await expect(selected).toContainText('Observed card mutation revision 3');
+
+  await page.goBack();
+  await expect(page).toHaveURL(evidencePath);
+  await expect(evidence.getByRole('heading', { name: 'Evidence index', exact: true })).toBeVisible();
+  await ordinaryLink.click();
+  await expect.poll(readSelection).toEqual({ path: cardPath, query: [['facet', 'records'], ['version', '1']] });
+  await expect(facet.locator('.history-detail')).toContainText(first.title);
+
   await expect(facet.getByText('Current revision 3 · ordinary history v1', { exact: true })).toBeVisible();
   await expect(facet.locator('.history-item')).toHaveCount(1);
   await expect(facet.locator('.history-item')).toContainText('v1');
@@ -153,7 +188,6 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
   await page.screenshot({ path: testInfo.outputPath('ordinary-four-current-diff.png'), fullPage: true });
 
   await facet.getByRole('link', { name: 'Latest accepted v1' }).click();
-  const selected = facet.locator('.selected-record');
   await expect(selected).toContainText(acceptedText);
   await expect(selected).toContainText('Observed card mutation revision 3');
   await expect(selected).toContainText('Current record revision 3');
@@ -183,7 +217,7 @@ test('built UI distinguishes mutable heads, sparse ordinary history and accepted
   await waitForRuntimePair(page, () => page.goto(`/cards/${smokeCardId}?facet=records&record=${recordName}&version=3`));
   await expect(facet.locator('.record-history-error[role="alert"]')).toContainText('historical_version_not_found');
   await expect(facet.locator('.selected-record')).toHaveCount(0);
-  await expect(facet.getByText('Current revision 3 · draft', { exact: true })).toBeVisible();
+  await expect(facet.getByText('Current record revision 3 · draft', { exact: true })).toBeVisible();
   await expect(facet.getByText(draftText, { exact: true })).toBeVisible();
   await expect(facet.getByRole('link', { name: 'Latest accepted v1' })).toBeVisible();
   expect(requests.some((path) => path === `/api/cards/${smokeCardId}/records/${recordName}/versions/3`)).toBe(true);
@@ -251,7 +285,7 @@ test('built Records keeps a draft for the next document separate from accepted b
   await waitForRuntimePair(page, () => page.goto(`/cards/${smokeCardId}?facet=records`));
   const records = page.getByTestId('facet-records').locator('.records-list .document-frame')
     .filter({ has: page.getByRole('heading', { name, exact: true }) });
-  await expect(records.getByText('Current revision 3 · draft', { exact: true })).toBeVisible();
+  await expect(records.getByText('Current record revision 3 · draft', { exact: true })).toBeVisible();
   await expect(records.getByText('Draft for v2', { exact: true })).toBeVisible();
   await expect(records.getByText(seed, { exact: true })).toBeVisible();
   await expect(records.getByRole('link', { name: 'Latest accepted v1', exact: true })).toBeVisible();

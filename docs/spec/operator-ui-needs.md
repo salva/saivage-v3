@@ -647,10 +647,16 @@ busy. Inspect the remaining timer wait at last observation, not an absolute due 
 
 ### H. Regain orientation over time
 
-**F36 — Must — Scoped chronology.** Navigate the available chronological evidence for
-selected work across retained ordinary card versions, accepted record revisions, current drafts, and session segments. Sparse mutation revisions are not automatically selectable history; exact absent selectors must show honest local errors. Accepted provenance must distinguish observed current card revision from the ordinary historical link. Check an
-hours-long scenario: identify source and coverage of each sequence and reach its evidence;
-timestamp proximity does not establish cross-resource causal or atomic order.
+**F36 — Must — Scoped chronology.** For selected work, identify which retained
+sources cover the question and open the exact evidence in its owning reader.
+Check an hours-long scenario: distinguish retained ordinary card versions,
+accepted record document versions, current drafts, session segments, and bounded
+card events; identify each source's coverage and reach the available evidence.
+Current drafts are not historical versions, and a mutable revision need not
+have a selectable artifact. An unavailable exact selection must show a local
+error. Accepted provenance must distinguish the observed card mutation revision
+from the ordinary historical link. Separate source sequences are not a shared
+chronology; timestamp proximity does not establish cross-resource causal or atomic order.
 Check a marker-only session segment: **Activation entry recorded** remains visible and
 opens its real transcript row, but proves neither provider invocation nor completion.
 The activation index covers one selected session/segment, not every prior activation;
@@ -681,9 +687,10 @@ Preserve the exact supplied identity; never normalize identity, guess, or search
 for a replacement. Check cold deep links, rapid selection changes, malformed IDs, and
 missing targets for each resource against its authoritative contract: score whether exact
 selection is preserved and its prescribed invalid/not-found outcome is honestly presented.
-Check a Card Evidence segment link and an activation link through cold load, reload,
-same-session changes and Back: the exact numeric segment and unchanged opaque marker ID
-remain selected. Invalid segment, unavailable exact segment, failed read and entry missing
+Check a segment link from the selected card's **Evidence index** and an activation
+link through cold load, reload, same-session changes and Back: the exact numeric
+segment and unchanged opaque marker ID remain selected. Invalid segment,
+unavailable exact segment, failed read and entry missing
 within an accepted segment are distinct, with no search elsewhere or fallback to current.
 Malformed Cards routes make no detail request and share the same **Card not found**
 presentation as typed detail 404s; malformed direct Agent routes instead show a
@@ -764,11 +771,13 @@ All other F-numbers remain unchanged.
 - **N2 — Catch-up (F37–F38):** card/record history, conversation segments, retained app
   events/errors, and control-action rows provide bounded evidence. There is no complete
   durable Run/global activity ledger, durable actor cursor, or “last visit” contract.
-  Card Evidence and System Events consume bounded retained events; the ordinary exact
-  conversation reader indexes activation markers in just its selected segment. Neither
-  is a Debug Timeline, all-history index, or global chronology. Catch-up is Analyst-mediated with
-   operator-supplied horizons; no operator-visit state tracking viewing/reading over time or dedicated UI catch-up surface
-  is built. A new ledger, guaranteed digest, or alert service is not authorized.
+   The selected card's **Evidence index** shows bounded events filtered to that card;
+   **System > Events** shows bounded events without a card filter. The exact
+   conversation reader indexes activation markers only in its selected segment.
+   None of these is a Debug Timeline, all-history index, or global chronology.
+   Catch-up is Analyst-mediated with operator-supplied horizons; no operator-visit
+   state tracking viewing/reading over time or dedicated UI catch-up surface is
+   built. A new ledger, guaranteed digest, or alert service is not authorized.
 - **N3 — Broad discovery (F41):** no global card index or complete browser inventory is
    guaranteed. Analyst-mediated discovery through canonical tools is the accepted
    end state; no search projection is commissioned. Do not crawl all namespaces

@@ -143,7 +143,9 @@ with the objective, recorded result and accepted evidence in the
 [work tour](guides/operating.md); open deeper inspectors for a specific question.
 
 - **Cockpit**: a tree plus Overview, Conversations, Executions, Records & History
-  and Evidence facets for a selected card. Exact global sessions have no invented card.
+  and Evidence facets for a selected card. **Evidence** opens the **Evidence
+  index** for that card's retained sources; conversation and execution details
+  stay in their own facets. Exact global sessions have no invented card.
 - **Files**: admitted, server-projected workspace and virtual canonical documents,
   not unrestricted access to physical persistence or secrets.
 - **System**: diagnostics, processes, configured integrations and loaded workflow

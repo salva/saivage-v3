@@ -791,14 +791,15 @@ configuration, not evidence that a report was published or a verdict accepted.
   not a relabelled or recomputed observation of the new current head.
 - Card versions expose publication facts and current-relative differences.
   Null change metadata means attribution unavailable; no author or cause is
-  inferred. Record revisions keep their own sequences. Overview explains that
-  card revision counts all card mutations, including enqueue/removal, while each record has its own revision
-  sequence, and neither measures work completed. When displayed, record head
-  revision and accepted source revision remain distinct.
+  inferred. Overview explains that card revision counts all card mutations,
+  including enqueue/removal, while each record has its own revision sequence.
+  Neither counter measures work completed. **Records & History** labels the
+  mutable record counter **Current record revision**; it is not the version
+  number of an accepted document.
 - Catalogs contain only retained ordinary card or accepted record entries; totals count entries, not maximum revisions. Current revision need not have a selectable artifact. Loaded catalogs do not veto exact card/record version requests: success or missing selection comes from the server, with selection-local errors preserving current detail. Explicit absent selectors show a local error, never a first-entry/nearest fallback. Current draft is not synthesized into history and has no immutable locator; current record URLs remain reusable, with nullable `accepted_version_url` separately linking latest acceptance.
 - Card diffs tag their target as `{kind:'version',version}` or `{kind:'current',head_id,version_seq,history_version}`. Record current-side diffs tag `head_id` and mutable revision separately from immutable accepted sides. Card detail and current record metadata/content require the exact published head UUID; numeric revisions alone are not current selection identity. Accepted browser resource scopes retain that identity without inventing an immutable draft locator or a new verdict from old reviewer text. Source-owned projection precedes comparison; ordinary text is not masked. Files `card.json` projects current head identity/metadata and selected ordinary content; `card.json?v=N` projects exact immutable history. Sizes/hashes/times describe those virtual bytes, never physical heads/history/mailbox files. Previous slots have no UI/browser or ordinary read API and are never a fallback.
 - Card history `card`/`final_card` uses the strict minimal outbound card shape: no card `priority`, `urgency` or `depends_on` and no nine null-only placeholders (`subtype`, `assigned_to`, `metrics`, `estimate`, `started_at`, `duration_ms`, `status_text_author_session_id`, `latest_self_report`, `metadata`). Lifecycle workflow results identify the actual agent/action executor. Files historical ordinary/tombstone wrappers use `format_version:8`; current `card-current` remains versionless. Current card presentation has no scheduling priority, urgency or dependency controls. Curated card-tool inspection does not present a declared-prerequisite field. Historical opaque tool arguments/results remain recorded facts in safe-original/raw disclosure, subject to the existing safety projection, not current card objects or inputs re-admitted under current schemas. Provider priority and notification urgency remain separate operational concepts.
-- Accepted provenance displays observed `card_version_seq` separately from `card_history_version` and its immutable ordinary locator. Queue-only current revisions never become fabricated historical URLs. Current draft and latest accepted content remain visibly distinct. Pending-only mailbox reachability promises neither a queue audit nor physical erasure; delivered conversation text remains independently readable, and private mailbox paths/bodies never leak through Files.
+- The exact accepted document reader shows the recorded author and displays **Observed card mutation revision** (`card_version_seq`) separately from the ordinary history version (`card_history_version`) and its immutable locator. Queue-only current revisions never become fabricated historical URLs. Current draft and latest accepted content remain visibly distinct. Pending-only mailbox reachability promises neither a queue audit nor physical erasure; delivered conversation text remains independently readable, and private mailbox paths/bodies never leak through Files.
 - A lifecycle result is neutrally labeled **Recorded result**, with its summary
   quoted through the existing bounded one-liner and complete JSON/provenance one
   disclosure away. **No result recorded** makes no progress claim. For `done`,
@@ -1372,12 +1373,23 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   Supplied evidence is shown with safe-original disclosure; old omitted evidence
   stays unrecorded, never synthesized or refreshed. Failed command chips show their
   recorded failure text without new successful payload or history rewrite.
-- Evidence is a source-labeled navigation index: card-version, per-record
-  revision, and per-session segment catalogs open on demand with exact links
-  into their owning readers and coverage labels. A session segment link includes
-  `segment=N`, rather than merely opening the session's current content. The shared
-  Events panel uses `GET /api/events` with the exact selected card as its filter
-  in Evidence and no card filter in System. An unloaded scope starts with
+- The compact **Evidence** tab stays on the shared Cockpit facet row and opens
+  the **Evidence index** for the selected card. Its scope cue is “This card’s
+  retained sources. See Conversations and Executions for details.” It groups
+  sources in this order: **Card versions**, **Accepted record versions**,
+  **Session segments**, and **Retained events (card scope)**.
+- The card-version catalog, record declarations, and scoped session list load
+  with the facet. **Card versions** links to exact ordinary versions and shows
+  publication time and available change and actor information.
+  **Load accepted versions** opens the catalog for one declared record on
+  demand. Each row shows `vN · accepted` and its publication time and links to
+  that exact document. Author and observed card provenance appear in the exact
+  reader, not the catalog. A successfully loaded empty catalog says **No accepted
+  versions retained for this record.** **Load segment catalog** loads the catalog
+  for one session on demand; a segment link includes `segment=N`, rather than
+  merely opening the session's current content.
+- The shared Events panel uses `GET /api/events` with the exact selected card as
+  its filter in Evidence and no card filter in System. An unloaded scope starts with
   `selection:'newest_tail'`, limit 50, and effective offset 0. If the tail shows
   fewer rows than the matching total, **Browse from the oldest page** opens
   `selection:'oldest_page'` at offset 0. **Older page** subtracts one page size
@@ -1392,9 +1404,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   bounded read in retained physical order. Paging does not use a cursor, preserve
   a stable snapshot, or establish that history is complete and gap-free. There
   is no session/since filter, polling, WebSocket replay, or invented invalidation.
-  Independent sources are juxtaposed only as
-  grouped facts anchored in durable publication order, never as one canonical
-  cross-session order.
+  Each source retains its own ordering and coverage. Card versions, accepted
+  document versions, session segments, and retained events do not establish a
+  shared chronology or complete history.
 
 ## System surface
 

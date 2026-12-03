@@ -11,6 +11,7 @@ const executor = `agent:executor:${smokeCardId}`;
 const reviewer = `agent:reviewer:${smokeCardId}`;
 const marker = '99999999-9999-4999-8999-999999999999';
 const now = '2026-09-28T12:00:00.000Z';
+const evidenceScope = 'This card’s retained sources. See Conversations and Executions for details.';
 
 function inspectorReading(scroller: Locator, id: string) {
   return scroller.evaluate((el, id) => {
@@ -587,20 +588,99 @@ test('card conversations retain cockpit context through automatic, explicit, fac
   await cockpit.getByTestId('cockpit-facet-nav').getByRole('link', { name: 'Records & History', exact: true }).click();
   await expect(page.getByTestId('facet-records')).toBeVisible();
   await cockpit.getByTestId('cockpit-facet-nav').getByRole('link', { name: 'Evidence', exact: true }).click();
-  await expect(page.getByTestId('facet-evidence')).toBeVisible();
-  const executorEvidence = page.getByTestId('facet-evidence').locator('.evidence-record').filter({ hasText: executor });
+  const index = page.getByTestId('facet-evidence');
+  const heading = index.getByRole('heading', { name: 'Evidence index', exact: true });
+  await expect(page).toHaveURL(`/cards/${smokeCardId}?facet=evidence`);
+  await expect(heading).toBeVisible();
+  await expect(index.getByText(evidenceScope, { exact: true })).toBeVisible();
+  const executorEvidence = index.locator('.evidence-record').filter({ hasText: executor });
   await executorEvidence.getByRole('button', { name: 'Load segment catalog' }).click();
   await executorEvidence.getByRole('link', { name: /Segment 1/ }).click();
   await expect(page).toHaveURL(`/agents/${executor}?segment=1`);
   await expect(expandedSibling).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp('facet=evidence'));
+  await expect(page).toHaveURL(`/cards/${smokeCardId}?facet=evidence`);
+  await expect(heading).toBeVisible();
   await page.goForward();
   await expect(page).toHaveURL(`/agents/${executor}?segment=1`);
 
   await screenshot(page, testInfo, 'cockpit-conversation-1440x900.png');
   expect(rest.unknown).toEqual([]);
 });
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1296, height: 899 }]) {
+  test(`Evidence index fits its selected card workspace at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const rest = await setup(page);
+    await page.goto(`/cards/${smokeCardId}`);
+    await expect(page.getByTestId('facet-overview')).toBeVisible();
+    const nav = page.locator('.cockpit-facet-nav');
+    await expect(nav.getByRole('link')).toHaveText(['Overview', 'Conversations', 'Executions', 'Records & History', 'Evidence']);
+    await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toHaveClass(/active/);
+    const evidence = nav.getByRole('link', { name: 'Evidence', exact: true });
+    const row = () => nav.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      const tabs = [...el.querySelectorAll('a')].map((tab) => tab.getBoundingClientRect());
+      const fits = (tab: DOMRect) => tab.left >= bounds.left - 1 && tab.right <= bounds.left + el.clientWidth + 1
+        && tab.top >= bounds.top && tab.bottom <= bounds.top + el.clientHeight;
+      return {
+        overflow: el.scrollWidth > el.clientWidth,
+        offset: el.scrollLeft,
+        firstFits: fits(tabs[0]!),
+        lastFits: fits(tabs.at(-1)!),
+        singleRow: tabs.every((tab) => Math.abs(tab.top - tabs[0]!.top) < 1),
+        height: bounds.height,
+      };
+    });
+    if (viewport.width === 390) {
+      expect(await row()).toMatchObject({ overflow: true, offset: 0, firstFits: true, lastFits: false, singleRow: true });
+      await nav.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+      await expect.poll(row).toMatchObject({ overflow: true, lastFits: true, singleRow: true });
+      expect((await row()).offset).toBeGreaterThan(0);
+    } else {
+      expect(await row()).toMatchObject({ overflow: false, offset: 0, firstFits: true, lastFits: true, singleRow: true });
+      expect((await row()).height).toBeLessThanOrEqual(40);
+    }
+
+    await evidence.click();
+    await expect(page).toHaveURL(`/cards/${smokeCardId}?facet=evidence`);
+    await expect(evidence).toHaveClass(/active/);
+    const index = page.getByTestId('facet-evidence');
+    const header = index.locator('.evidence-header');
+    const heading = header.getByRole('heading', { name: 'Evidence index', exact: true });
+    const cue = header.getByText(evidenceScope, { exact: true });
+    const group = index.getByRole('heading', { name: 'Accepted record versions', exact: true });
+    const brief = index.locator('.evidence-record').filter({ has: page.getByRole('heading', { name: 'brief.md', exact: true }) });
+    const loader = brief.getByRole('button', { name: 'Load accepted versions', exact: true });
+    for (const element of [heading, cue, group, loader]) await expect(element).toBeVisible();
+    await expect(loader).toBeEnabled();
+
+    await expect.poll(() => heading.or(cue).or(group).or(loader).evaluateAll((elements) => {
+      const facet = elements[0]!.closest<HTMLElement>('.evidence-facet')!;
+      const pane = facet.getBoundingClientRect();
+      const fits = (box: DOMRect) => box.width > 0 && box.height > 0
+        && box.left >= Math.max(0, pane.left) - 1 && box.right <= Math.min(document.documentElement.clientWidth, pane.left + facet.clientWidth) + 1
+        && box.top >= Math.max(0, pane.top) - 1 && box.bottom <= Math.min(document.documentElement.clientHeight, pane.top + facet.clientHeight) + 1;
+      const boxes = elements.map((el) => el.getBoundingClientRect());
+      return elements.length === 4 && document.documentElement.scrollWidth === document.documentElement.clientWidth
+        && boxes.every((box, i) => fits(box) && (i === 0 || boxes[i - 1]!.bottom <= box.top))
+        && elements.every((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const fragments = [...text.getClientRects()];
+          return fragments.length > 0 && fragments.every((box) => {
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return fits(box) && el.contains(hit);
+          });
+        });
+    })).toBe(true);
+    if (viewport.width > 390) {
+      expect((await header.boundingBox())!.height).toBeLessThanOrEqual(56);
+      expect(await row()).toMatchObject({ overflow: false, firstFits: true, lastFits: true, singleRow: true });
+    }
+    expect(rest.unknown).toEqual([]);
+  });
+}
 
 test('exact entry reload, unavailable card, global scope, narrow controls, and Analyst Back stay truthful', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 900, height: 700 });

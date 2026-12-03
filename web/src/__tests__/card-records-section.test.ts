@@ -166,30 +166,45 @@ describe('CardRecordsSection', () => {
     const current = content();
     const draftTime = '2026-07-19T00:00:00Z';
     vi.mocked(getCardRecord).mockResolvedValue({ ...current, record: { ...current.record,
-      revision: 5, state: 'open', draft: { version: 5, target_version: 5, opened_at: time, updated_at: draftTime, content: 'unfinished draft', content_sha256: 'b'.repeat(64) }, effective_content_source: 'draft' } });
+      revision: 5, state: 'open', accepted: { ...current.record.accepted!, source_version: 3 },
+      accepted_version_url: selected(3).version_url,
+      draft: { version: 4, target_version: 4, opened_at: time, updated_at: draftTime, content: 'unfinished draft', content_sha256: 'b'.repeat(64) }, effective_content_source: 'draft' } });
+    const versions = [1, 3].map((version) => ({ entry_id: entryId, version, published_at: time, version_url: selected(version).version_url }));
+    vi.mocked(listRecordHistory).mockResolvedValue({ card_id: A, name, versions, total: versions.length });
+    vi.mocked(getRecordDiff).mockImplementation(async (_id, _name, version) => ({ card_id: A, name,
+      from: version, to: { kind: 'current', head_id: entryId, revision: 5, accepted_version: 3 }, view: 'effective', hunks: [] }));
     const store = await admit();
     const { wrapper, errors } = render({ record: name, version: 1 });
     await flushPromises();
-    const missing = { error: 'historical_version_not_found' as const, resource: 'authored_record' as const, owner_id: `${A}/${name}`, version: 3 };
+    const missing = { error: 'historical_version_not_found' as const, resource: 'authored_record' as const, owner_id: `${A}/${name}`, version: 2 };
     vi.mocked(getRecordVersion).mockRejectedValueOnce(new OperatorApiError('cards.records.versions.get', 404, missing));
     vi.mocked(getRecordDiff).mockRejectedValueOnce(new OperatorApiError('cards.records.diff', 404, missing));
-    await wrapper.setProps({ recordRefinement: { record: name, version: 3 } });
+    await wrapper.setProps({ recordRefinement: { record: name, version: 2 } });
     await flushPromises();
-    expect(getRecordVersion).toHaveBeenLastCalledWith(A, name, 3, expect.any(AbortSignal));
-    expect(getRecordDiff).toHaveBeenLastCalledWith(A, name, 3, 'current', 'effective', expect.any(AbortSignal));
+    expect(getRecordVersion).toHaveBeenLastCalledWith(A, name, 2, expect.any(AbortSignal));
+    expect(getRecordDiff).toHaveBeenLastCalledWith(A, name, 2, 'current', 'effective', expect.any(AbortSignal));
     expect(wrapper.get('[role="alert"]').text()).toContain('historical_version_not_found');
     expect(wrapper.find('.selected-record').exists()).toBe(false);
     expect(store.cardRecords[name]!.diffError).toBe('historical_version_not_found');
-    expect(wrapper.text()).toContain('Current revision 5 · draft');
-    expect(wrapper.text()).toContain(`record:///${name}?card=${A}&v=4`);
-    expect(store.cardRecords[name]!.current?.record.accepted?.source_version).toBe(4);
+    expect(wrapper.text()).toContain('Current record revision 5 · draft');
+    expect(wrapper.text()).toContain('Draft for v4');
+    expect(wrapper.get('.record-locator').text()).toContain(`record:///${name}?card=${A}&v=3`);
+    const backing = wrapper.get('details');
+    expect(backing.get('summary').text()).toBe('Prior accepted content');
+    expect(backing.text()).toContain('Agent · analyst');
+    expect(backing.text()).toContain('accepted brief');
+    expect(store.cardRecords[name]!.current?.record.accepted?.source_version).toBe(3);
     expect(store.cardRecords[name]!.content).toEqual({ kind: 'content', revision: 5, timestamp: draftTime, content: 'unfinished draft' });
-    await store.selectRecordVersion(name, 3);
+    await store.selectRecordVersion(name, 2);
     await flushPromises();
-    expect(wrapper.get('.selected-record').text()).toContain('historical brief 3');
+    const selection = wrapper.get('.selected-record');
+    expect(selection.get('strong').text()).toBe('Selected accepted document v2');
+    expect(selection.text()).toContain(`record:///${name}?card=${A}&v=2`);
+    expect(selection.text()).toContain('historical brief 2');
+    expect(selection.get('.record-diff').text()).toContain('Current record revision 5');
     expect(store.cardRecords[name]!.selectedError).toBeNull();
     expect(store.cardRecords[name]!.diffError).toBeNull();
-    expect(store.cardRecords[name]!.history?.versions.map((entry) => entry.version)).toEqual([1, 2, 4]);
+    expect(store.cardRecords[name]!.history?.versions.map((entry) => entry.version)).toEqual([1, 3]);
     expect(errors).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,9 @@
 <template>
   <div class="evidence-facet" data-testid="facet-evidence">
+    <header class="evidence-header">
+      <h2>Evidence index</h2>
+      <p>This card’s retained sources. See Conversations and Executions for details.</p>
+    </header>
     <section class="evidence-section">
       <h3 class="evidence-label">Card versions</h3>
       <ViewState v-if="cardVersionsLoading" state="loading" title="Reading card version catalog" />
@@ -17,13 +21,13 @@
     </section>
 
     <section class="evidence-section">
-      <h3 class="evidence-label">Record revisions</h3>
+      <h3 class="evidence-label">Accepted record versions</h3>
       <ViewState v-if="recordDescriptorsLoading" state="loading" title="Reading record declarations" />
       <ViewState v-else-if="recordDescriptorsError" state="error" title="Record declarations unavailable" :message="recordDescriptorsError" />
       <template v-else>
         <div v-for="descriptor in recordDescriptors" :key="descriptor.name" class="evidence-record">
           <h4 class="evidence-record-name">{{ descriptor.name }}</h4>
-          <button v-if="!(recordHistories[descriptor.name]?.loaded)" type="button" class="evidence-command" @click="loadRecordHistory(descriptor.name)">Load revision catalog</button>
+          <button v-if="!(recordHistories[descriptor.name]?.loaded)" type="button" class="evidence-command" @click="loadRecordHistory(descriptor.name)">Load accepted versions</button>
           <template v-else-if="recordHistories[descriptor.name]?.error">
             <span class="evidence-meta error">{{ recordHistories[descriptor.name]?.error }}</span>
             <button type="button" class="evidence-command" @click="loadRecordHistory(descriptor.name)">Retry</button>
@@ -34,7 +38,7 @@
               <span class="evidence-meta">published {{ formatRecentTimestamp(version.published_at) }}</span>
             </li>
           </ol>
-          <span v-else class="evidence-meta">No revisions retained for this record.</span>
+          <span v-else class="evidence-meta">No accepted versions retained for this record.</span>
         </div>
         <p v-if="recordDescriptors.length === 0" class="evidence-note">This card type declares no records.</p>
       </template>
@@ -164,6 +168,9 @@ onUnmounted(() => {
 <style scoped>
 .evidence-genesis { font-size: 10px; color: var(--text-muted); }
 .evidence-facet { flex: 1; min-height: 0; overflow-y: auto; }
+.evidence-header { padding: 10px 16px 0; }
+.evidence-header h2 { margin: 0; font-size: 14px; }
+.evidence-header p { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
 .evidence-section { padding: 14px 16px; border-bottom: 1px solid var(--surface-3); }
 .evidence-label { margin: 0 0 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
 .evidence-record { margin-bottom: 10px; }

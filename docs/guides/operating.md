@@ -79,7 +79,7 @@ them as the work product.
 | What is draft versus accepted, or what changed? | **Records & History**: current record state, accepted versions, card snapshots and diffs |
 | What did an agent say or call? | **Conversations**: choose the exact named-agent session and retained segment |
 | What did a finite action do? | **Executions**: retained non-LLM invocation/outcome and selected output files |
-| Which exact source supports a claim? | **Evidence**: source-labeled catalogs and bounded card-scoped events |
+| Where can I find a retained source for this card? | Open **Evidence** for the **Evidence index**: card versions, accepted versions by record, segments by session, and bounded card events. Use **Conversations** or **Executions** for details in those sources. |
 
 `done` means accepted as done by the configured workflow, not independently verified
 correctness. An ordinary successful tool envelope may describe a process that exited
@@ -186,10 +186,10 @@ is not proof of hot-loaded workflow changes. **Updates** explains socket hints
 versus manual Refresh. System is not a provider-secret editor or general runtime
 control console; MCP observations do not launch a browser for you.
 
-Open **System > Events** to browse without a card filter, or open a card's
-**Evidence** to browse only that card's events. The first load starts with the
-newest retained events. If **Browse from the oldest page** is available, select
-it to start at the oldest retained page.
+Open **System > Events** to browse without a card filter. For one card, select
+its **Evidence** tab and find **Retained events (card scope)** in the **Evidence
+index**. The first load starts with the newest retained events. If **Browse from
+the oldest page** is available, select it to start at the oldest retained page.
 Use **Older page** or **Newer page** to move through retained pages, and
 **Return to newest events** to reload the newest rows. **Refresh** and **Retry**
 reread the last page or newest view that loaded successfully. If nothing has

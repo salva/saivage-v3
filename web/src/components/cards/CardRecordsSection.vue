@@ -11,7 +11,7 @@
         <ViewState v-else-if="value(record.name).error && !value(record.name).content" state="error" :title="`Could not load ${record.name}`" :message="value(record.name).error ?? ''" />
         <div v-else>
           <div class="record-metadata">{{ record.schema }} · {{ record.bootstrap ? 'bootstrap' : 'optional' }}</div>
-          <p v-if="value(record.name).current">Current revision {{ value(record.name).current?.record.revision }} · {{ value(record.name).current?.record.effective_content_source ?? 'empty' }}</p>
+          <p v-if="value(record.name).current">Current record revision {{ value(record.name).current?.record.revision }} · {{ value(record.name).current?.record.effective_content_source ?? 'empty' }}</p>
           <p v-if="value(record.name).current?.record.baseline">Baseline v0 — not authored or accepted</p>
           <p v-if="value(record.name).current?.record.draft">Draft for v{{ value(record.name).current?.record.draft?.target_version }}<template v-if="value(record.name).current?.record.draft?.version === 0"> · Baseline v0 — not authored or accepted</template></p>
           <p v-if="value(record.name).current?.record.effective_content_source === 'accepted'">{{ authorLabel(value(record.name).current!.record.accepted!.author) }}</p>
