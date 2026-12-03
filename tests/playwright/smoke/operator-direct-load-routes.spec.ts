@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { installOperatorRestRoutes } from './fixtures/operator-rest-fixtures.js';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { installOperatorRestRoutes, workflowRouteDebugGraphs } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation, waitForRuntimePair } from './fixtures/operator-preview-sync.js';
 
@@ -234,6 +234,249 @@ test('production browser directly loads System and preserves section-owned resou
   await expect(page.getByTestId('debug-graph-svg').locator('title')).toHaveText('goal compiled workflow');
   await expect(page.getByText('Permitted children').locator('..')).toContainText('code');
   expect(rest.counts.get('GET /api/debug/graphs')).toBe(1);
+  expect(rest.unknown).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+  assertPreviewRequestFailures(failures);
+});
+
+function graphControlPosition(control: Locator) {
+  return control.evaluate((element) => {
+    const system = element.closest('.system-content')!;
+    const canvas = element.closest('.graph-inspector')!.querySelector('.graph-canvas')!;
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return {
+      focused: element === document.activeElement,
+      offsets: [system.scrollLeft, system.scrollTop, canvas.scrollLeft, canvas.scrollTop, window.scrollX, window.scrollY],
+      bounds: [x, y, width, height],
+    };
+  });
+}
+
+async function clickGraphControlInPlace(page: Page, control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await control.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  const beforeDown = await graphControlPosition(control);
+  await page.mouse.down();
+  const beforeActivation = await graphControlPosition(control);
+  await page.mouse.up();
+  expect(beforeActivation).toEqual({ ...beforeDown, focused: true });
+  expect(await graphControlPosition(control)).toEqual(beforeActivation);
+}
+
+async function tabToGraphControl(page: Page, control: Locator, limit: number) {
+  for (let step = 0; step < limit; step++) {
+    await page.keyboard.press('Tab');
+    if (await control.evaluate((element) => element === document.activeElement)) return;
+  }
+  await expect(control, 'control reachable by forward Tab').toBeFocused();
+}
+
+async function pressGraphControlInPlace(page: Page, control: Locator, key: 'Enter' | 'Space') {
+  const beforeActivation = await graphControlPosition(control);
+  expect(beforeActivation.focused).toBe(true);
+  await page.keyboard.press(key);
+  expect(await graphControlPosition(control)).toEqual(beforeActivation);
+}
+
+async function expectWorkflowLayout(canvas: Locator, key: Locator, details: Locator, narrow: boolean) {
+  await expect(canvas).toHaveCSS('min-height', '630px');
+  const canvasBounds = (await canvas.boundingBox())!;
+  const keyBounds = (await key.boundingBox())!;
+  const detailBounds = (await details.boundingBox())!;
+  expect(canvasBounds.height).toBeGreaterThanOrEqual(630);
+  expect(keyBounds.y).toBeGreaterThan(canvasBounds.y + canvasBounds.height);
+  expect(detailBounds.y).toBeGreaterThan(keyBounds.y + keyBounds.height);
+  for (const bounds of [keyBounds, detailBounds]) {
+    expect(bounds.x).toBeCloseTo(canvasBounds.x);
+    expect(bounds.width).toBeCloseTo(canvasBounds.width);
+  }
+  const overflow = await canvas.evaluate((element) => {
+    const system = element.closest('.system-content')!;
+    const root = document.documentElement;
+    return {
+      canvas: element.scrollWidth - element.clientWidth,
+      system: system.scrollWidth - system.clientWidth,
+      page: root.scrollWidth - root.clientWidth,
+    };
+  });
+  expect(overflow.system).toBe(0);
+  expect(overflow.page).toBe(0);
+  if (narrow) expect(overflow.canvas).toBeGreaterThan(0);
+  else expect(overflow.canvas).toBe(0);
+  const buttons = await key.getByRole('button').evaluateAll((elements) => elements.map((element) => {
+    const { left, right, y } = element.getBoundingClientRect();
+    return { left, right, y, overflow: element.scrollWidth - element.clientWidth };
+  }));
+  expect(new Set(buttons.map(({ y }) => y)).size).toBeGreaterThan(1);
+  for (const button of buttons) {
+    expect(button.left).toBeGreaterThanOrEqual(keyBounds.x);
+    expect(button.right).toBeLessThanOrEqual(keyBounds.x + keyBounds.width + 0.1);
+    expect(button.overflow).toBe(0);
+  }
+}
+
+test('authenticated System workflows select exact routes in place without interactive strokes', async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw new Error('baseURL required');
+  const failures = observePreviewRequestFailures(page, baseURL);
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedTokenBeforeNavigation(page, syntheticToken);
+  await installOperatorWebSocketShim(page);
+  const rest = await installOperatorRestRoutes(page, { inspectWorkflowRoutes: true });
+  await waitForRuntimePair(page, () => page.goto('/system?section=workflows', { waitUntil: 'networkidle' }));
+
+  const panel = page.getByTestId('debug-graphs-tab');
+  const cardType = panel.getByLabel('Card type');
+  await expect(cardType).toHaveValue('code');
+  const canvas = page.getByTestId('debug-graph-svg');
+  const diagram = canvas.getByRole('group', { name: 'code compiled workflow' });
+  const key = panel.getByRole('region', { name: 'Route key' });
+  const summary = key.getByRole('status');
+  const details = panel.getByRole('complementary').filter({
+    has: page.getByRole('heading', { name: 'Graph details', exact: true }),
+  });
+  const selectedJson = async () => JSON.parse((await details.locator(':scope > pre').textContent())!);
+  const pressedRoutes = key.getByRole('button', { pressed: true });
+  const codeGraph = workflowRouteDebugGraphs.graphs[0]!;
+  await expectWorkflowLayout(canvas, key, details, false);
+  await expect(key).toContainText('installed possibilities, not observed transitions');
+  await expect(pressedRoutes).toHaveCount(0);
+  await expect(summary).toHaveText('Selected: red node');
+  expect(await selectedJson()).toEqual(codeGraph.nodes[0]);
+
+  const green = diagram.getByRole('button', { name: /^green node, agent executor/ });
+  const refactor = diagram.getByRole('button', { name: /^refactor node, agent executor/ });
+  await green.locator('rect').evaluate((rect) => rect.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  const greenBounds = (await green.locator('rect').boundingBox())!;
+  const refactorBounds = (await refactor.locator('rect').boundingBox())!;
+  expect(greenBounds.x).toBe(refactorBounds.x);
+  expect(await diagram.locator('.selected-connection').count()).toBe(0);
+  const gutter = greenBounds.width * 70 / 230;
+  const x = Math.floor(greenBounds.x - 6);
+  const y = Math.floor(greenBounds.y - 6);
+  const right = Math.ceil(greenBounds.x + greenBounds.width + gutter + 2);
+  const bottom = Math.ceil(refactorBounds.y + refactorBounds.height + 6);
+  const visibleCanvas = (await canvas.boundingBox())!;
+  const visibleSystem = (await page.locator('.system-content').boundingBox())!;
+  expect(x).toBeGreaterThan(Math.max(visibleCanvas.x, 0));
+  expect(y).toBeGreaterThan(Math.max(visibleCanvas.y, visibleSystem.y, 0));
+  expect(right).toBeLessThan(Math.min(visibleCanvas.x + visibleCanvas.width, 1280));
+  expect(bottom).toBeLessThan(Math.min(visibleCanvas.y + visibleCanvas.height, visibleSystem.y + visibleSystem.height, 900));
+  const crop = testInfo.outputPath('preselection-green-refactor-gutter.png');
+  await page.screenshot({ path: crop, clip: { x, y, width: right - x, height: bottom - y } });
+  await testInfo.attach('Preselection green/refactor and right gutter', { path: crop, contentType: 'image/png' });
+
+  const routes = [
+    { id: 'green', label: 'green → green → refactor', path: 2 },
+    { id: 'green:case:fast', label: 'green → green (green:case:fast) → refactor', path: 2 },
+    { id: 'green:case:full', label: 'green → green (green:case:full) → refactor', path: 2 },
+    { id: 'still_red', label: 'green → still_red → green', path: 3 },
+    { id: 'retry_check', label: 'green → retry_check → green', path: 3 },
+    { id: 'regressed', label: 'refactor → regressed → green', path: 4 },
+  ] as const;
+  const buttonFor = (route: typeof routes[number]) => key.getByRole('button', { name: route.label, exact: true });
+  const paths = diagram.locator('path.route-connection');
+  async function expectExactRoute(route: typeof routes[number]) {
+    const button = buttonFor(route);
+    await expect(button).toHaveAccessibleName(route.label);
+    await expect(pressedRoutes).toHaveCount(1);
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(button.locator('.route-selected-cue')).toHaveText('Selected');
+    await expect(button.locator('.route-selected-cue')).toBeInViewport();
+    await expect(button.locator('.route-selected-cue')).toBeVisible();
+    await expect(diagram.locator('.selected-connection')).toHaveCount(1);
+    await expect(paths.nth(route.path)).toHaveClass(/selected-connection/);
+    await expect(summary).toHaveText(`Selected: ${route.label}`);
+    expect(await selectedJson()).toEqual(codeGraph.edges.find((edge) => edge.route_id === route.id));
+  }
+  for (const route of routes) {
+    const button = buttonFor(route);
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await clickGraphControlInPlace(page, button);
+    await expectExactRoute(route);
+  }
+  await expect(buttonFor(routes[1])).toHaveAccessibleDescription('when count eq 1');
+  await expect(buttonFor(routes[2])).toHaveAccessibleDescription('when count gt 1');
+
+  const tabLimit = codeGraph.entries.length + codeGraph.nodes.length + codeGraph.terminals.length + codeGraph.edges.length;
+  for (const keypress of ['Enter', 'Space'] as const) {
+    await cardType.focus(); // Anchor before the SVG; reach each activated control by actual Tab.
+    for (const route of routes) {
+      const button = buttonFor(route);
+      await tabToGraphControl(page, button, tabLimit);
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toHaveCSS('outline-style', 'solid');
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await pressGraphControlInPlace(page, button, keypress);
+      await expectExactRoute(route);
+    }
+  }
+  await page.keyboard.press('Tab');
+  await expect(buttonFor(routes[5])).not.toBeFocused();
+  await expectExactRoute(routes[5]);
+
+  for (const keypress of ['Enter', 'Space'] as const) {
+    await cardType.focus();
+    await tabToGraphControl(page, green, tabLimit);
+    await green.scrollIntoViewIfNeeded();
+    await expect(green).toHaveAttribute('aria-pressed', 'false');
+    await pressGraphControlInPlace(page, green, keypress);
+    await expect(green).toHaveAttribute('aria-pressed', 'true');
+    await expect(green.locator('rect')).toHaveCSS('stroke-dasharray', '8px, 3px');
+    await expect(pressedRoutes).toHaveCount(0);
+    await expect(summary).toHaveText('Selected: green node');
+    expect(await selectedJson()).toEqual(codeGraph.nodes[1]);
+    if (keypress === 'Enter') {
+      await tabToGraphControl(page, refactor, tabLimit);
+      await refactor.scrollIntoViewIfNeeded();
+      await pressGraphControlInPlace(page, refactor, 'Enter');
+      await expect(refactor).toHaveAttribute('aria-pressed', 'true');
+    }
+  }
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expectWorkflowLayout(canvas, key, details, true);
+  const sharedSegment = paths.nth(2);
+  await expect(sharedSegment).toHaveCSS('stroke-dasharray', 'none');
+  const hit = await sharedSegment.evaluate((element) => {
+    const path = element as SVGPathElement;
+    const system = path.closest('.system-content')!;
+    const scroller = path.closest('.graph-canvas')!;
+    const point = path.getPointAtLength(path.getTotalLength() / 2);
+    const screenPoint = () => point.matrixTransform(path.getScreenCTM()!);
+    system.scrollTop = 0;
+    scroller.scrollLeft += screenPoint().x - scroller.getBoundingClientRect().left - scroller.clientWidth / 2;
+    system.scrollTop += Math.max(0, screenPoint().y - (window.innerHeight - 45));
+    const { x, y } = screenPoint();
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, localScroll: scroller.scrollLeft, onIllustration: hit !== null && scroller.contains(hit) && !hit.closest('[role="button"]') };
+  });
+  expect(hit.localScroll).toBeGreaterThan(0);
+  expect(hit.onIllustration).toBe(true);
+  await expect(key).not.toBeInViewport();
+  await page.mouse.click(hit.x, hit.y);
+  await expect(pressedRoutes).toHaveCount(0);
+  await expect(green).toHaveAttribute('aria-pressed', 'true');
+  await expect(summary).toHaveText('Selected: green node');
+  expect(await selectedJson()).toEqual(codeGraph.nodes[1]);
+  await expect(key).not.toBeInViewport();
+
+  await summary.scrollIntoViewIfNeeded();
+  await clickGraphControlInPlace(page, buttonFor(routes[2]));
+  await expectExactRoute(routes[2]);
+  await expect(summary).toBeInViewport();
+  await cardType.selectOption('goal');
+  await expect(canvas.getByRole('group', { name: 'goal compiled workflow' })).toBeVisible();
+  await expect(pressedRoutes).toHaveCount(0);
+  await expect(summary).toHaveText('Selected: execute node');
+  expect(await selectedJson()).toEqual(workflowRouteDebugGraphs.graphs[1]!.nodes[0]);
+  expect(rest.counts.get('GET /api/debug/graphs')).toBe(1);
+  expect(rest.authorizations.includes(`Bearer ${syntheticToken}`)).toBe(true);
   expect(rest.unknown).toEqual([]);
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

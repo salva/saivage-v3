@@ -3,19 +3,20 @@
     <div class="graph-canvas" data-testid="debug-graph-svg">
       <svg
         :viewBox="`0 0 ${layout.width} ${layout.height}`"
-        role="img"
-        :aria-labelledby="`${titleId} ${descriptionId}`"
+        role="group"
+        :aria-labelledby="titleId"
+        :aria-describedby="descriptionId"
       >
         <title :id="titleId">{{ graph.card_type }} compiled workflow</title>
         <desc :id="descriptionId">
           Lifecycle entries lead to agent or action nodes and the DONE, BLOCKED, and FAILED terminal
-          states. Every labeled edge is keyboard selectable.
+          states. Select an entry, node, or terminal here, or an exact route in the adjoining key.
         </desc>
         <defs>
           <marker
             :id="markerId"
             viewBox="0 0 10 10"
-            refX="9"
+            refX="12"
             refY="5"
             markerWidth="7"
             markerHeight="7"
@@ -36,6 +37,7 @@
             role="button"
             tabindex="0"
             :aria-label="entryDescription(entry)"
+            :aria-pressed="isSelected('entry', index)"
             @click="select('entry', index)"
             @keydown.enter.prevent="select('entry', index)"
             @keydown.space.prevent="select('entry', index)"
@@ -45,32 +47,14 @@
           </g>
         </g>
 
-        <g
-          v-for="(edge, index) in graph.edges"
-          :key="`${edge.source_node_id}:${edge.outcome}:${index}`"
-          class="graph-edge-group"
-          role="button"
-          tabindex="0"
-          :aria-label="edgeDescription(edge)"
-          @click="select('edge', index)"
-          @keydown.enter.prevent="select('edge', index)"
-          @keydown.space.prevent="select('edge', index)"
-        >
-          <path
-            class="graph-link"
-            :class="{
-              cycle: isCycle(edge),
-              'runtime-edge': edge.runtime_owned,
-              'conditional-edge': edge.condition === 'pending_notifications',
-            }"
-            :d="edgePath(edge)"
-            :marker-end="`url(#${markerId})`"
-          />
-          <text class="edge-label" :x="edgeLabel(edge).x" :y="edgeLabel(edge).y">
-            {{ edge.route_id }}
-            <template v-if="edge.condition === 'pending_notifications'">· pending</template>
-          </text>
-        </g>
+        <path
+          v-for="[key, members] in connections"
+          :key="key"
+          class="graph-link route-connection"
+          :class="connectionClasses(members)"
+          :d="edgePath(graph.edges[members[0]!]!)"
+          :marker-end="`url(#${markerId})`"
+        />
 
         <g
           v-for="(node, index) in graph.nodes"
@@ -79,6 +63,7 @@
           role="button"
           tabindex="0"
           :aria-label="nodeDescription(node)"
+          :aria-pressed="isSelected('node', index)"
           @click="select('node', index)"
           @keydown.enter.prevent="select('node', index)"
           @keydown.space.prevent="select('node', index)"
@@ -129,6 +114,7 @@
           role="button"
           tabindex="0"
           :aria-label="`${terminal.terminal} terminal node`"
+          :aria-pressed="isSelected('terminal', index)"
           @click="select('terminal', index)"
           @keydown.enter.prevent="select('terminal', index)"
           @keydown.space.prevent="select('terminal', index)"
@@ -140,7 +126,28 @@
         </g>
       </svg>
     </div>
-    <aside class="graph-details" aria-live="polite">
+    <section class="route-key" :aria-labelledby="`${titleId}-key`">
+      <h5 :id="`${titleId}-key`">Route key</h5>
+      <p>These are installed possibilities, not observed transitions. Lines show connections; the key selects exact routes.</p>
+      <p>Dashed singleton lines: cycle (long), runtime-owned (short), pending notifications (long–short). Shared connections use solid lines.</p>
+      <div class="route-buttons">
+        <button
+          v-for="(route, index) in routes"
+          :key="index"
+          type="button"
+          class="route-button"
+          :aria-pressed="isSelected('edge', index)"
+          :aria-describedby="route.description ? `${titleId}-route-${index}` : undefined"
+          @click="select('edge', index)"
+        >
+          <span>{{ route.identity }}</span>
+          <span class="route-selected-cue" aria-hidden="true">Selected</span>
+          <span v-if="route.description" :id="`${titleId}-route-${index}`" hidden>{{ route.description }}</span>
+        </button>
+      </div>
+      <p class="selection-summary" role="status">Selected: {{ selectedSummary }}</p>
+    </section>
+    <aside class="graph-details">
       <h5>Graph details</h5>
       <dl class="graph-summary">
         <dt>Permitted children</dt>
@@ -180,12 +187,24 @@ import type { DebugGraph } from '../../api/types';
 import JsonText from '../content/JsonText.vue';
 
 type Graph = DeepReadonly<DebugGraph>;
+type Edge = Graph['edges'][number];
 const props = defineProps<{ graph: Graph }>();
 type Selection = { kind: 'entry' | 'node' | 'edge' | 'terminal'; index: number };
 const selection = ref<Selection>({ kind: 'node', index: 0 });
 const titleId = computed(() => `debug-graph-title-${props.graph.card_type}`);
 const descriptionId = computed(() => `${titleId.value}-description`);
 const markerId = computed(() => `${titleId.value}-arrow`);
+
+const connections = computed(() => {
+  const grouped = new Map<string, number[]>();
+  props.graph.edges.forEach((edge, index) => {
+    const key = JSON.stringify([edge.source_node_id, edge.target.kind, targetName(edge)]);
+    const members = grouped.get(key);
+    if (members) members.push(index);
+    else grouped.set(key, [index]);
+  });
+  return [...grouped];
+});
 
 const layout = computed(() => {
   const layers = new Map<string, number>();
@@ -233,6 +252,20 @@ watch(
 function select(kind: Selection['kind'], index: number): void {
   selection.value = { kind, index };
 }
+function isSelected(kind: Selection['kind'], index: number): boolean {
+  return selection.value.kind === kind && selection.value.index === index;
+}
+function connectionClasses(members: number[]) {
+  const edge = props.graph.edges[members[0]!]!;
+  const singleton = members.length === 1;
+  const pending = edge.condition === 'pending_notifications';
+  return {
+    cycle: singleton && !edge.runtime_owned && !pending && isCycle(edge),
+    'runtime-edge': singleton && edge.runtime_owned,
+    'conditional-edge': singleton && pending,
+    'selected-connection': selection.value.kind === 'edge' && members.includes(selection.value.index),
+  };
+}
 function nodePoint(nodeId: string) {
   return layout.value.points.get(nodeId)!;
 }
@@ -246,30 +279,35 @@ function entryPath(index: number, targetId: string): string {
   const target = nodePoint(targetId);
   return `M 200 ${entryY(index) + 24} C 235 ${entryY(index) + 24}, 245 ${target.y + 56}, ${target.x} ${target.y + 56}`;
 }
-function targetPoint(edge: Graph['edges'][number]): { x: number; y: number } {
-  if (edge.target.kind === 'node') {
-    const point = nodePoint(edge.target.node_id);
-    return { x: point.x, y: point.y + 56 };
-  }
-  const terminal = edge.target.terminal;
-  const index = props.graph.terminals.findIndex((candidate) => candidate.terminal === terminal);
-  return { x: layout.value.terminalX, y: terminalY(index) + 27 };
-}
-function edgePath(edge: Graph['edges'][number]): string {
+function edgePath(edge: Edge): string {
   const source = nodePoint(edge.source_node_id);
-  const target = targetPoint(edge);
-  const sx = source.x + 230;
+  const right = source.x + 230;
+  let sx = right;
   const sy = source.y + 56;
-  if (edge.target.kind === 'node' && edge.target.node_id === edge.source_node_id)
-    return `M ${sx - 25} ${source.y} C ${sx + 50} ${source.y - 65}, ${source.x - 50} ${source.y - 65}, ${source.x + 25} ${source.y}`;
-  return `M ${sx} ${sy} C ${(sx + target.x) / 2} ${sy}, ${(sx + target.x) / 2} ${target.y}, ${target.x} ${target.y}`;
+  let tx: number;
+  let ty: number;
+  if (edge.target.kind === 'node') {
+    const target = nodePoint(edge.target.node_id);
+    if (edge.target.node_id === edge.source_node_id)
+      return `M ${right - 25} ${source.y} C ${right + 50} ${source.y - 65}, ${source.x - 50} ${source.y - 65}, ${source.x + 25} ${source.y}`;
+    if (target.layer === source.layer) {
+      const controlX = right + (target.y < source.y ? 32 : 62);
+      return `M ${right} ${source.y + 45} C ${controlX} ${source.y + 45}, ${controlX} ${target.y + 67}, ${right} ${target.y + 67}`;
+    }
+    const backward = target.layer < source.layer;
+    sx = backward ? source.x : right;
+    tx = backward ? target.x + 230 : target.x;
+    ty = target.y + 56;
+  } else {
+    const terminal = edge.target.terminal;
+    const index = props.graph.terminals.findIndex((candidate) => candidate.terminal === terminal);
+    tx = layout.value.terminalX;
+    ty = terminalY(index) + 27;
+  }
+  const middle = (sx + tx) / 2;
+  return `M ${sx} ${sy} C ${middle} ${sy}, ${middle} ${ty}, ${tx} ${ty}`;
 }
-function edgeLabel(edge: Graph['edges'][number]): { x: number; y: number } {
-  const source = nodePoint(edge.source_node_id);
-  const target = targetPoint(edge);
-  return { x: (source.x + 230 + target.x) / 2, y: (source.y + 56 + target.y) / 2 - 7 };
-}
-function isCycle(edge: Graph['edges'][number]): boolean {
+function isCycle(edge: Edge): boolean {
   return (
     edge.target.kind === 'node' &&
     nodePoint(edge.target.node_id).layer <= nodePoint(edge.source_node_id).layer
@@ -293,25 +331,43 @@ function nodeDescription(node: Graph['nodes'][number]): string {
 function entryDescription(entry: Graph['entries'][number]): string {
   return `${entry.entry} lifecycle entry targets ${entry.node_id}${entry.prompt ? ` with prompt ${entry.prompt.reference}` : ''}`;
 }
-function edgeDescription(edge: Graph['edges'][number]): string {
-  const target = edge.target.kind === 'node' ? edge.target.node_id : edge.target.terminal;
-  const condition =
-    edge.condition === 'pending_notifications' ? 'Pending-notifications conditional ' : '';
-  const exports = edge.export_records.length ? `, exports ${edge.export_records.join(', ')}` : '';
-  const promotion = edge.promotion
-    ? `, promotion ${edge.promotion.kind}${edge.promotion.kind === 'latest-node' ? ` ${edge.promotion.node_id}` : ''}`
-    : '';
-  const predicate = edge.test
-    ? `, when ${edge.test.field} ${edge.test.op} ${JSON.stringify(edge.test.value)}`
-    : '';
-  return `${edge.runtime_owned ? 'Runtime-owned ' : condition}${edge.route_id} edge from ${edge.source_node_id} to ${target}${exports}${promotion}${predicate}`;
+function targetName(edge: Edge): string {
+  return edge.target.kind === 'node' ? edge.target.node_id : edge.target.terminal;
 }
+function edgeIdentity(edge: Edge): string {
+  const branch = edge.route_id === edge.outcome ? edge.outcome : `${edge.outcome} (${edge.route_id})`;
+  const runtime = edge.runtime_owned ? ' · runtime-owned' : '';
+  const pending = edge.condition === 'pending_notifications' ? ' · pending notifications' : '';
+  return `${edge.source_node_id} → ${branch} → ${targetName(edge)}${runtime}${pending}`;
+}
+function edgeDescription(edge: Edge): string {
+  const facts = [];
+  if (edge.export_records.length) facts.push(`exports ${edge.export_records.join(', ')}`);
+  if (edge.promotion)
+    facts.push(`promotion ${edge.promotion.kind}${edge.promotion.kind === 'latest-node' ? ` ${edge.promotion.node_id}` : ''}`);
+  if (edge.test) facts.push(`when ${edge.test.field} ${edge.test.op} ${JSON.stringify(edge.test.value)}`);
+  return facts.join('; ');
+}
+const routes = computed(() => props.graph.edges.map((edge) => ({
+  identity: edgeIdentity(edge),
+  description: edgeDescription(edge),
+})));
 const selectedDetail = computed(() => {
   const selected = selection.value;
   if (selected.kind === 'entry') return props.graph.entries[selected.index];
   if (selected.kind === 'node') return props.graph.nodes[selected.index];
   if (selected.kind === 'edge') return props.graph.edges[selected.index];
   return props.graph.terminals[selected.index];
+});
+const selectedSummary = computed(() => {
+  const { kind, index } = selection.value;
+  if (kind === 'entry') {
+    const entry = props.graph.entries[index]!;
+    return `${entry.entry} entry → ${entry.node_id}`;
+  }
+  if (kind === 'node') return `${props.graph.nodes[index]!.node_id} node`;
+  if (kind === 'edge') return routes.value[index]!.identity;
+  return `${props.graph.terminals[index]!.terminal} terminal`;
 });
 const detailJson = computed(() => JSON.stringify(selectedDetail.value, null, 2));
 </script>
@@ -339,6 +395,7 @@ svg {
   fill: none;
   stroke: var(--border-strong);
   stroke-width: 1.8;
+  pointer-events: none;
 }
 .graph-link.cycle {
   stroke: var(--warn);
@@ -350,10 +407,14 @@ svg {
 }
 .graph-link.conditional-edge {
   stroke: var(--accent-2);
-  stroke-dasharray: 9 5;
+  stroke-dasharray: 9 4 2 4;
+}
+.graph-link.selected-connection {
+  stroke: var(--accent);
+  stroke-width: 3;
 }
 marker path {
-  fill: var(--border-strong);
+  fill: context-stroke;
 }
 .graph-element {
   cursor: pointer;
@@ -368,6 +429,10 @@ marker path {
 .graph-element:hover rect {
   stroke: var(--accent-2);
   stroke-width: 3;
+}
+.graph-element[aria-pressed='true'] rect {
+  stroke-width: 3;
+  stroke-dasharray: 8 3;
 }
 .graph-entry rect {
   fill: var(--entry-user-bg);
@@ -385,19 +450,52 @@ text {
   fill: var(--accent-2);
   font-weight: 700;
 }
-.edge-label {
-  fill: var(--text-muted);
-  font-size: 10px;
-  text-anchor: middle;
+.route-key {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.graph-edge-group {
+.route-key h5,
+.route-key p {
+  margin: 0 0 6px;
+}
+.route-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.route-button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
   cursor: pointer;
-  outline: none;
+  overflow-wrap: anywhere;
 }
-.graph-edge-group:focus .graph-link,
-.graph-edge-group:hover .graph-link {
-  stroke: var(--accent-2);
-  stroke-width: 3.5;
+.route-button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.route-button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.route-selected-cue {
+  flex: none;
+  visibility: hidden;
+  font-weight: 700;
+}
+.route-button[aria-pressed='true'] .route-selected-cue {
+  visibility: visible;
+}
+.route-key .selection-summary {
+  margin: 8px 0 0;
 }
 .graph-details {
   border: 1px solid var(--border);

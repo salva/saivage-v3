@@ -634,6 +634,12 @@ and installed workflow/model/tool bindings. Check a next-start configuration cha
 the saved configuration must not be mistaken for current execution bindings. Offer no
 direct editor, prompt-body viewer, hot reload, or compatibility interpretation.
 
+For an installed workflow, inspect distinct route alternatives even when they share
+the same source and destination or have the same outcome. Check that the selected
+alternative remains identifiable where it was chosen, without having to scroll to
+the technical details. Treat the alternatives as installed possibilities,
+not evidence of transitions that occurred.
+
 **F35 — Should — On-demand checks.** Request read-only doctor-style diagnostics and
 inspect current-epoch Oversight eligibility/outcome diagnostics on demand. Check never-run,
 waiting, checking, unavailable, failed, and unknown cases where provided: waiting is not

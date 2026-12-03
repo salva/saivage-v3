@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { flushPromises, mount } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DebugGraphDiagram from '../components/debug/DebugGraphDiagram.vue';
 import GraphsPanel from '../components/debug/GraphsPanel.vue';
@@ -71,20 +71,118 @@ describe('Debug Graphs', () => {
     expect((global.get('details').element as HTMLDetailsElement).open).toBe(false);
   });
 
-  it('renders a deterministic accessible SVG with cycle, terminal export, and selectable details', async () => {
-    const wrapper = mount(DebugGraphDiagram, { props: { graph } });
-    expect(wrapper.find('svg[role="img"]').exists()).toBe(true);
-    expect(wrapper.find('path.cycle').exists()).toBe(true);
+  it('uses the adjoining key to select exact routes on directed connections', async () => {
+    const again = graph.edges[0]!;
+    const next = {
+      ...again, outcome: 'review', route_id: 'review', target: { kind: 'node', node_id: 'review' },
+    } as const;
+    const routed = DebugGraphsResponseSchema.parse({ global_agents: [], graphs: [{
+      ...graph,
+      nodes: [
+        { ...graph.nodes[0]!, outcomes: ['again', 'retry', 'review', 'verify', 'done'] },
+        { ...graph.nodes[0]!, node_id: 'review', outcomes: ['revise', 'wait', 'retry'] },
+      ],
+      edges: [
+        again,
+        { ...again, outcome: 'retry', route_id: 'retry', prompt: null },
+        { ...next, route_id: 'review:case:partial', test: { field: 'count', op: 'gt', value: 0 } },
+        { ...next, route_id: 'review:case:full', test: { field: 'count', op: 'eq', value: 0 } },
+        { ...next, outcome: 'verify', route_id: 'verify' },
+        { ...next, source_node_id: 'review', outcome: 'revise', route_id: 'revise', target: { kind: 'node', node_id: 'plan' } },
+        { ...next, source_node_id: 'review', outcome: 'wait', route_id: 'wait:pending-notifications', condition: 'pending_notifications', target: { kind: 'terminal', terminal: 'BLOCKED' } },
+        { ...next, source_node_id: 'review', outcome: 'retry', route_id: 'retry', target: { kind: 'node', node_id: 'review' } },
+        ...graph.edges.slice(1),
+      ],
+    }] }).graphs[0]!;
+    const wrapper = mount(DebugGraphDiagram, { props: { graph: routed } });
+    const svg = wrapper.get('svg[role="group"]');
+    expect(wrapper.get(`#${svg.attributes('aria-labelledby')}`).text()).toBe('goal compiled workflow');
+    expect(wrapper.get(`#${svg.attributes('aria-describedby')}`).text()).toContain('adjoining key');
+    expect(svg.findAll('[role="button"]')).toHaveLength(routed.entries.length + routed.nodes.length + routed.terminals.length);
+    const connections = svg.findAll('path.route-connection');
+    expect(connections).toHaveLength(8);
+    for (const path of connections) {
+      expect(path.attributes('marker-end')).toBeTruthy();
+      expect(path.attributes('role')).toBeUndefined();
+      expect(path.attributes('tabindex')).toBeUndefined();
+    }
+    // Two members share the first loop; three alternatives share the forward arrow.
+    // The reverse direction and the other node's loop remain separate connections.
+    expect(connections[0]!.classes()).not.toContain('cycle');
+    expect(connections[1]!.classes()).not.toContain('cycle');
+    expect(connections[2]!.classes()).toContain('cycle');
+    expect(connections[2]!.attributes('d')).toMatch(/^M 580 .*, 510 \d+$/);
+    expect(connections[3]!.classes()).toContain('conditional-edge');
+    expect(connections[4]!.classes()).toContain('cycle');
+    expect(connections[6]!.classes()).toContain('runtime-edge');
     expect(wrapper.text()).toContain('plan · planner');
     expect(wrapper.text()).toContain('status.md · work-status.v1');
     expect(wrapper.text()).toContain('Notification recipient');
-    const doneEdge = wrapper.findAll('.graph-edge-group').find((edge) => edge.attributes('aria-label')?.includes('exports status.md'))!;
-    expect(doneEdge.attributes('tabindex')).toBe('0');
-    await doneEdge.trigger('keydown', { key: 'Enter' });
-    await flushPromises();
-    expect(wrapper.find('.graph-details pre').text()).toContain('"promotion"');
-    expect(wrapper.find('.graph-details pre').text()).toContain('"status.md"');
+
+    const buttons = wrapper.findAll('.route-key button');
+    expect(buttons.map((button) => button.get('span').text())).toEqual([
+      'plan → again → plan',
+      'plan → retry → plan',
+      'plan → review (review:case:partial) → review',
+      'plan → review (review:case:full) → review',
+      'plan → verify → review',
+      'review → revise → plan',
+      'review → wait (wait:pending-notifications) → BLOCKED · pending notifications',
+      'review → retry → review',
+      'plan → done → DONE',
+      'plan → execution:failed → FAILED · runtime-owned',
+      'plan → execution:blocked → BLOCKED · runtime-owned',
+    ]);
+    expect(wrapper.get('.route-key').text()).toContain('installed possibilities, not observed transitions');
+    expect(wrapper.get(`#${buttons[2]!.attributes('aria-describedby')}`).text()).toBe('when count gt 0');
+    expect(wrapper.get(`#${buttons[8]!.attributes('aria-describedby')}`).text()).toBe('exports status.md; promotion current');
+    const detail = () => JSON.parse(wrapper.get('.graph-details > pre').element.textContent!);
+    const summary = wrapper.get('[role="status"]');
+    expect(wrapper.get('.graph-node').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.findAll('.route-button[aria-pressed="true"]')).toHaveLength(0);
+    expect(summary.text()).toBe('Selected: plan node');
+    expect(detail()).toEqual(routed.nodes[0]);
+
+    for (const [member, connection] of [[0, 0], [1, 0], [2, 1], [3, 1], [4, 1], [5, 2], [6, 3], [7, 4], [8, 5], [9, 6], [10, 7]] as const) {
+      const button = buttons[member]!;
+      await button.trigger('click');
+      expect(wrapper.findAll('.route-button[aria-pressed="true"]')).toHaveLength(1);
+      expect(button.attributes('aria-pressed')).toBe('true');
+      expect(button.get('.route-selected-cue').text()).toBe('Selected');
+      expect(svg.findAll('.selected-connection')).toHaveLength(1);
+      expect(connections[connection]!.classes()).toContain('selected-connection');
+      expect(wrapper.get('.graph-node').attributes('aria-pressed')).toBe('false');
+      expect(summary.text()).toBe(`Selected: ${button.get('span').text()}`);
+      expect(detail()).toEqual(routed.edges[member]);
+    }
     expect(wrapper.find('.graph-details .json-token-key').exists()).toBe(true);
+    expect(wrapper.get('.graph-details').attributes('aria-live')).toBeUndefined();
+
+    const entry = wrapper.get('.graph-entry');
+    await entry.trigger('keydown', { key: 'Enter' });
+    expect(entry.attributes('aria-pressed')).toBe('true');
+    expect(svg.findAll('.selected-connection')).toHaveLength(0);
+    expect(summary.text()).toBe('Selected: BACKLOG entry → plan');
+    expect(detail()).toEqual(routed.entries[0]);
+    const review = wrapper.findAll('.graph-node')[1]!;
+    await review.trigger('click');
+    expect(entry.attributes('aria-pressed')).toBe('false');
+    expect(review.attributes('aria-pressed')).toBe('true');
+    expect(summary.text()).toBe('Selected: review node');
+    expect(detail()).toEqual(routed.nodes[1]);
+    const terminal = wrapper.findAll('.graph-terminal')[2]!;
+    await terminal.trigger('keydown', { key: ' ' });
+    expect(review.attributes('aria-pressed')).toBe('false');
+    expect(terminal.attributes('aria-pressed')).toBe('true');
+    expect(summary.text()).toBe('Selected: FAILED terminal');
+    expect(detail()).toEqual(routed.terminals[2]);
+
+    await buttons[7]!.trigger('click');
+    await wrapper.setProps({ graph: { ...graph, card_type: 'code' } });
+    expect(wrapper.findAll('.route-button[aria-pressed="true"]')).toHaveLength(0);
+    expect(wrapper.get('.graph-node').attributes('aria-pressed')).toBe('true');
+    expect(summary.text()).toBe('Selected: plan node');
+    expect(detail()).toEqual(graph.nodes[0]);
   });
 
   it('accepts and renders a custom leaf type with its effective create_card-free tools',async()=>{
@@ -99,14 +197,6 @@ describe('Debug Graphs', () => {
     expect(wrapper.text()).toContain('custom-leaf');
     expect(wrapper.text()).toContain('activate_card');
     expect(wrapper.text()).not.toContain('create_card');
-  });
-
-  it('renders pending-notifications edges as explicit conditional routing', () => {
-    const conditional: DebugGraph = { ...graph, edges: [...graph.edges, { route_id: 'approved' + ':pending-notifications', test: null, source_node_id: 'plan', outcome: 'approved', runtime_owned: false, condition: 'pending_notifications', prompt: { reference: 'review-to-notifications', compactable: true }, target: { kind: 'node', node_id: 'plan' }, export_records: [], promotion: null }] };
-    const wrapper = mount(DebugGraphDiagram, { props: { graph: conditional } });
-    expect(wrapper.find('path.conditional-edge').exists()).toBe(true);
-    expect(wrapper.text()).toContain('approved:pending-notifications · pending');
-    expect(wrapper.findAll('.graph-edge-group').at(-1)!.attributes('aria-label')).toContain('Pending-notifications conditional');
   });
 
   it('rejects malformed or disclosure-bearing graph payloads at the shared wire contract', () => {
@@ -124,7 +214,7 @@ describe('Debug Graphs', () => {
     expect(wrapper.text()).toContain('contract: 1');
     expect(wrapper.text()).toContain('plugin: acme-analysis');
     expect(wrapper.find('.graph-node').attributes('aria-label')).toContain('action node, acme-analysis.inspect');
-    expect(wrapper.find('.graph-edge-group').attributes('aria-label')).toContain('when count gt 0');
+    expect(wrapper.get(`#${wrapper.get('.route-button').attributes('aria-describedby')}`).text()).toContain('when count gt 0');
     expect(wrapper.find('.graph-details pre').text()).not.toContain('identity_pattern');
   });
 });

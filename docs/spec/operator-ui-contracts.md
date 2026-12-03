@@ -1455,6 +1455,42 @@ Attempt/success and service-epoch dates retain their actual-history meaning. Nei
   conversation with epoch diagnostics (waiting/checking/unavailable) and no
   manual check, configuration editor, or trigger.
 
+### Installed workflows
+
+System > **Installed workflows** shows **Compiled Workflow Graphs** for the selected
+**Card type**. The panel describes them as read-only startup artifacts; configuration
+changes appear only after server restart. The adjacent **Route key** states: “These
+are installed possibilities, not observed transitions. Lines show connections; the
+key selects exact routes.”
+
+- The named SVG group shows directional connections. Alternatives with the same
+  directed source and target share an arrow; reverse directions remain separate.
+  Strokes are not selection targets. The legend distinguishes long-dashed cycle,
+  short-dashed runtime-owned, and long–short pending-notification lines for
+  single routes; shared connections use solid lines. Entry, node, and terminal
+  controls are available directly in the diagram by pointer and keyboard.
+- The **Route key** below the canvas is the only route selector. It has one native
+  button per installed route in graph order, including routes that share an arrow.
+  The full label wraps and identifies source → outcome → destination, with the
+  route ID beside the outcome when different and runtime-owned or pending
+  notification labels as applicable. Accessible descriptions add exports,
+  promotion, and test predicates when present.
+- The selected route button retains its full label and exposes `aria-pressed`.
+  The visible **Selected** cue does not rely on color or keyboard focus; it has
+  reserved space and is distinct from the focus outline. The corresponding arrow
+  highlights the connection, not an individual alternative. For an entry, node,
+  or terminal, the labelled SVG control itself is marked and pressed. A nearby
+  status announces the selected element, including the exact route identity.
+  Selection does not programmatically move focus or scroll to the details. On
+  opening a diagram or changing card type, selection starts at the first node.
+- The full-width canvas, key, and details stack in one column. The canvas has
+  local horizontal overflow and a 630px minimum height. Below the key, **Graph
+  details** retains permitted children, the notification recipient, records with
+  schema and bootstrap annotations, configured initializer template disclosures,
+  and per-node initialization. **Selected element details** shows the exact
+  selected entry, node, route, or terminal as formatted `JsonText`, including
+  the installed bindings for the selected element where present.
+
 ## Shared legibility
 
 Presentation-only layer over the surfaces above; no request, contract, or

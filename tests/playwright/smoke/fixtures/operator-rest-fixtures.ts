@@ -83,6 +83,50 @@ const debugGraphs = parseOperatorResponse('debug.graphs', 200, {
   global_agents: [{ agent_name: 'analyst', session: { scope: 'global', identity: 'agent:analyst:global' }, prompt: { source: 'bundled-shared', declaration: { reference: 'analyst', compactable: true } }, model: { route: 'analyst', candidates: [{ provider: 'synthetic', model: 'synthetic-model' }], temperature: 0.2, max_tokens: 4096 }, skills: true, capabilities:{format_version:2,grants:[{tools:['read'],resources:[{kind:'workspace'}]}]} }],
   graphs: [codeDebugGraph, { ...codeDebugGraph, card_type: 'goal', permitted_child_types: ['code'] }],
 });
+type RouteFixtureEdge = (typeof debugGraphs.graphs)[number]['edges'][number];
+
+function nodeRoute(
+  source_node_id: string,
+  outcome: string,
+  node_id: string,
+  route_id = outcome,
+  test: RouteFixtureEdge['test'] = null,
+): RouteFixtureEdge {
+  return {
+    source_node_id, outcome, route_id, test,
+    runtime_owned: false, condition: 'default', prompt: null,
+    target: { kind: 'node', node_id }, export_records: [], promotion: null,
+  };
+}
+
+// Browser interaction fixture: the reciprocal routes model the shipped topology;
+// the extra alternatives are synthetic, not evidence about the compiler.
+const inspectedEdges: RouteFixtureEdge[] = [
+  nodeRoute('red', 'red_confirmed', 'green'),
+  nodeRoute('red', 'already_green', 'refactor'),
+  nodeRoute('green', 'green', 'refactor'),
+  nodeRoute('green', 'green', 'refactor', 'green:case:fast', { field: 'count', op: 'eq', value: 1 }),
+  nodeRoute('green', 'green', 'refactor', 'green:case:full', { field: 'count', op: 'gt', value: 1 }),
+  nodeRoute('green', 'still_red', 'green'),
+  nodeRoute('green', 'retry_check', 'green'),
+  nodeRoute('refactor', 'regressed', 'green'),
+  { ...debugGraphs.graphs[0]!.edges[0]!, source_node_id: 'refactor' },
+  { ...debugGraphs.graphs[0]!.edges[1]!, source_node_id: 'red' },
+];
+const baseCodeGraph = debugGraphs.graphs[0]!;
+export const workflowRouteDebugGraphs = parseOperatorResponse('debug.graphs', 200, {
+  global_agents: debugGraphs.global_agents,
+  graphs: [{
+    ...baseCodeGraph,
+    entries: baseCodeGraph.entries.map((entry) => ({ ...entry, node_id: 'red' })),
+    nodes: ['red', 'green', 'refactor'].map((node_id) => ({
+      ...baseCodeGraph.nodes[0]!,
+      node_id,
+      outcomes: [...new Set(inspectedEdges.filter((edge) => edge.source_node_id === node_id && !edge.runtime_owned).map((edge) => edge.outcome))],
+    })),
+    edges: inspectedEdges,
+  }, debugGraphs.graphs[1]!],
+});
 const projectPresentation = parseOperatorResponse('workflows.presentation', 200, {
   card_type: 'project',
   nodes: [{ purpose: 'product', node_id: 'plan', output_record: null, initialize_records: [], execution: { kind: 'agent', agent_name: 'planner' } }],
@@ -178,6 +222,7 @@ export type OperatorRestOptions = {
   unauthorized?: boolean | ((method: string, pathname: string) => boolean);
   chatToolInvocations?: unknown[];
   terminalPosition?: boolean;
+  inspectWorkflowRoutes?: boolean;
 };
 
 export type OperatorRestObservations = {
@@ -397,7 +442,9 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
     if (request.method() === 'GET' && url.pathname === '/api/events') {
       return json(route, parseOperatorResponse('events.list', 200, { events: [], total: 0 }));
     }
-    if (request.method() === 'GET' && url.pathname === '/api/debug/graphs') return json(route, debugGraphs);
+    if (request.method() === 'GET' && url.pathname === '/api/debug/graphs') {
+      return json(route, options.inspectWorkflowRoutes ? workflowRouteDebugGraphs : debugGraphs);
+    }
     const workflowMatch = /^\/api\/workflows\/([^/]+)\/presentation$/.exec(url.pathname);
     if (request.method() === 'GET' && workflowMatch) {
       if (workflowMatch[1] === 'project') return json(route, projectPresentation);
