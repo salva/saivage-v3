@@ -145,7 +145,7 @@ test('Cards bootstrap and Analyst identity start independently while transcript 
   ]);
 
   await page.locator('.strip-nav-link').filter({ hasText: 'System' }).click();
-  await page.getByRole('button', { name: 'Participants', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent sessions', exact: true }).click();
   await expect.poll(() => outboundAgentsSubscribe(page)).toMatchObject({ t: 'subscribe', resource: 'agents' });
   const agentsSubscribe = await outboundAgentsSubscribe(page) as { lease: string };
   await page.evaluate((lease) => window.__saivageWsFixture?.emit({
@@ -205,7 +205,7 @@ test('Cards bootstrap and Analyst identity start independently while transcript 
   expect(rootRequests).toBe(1);
   expect(agentRequests).toBe(1);
   expect(analystIdentityReads).toBe(1);
-  // Participants defaults to the first session (analyst) and its conversation view reads that transcript once.
+  // Agent sessions defaults to the first session (analyst) and its conversation view reads that transcript once.
   expect(analystConversationReads).toBe(3);
   expect(rest.counts.get('GET /api/chats') ?? 0).toBe(0);
   expect(rest.unknown).toEqual([]);

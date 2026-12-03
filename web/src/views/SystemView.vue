@@ -158,8 +158,8 @@ const router = useRouter();
 
 const sections: readonly { id: SystemSectionId; label: string }[] = [
   { id: 'state', label: 'State' },
-  { id: 'operator', label: 'Operator observation' },
-  { id: 'participants', label: 'Participants' },
+  { id: 'operator', label: 'Runtime diagnostics' },
+  { id: 'participants', label: 'Agent sessions' },
   { id: 'errors', label: 'Errors' },
   { id: 'events', label: 'Events' },
   { id: 'processes', label: 'Processes' },
@@ -167,7 +167,7 @@ const sections: readonly { id: SystemSectionId; label: string }[] = [
   { id: 'providers', label: 'Provider availability' },
   { id: 'configuration', label: 'Configuration' },
   { id: 'workflows', label: 'Installed workflows' },
-  { id: 'actions', label: 'Actions' },
+  { id: 'actions', label: 'Control history' },
   { id: 'doctor', label: 'Doctor' },
 ];
 

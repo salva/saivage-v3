@@ -170,9 +170,10 @@ and the Conversations participant rail, provide a visible action to open that ex
 session's status and conversation without promising a current observation.
 Check a running scenario, one with no recent recorded activity, and a provider
 wait in a selected conversation.
-Show the wait in direct card and global Cockpit conversations and in Participants,
-without requiring a transcript update. Identify the exact source session and its
-card or global scope, even when reading an older segment. Distinguish an ordinary
+Show the wait in direct card and global Cockpit conversations and in the
+**Conversation** view in **System > Agent sessions**, without requiring a
+transcript update. Identify the exact source session and its card or global scope,
+even when reading an older segment. Distinguish an ordinary
 request from compacting history, with a safe reason and the scheduled time to check
 eligibility again. The wait is an observed sleep, not advisory provider availability.
 The scheduled check is not a dispatch time, a progress signal, or a timing guarantee.
@@ -392,10 +393,12 @@ part of input and reasoning output part of output, not additional totals. Check 
 exchange and failed refresh separately. Latest-only scope remains unchanged;
 the resource is not a raw HTTP body, prompt viewer, or all-exchanges history.
 
-**F16 — Should — Global activity with purpose.** Permit inspection of published global
-participants and cross-card session activity while retaining each session's work/scope
-identity. Check Analyst and published Oversight alongside card agents. A standalone
-agents-first destination is neither required nor sufficient to satisfy F3 and F11.
+**F16 — Should — Global activity with purpose.** In **System > Agent sessions**,
+permit inspection of published global participants and cross-card session activity
+by exact session ID, retaining the work each session belongs to and its card or
+global scope. Check Analyst and published Oversight alongside card agents. A
+standalone agents-first destination is neither required nor sufficient to satisfy
+F3 and F11.
 
 ### D. Explain outcomes without inventing certainty
 
@@ -566,10 +569,10 @@ has understandable feedback, preserves newer draft edits, and is not queued or r
 closing the browser is not represented as cancellation of the shared turn. Other clients' routes do not overwrite a submitted focus, and historical focus is not replayed as current focus.
 In both mode internal turns retain this busy rule while multiple external clients operate concurrently through the same domain owners. They do not share a model conversation or an exclusive steering lease. Returning to internal mode on a separate startup retains history, without catch-up transcript synthesis.
 
-**F30 — Should — Evidence of intervention.** Let the operator inspect retained settled
-control-action evidence with its recorded actor, target, time, and ok/denied/error result.
-The current producer is the bounded audited Analyst mutation surface; valid historical
-Planner rows remain evidence. Actions is not complete mutation or runtime-control history.
+**F30 — Should — Evidence of intervention.** In **System > Control history**, let
+the operator inspect retained settlements from the bounded audited Analyst mutation
+surface and valid historical Planner rows, with recorded actor, target, time, and
+ok/denied/error result. This is not a complete mutation or runtime-control history.
 External mutation rows show `mcp` and `external:<principal>`; separate body-free settled external tool receipts identify the credential holder, not a verified model/person. They are not internal conversation/provider exchanges or a complete effects ledger.
 Check an admitted effect followed by caller disposal: its successful audit is not relabelled
 as failed. Missing audit evidence proves neither no action nor permission to repeat it.

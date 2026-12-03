@@ -93,11 +93,16 @@ test('external SDK effects refresh into ordinary records/actions while disabled 
     await page.reload();
     await expect(page.getByTestId('facet-records')).toContainText(accepted);
     await expect(page.getByTestId('facet-records')).toContainText('browser-operator');
-    await page.goto(`${origin}/system?tab=actions`);
-    await page.getByRole('button', { name: 'Actions', exact: true }).click();
-    await page.getByTestId('actions-refresh').click();
-    await expect(page.getByTestId('actions-list')).toContainText('external:browser-operator');
-    await expect(page.getByTestId('actions-list')).toContainText('mcp');
+    await page.goto(`${origin}/system?section=actions`);
+    await expect(page.getByRole('button', { name: 'Control history', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const retainedAction = page.getByTestId('actions-list').getByRole('listitem').filter({ hasText: 'external:browser-operator · mcp ·' });
+    await expect(retainedAction).toBeVisible();
+    const [refreshResponse] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/control-actions' && response.request().method() === 'GET'),
+      page.getByTestId('actions-refresh').click(),
+    ]);
+    expect(refreshResponse.ok()).toBe(true);
+    await expect(retainedAction).toBeVisible();
     await page.goto(`${origin}/agents/${encodeURIComponent(session)}`);
     await expect(page.getByText('Retained operator history before external mode', { exact: true })).toBeVisible();
     await expect(page.getByText(/Internal Analyst interaction is disabled/)).toBeVisible();

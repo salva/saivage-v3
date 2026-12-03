@@ -569,9 +569,9 @@ Malformed card routes make no detail request and share typed **Card not found**.
   leaves the real empty facet in history and projects no uncommitted destination.
 - Workspace navigation intents keep singular target kinds: `card` → card
   cockpit; `transcript` → exact session reader; `process`/`process_list` →
-  System Processes; `agent_session_list` → System Participants. Failed or
-  malformed navigation results are inert. Logical Back pops without
-  re-recording the restored destination.
+  System Processes; `agent_session_list` → **System > Agent sessions**
+  (`section=participants`). Failed or malformed navigation results are inert.
+  Logical Back pops without re-recording the restored destination.
 - Analyst chat context is a detached `{view, entityId, refinement}` copy captured at Send, not a live route. Views are cockpit/files/system or null; entity identity is opaque and refinements are opaque string metadata (not evidence of reading a facet or entry). The strict serialized context is bounded to 2048 UTF-8 bytes; invalid input preserves the draft and reports the send error, without truncating identity or retrying. Server preparation may add only a bounded linked-card or owning-card snapshot for exact cockpit card/session identity; Files/System identity supplies no content. Displayed context is not evidence the Analyst has read it.
 - A rejected capacity submission is not automatically resent. A later explicit Send is a fresh submission on retained history; earlier ingress, compaction or tool effects/results may already be present. Rejection is not a success acknowledgement or proof of no effects; existing error/draft handling is unchanged.
 - Analyst form/Enter submission and System participant refresh consume action failures at their UI event boundaries. Store-owned send feedback/restored drafts and initial/refresh inventory errors remain visible; failed sends do not run success-only composer focus. Targeted global membership observations retain sibling sessions and explicit System selection.
@@ -981,16 +981,22 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   even without content changes; cold load, reload and Back retain exact selection.
   Historical inspection is not stolen by live hints or auto-scroll. No stitched transcript,
   second conversation owner, catalog crawl, adjacent-version guess or all-history search exists.
-- One focused exact session reader exists (shared store selection with
-  owner-local request lifetimes and teardown before a newer selection).
-  System session opening, evidence links, and card participant selection all
-  reach the canonical address and mount the same exclusive reader inside the
-  shared cockpit owner, never two instances. Reading offsets and arrival counters are
-  discarded on leaving the inspector.
-- Direct card and global Cockpit conversations and the Participants conversation
-  view show **Waiting for provider** from current `agents.detail`. The indicator
-  names the exact source session and card or **Global session**, even while the
-  transcript shows a historical segment. It is not evidence about that segment.
+- Evidence links, card participant selection, and Analyst `transcript`
+  navigation open the canonical `agent-detail` route (`/agents/:id`) and mount
+  the exact session reader in Cockpit. **System > Agent sessions** instead
+  mounts its reader inline, keyed by exact session ID and reader kind:
+  **Conversation** or **Provider exchange metadata**. Selecting either in
+  System does not change the route or select a historical segment.
+  The workspace does not mount both exact session readers at once. The
+  conversation readers share store selection, with owner-local request
+  lifetimes and teardown before a newer selection. Reading offsets and
+  arrival counters are discarded on leaving the inspector.
+- Direct card and global Cockpit conversations and the **Conversation** view in
+  **System > Agent sessions** show **Waiting for provider** from current
+  `agents.detail`. The indicator names the exact source session and card or
+  **Global session**. In the Cockpit reader, this remains a current-session
+  observation even when a historical segment is selected; it is not evidence
+  about that segment.
   The purpose is **Ordinary request** (`primary`) or **Compacting history**
   (`internal-summary`). The fixed reason labels are **Retry delay** (`standard`),
   **Provider overloaded** (`overload`), **Provider rate limit** (`rate_limit`), and
@@ -1410,7 +1416,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 
 ## System surface
 
-- State and Operator observation show lifecycle and current-card selection
+- **State** and **Runtime diagnostics** show lifecycle and current-card selection
   from the same accepted `runtime.status` response. Only accepted null
   `currentCardId` displays **none**. Not yet loaded, loading, initial failure,
   and runtime denial are separate presentations, not observed absence.
@@ -1418,21 +1424,11 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   banner with the browser acceptance time qualifies both retained values.
   Runtime denial takes precedence, including during retry. State offers
   **Retry runtime observation** for initial failure, refresh failure, or
-  denial; Operator observation offers **Refresh**.
+  denial; **Runtime diagnostics** offers **Refresh**.
 - State links the observed card by exact ID and uses its hierarchy title when
   available. Only State shows PID and start time from `/api/state.runtime`;
   a null auxiliary object makes those fields **unavailable**, not evidence
   of stopped lifecycle, no selected card, or no live runtime.
-
-### Oversight timing observations
-
-The Global Strip keeps the compact `Oversight waiting/checking/unavailable` state chip. Its diagnostic title includes **Remaining timer wait at last observation**, the shared approximate duration, and the qualification that this is sampled server monotonic time, not a live countdown; host sleep can pause the wait and no wall-clock check deadline or catch-up is promised. The state is authoritative, never inferred from a duration.
-
-System > State (Debug State) labels the timing row **Remaining timer wait at last observation**. Positive `remaining_wait_ms` samples round upward to a whole second and render a duration such as `About 9m 2s`, not a date. Zero renders `Timer wait elapsed; check not yet observed`; null renders `No armed wait`. Immediately with the row, visibly rather than only on hover, show:
-
-> Sampled server monotonic time, not a live countdown. Host sleep can pause this wait; no wall-clock check deadline or catch-up is promised.
-
-Attempt/success and service-epoch dates retain their actual-history meaning. Neither surface ticks, subtracts browser wall time, extrapolates a due date or infers overdue/failure from the sample. A retained response after sleep or ordinary refresh failure stays explicitly a last observation; successful paired acceptance can replace it. On runtime denial, the strip hides the Oversight chip and State hides the timing row, including during retries until paired success. The browser acceptance time shown after refresh failure is separate from the sampled timer wait. No polling, extra invalidation stream or manual check trigger is implied.
 
 - Configuration, provider exchange metadata and technical graph/error JSON use
   the [shared JSON data-display contract](#shared-json-data-display), after their
@@ -1446,9 +1442,10 @@ Attempt/success and service-epoch dates retain their actual-history meaning. Nei
   execution contained (contained: true)** or **execution not newly contained
   (contained: false)**, **Restart scheduled — shutdown and replacement readiness not
   established**, or the explicit body-not-allowed/restart-unavailable rejection.
-  These global rows have no synthetic card link and are excluded from Errors and
-  card-filtered Events. Errors explicitly includes runtime diagnostics, actionable
-  errors and failed MCP invocations only, including returned native `isError:true`
+  These global rows have no synthetic card link and are excluded from
+  **Control history**, **Errors**, and card-filtered Events. Errors explicitly
+  includes runtime diagnostics, actionable errors and failed MCP invocations only,
+  including returned native `isError:true`
   envelopes. When the invocation event has no optional error text, the existing
   message is **MCP tool &lt;tool&gt; invocation failed**, with source `mcp:<server>`
   and the catalog's informational severity. Safe native diagnostics remain in the
@@ -1457,29 +1454,52 @@ Attempt/success and service-epoch dates retain their actual-history meaning. Nei
   and explicit handler rejections; status reads, pre-handler denials, thrown failures
   and transport loss have no promised row. Missing evidence does not authorize repeating
   a command. Analyst tool evidence remains in conversations, not duplicate control events.
-- System consolidates State, Operator observation, Participants (global and
-  cross-card inventory), Errors, Events (no card filter), Processes, MCP,
-  Provider availability, Configuration, Installed workflows/bindings,
-  Actions, and manual Doctor. State and Operator observation display the
-  shared shell runtime observation; opening either section does not itself
-  refresh runtime. Their explicit **Retry runtime observation** and
-  **Refresh** controls request the runtime REST pair. Other sections retain
-  their own read triggers.
-- Operator observation is diagnostic-only: it directs operators to Cockpit for
-  runtime observation and activation ownership and System > Errors for durable
-  command, precondition, activation, and actionable-error evidence. Ask the
-  Analyst to run, pause, resume, or stop the project; project Stop does not
-  shut down the server or replace the distinct confirmed Restart Server action.
+- The System strip, in order, is **State**, **Runtime diagnostics**,
+  **Agent sessions**, **Errors**, **Events**, **Processes**, **MCP**,
+  **Provider availability**, **Configuration**, **Installed workflows**,
+  **Control history**, and **Doctor**. `/system` opens **State** by default.
+  The section IDs remain `operator` for **Runtime diagnostics**, `participants`
+  for **Agent sessions**, and `actions` for **Control history**. **Events**
+  has no card filter; **Doctor** is manual.
+- **State** and **Runtime diagnostics** share the accepted shell runtime
+  observation; selecting either does not itself request a new runtime read.
+  Their explicit **Retry runtime observation** and **Refresh** controls request
+  the runtime REST pair. Other sections retain their own read triggers.
+- **Runtime diagnostics** is read-only. Cockpit shows current runtime and
+  activation ownership. A single inline, keyboard-operable **System > Errors**
+  link targets `/system?section=errors` and is available even without a runtime
+  snapshot. Errors shows durable command, precondition, activation, and
+  actionable-error evidence, with next-action guidance where available. Opening
+  **Runtime diagnostics** does not read Errors; navigation to **Errors** uses
+  that section's ordinary read trigger. Ask the Analyst to run, pause, resume,
+  or stop the project; project Stop does not shut down the server or replace
+  the distinct confirmed Restart Server action.
+- **Agent sessions** lists global and cross-card sessions. The selection uses
+  the exact session ID, not the agent display name. The detail is keyed by
+  that ID and the selected reader: **Conversation** or **Provider exchange metadata**.
 - Provider states are process-local (`process_local_reset_on_restart`);
   expiry eligibility differs from recorded cooling; no durable health
   history, base URL, or inferred cost is shown. Saved effective
   configuration and installed workflow/model/tool bindings are labeled
-  separately; no editor, prompt-body viewer, or hot reload exists. Actions
-  show retained settled actor/target/time/result rows without guaranteed
-  audit completeness: only the bounded audited Analyst mutation surface currently
-  produces them, while historical Planner rows remain readable. Oversight appears as an ordinary global participant
-  conversation with epoch diagnostics (waiting/checking/unavailable) and no
-  manual check, configuration editor, or trigger.
+  separately; no editor, prompt-body viewer, or hot reload exists. Oversight
+  appears as an ordinary global participant conversation with epoch diagnostics
+  (waiting/checking/unavailable) and no manual check, configuration editor, or
+  trigger.
+- **Control history** reads `/api/control-actions` on entry if not already
+  loaded or loading, and offers **Refresh**. It shows retained actor, target,
+  time, and result for settlements from the bounded audited Analyst mutation
+  surface and valid historical Planner rows. It is not a complete mutation or
+  runtime-control history. Missing evidence does not authorize repeating an operation.
+
+### Oversight timing observations
+
+The Global Strip keeps the compact `Oversight waiting/checking/unavailable` state chip. Its diagnostic title includes **Remaining timer wait at last observation**, the shared approximate duration, and the qualification that this is sampled server monotonic time, not a live countdown; host sleep can pause the wait and no wall-clock check deadline or catch-up is promised. The state is authoritative, never inferred from a duration.
+
+System > State (Debug State) labels the timing row **Remaining timer wait at last observation**. Positive `remaining_wait_ms` samples round upward to a whole second and render a duration such as `About 9m 2s`, not a date. Zero renders `Timer wait elapsed; check not yet observed`; null renders `No armed wait`. Immediately with the row, visibly rather than only on hover, show:
+
+> Sampled server monotonic time, not a live countdown. Host sleep can pause this wait; no wall-clock check deadline or catch-up is promised.
+
+Attempt/success and service-epoch dates retain their actual-history meaning. Neither surface ticks, subtracts browser wall time, extrapolates a due date or infers overdue/failure from the sample. A retained response after sleep or ordinary refresh failure stays explicitly a last observation; successful paired acceptance can replace it. On runtime denial, the strip hides the Oversight chip and State hides the timing row, including during retries until paired success. The browser acceptance time shown after refresh failure is separate from the sampled timer wait. No polling, extra invalidation stream or manual check trigger is implied.
 
 ### Installed workflows
 

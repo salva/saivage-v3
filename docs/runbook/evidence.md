@@ -22,7 +22,7 @@ effects are different authorities.
 | What did a non-LLM action/hook retain? | Executions; not an invented agent conversation or current liveness |
 | Is a process alive/contained; where is output? | Processes and returned stream URLs; missing output is not completion |
 | Which pixels were selected? | Inspect image on the exact recorded occurrence; current Files is separate |
-| Which request/control observations exist? | Technical details, System Events/Actions, external receipts; none is complete audit |
+| Which request/control observations exist? | Technical details for provider evidence; **System > Events** for direct runtime-control handler results; **System > Control history** for retained Analyst mutation settlements and historical Planner rows; external receipts for settled external calls. None is a complete audit. |
 
 Current card selection freshness uses exact `head_id` **and** mutation revision.
 Historical ordinary artifact version/UUID is immutable provenance, not today's
@@ -365,19 +365,24 @@ Current glob/grep envelopes are512..32768 requested bytes with stateless
 
 ## Control events, notifications and external receipts
 
-System Events / `/api/events` can show bounded `operator_runtime_control.result`
-for direct Pause/Resume/Stop/Restart (including delegated CLI reaching handlers).
-They describe returned status/contained or restart scheduling/fixed handler denial,
-not complete halt/delivery/replacement. They are global, absent from card-filtered
-Events and not Actions/Errors. Status reads, prehandler auth/routing/schema denial,
-thrown failures and transport loss have no promised row. Event append can fail after
-effect; no undo/retry. Restart append precedes finish-ack installation. Missing row
-or HTTP failure never establishes no effect or permission to repeat.
+For direct Pause/Resume/Stop/Restart, use **System > Events** (`/api/events`).
+It can show bounded `operator_runtime_control.result` rows, including when a
+delegated CLI call reaches the handler. They describe returned status or containment,
+restart scheduling, or an explicit handler rejection, not complete
+halt, delivery, or replacement. These global rows are absent from card-filtered
+Events and are not shown in **Control history** or **Errors**. Status reads,
+prehandler auth/routing/schema denial, thrown failures and transport loss have
+no promised row. Event append can fail after effect; no undo/retry. Restart
+append precedes finish-ack installation.
 
 Analyst controls/confirmation keep their own conversation/tool evidence without
-duplicate direct-control events. Actions / `/api/control-actions` is bounded audited
-Analyst mutation settlement plus valid retained historical Planner rows, not every
-filesystem effect. Current Planner reopen/reorder uses tool results, no action row.
+duplicate direct-control events. **System > Control history** (`/api/control-actions`)
+shows retained settlements from the bounded audited Analyst mutation surface
+and valid historical Planner rows, with recorded actor, target, time, and result.
+Current Planner reopen/reorder uses tool results, not a control-action row.
+Neither Events nor Control history is a complete ledger. A missing row or HTTP
+failure establishes neither that there was no effect nor permission to repeat
+the operation.
 Use authenticated `/api/events` or `read_runtime_events` for explicit event queries;
 Debug has no Timeline, and the current-state Dashboard is not a command, activation,
 actionable-error or recovery ledger. There is no content-supervision endpoint.

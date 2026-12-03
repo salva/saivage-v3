@@ -96,9 +96,10 @@ these failures calls for state reset or proves project work stopped.
 
 ## Provider unavailable or overloaded
 
-Open the affected card or global conversation in Cockpit, or select that session's
-conversation in Participants. **Waiting for provider** means the named source session
-was observed sleeping before rechecking eligibility. It distinguishes an ordinary
+Open the affected card or global conversation in Cockpit, or select the exact
+session in **System > Agent sessions** and open **Conversation**.
+**Waiting for provider** means the named source session was observed sleeping
+before rechecking eligibility. It distinguishes an ordinary
 request from compacting history and shows the scheduler's reason (retry delay,
 overload, rate limit, or no eligible provider) and scheduled reevaluation time.
 That time is a planned check, not a send time or an estimate of recovery. Do not

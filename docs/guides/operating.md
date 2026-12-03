@@ -179,12 +179,26 @@ attic are not available as raw files. Images use explicit current-source inspect
 *Synthetic provider availability is a local routing observation, not commercial
 service health, credential validation, future dispatch or durable history.*
 
-Select a System section to read it: Errors, Events, Processes, MCP, Provider
-availability, Configuration, Installed workflows and other diagnostics are
-independent observations. **Installed workflows** shows what compiled; saved YAML
-is not proof of hot-loaded workflow changes. **Updates** explains socket hints
-versus manual Refresh. System is not a provider-secret editor or general runtime
-control console; MCP observations do not launch a browser for you.
+In **System**, choose the reader that matches your question:
+
+- **Control history** shows recorded outcomes of retained Analyst mutation
+  settlements and historical Planner rows. For direct Pause, Resume, Stop, or
+  Restart handler results, use **Events** instead. Neither is a complete history;
+  missing evidence is not permission to repeat the operation.
+- **Agent sessions** lists global and card sessions. Select the exact session ID,
+  then choose **Conversation** or **Provider exchange metadata**.
+- **Runtime diagnostics** shows the runtime status and current-card selection
+  from the same observation as **State**. Use **Refresh** to request a new
+  observation. Follow its **System > Errors** link for durable command,
+  precondition, activation, and actionable-error evidence, with next-action
+  guidance where available. Cockpit shows current runtime and activation ownership.
+
+Other System sections, including **Processes**, **MCP**, **Provider availability**,
+and **Configuration**, offer separate observations. **Installed workflows** shows
+what compiled; saved YAML is not proof of hot-loaded workflow changes. **Updates**
+explains socket hints versus manual Refresh. System is not a provider-secret
+editor or general runtime control console; MCP observations do not launch a
+browser for you.
 
 Open **System > Events** to browse without a card filter. For one card, select
 its **Evidence** tab and find **Retained events (card scope)** in the **Evidence

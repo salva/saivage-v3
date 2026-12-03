@@ -6,8 +6,9 @@
           <h4 class="debug-section-title">Runtime Diagnostics</h4>
           <p class="operator-subtitle">
             Inspect runtime state here. Ask the Analyst to run, pause, resume, or stop the project; use
-            System &gt; Errors for durable command, precondition, activation, and actionable-error
-            evidence.
+            <RouterLink :to="{ name: 'system', query: { section: 'errors' } }">System &gt; Errors</RouterLink>
+            for durable command, precondition, activation, and actionable-error evidence, with next-action
+            guidance where available.
           </p>
         </div>
         <div class="operator-actions-inline">
@@ -39,29 +40,16 @@
         </div>
         <div class="operator-runtime-guidance" role="note">
           System is diagnostic-only. Project lifecycle changes are Analyst-owned; stopping the project
-          does not shut down the server. Cockpit shows current runtime and activation ownership;
-          System &gt; Errors is the durable error surface.
+          does not shut down the server. Cockpit shows current runtime and activation ownership.
         </div>
       </div>
-    </section>
-
-    <section class="debug-section">
-      <div class="debug-section-header operator-header">
-        <div>
-          <h4 class="debug-section-title">Actionable runtime issues</h4>
-          <p class="operator-subtitle">
-            Durable command, runtime precondition, activation, and actionable-error evidence is
-            reported in System &gt; Errors with next-action guidance where available.
-          </p>
-        </div>
-      </div>
-      <ViewState state="empty" title="Open System > Errors for durable runtime issues." />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { DeepReadonly } from 'vue';
+import { RouterLink } from 'vue-router';
 import type { RuntimeStatusResponse } from '../../api/types';
 import { statusForRuntimeStatus } from '../../utils/status';
 import { formatTimestamp } from '../../utils/timestamp';
@@ -84,6 +72,13 @@ const emit = defineEmits<{ refresh: [] }>();
 </script>
 
 <style scoped>
+.operator-subtitle a {
+  color: var(--accent-2);
+}
+.operator-subtitle a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
 .dg-value.mono,
 .mono {
   font-family: 'SF Mono', monospace;

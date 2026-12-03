@@ -93,7 +93,29 @@ const systemSectionResources = [
   'GET /api/debug/errors',
   'GET /api/agents',
   'GET /api/mcp/tools',
+  'GET /api/control-actions',
 ] as const;
+
+async function expectSystemStripFits(strip: Locator) {
+  const buttons = strip.getByRole('button');
+  await expect(buttons).toHaveCount(12);
+  for (const button of await buttons.all()) await expect(button).toBeVisible();
+  const fit = await strip.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return {
+      stripFitsViewport: bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth,
+      overflow: element.scrollWidth - element.clientWidth,
+      clippedLabels: Array.from(element.querySelectorAll('button')).flatMap(button => {
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        return left < bounds.left || right > bounds.right || top < bounds.top || bottom > bounds.bottom ||
+          button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight
+          ? [button.textContent?.trim()]
+          : [];
+      }),
+    };
+  });
+  expect(fit).toEqual({ stripFitsViewport: true, overflow: 0, clippedLabels: [] });
+}
 
 type BrowserRouterState = {
   locationPath: string;
@@ -169,14 +191,28 @@ test('production browser directly loads System and preserves section-owned resou
   await installOperatorWebSocketShim(page);
   const rest = await installOperatorRestRoutes(page);
 
-  const beforeDefaultSystem = new Map(systemSectionResources.map((key) => [key, rest.counts.get(key) ?? 0]));
+  const system = page.getByTestId('route-system');
+  const strip = system.getByRole('tablist', { name: 'System sections' });
+  const sectionButton = (name: string) => strip.getByRole('button', { name, exact: true });
+  const snapshotReads = () => new Map(systemSectionResources.map((key) => [key, rest.counts.get(key) ?? 0]));
+  const expectSectionReads = (before: ReturnType<typeof snapshotReads>, section: string, selectedResource?: typeof systemSectionResources[number]) => {
+    for (const key of systemSectionResources) {
+      const expected = before.get(key)! + (key === selectedResource ? 1 : 0);
+      expect(rest.counts.get(key) ?? 0, `${section} request ownership for ${key}`).toBe(expected);
+    }
+  };
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const beforeDefaultSystem = snapshotReads();
   await waitForRuntimePair(page, () => page.goto('/system', { waitUntil: 'networkidle' }));
-  await expect(page.getByTestId('route-system')).toContainText(/Runtime State|Runtime observation/i);
+  await expect(page).toHaveURL('/system');
+  await expect(sectionButton('State')).toHaveAttribute('aria-pressed', 'true');
+  await expect(system.getByRole('heading', { name: 'Runtime State', exact: true })).toBeVisible();
   await expect(page.getByTestId('debug-oversight-state')).toContainText(/Project Oversight|waiting|agent:oversight:global/i);
-  await expect(page.locator('.system-sections > .system-section-button')).toHaveText([
+  await expect(strip.getByRole('button')).toHaveText([
     'State',
-    'Operator observation',
-    'Participants',
+    'Runtime diagnostics',
+    'Agent sessions',
     'Errors',
     'Events',
     'Processes',
@@ -184,25 +220,36 @@ test('production browser directly loads System and preserves section-owned resou
     'Provider availability',
     'Configuration',
     'Installed workflows',
-    'Actions',
+    'Control history',
     'Doctor',
   ]);
-  for (const key of systemSectionResources) expect(rest.counts.get(key) ?? 0, `${key} hidden on default System`).toBe(beforeDefaultSystem.get(key));
+  await expectSystemStripFits(strip);
+  expectSectionReads(beforeDefaultSystem, 'State');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectSystemStripFits(strip);
+  const beforeHistory = snapshotReads();
+  await sectionButton('Control history').click();
+  await expect(page).toHaveURL('/system?section=actions');
+  await expect(sectionButton('Control history')).toHaveAttribute('aria-pressed', 'true');
+  const historyPanel = system.getByTestId('system-actions');
+  await expect(historyPanel.getByText('No settled control actions retained', { exact: true })).toBeVisible();
+  await expect(historyPanel).toContainText('Missing audit evidence proves neither that no action happened nor permission to repeat one.');
+  expectSectionReads(beforeHistory, 'Control history', 'GET /api/control-actions');
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   const selectedSystemSections = [
     { section: 'errors', label: 'Errors', resource: 'GET /api/debug/errors', bodyText: 'Synthetic provider failure redacted' },
-    { section: 'participants', label: 'Participants', resource: 'GET /api/agents', bodyText: 'agent:oversight:global' },
+    { section: 'participants', label: 'Agent sessions', resource: 'GET /api/agents', bodyText: 'agent:oversight:global' },
     { section: 'mcp', label: 'MCP', resource: 'GET /api/mcp/tools', bodyText: 'filesystem' },
   ] as const;
   for (const selected of selectedSystemSections) {
-    const before = new Map(systemSectionResources.map((key) => [key, rest.counts.get(key) ?? 0]));
-    await waitForRuntimePair(page, () => page.goto(`/system?section=${selected.section}`, { waitUntil: 'networkidle' }));
-    await expect(page.getByRole('button', { name: selected.label, exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('route-system')).toContainText(selected.bodyText);
-    for (const key of systemSectionResources) {
-      const expected = (before.get(key) ?? 0) + (key === selected.resource ? 1 : 0);
-      expect(rest.counts.get(key) ?? 0, `${selected.label} section request ownership for ${key}`).toBe(expected);
-    }
+    const before = snapshotReads();
+    const path = `/system?section=${selected.section}`;
+    await waitForRuntimePair(page, () => page.goto(path, { waitUntil: 'networkidle' }));
+    await expect(page).toHaveURL(path);
+    await expect(sectionButton(selected.label)).toHaveAttribute('aria-pressed', 'true');
+    await expect(system).toContainText(selected.bodyText);
     if (selected.section === 'errors') {
       const errorGroup = page.locator('.error-source-group').filter({ has: page.getByRole('heading', { level: 4, name: 'planner-smoke (1)', exact: true }) });
       await expect(errorGroup).toHaveCount(1);
@@ -214,8 +261,45 @@ test('production browser directly loads System and preserves section-owned resou
       const detailText = await detailCode.textContent();
       expect(detailText).not.toBeNull();
       expect(JSON.parse(detailText as string)).toEqual({ phase: 'planner-smoke', error_message: 'Synthetic provider failure redacted' });
+    } else if (selected.section === 'participants') {
+      const sessionId = selected.bodyText;
+      const conversationKey = `GET /api/agents/${encodeURIComponent(sessionId)}/conversation`;
+      const beforeConversation = rest.counts.get(conversationKey) ?? 0;
+      const inventory = system.getByRole('complementary', { name: 'Persisted agent sessions' });
+      await inventory.getByRole('button', { name: /agent:oversight:global/ }).click();
+      const detail = system.locator(`.agent-debug-detail[data-session-id="${sessionId}"][data-detail-kind="conversation"]`);
+      await expect(detail.getByText('Synthetic agent transcript.', { exact: true })).toBeVisible();
+      expect(rest.counts.get(conversationKey)).toBe(beforeConversation + 1);
     }
+    expectSectionReads(before, selected.label, selected.resource);
   }
+
+  const beforeDiagnostics = snapshotReads();
+  await waitForRuntimePair(page, () => page.goto('/system?section=operator', { waitUntil: 'networkidle' }));
+  await expect(page).toHaveURL('/system?section=operator');
+  await expect(sectionButton('Runtime diagnostics')).toHaveAttribute('aria-pressed', 'true');
+  const diagnosticsHeading = system.getByRole('heading', { name: 'Runtime Diagnostics', exact: true });
+  await expect(diagnosticsHeading).toBeVisible();
+  const errorsLink = system.getByRole('link', { name: 'System > Errors', exact: true });
+  await expect(errorsLink).toHaveCount(1);
+  await expect(errorsLink).toHaveAttribute('href', '/system?section=errors');
+  await sectionButton('Doctor').focus();
+  await page.keyboard.press('Tab');
+  await expect(errorsLink).toBeFocused();
+  await expect(errorsLink).toHaveCSS('outline-style', 'solid');
+  expectSectionReads(beforeDiagnostics, 'Runtime diagnostics');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/system?section=errors');
+  await expect(sectionButton('Errors')).toHaveAttribute('aria-pressed', 'true');
+  await expect(system.getByText('Synthetic provider failure redacted', { exact: true })).toBeVisible();
+  expectSectionReads(beforeDiagnostics, 'Errors from diagnostics', 'GET /api/debug/errors');
+  const beforeBack = snapshotReads();
+  await page.goBack();
+  await expect(page).toHaveURL('/system?section=operator');
+  await expect(sectionButton('Runtime diagnostics')).toHaveAttribute('aria-pressed', 'true');
+  await expect(diagnosticsHeading).toBeVisible();
+  await expect(errorsLink).toBeVisible();
+  expectSectionReads(beforeBack, 'Back to runtime diagnostics');
 
   await waitForRuntimePair(page, () => page.goto('/system?section=workflows', { waitUntil: 'networkidle' }));
   await expect(page.getByTestId('debug-graphs-tab')).toContainText('Compiled Workflow Graphs');

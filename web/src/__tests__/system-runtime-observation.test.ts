@@ -55,7 +55,7 @@ it('routes real accepted status to both diagnostics, independently of auxiliary 
   const retryState = () => panel().findAll('button').find((button) => button.text() === 'Retry runtime observation')!;
   expect(panel().text()).toContain('Runtime state not loaded.');
   expect(panel().text()).not.toContain('Current Card:');
-  await section('Operator observation');
+  await section('Runtime diagnostics');
   expect(wrapper.text()).toContain('Runtime state not loaded.');
   expect(wrapper.text()).not.toContain('Current Card:');
   await section('State');
@@ -92,7 +92,7 @@ it('routes real accepted status to both diagnostics, independently of auxiliary 
   const retainedAt = formatTimestamp(runtime.lastFetchedAt);
   expect(panel().text()).toContain(`Last observed ${retainedAt}`);
   expect(mainGrid().text()).toContain('Status:running');
-  await section('Operator observation');
+  await section('Runtime diagnostics');
   expect(wrapper.get('.operator-runtime-card').text()).toContain(`Last observed ${retainedAt}`);
   expect(wrapper.get('.operator-runtime-summary').text()).toMatch(/Status:\s*Running.*Current Card:card-b/i);
   expect(wrapper.text()).not.toContain('No live runtime');
@@ -117,7 +117,7 @@ it('routes real accepted status to both diagnostics, independently of auxiliary 
   expect(mainGrid().text()).toContain('Current Card:none');
   expect(mainGrid().text()).toContain('PID:1357');
   expect(mainGrid().find('a').exists()).toBe(false);
-  await section('Operator observation');
+  await section('Runtime diagnostics');
   expect(wrapper.get('.operator-runtime-summary').text()).toMatch(/Status:\s*Stopped.*Current Card:none/i);
   wrapper.unmount();
 });
