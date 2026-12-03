@@ -611,9 +611,12 @@ protocol output; HTTP has no process association. Registration/removal show reco
 facts, not inferred later lifetime. No topology editor or lifetime timeline is added.
 
 **F31 — Must — Recorded errors.** Reach available recorded runtime and failed-tool/MCP
-error evidence, retaining supplied time, identity, and safe diagnostic text. Check an
-activation rejection distinct from a card failure; the explanation must not depend on
-exception stacks or a fictitious durable runtime-status history.
+error evidence, retaining event time, identity, and safe diagnostic text. See advice
+recorded with an actionable error without mistaking it for permission to perform or
+repeat a control. Tell when the displayed evidence was last read, separately from
+when each event occurred, and request a fresh read when needed. Distinguish a
+recorded activation rejection from a card failure; the explanation must not depend
+on exception stacks or a fictitious durable runtime-status history.
 
 **F32 — Should — Routing availability.** Inspect configured candidates and current
 process-local routing availability, distinguishing recorded cooling/blocking state from

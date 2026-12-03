@@ -4,7 +4,7 @@ import { projectErrorRecord, selectErrorsBySource, selectRuntimeStatusLabel, sel
 
 const timestamp = '2026-01-01T00:00:00.000Z';
 const diagnostic = { id: 'event-diagnostic', kind: 'runtime_diagnostic', timestamp, card_id: 'card-a', goal_id: 'project', phase: 'execute', error_message: 'token=ordinary-debug-canary' } as const satisfies DebugErrorRecord;
-const actionable = { id: 'event-actionable', kind: 'runtime_actionable_error', timestamp, actionable_error: { code: 'blocked', message: 'act now', nextAction: 'retry', cardId: 'card-a' } } as const satisfies DebugErrorRecord;
+const actionable = { id: 'event-actionable', kind: 'runtime_actionable_error', timestamp, actionable_error: { code: 'invalid_enum_value', message: 'Invalid mode', nextAction: '  Inspect `mode`.\nCompare the recorded value.  ', cardId: 'card-a', currentState: { field: 'mode', value: { projected: ['example'] } } } } as const satisfies DebugErrorRecord;
 const mcpFailure = { id: 'event-mcp', kind: 'mcp_tool_invocation', timestamp, server: 'tools', tool: 'inspect', success: false, duration_ms: 10, error: 'tool failed' } as const satisfies DebugErrorRecord;
 
 function process(overrides: Partial<ProcessView>): ProcessView {
@@ -16,12 +16,23 @@ describe('debug-read-model', () => {
     const projected = [diagnostic, actionable, mcpFailure].map(projectErrorRecord);
     expect(projected[0]).toMatchObject({ id: diagnostic.id, source: 'card-a', type: 'execute', severity: 'error' });
     expect(projected[0]!.message).toBe(diagnostic.error_message);
+    expect(projected[0]).not.toHaveProperty('recordedNextAction');
     expect(JSON.parse(projected[0]!.details!)).toEqual({
       card_id: 'card-a', goal_id: 'project', phase: 'execute', error_message: diagnostic.error_message,
     });
-    expect(projected[1]).toMatchObject({ source: 'card-a', message: 'act now', type: 'runtime_actionable_error' });
+    expect(projected[1]).toEqual({
+      id: actionable.id,
+      source: 'card-a',
+      type: 'runtime_actionable_error',
+      severity: 'error',
+      message: 'Invalid mode',
+      recordedNextAction: actionable.actionable_error.nextAction,
+      details: JSON.stringify({ actionable_error: actionable.actionable_error }, null, 2),
+      timestamp,
+    });
     expect(projected[2]).toMatchObject({ source: 'mcp:tools', message: 'tool failed', type: 'mcp_tool_invocation' });
-    expect(selectErrorsBySource(projected).get('card-a')).toHaveLength(2);
+    expect(projected[2]).not.toHaveProperty('recordedNextAction');
+    expect(selectErrorsBySource(projected).get('card-a')).toEqual(projected.slice(0, 2));
   });
 
   it('projects process ordering', () => {

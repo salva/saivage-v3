@@ -1468,12 +1468,30 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 - **Runtime diagnostics** is read-only. Cockpit shows current runtime and
   activation ownership. A single inline, keyboard-operable **System > Errors**
   link targets `/system?section=errors` and is available even without a runtime
-  snapshot. Errors shows durable command, precondition, activation, and
-  actionable-error evidence, with next-action guidance where available. Opening
-  **Runtime diagnostics** does not read Errors; navigation to **Errors** uses
-  that section's ordinary read trigger. Ask the Analyst to run, pause, resume,
-  or stop the project; project Stop does not shut down the server or replace
-  the distinct confirmed Restart Server action.
+  snapshot. Opening **Runtime diagnostics** does not read Errors; its
+  **Refresh** updates only the shared runtime observation. The link opens the
+  separate Errors reader. Ask the Analyst to run, pause, resume, or stop the
+  project; project Stop does not shut down the server or replace the distinct
+  confirmed Restart Server action.
+- **Errors** shows available qualifying diagnostic, actionable-error, and
+  failed MCP invocation rows, not a row for every failure. Recorded
+  direct-handler rejections are in **Events**, not **Errors**. Only
+  `runtime_actionable_error` rows display **Recorded next action**: the literal
+  projected `actionable_error.nextAction` text between the message and the
+  unchanged copyable projected JSON. Diagnostics and failed MCP invocations are
+  incident evidence, not guidance carriers. Recorded advice is not present
+  authority to perform or repeat a control.
+- Selecting or re-entering **Errors** and activating its native **Refresh**
+  button use the same request owner and make one
+  `GET /api/debug/errors` per trigger, with no additional runtime or hidden-section
+  requests. The GET follows the existing `operator-session` policy:
+  authentication is required when enabled and not required in auth-disabled mode.
+  **Refresh** is disabled while pending and available after success
+  or failure. **Last successful read** shows the absolute browser-local receipt
+  time of the currently accepted response, including an empty result. It is not
+  a server freshness indicator; each row shows its own **Event time** separately.
+  Loading and failure hide previous rows, any previous empty-result verdict,
+  and the prior receipt time.
 - **Agent sessions** lists global and cross-card sessions. The selection uses
   the exact session ID, not the agent display name. The detail is keyed by
   that ID and the selected reader: **Conversation** or **Provider exchange metadata**.

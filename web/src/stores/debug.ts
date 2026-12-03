@@ -41,6 +41,7 @@ export const useDebugStore = defineStore('debug', () => {
   const errorsRequest = createOwnedFetch();
   const errorsLoading = errorsRequest.pending;
   const errorsError = ref<string | null>(null);
+  const errorsObservedAt = ref<string | null>(null);
 
   const processes = ref<ProcessView[]>([]);
   const processesRequest = createOwnedFetch();
@@ -69,6 +70,7 @@ export const useDebugStore = defineStore('debug', () => {
     errorsError.value = null;
     await errorsRequest.run(getDebugErrors, (response: DebugErrorsResponse) => {
       errors.value = response.errors;
+      errorsObservedAt.value = new Date().toISOString();
     }, (err) => {
       const msg = err instanceof OperatorApiError ? err.message : 'Failed to fetch debug errors';
       errorsError.value = msg;
@@ -147,6 +149,7 @@ export const useDebugStore = defineStore('debug', () => {
     errorsTotal: readonly(computed(() => projectedErrors.value.length)),
     errorsLoading: readonly(errorsLoading),
     errorsError: readonly(errorsError),
+    errorsObservedAt: readonly(errorsObservedAt),
     processes: readonly(processes),
     processesLoading: readonly(processesLoading),
     processesError: readonly(processesError),

@@ -2194,7 +2194,10 @@ Cards, graph, directory, inventory and conversation owners keep separate contrac
 Current-card orientation is an independent last-known detail plus runtime-admission
 observation, no atomic synchronization/polling. SystemView owns sections/requests/
 membership lease; panels present typed events, hidden sections own no automatic work.
-Errors selected-only, Doctor manual, MCP no polling, Events explicit refresh/pages.
+Errors selection/re-entry and explicit Refresh use the same store request owner
+and `GET /api/debug/errors`; the store stamps browser receipt time only on accepted
+success, including an empty response. Doctor manual, MCP no polling, Events
+explicit refresh/pages.
 
 Files owns route selection/listing/preview lifetime separately; reconnect joins pending
 route resolution, then represented listing/preview, never default-root replacement.

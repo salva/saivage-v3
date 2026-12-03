@@ -5,15 +5,40 @@ import ErrorsPanel from '../components/debug/ErrorsPanel.vue';
 import ConfigurationPanel from '../components/system/ConfigurationPanel.vue';
 import { useSystemResourcesStore } from '../stores/systemResources';
 import { projectErrorRecord } from '../stores/debug-read-model';
+import { formatTimestamp } from '../utils/timestamp';
 
 describe('dedicated JSON inspectors', () => {
-  it('highlights existing redacted error details but keeps message prose literal', () => {
-    const error = projectErrorRecord({ kind: 'runtime_diagnostic', id: 'synthetic-error', timestamp: '2026-10-07T00:00:00Z', phase: 'plan', error_message: '{"message":"literal prose"}', card_id: 'project' });
-    const wrapper = mount(ErrorsPanel, { props: { errorsLoading: false, errorsError: null, errorsTotal: 1, errors: [error], errorSourceEntries: [{ source: error.source, errors: [error] }] } });
+  it('renders recorded advice and message literally while preserving the formatted JSON copy source', async ({ onTestFinished }) => {
+    const recordedAdvice = '<a href="/system">Inspect logs</a>\n**Do not retry yet.**';
+    const error = projectErrorRecord({
+      kind: 'runtime_actionable_error',
+      id: 'synthetic-error',
+      timestamp: '2026-10-07T00:00:00Z',
+      actionable_error: { code: 'blocked', message: '{"message":"literal prose"}', nextAction: recordedAdvice },
+    });
+    const errorsObservedAt = '2026-10-08T11:30:45.123Z';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const wrapper = mount(ErrorsPanel, { props: { errorsLoading: false, errorsError: null, errorsObservedAt, errorsTotal: 1, errors: [error], errorSourceEntries: [{ source: error.source, errors: [error] }] } });
     expect(wrapper.get('code').element.textContent).toBe(error.details);
-    expect(wrapper.get('.json-token-key').text()).toBe('"phase"');
+    expect(wrapper.get('.json-token-key').text()).toBe('"actionable_error"');
     expect(wrapper.get('.error-message').text()).toBe(error.message);
     expect(wrapper.get('.error-message').find('.json-text').exists()).toBe(false);
+    const advice = wrapper.get('.error-item > .error-next-action');
+    expect(advice.text()).toBe(`Recorded next action: ${recordedAdvice}`);
+    expect(advice.get('strong').text()).toBe('Recorded next action:');
+    expect(advice.get('span').element.textContent).toBe(recordedAdvice);
+    expect(advice.find('a, button, code').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Recorded advice is not permission to perform or repeat a control action.');
+
+    expect(wrapper.get('.errors-observation').text()).toBe(`Last successful read: ${formatTimestamp(errorsObservedAt)}`);
+    expect(wrapper.get('.errors-observation time').attributes('datetime')).toBe(errorsObservedAt);
+    expect(wrapper.get('.error-time').text()).toBe(`Event time: ${formatTimestamp(error.timestamp)}`);
+    expect(wrapper.get('.error-time time').attributes('datetime')).toBe(error.timestamp);
+
+    await wrapper.get('button.code-block__copy').trigger('click');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(error.details);
   });
 
   it('retains the initially open read-only configuration disclosure and producer formatting', () => {

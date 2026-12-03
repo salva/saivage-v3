@@ -188,10 +188,15 @@ In **System**, choose the reader that matches your question:
 - **Agent sessions** lists global and card sessions. Select the exact session ID,
   then choose **Conversation** or **Provider exchange metadata**.
 - **Runtime diagnostics** shows the runtime status and current-card selection
-  from the same observation as **State**. Use **Refresh** to request a new
-  observation. Follow its **System > Errors** link for durable command,
-  precondition, activation, and actionable-error evidence, with next-action
-  guidance where available. Cockpit shows current runtime and activation ownership.
+  from the same observation as **State**. Its **Refresh** updates only that
+  runtime observation. Cockpit shows current runtime and activation ownership.
+  Follow the **System > Errors** link to read available diagnostic, actionable
+  error, and failed MCP invocation rows. Look in **Events** for recorded
+  direct-handler rejections; a missing row does not rule out a failure.
+  **Recorded next action** is advice captured with an actionable error, not
+  permission to perform or repeat a control. In **Errors**, **Last successful read**
+  tells you when your browser received the displayed result; **Event time** tells
+  you when the row's event occurred. Use the **Refresh** in **Errors** to read it again.
 
 Other System sections, including **Processes**, **MCP**, **Provider availability**,
 and **Configuration**, offer separate observations. **Installed workflows** shows

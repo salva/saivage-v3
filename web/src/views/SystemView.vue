@@ -57,9 +57,11 @@
         v-if="activeSection === 'errors'"
         :errors-loading="errorsLoading"
         :errors-error="errorsError"
+        :errors-observed-at="errorsObservedAt"
         :errors-total="errorsTotal"
         :errors="errors"
         :error-source-entries="errorSourceEntries"
+        @refresh="refreshErrors"
       />
       <ProcessesPanel
         v-if="activeSection === 'processes'"
@@ -176,6 +178,7 @@ const {
   errorsTotal,
   errorsLoading,
   errorsError,
+  errorsObservedAt,
   processesLoading,
   processesError,
   doctorStatus,
@@ -282,6 +285,9 @@ async function refreshOperatorControl(): Promise<void> {
 async function refreshAgents(): Promise<void> {
   await agentStore.fetchSessions().catch(() => {});
 }
+async function refreshErrors(): Promise<void> {
+  await debugStore.fetchErrors().catch(() => {});
+}
 function selectAgentSession(sessionId: ConversationSessionId): void {
   explicitAgentSessionId.value = sessionId;
 }
@@ -307,7 +313,7 @@ function fetchDoctor(): void {
 watch(
   activeSection,
   (section) => {
-    if (section === 'errors') debugStore.fetchErrors().catch(() => {});
+    if (section === 'errors') void refreshErrors();
     else if (section === 'processes') debugStore.fetchProcesses().catch(() => {});
     else if (section === 'workflows' && graphs.value === null) debugStore.fetchGraphs().catch(() => {});
     else if (section === 'mcp') mcpStore.fetchMcpData().catch(() => {});

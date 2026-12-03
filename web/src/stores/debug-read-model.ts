@@ -10,6 +10,7 @@ export interface DebugErrorItem {
   type: string;
   severity: 'info' | 'warning' | 'error';
   message: string;
+  recordedNextAction?: string;
   details?: string;
   timestamp: string;
 }
@@ -37,6 +38,9 @@ export function projectErrorRecord(error: DebugErrorRecord): DebugErrorItem {
     type: error.kind === 'runtime_diagnostic' ? error.phase ?? error.kind : error.kind,
     severity: getEventSeverity(error.kind),
     message,
+    ...(error.kind === 'runtime_actionable_error'
+      ? { recordedNextAction: error.actionable_error.nextAction }
+      : {}),
     details: serializedDetails(details),
     timestamp: error.timestamp,
   };

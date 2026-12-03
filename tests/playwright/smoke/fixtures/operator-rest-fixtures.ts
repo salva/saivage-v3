@@ -61,6 +61,17 @@ export const cardRecords = [
 ];
 const cardDetail = parseOperatorResponse('cards.get', 200, { card });
 const recordList = parseOperatorResponse('cards.records.list', 200, { card_id:smokeCardId,records:cardRecords });
+export const smokeActionableError = {
+  id: 'err-playwright-2',
+  kind: 'runtime_actionable_error',
+  timestamp: now,
+  actionable_error: {
+    code: 'contract_response_violation',
+    message: 'Synthetic handler response violation',
+    nextAction: 'Inspect the declared response shape before changing the handler.',
+    currentState: { operation: 'debug.graphs', statusCode: 200, failureCode: 'synthetic' },
+  },
+} as const;
 const debugErrors = parseOperatorResponse('debug.errors', 200, {
   errors: [{
     id: 'err-playwright-1',
@@ -68,8 +79,8 @@ const debugErrors = parseOperatorResponse('debug.errors', 200, {
     error_message: 'Synthetic provider failure redacted',
     phase: 'planner-smoke',
     timestamp: now,
-  }],
-  total: 1,
+  }, smokeActionableError],
+  total: 2,
 });
 const codeDebugGraph = {
     card_type: 'code', notification_recipient: 'executor', permitted_child_types: [],

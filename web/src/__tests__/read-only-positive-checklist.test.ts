@@ -27,6 +27,7 @@ import debugAgentDetailSource from '../components/agents/DebugAgentDetail.vue?ra
 import analystChatPanelSource from '../components/chat/AnalystChatPanel.vue?raw';
 import agentTimelineSource from '../composables/useAgentTimeline.ts?raw';
 import CodeBlock from '../components/content/CodeBlock.vue';
+import ErrorsPanel from '../components/debug/ErrorsPanel.vue';
 import routerSource from '../router.ts?raw';
 import appShellSource from '../components/layout/AppShell.vue?raw';
 
@@ -53,6 +54,62 @@ const removedMutationTokens = new RegExp([
 ].join('|'));
 
 describe('read-only positive checklist', () => {
+  it('offers Errors refresh without exposing retained observations during a pending or failed read', async () => {
+    const prior = {
+      id: 'synthetic-diagnostic',
+      source: 'runtime',
+      type: 'runtime_diagnostic',
+      severity: 'error' as const,
+      message: 'Retained synthetic failure',
+      details: '{ "source": "synthetic" }',
+      timestamp: '2026-10-07T00:00:00Z',
+    };
+    const wrapper = mount(ErrorsPanel, { props: {
+      errorsLoading: true,
+      errorsError: null,
+      errorsObservedAt: null,
+      errorsTotal: 0,
+      errors: [],
+      errorSourceEntries: [],
+    } });
+    const expectHiddenObservation = () => {
+      expect(wrapper.text()).not.toContain('Last successful read');
+      expect(wrapper.text()).not.toContain('No errors recorded.');
+      expect(wrapper.text()).not.toContain(prior.message);
+      expect(wrapper.find('code').exists()).toBe(false);
+    };
+    expect(wrapper.text()).toContain('Loading errors...');
+    expectHiddenObservation();
+
+    const observedAt = '2026-10-08T11:30:45.123Z';
+    await wrapper.setProps({
+      errorsObservedAt: observedAt,
+      errorsTotal: 1,
+      errors: [prior],
+      errorSourceEntries: [{ source: prior.source, errors: [prior] }],
+    });
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined();
+    expectHiddenObservation();
+
+    await wrapper.setProps({ errorsLoading: false, errorsError: 'Unauthorized' });
+    expect(wrapper.text()).toContain('Failed to load');
+    expect(wrapper.text()).toContain('Unauthorized');
+    expectHiddenObservation();
+    const refresh = wrapper.get('button');
+    expect(refresh.text()).toBe('Refresh');
+    expect(refresh.attributes('disabled')).toBeUndefined();
+    await refresh.trigger('click');
+    expect(wrapper.emitted('refresh')).toEqual([[]]);
+
+    await wrapper.setProps({ errorsError: null, errorsTotal: 0, errors: [], errorSourceEntries: [] });
+    expect(wrapper.text()).toContain('No errors recorded.');
+    expect(wrapper.text()).toContain('Last successful read');
+    expect(wrapper.get('time').attributes('datetime')).toBe(observedAt);
+    expect(refresh.attributes('disabled')).toBeUndefined();
+    expect(wrapper.findAll('button')).toHaveLength(1);
+    expect(wrapper.find('a').exists()).toBe(false);
+  });
+
   it('keeps representative passive controls on each operator surface', () => {
     const surfaces = [
       cockpitViewSource,

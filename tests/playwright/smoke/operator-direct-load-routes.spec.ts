@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { installOperatorRestRoutes, workflowRouteDebugGraphs } from './fixtures/operator-rest-fixtures.js';
+import { installOperatorRestRoutes, smokeActionableError, workflowRouteDebugGraphs } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation, waitForRuntimePair } from './fixtures/operator-preview-sync.js';
 
@@ -261,6 +261,39 @@ test('production browser directly loads System and preserves section-owned resou
       const detailText = await detailCode.textContent();
       expect(detailText).not.toBeNull();
       expect(JSON.parse(detailText as string)).toEqual({ phase: 'planner-smoke', error_message: 'Synthetic provider failure redacted' });
+      await expect(errorItem.locator('.error-next-action')).toHaveCount(0);
+
+      const actionable = system.locator('.error-item').filter({ has: page.getByText(smokeActionableError.actionable_error.message, { exact: true }) });
+      await expect(actionable.locator(':scope > .error-next-action')).toHaveText(`Recorded next action: ${smokeActionableError.actionable_error.nextAction}`);
+      const eventLabel = actionable.locator('.error-time');
+      await expect(eventLabel).toContainText('Event time:');
+      await expect(eventLabel.locator('time')).toHaveAttribute('datetime', smokeActionableError.timestamp);
+      const readLabel = system.locator('.errors-observation');
+      await expect(readLabel).toContainText('Last successful read:');
+      const readTime = readLabel.locator('time');
+      await expect(readTime).toBeVisible();
+      await expect(readTime).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      await expect(readTime).not.toHaveAttribute('datetime', smokeActionableError.timestamp);
+      expectSectionReads(before, selected.label, selected.resource);
+
+      const refresh = system.getByRole('button', { name: 'Refresh', exact: true });
+      await refresh.focus();
+      await expect(refresh).toBeFocused();
+      await expect(refresh).toBeEnabled();
+      const beforeRefresh = new Map(rest.counts);
+      const [response] = await Promise.all([
+        page.waitForResponse((response) =>
+          response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/debug/errors',
+        ),
+        page.keyboard.press('Enter'),
+      ]);
+      expect(response.status()).toBe(200);
+      await expect(readLabel).toBeVisible();
+      await expect(refresh).toBeEnabled();
+      await expect(actionable).toBeVisible();
+      const expected = new Map(beforeRefresh);
+      expected.set(selected.resource, beforeRefresh.get(selected.resource)! + 1);
+      expect(rest.counts).toEqual(expected);
     } else if (selected.section === 'participants') {
       const sessionId = selected.bodyText;
       const conversationKey = `GET /api/agents/${encodeURIComponent(sessionId)}/conversation`;
@@ -271,7 +304,7 @@ test('production browser directly loads System and preserves section-owned resou
       await expect(detail.getByText('Synthetic agent transcript.', { exact: true })).toBeVisible();
       expect(rest.counts.get(conversationKey)).toBe(beforeConversation + 1);
     }
-    expectSectionReads(before, selected.label, selected.resource);
+    if (selected.section !== 'errors') expectSectionReads(before, selected.label, selected.resource);
   }
 
   const beforeDiagnostics = snapshotReads();
