@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { nextTick } from 'vue';
@@ -36,6 +36,37 @@ vi.mock('../../stores/sync', () => ({
 }));
 
 const now = '2026-09-28T10:00:00.000Z';
+const correctionSentence = 'Source correction required — the configured Executor reconstructs original work; this is not product acceptance.';
+const branchRef = 'refs/heads/saivage/card-a';
+const parent = { branch_ref: 'refs/heads/main', observed_tip: 'b'.repeat(40) };
+const nativeFacts: NonNullable<CardDetail['source']['facts']> & { kind: 'child' } = {
+  kind: 'child',
+  branch_ref: branchRef,
+  parent,
+  base_oid: 'a'.repeat(40),
+  observed_tip: 'c'.repeat(40),
+  candidate: null,
+  last_delivery: { child_tip: 'd'.repeat(40), parent_before: 'e'.repeat(40), parent_after: parent.observed_tip },
+  correction: null,
+};
+const stoppedLifecycle: CardDetail['lifecycle'] = { status: 'stopped', result: null, error: null, completed_at: null };
+const correctingCard = cardDetail('card-a', {
+  lifecycle: stoppedLifecycle,
+  source: {
+    mode: 'native',
+    facts: {
+      ...nativeFacts,
+      correction: {
+        branch_ref: branchRef,
+        base_oid: nativeFacts.base_oid,
+        original_tip: nativeFacts.observed_tip,
+        onto: parent,
+        retained_original_ref: 'refs/saivage/test/retained/card-a',
+        preserved_source: null,
+      },
+    },
+  },
+});
 const descriptors = [
   { name: 'mission-custom.md', format: 'markdown' as const, schema: 'mission.v1', bootstrap: true, current: { head_id:'11111111-1111-4111-8111-111111111111', revision: 5, current_url: 'record:///mission-custom.md?card=card-a', accepted_version_url: 'record:///mission-custom.md?card=card-a&v=2', state: 'open' as const, accepted_source_version: 2, draft_present: true } },
   { name: 'constraints.md', format: 'markdown' as const, schema: 'plain.v1', bootstrap: false, current: { head_id:'11111111-1111-4111-8111-111111111111', revision: 3, current_url: 'record:///constraints.md?card=card-a', accepted_version_url: 'record:///constraints.md?card=card-a&v=2', state: 'closed' as const, accepted_source_version: 2, draft_present: false } },
@@ -99,6 +130,15 @@ async function mountOverview(detail = cardDetail('card-a')) {
   return { wrapper, store };
 }
 
+function expectObjectiveCorrection(overview: Pick<DOMWrapper<Element>, 'get' | 'text'>): void {
+  const firstSection = overview.get(':scope > section:first-child');
+  expect(firstSection.attributes('data-testid')).toBe('overview-objective');
+  const correction = firstSection.get(':scope > p:last-child');
+  expect(correction.text()).toBe(correctionSentence);
+  expect(correction.isVisible()).toBe(true);
+  expect(overview.text().split(correctionSentence)).toHaveLength(2);
+}
+
 describe('work-first Overview clarity', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -114,6 +154,88 @@ describe('work-first Overview clarity', () => {
       if (name === 'source-notes.md') throw new OperatorApiError('cards.records.get', 500, { error: 'InternalServerError', message: 'Internal server error' });
       return acceptedArtifact(name, '# Review notes\nSubstantive observations only.', 1, 1);
     });
+  });
+
+  it('leads with the objective and keeps recorded source ownership separate from the lifecycle result', async () => {
+    const { wrapper } = await mountOverview();
+    const overview = wrapper.get('[data-testid="facet-overview"]');
+    expect(overview.findAll(':scope > section > h3').map((heading) => heading.text())).toEqual([
+      'Objective',
+      'Activity and participants',
+      'Recorded result and records',
+      'Source ownership',
+      'Problems and waiting',
+      'Parent and related work',
+    ]);
+
+    const source = overview.get('[data-testid="overview-source"]');
+    expect(source.text()).toContain('Agent-managed Git (native mode off)');
+    expect(source.text()).not.toContain('no initialized source selection yet');
+    expect(source.find('a').exists()).toBe(false);
+
+    await wrapper.setProps({ detail: cardDetail('card-a', { source: { mode: 'native', facts: null } }) });
+    expect(source.text()).toContain('Native Git');
+    expect(source.text()).toContain('This card has no initialized source selection yet.');
+    expect(source.text()).not.toContain('native mode off');
+    expect(source.find('a').exists()).toBe(false);
+    expect(overview.text()).not.toContain('Source correction required');
+
+    await wrapper.setProps({ detail: correctingCard });
+    expectObjectiveCorrection(overview);
+    expect(overview.get('[data-testid="overview-no-result"]').text()).toBe('No result recorded.');
+    expect(source.text()).toContain(`Private branch: ${branchRef}`);
+    expect(source.text()).toContain(`Observed tip: ${nativeFacts.observed_tip}`);
+    expect(source.text()).toContain(`Parent selection: ${parent.branch_ref} · ${parent.observed_tip}`);
+    expect(source.text()).toContain(`Last completed delivery: ${parent.observed_tip}`);
+    expect(source.get('details summary').text()).toBe('Recorded source selections');
+    const guidance = source.get(':scope > p.overview-muted');
+    expect(guidance.text()).toBe('Recorded selections are not live checkout verification. Stopped or queued does not prove source returned; inspect execution evidence for held or uncertain effects.');
+    expect(guidance.isVisible()).toBe(true);
+    const evidence = source.get('a');
+    expect(evidence.text()).toBe('Source execution evidence');
+    expect(evidence.attributes('href')).toBe('/cards/card-a?facet=executions');
+
+    await wrapper.setProps({ detail: cardDetail('card-a', { lifecycle: stoppedLifecycle, source: { mode: 'native', facts: nativeFacts } }) });
+    expect(overview.text()).not.toContain('Source correction required');
+    expect(evidence.isVisible()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('keeps the recorded correction visible while objective descriptors are pending or fail', async () => {
+    let rejectDescriptors!: (error: Error) => void;
+    api.listCardRecords.mockReturnValueOnce(new Promise<never>((_resolve, reject) => {
+      rejectDescriptors = reject;
+    }));
+    const { wrapper } = await mountOverview(correctingCard);
+    const overview = wrapper.get('[data-testid="facet-overview"]');
+    const objective = overview.get('[data-testid="overview-objective"]');
+    const state = objective.get('.view-state');
+    expect(state.text()).toContain('Loading objective source');
+    expect(state.isVisible()).toBe(true);
+    expectObjectiveCorrection(overview);
+
+    rejectDescriptors(new OperatorApiError('cards.records.list', 500, { error: 'InternalServerError', message: 'Internal server error' }));
+    await flushPromises();
+    const errorState = objective.get('.view-state');
+    expect(errorState.text()).toContain('Objective source unavailable');
+    expect(errorState.isVisible()).toBe(true);
+    expectObjectiveCorrection(overview);
+    wrapper.unmount();
+  });
+
+  it('keeps the recorded correction visible if the declared bootstrap record itself fails', async () => {
+    const getRecord = api.getCardRecord.getMockImplementation()!;
+    api.getCardRecord.mockImplementation(async (cardId: string, name: string) => {
+      if (name === 'mission-custom.md') throw new OperatorApiError('cards.records.get', 500, { error: 'InternalServerError', message: 'Internal server error' });
+      return getRecord(cardId, name);
+    });
+    const { wrapper } = await mountOverview(correctingCard);
+    const overview = wrapper.get('[data-testid="facet-overview"]');
+    const state = overview.get('[data-testid="overview-objective"] [data-record-name="mission-custom.md"] .view-state');
+    expect(state.text()).toContain('Could not load mission-custom.md');
+    expect(state.isVisible()).toBe(true);
+    expectObjectiveCorrection(overview);
+    wrapper.unmount();
   });
 
   it('renders custom sources in declaration order with truthful state, bounded plain text, and direct full content', async () => {

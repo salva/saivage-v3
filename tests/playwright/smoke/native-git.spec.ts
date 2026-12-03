@@ -128,9 +128,13 @@ for (const mode of ['delivery', 'correction', 'terminated'] as const) {
       };
       await seedTokenBeforeNavigation(page, 'synthetic-native-browser');
       await page.goto(`${origin}/cards/project`);
-      await expect(page.getByTestId('overview-source')).toContainText('Native Git');
-      await expect(page.getByTestId('overview-source')).toContainText(initial.observed_tip);
-      await page.goto(`${origin}/cards/project?facet=executions`);
+      const source = page.getByTestId('overview-source');
+      await expect(source).toContainText('Native Git');
+      await expect(source).toContainText(initial.observed_tip);
+      const sourceEvidence = source.getByRole('link', { name: 'Source execution evidence', exact: true });
+      await expect(sourceEvidence).toHaveAttribute('href', '/cards/project?facet=executions');
+      await sourceEvidence.click();
+      await expect(page).toHaveURL(`${origin}/cards/project?facet=executions`);
       await page.getByRole('button', { name: /Native Git commission.*native_started/ }).first().click();
       const detail = page.getByTestId('execution-detail');
       await expect(detail).toContainText('Initial project bootstrap (no activation)');
@@ -143,7 +147,9 @@ for (const mode of ['delivery', 'correction', 'terminated'] as const) {
       if (mode === 'correction') {
         await expect.poll(() => { if (failure) throw failure; return correctionEntered; }, { timeout: 120_000 }).toBe(true);
         await page.goto(`${origin}/cards/card-a`);
-        await expect(page.getByTestId('overview-source')).toContainText('Source correction required');
+        const objective = page.getByTestId('facet-overview').locator(':scope > section:first-child');
+        await expect(objective).toHaveAttribute('data-testid', 'overview-objective');
+        await expect(objective.getByText(/^Source correction required/)).toBeVisible();
         await expect(page.getByTestId('overview-participants')).toContainText('executor');
         await page.goto(`${origin}/agents/${encodeURIComponent('agent:executor:card-a')}`);
         await expect(page.locator('body')).toContainText('git-rebase-correction');

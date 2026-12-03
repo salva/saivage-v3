@@ -9,13 +9,18 @@ source availability does not establish deployment or release qualification.
 
 Card detail has required `source: { mode: 'native' | 'off', facts }`, where
 `facts` is the redacted current nullable card Git selection. Overview's **Source
-ownership** section shows mode, private branch/observed tip, parent selection,
-correction requirement and last completed delivery when present. Null facts under
-native mode mean no initialized selection yet, not OFF. Recorded selections are
-not live checkout verification or product acceptance. Stopped/queued status alone
-does not prove source returned. Execution evidence distinguishes bootstrap (no
-activation/session link), actual sequential commands and terminated commands with
-unknown effects; absent logical completion must never be presented as success.
+ownership** section shows mode. Null facts under native mode mean no initialized
+selection yet, not OFF. When facts are present, the section shows the private
+branch and observed tip, parent selection, last completed delivery when present,
+and the **Recorded source selections** disclosure. Recorded selections are not
+live checkout verification or product acceptance. Stopped/queued status alone
+does not prove source returned. Only when facts are present does the section
+direct readers to execution evidence for held or uncertain effects and show the
+**Source execution evidence** link. The link opens this card's **Executions**
+facet, not an individual command, and does not itself establish any effects.
+Execution evidence distinguishes bootstrap (no activation/session link), actual
+sequential commands and terminated commands with unknown effects; absent logical
+completion must never be presented as success.
 
 `checkpoint_source` displays a private source checkpoint and the observed branch/tip,
 explicitly not product acceptance. Refusal is not a successful checkpoint or delivery.
@@ -598,9 +603,18 @@ Malformed card routes make no detail request and share typed **Card not found**.
   scrollport. An unavailable card flow retains exact identity and its explicit
   warning rather than fabricating hierarchy or workflow context.
 - Overview is work-first, in this order: **Objective**, **Activity and
-  participants**, **Recorded result and records**, **Problems and waiting**,
-  then **Parent and related work**. Detailed workflow mechanics remain
-  available from the shared header rather than leading the reading order.
+  participants**, **Recorded result and records**, **Source ownership**,
+  **Problems and waiting**, then **Parent and related work**. **Source
+  ownership** appears whenever card detail is available, immediately after
+  **Recorded result and records**, even if there is no recorded result or
+  no records. A recorded non-null `correction` is the sole trigger for the
+  sentence “Source correction required — the configured Executor reconstructs
+  original work; this is not product acceptance.” Overview shows that sentence
+  once, at the end of **Objective**, outside the record preview and any
+  disclosure, even when the objective record is unavailable. It is not part
+  of the authored record and is not inferred from lifecycle, liveness, source
+  return, or acceptance. Detailed workflow mechanics remain available from the
+  shared header rather than leading the reading order.
 
 ### Request ownership and retained observations
 

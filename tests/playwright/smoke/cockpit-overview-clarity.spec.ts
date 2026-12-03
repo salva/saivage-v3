@@ -245,8 +245,13 @@ test('work-first Overview uses custom current sources without request fan-out at
   await page.goto(`/cards/${smokeCardId}`);
 
   const overview = page.getByTestId('facet-overview');
-  await expect(overview.getByRole('heading', { name: 'Objective' })).toBeVisible();
-  const objectivePreview = overview.locator(`[data-record-name="${objectiveName}"]`);
+  const firstSection = overview.locator(':scope > section:first-child');
+  await expect(firstSection.getByRole('heading', { name: 'Objective', exact: true })).toBeVisible();
+  const sourceAfterResults = overview.locator(':scope > [data-testid="overview-results-records"] + [data-testid="overview-source"]');
+  await expect(sourceAfterResults.getByRole('heading', { name: 'Source ownership', exact: true })).toBeVisible();
+  await expect(sourceAfterResults).toContainText('Agent-managed Git (native mode off)');
+  await expect(overview.getByText(/^Source correction required/)).toHaveCount(0);
+  const objectivePreview = firstSection.locator(`[data-record-name="${objectiveName}"]`);
   await expect(objectivePreview).toContainText(`From ${objectiveName}`);
   await expect(objectivePreview.getByTestId('record-source-state')).toHaveText('Draft for v3');
   await expect(objectivePreview.getByTestId('record-excerpt')).toContainText('Make the operator overview');
