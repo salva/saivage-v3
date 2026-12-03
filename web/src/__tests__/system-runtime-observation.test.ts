@@ -11,7 +11,7 @@ import { formatTimestamp } from '../utils/timestamp';
 import { hierarchyParent, hierarchyRecord, noCurrentRuntimeStatus, oversightSnapshot, runtimeStatusSnapshot, serverAvailability } from './cockpit/fixtures';
 
 vi.mock('../api/client', async (original) => ({
-  ...(await original<typeof import('../api/client')>()),
+  ...(await original<{ OperatorApiError: typeof OperatorApiError }>()),
   getRuntimeState: vi.fn(),
   getRuntimeStatus: vi.fn(),
   getCardChildren: vi.fn(),
