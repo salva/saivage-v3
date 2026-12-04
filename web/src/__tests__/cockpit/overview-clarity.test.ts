@@ -201,7 +201,7 @@ describe('work-first Overview clarity', () => {
     wrapper.unmount();
   });
 
-  it('keeps the recorded correction visible while objective descriptors are pending or fail', async () => {
+  it('keeps the recorded correction visible while objective descriptors load, fail, and recover on Retry', async () => {
     let rejectDescriptors!: (error: Error) => void;
     api.listCardRecords.mockReturnValueOnce(new Promise<never>((_resolve, reject) => {
       rejectDescriptors = reject;
@@ -219,6 +219,18 @@ describe('work-first Overview clarity', () => {
     const errorState = objective.get('.view-state');
     expect(errorState.text()).toContain('Objective source unavailable');
     expect(errorState.isVisible()).toBe(true);
+    expectObjectiveCorrection(overview);
+    expect(api.listCardRecords).toHaveBeenCalledTimes(1);
+    expect(api.getCardRecord).not.toHaveBeenCalled();
+
+    const retry = errorState.get('button');
+    expect(retry.text()).toBe('Retry');
+    await retry.trigger('click');
+    await flushPromises();
+    expect(api.listCardRecords).toHaveBeenCalledTimes(2);
+    expect(api.listCardRecords).toHaveBeenLastCalledWith('card-a', expect.any(AbortSignal));
+    expect(objective.text()).not.toContain('Objective source unavailable');
+    expect(objective.get('[data-testid="record-excerpt"]').text()).toContain('Draft objective');
     expectObjectiveCorrection(overview);
     wrapper.unmount();
   });

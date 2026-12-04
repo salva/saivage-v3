@@ -138,7 +138,8 @@ function recordVersionLink(name: string, version: number) {
 }
 
 function loadDeclarations(): void {
-  try { void cardStore.loadRecordDescriptors(props.cardId).catch(() => {}); } catch { /* selection not owned yet */ }
+  if (recordDescriptorsLoading.value) return;
+  void cardStore.loadRecordDescriptors(props.cardId);
 }
 
 function openScope(): void {

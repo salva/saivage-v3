@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
+import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../api/client', async (importOriginal) => ({
@@ -334,7 +335,7 @@ describe('CardStore exact card resources',()=>{
     expect(store.cardRecords[recordName]!.error).not.toBeNull();
   });
 
-  it('fences a selected-card load after pending descriptors before reading record content',async()=>{
+  it.each(['success', 'failure'])('fences a selected-card load after late descriptor %s',async(outcome)=>{
     const aDescriptors=deferred<{card_id:string;records:typeof descriptors}>();
     const bDescriptors=deferred<{card_id:string;records:typeof descriptors}>();
     vi.mocked(getCard).mockImplementation(async(id)=>({card:cardView(id)}));
@@ -342,12 +343,21 @@ describe('CardStore exact card resources',()=>{
     vi.mocked(getCardRecord).mockImplementation(async(cardId,name)=>content(cardId,name));
     const store=useCardStore();
     await store.fetchCardDetail(A);
+    const aSignal = vi.mocked(listCardRecords).mock.calls[0]![1]!;
     const abandonedLoad=store.loadCardRecords(A);
     await store.fetchCardDetail('card-b');
-    aDescriptors.resolve({card_id:A,records:descriptors});
+    const bSignal = vi.mocked(listCardRecords).mock.calls[1]![1]!;
+    expect(aSignal.aborted).toBe(true);
+    if (outcome === 'success') aDescriptors.resolve({card_id:A,records:descriptors});
+    else aDescriptors.reject(new Error('late card-a declarations failure'));
 
     await abandonedLoad;
     expect(getCardRecord).not.toHaveBeenCalled();
+    expect(store.recordDescriptors).toEqual([]);
+    expect(store.cardRecords).toEqual({});
+    expect(store.recordDescriptorsError).toBeNull();
+    expect(store.recordDescriptorsLoading).toBe(true);
+    expect(bSignal.aborted).toBe(false);
 
     bDescriptors.resolve({card_id:'card-b',records:descriptors});
     await store.loadCardRecords('card-b');
@@ -385,13 +395,27 @@ describe('CardStore exact card resources',()=>{
     expect(store.cardRecords['research-findings.md']!.staleReason).toBe('refresh-failed');
   });
 
-  it('refreshes only an accepted exact record and tears owners down on a missing selected card',async()=>{
+  it.each(['success', 'failure'])('tears owners down on missing selected detail despite late descriptor %s',async(outcome)=>{
     vi.mocked(getCard).mockResolvedValueOnce({card:cardView(A)}); vi.mocked(listCardRecords).mockResolvedValue({card_id:A,records:descriptors}); vi.mocked(getCardRecord).mockImplementation(async(cardId,name)=>content(cardId,name));
     const store=useCardStore(); await store.fetchCardDetail(A); await store.loadCardRecords(A); vi.mocked(getCardRecord).mockClear();
     store.onInvalidate({resource:'cards',scope:'record',card_id:A,record_name:'decision.md'}); await Promise.resolve(); await Promise.resolve();
     expect(getCardRecord).toHaveBeenCalledTimes(1); expect(getCardRecord).toHaveBeenCalledWith(A,'decision.md',expect.any(AbortSignal));
+    const late = deferred<Awaited<ReturnType<typeof listCardRecords>>>();
+    vi.mocked(listCardRecords).mockReturnValueOnce(late.promise);
+    const listRead = store.loadRecordDescriptors(A, true);
+    const signal = vi.mocked(listCardRecords).mock.calls.at(-1)![1]!;
     vi.mocked(getCard).mockRejectedValueOnce(new OperatorApiError('cards.get',404,{error:'Card not found',cardId:A})); await store.refreshCardDetail('invalidated');
+    expect(store.selectedCardId).toBe(A);
+    expect(signal.aborted).toBe(true);
     expect(store.selectedDetail).toBeNull(); expect(store.cardRecords).toEqual({}); expect(store.recordDescriptors).toEqual([]);
+    if (outcome === 'success') late.resolve({ card_id: A, records: descriptors });
+    else late.reject(new Error('late declarations failure after 404'));
+    await listRead;
+    expect(store.cardRecords).toEqual({});
+    expect(store.recordDescriptors).toEqual([]);
+    expect(store.recordDescriptorsError).toBeNull();
+    expect(store.recordDescriptorsLoading).toBe(false);
+    expect(getCardRecord).toHaveBeenCalledTimes(1);
   });
 
   it('reloads compiled descriptors for a new connection epoch before refreshing mounted records',async()=>{
@@ -402,6 +426,56 @@ describe('CardStore exact card resources',()=>{
     await vi.waitFor(()=>expect(getCardRecord).toHaveBeenCalledTimes(3));
     expect(listCardRecords).toHaveBeenCalledTimes(1);
     expect(vi.mocked(listCardRecords).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(getCardRecord).mock.invocationCallOrder[0]!);
+  });
+
+  it('does not refresh records from a disowned reconnect read after returning to the same card', async () => {
+    const B = 'card-b';
+    const old = deferred<Awaited<ReturnType<typeof listCardRecords>>>();
+    const current = deferred<Awaited<ReturnType<typeof listCardRecords>>>();
+    vi.mocked(getCard).mockImplementation(async (id) => ({ card: cardView(id) }));
+    vi.mocked(listCardRecords)
+      .mockResolvedValueOnce({ card_id: A, records: [descriptors[0]!] })
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ card_id: B, records: [descriptors[0]!] })
+      .mockReturnValueOnce(current.promise);
+    vi.mocked(getCardRecord).mockImplementation(async (id, name) => content(id, name));
+    const store = useCardStore();
+    await store.fetchCardDetail(A);
+    await flushPromises();
+    vi.mocked(getCard).mockResolvedValueOnce({ card: cardView(A, { title: 'Reconnected A' }) });
+    store.onReconnect();
+    const oldSignal = vi.mocked(listCardRecords).mock.calls[1]![1]!;
+    await flushPromises();
+    expect(store.selectedDetail?.card.title).toBe('Reconnected A');
+    expect(oldSignal.aborted).toBe(false);
+
+    await store.fetchCardDetail(B);
+    expect(store.selectedDetail?.cardId).toBe(B);
+    expect(oldSignal.aborted).toBe(true);
+    await store.fetchCardDetail(A);
+    expect(store.selectedDetail?.cardId).toBe(A);
+    expect(listCardRecords).toHaveBeenCalledTimes(4);
+    const currentSignal = vi.mocked(listCardRecords).mock.calls[3]![1]!;
+
+    old.resolve({ card_id: A, records: [descriptors[1]!] });
+    await flushPromises();
+    expect(store.recordDescriptorsLoading).toBe(true);
+    expect(currentSignal.aborted).toBe(false);
+    expect(store.recordDescriptorsError).toBeNull();
+    expect(store.recordDescriptors).toEqual([]);
+    expect(store.cardRecords).toEqual({});
+    expect(getCardRecord).not.toHaveBeenCalled();
+
+    const freshDescriptor = { ...descriptors[0]!, name: 'fresh-brief.md' };
+    current.resolve({ card_id: A, records: [freshDescriptor] });
+    await flushPromises();
+    expect(store.recordDescriptorsLoading).toBe(false);
+    expect(store.recordDescriptors).toEqual([freshDescriptor]);
+    expect(Object.keys(store.cardRecords)).toEqual([freshDescriptor.name]);
+    expect(store.cardRecords[freshDescriptor.name]).toMatchObject({
+      descriptor: freshDescriptor, current: null, content: null, loading: false,
+    });
+    expect(getCardRecord).not.toHaveBeenCalled();
   });
 
   it('lets exact card requests resolve a partial catalog and preserves current detail on server misses', async () => {

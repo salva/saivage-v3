@@ -1015,9 +1015,12 @@ export const useCardStore = defineStore('cards', () => {
     if (selectedDetail.value && selectedDetailFreshness.value.staleReason !== 'refresh-failed') {
       const id = selectedDetail.value.cardId;
       void refreshCardDetail('reconnect');
-      void loadRecordDescriptors(id, true).then(() =>
-        selectedCardId.value === id ? loadCardRecords(id) : undefined,
-      );
+      const descriptors = loadRecordDescriptors(id, true);
+      const signal = descriptorOwner!.controller.signal;
+      void descriptors.then(() => {
+        if (!signal.aborted && selectedCardId.value === id && selectedDetail.value?.cardId === id)
+          return loadCardRecords(id);
+      });
     }
     if (
       cardHistoryVisible.value &&

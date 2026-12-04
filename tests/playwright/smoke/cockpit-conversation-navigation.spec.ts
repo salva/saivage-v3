@@ -608,6 +608,70 @@ test('card conversations retain cockpit context through automatic, explicit, fac
   expect(rest.unknown).toEqual([]);
 });
 
+test('cold Evidence entry shares pending declarations', async ({ page }) => {
+  const rest = await setup(page);
+  const detailPath = `/api/cards/${smokeCardId}`;
+  const declarationsPath = `${detailPath}/records`;
+  const briefHistoryPath = `${declarationsPath}/brief.md/history`;
+  const segmentPath = `/api/agents/${executor}/conversation/versions`;
+  const admission: string[] = [];
+  const historyRequests: string[] = [];
+  page.on('response', (response) => {
+    if (response.ok() && response.request().method() === 'GET' && new URL(response.url()).pathname === detailPath)
+      admission.push('detail');
+  });
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') return;
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path === declarationsPath) admission.push('declarations');
+    if ((path.startsWith(`${declarationsPath}/`) && path.endsWith('/history'))
+      || (path.endsWith('/conversation/versions') && path.includes(`:${smokeCardId}/`)))
+      historyRequests.push(path);
+  });
+
+  let releaseDeclarations!: () => void;
+  const heldDeclarations = new Promise<void>((resolve) => { releaseDeclarations = resolve; });
+  await page.route(`**${declarationsPath}`, async (route) => {
+    if (route.request().method() === 'GET') await heldDeclarations;
+    await route.fallback();
+  });
+  await page.route(`**${briefHistoryPath}`, (route) => route.fulfill({
+    json: parseOperatorResponse('cards.records.history.list', 200, {
+      card_id: smokeCardId, name: 'brief.md', versions: [], total: 0,
+    }),
+  }));
+
+  const cockpit = page.getByTestId('route-cockpit');
+  const index = cockpit.getByTestId('facet-evidence');
+  const executorSession = index.locator('.evidence-record').filter({ hasText: executor });
+  try {
+    await page.goto(`/cards/${smokeCardId}?facet=evidence`);
+    await expect(cockpit.getByTestId('card-flow-id')).toHaveText(smokeCardId);
+    await expect(index.getByText('Reading record declarations', { exact: true })).toBeVisible();
+    await expect(index.getByTestId('evidence-card-versions').getByRole('link', { name: /v2/ })).toBeVisible();
+    await expect(executorSession.getByRole('button', { name: 'Load segment catalog', exact: true })).toBeVisible();
+    expect(admission[0]).toBe('detail');
+    expect(admission.filter((event) => event === 'declarations')).toHaveLength(1);
+    expect(historyRequests).toEqual([]);
+  } finally {
+    releaseDeclarations();
+  }
+
+  const brief = index.locator('.evidence-record').filter({ has: page.getByRole('heading', { name: 'brief.md', exact: true }) });
+  const history = brief.getByRole('button', { name: 'Load accepted versions', exact: true });
+  await expect(history).toBeVisible();
+  expect(admission.filter((event) => event === 'declarations')).toHaveLength(1);
+  expect(historyRequests).toEqual([]);
+
+  await history.click();
+  await expect(brief.getByText('No accepted versions retained for this record.', { exact: true })).toBeVisible();
+  expect(historyRequests).toEqual([briefHistoryPath]);
+  await executorSession.getByRole('button', { name: 'Load segment catalog', exact: true }).click();
+  await expect(executorSession.getByRole('link', { name: /Segment 1/ })).toBeVisible();
+  expect(historyRequests).toEqual([briefHistoryPath, segmentPath]);
+  expect(rest.unknown).toEqual([]);
+});
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 1296, height: 899 }]) {
   test(`Evidence index fits its selected card workspace at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);

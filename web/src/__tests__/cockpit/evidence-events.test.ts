@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import EventsPanel from '../../components/system/EventsPanel.vue';
 import ProvidersPanel from '../../components/system/ProvidersPanel.vue';
 import ActionsPanel from '../../components/system/ActionsPanel.vue';
 import CardEvidenceFacet from '../../components/cockpit/CardEvidenceFacet.vue';
+import { OperatorApiError } from '../../api/client';
+import type { CardDetailResponse, CardRecordContentResponse, CardRecordListResponse } from '../../api/types';
+import { useCardStore } from '../../stores/cards';
 import { useEventsStore } from '../../stores/events';
 import { useSystemResourcesStore } from '../../stores/systemResources';
 import { formatRecentTimestamp } from '../../utils/timestamp';
+import { cardView } from '../card-view-fixtures';
 import { agentSession } from './fixtures';
 
 const api = vi.hoisted(() => ({
@@ -16,6 +21,7 @@ const api = vi.hoisted(() => ({
   listRecordHistory: vi.fn(),
   listAgentConversationVersions: vi.fn(),
   listCardRecords: vi.fn(),
+  getCardRecord: vi.fn(),
   getCardAgentSessions: vi.fn(),
   getCard: vi.fn(),
   getConfig: vi.fn(),
@@ -30,6 +36,7 @@ vi.mock('../../api/client', async (importOriginal) => ({
   listRecordHistory: api.listRecordHistory,
   listAgentConversationVersions: api.listAgentConversationVersions,
   listCardRecords: api.listCardRecords,
+  getCardRecord: api.getCardRecord,
   getCardAgentSessions: api.getCardAgentSessions,
   getCard: api.getCard,
   getConfig: api.getConfig,
@@ -60,6 +67,32 @@ function numberedEvent(number: number) {
 
 function mountSystemEvents(pinia = createPinia()) {
   return mount(EventsPanel, { props: { scope: { cardId: null } }, global: { plugins: [pinia] } });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((settle, fail) => { resolve = settle; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+const briefDeclarations: CardRecordListResponse = {
+  card_id: 'card-a',
+  records: [{ name: 'brief.md', format: 'markdown', schema: 'brief.v1', bootstrap: true, current: null }],
+};
+
+function mountEvidence(pinia: ReturnType<typeof createPinia>) {
+  return mount(CardEvidenceFacet, {
+    props: { cardId: 'card-a' },
+    global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } },
+  });
+}
+
+async function admitEvidenceCard(pinia: ReturnType<typeof createPinia>) {
+  const store = useCardStore(pinia);
+  await store.fetchCardDetail('card-a');
+  await flushPromises();
+  return store;
 }
 
 describe('events store bounded observation', () => {
@@ -197,9 +230,10 @@ describe('evidence facet and system sections', () => {
       versions: [{ entry_id: '00000000-0000-4000-8000-000000000001', version: 2, published_at: '2026-09-24T12:00:00.000Z', artifact_kind: 'card-version', change: null }],
       total: 1,
     });
-    api.listCardRecords.mockResolvedValue({ card_id: 'card-a', records: [{ name: 'brief.md', format: 'markdown', schema: 'brief.v1', bootstrap: true, current: null }] });
+    api.listCardRecords.mockReset().mockResolvedValue(briefDeclarations);
+    api.getCardRecord.mockReset();
     api.getCardAgentSessions.mockResolvedValue({ sessions: [] });
-    api.getCard.mockResolvedValue({ card: { source: { mode: 'off', facts: null }, id: 'card-a', type: 'code', title: 'Card A', lifecycle: { status: 'backlog', result: null, error: null, completed_at: null }, version_seq: 1, created_at: '2026-09-24T12:00:00.000Z', updated_at: '2026-09-24T12:00:00.000Z', allowedActions: [] } });
+    api.getCard.mockResolvedValue({ card: cardView('card-a', { title: 'Card A' }) });
     api.listEvents.mockResolvedValue({ events: [diagnosticEvent('e9', 'card-a')], total: 9 });
   });
 
@@ -227,17 +261,10 @@ describe('evidence facet and system sections', () => {
       versions: [{ entry_id: '00000000-0000-4000-8000-000000000002', version: 2, published_at: publishedAt, version_url: 'record:///brief.md?card=card-a&v=2' }],
     }).mockResolvedValueOnce({ card_id: 'card-a', name: 'status.md', versions: [], total: 0 });
     const pinia = createPinia();
-    setActivePinia(pinia);
-    const cardStoreUse = await import('../../stores/cards');
-    const cardStore = cardStoreUse.useCardStore(pinia);
-    await cardStore.fetchCardDetail('card-a');
+    const cardStore = await admitEvidenceCard(pinia);
+    expect(cardStore.recordDescriptorsLoading).toBe(false);
     api.listCardRecords.mockClear();
-    const wrapper = mount(CardEvidenceFacet, {
-      props: { cardId: 'card-a' },
-      global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } },
-    });
-    await flushPromises();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const wrapper = mountEvidence(pinia);
     await flushPromises();
 
     expect(wrapper.get('h2').isVisible()).toBe(true);
@@ -289,14 +316,153 @@ describe('evidence facet and system sections', () => {
     wrapper.unmount();
   });
 
+  it('shares reconnect declarations and retains accepted record state while content refresh is pending', async () => {
+    const pinia = createPinia();
+    const headId = '00000000-0000-4000-8000-000000000001';
+    const publishedAt = '2026-09-24T12:00:00.000Z';
+    const currentUrl = 'record:///brief.md?card=card-a';
+    const acceptedUrl = `${currentUrl}&v=1`;
+    const declared: CardRecordListResponse = {
+      card_id: 'card-a',
+      records: [{
+        ...briefDeclarations.records[0]!,
+        current: {
+          head_id: headId, revision: 1, state: 'closed', current_url: currentUrl,
+          accepted_version_url: acceptedUrl, accepted_source_version: 1, draft_present: false,
+        },
+      }],
+    };
+    const accepted: CardRecordContentResponse = {
+      card_id: 'card-a',
+      record: {
+        name: 'brief.md', head_id: headId, revision: 1, state: 'closed',
+        current_url: currentUrl, accepted_version_url: acceptedUrl,
+        baseline: null, draft: null, effective_content_source: 'accepted',
+        accepted: {
+          source_version: 1, source_entry_id: headId, committed_at: publishedAt,
+          author: { kind: 'runtime', purpose: 'bootstrap' },
+          card_version_seq: 1, card_history_version: 1, card_history_entry_id: headId,
+          content: 'Accepted brief', content_sha256: 'a'.repeat(64), size_bytes: 14,
+        },
+      },
+    };
+    const history = {
+      card_id: 'card-a', name: 'brief.md', total: 1,
+      versions: [{ entry_id: headId, version: 1, published_at: publishedAt, version_url: acceptedUrl }],
+    };
+    api.listCardRecords.mockResolvedValueOnce(declared);
+    const store = await admitEvidenceCard(pinia);
+    api.getCardRecord.mockResolvedValueOnce(accepted);
+    api.listRecordHistory.mockResolvedValueOnce(history);
+    await store.loadCardRecords('card-a');
+    await store.openRecordHistory('brief.md');
+    api.listCardRecords.mockClear();
+    api.getCardRecord.mockClear();
+
+    const declarations = deferred<CardRecordListResponse>();
+    const content = deferred<CardRecordContentResponse>();
+    api.listCardRecords.mockReturnValueOnce(declarations.promise);
+    api.getCardRecord.mockReturnValueOnce(content.promise);
+    store.onReconnect();
+    const signal = api.listCardRecords.mock.calls[0]![1];
+    const wrapper = mountEvidence(pinia);
+    expect(wrapper.text()).toContain('Reading record declarations');
+    expect(api.listCardRecords).toHaveBeenCalledExactlyOnceWith('card-a', signal);
+    expect(signal.aborted).toBe(false);
+    expect(api.getCardRecord).not.toHaveBeenCalled();
+
+    declarations.resolve(declared);
+    await flushPromises();
+    expect(wrapper.get('.evidence-record-name').text()).toBe('brief.md');
+    expect(api.listCardRecords).toHaveBeenCalledTimes(1);
+    expect(api.getCardRecord).toHaveBeenCalledExactlyOnceWith('card-a', 'brief.md', expect.any(AbortSignal));
+    expect(store.cardRecords['brief.md']).toMatchObject({
+      current: accepted, content: { content: 'Accepted brief' }, history, refreshing: true, loading: false,
+    });
+
+    content.resolve(accepted);
+    await flushPromises();
+    expect(store.cardRecords['brief.md']).toMatchObject({ refreshing: false, history });
+    wrapper.unmount();
+  });
+
+  it('shows a shared declaration failure without retrying until idle Evidence re-entry', async () => {
+    const pinia = createPinia();
+    const store = await admitEvidenceCard(pinia);
+    const failed = deferred<CardRecordListResponse>();
+    const retry = deferred<CardRecordListResponse>();
+    api.listCardRecords.mockClear();
+    api.listCardRecords.mockReturnValueOnce(failed.promise).mockReturnValueOnce(retry.promise);
+    store.onReconnect();
+    const signal = api.listCardRecords.mock.calls[0]![1];
+    const wrapper = mountEvidence(pinia);
+    expect(wrapper.text()).toContain('Reading record declarations');
+    expect(api.listCardRecords).toHaveBeenCalledExactlyOnceWith('card-a', signal);
+    expect(signal.aborted).toBe(false);
+
+    failed.reject(new Error('Declarations read failed'));
+    await flushPromises();
+    expect(wrapper.text()).toContain('Record declarations unavailable');
+    expect(wrapper.text()).toContain('Declarations read failed');
+    expect(store.recordDescriptorsLoading).toBe(false);
+    expect(api.listCardRecords).toHaveBeenCalledTimes(1);
+    expect(api.getCardRecord).not.toHaveBeenCalled();
+    wrapper.unmount();
+
+    const reopened = mountEvidence(pinia);
+    expect(api.listCardRecords).toHaveBeenCalledTimes(2);
+    expect(api.listCardRecords).toHaveBeenLastCalledWith('card-a', expect.any(AbortSignal));
+    await nextTick();
+    expect(reopened.text()).toContain('Reading record declarations');
+    retry.resolve(briefDeclarations);
+    await flushPromises();
+    expect(reopened.get('.evidence-record-name').text()).toBe('brief.md');
+    expect(reopened.text()).not.toContain('Record declarations unavailable');
+    expect(api.listCardRecords).toHaveBeenCalledTimes(2);
+    expect(api.getCardRecord).not.toHaveBeenCalled();
+    reopened.unmount();
+  });
+
+  it('does not continue a shared reconnect declaration read after matching detail returns 404', async () => {
+    const pinia = createPinia();
+    const store = await admitEvidenceCard(pinia);
+    expect(store.cardRecords['brief.md']).toBeDefined();
+    const detail = deferred<CardDetailResponse>();
+    const declarations = deferred<CardRecordListResponse>();
+    api.getCard.mockReturnValueOnce(detail.promise);
+    api.listCardRecords.mockClear();
+    api.listCardRecords.mockReturnValueOnce(declarations.promise);
+    store.onReconnect();
+    const signal = api.listCardRecords.mock.calls[0]![1];
+    const wrapper = mountEvidence(pinia);
+    expect(wrapper.text()).toContain('Reading record declarations');
+    expect(api.listCardRecords).toHaveBeenCalledExactlyOnceWith('card-a', signal);
+    expect(signal.aborted).toBe(false);
+
+    detail.reject(new OperatorApiError('cards.get', 404, { error: 'Card not found', cardId: 'card-a' }));
+    await flushPromises();
+    expect(store.selectedCardId).toBe('card-a');
+    expect(store.selectedDetail).toBeNull();
+    expect(signal.aborted).toBe(true);
+    expect(store.cardRecords).toEqual({});
+
+    // Cockpit stops admitting the facet once matching detail is revoked.
+    wrapper.unmount();
+    declarations.resolve(briefDeclarations);
+    await flushPromises();
+    expect(api.getCardRecord).not.toHaveBeenCalled();
+    expect(api.listCardRecords).toHaveBeenCalledTimes(1);
+    expect(store.cardRecords).toEqual({});
+    expect(store.recordDescriptors).toEqual([]);
+    expect(store.recordDescriptorsError).toBeNull();
+    expect(store.recordDescriptorsLoading).toBe(false);
+  });
+
   it('reopens the same card with a fresh Events observation before its released read settles', async () => {
     const pinia = createPinia();
+    await admitEvidenceCard(pinia);
     const store = useEventsStore(pinia);
     const card = { cardId: 'card-a' };
-    const options = {
-      props: card,
-      global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } },
-    };
     let finishOld!: () => void;
     let finishCurrent!: () => void;
     api.listEvents
@@ -307,7 +473,7 @@ describe('evidence facet and system sections', () => {
         finishCurrent = () => resolve({ events: [diagnosticEvent('e2', card.cardId)], total: 1 });
       }));
 
-    const original = mount(CardEvidenceFacet, options);
+    const original = mountEvidence(pinia);
     const oldState = store.scope(card);
     expect(api.listEvents).toHaveBeenCalledTimes(1);
     original.unmount();
@@ -315,7 +481,7 @@ describe('evidence facet and system sections', () => {
     expect(oldState.loading).toBe(true);
     const detached = { ...oldState, events: [...oldState.events] };
 
-    const reopened = mount(CardEvidenceFacet, options);
+    const reopened = mountEvidence(pinia);
     const panel = reopened.get('[data-testid="evidence-events"]');
     const currentState = store.scope(card);
     expect(currentState).not.toBe(oldState);
@@ -489,7 +655,8 @@ describe('evidence facet and system sections', () => {
     api.getCardAgentSessions.mockResolvedValue({ sessions: [agentSession('agent:executor:card-a')] });
     api.listAgentConversationVersions.mockResolvedValue({ versions: [{ entry_id: 'catalog-entry', version: 7, genesis_kind: 'compacted' }] });
     const pinia = createPinia();
-    const wrapper = mount(CardEvidenceFacet, { props: { cardId: 'card-a' }, global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } } });
+    await admitEvidenceCard(pinia);
+    const wrapper = mountEvidence(pinia);
     await flushPromises();
     expect(api.listAgentConversationVersions).not.toHaveBeenCalled();
     await wrapper.findAll('button').find((button) => button.text() === 'Load segment catalog')!.trigger('click');
