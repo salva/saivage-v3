@@ -324,7 +324,7 @@ function parseSegment(
   const text = decode(path, bytes);
   if (text.length === 0 || !text.endsWith('\n'))
     throw new Error(`Conversation segment '${path}' has an incomplete final envelope.`);
-  const all: unknown[] = [];
+  const all: z.infer<typeof conversationSegmentEnvelopeSchema>['rows'] = [];
   for (const [offset, line] of text.slice(0, -1).split('\n').entries()) {
     if (!line) throw new Error(`Conversation segment '${path}' envelope ${offset + 1} is empty.`);
     try {
@@ -335,25 +335,19 @@ function parseSegment(
       });
     }
   }
-  const [genesis, ...rows] = all;
+  const [genesis, ...retained] = all;
   if (
     !genesis ||
-    ((genesis as { kind?: string }).kind !== 'ordinary_segment_genesis' &&
-      (genesis as { kind?: string }).kind !== 'compacted_segment_genesis')
+    (genesis.kind !== 'ordinary_segment_genesis' && genesis.kind !== 'compacted_segment_genesis')
   )
     throw new Error(`Conversation segment '${path}' must begin with exactly one genesis row.`);
-  if (
-    rows.some(
-      (row) =>
-        (row as { kind?: string }).kind === 'ordinary_segment_genesis' ||
-        (row as { kind?: string }).kind === 'compacted_segment_genesis',
-    )
-  )
-    throw new Error(`Conversation segment '${path}' contains a non-initial genesis row.`);
-  return {
-    genesis: genesis as ConversationSegmentGenesis,
-    rows: rows.map((row) => agentMessageSchema.parse(row)),
-  };
+  const rows: AgentMessage[] = [];
+  for (const row of retained) {
+    if (row.kind === 'ordinary_segment_genesis' || row.kind === 'compacted_segment_genesis')
+      throw new Error(`Conversation segment '${path}' contains a non-initial genesis row.`);
+    rows.push(row);
+  }
+  return { genesis, rows };
 }
 function emptyIndex(sessionId: ConversationSessionId): ConversationVersionIndex {
   return conversationVersionIndexSchema.parse({

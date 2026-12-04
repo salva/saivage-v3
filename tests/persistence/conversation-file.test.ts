@@ -236,6 +236,36 @@ describe('versioned conversation persistence', () => {
     expect(lines[1].rows.map((row: AgentMessage) => row.id)).toEqual(['private', 'second']);
   });
 
+  it.each([
+    ['message first', 'must begin with exactly one genesis row.'],
+    ['repeated genesis', 'contains a non-initial genesis row.'],
+  ] as const)('rejects %s with its genesis placement diagnostic', (fault, diagnostic) => {
+    const projectRoot = root();
+    const message = text('first');
+    appendConversationBatch({ projectRoot }, [message]);
+    const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
+    const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
+    const rows = fault === 'message first'
+      ? [message, segment.genesis]
+      : [segment.genesis, message, segment.genesis];
+    writeFileSync(path, `${JSON.stringify({ version: segment.index.format_version, type: 'conversation-segment', rows })}\n`);
+    expect(() => readCurrentConversationSegment(projectRoot, SESSION)).toThrow(`Conversation segment '${path}' ${diagnostic}`);
+  });
+
+  it('reports a later schema-invalid physical envelope before genesis placement without truncating the suffix', () => {
+    const projectRoot = root();
+    appendConversationBatch({ projectRoot }, [text('first')]);
+    const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
+    const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
+    const envelope = { version: segment.index.format_version, type: 'conversation-segment' };
+    const repeatedGenesis = JSON.stringify({ ...envelope, rows: [segment.genesis] });
+    const invalidMessage = JSON.stringify({ ...envelope, rows: [{ ...text('later'), content: 42 }] });
+    appendFileSync(path, `${repeatedGenesis}\n${invalidMessage}\n{"unterminated":`);
+    const before = readFileSync(path);
+    expect(() => readCurrentConversationSegment(projectRoot, SESSION)).toThrow(`Conversation segment '${path}' envelope 3 is malformed.`);
+    expect(readFileSync(path)).toEqual(before);
+  });
+
   it('current-version historical consumption truncates and returns retained rows', () => {
     const projectRoot = root(); appendConversationBatch({ projectRoot }, [text('first')]); const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
     const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename); const canonical = readFileSync(path); appendFileSync(path, '{"unterminated":');
