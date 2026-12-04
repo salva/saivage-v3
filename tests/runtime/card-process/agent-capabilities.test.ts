@@ -15,6 +15,9 @@ describe('compiled direct-object capabilities', () => {
       const compiled = compileProjectWorkflows(config, { defaultPromptRoot: template.promptRoot });
       const planner = compiled.agents.get('planner')!;
       expect(planner.tools.map(({ name }) => name)).toEqual(config.agents.planner!.capabilities.grants.flatMap((grant) => grant.tools));
+      expect(planner.tools.map(({ name }) => name)).not.toContain('reorder_child');
+      expect(compiled.analyst.tools.map(({ name }) => name)).not.toContain('reorder_child');
+      expect(Object.values(config.agents).every(({ capabilities }) => capabilities.format_version === 3)).toBe(true);
       expect(toolCapabilityResources(planner.tools.find(({ name }) => name === 'write')!)).toEqual([
         { kind: 'workspace' },
         { kind: 'record', scopes: ['self'], patterns: ['status.md'] },
@@ -96,9 +99,21 @@ describe('compiled direct-object capabilities', () => {
       expect(effectiveSaivageConfigSchema.safeParse(input).success).toBe(false);
     }
     for (const grants of [[{tools:['websearch','websearch']}],[{tools:['websearch']},{tools:['websearch']}]])
-      expect(agentCapabilitiesSchema.safeParse({format_version:2,grants}).success).toBe(false);
+      expect(agentCapabilitiesSchema.safeParse({format_version:3,grants}).success).toBe(false);
     expect(agentCapabilitiesSchema.safeParse({format_version:1,grants:[]}).success).toBe(false);
+    expect(agentCapabilitiesSchema.safeParse({format_version:2,grants:[]}).success).toBe(false);
+    expect(agentCapabilitiesSchema.safeParse({format_version:2,grants:config.agents.planner!.capabilities.grants}).success).toBe(false);
     config.agents.executor!.capabilities.grants = [{tools:['read','get_card'],resources:[{kind:'workspace'}]}];
     expect(() => compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot })).toThrow(/does not support workspace/);
+  });
+
+  it.each([['card', 'planner'], ['global', 'analyst']] as const)('rejects a retired v3 binding in %s scope', (scope, agent) => {
+    const config = classic();
+    const declaration = agentCapabilitiesSchema.parse({
+      format_version: 3, grants: [{ tools: ['reorder_child'], resources: [{ kind: 'card', scopes: ['all'] }] }],
+    });
+    config.agents[agent]!.capabilities.grants.push(...declaration.grants);
+    expect(() => resolveRuntimeTool(scope, 'reorder_child', [{ kind: 'card', scopes: ['all'] }])).toThrow(/unknown tool/);
+    expect(() => compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot })).toThrow(/unknown tool.*reorder_child/i);
   });
 });

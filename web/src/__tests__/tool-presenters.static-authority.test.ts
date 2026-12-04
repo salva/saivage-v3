@@ -81,7 +81,7 @@ describe('current family semantic authority', () => {
     expect(details(unavailable)).toContain('authored_record');
   });
   it('owns every actual tool through one full-envelope presenter', () => {
-    const names = ['activate_card','apply_patch','cancel_card','create_card','delete_card','diff_card_versions','edit','edit_card','emit_result','get_card','get_card_version','get_status','get_tree','glob','grep','kill_process','list_agent_sessions','list_card_versions','list_cards','list_processes_tool','mcp_tool_call','navigate_back','navigate_workspace','pause_runtime','queue_notification','read','read_agent_session','read_control_actions','read_record_version','read_runtime_errors','read_runtime_events','reconfigure','reorder_child','reopen_card','restart_server','resume_runtime','run_command','show_config','skill','start_project','stop_project','wait_process','webfetch','websearch','write'];
+    const names = ['activate_card','apply_patch','cancel_card','create_card','delete_card','diff_card_versions','edit','edit_card','emit_result','get_card','get_card_version','get_status','get_tree','glob','grep','kill_process','list_agent_sessions','list_card_versions','list_cards','list_processes_tool','mcp_tool_call','navigate_back','navigate_workspace','pause_runtime','queue_notification','read','read_agent_session','read_control_actions','read_record_version','read_runtime_errors','read_runtime_events','reconfigure','reopen_card','restart_server','resume_runtime','run_command','show_config','skill','start_project','stop_project','wait_process','webfetch','websearch','write'];
     names.push('view_image', 'mcp_server_control', 'mcp_tools', 'mcp_server_register', 'mcp_server_replace', 'mcp_server_unregister', 'mcp_server_set_scope', 'mcp_servers', 'mcp_catalog_refresh');
     names.push('list_observed_collections', 'query_observed_collections');
     names.push('checkpoint_source', 'resolve_workspace_url');
@@ -91,6 +91,17 @@ describe('current family semantic authority', () => {
       expect(TOOL_PRESENTERS[tool].result).toBeTypeOf('function');
       expect(presentToolCall(callEnvelope(tool, {})).sections.length).toBeGreaterThan(0);
     }
+  });
+  it('displays retained reorder evidence as an opaque tool, not a supported card mutation', () => {
+    const name = 'reorder_child';
+    const args = { parentId: 'project', orderedChildIds: ['card-b', 'card-a'] };
+    const data = { parent_id: 'project', changed: 2 };
+    const call = presentToolCall(callEnvelope(name, args));
+    const result = present(name, data);
+    expect(call).toMatchObject({ name, sections: [{ title: 'Safe arguments (opaque tool)' }] });
+    expect(JSON.parse(call.sections[0]!.content!)).toEqual(args);
+    expect(result).toMatchObject({ name, outcome: 'Tool returned success', sections: [{ title: 'Safe result (opaque tool)' }] });
+    expect(JSON.parse(result.sections[0]!.content!)).toEqual(data);
   });
   it('keeps projected workspace locators separate from inert recorded native paths', () => {
     const tool = 'resolve_workspace_url';
@@ -205,7 +216,6 @@ describe('current family semantic authority', () => {
     const analyst = present('create_card', { card: { ...compact, lifecycle: { status: 'stopped' }, version_seq: 3 }, status: 'stopped', parent: 'project' });
     expect(details(analyst)).toContain('version seq');
     expect(analyst.outcome).toBe('stopped');
-    expect(present('reorder_child', { parent_id: 'project', changed: 0 }).outcome).toBe('Unchanged');
     const activationResult = { kind: 'workflow-result', terminal: 'BLOCKED', executor: { kind: 'agent', agent: 'executor' }, node_id: 'execute', outcome: 'blocked', summary: 'Partial implementation; verification failed and worker release is unconfirmed.', records: [{ name: 'status.md', url: 'record:///status.md?card=card-a&v=3', version: 3 }] };
     const activation = present('activate_card', { card_id: 'card-a', outcome: 'blocked', result: activationResult });
     expect(activation.outcome).toBe('blocked');

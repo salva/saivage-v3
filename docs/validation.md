@@ -510,6 +510,10 @@ three selections. Include other affected owner checks as appropriate.
   the MCP token kept separate from operator authentication.
 * `tests/cli/start-command-inputs.test.ts` covers flag parsing, forwarding and announcement of
   the endpoint returned by a mocked start. It is not resolution or listener evidence.
+* `tests/config/analyst-mode.test.ts` covers startup admission against the compiled
+  Analyst grants in external and both modes: a mixed stale list, a retired-name
+  singleton, and an empty or omitted list all fail; an explicitly selected
+  supported nonempty subset is admitted. This is not SDK or receipt evidence.
 * `tests/server/analyst-mcp-authority.test.ts` injects requests into the listener's HTTP owner
   without a privileged bind. It verifies that port 80 omits `:80` from the derived endpoint and
   that the exact Host is accepted for IPv4 and IPv6 while `localhost` and an explicit `:80` are
@@ -518,9 +522,12 @@ three selections. Include other affected owner checks as appropriate.
   address with an explicit independent port in external and both modes, and native `::1` with
   bracketed URL authority and Host. It covers rejected token, Host, Origin, protocol and digest
   requests, which do not invoke tools, and an occupied port that fails with `EADDRINUSE` without
-  fallback. A separately selected subset exercises creation, reorder, dormant cancel,
+  fallback. A separately selected subset exercises creation, dormant cancel,
   eligible reopen, record edit/read and deletion, with attribution, audit and receipts;
-  a separate case reopens an eligible root. It checks schema and unselected-tool rejection:
+  a separate case reopens an eligible root. An actual SDK call to the retired
+  `reorder_child` returns `InvalidParams` with no card mutation or successful
+  mutation audit; its receipt is `<unsupported>`, `rejected_before_execution`,
+  `error`. The suite also checks schema and unselected-tool rejection:
   `create_card` with obsolete `depends_on`, even `[]`, returns SDK `InvalidParams` before
   execution, with no mutation or control-action audit. The external receipt records
   rejection before execution. Root cancel/delete are separate executed denials.

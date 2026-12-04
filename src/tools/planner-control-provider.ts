@@ -5,13 +5,12 @@ import {
 } from './direct-object-authority.js';
 import { isRuntimeStoppedInterruption } from '../runtime/runtime-api.js';
 
-import type { CardEditPatch, CardService, NewChildCardInput } from '../cards/store-api.js';
+import type { CardEditPatch, NewChildCardInput } from '../cards/store-api.js';
 import {
   activateCardArgumentsSchema,
   formatActivateCardResult,
   type ActivateCardArguments,
 } from '../contracts/tool-api.js';
-type ReorderChildrenResult = ReturnType<CardService['reorderChildren']>;
 import type { CardRecord, CardTypeName } from '../schemas/index.js';
 import {
   defineToolBinder,
@@ -27,7 +26,6 @@ import {
   plannerCreateCardInputSchema,
   plannerEditCardInputSchema,
   plannerReopenCardInputSchema,
-  plannerReorderChildInputSchema,
   type ToolActionOutcome,
 } from '../contracts/index.js';
 import type { ToolExecutionContext } from './invocation.js';
@@ -42,7 +40,6 @@ interface PlannerControlStore {
     changes: CardEditPatch,
     agentName: import('../schemas/index.js').AgentName,
   ): CardRecord;
-  reorderChildren?(parentId: string, orderedChildIds: string[]): ReorderChildrenResult;
 }
 
 export interface PlannerControlProviderContext {
@@ -101,14 +98,6 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
       inputSchema: () => plannerReopenCardInputSchema,
       executor: (ctx, args) => executeToolAction('none', async () => reopenCard(ctx, args)),
     }),
-    defineToolBinder({
-      name: 'reorder_child',
-      description:
-        'Reorder the immediate children of the current planner card. The parent is inferred from the planner session.',
-      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      inputSchema: () => plannerReorderChildInputSchema,
-      executor: (ctx, args) => executeToolAction('none', async () => reorderChild(ctx, args)),
-    }),
   ]);
 
 function createCard(
@@ -152,23 +141,6 @@ function editCard(
   if (!ctx.store.editCard) throw new Error('Planner edit_card requires a mutable card store.');
   const updated = ctx.store.editCard(record.card_id, patch, ctx.agentName);
   return toolSucceeded({ card: compactPlannerToolCard(updated) });
-}
-
-function reorderChild(
-  ctx: PlannerControlProviderContext,
-  record: z.infer<typeof plannerReorderChildInputSchema>,
-): ToolActionOutcome {
-  const parent = ctx.store.read(ctx.parentCardId);
-  if (!parent) return failure(`Planner parent card '${ctx.parentCardId}' not found.`);
-  assertPlannerTarget(ctx, 'reorder_child', parent.id);
-  if (!ctx.store.reorderChildren)
-    throw new Error('Planner reorder_child requires a mutable card store.');
-  const result = ctx.store.reorderChildren(ctx.parentCardId, record.orderedChildIds);
-  if (!result.ok)
-    return failure(
-      `reorder_child set mismatch: missing=${result.missing.join(',') || '(none)'} extra=${result.extra.join(',') || '(none)'}`,
-    );
-  return toolSucceeded({ parent_id: ctx.parentCardId, changed: result.changed });
 }
 
 async function cancelCard(

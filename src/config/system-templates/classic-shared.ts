@@ -36,7 +36,7 @@ const grant = (
   ...(resources ? { resources: structuredClone(resources) } : {}),
 });
 const capabilities = (...grants: AgentCapabilities['grants']): AgentCapabilities => ({
-  format_version: 2,
+  format_version: 3,
   grants,
 });
 
@@ -173,7 +173,7 @@ export function createClassicConfig(
     analyst: {
       prompt: prompt('analyst'),
       capabilities: capabilities(
-        grant(['create_card', 'reorder_child', 'reopen_card', 'queue_notification'], allCards),
+        grant(['create_card', 'reopen_card', 'queue_notification'], allCards),
         grant([
           'get_status',
           'start_project',
@@ -259,7 +259,6 @@ export function createClassicConfig(
           ['edit_card', 'cancel_card', 'activate_card', 'reopen_card'],
           [{ kind: 'card', scopes: ['children'] }],
         ),
-        grant(['reorder_child'], [{ kind: 'card', scopes: ['self'] }]),
         grant(['list_cards', 'get_card', 'get_tree'], allCards),
         grant(['read'], allReads),
         ...workspaceResolution(),

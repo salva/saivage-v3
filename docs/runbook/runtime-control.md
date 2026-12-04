@@ -195,7 +195,7 @@ On request failure after possible enqueue, inspect supported evidence; never res
 blindly. [Evidence limits](./evidence.md#control-events-notifications-and-external-receipts) apply.
 
 Analyst normal nonrecord write/edit, notification and cancel have operation-specific
-running admission; create/reorder/reopen/delete/reconfigure/record mutation retain
+running admission; create/reopen/delete/reconfigure/record mutation retain
 their own intervention-ready gates. Tool possession is not enough: record mutation
 requires exact active-linked current URL, scope/tool/write permission, supported
 lifecycle and no open workflow draft. CHANGED correction can be admitted while

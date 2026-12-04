@@ -53,7 +53,7 @@ describe('named-agent card-type workflow compilation',()=>{
       expect(()=>compileProjectWorkflows(broken,{defaultPromptRoot:resolveSystemTemplate(profile).promptRoot})).toThrow(/entries\.STOPPED must target a node run by notification recipient/);
     }
     const custom=source();
-    custom.agents.advisor={...custom.agents.planner!,capabilities:{format_version:2,grants:custom.agents.planner!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((tool)=>tool!=='activate_card'&&tool!=='create_card')})).filter((grant)=>grant.tools.length>0)},model_route:'planner'};
+    custom.agents.advisor={...custom.agents.planner!,capabilities:{format_version:3,grants:custom.agents.planner!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((tool)=>tool!=='activate_card'&&tool!=='create_card')})).filter((grant)=>grant.tools.length>0)},model_route:'planner'};
     const goal=custom.card_types.goal!;
     goal.workflow.notification_recipient='advisor';
     for(const node of Object.values(goal.workflow.nodes)) if(agentExecution(node).agent==='planner') agentExecution(node).agent='advisor';
@@ -111,9 +111,16 @@ describe('named-agent card-type workflow compilation',()=>{
     config.providers={test:{models:['gpt-5.6','gpt-6.2-sol'],capabilities:{transportProtocol:'openai-responses',contextWindowTokens:100_000,maxOutputTokens:10_000}}};
     const registry=new ProviderRegistry(config);
     const bound=bindRuntimeWorkflows(compiled,new ModelRouter(registry),registry,config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
-    const graph=projectCompiledGraphs(bound).graphs.find(({card_type})=>card_type==='goal')!;
-    expect(projectCompiledGraphs(bound).global_agents.find(({agent_name})=>agent_name==='analyst')?.prompt.declaration).toEqual({reference:'analyst',compactable:false});
-    expect(agentExecution(graph.nodes.find(({node_id})=>node_id==='plan')!)?.prompt).toMatchObject({
+    const projected = projectCompiledGraphs(bound);
+    const graph = projected.graphs.find(({ card_type }) => card_type === 'goal')!;
+    const analyst = projected.global_agents.find(({ agent_name }) => agent_name === 'analyst')!;
+    const execution = agentExecution(graph.nodes.find(({ node_id }) => node_id === 'plan')!);
+    for (const { capabilities } of [analyst, execution]) {
+      expect(capabilities.format_version).toBe(3);
+      expect(capabilities.grants.flatMap(({ tools }) => tools)).not.toContain('reorder_child');
+    }
+    expect(analyst.prompt.declaration).toEqual({reference:'analyst',compactable:false});
+    expect(execution.prompt).toMatchObject({
       declaration:{reference:'planner',compactable:false},
       process:{reference:'plan',compactable:false},
       correction:{reference:'correct-plan-result',compactable:false,compaction_key:' correction key '},
@@ -409,11 +416,11 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(compiled.cardTypes.get('code')?.states.get('node:red')).toMatchObject({kind:'node',nodeId:'red'});
     expect(compiled.cardTypes.get('architecture')?.states.get('node:draft')).toMatchObject({kind:'node',nodeId:'draft'});
     expect(compiled.cardTypes.get('test')?.states.get('node:diagnose')).toMatchObject({kind:'node',nodeId:'diagnose'});
-    expect(compiled.agents.get('planner')?.tools.map((tool)=>tool.name)).toEqual(['create_card','edit_card','cancel_card','activate_card','reopen_card','reorder_child','list_cards','get_card','get_tree','read','resolve_workspace_url','write','edit','glob','grep','list_card_versions','get_card_version','diff_card_versions','read_record_version','websearch','webfetch','list_observed_collections','query_observed_collections']);
+    expect(compiled.agents.get('planner')?.tools.map((tool)=>tool.name)).toEqual(['create_card','edit_card','cancel_card','activate_card','reopen_card','list_cards','get_card','get_tree','read','resolve_workspace_url','write','edit','glob','grep','list_card_versions','get_card_version','diff_card_versions','read_record_version','websearch','webfetch','list_observed_collections','query_observed_collections']);
     expect(compiled.agents.get('reviewer')?.tools.map((tool)=>tool.name)).not.toContain('mcp_tool_call');
     expect(compiled.agents.get('executor')?.tools.map((tool)=>tool.name)).toContain('mcp_tool_call');
     expect(compiled.agents.get('analyst')?.tools.map((tool)=>tool.name)).toEqual(source().agents.analyst!.capabilities.grants.flatMap((grant)=>grant.tools));
-    expect(compiled.agents.get('analyst')?.tools[2]?.name).toBe('reopen_card');
+    expect(compiled.agents.get('analyst')?.tools[1]?.name).toBe('reopen_card');
   });
 
   it('accepts literal negative guidance in a selected override while enforcing the compiled node result schema',()=>{
@@ -652,7 +659,7 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(saivageConfigSchema.safeParse({...structuredClone(DEFAULT_SAIVAGE_CONFIG),agents:{...structuredClone(DEFAULT_SAIVAGE_CONFIG.agents),executor:{...structuredClone(DEFAULT_SAIVAGE_CONFIG.agents.executor!),record_writes:['status?.md']}}}).success).toBe(false);
 
     for(const [mode,gate,needsWrite] of [['clean','exists',true],['clean','updated',true],['continue','updated',true],['continue','exists',false]] as const){
-      const value=classicSource();value.agents.matrix={...structuredClone(value.agents.executor!),capabilities:{format_version:2,grants:[{tools:['edit'],resources:[{kind:'record',scopes:['self'],patterns:['notes.md']}]}]},skills:false};const execute=value.card_types.code!.workflow.nodes.execute!;agentExecution(execute).agent='matrix';value.card_types.code!.workflow.notification_recipient='matrix';execute.records={'notes.md':{mode,gate}};for(const edge of Object.values(execute.edges)){const target=directEdge(edge).target;if('terminal'in target)target.export_records=['notes.md'];}
+      const value=classicSource();value.agents.matrix={...structuredClone(value.agents.executor!),capabilities:{format_version:3,grants:[{tools:['edit'],resources:[{kind:'record',scopes:['self'],patterns:['notes.md']}]}]},skills:false};const execute=value.card_types.code!.workflow.nodes.execute!;agentExecution(execute).agent='matrix';value.card_types.code!.workflow.notification_recipient='matrix';execute.records={'notes.md':{mode,gate}};for(const edge of Object.values(execute.edges)){const target=directEdge(edge).target;if('terminal'in target)target.export_records=['notes.md'];}
       value.card_types.code!.records['status.md']!.initialization=null;
       execute.initialize_records=[];
       if(needsWrite)expect(()=>compileProjectWorkflows(value,{defaultPromptRoot:classicPromptRoot})).toThrow(/requires the write tool/);else expect(()=>compileProjectWorkflows(value,{defaultPromptRoot:classicPromptRoot})).not.toThrow();

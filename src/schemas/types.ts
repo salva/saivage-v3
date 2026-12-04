@@ -18,7 +18,6 @@ export const cardActionValues = [
   'card.create',
   'card.cancel',
   'card.delete',
-  'card.reorder_child',
 ] as const;
 export type CardAction = (typeof cardActionValues)[number];
 export type CreatedBy =

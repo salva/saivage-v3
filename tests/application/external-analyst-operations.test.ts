@@ -28,7 +28,7 @@ import type { OperationAuthor } from '../../src/schemas/index.js';
 import type { ToolContext } from '../../src/tools/execution-api.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
-import { listControlActions } from '../../src/persistence/control-action-audit.js';
+import { listControlActions, recordControlAction } from '../../src/persistence/control-action-audit.js';
 import { cardVersionArtifactSchema, cardTombstoneArtifactSchema } from '../../src/persistence/canonical-card-artifacts.js';
 import { authoredRecordVersionArtifactSchema } from '../../src/persistence/canonical-record-artifacts.js';
 import { cardHeadFile, cardHistoryFile, cardAcceptedRecordFile, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
@@ -362,6 +362,21 @@ it('publishes only body-free known settled receipts, with a fixed marker for unt
   const bytes=readFileSync(join(f.projectRoot,'.saivage/logs/app.jsonl'),'utf8');
   expect(JSON.parse(bytes).version).toBe(2);
   expect(bytes).not.toContain('secret');
+});
+
+it('keeps retained reorder audit evidence observable without dispatching the retired operation', async () => {
+  const f = fixture(['read_control_actions']);
+  const retained = recordControlAction(f.projectRoot, () => ({
+    actor: 'analyst', surface: 'web-chat', action: 'card.reorder_child', target_kind: 'card', target_id: 'project',
+    params_summary: '{"parentId":"project"}', safety_class: 'low', outcome: 'ok', outcome_summary: 'Historical reorder',
+  }));
+  expect(await f.call('reorder_child', { parentId: 'project', orderedChildIds: [] })).toMatchObject({ kind: 'unsupported_tool' });
+  const observed = await f.call('read_control_actions', {});
+  if (observed.kind !== 'executed') throw new Error('Expected retained audit observation.');
+  expect(projectExternalToolResult(observed.execution)).toMatchObject({
+    isError: false, result: { success: true, data: { actions: [retained] } },
+  });
+  expect(listControlActions(f.projectRoot)).toEqual([retained]);
 });
 
 it('uses configured external observed tools with ordinary receipt identity and no internal transcript mutation', async () => {

@@ -379,7 +379,9 @@ Analyst controls/confirmation keep their own conversation/tool evidence without
 duplicate direct-control events. **System > Control history** (`/api/control-actions`)
 shows retained settlements from the bounded audited Analyst mutation surface
 and valid historical Planner rows, with recorded actor, target, time, and result.
-Current Planner reopen/reorder uses tool results, not a control-action row.
+Current Planner reopening uses tool results, not a control-action row. Retained
+`card.reorder_child` audit rows and historical reorder calls, results and card
+versions remain evidence of past activity, not available operations.
 Neither Events nor Control history is a complete ledger. A missing row or HTTP
 failure establishes neither that there was no effect nor permission to repeat
 the operation.
@@ -393,6 +395,9 @@ request use existing call/result/audit/runtime evidence, never blind resend.
 
 External settled receipts contain invocation ID, configured principal/project digest,
 selected tool (unsupported fixed marker), timestamp, execution class and outcome.
+An authenticated SDK call to the retired name can record `<unsupported>`,
+`rejected_before_execution`, `error`; this is not a successful mutation audit.
+A stale launch list fails startup instead and is not an SDK call or receipt.
 No args/results/start row/client identity/body, no completeness or exactly-once
 guarantee. Native response, receipt and acceptance attribution are distinct evidence.
 Publication uncertainty is fatal before receipt/logging/cleanup.

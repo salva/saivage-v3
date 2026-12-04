@@ -522,6 +522,30 @@ describe('canonical conversation outbound row projection', () => {
     expect(rows).toEqual(stored);
   });
 
+  it('strictly reopens and projects retained reorder call/result evidence without a live binder', () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'canonical-retired-reorder-'));
+    const tool = 'reorder_child';
+    const args = canonicalJson({ parentId: 'project', orderedChildIds: ['card-b', 'card-a'] });
+    const content = canonicalJson({ success: true, data: { parent_id: 'project', changed: 2 } });
+    const session = 'agent:analyst:global';
+    const rows = [call({ session, tool, arguments: args }), { ...resultFor(tool, content), session_id: session } as const];
+    try {
+      initProjectTree(projectRoot);
+      appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
+        session, source, 'Retained synthetic request.', { kind: 'not_applicable', reason: 'non_model_ingress' },
+      ));
+      appendConversationBatch({ projectRoot }, rows);
+      const historicalRows = () => readConversation(projectRoot, session).physicalRows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
+      const retained = historicalRows();
+      expect(retained).toEqual(rows);
+      const [request, receipt] = foldHistoricalConversationRows(retained);
+      expect(JSON.parse(request!.content).tool_calls[0].function).toEqual({ name: tool, arguments: args });
+      expect(receipt).toMatchObject({ id: rows[1]!.id, tool, context_policy: { settlement_origin: 'executed' } });
+      expect(JSON.parse(receipt!.content)).toEqual(JSON.parse(content));
+      expect(historicalRows()).toEqual(rows);
+    } finally { rmSync(projectRoot, { recursive: true, force: true }); }
+  });
+
   it('rejects malformed historical embedded tool content rather than returning it unprojected', () => {
     expect(() => foldHistoricalConversationRows([{ ...call(), content: '{' }])).toThrow('malformed embedded content');
     expect(() => foldHistoricalConversationRows([{ ...result(), content: '{' }])).toThrow(/tool_result/);

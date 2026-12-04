@@ -40,7 +40,12 @@ can publish factual reports through the ordinary record owner using
 retain distinct provenance, not automatic acceptance of the work.
 
 All six profiles (`classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop`, `newloop2`)
-use [configured direct-object grants](docs/reference/configuration.md#direct-object-capabilities).
+use [configured direct-object grants](docs/reference/configuration.md#direct-object-capabilities)
+with `capabilities.format_version: 3`. Planner and Analyst no longer have a
+sibling reorder tool. The current tree still follows the committed order, omitting
+tombstones, and the Planner still chooses eligible work explicitly. For existing
+YAML and external Analyst launch inputs, see
+[capability input adoption](docs/runbook/state-adoption.md#current-agent-capability-input-cutover).
 Defaults give Planner self status and immediate-child briefs. Parents maintain
 readable current assignments with task-appropriate structure, preserving full
 scope and acceptance; activation direction supplies the immediate work delta,
@@ -51,9 +56,10 @@ scopes may deliberately differ, including self bootstrap drafts. Graph choices a
 native/evidence gates remain intact. Workflow7 additionally ties freshness-review
 promotion to the reviewed card's accepted bootstrap and refuses simultaneous
 bootstrap acceptance under an older review; legitimate self authorship remains
-available through ordinary nonterminal acceptance and fresh review. The incompatible capabilities1/workflow7,
-accepted-record6/conversation13 cutover needs separate [input/state adoption](docs/runbook/state-adoption.md);
-record-head3 is unchanged. For the separate, current conversation format 15
+available through ordinary nonterminal acceptance and fresh review. The earlier
+capabilities1/workflow7 and accepted-record6/conversation13 input and state boundaries
+are recorded in the [historical adoption notes](docs/runbook/state-adoption.md#historical-adoption-notes);
+record-head3 was unchanged. For the separate, current conversation format 15
 requirement, see [current conversation adoption](docs/runbook/state-adoption.md#current-conversation-cutover).
 For current immutable card history format 8, see
 [current card history adoption](docs/runbook/state-adoption.md#current-card-history-cutover).

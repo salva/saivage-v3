@@ -313,7 +313,7 @@ describe('scoped MCP production admission', () => {
     manager.registerServer(global, 'peer', connection, { controllerCardId: a.id, exposure: 'card' });
     expect(JSON.parse(readFileSync(mcpServerDefinitionsPath(root), 'utf8')).format_version).toBe(2);
     expect(agentCapabilitiesSchema.safeParse({ format_version: 1, grants: [] }).success).toBe(false);
-    expect(agentCapabilitiesSchema.safeParse({ format_version: 2, grants: [] }).success).toBe(true);
+    expect(agentCapabilitiesSchema.safeParse({ format_version: 3, grants: [] }).success).toBe(true);
     expect(mcpServerEntrySchema.safeParse(connection).success).toBe(false);
     expect(mcpServerEntrySchema.safeParse({ ...connection, format_version: 1, policy: { controllerCardId: 'project', exposure: 'subtree' } }).success).toBe(true);
     writeFileSync(mcpServerDefinitionsPath(root), JSON.stringify({ format_version: 1, type: 'mcp-server-definitions', servers: {} }));

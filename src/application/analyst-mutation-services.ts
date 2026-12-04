@@ -44,7 +44,6 @@ interface AnalystCardMutationService {
   create(input: CreateAnalystCardInput): AnalystMutationOutcome;
   delete(ids: readonly string[]): AnalystMutationOutcome;
   cancel(cardId: string, reason?: string): Promise<AnalystMutationOutcome>;
-  reorder(parentId: string, orderedChildIds: readonly string[]): AnalystMutationOutcome;
   reopen(cardId: string): AnalystMutationOutcome;
 }
 
@@ -232,50 +231,6 @@ class AnalystCardMutationImplementation implements AnalystCardMutationService {
       ),
     );
     return success({ ...result, propagation });
-  }
-
-  reorder(parentId: string, orderedChildIds: readonly string[]): AnalystMutationOutcome {
-    const parent = this.store.read(parentId);
-    if (!parent) return denied(`parent '${parentId}' does not exist`);
-    if (!allowsReachedObject(this.authority, 'reorder_child', { kind: 'card', cardId: parentId }))
-      return denied('direct_object_not_authorized');
-    if (parent.lifecycle.status === 'running')
-      return denied(`parent '${parentId}' is ${parent.lifecycle.status}`);
-    const current = this.store.listChildren(parentId);
-    if (
-      current.length !== orderedChildIds.length ||
-      current.some((id) => !orderedChildIds.includes(id))
-    )
-      return denied('reorder_set_mismatch');
-    for (const childId of orderedChildIds) {
-      const blocked = this.store
-        .readCurrentSubtree(childId)
-        .find((candidate) => candidate.lifecycle.status === 'running');
-      if (blocked)
-        return denied(
-          `child subtree '${childId}' contains '${blocked.id}' in status ${blocked.lifecycle.status}`,
-        );
-    }
-    const result = this.store.reorderChildren(parentId, [...orderedChildIds]);
-    if (!result.ok)
-      return failure('reorder_set_mismatch', {
-        reason: 'reorder_set_mismatch',
-        missing: result.missing,
-        extra: result.extra,
-        parent_id: parentId,
-      });
-    if (result.changed > 0) {
-      const propagation = reportPropagation(() =>
-        propagateChange(
-          this.store,
-          parentId,
-          `analyst reordered children of ${parentId}`,
-          this.notifyCard,
-        ),
-      );
-      return success({ parent_id: parentId, changed: result.changed, propagation });
-    }
-    return success({ parent_id: parentId, changed: result.changed });
   }
 
   reopen(cardId: string): AnalystMutationOutcome {

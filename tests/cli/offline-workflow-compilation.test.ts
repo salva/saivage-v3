@@ -68,10 +68,11 @@ async function command(projectRoot: string, name: string, ...args: string[]) {
 }
 
 describe('offline workflow compilation and publication', () => {
-  it('rejects retained workflow2 YAML without automatic upgrade or initial card publication', async () => {
+  it.each(['workflow2', 'capabilities2'])('rejects retained %s YAML without automatic upgrade or initial card publication', async (family) => {
     const projectRoot = root();
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
-    Object.assign(config.card_types.project!.workflow, { format_version: 2 });
+    if (family === 'workflow2') Object.assign(config.card_types.project!.workflow, { format_version: 2 });
+    else Object.assign(config.agents.planner!.capabilities, { format_version: 2, grants: [] });
     const path = join(projectRoot, '.saivage', 'saivage.yaml');
     write(path, YAML.stringify(config));
     const before = readFileSync(path);
@@ -92,6 +93,10 @@ describe('offline workflow compilation and publication', () => {
     expect(effective.config).toEqual(template.config);
     const emitted = YAML.parse(readFileSync(configPath, 'utf8')) as typeof template.config;
     for (const type of Object.values(emitted.card_types!)) expect(type.workflow.format_version).toBe(7);
+    for (const { capabilities } of Object.values(emitted.agents)) {
+      expect(capabilities.format_version).toBe(3);
+      expect(capabilities.grants.flatMap(({ tools }) => tools)).not.toContain('reorder_child');
+    }
     expect(JSON.parse(readFileSync(markerPath, 'utf8'))).toEqual({ template: profile, saivage_version: SAIVAGE_VERSION });
     assertTreeEqual(template.promptRoot, promptsRoot);
     const artifacts: Array<{path: string; source: string}> = [];

@@ -262,7 +262,6 @@ async function boundary(detail: string) {
     const node = block.block_identity.split(':')[2];
     if (input.agentName === 'executor') return ++executions % 2 ? write(block.block_identity.split(':')[1]!, 'status.md', 'Actual bounded completion') : emit('done');
     if (node === 'plan') return [create(), write('card-a', 'evidence.md', 'Original configured evidence'), activate(),
-      ...(detail === 'verify-order' ? [create(), call('activate_card', { card_id: 'card-b', instructions: 'Complete current bounded assignment.' })] : []),
       write('project', 'status.md', 'Completed bounded child.'), emit('assess_completion')][plan++]!;
     if (node === 'review') return ++reviews % 2 ? write('project', 'review.md', `Actual independent review ${reviews}`) : emit('approved');
     assessment++;
@@ -300,8 +299,7 @@ async function boundary(detail: string) {
         if (fresh.kind !== 'found') throw new Error('Missing root tree');
         expect(fresh.value[0]!.ordinary).toEqual(old.value[0]!.ordinary);
         expect(fresh.value[0]!.headId).not.toBe(old.value[0]!.headId);
-      } else if (detail === 'verify-order') expect(cards.reorderChildren('project', ['card-b', 'card-a'])).toMatchObject({ ok: true });
-      else if (detail === 'verify-membership') addedChild = cards.create({ parent: 'project', type: 'code', title: 'New reached child', bootstrap_content: 'New bounded assignment', created_by: 'planner', bootstrap_author: { kind: 'card-agent', agent: 'planner', card_id: 'project' } }).id;
+      } else if (detail === 'verify-membership') addedChild = cards.create({ parent: 'project', type: 'code', title: 'New reached child', bootstrap_content: 'New bounded assignment', created_by: 'planner', bootstrap_author: { kind: 'card-agent', agent: 'planner', card_id: 'project' } }).id;
       else if (detail === 'verify-same-text') {
         const before = accepted(cards, 'card-a', 'evidence.md');
         cards.acceptRecord('card-a', 'evidence.md', 'Intervening evidence', { kind: 'agent', agent: 'analyst' });

@@ -176,16 +176,14 @@ it.each(['head', 'current', 'missing-current'] as const)('strictly rejects broke
   await expect(invokeTestTool(f.bind('list_card_versions', ['self']), 'list_card_versions', { card_id: f.child.id })).rejects.toThrow(fault === 'missing-current' ? /ENOENT/ : /JSON/);
 });
 
-it('denies Planner parent/metadata effects and activation before namespace claim, edit, reorder or lease delegation', async () => {
+it('denies Planner parent/metadata effects and activation before namespace claim, edit or lease delegation', async () => {
   const f = fixture();
   const create = jest.spyOn(f.store, 'create');
   const edit = jest.spyOn(f.store, 'editCard');
-  const reorder = jest.spyOn(f.store, 'reorderChildren');
   expect(await invokeTestTool(f.bind('create_card', ['children']), 'create_card', { type: 'code', title: 'Denied', bootstrap_content: 'Requirements' })).toMatchObject({ success: false });
   expect(await invokeTestTool(f.bind('edit_card', ['self']), 'edit_card', { card_id: f.child.id, title: 'Denied' })).toMatchObject({ success: false });
-  expect(await invokeTestTool(f.bind('reorder_child', ['children']), 'reorder_child', { orderedChildIds: [f.child.id] })).toMatchObject({ success: false });
   expect(await invokeTestTool(f.bind('activate_card', ['self']), 'activate_card', { card_id: f.child.id, instructions: 'Denied' })).toMatchObject({ success: false });
-  expect(create).not.toHaveBeenCalled(); expect(edit).not.toHaveBeenCalled(); expect(reorder).not.toHaveBeenCalled(); expect(f.activateChild).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled(); expect(edit).not.toHaveBeenCalled(); expect(f.activateChild).not.toHaveBeenCalled();
   expect(await invokeTestTool(f.bind('create_card', ['self']), 'create_card', { type: 'code', title: 'Granted', bootstrap_content: 'Requirements' })).toMatchObject({ success: true });
 });
 
@@ -196,12 +194,11 @@ it('checks Analyst compiled capabilities at card effects, not only the invocatio
     authority: { anchorCardId: null, tools: [] }, store: f.store, configAuthority: {} as never,
     notifyCard: () => { throw new Error('Unexpected notification'); },
     submitNotification: async () => { throw new Error('Unexpected notification'); }, cancelCard: cancel });
-  const create = jest.spyOn(f.store, 'create'); const deletion = jest.spyOn(f.store, 'deleteSubtrees'); const reorder = jest.spyOn(f.store, 'reorderChildren');
+  const create = jest.spyOn(f.store, 'create'); const deletion = jest.spyOn(f.store, 'deleteSubtrees');
   expect(services.cards.create({ parent: f.parent.id, type: 'code', title: 'Denied', bootstrap_content: 'Requirements' })).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(services.cards.delete([f.child.id, f.sibling.id])).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
-  expect(services.cards.reorder(f.parent.id, [f.child.id])).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(services.cards.reopen(f.child.id)).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(await services.cards.cancel(f.child.id)).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
-  expect(create).not.toHaveBeenCalled(); expect(deletion).not.toHaveBeenCalled(); expect(reorder).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled(); expect(deletion).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
 });
 import { UNUSED_CARD_RECORD_MUTATIONS } from '../helpers/capability-grants.js';

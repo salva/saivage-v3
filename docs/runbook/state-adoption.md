@@ -57,11 +57,47 @@ create and inspection schemas. Source completion does not update installations,
 supply a converter or authorize migration, reset, deployment, start or Run.
 Binary-only rollback after format-8 writes is unsupported.
 
+## Current agent capability input cutover
+
+Before starting the matching release on an existing target, reconcile the
+selected capability YAML and, independently, any external Analyst launch list.
+Installed applicability is unknown.
+
+1. In the selected YAML, including any selected override, update every
+   `agents.<name>.capabilities.format_version` from **2** to **3**. Remove
+   `reorder_child` wherever it was granted and remove any grant that would
+   have no tools left. Preserve the order, resource clauses and scope of surviving
+   authorized tools. Format 2 is rejected even with empty grants; a format 3 grant
+   still cannot name the retired binding. Fresh config-absent init provisions the
+   current input; init on existing YAML does not upgrade it, and generated-state
+   reset does not fix a stale operator input.
+2. For `external` and `both`, review `--analyst-mcp-tools` in the selected command
+   or service unit. This list is unversioned and independent of YAML adoption.
+   One stale `reorder_child` rejects the whole list. Removing it from a singleton
+   leaves no valid list; omission is not a fallback. The operator must explicitly
+   select an authorized, supported nonempty subset of the corrected Analyst
+   grants, with unique exact names. Startup does not silently drop names,
+   substitute a binding, widen authority or change mode.
+
+This input change alone needs no retained-state migration. Card history remains
+format 8, card heads format 1, conversations format 15 and the shared app log
+envelope version 2. Existing sibling sequences, historical reorder transitions,
+calls, results and audit rows remain intact. The live tree filters tombstones and
+new links append to the existing sequence. Dynamic MCP definitions remain
+format 2. See the [source record](../architecture/durable-format-changes.md#sibling-reorder-retirement).
+
+Pair the intended release with matching inputs. A rollback to the preceding
+release is a separate authorized operation requiring matching format 2 YAML
+and matching launch inputs; reverting only the binary over format 3 YAML is
+unsupported. That rollback restores the reorder capability. Source completion
+does not update installed inputs, supply a converter, or authorize deployment,
+migration, reset, start, restart or Run.
+
 ## Historical adoption notes
 
 The format numbers below describe their named source boundaries, not the
-current release or any installed state. Use the current conversation and card
-history cutovers above for the formats required by this source.
+current release or any installed state. Use the current cutovers above for the
+conversation, card history and agent capability formats required by this source.
 
 **Own-assignment review applicability — workflow7**
 
@@ -756,9 +792,11 @@ the uncertain operation. Failed startup is not automatically repeated. A later
 explicit Run alone launches project work.
 ## Scoped MCP input adoption
 
-Dynamic MCP definitions now require format 2 records `{connection,policy}`;
-capabilities require format 2 for scoped-card versus global operation interpretation.
-Operator `mcpServers` entries establish initial per-entry format 1 and required
+The earlier scoped MCP cutover introduced dynamic definitions format 2 records
+`{connection,policy}` and capability input format 2 for scoped-card versus global
+operation interpretation. Dynamic definitions remain at format 2; current agent
+capabilities follow the [format 3 cutover](#current-agent-capability-input-cutover).
+Operator `mcpServers` entries use initial per-entry format 1 and required
 `policy:{controllerCardId,exposure:'card'|'subtree'}`. Installed applicability of the
 source contracts is unknown; no deployment is certified by this source change.
 Old/mixed inputs fail strict admission, without policy inference or autostart.

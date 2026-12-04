@@ -135,7 +135,7 @@ it.each([true, false])('restarts through ordinary production card composition (E
       const classic=resolveSystemTemplate('classic');
       config.card_types=effectiveSaivageConfigSchema.parse(structuredClone(classic.config)).card_types;
       cpSync(classic.promptRoot,join(root,'.saivage/config/prompts'),{recursive:true});
-      config.agents.executor = { ...config.agents.executor!, capabilities:{format_version:2,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tools','mcp_tool_call',...(executorControls?['mcp_server_control']:[])]}]}, skills: false };
+      config.agents.executor = { ...config.agents.executor!, capabilities:{format_version:3,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tools','mcp_tool_call',...(executorControls?['mcp_server_control']:[])]}]}, skills: false };
       // Preserve default Reviewer selection in the denied scenario.
       if (!executorControls) config.agents.reviewer!.capabilities.grants.push({tools:['mcp_server_control','mcp_tools','mcp_tool_call']});
       config.card_types.project = {

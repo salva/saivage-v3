@@ -766,7 +766,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     const nativeFetch = globalThis.fetch;
     try {
       const config = productionTestConfig(providerPort, (value) => {
-        value.agents.executor = { ...value.agents.executor!, capabilities:{format_version:2,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tool_call']}]}, skills: false };
+        value.agents.executor = { ...value.agents.executor!, capabilities:{format_version:3,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tool_call']}]}, skills: false };
         value.card_types.project = {
           permitted_child_types: [],
           records: { 'brief.md': { format: 'markdown', schema: 'card-brief.v1', bootstrap: true } },

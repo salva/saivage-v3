@@ -251,8 +251,8 @@ describe('Analyst project context', () => {
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
     });
+    installRetainedChildOrder(projectRoot, persisted.read('project')!, [second.id, retained.id, child.id]);
     persisted.deleteSubtrees([retained.id], () => true, 'analyst');
-    persisted.reorderChildren('project', [second.id, child.id]);
     const listed = persisted.list();
     const list = jest.fn(() => listed);
     const getParent = jest.fn(() => {
@@ -437,3 +437,4 @@ describe('Analyst project context', () => {
     expect(rows.some((row) => row.content.includes('workspace_focus'))).toBe(false);
   });
 });
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';

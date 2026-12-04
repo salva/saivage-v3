@@ -257,32 +257,18 @@ describe('Analyst known card effects and best-effort propagation', () => {
     expect(h.notify).not.toHaveBeenCalled();
   });
 
-  it('denies reorder using requested-child order and subtree preorder without separate child reads', async () => {
-    const h = harness(); const parent = create(h.cards); const first = create(h.cards, parent.id); const second = create(h.cards, parent.id);
-    const early = create(h.cards, second.id); const later = create(h.cards, second.id);
-    h.cards.setStatus(first.id, 'running'); h.cards.setStatus(early.id, 'running'); h.cards.setStatus(later.id, 'running');
-    // Direct bound tool isolates canonical status admission, not Supervisor chain orientation.
-    const before = fs.readFileSync(cardHeadFile(h.projectRoot, parent.id));
-    const read = jest.spyOn(h.cards, 'read'); const reorder = jest.spyOn(h.cards, 'reorderChildren');
-    expect(await h.invoke('reorder_child', { parentId: parent.id, orderedChildIds: [second.id, first.id] })).toMatchObject({ success: false, error: expect.stringContaining(`child subtree '${second.id}' contains '${early.id}' in status running`) });
-    expect(read.mock.calls.map(([id]) => id)).toEqual([parent.id]);
-    expect(reorder).not.toHaveBeenCalled(); expect(h.notify).not.toHaveBeenCalled();
-    expect(fs.readFileSync(cardHeadFile(h.projectRoot, parent.id))).toEqual(before);
-    expect(h.audits()).toMatchObject([{ action: 'card.reorder_child', outcome: 'denied' }]);
-  });
-
-  it.each(['delete', 'cancel', 'reorder'] as const)('completes strict subtree consumption before %s status denial', async (operation) => {
+  it.each(['delete', 'cancel'] as const)('completes strict subtree consumption before %s status denial', async (operation) => {
     const h = harness(); const parent = create(h.cards); const first = create(h.cards, parent.id); const later = create(h.cards, parent.id);
     h.cards.setStatus(first.id, operation === 'cancel' ? 'cancelled' : 'running');
     fs.writeFileSync(cardHeadFile(h.projectRoot, later.id), '{bad json}');
     const mutations = testAnalystMutationServices(h.projectRoot, h.cards, h.notify).cards;
     if (operation === 'cancel') await expect(mutations.cancel(parent.id)).rejects.toThrow();
-    else expect(() => operation === 'delete' ? mutations.delete([parent.id]) : mutations.reorder('project', [parent.id])).toThrow();
+    else expect(() => mutations.delete([parent.id])).toThrow();
     expect(h.notify).not.toHaveBeenCalled();
   });
 
-  it('keeps root, missing, invalid and parent/permutation precedence ahead of subtree consumption', async () => {
-    const h = harness(); const parent = create(h.cards); const child = create(h.cards, parent.id);
+  it('keeps root, missing and invalid targets ahead of subtree consumption', async () => {
+    const h = harness();
     const mutations = testAnalystMutationServices(h.projectRoot, h.cards, h.notify).cards;
     const subtree = jest.spyOn(h.cards, 'readCurrentSubtree');
     expect(mutations.delete(['project'])).toEqual({ kind: 'denied', reason: 'root project card cannot be deleted' });
@@ -291,12 +277,6 @@ describe('Analyst known card effects and best-effort propagation', () => {
     await expect(mutations.cancel('project')).resolves.toEqual({ kind: 'denied', reason: 'root project card cannot be cancelled' });
     await expect(mutations.cancel('card-z')).resolves.toEqual({ kind: 'denied', reason: "card 'card-z' does not exist" });
     await expect(mutations.cancel('bad')).rejects.toThrow();
-    expect(mutations.reorder('card-z', [])).toEqual({ kind: 'denied', reason: "parent 'card-z' does not exist" });
-    expect(() => mutations.reorder('bad', [])).toThrow();
-    h.cards.setStatus(parent.id, 'running');
-    fs.writeFileSync(cardHeadFile(h.projectRoot, child.id), '{bad json}');
-    expect(mutations.reorder(parent.id, [])).toEqual({ kind: 'denied', reason: `parent '${parent.id}' is running` });
-    expect(mutations.reorder('project', [])).toEqual({ kind: 'denied', reason: 'reorder_set_mismatch' });
     expect(subtree).not.toHaveBeenCalled();
   });
 
@@ -317,61 +297,35 @@ describe('Analyst known card effects and best-effort propagation', () => {
     expect(h.notify).not.toHaveBeenCalled();
   });
 
-  it('real reorder freshly rejects child membership changed at its owner boundary', async () => {
-    const h = harness(); const parent = create(h.cards); const first = create(h.cards, parent.id); const second = create(h.cards, parent.id);
-    const original = h.cards.reorderChildren.bind(h.cards);
-    let beforeOwner: Buffer | undefined;
-    let addedId = '';
-    jest.spyOn(h.cards, 'reorderChildren').mockImplementation((...args) => {
-      addedId = create(h.cards, parent.id).id;
-      beforeOwner = fs.readFileSync(cardHeadFile(h.projectRoot, parent.id));
-      return original(...args);
-    });
-    expect(await h.invoke('reorder_child', { parentId: parent.id, orderedChildIds: [second.id, first.id] })).toMatchObject({ success: false, error: 'reorder_set_mismatch', data: { missing: [addedId] } });
-    expect(fs.readFileSync(cardHeadFile(h.projectRoot, parent.id))).toEqual(beforeOwner);
-    expect(h.cards.listChildren(parent.id)).toEqual([first.id, second.id, addedId]);
-    expect(h.notify).not.toHaveBeenCalled();
-  });
-
-  function operation(name: 'create_card' | 'cancel_card' | 'reorder_child', h: ReturnType<typeof harness>) {
-    const parent = create(h.cards); const first = create(h.cards, parent.id); const second = create(h.cards, parent.id);
+  function operation(name: 'create_card' | 'cancel_card', h: ReturnType<typeof harness>) {
+    const parent = create(h.cards); const first = create(h.cards, parent.id); create(h.cards, parent.id);
     // The main operation is admitted; propagation has a known resting ancestor
     // status effect before its notification throws (or succeeds).
     completeProject(h.cards);
     const args = name === 'create_card' ? { parent: parent.id, type: 'goal', title: 'created', bootstrap_content: 'Brief' }
-      : name === 'cancel_card' ? { cardId: first.id, reason: 'requested' }
-      : { parentId: parent.id, orderedChildIds: [second.id, first.id] };
+      : { cardId: first.id, reason: 'requested' };
     function applied() {
       if (name === 'create_card') expect(h.cards.listChildren(parent.id)).toHaveLength(3);
-      else if (name === 'cancel_card') expect(h.cards.read(first.id)!.lifecycle.status).toBe('cancelled');
-      else expect(h.cards.listChildren(parent.id)).toEqual([second.id, first.id]);
+      else expect(h.cards.read(first.id)!.lifecycle.status).toBe('cancelled');
       expect(h.cards.read('project')!.lifecycle.status).toBe('changed');
     }
     return { args, applied };
   }
 
-  it.each(['create_card', 'cancel_card', 'reorder_child'] as const)('%s reports partial failure after known effects and audits the main success', async (name) => {
+  it.each(['create_card', 'cancel_card'] as const)('%s reports partial failure after known effects and audits the main success', async (name) => {
     const h = harness(); const fixture = operation(name, h);
     h.notify.mockImplementation(() => { expect(h.cards.read('project')!.lifecycle.status).toBe('changed'); throw new Error('notification failed'); });
     expect(await h.invoke(name, fixture.args)).toMatchObject({ success: true, data: { propagation: { ok: false, partial: true, error: 'notification failed' } } });
     fixture.applied(); expect(h.notify).toHaveBeenCalledTimes(1); expect(h.audits()).toMatchObject([{ outcome: 'ok' }]);
   });
 
-  it.each(['create_card', 'cancel_card', 'reorder_child'] as const)('%s reports successful propagation', async (name) => {
+  it.each(['create_card', 'cancel_card'] as const)('%s reports successful propagation', async (name) => {
     const h = harness(); const fixture = operation(name, h);
     expect(await h.invoke(name, fixture.args)).toMatchObject({ success: true, data: { propagation: { ok: true } } });
     fixture.applied(); expect(h.notify).toHaveBeenCalledTimes(1); expect(h.audits()).toMatchObject([{ outcome: 'ok' }]);
   });
 
-  it('no-op reorder neither propagates nor reports propagation', async () => {
-    const h = harness(); const child = create(h.cards); completeProject(h.cards);
-    const status = jest.spyOn(h.cards, 'setStatus');
-    expect(await h.invoke('reorder_child', { parentId: 'project', orderedChildIds: [child.id] })).toEqual({ success: true, data: { parent_id: 'project', changed: 0 } });
-    expect(status).not.toHaveBeenCalled(); expect(h.notify).not.toHaveBeenCalled();
-    expect(h.cards.read('project')!.lifecycle.status).toBe('done');
-  });
-
-  it.each(['create_card', 'cancel_card', 'reorder_child'] as const)('%s rethrows identical publication uncertainty without audit or follow-up', async (name) => {
+  it.each(['create_card', 'cancel_card'] as const)('%s rethrows identical publication uncertainty without audit or follow-up', async (name) => {
     const h = harness(); const fixture = operation(name, h); const unknown = new PublicationOutcomeUnknownError();
     const reads = jest.spyOn(h.cards, 'read'); const statuses = jest.spyOn(h.cards, 'setStatus');
     const ancestors = jest.spyOn(h.cards, 'getAncestors'); const children = jest.spyOn(h.cards, 'listChildren');

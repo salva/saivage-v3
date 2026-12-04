@@ -10,6 +10,7 @@ import { readCommittedCardArtifactCatalog } from '../../src/persistence/card-fil
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import type { CardArtifact } from '../../src/persistence/canonical-card-artifacts.js';
 import type { CardRecord } from '../../src/schemas/index.js';
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';
 
 function cardPath(depth: number): string {
   return `.saivage/cards/project${'/children/a'.repeat(depth)}`;
@@ -67,8 +68,15 @@ describe('CanonicalCardFilesReadModel virtual card documents', () => {
 
   it('projects child-link, reorder, and deletion through the closed ordinary field vocabulary', () => {
     const cards=fixture();const first=cards.create({type:'code',parent:'project',title:'first',bootstrap_content:'brief',created_by:'analyst'});const second=cards.create({type:'code',parent:'project',title:'second',bootstrap_content:'brief',created_by:'analyst'});
-    cards.reorderChildren('project',[second.id,first.id]);
-    const model=new CanonicalCardFilesReadModel(()=>cards);const reordered=model.content(`${NAMESPACE}/card.json?v=4`);if('statusCode'in reordered)throw new Error('expected reorder document');expect(JSON.parse(reordered.body.content).change).toEqual({summary:'children reordered',changed_fields:['active_child_order'],actor:null});
+    installRetainedChildOrder(cards.projectRoot, cards.read('project')!, [second.id, first.id]);
+    const restarted = new CardService(cards.projectRoot);
+    const model = new CanonicalCardFilesReadModel(() => restarted);
+    const retained = model.content(`${NAMESPACE}/card.json?v=4`);
+    if ('statusCode' in retained) throw new Error('Expected retained reorder document.');
+    expect(JSON.parse(retained.body.content)).toMatchObject({
+      card: { child_membership: [first.id, second.id], active_child_order: [second.id, first.id] },
+      change: { summary: 'children reordered', changed_fields: ['active_child_order'], actor: null },
+    });
     cards.deleteSubtrees([first.id],()=>true,'reviewer');const deleted=model.content(`${NAMESPACE}/children/a/card.json`);if('statusCode'in deleted)throw new Error('expected deletion document');expect(JSON.parse(deleted.body.content).change).toEqual({summary:'card deleted',changed_fields:['deleted'],actor:'reviewer'});
   });
 

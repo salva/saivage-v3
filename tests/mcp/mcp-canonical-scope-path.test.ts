@@ -2,6 +2,7 @@ import { expect, it, jest } from '@jest/globals';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';
 let forbidden: string[] = [];
 let checking = false;
 let observedReads: string[] | undefined;
@@ -223,7 +224,7 @@ it('uses only committed exact paths despite reordered siblings, poisoned unlinke
     manager.registerServer(caller, 'one', { transport: 'stdio', command: process.execPath }, { controllerCardId: child, exposure: 'subtree' });
     expect(manager.getServerStatus(caller, 'one')).toMatchObject({ policy: { controllerCardId: child } });
     expect(() => manager.registerServer(caller, 'fake', { transport: 'stdio', command: process.execPath }, { controllerCardId: orphan, exposure: 'subtree' })).toThrow('unavailable');
-    checking = false; cards.reorderChildren('project', [b, a]); checking = true;
+    checking = false; installRetainedChildOrder(root, cards.read('project')!, [b, a]); checking = true;
     expect(manager.getServerStatus(caller, 'one')).toMatchObject({ policy: { controllerCardId: child } });
     const selectedHead = fs.readFileSync(cardHeadFile(root, child));
     fs.writeFileSync(cardHeadFile(root, child), 'complete malformed selected head\n');

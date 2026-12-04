@@ -12,7 +12,7 @@ it.each([
   ['on', 'review', 'status.md'], ['on', 'review', 'evidence.md'],
   ['on', 'boundary', 'writers-record'], ['on', 'boundary', 'verify-record'], ['on', 'boundary', 'verify-queue'],
   ['on', 'boundary', 'verify-same-text'],
-  ['on', 'boundary', 'verify-order'], ['on', 'boundary', 'verify-membership'],
+  ['on', 'boundary', 'verify-membership'],
   ['off', 'notifications', 'Planner4-Reviewer4'], ['on', 'notifications', 'Planner4-Reviewer4'],
   ['off', 'pause', 'self'], ['off', 'pause', 'nonself'],
 ])('%s public %s %s uses actual configured tools and owners', (mode, scenario, detail) => {

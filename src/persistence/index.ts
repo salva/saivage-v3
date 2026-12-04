@@ -65,7 +65,6 @@ export {
   readCommittedCardDiffSelection,
   readPendingCardNotifications,
   readLinkedChildren,
-  readLinkedChildrenProjection,
 } from './card-files.js';
 export type {
   ReachedCardCheck,

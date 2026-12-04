@@ -32,7 +32,7 @@ export function testNotificationAuthority(): DirectObjectAuthority {
 
 export function testPlannerAuthority(anchorCardId = 'project'): DirectObjectAuthority {
   return { anchorCardId, tools: [
-    ...['create_card', 'reorder_child', 'checkpoint_source'].map((name) => resolveRuntimeTool('card', name, [{ kind: 'card', scopes: ['self'] }])),
+    ...['create_card', 'checkpoint_source'].map((name) => resolveRuntimeTool('card', name, [{ kind: 'card', scopes: ['self'] }])),
     ...['activate_card', 'reopen_card', 'cancel_card', 'edit_card'].map((name) => resolveRuntimeTool('card', name, [{ kind: 'card', scopes: ['children'] }])),
   ] };
 }

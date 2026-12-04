@@ -65,7 +65,7 @@ describe('runtime tool result policy catalog', () => {
   });
 
   it('classifies mutation and settlement surfaces as durable primary_and_summarizer with none evidence', () => {
-    for (const name of ['create_card', 'edit_card', 'activate_card', 'cancel_card', 'delete_card', 'reorder_child', 'reopen_card', 'write', 'edit', 'apply_patch', 'run_command', 'wait_process', 'kill_process', 'queue_notification', 'websearch', 'webfetch']) {
+    for (const name of ['create_card', 'edit_card', 'activate_card', 'cancel_card', 'delete_card', 'reopen_card', 'write', 'edit', 'apply_patch', 'run_command', 'wait_process', 'kill_process', 'queue_notification', 'websearch', 'webfetch']) {
       expect(templateFor(name)).toEqual(OPERATIONAL_RESULT_POLICY_TEMPLATE);
     }
   });

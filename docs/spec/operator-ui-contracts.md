@@ -643,8 +643,10 @@ nothing. Runtime refresh-failure retention is unchanged.
   to `/cards/:id` with the card's exact stable ID, not its mutable display path
   (`logical_path`). Disclosure and Retry act on their own branch without changing
   the inspected card or its route.
-- Accepted hierarchy slices determine which children can be shown and in what
-  sibling order. Disclosure reports `aria-expanded="true"` only when accepted
+- Accepted hierarchy slices show children in the committed `active_child_order`
+  with tombstones omitted, not by ID or by link chronology. Display ordinals
+  follow that filtered sequence and are not stable identifiers. Disclosure
+  reports `aria-expanded="true"` only when accepted
   children are actually shown, including retained stale children. An eligible
   `undiscovered` branch offers **Discover children of [title]**; that offer
   does not imply children exist. Disclosure is disabled during initial loading

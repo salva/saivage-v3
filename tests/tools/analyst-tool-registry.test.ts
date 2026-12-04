@@ -50,7 +50,7 @@ describe('registered Analyst card mutation catalog', () => {
   it('selects type only during creation and exposes no post-creation edit or update input', () => {
     const tools = bindToolProvider('analyst', getAnalystControlToolBinders(), context).tools;
     const registered = new Map(tools.map((tool) => [tool.name, tool]));
-    const mutationNames = ['create_card', 'reorder_child', 'reopen_card', 'cancel_card', 'delete_card'] as const;
+    const mutationNames = ['create_card', 'reopen_card', 'cancel_card', 'delete_card'] as const;
 
     expect(mutationNames.filter((name) => registered.has(name))).toEqual(mutationNames);
     expect(tools.map(({ name }) => name))
@@ -68,7 +68,6 @@ describe('registered Analyst card mutation catalog', () => {
     expect(registered.get('create_card')!.inputSchema.safeParse({ type: 'code', parent: 'project', title: 'No legacy status', bootstrap_content: 'Strict input.', status: 'backlog' }).success).toBe(false);
 
     const postCreationInputs = new Map<string, Record<string, unknown>>([
-      ['reorder_child', { parentId: 'project', orderedChildIds: [] }],
       ['reopen_card', { cardId: 'card-a' }],
       ['cancel_card', { cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa' }],
       ['delete_card', { ids: ['card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'] }],

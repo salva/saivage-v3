@@ -7,7 +7,6 @@ import { runAuditedAnalystTool } from '../../src/agents/analyst-tool-runner.js';
 import { executedToolOutcome } from '../../src/tools/invocation.js';
 import { toolFailed, toolSucceeded } from '../../src/contracts/tool-result.js';
 import { listControlActions } from '../../src/persistence/control-action-audit.js';
-import { reorder_child } from '../../src/tools/analyst-card-tools.js';
 import { queue_notification } from '../../src/tools/analyst-misc-tools.js';
 import { createAnalystMutationServices } from '../../src/application/analyst-mutation-services.js';
 import { AnalystInterventionNotReadyError } from '../../src/contracts/index.js';
@@ -126,18 +125,6 @@ describe('audited Analyst mutation settlement', () => {
     await runAuditedAnalystTool(test.context, {}, test.spec(() => result, { action }));
     expect(listControlActions(test.root)).toHaveLength(1);
     expect(listControlActions(test.root)[0]).toMatchObject({ actor: 'analyst', action, outcome });
-  });
-
-  it('returns and audits an exported reorder_child zero-change success exactly once', async () => {
-    const test = harness();
-    const reorder = jest.fn((_parentId: string, _orderedChildIds: readonly string[]) => ({ kind: 'returned' as const, success: true as const, data: { parent_id: 'project', changed: 0 } }));
-    (test.context as { analystMutations: unknown }).analystMutations = { cards: { reorder } };
-
-    await expect(reorder_child(test.context, { parentId: 'project', orderedChildIds: [] })).resolves.toEqual(executedToolOutcome('none', toolSucceeded({ parent_id: 'project', changed: 0 })));
-    expect(reorder).toHaveBeenCalledTimes(1);
-    expect(reorder).toHaveBeenCalledWith('project', []);
-    expect(listControlActions(test.root)).toHaveLength(1);
-    expect(listControlActions(test.root)[0]).toMatchObject({ actor: 'analyst', action: 'card.reorder_child', outcome: 'ok' });
   });
 
   it('does not perform a post-mutation cancellation check after committed success', async () => {

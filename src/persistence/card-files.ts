@@ -458,10 +458,6 @@ export function readCard(
 ): CardRecord | null {
   return readActiveCardFold(projectRoot, cardId, instrumentation)?.current.card ?? null;
 }
-interface LinkedChildrenProjection {
-  readonly parent: CardRecord;
-  readonly activeChildren: CardRecord[];
-}
 export interface CanonicalCardProjection {
   readonly card: CardRecord;
   readonly artifact: CardArtifact;
@@ -546,38 +542,15 @@ export function readCanonicalCardHierarchy(
   };
 }
 
-function readCardHierarchy(
-  projectRoot: string,
-  parentId: string,
-  instrumentation?: CanonicalReadInstrumentation,
-): CardTargetRead<LinkedChildrenProjection> {
-  const result = readCanonicalCardHierarchy(projectRoot, parentId, instrumentation);
-  return result.kind === 'card-not-found'
-    ? result
-    : {
-        kind: 'found',
-        value: {
-          parent: result.value.parent.card,
-          activeChildren: result.value.activeChildren.map(({ card }) => card),
-        },
-      };
-}
-export function readLinkedChildrenProjection(
-  projectRoot: string,
-  parentId: string,
-  instrumentation?: CanonicalReadInstrumentation,
-): LinkedChildrenProjection {
-  const result = readCardHierarchy(projectRoot, parentId, instrumentation);
-  if (result.kind === 'card-not-found')
-    throw new Error(`Parent card '${parentId}' does not exist.`);
-  return result.value;
-}
 export function readLinkedChildren(
   projectRoot: string,
   parentId: string,
   instrumentation?: CanonicalReadInstrumentation,
 ): CardRecord[] {
-  return readLinkedChildrenProjection(projectRoot, parentId, instrumentation).activeChildren;
+  const result = readCanonicalCardHierarchy(projectRoot, parentId, instrumentation);
+  if (result.kind === 'card-not-found')
+    throw new Error(`Parent card '${parentId}' does not exist.`);
+  return result.value.activeChildren.map(({ card }) => card);
 }
 function readCardArtifacts(
   projectRoot: string,

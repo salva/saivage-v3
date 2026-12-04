@@ -39,13 +39,13 @@ source-era values; the table is not an installation inventory.
 | --- | --- | --- |
 | Native Git policy input | Optional YAML `git_workflow`; `schemas/saivage-config.ts`, workflow compiler | Initial `format_version:1`; strict OFF or explicit source/delivery/preservation/correction/review declarations. The opt-in classic-git bundle supports fresh lifecycle-owned commissioning; no retained-state adoption is available. |
 | Card current head / previous slot | Card namespace `card-head.json`, `card-head.prev.json`; `persistence/canonical-card-artifacts.ts`, `card-files.ts` | `format_version:1`, `kind:card-head`; fresh head UUID, ordinary selection and ordered current-only mailbox UUIDs. Previous slot shares this selector contract, not separate numbering. |
-| Immutable card history | `card-history/<UUID>.json`; same owners | `format_version:8`, `card-version` / `card-tombstone`; no declared prerequisites or card priority/urgency; strict persisted changed-field vocabulary, title-only metadata updates; required nullable native source facts, runtime source publications and Git-blocked result; qualified action executor and external attribution, predecessor-linked sparse ordinary revisions, no historical queue. |
+| Immutable card history | `card-history/<UUID>.json`; same owners | `format_version:8`, `card-version` / `card-tombstone`; no declared prerequisites or card priority/urgency; strict persisted changed-field vocabulary, title-only metadata updates and history-only `reorder`; required nullable native source facts, runtime source publications and Git-blocked result; qualified action executor and external attribution, predecessor-linked sparse ordinary revisions, no historical queue. |
 | Mailbox documents | `mailbox/<UUID>.json`; same owners | `format_version:1`, `kind:card-message`; exact message identity selected by current head, not a queue log. |
 | Record head / previous slot | `records/record-<stem>.json` and injective `.prev.json` sibling; `persistence/canonical-record-artifacts.ts`, `authored-record-files.ts` | `format_version:3`, `kind:record-head`; fresh UUID/mutation revision, current-only baseline0, explicit draft version/target and latest accepted reference. Baseline/draft0/empty is ineligible. |
 | Accepted record history | `records/accepted/<UUID>.json`; same owners | `format_version:6`, `kind:accepted-record`; consecutive document versions, immutable body/discriminated card-agent (actual author card), historical agent, external/runtime/action-output author with body-bound output descriptor and target ordinary card provenance. Historical projection has null current head/revision. |
 | Record initialization input | Card-type YAML; `schemas/saivage-config.ts`, workflow compiler | `initialization.format_version:1`, `template` plus explicit node `initialize_records`; no old content/trigger input reader. |
 | Workflow input | Card-type YAML `workflow`; same owners | `format_version:7`; compiled direct-object authority and reviewed-input applicability, including the reviewed card's accepted configured-bootstrap UUID/version and refusal of same-settlement bootstrap acceptance under an older freshness review, with native correction and typed action/result contracts retained. |
-| Agent authority input | Agent YAML `capabilities`; `schemas/agent-capabilities.ts`, workflow compiler | `format_version:2`; singular ordered grants with scoped card/record and workspace clauses; MCP operations interpreted against trusted card/global scope; old input versions rejected. |
+| Agent authority input | Agent YAML `capabilities`; `schemas/agent-capabilities.ts`, workflow compiler | `format_version:3`; singular ordered grants with scoped card/record and workspace clauses; MCP operations interpreted against trusted card/global scope; retired reorder bindings unavailable and old input versions rejected. |
 | Operation selection | Explicit compiled definition; `runtime/card-process/operation-contract.ts`, `shell-operation.ts` | `contract_version:1` for `shell.run` and explicitly declared plugin contracts; retained in action results/execution observations, not package/shared-envelope version. |
 | Card execution evidence | Lazy `records/executions.jsonl`; `persistence/card-execution-log.ts`, action owner and `runtime/git-workflow.ts` | `version:3`, `type:card-execution`; strict action and native start/process/finish associations. Native step/binding, known effects/selections and exact captures/private-index artifacts; unchanged action meanings. Incomplete is valid, not resumable state; artifacts select mutable source. |
 | Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:15`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts, excerpts and declared structural omission. |
@@ -70,7 +70,7 @@ inputs are not retrofitted.
 | --- | --- |
 | Conversation index, retained rows and images | [Private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-—-2026-10-07-conversation-format-4→5) and [ordered content 5→6](#known-incompatible-changes). |
 | Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-—-2026-10-24); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-spine-—-2026-10-25). |
-| Workflow and inputs | [Own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-authority-—-2026-11-11); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
+| Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-authority-—-2026-11-11); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
 | Private provider captures | [Introduction](#historical-introduction-private-failed-provider-diagnostic-family-2026-10-09); [protocol privacy](#protocol-owned-failed-provider-diagnostic-privacy-f-01-2026-10-09); [structural strings](#private-failed-provider-diagnostic-structural-strings-r03-05). |
 | Work path continuity and retention | [Shell area and WORK-01](#card-workspace-pathname-adoption); [optional work GC](#work-gc-retention-and-loss). |
 | Pre-policy equal-number incompatibilities and unknown boundaries | [Known incompatible changes](#known-incompatible-changes), including the head and shared-envelope incompatibilities and the unestablished producer/inline-result versions. |
@@ -79,6 +79,36 @@ inputs are not retrofitted.
 
 Each entry describes its named source boundary. “Unchanged” compares that
 entry's source and target, not its historical value to the current table.
+
+### Sibling reorder retirement
+
+Against source baseline `92899637252cbcaa08eca1809e448b947f8c3fea`, only
+agent YAML `capabilities.format_version` advances **2→3**. The shared producer
+(`src/config/system-templates/classic-shared.ts`), strict input schema
+(`src/schemas/agent-capabilities.ts`), runtime tool catalog
+(`src/tools/runtime-tool-catalog.ts`) and node and global projections
+(`src/runtime/card-process/compiled-graphs-projection.ts`) reflect the narrowed
+authority: neither Planner nor Analyst can bind `reorder_child`. Dynamic MCP
+definitions remain format 2; workflow input is unchanged.
+
+Card history stays format 8 and card selectors stay format 1. The canonical
+transition validator rejects live `reorder` publication but still strictly
+validates retained transitions with that kind. `child_membership` remains link
+chronology; `active_child_order` preserves the full selected sequence, including
+tombstones. The live hierarchy filters the sequence and new links append to both
+arrays. Retained conversation format 15 and the shared app log version 2 keep
+historical tool calls, results and audit/receipt names as evidence, not dispatch
+authority. This change requires no retained-card, conversation or log rewrite.
+
+Installed applicability is unknown. Existing selected YAML, including any
+selected override, needs format 3, retired grant members removed, and now-empty
+grants removed. The unversioned `--analyst-mcp-tools` input in `external` or `both`
+separately requires an explicit, supported nonempty selection; even a stale
+singleton is not replaced. Existing-config init does not upgrade the inputs,
+and reset does not fix them. See
+[capability input adoption](../runbook/state-adoption.md#current-agent-capability-input-cutover)
+for release pairing. Rollback requires a matching release and matching inputs
+and restores the reorder capability.
 
 ### Declared card prerequisite removal (2026-12-02)
 

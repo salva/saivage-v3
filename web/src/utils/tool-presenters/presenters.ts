@@ -143,9 +143,8 @@ function cardMutation(ctx: ResultPresenterContext): ResultPresenterResult {
   const lifecycle = asRecord(card?.lifecycle);
   const operatorSummary = asRecord(r?.operator_summary);
   const cardError = operatorSummary?.error ?? lifecycle?.error;
-  const outcome = ctx.name === 'reorder_child' && typeof r?.changed === 'number' ? (r.changed === 0 ? 'Unchanged' : `Reordered · ${r.changed} changed`)
-    : ctx.name === 'activate_card' ? str(r?.outcome) || 'Child outcome not reported'
-      : ctx.name === 'delete_card' ? count(r?.deleted, 'deleted cards') : str(card?.status) || str(r?.status) || 'Card effect not reported';
+  const outcome = ctx.name === 'activate_card' ? str(r?.outcome) || 'Child outcome not reported'
+    : ctx.name === 'delete_card' ? count(r?.deleted, 'deleted cards') : str(card?.status) || str(r?.status) || 'Card effect not reported';
   return observed(str(cardError ?? asRecord(r?.propagation)?.error), [fields('Recorded card', card, ['id', 'type', 'parent', 'status', 'title', 'version_seq', 'status_text']), fields('Recorded card lifecycle', lifecycle, ['status', 'result', 'error', 'completed_at']), fields('Recorded Analyst operator summary', operatorSummary, ['blocked', 'hasError', 'error', 'completedAt', 'stale']), fields('Recorded card effect', r, ['card_id', 'parent_id', 'parent', 'status', 'logical_path', 'outcome', 'summary', 'result', 'changed', 'reason', 'missing', 'extra']), ...list('Cancelled cards (returned order)', r?.cancelled_card_ids, ['card_id']), ...list('Deleted cards (returned order)', r?.deleted, ['card_id']), ...list('Top-level deleted roots', r?.top_level_deleted, ['card_id']), ...propagation(r)], outcome + (cardError || operatorSummary?.hasError === true ? ' · Card error recorded' : '') + (operatorSummary?.blocked === true ? ' · Blocked' : '') + propagationSummary(r), cardPart(card?.id ?? r?.card_id ?? r?.parent_id));
 }
 function readResult(ctx: ResultPresenterContext): ResultPresenterResult {
@@ -265,8 +264,8 @@ function scopedQuery(pattern: unknown, scope: unknown): InlinePart[] {
     ? { ...part, label: pathLabel(scope, 21) } : { kind: 'text', text: pathLabel(scope, 21) });
   return [...textPart(oneLine(pattern, 24)), ...textPart(' · '), ...scopeParts];
 }
-function listTarget(value: unknown, noun: string): InlinePart[] {
-  return textPart(Array.isArray(value) ? `${value.length} ${noun}${value.length ? ` · ${str(value[0])}` : ''}` : 'No targets supplied');
+function deletionTarget(value: unknown): InlinePart[] {
+  return textPart(Array.isArray(value) ? `${value.length} roots${value.length ? ` · ${str(value[0])}` : ''}` : 'No targets supplied');
 }
 function navigationTarget(a: Facts): InlinePart[] {
   const target = asRecord(a.target);
@@ -342,11 +341,10 @@ export const TOOL_PRESENTERS: Readonly<Record<string, ToolPresenter>> = {
   apply_patch: { action: 'Apply patch', call: request('patch', [], () => textPart('Project files'), [['patch', 'Full supplied patch']]), result: fileMutation },
   create_card: { action: 'Create card', call: request('card creation', ['title', 'type', 'parent'], (a) => textPart(a.title, 48), [['bootstrap_content', 'Bootstrap content']]), result: cardMutation },
   edit_card: { action: 'Edit card', call: request('card edit', ['card_id', 'title'], cardTarget), result: cardMutation },
-  reorder_child: { action: 'Reorder children', call: request('sibling order', ['parentId', 'orderedChildIds'], (a) => listTarget(a.orderedChildIds, 'children')), result: cardMutation },
   reopen_card: { action: 'Reopen card', call: request('reopen', ['card_id', 'cardId'], cardTarget), result: cardMutation },
   checkpoint_source: { action: 'Checkpoint source', call: request('private checkpoint', [], () => textPart('Current card source')), result: (ctx) => observed('', [fields('Private source selection', ctx.dataRecord, ['branch_ref', 'observed_tip'])], ctx.envelope.success === true ? 'Source checkpoint recorded · Not product acceptance' : 'Source checkpoint refused') },
   cancel_card: { action: 'Cancel card', call: request('cancel', ['card_id', 'cardId', 'reason'], cardTarget), result: cardMutation },
-  delete_card: { action: 'Delete card roots', call: request('root deletion', ['ids'], (a) => listTarget(a.ids, 'roots')), result: cardMutation },
+  delete_card: { action: 'Delete card roots', call: request('root deletion', ['ids'], (a) => deletionTarget(a.ids)), result: cardMutation },
   activate_card: { action: 'Activate child', call: request('activation', ['card_id'], cardTarget), result: cardMutation },
   queue_notification: { action: 'Queue notification', call: request('notice', ['card_id', 'kind', 'urgency'], cardTarget, [['body', 'Full notice body']]), result: notification },
   emit_result: { action: 'Submit node result', call: request('node result', ['outcome'], (a) => textPart(a.outcome), ['summary']), result: (ctx) => observed('', [fields('Recorded node admission', ctx.dataRecord, ['accepted', 'outcome', 'summary', 'status'])], ctx.envelope.success === true ? 'Node result accepted' : 'Node result rejected') },

@@ -102,18 +102,7 @@ describe('CardService scoped mutation-to-frame effects', () => {
     expect(flush()).toEqual([]);
   });
 
-  it('publishes exact parent-owned reorder scopes and containing-parent row scope', () => {
-    const parent = cards.create({ ...input(), type: 'goal' });
-    const first = cards.create(input(parent.id));
-    const second = cards.create(input(parent.id));
-    flush(); clear();
-
-    cards.reorderChildren(parent.id, [second.id, first.id]);
-
-    expect(flush()).toEqual(versionFrames(parent.id, 'project'));
-  });
-
-  it('orders link and real-reorder effects strictly after their successful head publication', () => {
+  it('orders link effects strictly after successful parent head publication', () => {
     const events: string[] = [];
     const freshness = {
       cardProjectionChanged(effect: { scope: string }) { events.push(`effect:${effect.scope}`); },
@@ -121,21 +110,13 @@ describe('CardService scoped mutation-to-frame effects', () => {
       agentMembershipChanged() { events.push('effect:membership'); },
     };
     const io = {
-      open(path: string, flags: number) { if (path.includes('.card-head.json.')) events.push('publication:open'); return openSync(path, flags); },
-      write: writeSync, fsync: fsyncSync, close: closeSync, rename: renameSync,
+      open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync,
+      rename(from: string, to: string) { renameSync(from, to); if (to === cardHeadFile(root, 'project')) events.push('publication:parent-head'); },
     } as unknown as ReplacementFileIo;
     const service = new CardService(root, freshness, io);
 
-    const first = service.create(input());
-    expect(events[0]).toBe('publication:open');
-    expect(events.slice(1)).toEqual(['effect:detail', 'effect:history', 'effect:diff', 'effect:children', 'effect:runtime', 'effect:membership']);
-
-    events.length = 0;
-    const second = service.create(input());
-    events.length = 0;
-    service.reorderChildren('project', [second.id, first.id]);
-    expect(events[0]).toBe('publication:open');
-    expect(events.slice(1)).toEqual(['effect:detail', 'effect:history', 'effect:diff', 'effect:children']);
+    service.create(input());
+    expect(events).toEqual(['publication:parent-head', 'effect:detail', 'effect:history', 'effect:diff', 'effect:children', 'effect:runtime', 'effect:membership']);
   });
 
   it('publishes exact detail, history, diff, own-children, and containing-parent scopes for a child patch', () => {
@@ -224,10 +205,8 @@ describe('CardService scoped mutation-to-frame effects', () => {
 
   it('emits no hint for no-op and outcome-unknown head publication failure', () => {
     const child = cards.create(input());
-    const sibling = cards.create(input());
     flush(); clear();
     cards.editCard(child.id, {});
-    expect(cards.reorderChildren('project', [child.id, sibling.id])).toEqual({ ok: true, changed: 0 });
     expect(flush()).toEqual([]);
 
     const failure = new Error('injected append failure');
@@ -239,7 +218,7 @@ describe('CardService scoped mutation-to-frame effects', () => {
       close: closeSync,
     };
     const failingCards = new CardService(root, hub, failingIo);
-    expect(() => failingCards.reorderChildren('project', [sibling.id, child.id])).toThrow(PublicationOutcomeUnknownError);
+    expect(() => failingCards.editCard(child.id, { title: 'changed' })).toThrow(PublicationOutcomeUnknownError);
     expect(flush()).toEqual([]);
   });
 
@@ -354,19 +333,17 @@ describe('CardService scoped mutation-to-frame effects', () => {
     expect(cards.read(child.id)).toMatchObject({ version_seq: before + 3, pending_notifications: ['11111111-1111-4111-8111-111111111111'] });
   });
 
-  it('fresh-folds enqueue across activation, reorder and selected-ID removal', () => {
-    const first = cards.create(input());
-    const second = cards.create(input());
+  it('fresh-folds enqueue across activation and selected-ID removal', () => {
+    const child = cards.create(input());
     const initial = cards.read('project')!.version_seq;
     cards.enqueueNotification('project', { id: '11111111-1111-4111-8111-111111111111', content: 'first', created_at: '2026-09-09T00:00:00.000Z' });
     cards.setStatus('project', 'running');
-    cards.reorderChildren('project', [second.id, first.id]);
     cards.enqueueNotification('project', { id: '22222222-2222-4222-8222-222222222222', content: 'second', created_at: '2026-09-09T00:00:01.000Z' });
     cards.removeNotifications('project', ['11111111-1111-4111-8111-111111111111']);
     const current = cards.read('project')!;
-    expect(current.version_seq).toBe(initial + 5);
+    expect(current.version_seq).toBe(initial + 4);
     expect(current.pending_notifications).toEqual(['22222222-2222-4222-8222-222222222222']);
-    expect(current.active_child_order).toEqual([second.id, first.id]);
+    expect(current.active_child_order).toEqual([child.id]);
     expect(current.lifecycle.status).toBe('running');
   });
 

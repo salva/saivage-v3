@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
-import { publishInitialChildCard } from '../../src/persistence/card-files.js';
+import { CardService, initProjectTree, testAnalystMutationServices, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { publishInitialChildCard, readLinkedChildren } from '../../src/persistence/card-files.js';
 import { cardHeadFile } from '../../src/persistence/layout.js';
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';
 
 const roots: string[] = [];
 afterEach(() => { while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -26,65 +27,51 @@ function corruptCurrent(root: string, id: string): void {
 }
 
 describe('CardService scoped relationship reads', () => {
-  it('treats filtered active-order identity as a byte-stable no-op and counts only active displacement', () => {
+  it('filters a retained interspersed tombstone in one exact hierarchy read and appends a new link', () => {
     const { root, cards } = project();
-    const first = cards.create(input('project'));
-    const second = cards.create(input('project'));
-    const tombstoned = cards.create(input('project'));
-    expect(cards.reorderChildren('project', [first.id, tombstoned.id, second.id])).toEqual({ ok: true, changed: 2 });
-    cards.deleteSubtrees([tombstoned.id], () => true, 'analyst');
-    const path = cardHeadFile(root, 'project');
-    const before = readFileSync(path);
-    const version = cards.read('project')!.version_seq;
+    const parent = cards.create(input('project', 'goal'));
+    const a = cards.create(input(parent.id));
+    const b = cards.create(input(parent.id));
+    const c = cards.create(input(parent.id));
+    cards.create(input('project'));
+    const { artifact } = installRetainedChildOrder(root, cards.read(parent.id)!, [c.id, a.id, b.id]);
+    const reopened = new CardService(root);
+    expect(reopened.listChildren(parent.id)).toEqual([c.id, a.id, b.id]);
 
-    expect(cards.reorderChildren('project', [first.id, second.id])).toEqual({ ok: true, changed: 0 });
-    expect(readFileSync(path)).toEqual(before);
-    expect(cards.read('project')!.version_seq).toBe(version);
-
-    expect(cards.reorderChildren('project', [second.id, first.id])).toEqual({ ok: true, changed: 2 });
-    expect(cards.read('project')).toMatchObject({
-      child_membership: [first.id, second.id, tombstoned.id],
-      active_child_order: [second.id, first.id, tombstoned.id],
+    const analyst = testAnalystMutationServices(root, reopened, (_id, note) => ({ ok: true, notificationId: note.id })).cards;
+    expect(analyst.delete([a.id])).toEqual({
+      kind: 'returned', success: true, data: { deleted: [a.id], top_level_deleted: [a.id] },
+    });
+    const paths: string[] = [];
+    expect(readLinkedChildren(root, parent.id, { onRead: path => paths.push(path) }).map(({ id }) => id))
+      .toEqual([c.id, b.id]);
+    expect(paths.filter(path => path.endsWith('/card-head.json')).sort()).toEqual(
+      ['project', parent.id, a.id, b.id, c.id].map(id => cardHeadFile(root, id)).sort(),
+    );
+    expect(reopened.readCardVersion(a.id, a.version_seq + 1)).toMatchObject({ kind: 'found', value: { kind: 'card-tombstone' } });
+    expect(reopened.readCardVersion(parent.id, artifact.version)).toMatchObject({
+      kind: 'found', value: { change: { kind: 'reorder' }, card: { active_child_order: [c.id, a.id, b.id] } },
+    });
+    const d = reopened.create(input(parent.id));
+    expect(reopened.listChildren(parent.id)).toEqual([c.id, b.id, d.id]);
+    expect(reopened.read(parent.id)).toMatchObject({
+      child_membership: [a.id, b.id, c.id, d.id], active_child_order: [c.id, a.id, b.id, d.id],
     });
   });
 
-  it('counts only active ordinals with three active children and multiple retained tombstones', () => {
+  it('distinguishes a live childless parent from unlinked and tombstoned parents', () => {
     const { root, cards } = project();
-    const [first, firstTombstone, second, secondTombstone, third] = Array.from({ length: 5 }, () => cards.create(input('project')));
-    cards.deleteSubtrees([firstTombstone.id, secondTombstone.id], () => true, 'analyst');
-    const path = cardHeadFile(root, 'project');
-    const beforeIdentity = readFileSync(path);
-
-    expect(cards.reorderChildren('project', [first.id, second.id, third.id])).toEqual({ ok: true, changed: 0 });
-    expect(readFileSync(path)).toEqual(beforeIdentity);
-    expect(cards.reorderChildren('project', [third.id, first.id, second.id])).toEqual({ ok: true, changed: 3 });
-    expect(cards.read('project')).toMatchObject({
-      child_membership: [first.id, firstTombstone.id, second.id, secondTombstone.id, third.id],
-      active_child_order: [third.id, first.id, second.id, firstTombstone.id, secondTombstone.id],
-    });
-  });
-
-  it.each([
-    { requested: ['card-a'], missing: ['card-b'], extra: [] },
-    { requested: ['card-a', 'card-a'], missing: ['card-b'], extra: [] },
-    { requested: ['card-a', 'card-z'], missing: ['card-b'], extra: ['card-z'] },
-  ])('returns the exact mismatch shape without changed for $requested', ({ requested, missing, extra }) => {
-    const { cards } = project();
-    const first = cards.create(input('project'));
-    const second = cards.create(input('project'));
-    const aliases = new Map([['card-a', first.id], ['card-b', second.id]]);
-    const expanded = requested.map((id) => aliases.get(id) ?? id);
-
-    expect(cards.reorderChildren('project', expanded)).toEqual({
-      ok: false,
-      reason: 'ordered child ids do not match current children',
-      missing: missing.map((id) => aliases.get(id) ?? id),
-      extra: extra.map((id) => aliases.get(id) ?? id),
-    });
+    const unlinked = publishInitialChildCard(root, input('project'), TEST_WORKFLOWS.cardTypes.get('code')!);
+    const leaf = cards.create(input('project', 'goal'));
+    expect(cards.listChildren(leaf.id)).toEqual([]);
+    cards.deleteSubtrees([leaf.id], () => true, 'analyst');
+    for (const id of [unlinked.id, leaf.id]) {
+      expect(() => cards.listChildren(id)).toThrow(new Error(`Parent card '${id}' does not exist.`));
+    }
   });
 
   it('preserves relationship semantics and committed preorder', () => {
-    const { cards } = project();
+    const { root, cards } = project();
     const goal = cards.create(input('project', 'goal'));
     const first = cards.create(input(goal.id, 'goal'));
     const nested = cards.create(input(first.id));
@@ -95,7 +82,7 @@ describe('CardService scoped relationship reads', () => {
     expect(cards.getParent(nested.id)).toBe(first.id);
     expect(cards.getAncestors(nested.id)).toEqual(['project', goal.id, first.id]);
     expect(cards.list().map((card) => card.id)).toEqual(['project', goal.id, first.id, second.id, nested.id, secondNested.id]);
-    cards.reorderChildren(goal.id, [second.id, first.id]);
+    installRetainedChildOrder(root, cards.read(goal.id)!, [second.id, first.id]);
     expect(cards.readCurrentSubtree(goal.id).map((card) => card.id)).toEqual([goal.id, second.id, secondNested.id, first.id, nested.id]);
     expect(cards.list().map((card) => card.id)).toEqual(['project', goal.id, second.id, first.id, secondNested.id, nested.id]);
   });

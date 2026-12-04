@@ -113,7 +113,6 @@ describe('planner control provider ownership delegation', () => {
       read: jest.fn((id: string) => (id === CHILD ? { id: CHILD, type: 'code' } : null)),
       create: jest.fn(),
       editCard: jest.fn(),
-      reorderChildren: jest.fn(),
     } as unknown as CardService;
     const activateChild = jest.fn<PlannerControlProviderContext['parentControl']['activateChild']>(
       async ({ childCardId }) => ({
@@ -311,23 +310,6 @@ describe('planner control provider ownership delegation', () => {
       ),
     ).resolves.toMatchObject({ success: false });
     expect(test.reopenChild).not.toHaveBeenCalled();
-  });
-
-  it('authorizes the current parent before zero-change reorder without notification follow-on work', async () => {
-    const test = harness();
-    jest.mocked(test.store.read).mockReturnValue({ id: PARENT } as CardRecord);
-    jest.mocked(test.store.reorderChildren).mockReturnValue({ ok: true, changed: 0 });
-    const context = testLlmToolInvocationContext({
-      sessionId: `agent:planner:${PARENT}`,
-      toolName: 'reorder_child',
-    });
-    await expect(
-      settleToolForLlm(test.surface, 'reorder_child', { orderedChildIds: [] }, context),
-    ).resolves.toEqual({ success: true, data: { parent_id: PARENT, changed: 0 } });
-    expect(test.store.reorderChildren).toHaveBeenCalledTimes(1);
-    expect(test.store.reorderChildren).toHaveBeenCalledWith(PARENT, []);
-    expect(test.store.read).toHaveBeenCalledWith(PARENT);
-    expect(test.submitNotification).not.toHaveBeenCalled();
   });
 
   it.each([

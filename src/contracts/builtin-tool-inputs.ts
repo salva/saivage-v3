@@ -97,14 +97,6 @@ export const createAnalystCreateCardInputSchema = (cardTypeVocabulary: readonly 
     })
     .strict();
 export type AnalystCreateCardInput = z.infer<ReturnType<typeof createAnalystCreateCardInputSchema>>;
-export const analystReorderChildInputSchema = z
-  .object({
-    parentId: z.string().describe('Parent whose children to reorder.'),
-    orderedChildIds: z
-      .array(z.string())
-      .describe('New child id order; must be a permutation of the current child set.'),
-  })
-  .strict();
 export const analystReopenCardInputSchema = z
   .object({ cardId: cardIdSchema.describe('The exact card id to reopen.') })
   .strict();
@@ -382,7 +374,4 @@ export const plannerReopenCardInputSchema = z
   .object({
     card_id: cardIdSchema.describe('The exact done or failed direct-child card ID to reopen.'),
   })
-  .strict();
-export const plannerReorderChildInputSchema = z
-  .object({ orderedChildIds: z.array(z.string()) })
   .strict();

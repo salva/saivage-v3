@@ -502,6 +502,7 @@ export function validateCardTransition(
       break;
     }
     case 'reorder':
+      if (linkage === 'live') fail(path, 'cannot publish a child reorder');
       if (
         !valuesEqual(prior.child_membership, next.child_membership) ||
         valuesEqual(prior.active_child_order, next.active_child_order) ||

@@ -116,8 +116,8 @@ it('uses ordinary opted-in card refresh with frozen gateways, retained observati
       const classic=resolveSystemTemplate('classic');
       config.card_types=effectiveSaivageConfigSchema.parse(structuredClone(classic.config)).card_types;
       cpSync(classic.promptRoot,join(root,'.saivage/config/prompts'),{recursive:true});
-      config.agents.executor = { ...config.agents.executor!, capabilities: {format_version:2,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tools','mcp_catalog_refresh','mcp_tool_call']}]}, skills: false };
-      config.agents.reviewer = { ...config.agents.reviewer!, capabilities: {format_version:2,grants:[{tools:['read'],resources:[{kind:'record',scopes:['all'],patterns:['*']}]},{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['review.md','review-*.md']}]}]}, skills: false };
+      config.agents.executor = { ...config.agents.executor!, capabilities: {format_version:3,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tools','mcp_catalog_refresh','mcp_tool_call']}]}, skills: false };
+      config.agents.reviewer = { ...config.agents.reviewer!, capabilities: {format_version:3,grants:[{tools:['read'],resources:[{kind:'record',scopes:['all'],patterns:['*']}]},{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['review.md','review-*.md']}]}]}, skills: false };
       config.card_types.project = {
         permitted_child_types: [], records: { 'brief.md': { format: 'markdown', schema: 'card-brief.v1', bootstrap: true } },
         workflow: { format_version: 7,

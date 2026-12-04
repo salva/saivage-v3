@@ -700,6 +700,7 @@ describe('documentation value contracts', () => {
 
   it.each([
     ['added tool', "'edit_card'", "'edit_card', 'fixture_tool'", null],
+    ['restored retired Analyst tool', "'create_card', 'reopen_card'", "'create_card', 'reorder_child', 'reopen_card'", null],
     ['removed tool', "'edit_card',", '', null],
     ['reordered tools', "'edit_card', 'cancel_card'", "'cancel_card', 'edit_card'", null],
     ['duplicate tool', "'edit_card'", "'create_card'", null],

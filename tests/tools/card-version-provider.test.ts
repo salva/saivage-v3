@@ -164,7 +164,7 @@ describe('card version provider', () => {
     const first = cards.create(childInput('first'));
     const second = cards.create(childInput('second'));
     const parentVersion = cards.read('project')!.version_seq;
-    cards.reorderChildren('project', [second.id, first.id]);
+    const { artifact } = installRetainedChildOrder(root, cards.read('project')!, [second.id, first.id]);
     cards.deleteSubtrees([first.id], () => true, 'planner');
     writeFileSync(cardHeadFile(root, first.id), 'child liveness must not be read\n');
     writeFileSync(cardHeadFile(root, second.id), 'child liveness must not be read\n');
@@ -175,6 +175,10 @@ describe('card version provider', () => {
     }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: 'get_card_version' })));
     const result = settled.providerResult as { data: { entry_id: string; artifact_sha256: string; content: { items: string[] } } };
     expect(result.data.content.items).toEqual([first.id, second.id]);
+    const retained = await invokeTestTool(surface, 'get_card_version', {
+      card_id: 'project', version: artifact.version, section: 'children', response_bytes: 2048,
+    });
+    expect(retained).toMatchObject({ success: true, data: { content: { items: [second.id, first.id] } } });
     expect(settled.evidence).toEqual({
       kind: 'canonical_locator',
       locator: `card:///project?v=${parentVersion}#entry=${result.data.entry_id}`,
@@ -524,3 +528,4 @@ describe('card version provider', () => {
   });
 
 });
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';

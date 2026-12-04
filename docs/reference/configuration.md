@@ -526,7 +526,7 @@ and the inner prompt default:
 | Field | Type / constraint |
 | --- | --- |
 | `prompt` | Static prompt declaration below |
-| `capabilities` | Strict `{format_version:2, grants:[...]}`; ordered selected tool grants below |
+| `capabilities` | Strict `{format_version:3, grants:[...]}`; ordered selected tool grants below |
 | `model_route` | Existing route identifier |
 | `skills` | Boolean; must equal whether `skill` is selected |
 | `session` | `global` or `card` |
@@ -552,14 +552,14 @@ record/card authority.
 
 ```yaml
 capabilities:
-  format_version: 2
+  format_version: 3
   grants:
     - tools: [write, edit]
       resources:
         - {kind: workspace}
         - {kind: record, scopes: [self], patterns: [status.md]}
         - {kind: record, scopes: [children], patterns: [brief.md]}
-    - tools: [create_card, reorder_child]
+    - tools: [create_card]
       resources: [{kind: card, scopes: [self]}]
     - tools: [activate_card, edit_card, reopen_card, cancel_card]
       resources: [{kind: card, scopes: [children]}]
@@ -602,7 +602,7 @@ writer eligibility from these same compiled tools; creation derives from
 | `read`, `glob`, `grep`, `write`, `edit` | logical record URL → record; ordinary file → workspace |
 | `apply_patch`, `view_image` | workspace only; patch admits all destinations before effects |
 | `resolve_workspace_url` | workspace only; card-bound read-mode filesystem observation, no record clause or effect authority |
-| `create_card`, `reorder_child` | existing parent, implicit self for Planner, explicit for Analyst; reorder child IDs are references |
+| `create_card` | existing parent, implicit self for Planner, explicit for Analyst |
 | `edit_card`, `activate_card`, `reopen_card`, `cancel_card`, `delete_card` | selected card; every supplied deletion root must qualify; functional binding/lifecycle rules still narrow availability |
 | `queue_notification` | explicit card; designated recipient and urgency rules remain |
 | `checkpoint_source` | implicit self card; active native ownership remains |
@@ -628,7 +628,7 @@ authentication/native/GC/lifecycle bypass. Automatic bootstrap, record prompts,
 descendant contexts and broad global evidence are configured workflow feeds, not
 scoped read calls: this is not an information-flow or shell sandbox.
 
-Capabilities1 establishes the authority input discriminator; workflow7 extends
+Workflow7 extends
 workflow6's authorship/delegation and reviewed-input semantics with the reviewed
 card's own accepted configured-bootstrap UUID/version. Terminal promotion of a
 freshness review refuses changed accepted assignments and a bootstrap draft that
@@ -929,7 +929,7 @@ owns that separate contract.
 | `--analyst-mcp-host` | Optional external/both only; default `127.0.0.1`; one concrete unbracketed IPv4 dotted-decimal address or native unscoped IPv6 literal (canonicalized). Internal rejects any explicit value. Rejected: wildcards `0.0.0.0`/`::` (including expanded spellings), DNS names including `localhost`, URLs/schemes, brackets, ports, paths, zone identifiers, whitespace/empty values and IPv4-mapped IPv6. Startup-only; not `--host`, `SAIVAGE_HOST` or YAML `server.host` |
 | `--analyst-mcp-port` | Required external/both; decimal integer1..65535; independent of `--port` and of the MCP host |
 | `--analyst-mcp-principal` | Required external/both; letter-led lowercase letters/digits/hyphens≤64; credential-holder label, not verified identity |
-| `--analyst-mcp-tools` | Required nonempty unique comma-separated exact subset of configured Analyst canonical tools; no wildcard/role inference |
+| `--analyst-mcp-tools` | Required external/both; nonempty unique comma-separated exact subset of configured Analyst canonical tools; no wildcard/role inference |
 | SAIVAGE_ANALYST_MCP_TOKEN | Required external/both, nonblank/unpadded, different from operator REST token |
 
 There are **no mode/host/port/principal/tools environment aliases**, and no YAML
@@ -937,6 +937,14 @@ or operator-host inheritance for the MCP host. Internal mode rejects unused exte
 settings/token. Selected startup settings are immutable. External-only disables internal
 submissions before ingress/provider, not internal history inspection. Both exposes
 concurrent operations, not shared chat/lease.
+
+`--analyst-mcp-tools` is a separate, unversioned input. Even with corrected
+capability YAML, a stale `reorder_child` in the list rejects the entire launch.
+Removing it from a singleton leaves no valid selection. In either `external`
+or `both`, the operator must explicitly select an authorized, supported nonempty
+subset of the corrected Analyst grants. Startup does not drop names, substitute
+tools, broaden grants, or switch modes. See
+[capability input adoption](../runbook/state-adoption.md#current-agent-capability-input-cutover).
 
 The listener binds `--analyst-mcp-host` (default `127.0.0.1`) on `--analyst-mcp-port`,
 at a project-digest-bound path. Startup prints the exact `Analyst MCP:` URL; use that

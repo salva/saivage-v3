@@ -35,6 +35,17 @@ unused external settings. There are no mode/port/principal/tool environment alia
 YAML fields, token CLI flag or hot-reconfigure path. Changing mode or selection requires a
 separately authorized server restart and adoption of the intended startup inputs.
 
+For an existing `external` or `both` setup, check the exact launch command or
+service unit as well as the YAML. `--analyst-mcp-tools` is unversioned:
+`reorder_child` rejects the whole list even after capability YAML is corrected.
+If it was the only name, deleting it leaves no valid list. The operator must
+explicitly select a supported, nonempty subset of the corrected Analyst grants
+without widening authority. There is no automatic replacement or mode switch.
+See [capability input adoption](./state-adoption.md#current-agent-capability-input-cutover).
+This startup rejection is distinct from a request to an already admitted
+listener: an authenticated SDK call to the retired name is rejected before
+execution, not recorded as a successful mutation.
+
 For a missing tool, first distinguish the server's startup selection from a client's
 cached discovery: repeat discovery in the client to refresh its view, but that cannot
 change the server selection. Check the intended configured grants, binding prerequisites
@@ -213,12 +224,13 @@ selections do not broaden shipped defaults:
 
 ```yaml
 capabilities:
-  format_version: 2
+  format_version: 3
   grants:
     - tools: [mcp_servers, mcp_server_control, mcp_server_set_scope]
 ```
 
-Operation grants are targetless and independent; capabilities require format 2.
+Operation grants are targetless and independent; agent capabilities require format 3.
+Dynamic MCP connection definitions still use format 2.
 Scope membership never grants an operation. Consumers need tools/call grants and
 live-anchor exposure. Managers need control/refresh/replace/unregister/set-scope
 grants and controller/ancestor authority. Ancestors see only safe manageable

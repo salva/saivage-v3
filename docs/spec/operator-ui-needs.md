@@ -208,7 +208,8 @@ represented ancestors, siblings, ordered children, title, type, and lifecycle. L
 the operator recognize titles even deep in a narrow tree and inspect branches by
 opening, closing, or retrying them without changing the inspected card. Check deep
 and wide branches: undiscovered relationships are not described as empty; stable
-identity remains distinct from a display path that can change after reorder.
+identity remains distinct from display ordinals. If a preceding sibling is
+tombstoned, a card's display path can change without changing its ID.
 
 **F7 — Must — Large-tree comprehension.** At 1,500+ active cards, let the operator locate
 current work, inspect its branch, and compare the known states of sibling work without

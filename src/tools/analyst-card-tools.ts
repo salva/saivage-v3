@@ -6,7 +6,6 @@ import {
   createAnalystCreateCardInputSchema,
   analystDeleteCardInputSchema,
   analystReopenCardInputSchema,
-  analystReorderChildInputSchema,
   type AnalystCreateCardInput,
 } from '../contracts/index.js';
 import type { ToolContext } from './analyst-tool-types.js';
@@ -84,27 +83,6 @@ async function cancel_card(
   );
 }
 
-export async function reorder_child(
-  ctx: ToolContext,
-  params: { parentId: string; orderedChildIds: string[] },
-  signal?: AbortSignal,
-): Promise<ToolExecutionResult<'none'>> {
-  return runAuditedAnalystTool(
-    ctx,
-    params,
-    {
-      action: 'card.reorder_child',
-      safety_class: 'low',
-      target_kind: 'card',
-      getTargetId: (p) => p.parentId,
-      lifecycle: { kind: 'intervention_ready', timing: 'immediate_before_mutation' },
-      mutate: (_prepared, input, mutation) =>
-        mutation.services.cards.reorder(input.parentId, input.orderedChildIds),
-    },
-    signal,
-  );
-}
-
 async function reopen_card(
   ctx: ToolContext,
   params: z.infer<typeof analystReopenCardInputSchema>,
@@ -132,14 +110,6 @@ export const analystCardToolBinders: readonly ToolBinder<ToolContext, any>[] = O
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     inputSchema: (ctx) => createAnalystCreateCardInputSchema(ctx.cardTypeVocabulary),
     executor: (ctx, args, signal) => create_card(ctx, args, signal),
-  }),
-  defineToolBinder({
-    name: 'reorder_child',
-    description:
-      'Reorder children of a non-running parent while runtime status is stopped or paused. Denies running parents and running children; orderedChildIds must be a permutation of the current child set.',
-    resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-    inputSchema: () => analystReorderChildInputSchema,
-    executor: (ctx, args, signal) => reorder_child(ctx, args, signal),
   }),
   defineToolBinder({
     name: 'reopen_card',

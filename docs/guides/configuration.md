@@ -213,9 +213,9 @@ singular grammar, not the complete shipped tool inventory:
 planner:
   prompt: { reference: planner, compactable: true }
   capabilities:
-    format_version: 2
+    format_version: 3
     grants:
-      - tools: [create_card, reorder_child]
+      - tools: [create_card]
         resources: [{kind: card, scopes: [self]}]
       - tools: [edit_card, cancel_card, activate_card, reopen_card]
         resources: [{kind: card, scopes: [children]}]
@@ -241,7 +241,9 @@ does not grant self/brief. Creation additionally needs the parent's permitted-ch
 type. Globals have no self anchor and use only `all`. Public `queue_notification`
 is selected only for configured Analyst/Oversight. See the complete
 [capability grammar and tool matrix](../reference/configuration.md#direct-object-capabilities)
-before changing scope. Existing YAML is not automatically converted.
+before changing scope. For existing YAML, follow
+[capability input adoption](../runbook/state-adoption.md#current-agent-capability-input-cutover);
+init does not convert it.
 
 `skills: true` must agree with selecting `skill`. Optional target-project
 `.saivage/skills/index.json` entries use configured skill-enabled agent names:

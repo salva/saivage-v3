@@ -25,7 +25,6 @@ const cardTools = new Set([
   'reopen_card',
   'cancel_card',
   'delete_card',
-  'reorder_child',
   'queue_notification',
   'checkpoint_source',
 ]);
@@ -76,7 +75,7 @@ export function toolResourceMetadata(name: string): ToolResourceMetadata {
       kinds: ['card'] as const,
       target: 'required',
       directTarget:
-        name === 'create_card' || name === 'reorder_child'
+        name === 'create_card'
           ? 'parent'
           : name === 'checkpoint_source'
             ? 'bound-card'

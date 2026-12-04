@@ -261,7 +261,7 @@ it('advertises line ranges and returns matching bounded text and structured page
 }, 60_000);
 
 it('executes only the selected mutation subset over TCP, with canonical effects, audit, and receipts', async () => {
-  const selection = ['create_card', 'reorder_child', 'reopen_card', 'cancel_card', 'delete_card', 'read', 'edit'];
+  const selection = ['create_card', 'reopen_card', 'cancel_card', 'delete_card', 'read', 'edit'];
   const f = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, selection);
   const application = f.app.server.runtimeApplication;
   const cards = application.cardStore;
@@ -338,11 +338,13 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     });
   }
   expect(cards.listChildren('project')).toEqual(['card-a', 'card-b']);
-  expect(await call('reorder_child', { parentId: 'project', orderedChildIds: ['card-b', 'card-a'] })).toMatchObject({
-    isError: false, structuredContent: { result: { data: { changed: 2 } } },
-  });
-  expect(cards.read('project')).toMatchObject({ active_child_order: ['card-b', 'card-a'] });
-  expect(cards.listChildren('project')).toEqual(['card-b', 'card-a']);
+  const beforeRetiredCall = ['project', 'card-a', 'card-b'].map(readHead);
+  const auditBeforeRetiredCall = listControlActions(f.root);
+  await expect(call('reorder_child', { parentId: 'project', orderedChildIds: ['card-b', 'card-a'] }))
+    .rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  expect(['project', 'card-a', 'card-b'].map(readHead)).toEqual(beforeRetiredCall);
+  expect(listControlActions(f.root)).toEqual(auditBeforeRetiredCall);
+  expect(cards.listChildren('project')).toEqual(['card-a', 'card-b']);
 
   settleCard(cards, 'card-a', 'blocked');
   settleCard(cards, 'card-b', 'failed');
@@ -379,7 +381,7 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     isError: false, structuredContent: { result: { data: { deleted: ['card-a', 'card-b'], top_level_deleted: ids } } },
   });
   expect(cards.listChildren('project')).toEqual([]);
-  expect(cards.read('project')).toMatchObject({ active_child_order: ids, child_membership: ['card-a', 'card-b'] });
+  expect(cards.read('project')).toMatchObject({ active_child_order: ['card-a', 'card-b'], child_membership: ['card-a', 'card-b'] });
   for (const id of ids) {
     expect(cards.read(id)).toBeNull();
     const head = JSON.parse(readHead(id).toString('utf8'));
@@ -390,7 +392,6 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
   const audit = listControlActions(f.root);
   for (const [action, safety_class, target_id, outcome] of [
     ['card.create', 'low', null, 'ok'],
-    ['card.reorder_child', 'low', 'project', 'ok'],
     ['card.cancel', 'destructive', 'project', 'denied'],
     ['card.cancel', 'destructive', 'card-a', 'ok'],
     ['card.reopen', 'low', 'card-b', 'ok'],
@@ -409,7 +410,7 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     ['delete_card', 'executed', 'denied'],
     ['create_card', 'executed', 'ok'],
     ['create_card', 'executed', 'ok'],
-    ['reorder_child', 'executed', 'ok'],
+    ['<unsupported>', 'rejected_before_execution', 'error'],
     ['cancel_card', 'executed', 'ok'],
     ['reopen_card', 'executed', 'ok'],
     ['edit', 'executed', 'ok'],

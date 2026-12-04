@@ -44,6 +44,16 @@ it('selects a reduced custom inventory and rejects names outside its exact compi
   }
 });
 
+it.each(['external', 'both'])('refuses obsolete selections without altering admitted authority in %s mode', (analystMode) => {
+  const workflows = compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG);
+  for (const analystMcpTools of ['get_card,reorder_child', 'reorder_child', '', undefined]) {
+    expect(() => resolveAnalystStartup({ ...external, analystMode, analystMcpTools }, 'synthetic-secret', workflows))
+      .toThrow('External Analyst tools must be a nonempty unique list of configured canonical names.');
+  }
+  expect(resolveAnalystStartup({ ...external, analystMode, analystMcpTools: 'get_card,reopen_card' }, 'synthetic-secret', workflows))
+    .toMatchObject({ mode: analystMode, tools: ['get_card', 'reopen_card'] });
+});
+
 it.each(['external', 'both'])('resolves dedicated concrete IPs and independent port in %s mode', (analystMode) => {
   for (const [analystMcpHost, host] of [
     [undefined, '127.0.0.1'], ['192.0.2.7', '192.0.2.7'], ['::1', '::1'],

@@ -21,7 +21,6 @@ export const KNOWN_TOOL_INVOCATION_NAMES = [
   'create_card',
   'cancel_card',
   'delete_card',
-  'reorder_child',
   'reopen_card',
   'queue_notification',
   'get_status',

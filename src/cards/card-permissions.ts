@@ -16,8 +16,6 @@ function isOperatorCardActionAllowed(action: CardAction, status: CardStatus): bo
       return canCancelCardStatus(status);
     case 'card.delete':
       return status !== 'running';
-    case 'card.reorder_child':
-      return false;
     default:
       return assertNever(action);
   }

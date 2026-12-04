@@ -80,6 +80,10 @@ describe('custom card type execution admission', () => {
       bootstrap_content: 'plan',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
     });
+    const sibling = cards.create({
+      type: 'task', parent: initiativeCard.id, title: 'Unselected sibling', bootstrap_content: 'remain inactive',
+      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
+    });
     const taskCard = cards.create({
       type: 'task',
       parent: initiativeCard.id,
@@ -87,19 +91,13 @@ describe('custom card type execution admission', () => {
       bootstrap_content: 'execute',
       created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
     });
-    const sibling = cards.create({
-      type: 'task', parent: initiativeCard.id, title: 'Unselected sibling', bootstrap_content: 'remain inactive',
-      created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
-    });
     expect([initiativeCard.type, taskCard.type]).toEqual(['initiative', 'task']);
     const admitted = deferred<LlmInvocationInput>();
-    let initiativeTurns = 0;
     const provider = scriptedAdmissionProvider(
       jest.fn(async (input: LlmInvocationInput, signal: AbortSignal) => {
         if (input.sessionId === 'agent:planner:project')
           return tool('activate-initiative', 'activate_card', { instructions: 'Complete the scoped child task with current evidence.', card_id: initiativeCard.id });
         if (input.sessionId === `agent:planner:${initiativeCard.id}`) {
-          if (++initiativeTurns === 1) return tool('reorder-tasks', 'reorder_child', { orderedChildIds: [sibling.id, taskCard.id] });
           return tool('activate-task', 'activate_card', { instructions: 'Complete the scoped child task with current evidence.', card_id: taskCard.id });
         }
         if (input.sessionId === `agent:executor:${taskCard.id}`) {

@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { CardService } from '../helpers/canonical-project.js';
+import { CardService, testAnalystMutationServices } from '../helpers/canonical-project.js';
+import { installRetainedChildOrder } from '../helpers/retained-child-order.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { cardRecordHeadFile, cardHeadFile } from '../../src/persistence/layout.js';
 import { readCommittedCardArtifactCatalog } from '../../src/persistence/card-files.js';
@@ -20,7 +21,7 @@ function input(parent: string, type: 'goal' | 'code' = 'code') { return { type, 
 function row(session_id: ConversationSessionId, id: string) { return { id, session_id, role: 'user' as const, kind: 'text' as const, content: id, context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true } as const, round_id: 'r-user-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-07-17T00:00:00.000Z' }; }
 
 describe('reset-only hierarchical card storage', () => {
-  it('survives restart with exact heads, records, conversations, reorder, and safe deletion', async () => {
+  it('survives restart with exact heads, records, conversations, retained order, and safe deletion', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-hierarchy-e2e-')); roots.push(root);
     let providerCalls = 0;
     const provider = createServer((_req, res) => { providerCalls++; res.writeHead(500).end(); });
@@ -33,15 +34,16 @@ describe('reset-only hierarchical card storage', () => {
       const readStore = () => new CardService(root, undefined, undefined, workflows);
       const cards = readStore();
       const goal = cards.create(input('project', 'goal'));
+      const retainedTombstone = cards.create(input(goal.id));
       const firstChild = cards.create(input(goal.id));
       const secondChild = cards.create(input(goal.id));
-      const retainedTombstone = cards.create(input(goal.id));
       const survivor = cards.create(input('project'));
       const removed = cards.create(input('project', 'goal'));
       const branch = cards.create(input(removed.id, 'goal'));
       const leaf = cards.create(input(branch.id));
       const otherLeaf = cards.create(input(removed.id));
-      expect(cards.reorderChildren(removed.id, [otherLeaf.id, branch.id])).toEqual({ ok: true, changed: 2 });
+      installRetainedChildOrder(root, cards.read(removed.id)!, [otherLeaf.id, branch.id]);
+      expect(cards.listChildren(removed.id)).toEqual([otherLeaf.id, branch.id]);
       const survivorBefore = readFileSync(cardHeadFile(root, survivor.id));
       expect(readFileSync(cardHeadFile(root, goal.id), 'utf8')).toContain('"kind":"card-head"');
       expect(readFileSync(cardRecordHeadFile(root, firstChild.id, testRecordDefinition('brief.md')), 'utf8')).toContain('"kind":"record-head"');
@@ -53,19 +55,19 @@ describe('reset-only hierarchical card storage', () => {
       const firstChildStreamBefore = readFileSync(cardHeadFile(root, firstChild.id), 'utf8');
       const secondChildStreamBefore = readFileSync(cardHeadFile(root, secondChild.id), 'utf8');
       const goalVersionBefore = cards.read(goal.id)!.version_seq;
-      expect(cards.reorderChildren(goal.id, [firstChild.id, retainedTombstone.id, secondChild.id])).toEqual({ ok: true, changed: 2 });
-      cards.deleteSubtrees([retainedTombstone.id], () => true, 'analyst');
-      const parentBeforeIdentity = readFileSync(cardHeadFile(root, goal.id));
-      expect(cards.reorderChildren(goal.id, [firstChild.id, secondChild.id])).toEqual({ ok: true, changed: 0 });
-      expect(readFileSync(cardHeadFile(root, goal.id))).toEqual(parentBeforeIdentity);
-      expect(cards.reorderChildren(goal.id, [secondChild.id, firstChild.id])).toEqual({ ok: true, changed: 2 });
+      installRetainedChildOrder(root, cards.read(goal.id)!, [secondChild.id, retainedTombstone.id, firstChild.id]);
+      expect(cards.listChildren(goal.id)).toEqual([secondChild.id, retainedTombstone.id, firstChild.id]);
+      const analyst = testAnalystMutationServices(root, cards, (_id, note) => ({ ok: true, notificationId: note.id })).cards;
+      expect(analyst.delete([retainedTombstone.id])).toMatchObject({
+        kind: 'returned', success: true, data: { deleted: [retainedTombstone.id] },
+      });
       expect(readFileSync(cardHeadFile(root, firstChild.id), 'utf8')).toBe(firstChildStreamBefore);
       expect(readFileSync(cardHeadFile(root, secondChild.id), 'utf8')).toBe(secondChildStreamBefore);
       const reordered = readStore();
       expect(reordered.read(goal.id)).toMatchObject({
-        version_seq: goalVersionBefore + 2,
-        child_membership: [firstChild.id, secondChild.id, retainedTombstone.id],
-        active_child_order: [secondChild.id, firstChild.id, retainedTombstone.id],
+        version_seq: goalVersionBefore + 1,
+        child_membership: [retainedTombstone.id, firstChild.id, secondChild.id],
+        active_child_order: [secondChild.id, retainedTombstone.id, firstChild.id],
       });
       expect(reordered.read(firstChild.id)?.version_seq).toBe(firstChild.version_seq);
       expect(reordered.read(secondChild.id)?.version_seq).toBe(secondChild.version_seq);
@@ -83,17 +85,19 @@ describe('reset-only hierarchical card storage', () => {
       expect(parentRows.every((artifact) => artifact.format_version === 8)).toBe(true);
       const linkRows = parentRows.filter((artifact) => artifact.change?.kind === 'child_link');
       expect(linkRows.map((artifact) => artifact.card.child_membership)).toEqual([
-        [firstChild.id], [firstChild.id, secondChild.id], [firstChild.id, secondChild.id, retainedTombstone.id],
+        [retainedTombstone.id], [retainedTombstone.id, firstChild.id], [retainedTombstone.id, firstChild.id, secondChild.id],
       ]);
       expect(linkRows.every((artifact) => artifact.change?.changed_fields.join(',') === 'child_membership,active_child_order')).toBe(true);
       const reorderRows = parentRows.filter((artifact) => artifact.change?.kind === 'reorder');
       expect(reorderRows.map((artifact) => artifact.card.child_membership)).toEqual([
-        [firstChild.id, secondChild.id, retainedTombstone.id], [firstChild.id, secondChild.id, retainedTombstone.id],
+        [retainedTombstone.id, firstChild.id, secondChild.id],
       ]);
       expect(reorderRows.map((artifact) => artifact.card.active_child_order)).toEqual([
-        [firstChild.id, retainedTombstone.id, secondChild.id], [secondChild.id, firstChild.id, retainedTombstone.id],
+        [secondChild.id, retainedTombstone.id, firstChild.id],
       ]);
       expect(reorderRows.every((artifact) => artifact.change?.changed_fields.join(',') === 'active_child_order')).toBe(true);
+      const appended = cards.create(input(goal.id));
+      expect(cards.listChildren(goal.id)).toEqual([secondChild.id, firstChild.id, appended.id]);
       const deleted = cards.deleteSubtrees([removed.id, firstChild.id, branch.id], () => true);
       expect(deleted).toEqual({ requested: [removed.id, firstChild.id, branch.id], deleted: [firstChild.id, leaf.id, branch.id, otherLeaf.id, removed.id] });
       mkdirSync(join(root, '.saivage', 'cards', 'project', 'children', 'z'));
@@ -106,7 +110,7 @@ describe('reset-only hierarchical card storage', () => {
       expect(restarted.read(survivor.id)?.lifecycle.status).toBe('backlog');
       expect(readFileSync(cardHeadFile(root, survivor.id))).toEqual(survivorBefore);
       expect(restarted.read(leaf.id)).toBeNull();
-      expect(restarted.listChildren(goal.id)).toEqual([secondChild.id]);
+      expect(restarted.listChildren(goal.id)).toEqual([secondChild.id, appended.id]);
       const childHistory = readCommittedCardArtifactCatalog(root, firstChild.id);
       if (childHistory.kind !== 'found') throw new Error('Expected reached child history');
       const tombstone = childHistory.value.rows.find((row) => row.kind === 'card-tombstone');

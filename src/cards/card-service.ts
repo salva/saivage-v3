@@ -49,7 +49,6 @@ import {
   readActiveCardSubtree,
   cardDiffValue,
   readLinkedChildren,
-  readLinkedChildrenProjection,
   cardVersionChangeSchema,
   type CardTargetRead,
   type CanonicalCardProjection,
@@ -1145,55 +1144,6 @@ export class CardService {
       card: clone(parsed),
       artifact: { entry_id: artifact.entry_id, version: artifact.version },
     };
-  }
-
-  reorderChildren(
-    parentId: string,
-    orderedChildIds: string[],
-  ):
-    | { ok: true; changed: number }
-    | { ok: false; reason: string; missing: string[]; extra: string[] } {
-    const { parent, activeChildren } = readLinkedChildrenProjection(this.projectRoot, parentId);
-    const actual = activeChildren.map((card) => card.id);
-    const actualSet = new Set(actual);
-    const requestedSet = new Set(orderedChildIds);
-    if (
-      actual.length !== orderedChildIds.length ||
-      requestedSet.size !== orderedChildIds.length ||
-      actual.some((id) => !requestedSet.has(id))
-    ) {
-      return {
-        ok: false,
-        reason: 'ordered child ids do not match current children',
-        missing: actual.filter((id) => !requestedSet.has(id)),
-        extra: orderedChildIds.filter((id) => !actualSet.has(id)),
-      };
-    }
-    const retained = parent.active_child_order.filter((id) => !actualSet.has(id));
-    const fullOrder = [...orderedChildIds, ...retained];
-    const changed = orderedChildIds.reduce(
-      (count, id, index) => count + (actual[index] === id ? 0 : 1),
-      0,
-    );
-    if (changed === 0) return { ok: true, changed: 0 };
-    this.publishExactChildReorder(parent, fullOrder);
-    return { ok: true, changed };
-  }
-
-  private publishExactChildReorder(parent: CardRecord, fullOrder: string[]): CardRecord {
-    return this.publishVersion(
-      parent,
-      {
-        ...parent,
-        active_child_order: fullOrder,
-        version_seq: parent.version_seq + 1,
-        updated_at: new Date().toISOString(),
-      },
-      'reorder',
-      ['active_child_order'],
-      'children reordered',
-      'children reordered',
-    );
   }
 
   deleteSubtrees(

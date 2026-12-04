@@ -8,6 +8,7 @@ import { workflowResult } from '../../helpers/workflow-result.js';
 import { AgentExecutor, type ReviewerSnapshot } from '../../../src/runtime/actors/agent-executor.js';
 import { NodeExecution, type AcceptedNodeResult, type NodeExecutionArgs, type NodeExecutionDeps, type NodeExecutionHost } from '../../../src/runtime/actors/node-execution.js';
 import type { CompiledNodeContract } from '../../../src/runtime/card-process/card-process-config.js';
+import { installRetainedChildOrder } from '../../helpers/retained-child-order.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -64,14 +65,15 @@ describe('review applicability uses selected ordinary cards and exact record obs
     expect(snapshot.includedRecordVersions.find(({ filename }) => filename === 'status.md')).toMatchObject({ sourceEntryId: null, sourceVersion: null });
   });
 
-  it.each(['root', 'descendant', 'membership', 'order'] as const)('rejects a real %s ordinary publication', (change) => {
+  it.each(['root', 'descendant', 'membership'] as const)('rejects a real %s ordinary publication from a retained-order snapshot', (change) => {
     const h = fixture();
-    if (change === 'order') h.store.create({ parent: 'project', type: 'goal', title: 'Other', created_by: 'analyst', bootstrap_content: 'Other assignment' });
+    const other = h.store.create({ parent: 'project', type: 'goal', title: 'Other', created_by: 'analyst', bootstrap_content: 'Other assignment' });
+    installRetainedChildOrder(h.store.projectRoot, h.store.read('project')!, [other.id, h.child.id]);
     const before = h.capture();
+    expect(h.executor.reviewPromotionViolation('project', h.review, before)).toBeNull();
     if (change === 'root') h.store.editCard('project', { title: 'Revised title' });
     else if (change === 'descendant') h.store.setStatus(h.child.id, 'changed');
-    else if (change === 'membership') h.store.create({ parent: 'project', type: 'goal', title: 'Added', created_by: 'analyst', bootstrap_content: 'Added assignment' });
-    else h.store.reorderChildren('project', [...h.store.listChildren('project')].reverse());
+    else h.store.create({ parent: 'project', type: 'goal', title: 'Added', created_by: 'analyst', bootstrap_content: 'Added assignment' });
     expect(h.executor.reviewPromotionViolation('project', h.review, before)).not.toBeNull();
   });
 

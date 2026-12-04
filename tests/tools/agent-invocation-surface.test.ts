@@ -134,7 +134,6 @@ const unusedParentControl: PlannerChildControlPort = {
 const expected = {
   analyst: [
     'create_card',
-    'reorder_child',
     'reopen_card',
     'queue_notification',
     'get_status',
@@ -206,7 +205,6 @@ const expected = {
     'cancel_card',
     'activate_card',
     'reopen_card',
-    'reorder_child',
     'list_cards',
     'get_card',
     'get_tree',

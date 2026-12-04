@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,6 +11,7 @@ import type { ReplacementFileIo } from '../../src/persistence/replace-file.js';
 import { CARD_RECORD_FIELDS, cardRecordSchema, type CardLifecycleState, type CardRecord, type CardStatus } from '../../src/schemas/index.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { runtimeFailure, workflowResult } from '../helpers/workflow-result.js';
+import { installRetainedChildOrder, retainedChildOrder } from '../helpers/retained-child-order.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -90,7 +91,7 @@ describe('card field ordering policy', () => {
     const first = cards.create(childInput('project', 'first'));
     const second = cards.create(childInput('project', 'second'));
     expect(rows(root, 'project').at(-1)!.change?.changed_fields).toEqual(['child_membership', 'active_child_order']);
-    cards.reorderChildren('project', [second.id, first.id]);
+    installRetainedChildOrder(root, cards.read('project')!, [second.id, first.id]);
     expect(rows(root, 'project').at(-1)!.change?.changed_fields).toEqual(['active_child_order']);
 
     const linkedDiff = cards.diffCardVersions('project', { fromVersion: 1, toVersion: 3 });
@@ -168,14 +169,6 @@ describe('reorder publication boundary', () => {
     return { calls, io: calls as unknown as ReplacementFileIo };
   }
 
-  function reorderChange(parent: CardRecord) {
-    return cardVersionChangeSchema.parse({
-      entry_id: randomUUID(), kind: 'reorder', card_id: parent.id, resulting_version: parent.version_seq + 1,
-      changed_at: '2026-09-03T00:00:00.000Z', changed_by_actor: 'runtime', changed_by_surface: 'runtime',
-      changed_fields: ['active_child_order'], change_summary: 'children reordered', change_reason: 'children reordered', terminal_summary: null,
-    });
-  }
-
   function linkChange(parent: CardRecord, linked: string) {
     return cardVersionChangeSchema.parse({
       entry_id: randomUUID(), kind: 'child_link', card_id: parent.id, resulting_version: parent.version_seq + 1,
@@ -188,74 +181,44 @@ describe('reorder publication boundary', () => {
     for (const call of Object.values(calls)) expect(call).not.toHaveBeenCalled();
   }
 
-  it('rejects a schema-valid membership-changing reorder before append I/O', () => {
-    const { root, cards } = fixture();
-    const first = cards.create(childInput('project', 'first'));
-    cards.create(childInput('project', 'second'));
-    const parent = cards.read('project')!;
-    const candidate = cardRecordSchema.parse({ ...parent, child_membership: [first.id, 'card-c'], active_child_order: [first.id, 'card-c'], version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' });
-    const { calls, io } = appendIo();
-
-    expect(() => publishCardVersion(root, candidate, reorderChange(parent), io)).toThrow('has an invalid child reorder');
-    expectNoAppendIo(calls);
-  });
-
-  it('rejects non-runtime reorder provenance before append I/O', () => {
+  it('rejects a valid historical permutation at live publication before any write', () => {
     const { root, cards } = fixture();
     const first = cards.create(childInput('project', 'first'));
     const second = cards.create(childInput('project', 'second'));
     const parent = cards.read('project')!;
-    const candidate = cardRecordSchema.parse({ ...parent, active_child_order: [second.id, first.id], version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' });
-    const change = { ...reorderChange(parent), changed_by_actor: 'planner' as const };
+    const { card, change } = retainedChildOrder(parent, [second.id, first.id]);
     const { calls, io } = appendIo();
-
-    expect(() => publishCardVersion(root, candidate, change, io)).toThrow(/change actor/i);
+    expect(() => validateCardTransition(parent, card, change, 'fixture', 'history')).not.toThrow();
+    expect(() => publishCardVersion(root, card, change, io)).toThrow('cannot publish a child reorder');
     expectNoAppendIo(calls);
   });
 
   it.each([
-    { label: 'identity', order: (ids: string[]) => ids },
-    { label: 'duplicate', order: (ids: string[]) => [ids[0]!, ids[0]!] },
-    { label: 'incomplete', order: (ids: string[]) => [ids[0]!] },
-  ])('rejects a $label reorder candidate before append I/O', ({ order }) => {
+    ['identity', /invalid child reorder/],
+    ['membership', /invalid child reorder/],
+    ['piggyback', /reorder piggyback change/],
+    ['provenance', /change actor/i],
+    ['fields', /changed fields/i],
+    ['reason', /invalid reason or summary/],
+    ['summary', /invalid reason or summary/],
+  ] as const)('strictly rejects retained reorder corruption: %s', (fault, error) => {
     const { root, cards } = fixture();
     const first = cards.create(childInput('project', 'first'));
     const second = cards.create(childInput('project', 'second'));
     const parent = cards.read('project')!;
-    const candidate = { ...parent, active_child_order: order([first.id, second.id]), version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' } as CardRecord;
-    const { calls, io } = appendIo();
-
-    expect(() => publishCardVersion(root, candidate, reorderChange(parent), io)).toThrow();
-    expectNoAppendIo(calls);
-  });
-
-  it('rejects a schema-valid reorder piggyback before append I/O', () => {
-    const { root, cards } = fixture();
-    const first = cards.create(childInput('project', 'first'));
-    const second = cards.create(childInput('project', 'second'));
-    const parent = cards.read('project')!;
-    const candidate = cardRecordSchema.parse({ ...parent, active_child_order: [second.id, first.id], title: 'piggyback', version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' });
-    const { calls, io } = appendIo();
-
-    expect(() => publishCardVersion(root, candidate, reorderChange(parent), io)).toThrow('has a reorder piggyback change');
-    expectNoAppendIo(calls);
-  });
-
-  it.each([
-    { changed_fields: ['child_membership'], change_reason: 'children reordered', change_summary: 'children reordered' },
-    { changed_fields: ['active_child_order'], change_reason: 'wrong', change_summary: 'children reordered' },
-    { changed_fields: ['active_child_order'], change_reason: 'children reordered', change_summary: 'wrong' },
-  ])('rejects noncanonical reorder metadata before append I/O', (metadata) => {
-    const { root, cards } = fixture();
-    const first = cards.create(childInput('project', 'first'));
-    const second = cards.create(childInput('project', 'second'));
-    const parent = cards.read('project')!;
-    const candidate = cardRecordSchema.parse({ ...parent, active_child_order: [second.id, first.id], version_seq: parent.version_seq + 1, updated_at: '2026-09-03T00:00:00.000Z' });
-    const change = cardVersionChangeSchema.parse({ ...reorderChange(parent), ...metadata });
-    const { calls, io } = appendIo();
-
-    expect(() => publishCardVersion(root, candidate, change, io)).toThrow();
-    expectNoAppendIo(calls);
+    const { artifactPath, artifact } = installRetainedChildOrder(root, parent, [second.id, first.id]);
+    if (fault === 'identity') artifact.card.active_child_order = parent.active_child_order;
+    if (fault === 'membership') {
+      artifact.card.child_membership = [first.id, 'card-z'];
+      artifact.card.active_child_order = ['card-z', first.id];
+    }
+    if (fault === 'piggyback') artifact.card.title = 'piggyback';
+    const metadata = fault === 'provenance' ? { changed_by_actor: 'planner' }
+      : fault === 'fields' ? { changed_fields: ['child_membership'] }
+      : fault === 'reason' ? { change_reason: 'wrong' }
+      : fault === 'summary' ? { change_summary: 'wrong' } : {};
+    writeFileSync(artifactPath, JSON.stringify({ ...artifact, change: { ...artifact.change, ...metadata } }));
+    expect(() => rows(root, 'project')).toThrow(error);
   });
 
   it('rejects a link that does not append the new child to both arrays', () => {

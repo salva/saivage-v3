@@ -281,7 +281,7 @@ try {
   assertRoleComposition(native.name, native.promptRoot, nativeSourceRoot, nativeWorkflows, nativeSourceWorkflows);
   for (const [template, config] of [[classic, classicTestConfig], [classicTyped, typedTestConfig], [paad, paadConfig], [newloop, newloopConfig]] as const) {
     const custom = structuredClone(config);
-    custom.agents['evidence-reader'] = { ...custom.agents.reviewer!, capabilities: {format_version:2,grants:custom.agents.reviewer!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((name)=>['read','write'].includes(name))})).filter((grant)=>grant.tools.length>0)}, skills: false };
+    custom.agents['evidence-reader'] = { ...custom.agents.reviewer!, capabilities: {format_version:3,grants:custom.agents.reviewer!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((name)=>['read','write'].includes(name))})).filter((grant)=>grant.tools.length>0)}, skills: false };
     for (const cardType of Object.values(custom.card_types)) for (const node of Object.values(cardType.workflow.nodes)) {
       if (agentExecution(node).agent === 'reviewer') agentExecution(node).agent = 'evidence-reader';
     }

@@ -14,15 +14,18 @@ a measured model-quality guarantee.
 
 ## Deliberate PAAD adaptation
 
-The shared current capabilities1 defaults give Planner self/status and immediate
-children/brief, Reviewer self/review\*, Executor self/status, global Analyst all/brief
-and explicit broad reads. A child proposes requirement changes through BLOCKED;
+The shared capability defaults use `capabilities.format_version: 3` and give
+Planner self/status and immediate children/brief, Reviewer self/review\*,
+Executor self/status, and global Analyst all/brief, with explicit broad reads.
+A child proposes requirement changes through BLOCKED;
 its parent may amend that same inactive child without weakening upstream obligations.
 Root decisions reach Analyst/operator. Deliberate custom grants may allow other
-scopes, including self bootstrap drafts. Workflow7/accepted-record6/conversation13
-require separately authorized input/prompt and retained-state adoption; record-head3
-is unchanged and installation applicability remains unknown. No graph redesign is
-part of that authority cutover.
+scopes, including self bootstrap drafts. Adopting the current release with
+existing YAML or external Analyst launch settings requires
+[capability input adoption](../../../../docs/runbook/state-adoption.md#current-agent-capability-input-cutover).
+The earlier workflow7/accepted-record6/conversation13 boundaries, which left
+record-head3 unchanged, are documented in the
+[historical adoption notes](../../../../docs/runbook/state-adoption.md#historical-adoption-notes).
 For the separate, current conversation format 15 requirement, see
 [current conversation adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
 

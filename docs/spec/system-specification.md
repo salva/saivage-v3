@@ -129,8 +129,8 @@ Default roles are configured responsibilities, not a hard-coded privilege system
 
 | Default agent | Card tools and scope | Record write scopes | Creation |
 | --- | --- | --- | --- |
-| Analyst | `create_card`, `reorder_child`, `reopen_card`, `cancel_card`, `delete_card`: all; root `start_project`; no `activate_card`/`edit_card` | all: `brief.md` | selected parent + type permissions |
-| Planner | create/reorder: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
+| Analyst | `create_card`, `reopen_card`, `cancel_card`, `delete_card`: all; root `start_project`; no `activate_card`/`edit_card` | all: `brief.md` | selected parent + type permissions |
+| Planner | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
 | Reviewer | No card lifecycle/structure tools | self: `review.md`, `review-*.md` | unavailable |
 | Executor | No card lifecycle/structure tools | self: `status.md` | unavailable |
 
@@ -466,7 +466,10 @@ External/both require `--analyst-mcp-port` (1–65535),
 `--analyst-mcp-tools` comma list selected by the configured Analyst, and an
 unpadded nonblank `SAIVAGE_ANALYST_MCP_TOKEN`. Internal mode rejects external
 settings. MCP and operator REST credentials must differ. These process-owned
-settings are immutable until restart, not YAML/reconfigure fields.
+settings are immutable until restart, not YAML/reconfigure fields. A list with
+any unsupported name rejects startup as a whole; the retired `reorder_child`
+is not a configured binding. Omission or an empty list is not a valid external
+selection.
 
 The external surface is the explicit selection of configured, bindable global
 Analyst operations, not a fixed six-tool catalog. Listing and invocation use the
@@ -512,6 +515,10 @@ binding of that same agent. `GET /api/chat` retains `session_id` and adds `mode`
 submissions fail409 `analyst_disabled` at the application boundary before actor,
 provider or ingress. `GET /api/external-tool-calls` exposes body-free settled
 receipts separately from conversation rows under ordinary operator authentication.
+An authenticated SDK call to the retired `reorder_child` on an admitted listener
+returns `InvalidParams`; its ordinary settled receipt has tool `<unsupported>`,
+execution `rejected_before_execution` and outcome `error`, not a successful
+mutation audit. A stale launch list is startup rejection, not an invocation.
 
 For an authenticated client calling an admitted `webfetch`, a new successful
 no-save text result has one retained-text total, `fetched_text_utf8_bytes`, in
@@ -825,21 +832,12 @@ aggregate permission implied by a role name.
 | Planner cancel | Immediate child through the exact active parent owner | Owner-first delegation; Planner performs no target/status/subtree preflight | Supervisor claims the active suffix and publishes cancellation deepest-first |
 | Analyst cancel | Explicit non-root target; no intervention-readiness requirement | Complete requested subtree preflight rejects the whole request if any member is done or cancelled | The same Supervisor cancellation authority after successful preflight |
 | Analyst notification | Explicit target without intervention readiness; ordinary operation-entry admission and cancellation still apply | Exact target must accept notifications and any current activation owner must have an open terminal winner | One audited notification enqueue, even while running, paused, or stopped; normal awaits an ordinary recipient opportunity, urgent may interrupt exact live work without promising delivery |
-| Planner reorder | Current parent inferred from the active session, including a running parent | Exact active-child permutation; no extra lifecycle or subtree gate | Real reorder appends one parent-only version; no changed propagation, notification, or control-action audit |
-| Analyst reorder | Explicit non-running parent while intervention-ready | Exact active-child permutation and no running member in any requested active child's subtree | Real parent-only reorder followed by changed propagation/notification and ordinary audited invocation settlement |
 | Planner activate | Immediate child through the exact active parent owner and invocation lease | Compiled activation type; target entry status; exact Supervisor owner/currentness admission | Running publication and child execution ownership |
 | Analyst delete | Explicit global non-root subtree while intervention-ready | Complete linked-tree preflight; no denied or running member of the requested union | Permanent tombstones in deterministic child-before-parent order; this is not cancellation |
 | Record mutation | Current canonically linked target and actual bound caller | Every required selected tool must match the same record relationship/name clause; live card activation, inactive nonself target, or Analyst admission as appropriate | Self draft; nonself card acceptance with BLOCKED→CHANGED only; existing broader Analyst propagation retained |
 | Analyst non-record write/edit | No intervention-readiness requirement; OFF permits mid-run. ON source destinations additionally require final synchronous stopped/clean delivery admission. Ordinary cancellation, permissions, and path admission apply | Existing project/scoped-file routing, not record authority | One file mutation and one `workspace.write`/`workspace.edit` audit append attempt; no ancestor propagation |
 
-For both reorder callers, an identity filtered active order succeeds with `changed:0` and appends no parent or child version.
-It performs no status publication, changed propagation, or notification.
-Planner has no control-action audit for either outcome.
-Analyst's successful invocation still settles exactly one ordinary `card.reorder_child` audit row as `ok`; that audit is not a card mutation effect.
-A real reorder changes only the parent's `active_child_order`; `changed` counts mismatched active ordinals, not movement of retained tombstones.
-After an Analyst real reorder, `propagateChange()` walks from that parent toward root until a running card, changes encountered done/failed/blocked cards, and notifies the reordered parent plus the first running ancestor when one exists; Planner performs none of those follow-on effects.
-
-Analyst create, cancel, and real reorder return `success:true` for the known applied principal mutation and include `propagation:{ok:true}` or, on an ordinary best-effort propagation failure, `propagation:{ok:false,partial:true,error}` in result data. Create preserves its direct card-view shape; cancel preserves its existing fields; reorder adds the report only when `changed > 0`. A no-op reorder neither propagates nor reports an attempt. `partial:true` means the overall request is only partially fulfilled and propagation may have applied a prefix; it certifies neither which ancestors changed nor that any did. Record mutation retains its existing propagation reporting; plain file edits have none, and reopen has distinct lifecycle/notification semantics. Audit `ok` describes the principal effect, not advisory delivery; detail remains in the settled tool result. Publication uncertainty propagates fatally without result construction, audit, follow-up reads/effects, retry, or rollback.
+Analyst create and cancel return `success:true` for the known applied principal mutation and include `propagation:{ok:true}` or, on an ordinary best-effort propagation failure, `propagation:{ok:false,partial:true,error}` in result data. Create preserves its direct card-view shape; cancel preserves its existing fields. `partial:true` means the overall request is only partially fulfilled and propagation may have applied a prefix; it certifies neither which ancestors changed nor that any did. Record mutation retains its existing propagation reporting; plain file edits have none, and reopen has distinct lifecycle/notification semantics. Audit `ok` describes the principal effect, not advisory delivery; detail remains in the settled tool result. Publication uncertainty propagates fatally without result construction, audit, follow-up reads/effects, retry, or rollback.
 
 Operator tool presentation distinguishes recorded settlement from domain outcome:
 successful process observation can report running or nonzero exit, an open record
@@ -941,7 +939,7 @@ It settles the current activation and returns control to the parent, but it cann
 An exact parent planner may later re-enter its blocked immediate child only through `activate_card`, which selects the configured `BLOCKED` entry; this is not an operator start or restart action.
 A blocked planning card may create a backlog child subject to the ordinary caller, type, runtime, publication, and linking gates.
 A real immediate-child Planner metadata delta or an accepted Analyst record mutation reopens blocked to `changed`; an equal Planner patch does not.
-Cancellation, deletion, and reorder retain their separate rules.
+Cancellation and deletion retain their separate rules.
 
 `stopped` is inactive, non-running, nonterminal, mutable, notification-capable, and incomplete for descendant-completion checks.
 It is never an active child or running-chain member and is never dispatched automatically.
@@ -951,7 +949,7 @@ Explicit project Run, an urgent in-run root replacement, or exact parent `activa
 
 `done` is a terminal success state carrying a `DoneResult` with null error and a completion timestamp.
 It is notification-empty and not cancellable.
-It admits no further activation; an accepted Analyst record mutation, the global Analyst `reopen_card`, or its exact active parent Planner's owner-bound `reopen_card` reopens it to changed, while Planner `edit_card` rejects it, and deletion and reorder retain their separate operation rules.
+It admits no further activation; an accepted Analyst record mutation, the global Analyst `reopen_card`, or its exact active parent Planner's owner-bound `reopen_card` reopens it to changed, while Planner `edit_card` rejects it, and deletion retains its separate operation rules.
 
 `failed` is a terminal failure state carrying a `FailedResult` with error equal to its summary and a completion timestamp.
 It is notification-empty.
@@ -1027,7 +1025,7 @@ The mutation owner publishes targets only after successful canonical publication
 | Successful mutation effect | Exact Cards targets |
 | --- | --- |
 | Any actual current card-version change to `C` | `detail(C)`, `history(C)`, `diff(C)`, `children(C)`, and `children(P)` when `C` has active parent `P` |
-| Child link or reorder owned by parent `C` | the preceding version targets for `C`, including `children(C)` for membership/order and `children(P)` when `P` exists because `C`'s containing row changed |
+| Child link owned by parent `C` | the preceding version targets for `C`, including `children(C)` for membership/order and `children(P)` when `P` exists because `C`'s containing row changed |
 | Tombstone of `C` | preceding card targets plus one `record(C,name)` for every compiled definition on `C` |
 | New closed accepted configured record for `C` | only `record(C,name)` |
 
@@ -1106,7 +1104,7 @@ No `next_role`, retry count, reviewer phase, recovery cursor, or autonomous-roun
 
 ### Record URLs and mutation admission
 
-Agent authority is the singular capabilities1 contract: selected tool AND matching
+Agent authority uses `capabilities.format_version: 3`: selected tool AND matching
 direct-resource clause AND ordinary functional/runtime admission. Card/record scope
 unions are self, immediate children, strict descendants (not self) and all, evaluated
 against fresh canonical membership. Globals have no relative anchor and accept only
@@ -1127,7 +1125,7 @@ The [direct-object matrix](../reference/configuration.md#direct-object-capabilit
 defines each builtin's resource: card inspection/history/control, record history,
 mixed record/workspace file operations, optional Webfetch saves and targetless
 global/control/process/MCP surfaces. Collections filter before totals/cursors and
-related summaries; exact denied targets refuse. Creation/reorder target the existing
+related summaries; exact denied targets refuse. Creation targets the existing
 parent; deletion authorizes every supplied root before its normal cascade preflight.
 All does not grant missing tools, grandchild activation or ownership takeover.
 Automatic bootstrap/record/descendant feeds and broad global evidence are workflow
@@ -1245,16 +1243,16 @@ Every notification producer supplies one fresh UUID, used unchanged for document
 Ordinary mutations first-publish their snapshot then replace the head while preserving pending pointers. Terminal DONE/FAILED/BLOCKED settlement and cancellation select lifecycle and empty pending in the same head replacement; ordinary Stop preserves pending. BLOCKED may subsequently receive messages. Tombstones select empty pending and preserve pre-delete mutation revision/time, which can exceed predecessor source revision. Parent membership alone grants child reachability after complete initial publication. Delivered/cleared/unselected documents remain physically present, ignored forever and inaccessible through supported APIs; neither pending selection nor head has retained predecessors. This is pending-only reachability, not physical erasure or queue history.
 
 Each parent snapshot has two required duplicate-free direct-child arrays with the same set and length.
-`child_membership` is monotonic link chronology and grants reachability; `active_child_order` is the complete reorderable carrier.
+`child_membership` is monotonic link chronology and grants reachability; `active_child_order` is the complete committed sibling sequence, which can differ from link chronology.
 Both retain tombstoned IDs because deletion is child-owned.
-Immediate hierarchy reads each membership child exactly once, then filter the carrier through live folds; this filtered subsequence is the sole semantic sibling order.
+The immediate hierarchy reads each membership child exactly once and filters the committed sequence to live children; this filtered subsequence is the sole semantic sibling order.
 `CardRecord` has no `position`.
 Creation appends the newly published child to both arrays in one parent version; `child_link` changes exactly `['child_membership','active_child_order']` with runtime provenance and no piggyback fields.
+For example, with link chronology `[a,b,c]` and a retained sequence `[c,a,b]`,
+tombstoning `a` shows `[c,b]`; linking `d` next shows `[c,b,d]`.
 
-A reorder request must be a duplicate-free permutation of the exact current active child IDs.
-An active-order no-op, including one with interspersed retained tombstones, appends and emits nothing.
-A real reorder writes no child head or document: it preserves `child_membership` exactly and publishes one parent version whose complete `active_child_order` places requested active IDs first and retained tombstones afterward in prior carrier-relative order.
-Canonical transition validation is the sole direct-publication owner: it requires a nonidentity complete same-membership permutation, `changed_fields: ['active_child_order']`, exact runtime metadata, and no piggyback field.
+Planner and Analyst have no live reorder binding. Direct live publication rejects `reorder`, even for a transition that would be valid in history.
+Strict predecessor validation still accepts historical `reorder` transitions only with unchanged `child_membership`, a nonidentity, duplicate-free permutation of the complete prior sequence, `changed_fields: ['active_child_order']`, exact runtime metadata and no piggyback field.
 Generic card patches cannot carry either relationship field.
 Historical `get_card_version` section `children` deliberately pages the selected immutable row's complete stored carrier, which may include retained tombstones; it performs no child-liveness reads and makes no current-liveness claim.
 
@@ -1264,7 +1262,8 @@ The call-local traversal visits the minimal roots and their active children, sor
 Each immutable tombstone is published before its selecting head. Only a known successful publication emits its ordinary deletion history event and card/runtime hints before the next publication.
 Failure stops the sequence; publication uncertainty authorizes no follow-up. Every possible committed prefix remains hierarchy-valid.
 
-Current card history uses the exact discriminant vocabulary below.
+Current card history uses the exact discriminant vocabulary below, including the
+read-only historical `reorder` kind. This is not a list of live operations.
 Persisted `change.changed_fields` accepts surviving card field names, with `__deleted__`
 reserved for deletion and required as the sole tombstone change field. A removed
 name is invalid even if the selected payload itself is valid. Queue-only changes
@@ -2048,7 +2047,7 @@ There is no transaction, recovery generation, graph cursor, old-node inference, 
 
 The durable notification target is one `card_id`, and `queue_notification` is the only public agent-facing notification tool. It requires `card_id`, `kind`, `body`, and exact lowercase `urgency:'normal'|'urgent'`; roles and session IDs are not targets and urgency is not stored in `CardNotification`. The card type's configured designated recipient receives context through its card-scoped session regardless of which agent runs the current node.
 
-The exact denial outcomes are missing `{queued:false,reason:'missing_card',card_id}`, persisted terminal `{queued:false,reason:'terminal_card',card_id,status:'done'|'failed'|'cancelled'}`, closed current activation `{queued:false,reason:'activation_closed',card_id}`, and Oversight planning-ineligible `{queued:false,reason:'planning_ineligible',card_id}`. Confirmed success is `{queued:true,card_id,notification_id,body,interruption}`; `body` is the submitting call's own text, not a queue read. Interruption is `not_requested`, `not_applicable`, `interrupted` with exact completed `stopped_card_ids`, or `suppressed` for cancellation/runtime ineligibility/stale ownership with exact completed-prefix `stopped_card_ids`. The closed result carries no winner discriminator because durable status may still be running. Saivage neither retries nor redirects that invocation. Analyst notification and non-record write/edit use runtime cancellation admission rather than intervention readiness; cancel also has no intervention-readiness requirement. Create, reorder, reopen, delete, reconfigure, and record mutation retain their operation-specific intervention readiness and audited denials.
+The exact denial outcomes are missing `{queued:false,reason:'missing_card',card_id}`, persisted terminal `{queued:false,reason:'terminal_card',card_id,status:'done'|'failed'|'cancelled'}`, closed current activation `{queued:false,reason:'activation_closed',card_id}`, and Oversight planning-ineligible `{queued:false,reason:'planning_ineligible',card_id}`. Confirmed success is `{queued:true,card_id,notification_id,body,interruption}`; `body` is the submitting call's own text, not a queue read. Interruption is `not_requested`, `not_applicable`, `interrupted` with exact completed `stopped_card_ids`, or `suppressed` for cancellation/runtime ineligibility/stale ownership with exact completed-prefix `stopped_card_ids`. The closed result carries no winner discriminator because durable status may still be running. Saivage neither retries nor redirects that invocation. Analyst notification and non-record write/edit use runtime cancellation admission rather than intervention readiness; cancel also has no intervention-readiness requirement. Create, reopen, delete, reconfigure, and record mutation retain their operation-specific intervention readiness and audited denials.
 
 Successful queueing acknowledges durable enqueue, not delivery. Only a node run by the designated recipient uses the append-before-remove delivery path at entry, ordinary tool continuation, applicable plain-text correction, and same-node `emit_result` arbitration. Recipient entry appends selected bodies before exact selected-ID removal. At an otherwise accepted recipient terminal candidate, a non-empty ordered pending set defeats the candidate without claim: append the paired failed result with reason `pending_notifications`, append exactly those bodies in order, append the resolved correction and reconsider instruction, then remove exactly the selected IDs only after all appends succeed. Append failure removes nothing; a crash after append and before removal may duplicate visible context.
 
@@ -3286,7 +3285,7 @@ grants are distinct. Registering or discovering a server grants no tool authorit
 Each service selects `{controllerCardId,exposure:'card'|'subtree'}`. Dynamic
 definitions use format 2 `{connection,policy}` records; operator YAML entries
 require initial per-entry `format_version:1` and the same policy. Agent capability
-inputs use format 2. Old/mixed inputs fail; reset preserves MCP configuration.
+inputs use format 3. Old/mixed inputs fail; reset preserves MCP configuration.
 The controller is an authority anchor, not the process/lifetime owner.
 
 | Granted operation | Additional card relationship |
@@ -4045,8 +4044,8 @@ Its typed projection treats `title`, every lifecycle result `summary`, blocked `
 Card and child IDs, allowed actions, status/type/result/action/blocker discriminants, timestamps, and other public structural scalar/null fields remain exact even when credential-shaped.
 The same classification is used by `cards.get`, the parent and every child from `cards.children`, card tools, immutable card-version artifacts, and field-directed diffs; unknown diff fields fail rather than receiving opaque projection.
 Its `allowedActions` values derive from the canonical action schema and an operator-only action projection, not mutation admission for runtime roles.
-The action vocabulary is exactly `card.start`, `card.create`, `card.cancel`, `card.delete`, and `card.reorder_child`; `card.start` applies only to backlog, changed, and stopped, so blocked cards neither start nor restart through this projection.
-Operator projections do not advertise `card.create`, `card.reorder_child`, or `card.restart`.
+The action vocabulary is exactly `card.start`, `card.create`, `card.cancel`, and `card.delete`; `card.start` applies only to backlog, changed, and stopped, so blocked cards neither start nor restart through this projection.
+Operator projections do not advertise `card.create` or `card.restart`.
 The hierarchy operation is `GET /api/cards/:id/children`, returning the requested active card and only its active immediate children in committed parent order.
 Retained tombstone links are read and omitted, and traversal stops there.
 `GET /api/cards/:id` returns only selected current detail.
@@ -4935,8 +4934,8 @@ bounded configured-global final-unmatched mate states uncertainty only, not a ch
 
 ### Read-only intervention boundary
 
-Oversight is read-only with respect to project work. Its exact default/maximum inventory is `get_status`, `list_cards`, `get_card`, `get_tree`, `list_card_versions`, `get_card_version`, `diff_card_versions`, `read_record_version`, `read`, `glob`, `grep`, `read_runtime_events`, `read_runtime_errors`, `list_processes_tool`, `list_agent_sessions`, `read_agent_session`, and `queue_notification`; custom selected Oversight agents may use subsets. Agent, process, runtime-event, runtime-error, card, record, search, and file collections use the ordinary stateless byte-bounded response packing contracts. Its sole project-affecting operation is a shared notification contract bound to the Oversight-specific effect port: compiled capability, exact active-check cancellation signal, current running admission, and planning eligibility are checked by that owner rather than inferred from agent-name spelling or borrowed Analyst/runtime authority. Analyst uses its distinct audited notification authority without paused/stopped intervention readiness; no card agent has the public notification tool. Analyst non-record write/edit and cancel likewise require no intervention readiness; create, reorder, reopen, delete, reconfigure, and record mutation retain their operation-specific readiness admission. Oversight gains no file-mutation or cancellation authority.
-It cannot edit source, records, briefs, configuration, prompts, or policy; mutate, activate, reopen, cancel, delete, or reorder cards; run shell, build, test, process-kill, or effectful MCP operations; control project or model lifecycle; approve work; or obtain those effects through a broad tool.
+Oversight is read-only with respect to project work. Its exact default/maximum inventory is `get_status`, `list_cards`, `get_card`, `get_tree`, `list_card_versions`, `get_card_version`, `diff_card_versions`, `read_record_version`, `read`, `glob`, `grep`, `read_runtime_events`, `read_runtime_errors`, `list_processes_tool`, `list_agent_sessions`, `read_agent_session`, and `queue_notification`; custom selected Oversight agents may use subsets. Agent, process, runtime-event, runtime-error, card, record, search, and file collections use the ordinary stateless byte-bounded response packing contracts. Its sole project-affecting operation is a shared notification contract bound to the Oversight-specific effect port: compiled capability, exact active-check cancellation signal, current running admission, and planning eligibility are checked by that owner rather than inferred from agent-name spelling or borrowed Analyst/runtime authority. Analyst uses its distinct audited notification authority without paused/stopped intervention readiness; no card agent has the public notification tool. Analyst non-record write/edit and cancel likewise require no intervention readiness; create, reopen, delete, reconfigure, and record mutation retain their operation-specific readiness admission. Oversight gains no file-mutation or cancellation authority.
+It cannot edit source, records, briefs, configuration, prompts, or policy; mutate, activate, reopen, cancel, or delete cards; run shell, build, test, process-kill, or effectful MCP operations; control project or model lifecycle; approve work; or obtain those effects through a broad tool.
 Ordinary publication of its own conversation, provider evidence, and notification result remains allowed.
 It normally selects the nearest responsible planning scope, uses root for strategic or cross-scope concerns, and never broadcasts.
 This is workflow role discipline that simplifies ordinary work and preserves role separation, not containment of a malicious root-capable agent.

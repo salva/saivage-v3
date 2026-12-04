@@ -50,12 +50,15 @@ and [prompt handling](../../../../docs/architecture/prompts.md).
 
 ## Configuration and adapted hosts
 
-All five registered profiles now share the singular capabilities1 grammar:
-Planner self/status and children/brief, Reviewer self/review\*, Executor self/status,
-global Analyst all/brief, broad explicit reads. Custom scopes may grant self
-bootstrap drafts. Workflow7/accepted-record6/conversation13 require separately
-authorized input/prompt and retained-state adoption; record-head3 stays unchanged.
-This cutover does not redesign the profile's graph or prove installed compatibility.
+All six registered profiles use `capabilities.format_version: 3`. The shared
+defaults give Planner self/status and children/brief, Reviewer self/review\*,
+Executor self/status, and global Analyst all/brief, with broad explicit reads.
+Custom scopes may grant self bootstrap drafts. See
+[capability input adoption](../../../../docs/runbook/state-adoption.md#current-agent-capability-input-cutover)
+for existing YAML and external Analyst launch settings. The earlier
+workflow7/accepted-record6/conversation13 boundaries, which left record-head3
+unchanged, are documented in the
+[historical adoption notes](../../../../docs/runbook/state-adoption.md#historical-adoption-notes).
 For the separate, current conversation format 15 requirement, see
 [current conversation adoption](../../../../docs/runbook/state-adoption.md#current-conversation-cutover).
 

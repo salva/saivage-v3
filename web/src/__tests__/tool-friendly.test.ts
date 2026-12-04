@@ -81,10 +81,10 @@ describe('single row tool display', () => {
     expect(target.endsWith('…')).toBe(true);
     expect(JSON.stringify(display.requestSections)).toContain(url);
   });
-  it.each(['delete_card', 'reorder_child'])('summarizes %s lists as count plus a representative, preserving every supplied ID', tool => {
+  it('summarizes deletion lists as count plus a representative, preserving every supplied ID', () => {
     const ids = ['card-a', ...Array.from({ length: 80 }, (_, i) => `card-${'a'.repeat(i + 2)}`)];
-    const display = buildToolDisplay({ entry: call(tool, { ids, orderedChildIds: ids }), mate: null });
-    expect(inlinePartsText(display.target)).toBe(`${ids.length} ${tool === 'delete_card' ? 'roots' : 'children'} · card-a`);
+    const display = buildToolDisplay({ entry: call('delete_card', { ids }), mate: null });
+    expect(inlinePartsText(display.target)).toBe(`${ids.length} roots · card-a`);
     expect(display.links).toHaveLength(0);
     for (const id of ids) expect(JSON.stringify(display.requestSections)).toContain(id);
   });
