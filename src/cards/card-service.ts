@@ -1139,7 +1139,9 @@ export class CardService {
   deleteSubtrees(
     requestedIds: readonly string[],
     agentName: import('../schemas/index.js').OperationActor,
-  ): { kind: 'running'; cardId: string } | { kind: 'deleted'; requested: string[]; deleted: string[] } {
+  ):
+    | { kind: 'running'; cardId: string }
+    | { kind: 'deleted'; requested: string[]; deleted: string[] } {
     if (requestedIds.length === 0) throw new Error('Deletion requires at least one card id.');
     const active = new Map(
       listActiveCardTraversal(this.projectRoot).map(({ card }) => [card.id, card]),
