@@ -85,7 +85,8 @@ export function parseCardworkUrl(raw: string): CardworkAddress {
   if (query !== null || hadFragment || (area !== 'public' && area !== 'repos'))
     throw new ScopedPathUrlInputError('Invalid cardwork URL.');
   const address: CardworkAddress = { cardId, area, pathSegments };
-  if (buildCardworkUrl(address) !== raw) throw new ScopedPathUrlInputError('Noncanonical cardwork URL.');
+  if (buildCardworkUrl(address) !== raw)
+    throw new ScopedPathUrlInputError('Noncanonical cardwork URL.');
   return address;
 }
 

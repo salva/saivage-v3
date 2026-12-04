@@ -162,8 +162,7 @@ function isArgumentObject(value: unknown): value is Record<string, unknown> {
 
 function projectParsedArguments(toolName: KnownToolInvocationName, value: unknown): unknown {
   const malformed = malformedPrivateToolArguments(toolName);
-  if (toolName === 'resolve_workspace_url')
-    return projectWorkspaceUrlArguments(value) ?? malformed;
+  if (toolName === 'resolve_workspace_url') return projectWorkspaceUrlArguments(value) ?? malformed;
   if (malformed !== undefined && !isArgumentObject(value)) return malformed;
   if (toolName === 'mcp_server_register' || toolName === 'mcp_server_replace')
     return projectDynamicForOutbound(projectMcpConnectionDefinitionSlots(value));

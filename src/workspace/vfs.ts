@@ -497,7 +497,10 @@ export function resolveWorkspaceUrlPath(
       break;
     case 'project':
     case 'system':
-      lexicalPath = join(syntax.scheme === 'project' ? projectRoot : '/', syntax.segments.join('/'));
+      lexicalPath = join(
+        syntax.scheme === 'project' ? projectRoot : '/',
+        syntax.segments.join('/'),
+      );
       directoryRoot = syntax.segments.length === 0;
       break;
   }

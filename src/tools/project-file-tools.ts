@@ -266,8 +266,7 @@ function isWithinDestination(root: string, destination: string): boolean {
 }
 
 function vfsCtx(ctx: WorkspaceContext, tool: string) {
-  if (!ctx.authority)
-    throw new Error('Workspace tools require bound direct-object authority.');
+  if (!ctx.authority) throw new Error('Workspace tools require bound direct-object authority.');
   if (!ctx.authority.tools.some(({ name }) => name === tool))
     throw new ToolArgumentValidationError(`Tool '${tool}' is not selected.`);
   return {
@@ -423,7 +422,10 @@ export function resolveWorkspaceUrl(
 ): ReturnType<typeof resolveWorkspaceUrlPath> {
   const context = vfsCtx(ctx, 'resolve_workspace_url');
   assertWorkspaceAuthority(ctx, ['resolve_workspace_url']);
-  const data = resolveWorkspaceUrlPath({ ...context, selectedConfigPath: ctx.selectedConfigPath }, url);
+  const data = resolveWorkspaceUrlPath(
+    { ...context, selectedConfigPath: ctx.selectedConfigPath },
+    url,
+  );
   if (utf8ByteLength(settledSuccessBytes(data)) > DISCOVERY_RESPONSE_MAX_BYTES)
     throw toolInputError('Workspace resolution exceeds the response byte limit.');
   return data;
@@ -779,7 +781,8 @@ function createWriteParents(parent: string, writeFloor: string | undefined): voi
     current = join(current, component);
     const stat = lstatSync(current, { throwIfNoEntry: false });
     if (stat === undefined) mkdirSync(current);
-    else if (!stat.isDirectory()) throw toolInputError('Write parents require ordinary directories.');
+    else if (!stat.isDirectory())
+      throw toolInputError('Write parents require ordinary directories.');
   }
 }
 

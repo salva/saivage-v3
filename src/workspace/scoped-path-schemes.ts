@@ -158,7 +158,9 @@ function checkOrdinaryWritePath(
   absolutePath: string,
   writeFloor: string | undefined,
 ): void {
-  const requiredComponents = writeFloor ? relative(ctx.projectRoot, writeFloor).split(sep).length : 0;
+  const requiredComponents = writeFloor
+    ? relative(ctx.projectRoot, writeFloor).split(sep).length
+    : 0;
   checkOrdinaryPath(ctx, absolutePath, 'file', requiredComponents);
 }
 
@@ -257,7 +259,11 @@ export function checkCardworkReadPath(
   address: CardworkAddress,
   path: ResolvedCardworkPath,
 ): void {
-  checkOrdinaryPath(ctx, path.absolutePath, selectsCardworkDirectory(address) ? 'directory' : 'either');
+  checkOrdinaryPath(
+    ctx,
+    path.absolutePath,
+    selectsCardworkDirectory(address) ? 'directory' : 'either',
+  );
 }
 
 export function resolveRecordWriteTarget(
@@ -379,7 +385,9 @@ export const scopedPathResolvers = {
       throw ctx.fail('Invalid target card ID in tmp URL.');
     const rel = cardTmpRelativePath(cardId!, ...rest);
     const writeFloor =
-      mode === 'write' && cardId !== callerCardId ? cardWorkRoot(ctx.projectRoot, cardId!) : undefined;
+      mode === 'write' && cardId !== callerCardId
+        ? cardWorkRoot(ctx.projectRoot, cardId!)
+        : undefined;
     if (mode === 'write') checkOrdinaryWritePath(ctx, resolve(ctx.projectRoot, rel), writeFloor);
     return {
       kind: 'tmp',

@@ -168,7 +168,8 @@ export function createClassicConfig(
   cardTypes: CardTypesSource,
   { resolveWorkspaceUrl = false }: { resolveWorkspaceUrl?: boolean } = {},
 ): SaivageConfigSource {
-  const workspaceResolution = () => resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : [];
+  const workspaceResolution = () =>
+    resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : [];
   const agents: SaivageConfigSource['agents'] = {
     analyst: {
       prompt: prompt('analyst'),
