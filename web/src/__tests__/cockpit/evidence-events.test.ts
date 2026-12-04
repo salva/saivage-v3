@@ -98,6 +98,93 @@ describe('events store bounded observation', () => {
     expect(api.listEvents).toHaveBeenCalledWith({ cardId: undefined, selection: 'oldest_page', limit: 50, offset: 50, signal: expect.any(AbortSignal) });
     expect(store.scope({ cardId: null }).mode).toBe('oldest_page');
   });
+
+  it('ignores superseded success and rejection without settling the current read or affecting System', async () => {
+    const store = useEventsStore();
+    const card = { cardId: 'card-a' };
+    const system = { cardId: null };
+    const accepted = diagnosticEvent('e1', card.cardId);
+    api.listEvents.mockResolvedValueOnce({ events: [accepted], total: 180 });
+    await store.browseOldest(card, 50);
+    const state = store.scope(card);
+
+    let finishSystem!: () => void;
+    let finishOld!: () => void;
+    let rejectOld!: (error: Error) => void;
+    let finishCurrent!: () => void;
+    const systemEvent = diagnosticEvent('e2', null);
+    const currentEvents = [diagnosticEvent('e5', card.cardId), diagnosticEvent('e4', card.cardId)];
+    api.listEvents
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishSystem = () => resolve({ events: [systemEvent], total: 200 });
+      }))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishOld = () => resolve({ events: [diagnosticEvent('e3', card.cardId)], total: 181 });
+      }))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject; }))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishCurrent = () => resolve({ events: currentEvents, total: 182 });
+      }));
+
+    const systemRead = store.read(system, { mode: 'newest_tail' });
+    const systemState = store.scope(system);
+    const lateSuccess = store.read(card, { mode: 'newest_tail' });
+    const lateFailure = store.browseOldest(card, 100);
+    const currentRead = store.browseOldest(card, 150);
+    const [, [systemQuery], [oldQuery], [failedQuery], [currentQuery]] = api.listEvents.mock.calls;
+    expect(oldQuery.signal.aborted).toBe(true);
+    expect(failedQuery.signal.aborted).toBe(true);
+    expect(currentQuery.signal.aborted).toBe(false);
+    expect(systemQuery.signal.aborted).toBe(false);
+
+    const pending = {
+      events: [accepted], total: 180, loaded: true, mode: 'oldest_page', offset: 50,
+      loading: true, error: null, refreshError: null,
+    };
+    expect(state).toEqual(pending);
+    finishOld();
+    await lateSuccess;
+    expect(state).toEqual(pending);
+    rejectOld(new Error('superseded read failed'));
+    await lateFailure;
+    expect(state).toEqual(pending);
+
+    finishCurrent();
+    await currentRead;
+    expect(state).toEqual({ ...pending, events: currentEvents, total: 182, offset: 150, loading: false });
+
+    store.release(card);
+    expect(systemQuery.signal.aborted).toBe(false);
+    expect(systemState.loading).toBe(true);
+    finishSystem();
+    await systemRead;
+    expect(systemState).toEqual({
+      events: [systemEvent], total: 200, loaded: true, mode: 'newest_tail', offset: 0,
+      loading: false, error: null, refreshError: null,
+    });
+  });
+
+  it('leaves a detached observation unchanged when a released read settles without a successor', async () => {
+    const store = useEventsStore();
+    const card = { cardId: 'card-a' };
+    api.listEvents.mockResolvedValueOnce({ events: [diagnosticEvent('e1', card.cardId)], total: 120 });
+    await store.browseOldest(card, 50);
+    const state = store.scope(card);
+
+    let finish!: () => void;
+    api.listEvents.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ events: [diagnosticEvent('e2', card.cardId)], total: 121 });
+    }));
+    const read = store.read(card, { mode: 'newest_tail' });
+    store.release(card);
+    expect(api.listEvents.mock.calls[1]![0].signal.aborted).toBe(true);
+    expect(state.loading).toBe(true);
+    const detached = { ...state, events: [...state.events] };
+
+    finish();
+    await read;
+    expect(state).toEqual(detached);
+  });
 });
 
 describe('evidence facet and system sections', () => {
@@ -200,6 +287,56 @@ describe('evidence facet and system sections', () => {
     expect(events.text()).toContain('card card-a');
     expect(api.listEvents).toHaveBeenCalledWith({ cardId: 'card-a', selection: 'newest_tail', limit: 50, offset: 0, signal: expect.any(AbortSignal) });
     wrapper.unmount();
+  });
+
+  it('reopens the same card with a fresh Events observation before its released read settles', async () => {
+    const pinia = createPinia();
+    const store = useEventsStore(pinia);
+    const card = { cardId: 'card-a' };
+    const options = {
+      props: card,
+      global: { plugins: [pinia], stubs: { RouterLink: { name: 'RouterLink', template: '<a><slot /></a>', props: ['to'] } } },
+    };
+    let finishOld!: () => void;
+    let finishCurrent!: () => void;
+    api.listEvents
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishOld = () => resolve({ events: [diagnosticEvent('e1', card.cardId)], total: 2 });
+      }))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishCurrent = () => resolve({ events: [diagnosticEvent('e2', card.cardId)], total: 1 });
+      }));
+
+    const original = mount(CardEvidenceFacet, options);
+    const oldState = store.scope(card);
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    original.unmount();
+    expect(api.listEvents.mock.calls[0]![0].signal.aborted).toBe(true);
+    expect(oldState.loading).toBe(true);
+    const detached = { ...oldState, events: [...oldState.events] };
+
+    const reopened = mount(CardEvidenceFacet, options);
+    const panel = reopened.get('[data-testid="evidence-events"]');
+    const currentState = store.scope(card);
+    expect(currentState).not.toBe(oldState);
+    expect(api.listEvents).toHaveBeenCalledTimes(2);
+    expect(api.listEvents).toHaveBeenNthCalledWith(2, {
+      cardId: card.cardId, selection: 'newest_tail', limit: 50, offset: 0, signal: expect.any(AbortSignal),
+    });
+    expect(api.listEvents.mock.calls[1]![0].signal.aborted).toBe(false);
+
+    finishOld();
+    await flushPromises();
+    expect(oldState).toEqual(detached);
+    expect(currentState.loading).toBe(true);
+    expect(panel.text()).toContain('Reading retained events');
+
+    finishCurrent();
+    await flushPromises();
+    expect(currentState.loading).toBe(false);
+    expect(panel.findAll('.events-summary').map((row) => row.text())).toEqual(['boom e2']);
+    expect(panel.text()).toContain('Showing the newest events: 1 of 1 retained events · card card-a');
+    reopened.unmount();
   });
 
   it('pages in retained order and keeps Refresh and Retry on the accepted page until a fresh tail succeeds', async () => {

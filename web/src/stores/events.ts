@@ -30,7 +30,6 @@ function emptyObservation(): EventsObservation {
 export const useEventsStore = defineStore('events', () => {
   const scopes = new Map<string, EventsObservation>();
   const controllers = new Map<string, AbortController>();
-  const generations = new Map<string, number>();
 
   function scopeKey(scope: EventsScope): string {
     return scope.cardId ?? '*';
@@ -49,8 +48,6 @@ export const useEventsStore = defineStore('events', () => {
   async function read(cardScope: EventsScope, options: { mode: 'newest_tail' | 'oldest_page'; offset?: number }): Promise<void> {
     const key = scopeKey(cardScope);
     const state = scope(cardScope);
-    const generation = (generations.get(key) ?? 0) + 1;
-    generations.set(key, generation);
     controllers.get(key)?.abort();
     const controller = new AbortController();
     controllers.set(key, controller);
@@ -68,7 +65,7 @@ export const useEventsStore = defineStore('events', () => {
         offset,
         signal: controller.signal,
       });
-      if (generations.get(key) !== generation) return;
+      if (controllers.get(key) !== controller) return;
       state.events = [...response.events];
       state.total = response.total;
       state.loaded = true;
@@ -77,12 +74,12 @@ export const useEventsStore = defineStore('events', () => {
       state.error = null;
       state.refreshError = null;
     } catch (error) {
-      if (generations.get(key) !== generation || (error instanceof DOMException && error.name === 'AbortError')) return;
+      if (controllers.get(key) !== controller || (error instanceof DOMException && error.name === 'AbortError')) return;
       const message = error instanceof Error ? error.message : String(error);
       if (refresh) state.refreshError = message;
       else state.error = message;
     } finally {
-      if (generations.get(key) === generation) {
+      if (controllers.get(key) === controller) {
         state.loading = false;
         controllers.delete(key);
       }
@@ -106,8 +103,6 @@ export const useEventsStore = defineStore('events', () => {
 
   function release(cardScope: EventsScope): void {
     const key = scopeKey(cardScope);
-    const generation = (generations.get(key) ?? 0) + 1;
-    generations.set(key, generation);
     controllers.get(key)?.abort();
     controllers.delete(key);
     scopes.delete(key);
