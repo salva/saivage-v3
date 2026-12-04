@@ -192,7 +192,7 @@ export async function visitFiles(
     absolutePath: string,
     relativePath: string,
     realPath?: string,
-  ) => Promise<boolean | void>,
+  ) => Promise<void>,
   options: {
     root?: string;
     displayPath?: (absolutePath: string, relativePath: string) => string;
@@ -200,7 +200,7 @@ export async function visitFiles(
     resourceRoot?: string;
     cardwork?: { locator: string; checkoutChildrenOnly?: boolean };
   } = {},
-): Promise<boolean | void> {
+): Promise<void> {
   if (options.cardwork !== undefined) {
     const { locator: parent, checkoutChildrenOnly } = options.cardwork;
     const entries = (await readdir(start, { encoding: 'buffer' }))
@@ -213,10 +213,10 @@ export async function visitFiles(
       if (!isCardworkComponentVisible(name, path)) continue;
       const stat = await lstat(path);
       if (stat.isDirectory()) {
-        if ((await visitFiles(projectRoot, path, visitor, { cardwork: { locator } })) === false)
-          return false;
-      } else if (!checkoutChildrenOnly && stat.isFile() && (await visitor(path, locator)) === false)
-        return false;
+        await visitFiles(projectRoot, path, visitor, { cardwork: { locator } });
+      } else if (!checkoutChildrenOnly && stat.isFile()) {
+        await visitor(path, locator);
+      }
     }
     return;
   }
@@ -241,20 +241,17 @@ export async function visitFiles(
         inspectAgentReadPath(absolutePath, options.resourceRoot).blocked
       )
         continue;
-      if ((await visitFiles(projectRoot, absolutePath, visitor, options)) === false) return false;
+      await visitFiles(projectRoot, absolutePath, visitor, options);
       continue;
     }
     if (!entry.isFile()) continue;
     const { blocked, realPath } = inspectAgentReadPath(absolutePath, options.resourceRoot);
     if (blocked) continue;
-    if (
-      (await visitor(
-        absolutePath,
-        options.displayPath ? options.displayPath(absolutePath, relativePath) : relativePath,
-        realPath,
-      )) === false
-    )
-      return false;
+    await visitor(
+      absolutePath,
+      options.displayPath ? options.displayPath(absolutePath, relativePath) : relativePath,
+      realPath,
+    );
   }
 }
 
@@ -622,7 +619,7 @@ function displayPathCallback(
 export async function visitScopedFiles(
   ctx: VfsContext & { selectedConfigPath: string },
   resolved: AgentReadPath,
-  visitor: (entry: ScopedFileEntry) => Promise<boolean | void>,
+  visitor: (entry: ScopedFileEntry) => Promise<void>,
 ): Promise<void> {
   if (resolved.kind === 'record') {
     const metadata = ctx.records!.listDeclaredRecordMetadata(
@@ -638,15 +635,12 @@ export async function visitScopedFiles(
       if (latest === null) continue;
       const effective = effectiveRecordContent(latest);
       if (!effective) continue;
-      if (
-        (await visitor({
-          kind: 'record',
-          content: effective.content,
-          displayPath: latest.currentUrl,
-          matchPath: latest.filename,
-        })) === false
-      )
-        return;
+      await visitor({
+        kind: 'record',
+        content: effective.content,
+        displayPath: latest.currentUrl,
+        matchPath: latest.filename,
+      });
     }
     return;
   }
