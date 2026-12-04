@@ -298,6 +298,33 @@ export function readCurrentAuthoredRecord(
   const result = classifyCurrentAuthoredRecord(projectRoot, card, definition, instrumentation);
   return result.kind === 'present' ? result.projection : null;
 }
+function readSelectedAcceptance(
+  projectRoot: string,
+  definition: RecordDefinition,
+  head: RecordHead | null,
+  instrumentation?: CanonicalReadInstrumentation,
+): AuthoredRecordVersionArtifact | null {
+  return head?.accepted
+    ? readAccepted(projectRoot, head.card_id, definition, head.accepted, instrumentation)
+    : null;
+}
+function walkAcceptedHistory(
+  projectRoot: string,
+  cardId: string,
+  definition: RecordDefinition,
+  latest: AuthoredRecordVersionArtifact | null,
+  stopAt: number,
+  instrumentation?: CanonicalReadInstrumentation,
+): AuthoredRecordVersionArtifact[] {
+  const rows: AuthoredRecordVersionArtifact[] = [];
+  let artifact = latest;
+  while (artifact) {
+    rows.push(artifact);
+    if (artifact.version <= stopAt || !artifact.predecessor) break;
+    artifact = readAccepted(projectRoot, cardId, definition, artifact.predecessor, instrumentation);
+  }
+  return rows;
+}
 function readAcceptedHistory(
   projectRoot: string,
   card: CardRecord,
@@ -305,15 +332,32 @@ function readAcceptedHistory(
   stopAt: number,
   instrumentation?: CanonicalReadInstrumentation,
 ): AuthoredRecordVersionArtifact[] {
-  const rows: AuthoredRecordVersionArtifact[] = [];
-  let selected = readHead(projectRoot, card.id, definition, instrumentation)?.accepted ?? null;
-  while (selected) {
-    const artifact = readAccepted(projectRoot, card.id, definition, selected, instrumentation);
-    rows.push(artifact);
-    if (artifact.version <= stopAt) break;
-    selected = artifact.predecessor;
-  }
-  return rows;
+  const head = readHead(projectRoot, card.id, definition, instrumentation);
+  const latest = readSelectedAcceptance(projectRoot, definition, head, instrumentation);
+  return walkAcceptedHistory(projectRoot, card.id, definition, latest, stopAt, instrumentation);
+}
+export function readAuthoredRecordCurrentDiff(
+  projectRoot: string,
+  card: CardRecord,
+  definition: RecordDefinition,
+  from: number,
+  instrumentation?: CanonicalReadInstrumentation,
+): { current: CurrentRecordProjection | null; from: AcceptedRecordProjection | null } {
+  const head = readHead(projectRoot, card.id, definition, instrumentation);
+  if (!head) return { current: null, from: null };
+  const latest = readSelectedAcceptance(projectRoot, definition, head, instrumentation);
+  const artifact = walkAcceptedHistory(
+    projectRoot,
+    card.id,
+    definition,
+    latest,
+    from,
+    instrumentation,
+  ).at(-1);
+  return {
+    current: project(definition, head, latest?.accepted ?? null),
+    from: artifact?.version === from ? projectAuthoredRecordArtifact(definition, artifact) : null,
+  };
 }
 export function readAuthoredRecordVersionPair(
   projectRoot: string,

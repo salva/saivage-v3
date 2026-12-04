@@ -23,6 +23,7 @@ import {
   classifyCurrentAuthoredRecord,
   AuthoredRecordNotFoundError,
   listAuthoredRecordVersions,
+  readAuthoredRecordCurrentDiff,
   readAuthoredRecordVersion,
   readAuthoredRecordVersionPair,
   acceptAuthoredRecord,
@@ -459,61 +460,50 @@ export class CardService {
     pivots: { from: number; to?: number | 'current' },
     instrumentation?: CanonicalReadInstrumentation,
   ): CardRecordDiffSelectionResult {
-    positiveSafeIntegerSchema.parse(pivots.from);
-    if (typeof pivots.to === 'number') positiveSafeIntegerSchema.parse(pivots.to);
+    const { from: fromVersion, to: target } = pivots;
+    positiveSafeIntegerSchema.parse(fromVersion);
+    if (typeof target === 'number') positiveSafeIntegerSchema.parse(target);
     const admitted = this.admittedRecord(cardId, filename, instrumentation);
     if (!admitted) return { kind: 'card-not-found' };
-    const current =
-      typeof pivots.to === 'number'
-        ? null
-        : readCurrentAuthoredRecord(
-            this.projectRoot,
-            admitted.card,
-            admitted.definition,
-            instrumentation,
-          );
-    const to = typeof pivots.to === 'number' ? pivots.to : (current?.accepted?.source_version ?? 0);
-    if (pivots.from > to) return { kind: 'invalid-pivots', from: pivots.from, to };
-    const pair =
-      typeof pivots.to === 'number'
-        ? readAuthoredRecordVersionPair(
-            this.projectRoot,
-            admitted.card,
-            admitted.definition,
-            { from: pivots.from, to },
-            instrumentation,
-          )
-        : null;
-    const select = (version: number, side: 'from' | 'to') => {
-      const projection = pair
-        ? pair[side]
-        : readAuthoredRecordVersion(
-            this.projectRoot,
-            admitted.card,
-            admitted.definition,
-            version,
-            instrumentation,
-          );
-      return !projection ? { kind: 'version-not-found' as const, version, side } : projection;
-    };
-    const from = select(pivots.from, 'from');
-    if ('kind' in from) return from;
-    const toProjection = current ?? select(to, 'to');
-    if ('kind' in toProjection) return toProjection;
+    if (typeof target === 'number') {
+      if (fromVersion > target) return { kind: 'invalid-pivots', from: fromVersion, to: target };
+      const { from, to } = readAuthoredRecordVersionPair(
+        this.projectRoot,
+        admitted.card,
+        admitted.definition,
+        { from: fromVersion, to: target },
+        instrumentation,
+      );
+      if (!from) return { kind: 'version-not-found', version: fromVersion, side: 'from' };
+      if (!to) return { kind: 'version-not-found', version: target, side: 'to' };
+      return {
+        kind: 'found',
+        value: { ...admitted, from, to, target: { kind: 'version', version: target } },
+      };
+    }
+
+    const { from, current } = readAuthoredRecordCurrentDiff(
+      this.projectRoot,
+      admitted.card,
+      admitted.definition,
+      fromVersion,
+      instrumentation,
+    );
+    const to = current?.accepted?.source_version ?? 0;
+    if (!current || fromVersion > to) return { kind: 'invalid-pivots', from: fromVersion, to };
+    if (!from) return { kind: 'version-not-found', version: fromVersion, side: 'from' };
     return {
       kind: 'found',
       value: {
         ...admitted,
         from,
-        to: toProjection,
-        target: current
-          ? {
-              kind: 'current',
-              head_id: current.headId,
-              revision: current.revision,
-              accepted_version: current.accepted?.source_version ?? null,
-            }
-          : { kind: 'version', version: to },
+        to: current,
+        target: {
+          kind: 'current',
+          head_id: current.headId,
+          revision: current.revision,
+          accepted_version: to,
+        },
       },
     };
   }

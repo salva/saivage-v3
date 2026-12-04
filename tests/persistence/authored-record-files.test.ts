@@ -15,7 +15,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import {
   acceptAuthoredRecord,
   AuthoredRecordNotFoundError,
@@ -32,6 +32,7 @@ import {
   cardAcceptedRecordsRoot,
   cardRecordHeadFile,
   cardRecordPreviousHeadFile,
+  cardRecordsRoot,
   cardHeadFile,
 } from '../../src/persistence/layout.js';
 import { PublicationOutcomeUnknownError } from '../../src/contracts/publication-outcome.js';
@@ -240,6 +241,71 @@ describe('exact record heads and accepted predecessor chains', () => {
     for (const version of [2, 3, 4]) expect(reads.filter(path => path === paths.get(version))).toHaveLength(1);
     expect(reads).not.toContain(paths.get(1));
   });
+  it.each([
+    { pivots: { from: 2 }, versions: [4, 3, 2], content: 'two' },
+    { pivots: { from: 4, to: 'current' as const }, versions: [4], content: 'four' },
+  ])('selects current diff $pivots from one exact head and bounded acceptance chain', ({ pivots, versions, content }) => {
+    const { root, cards, card, paths } = interveningRevisionsFixture();
+    cards.openRecord(card.id, 'status.md');
+    cards.editRecord(card.id, 'status.md', 'open draft');
+    const headPath = cardRecordHeadFile(root, card.id, definition);
+    const head = recordHeadSchema.parse(JSON.parse(readFileSync(headPath, 'utf8')));
+    const reads: string[] = [];
+
+    expect(cards.diffRecordVersions(card.id, 'status.md', pivots, { onRead: path => reads.push(path) })).toMatchObject({
+      kind: 'found',
+      value: {
+        from: { revision: null, headId: null, draft: null, accepted: { source_version: pivots.from, content } },
+        to: {
+          revision: head.revision,
+          headId: head.head_id,
+          state: 'open',
+          accepted: { source_version: 4, content: 'four' },
+          draft: { content: 'open draft' },
+        },
+        target: { kind: 'current', head_id: head.head_id, revision: head.revision, accepted_version: 4 },
+      },
+    });
+    expect(reads.filter(path => path.startsWith(cardRecordsRoot(root, card.id) + sep))).toEqual([
+      headPath,
+      ...versions.map(version => paths.get(version)),
+    ]);
+  });
+  it('strictly consumes only the selected acceptance before rejecting an above-current pivot', () => {
+    const { root, cards, card, paths } = interveningRevisionsFixture();
+    const headPath = cardRecordHeadFile(root, card.id, definition);
+    const reads: string[] = [];
+    const instrumentation = { onRead: (path: string) => reads.push(path) };
+    const recordRoot = cardRecordsRoot(root, card.id) + sep;
+
+    expect(cards.diffRecordVersions(card.id, 'status.md', { from: 9 }, instrumentation)).toEqual({
+      kind: 'invalid-pivots', from: 9, to: 4,
+    });
+    expect(reads.filter(path => path.startsWith(recordRoot))).toEqual([headPath, paths.get(4)]);
+    reads.length = 0;
+    writeFileSync(paths.get(4)!, '{broken');
+    expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 9 }, instrumentation)).toThrow();
+    expect(reads.filter(path => path.startsWith(recordRoot))).toEqual([headPath, paths.get(4)]);
+  });
+  it('reports pivot zero for absent and unaccepted optional records but throws for missing bootstrap', () => {
+    const { root, cards, card } = setup();
+    const reads: string[] = [];
+    const instrumentation = { onRead: (path: string) => reads.push(path) };
+    const recordRoot = cardRecordsRoot(root, card.id) + sep;
+    const headPath = cardRecordHeadFile(root, card.id, definition);
+
+    for (const establishHead of [false, true]) {
+      if (establishHead) cards.initializeRecord(card.id, 'status.md', () => 'baseline only');
+      reads.length = 0;
+      expect(cards.diffRecordVersions(card.id, 'status.md', { from: 1 }, instrumentation)).toEqual({
+        kind: 'invalid-pivots', from: 1, to: 0,
+      });
+      expect(reads.filter(path => path.startsWith(recordRoot))).toEqual([headPath]);
+    }
+
+    unlinkSync(cardRecordHeadFile(root, card.id, { filename: 'brief.md' }));
+    expect(() => cards.diffRecordVersions(card.id, 'brief.md', { from: 1 })).toThrow(/Required bootstrap record/);
+  });
   it('consumes the selected acceptance for above-head pivots without opening predecessors', () => {
     const { root, card, paths } = interveningRevisionsFixture(); const reads: string[] = [];
     expect(readAuthoredRecordVersionPair(root, card, definition, { from: 9, to: 10 }, { onRead: path => reads.push(path) })).toEqual({ from: null, to: null });
@@ -266,14 +332,17 @@ describe('exact record heads and accepted predecessor chains', () => {
     else if (fault === 'malformed') writeFileSync(path, '{broken');
     else { const stored = JSON.parse(readFileSync(path, 'utf8')); stored.predecessor.version = stored.version; writeFileSync(path, JSON.stringify(stored)); }
     expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 4 })).toThrow();
+    expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 'current' })).toThrow();
   });
   it('does not consume below an exact stop or above-head selection, preserving single-selector bounds', () => {
     const { cards, card, paths } = interveningRevisionsFixture(); writeFileSync(paths.get(1)!, '{broken');
     expect(cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 4 }).kind).toBe('found');
+    expect(cards.diffRecordVersions(card.id, 'status.md', { from: 2 }).kind).toBe('found');
     expect(cards.diffRecordVersions(card.id, 'status.md', { from: 5, to: 8 })).toEqual({ kind: 'version-not-found', version: 5, side: 'from' });
     expect(cards.readRecordVersion(card.id, 'status.md', 2).kind).toBe('found');
     expect(cards.readRecordVersion(card.id, 'status.md', 5)).toEqual({ kind: 'version-not-found', version: 5 });
     expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 1, to: 4 })).toThrow();
+    expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 1 })).toThrow();
   });
   it('publishes bootstrap acceptance with actual initial ordinary provenance and leaves optional heads absent', () => {
     const { root, cards, card } = setup();

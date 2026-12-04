@@ -18,6 +18,7 @@ export {
   listAuthoredRecordVersions,
   openAuthoredRecord,
   readCurrentAuthoredRecord,
+  readAuthoredRecordCurrentDiff,
   readAuthoredRecordVersion,
   readAuthoredRecordVersionPair,
 } from './authored-record-files.js';
