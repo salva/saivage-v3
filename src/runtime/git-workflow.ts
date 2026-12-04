@@ -455,10 +455,10 @@ class GitWorkflow {
   async inspect(
     expected: z.infer<typeof selection>,
     allowOwnedCommits: boolean,
-    rebaseTask?: z.infer<typeof correctionTask>,
+    rebase?: z.infer<typeof rebaseObservation>,
     completedCorrection?: z.infer<typeof correctionTask>,
   ): Promise<NativeGitObservation> {
-    this.current(await this.git(['check-ref-format', expected.branch_ref]));
+    if (!rebase) this.current(await this.git(['check-ref-format', expected.branch_ref]));
     // Exact metadata paths only; never walk .saivage or Git sibling refs.
     const gitDir = join(this.root, '.git');
     if (!lstatSync(gitDir).isDirectory() || lstatSync(gitDir).isSymbolicLink())
@@ -481,7 +481,7 @@ class GitWorkflow {
       'REVERT_HEAD',
       'BISECT_LOG',
     ])
-      if (!(rebaseTask && name === 'rebase-merge') && this.exactPathExists(join(gitDir, name)))
+      if (!(rebase && name === 'rebase-merge') && this.exactPathExists(join(gitDir, name)))
         throw new NativeRefusal('A native Git operation is already active.');
     for (const name of ['core.sparseCheckout', 'core.sparseCheckoutCone'])
       if (
@@ -515,37 +515,34 @@ class GitWorkflow {
     const objectFormat = this.current(await this.git(['rev-parse', '--show-object-format'])).trim();
     if (objectFormat !== 'sha1' && objectFormat !== 'sha256')
       throw new NativeRefusal('Unsupported Git object format.');
-    if (rebaseTask)
-      this.current(await this.identifyRebase(rebaseTask, expected, allowOwnedCommits));
-    const branch = rebaseTask
-      ? rebaseTask.branch_ref
-      : this.current(await this.git(['symbolic-ref', '--quiet', 'HEAD'])).trim();
-    const tip = this.current(
-      await this.git([
-        'rev-parse',
-        '--verify',
-        `${rebaseTask ? rebaseTask.branch_ref : 'HEAD'}^{commit}`,
-      ]),
-    ).trim();
-    if (branch !== expected.branch_ref)
-      throw new NativeRefusal('Selected branch does not match its owner.');
-    if (tip !== expected.observed_tip && !completedCorrection) {
-      if (!allowOwnedCommits)
-        throw new NativeRefusal('Selected tip does not match its published observation.');
-      this.current(await this.git(['merge-base', '--is-ancestor', expected.observed_tip, tip]));
-      if (
-        this.current(
-          await this.git(['rev-list', '--min-parents=2', `${expected.observed_tip}..${tip}`]),
-        ).trim()
-      )
-        throw new NativeRefusal('Owned source advancement must be linear.');
+    let branch: string;
+    let tip: string;
+    if (rebase) {
+      branch = expected.branch_ref;
+      tip = rebase.starting_tip;
+    } else {
+      branch = this.current(await this.git(['symbolic-ref', '--quiet', 'HEAD'])).trim();
+      tip = this.current(await this.git(['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+      if (branch !== expected.branch_ref)
+        throw new NativeRefusal('Selected branch does not match its owner.');
+      if (tip !== expected.observed_tip && !completedCorrection) {
+        if (!allowOwnedCommits)
+          throw new NativeRefusal('Selected tip does not match its published observation.');
+        this.current(await this.git(['merge-base', '--is-ancestor', expected.observed_tip, tip]));
+        if (
+          this.current(
+            await this.git(['rev-list', '--min-parents=2', `${expected.observed_tip}..${tip}`]),
+          ).trim()
+        )
+          throw new NativeRefusal('Owned source advancement must be linear.');
+      }
     }
     const tracked = this.current(await this.git(['ls-files', '--stage', '-z']))
       .split('\0')
       .filter(Boolean)
       .map((entry) => {
         const match = /^(\d{6}) ([a-f0-9]+) ([0-3])\t([\s\S]+)$/u.exec(entry);
-        if (!match || (!rebaseTask && match[3] !== '0'))
+        if (!match || (!rebase && match[3] !== '0'))
           throw new NativeRefusal('Unmerged source index is unsupported for this step.');
         if (!['100644', '100755', '120000'].includes(match[1]!))
           throw new NativeRefusal('Submodules or unsupported source modes are present.');
@@ -554,7 +551,7 @@ class GitWorkflow {
     const flags = this.current(await this.git(['ls-files', '-v', '-z']))
       .split('\0')
       .filter(Boolean);
-    if (flags.some((entry) => entry[0] !== 'H' && !(rebaseTask && entry[0] === 'M')))
+    if (flags.some((entry) => entry[0] !== 'H' && !(rebase && entry[0] === 'M')))
       throw new NativeRefusal('Skip-worktree and assume-unchanged index entries are unsupported.');
     // Establish the generated-root ignore boundary before Git can enumerate new
     // source. Index names are canonical Git source selections, not a disk scan.
@@ -566,7 +563,7 @@ class GitWorkflow {
       ...new Set([
         ...tracked,
         ...added,
-        ...(rebaseTask ? this.current(await this.treeLeaves(tip)).keys() : []),
+        ...(rebase ? this.current(await this.treeLeaves(tip)).keys() : []),
       ]),
     ];
     if (paths.some((path) => !this.eligible(path)))
@@ -859,7 +856,7 @@ class GitWorkflow {
       await this.identifyRebase(task, input.expected, input.allow_owned_commits),
     );
     const sourceTip = native.head_tip;
-    this.current(await this.inspect(input.expected, input.allow_owned_commits, task));
+    this.current(await this.inspect(input.expected, input.allow_owned_commits, native));
     this.current(await this.eligibleTree(native.starting_tip));
     if (input.step === 'restoreRebaseAndReturn') {
       const snapshot = input.preserved_source;

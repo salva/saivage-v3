@@ -40,19 +40,27 @@ const priorIdentity = Object.fromEntries(
   Object.keys(identity).map((key) => [key, process.env[key]]),
 );
 
-async function argvStep(request: NativeGitRequest, stopAfter?: 'normalize' | 'abort', deadline = 120000) {
+async function argvStep(
+  request: NativeGitRequest,
+  stopAfter?: 'normalize' | 'abort',
+  deadline = 120000,
+  commands?: (readonly string[])[],
+) {
   const composition = createTestProcessRunner(request.project_root);
   const controller = new AbortController();
   const runner = composition.processRunner;
   let stopProcess: string | undefined;
-  if (stopAfter) {
+  if (stopAfter || commands) {
     const spawn = runner.spawnCaptured.bind(runner);
     jest.spyOn(runner, 'spawnCaptured').mockImplementation((spec) => {
+      if (commands && spec.args) commands.push([...spec.args]);
       const record = spawn(spec);
       if ((stopAfter === 'normalize' && spec.args?.slice(0, 3).join(' ') === 'read-tree --reset -i') ||
           (stopAfter === 'abort' && spec.args?.join(' ') === 'rebase --abort')) stopProcess = record.id;
       return record;
     });
+  }
+  if (stopAfter) {
     const retire = runner.retireSettled.bind(runner);
     jest.spyOn(runner, 'retireSettled').mockImplementation((...args) => {
       const result = retire(...args);
@@ -570,7 +578,8 @@ test('N3 partial c1 capture and separate restore preserve original c2 and P with
   };
   expect((await argvStep({ ...secondRequest, invocation_id: randomUUID(), allow_owned_commits: false }))).toMatchObject({ kind: 'refused', effects: [] });
   expect((await argvStep({ ...secondRequest, invocation_id: randomUUID(), expected: parent }))).toMatchObject({ kind: 'refused', effects: [] });
-  const secondCapture = (await argvStep(secondRequest));
+  const captureCommands: (readonly string[])[] = [];
+  const secondCapture = await argvStep(secondRequest, undefined, undefined, captureCommands);
   expect(secondCapture.kind).toBe('captured');
   if (secondCapture.kind !== 'captured') throw new Error(JSON.stringify(secondCapture));
   facts = { ...facts, correction: { ...secondCapture.task, preserved_source: secondCapture.preserved_source } };
@@ -585,8 +594,46 @@ test('N3 partial c1 capture and separate restore preserve original c2 and P with
   for (const bad of [ { ...secondCapture.rebase_observation, starting_tip: original },
     { ...secondCapture.rebase_observation, head_tip: original } ])
     expect((await argvStep({ ...secondRestore, invocation_id: randomUUID(), rebase_observation: bad }))).toMatchObject({ kind: 'refused', effects: [] });
-  const secondReturn = (await argvStep(secondRestore));
+  const restoreCommands: (readonly string[])[] = [];
+  const secondReturn = await argvStep(secondRestore, undefined, undefined, restoreCommands);
   if (secondReturn.kind !== 'returned') throw new Error(JSON.stringify(secondReturn));
+
+  const matchesArgv = (command: readonly string[]) => (args: readonly string[]) =>
+    args.length === command.length && command.every((arg, index) => arg === args[index]);
+  const expectOneRebasePair = (commands: readonly (readonly string[])[]) => {
+    for (const command of [
+      ['rev-parse', '--verify', `${entered.task.branch_ref}^{commit}`],
+      ['rev-parse', 'HEAD^{commit}'],
+    ])
+      expect(commands.filter(matchesArgv(command))).toHaveLength(1);
+  };
+  for (const commands of [captureCommands, restoreCommands]) {
+    // Both invocations first use read-tree on their own private index.
+    const privateRead = commands.findIndex(([command]) => command === 'read-tree');
+    expect(privateRead).toBeGreaterThan(0);
+    const initial = commands.slice(0, privateRead);
+    expectOneRebasePair(initial);
+    const published = secondRequest.expected.observed_tip;
+    for (const command of [
+      ['merge-base', '--is-ancestor', published, nativeStart],
+      ['rev-list', '--min-parents=2', `${published}..${nativeStart}`],
+    ])
+      expect(initial.filter(matchesArgv(command))).toHaveLength(1);
+  }
+  const retained = captureCommands.findIndex(
+    ([command, ref]) => command === 'update-ref' && ref === secondCapture.preserved_source.ref,
+  );
+  expect(retained).toBeGreaterThanOrEqual(0);
+  expectOneRebasePair(captureCommands.slice(retained + 1));
+  const normalized = restoreCommands.findIndex(
+    ([command, reset, indexOnly]) =>
+      command === 'read-tree' && reset === '--reset' && indexOnly === '-i',
+  );
+  const aborted = restoreCommands.findIndex(matchesArgv(['rebase', '--abort']));
+  expect(normalized).toBeGreaterThanOrEqual(0);
+  expect(aborted).toBeGreaterThan(normalized);
+  expectOneRebasePair(restoreCommands.slice(normalized + 1, aborted));
+
   facts = { ...facts, observed_tip: secondReturn.source.observed_tip };
   cards.publishGitFacts(card.id, facts);
   expect(cards.read(card.id)!.git!.correction!.original_tip).toBe(original);
