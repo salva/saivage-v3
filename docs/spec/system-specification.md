@@ -2356,7 +2356,7 @@ A preparation or launch failure returns no successful Run result and never manuf
 The non-null runtime state is built on demand and contains exactly the public projection of Supervisor status, fixed project identity, lifecycle-lock PID/start time, `current_card_id`, and the read observation `updated_at`.
 The lifecycle identity is injected from the acquired lock handle and remains stable for the server process; only `updated_at` changes with observation.
 The supervisor owns no runtime-state or intervention-readiness cache: it directly mutates lifecycle status and gate state for Run, Pause, Resume, and Stop, and its read-only intervention facet checks that same current status at invocation.
-Pause sets one request flag.
+A Pause request closes admission to new autonomous-card provider entry.
 Only autonomous-card provider entry observes `RuntimeGate.waitUntilOpen()` at the single cooperative Pause frontier immediately before provider transport. Global Analyst and Oversight entry has no card gate; invocation currentness and cancellation still apply.
 Pause does not interrupt already-admitted external, tool, or process work; that work may finish, and its continuation parks only when it reaches the next provider admission.
 At most one frontier parks, and Resume clears and schedules it once.

@@ -1,6 +1,5 @@
 export class RuntimeGate {
   #open = true;
-  #pauseRequested = false;
   #parked: {
     resolve: () => void;
     reject: (reason: unknown) => void;
@@ -10,7 +9,7 @@ export class RuntimeGate {
   #onParked: (() => void) | null = null;
 
   get isOpen(): boolean {
-    return this.#open && !this.#pauseRequested;
+    return this.#open;
   }
 
   get isParked(): boolean {
@@ -20,12 +19,10 @@ export class RuntimeGate {
   completeRun(): void {
     if (this.#parked) throw new Error('Cannot complete a RuntimeGate with a parked frontier.');
     this.#open = false;
-    this.#pauseRequested = false;
     this.#onParked = null;
   }
 
   requestPause(onParked: () => void): void {
-    this.#pauseRequested = true;
     this.#open = false;
     this.#onParked = onParked;
   }
@@ -35,7 +32,6 @@ export class RuntimeGate {
   }
 
   open(): void {
-    this.#pauseRequested = false;
     if (this.#open && !this.#parked) return;
     this.#open = true;
     const parked = this.#parked;
