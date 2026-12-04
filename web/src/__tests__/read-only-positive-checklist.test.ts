@@ -210,7 +210,7 @@ describe('read-only positive checklist', () => {
     expect(participantRailSource).toContain('Configured node/role');
     expect(restartDialogSource).toContain('RESTART SERVER');
     expect(restartDialogSource).not.toContain('window.prompt');
-    expect(cardsTreeSource).toContain("emit('toggle', node.card.id)");
+    expect(cardsTreeSource).toContain("emit('toggle', id)");
     expect(cardsTreeSource).toContain("emit('select', node.card.id)");
 
     expect(surfaces).not.toMatch(removedMutationTokens);

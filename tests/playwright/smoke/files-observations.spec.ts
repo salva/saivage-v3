@@ -175,7 +175,7 @@ for (const departure of ['selection', 'root', 'route'] as const) {
       await page.getByRole('button', { name: 'Output', exact: true }).click();
       await expect(page.getByTestId('files-empty')).toBeVisible();
     } else {
-      await page.getByRole('link', { name: 'System 3', exact: true }).click();
+      await page.getByRole('link', { name: 'System', exact: true }).click();
       await expect(page.getByTestId('route-files')).toHaveCount(0);
     }
     const completed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/files' && new URL(response.url()).searchParams.get('path') === parent);
