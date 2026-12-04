@@ -188,11 +188,7 @@ export function listVisibleDirectoryEntries(
 export async function visitFiles(
   projectRoot: string,
   start: string,
-  visitor: (
-    absolutePath: string,
-    relativePath: string,
-    realPath?: string,
-  ) => Promise<void>,
+  visitor: (absolutePath: string, relativePath: string, realPath?: string) => Promise<void>,
   options: {
     root?: string;
     displayPath?: (absolutePath: string, relativePath: string) => string;
