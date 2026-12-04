@@ -700,7 +700,7 @@ describe('global agent-session observation tools', () => {
       kind: 'succeeded',
       data: { sessions: { items: [expect.objectContaining({ id: sessionId })] } },
     });
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     await expect(invokeAgentObservation(projectRoot, 'list_agent_sessions', {})).resolves.toMatchObject({
       kind: 'succeeded',
       data: { sessions: { total: 0, returned: 0, items: [] } },

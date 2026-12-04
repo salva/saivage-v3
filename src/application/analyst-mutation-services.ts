@@ -197,16 +197,9 @@ class AnalystCardMutationImplementation implements AnalystCardMutationService {
       if (!this.store.read(id)) return denied(`card '${id}' does not exist`);
       if (!allowsReachedObject(this.authority, 'delete_card', { kind: 'card', cardId: id }))
         return denied('direct_object_not_authorized');
-      const blocked = this.store
-        .readCurrentSubtree(id)
-        .find((card) => card.lifecycle.status === 'running');
-      if (blocked) return denied(`card '${blocked.id}' is running`);
     }
-    const result = this.store.deleteSubtrees(
-      ids,
-      (card) => card.lifecycle.status !== 'running',
-      operationActor(this.author),
-    );
+    const result = this.store.deleteSubtrees(ids, operationActor(this.author));
+    if (result.kind === 'running') return denied(`card '${result.cardId}' is running`);
     return success({ deleted: result.deleted, top_level_deleted: result.requested });
   }
 

@@ -3081,7 +3081,7 @@ describe('work GC two-phase selection', () => {
     const selected = work(root, `cards/${child.id}/tmp/retained`);
     const unknown = work(root, 'cards/card-z/tmp/unlinked');
     const garbage = work(root, 'cards/project/tmp/garbage');
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     const result = await collectWorkGarbage(await inventory(root), { mode: 'delete' }, context());
     expect(result.deleted_count).toBe(1);
     expect(result.retained.opaque).toBe(2);

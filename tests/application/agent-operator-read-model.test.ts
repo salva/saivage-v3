@@ -168,7 +168,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
       {kind:'workflow_node',node_id:'refactor'},
     ]);
     expect(JSON.stringify(active)).not.toContain('Private dynamic');
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     expect(service.getCurrentInstructions(session)).toEqual({ ...active,
       scope: { kind: 'card', card_id: child.id, card_type: 'code', ownership: 'retained_tombstone' } });
     expect(() => service.getCurrentInstructions(cardAgentSessionId('planner', child.id))).toThrow(AgentSessionNotFoundError);
@@ -222,7 +222,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
     const child = cards.create({ type: 'code', parent: parent.id, title: 'Child', bootstrap_content: 'brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} });
     const parentSession = cardAgentSessionId('planner', parent.id); const childSession = cardAgentSessionId('executor', child.id);
     publishMarker(root, parentSession); publishMarker(root, childSession);
-    cards.deleteSubtrees([parent.id], () => true);
+    cards.deleteSubtrees([parent.id]);
     const service = new AgentOperatorReadModelService(root, TEST_WORKFLOWS, () => new Map());
     expect(service.getSession(parentSession).session.id).toBe(parentSession);
     expect(() => service.getSession(childSession)).toThrow(AgentSessionNotFoundError);
@@ -325,7 +325,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
     const service = new AgentOperatorReadModelService(projectRoot, TEST_WORKFLOWS, () => new Map());
     expect(service.listSessions().sessions).toContainEqual(expect.objectContaining({ id: sessionId }));
 
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
 
     expect(service.listSessions().sessions).not.toContainEqual(expect.objectContaining({ id: sessionId }));
     expect(service.getSession(sessionId).session).toEqual(expect.objectContaining({ id: sessionId, status: 'inactive', activity: 'idle' }));

@@ -17,6 +17,8 @@ import { invokeToolForLlm } from '../../src/tools/invocation.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { readAppLogEntries } from '../../src/persistence/app-log.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
+import { cardHeadFile, cardHistoryFile } from '../../src/persistence/layout.js';
+import { cardHeadSchema, cardTombstoneArtifactSchema } from '../../src/persistence/canonical-card-artifacts.js';
 import { cardParentId } from '../../src/schemas/index.js';
 
 const roots: string[] = [];
@@ -113,29 +115,43 @@ async function denied(h: ReturnType<typeof harness>, name: string, args: unknown
 describe('Analyst card admission through real session continuation', () => {
   it('settles a running requested root denial while paused', async () => {
     const h = harness(); const card = create(h.cards); runningChain(h, card.id);
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
     await denied(h, 'delete_card', { ids: [card.id] }, `${card.id}' is running`);
+    expect(deletion.mock.calls).toEqual([[[card.id], 'analyst']]);
   });
 
-  it('settles a running nested descendant denial while paused', async () => {
+  it('delegates a paused running chain to the owner without an adapter subtree observation', async () => {
     const h = harness(); const root = create(h.cards); const nested = create(h.cards, root.id); const leaf = create(h.cards, nested.id, 'code'); runningChain(h, leaf.id);
-    // A valid paused running chain also has running ancestors. The first
-    // blocked member is the root, but subtree admission reads the nested leaf.
+    // The requested root is itself running in a valid paused running chain.
     const subtree = jest.spyOn(h.cards, 'readCurrentSubtree');
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
     await denied(h, 'delete_card', { ids: [root.id] }, `${root.id}' is running`);
-    expect(subtree).toHaveBeenCalledWith(root.id);
-    expect(subtree.mock.results[0]!.value).toEqual(expect.arrayContaining([expect.objectContaining({ id: leaf.id, lifecycle: { status: 'running', result: null, error: null, completed_at: null } })]));
+    expect(subtree).not.toHaveBeenCalled();
+    expect(deletion.mock.calls).toEqual([[[root.id], 'analyst']]);
   });
 
   it('admits no prefix of a multi-root deletion when the later root is blocked', async () => {
     const h = harness(); const first = create(h.cards); const later = create(h.cards); runningChain(h, later.id);
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
     await denied(h, 'delete_card', { ids: [first.id, later.id] }, `${later.id}' is running`);
+    expect(deletion.mock.calls).toEqual([[[first.id, later.id], 'analyst']]);
     expect(h.cards.read(first.id)).not.toBeNull();
   });
 
-  it('checks the nested running predicate when the selected deletion root is nonrunning', async () => {
+  it('denies a later missing target before invoking the owner for an earlier running target', async () => {
+    const h = harness(); const first = create(h.cards); runningChain(h, first.id);
+    const missing = 'card-missing';
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
+    const subtree = jest.spyOn(h.cards, 'readCurrentSubtree');
+    await denied(h, 'delete_card', { ids: [first.id, missing] }, `card '${missing}' does not exist`);
+    expect(deletion).not.toHaveBeenCalled();
+    expect(subtree).not.toHaveBeenCalled();
+  });
+
+  it('returns the nested running member when the selected deletion root is not running', async () => {
     const h = harness(); const root = create(h.cards); const nested = create(h.cards, root.id, 'code');
     // Canonical card folds permit this fixture. It deliberately isolates the
-    // subtree precheck, not a valid Supervisor running chain (ancestors rest).
+    // deletion preflight, not a valid Supervisor running chain (ancestors rest).
     h.cards.setStatus(nested.id, 'running'); h.currentCardId = nested.id;
     expect(h.cards.read(root.id)!.lifecycle.status).not.toBe('running');
     const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
@@ -151,8 +167,8 @@ describe('Analyst card admission through real session continuation', () => {
     expect(readAppLogEntries(h.projectRoot, 'control_action').map((entry) => entry.data)).toMatchObject([{ action: 'card.delete', outcome: 'denied' }]);
     expect(readAppLogEntries(h.projectRoot, 'control_action')).toHaveLength(1);
     expect(cardBytes(h.projectRoot)).toEqual(before);
-    expect(deletion).not.toHaveBeenCalled();
-    expect(subtree).toHaveBeenCalledWith(root.id);
+    expect(deletion.mock.calls).toEqual([[[root.id], 'analyst']]);
+    expect(subtree).not.toHaveBeenCalled();
     expect(reads.mock.calls.map(([id]) => id)).toEqual([root.id]);
   });
 
@@ -207,9 +223,21 @@ describe('Analyst card admission through real session continuation', () => {
 
   it('allows ordinary deletion including overlapping roots', async () => {
     const h = harness(); const root = create(h.cards); const child = create(h.cards, root.id, 'code');
+    const selected = [h.cards.read(root.id)!, h.cards.read(child.id)!];
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees');
+    const subtree = jest.spyOn(h.cards, 'readCurrentSubtree');
     const observation = await submit(h, 'delete_card', { ids: [root.id, child.id] });
     expect(observation.result).toMatchObject({ success: true, data: { deleted: [child.id, root.id], top_level_deleted: [root.id, child.id] } });
-    expect(observation.audits[0]).toMatchObject({ outcome: 'ok' });
+    expect(observation.audits[0]).toMatchObject({ action: 'card.delete', outcome: 'ok' });
+    expect(deletion.mock.calls).toEqual([[[root.id, child.id], 'analyst']]);
+    expect(subtree).not.toHaveBeenCalled();
     expect(h.cards.read(root.id)).toBeNull(); expect(h.cards.read(child.id)).toBeNull();
+    // The child's tombstone is no longer reachable through its tombstoned parent.
+    // Inspect only the exact selected artifacts of this disposable fixture.
+    for (const { id, version_seq } of selected) {
+      const head = cardHeadSchema.parse(JSON.parse(readFileSync(cardHeadFile(h.projectRoot, id), 'utf8')));
+      const tombstone = cardTombstoneArtifactSchema.parse(JSON.parse(readFileSync(cardHistoryFile(h.projectRoot, id, head.ordinary.entry_id), 'utf8')));
+      expect(tombstone).toMatchObject({ version: version_seq + 1, final_card: { id } });
+    }
   });
 });

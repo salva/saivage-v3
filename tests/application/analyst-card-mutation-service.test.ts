@@ -34,26 +34,38 @@ function services(store: CardService, notifyCard: (...args: any[]) => any = jest
 
 describe('analyst card mutation service deletion', () => {
   it('delegates the complete admitted root set to one service preflight and returns deterministic deletion data', () => {
-    const deleteSubtrees = jest.fn((ids: readonly string[], allowed: (card: CardRecord) => boolean) => {
-      expect(ids).toEqual([FIRST, SECOND, FIRST]);
-      expect(allowed(card('backlog'))).toBe(true);
-      expect(allowed(card('running'))).toBe(false);
-      return { requested: [FIRST, SECOND], deleted: [SECOND, FIRST] };
+    const ids = [FIRST, SECOND, FIRST];
+    const read = jest.fn((id: string) => card('backlog', id));
+    const deleteSubtrees = jest.fn<CardService['deleteSubtrees']>(() => {
+      expect(read.mock.calls).toEqual([[FIRST], [SECOND], [FIRST]]);
+      return { kind: 'deleted', requested: [FIRST, SECOND], deleted: [SECOND, FIRST] };
     });
-    const service = services({ deleteSubtrees, read: (id: string) => card('backlog', id), readCurrentSubtree: (id: string) => [card('backlog', id)] } as unknown as CardService).cards;
+    const service = services({ deleteSubtrees, read } as unknown as CardService).cards;
 
-    expect(service.delete([FIRST, SECOND, FIRST])).toEqual({
+    expect(service.delete(ids)).toEqual({
       kind: 'returned', success: true,
       data: { deleted: [SECOND, FIRST], top_level_deleted: [FIRST, SECOND] },
     });
     expect(deleteSubtrees).toHaveBeenCalledTimes(1);
+    expect(deleteSubtrees).toHaveBeenCalledWith(ids, 'analyst');
+    expect(deleteSubtrees.mock.calls[0]![0]).toBe(ids);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
-  it('returns one failure without a partial-success payload when complete preflight rejects', () => {
-    const deleteSubtrees = jest.fn(() => { throw new Error(`Card '${SECOND}' cannot be deleted`); });
-    const service = services({ deleteSubtrees, read: (id: string) => card('backlog', id), readCurrentSubtree: (id: string) => [card('backlog', id)] } as unknown as CardService).cards;
+  it('reports the actual running member returned by the card owner', () => {
+    const deleteSubtrees = jest.fn<CardService['deleteSubtrees']>(() => ({ kind: 'running', cardId: SECOND }));
+    const service = services({ deleteSubtrees, read: (id: string) => card('backlog', id) } as unknown as CardService).cards;
 
-    expect(() => service.delete([FIRST, SECOND])).toThrow(`Card '${SECOND}' cannot be deleted`);
+    expect(service.delete([FIRST])).toEqual({ kind: 'denied', reason: `card '${SECOND}' is running` });
+    expect(deleteSubtrees).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets an ordinary owner fault escape without translating it into a denial', async () => {
+    const fault = new Error(`Card '${SECOND}' cannot be deleted`);
+    const deleteSubtrees = jest.fn(() => { throw fault; });
+    const service = services({ deleteSubtrees, read: (id: string) => card('backlog', id) } as unknown as CardService).cards;
+
+    await expect(async () => service.delete([FIRST, SECOND])).rejects.toBe(fault);
     expect(deleteSubtrees).toHaveBeenCalledTimes(1);
   });
 });

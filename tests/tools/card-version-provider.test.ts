@@ -165,7 +165,7 @@ describe('card version provider', () => {
     const second = cards.create(childInput('second'));
     const parentVersion = cards.read('project')!.version_seq;
     const { artifact } = installRetainedChildOrder(root, cards.read('project')!, [second.id, first.id]);
-    cards.deleteSubtrees([first.id], () => true, 'planner');
+    cards.deleteSubtrees([first.id], 'planner');
     writeFileSync(cardHeadFile(root, first.id), 'child liveness must not be read\n');
     writeFileSync(cardHeadFile(root, second.id), 'child liveness must not be read\n');
     const surface = surfaceFor(cards);
@@ -467,7 +467,7 @@ describe('card version provider', () => {
     const child = cards.create({ ...childInput('Card'), type: 'goal' });
     const children = Array.from({ length: 40 }, (_, index) => cards.create(childInput(`child-${index}`, child.id)).id);
     const version = cards.read(child.id)!.version_seq;
-    cards.deleteSubtrees([children[0]!], () => true);
+    cards.deleteSubtrees([children[0]!]);
     cards.create(childInput('Later linked child', child.id));
     const surface = surfaceFor(cards);
 
@@ -498,7 +498,7 @@ describe('card version provider', () => {
     const cards = new CardService(root);
     const child = cards.create(childInput('Before'));
     const ordinary = cards.editCard(child.id, { title: '更新' });
-    cards.deleteSubtrees([child.id], () => true, 'planner');
+    cards.deleteSubtrees([child.id], 'planner');
     const surface = surfaceFor(cards);
     const from = cards.readCardVersion(child.id, child.version_seq);
     const to = cards.readCardVersion(child.id, ordinary.version_seq + 1);

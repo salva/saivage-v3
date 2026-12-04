@@ -51,7 +51,7 @@ describe('card immutable history and pending-only mailbox', () => {
     cards.publishGitFacts('project', rootFacts);
     expect(() => cards.publishGitFacts('project', { ...rootFacts, policy_digest: 'c'.repeat(64) })).toThrow();
     expect(() => cards.publishGitFacts(child.id, rootFacts)).toThrow();
-    cards.deleteSubtrees([child.id], () => true, 'analyst');
+    cards.deleteSubtrees([child.id], 'analyst');
     const selected = head(root, child.id);
     const tombstone = JSON.parse(readFileSync(cardHistoryFile(root, child.id, selected.ordinary.entry_id), 'utf8'));
     expect(tombstone).toMatchObject({ format_version: 8, final_card: { git: facts } });
@@ -75,7 +75,7 @@ describe('card immutable history and pending-only mailbox', () => {
     const message = notice(); cards.enqueueNotification(child.id, message);
     expect(JSON.parse(readFileSync(cardMailboxFile(root, child.id, message.id), 'utf8')).format_version).toBe(1);
     cards.removeNotifications(child.id, [message.id]);
-    if (kind === 'card-tombstone') cards.deleteSubtrees([child.id], () => true, 'analyst');
+    if (kind === 'card-tombstone') cards.deleteSubtrees([child.id], 'analyst');
     const selected = head(root, child.id); expect(selected.format_version).toBe(1);
     const path = cardHistoryFile(root, child.id, selected.ordinary.entry_id);
     const artifact = JSON.parse(readFileSync(path, 'utf8'));
@@ -197,7 +197,7 @@ describe('card immutable history and pending-only mailbox', () => {
     const { root, cards, child } = fixture(); const path = cardHeadFile(root, child.id); const previous = cardPreviousHeadFile(root, child.id);
     expect(existsSync(previous)).toBe(false);
     const message = notice();
-    for (const publish of [() => cards.editCard(child.id, {title:'new'}), () => cards.enqueueNotification(child.id, message), () => cards.removeNotifications(child.id, [message.id]), () => cards.setStatus(child.id, 'running'), () => cards.stopRunning(child.id), () => cards.deleteSubtrees([child.id], () => true, 'analyst')]) {
+    for (const publish of [() => cards.editCard(child.id, {title:'new'}), () => cards.enqueueNotification(child.id, message), () => cards.removeNotifications(child.id, [message.id]), () => cards.setStatus(child.id, 'running'), () => cards.stopRunning(child.id), () => cards.deleteSubtrees([child.id], 'analyst')]) {
       const before = readFileSync(path); const inode = statSync(path).ino;
       const id = head(root, child.id).head_id;
       publish();
@@ -386,7 +386,7 @@ describe('card immutable history and pending-only mailbox', () => {
   it('retains pre-delete mutation metadata and ordinary predecessor after queue-only changes', () => {
     const { root, cards, child } = fixture(); const initial = head(root, child.id).ordinary;
     const message = notice(); cards.enqueueNotification(child.id, message); cards.removeNotifications(child.id, [message.id]); const prior = cards.read(child.id)!;
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     expect(cards.read(child.id)).toBeNull(); expect(cards.read('project')!.child_membership).toContain(child.id);
     expect(cards.readCardVersion(child.id, 4)).toMatchObject({ kind: 'found', value: { kind: 'card-tombstone', predecessor: initial, prior_card_version: 3, prior_updated_at: prior.updated_at, final_card: { version_seq: 3, updated_at: prior.updated_at } } });
     expect(head(root, child.id)).toMatchObject({ version_seq: 4, pending: [] });

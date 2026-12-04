@@ -212,7 +212,7 @@ describe('WebProvider', () => {
       await fetchEntered;
       expect(classify).toHaveBeenCalledTimes(1);
       expect(open).not.toHaveBeenCalled(); expect(edit).not.toHaveBeenCalled();
-      cards.deleteSubtrees([card.id], (target) => target.lifecycle.status === 'backlog', 'analyst');
+      cards.deleteSubtrees([card.id], 'analyst');
       const read = jest.spyOn(cards, 'read');
       release(new Response('fetched replacement', { status: 200, headers: { 'content-type': 'text/plain' } }));
       await expect(pending).resolves.toMatchObject({ success: false, data: { code: 'record_mutation_denied', reason: 'card_not_active', operation: 'write' } });

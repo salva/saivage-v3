@@ -1,5 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -14,7 +14,7 @@ import { surfaceToolDefinitions } from '../../src/tools/tool-api.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
-import { cardHeadFile, cardHistoryFile, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
+import { cardHeadFile, cardHistoryFile, cardHistoryRoot, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
 import { cardTombstoneArtifactSchema } from '../../src/persistence/canonical-card-artifacts.js';
 import { listControlActions } from '../../src/persistence/control-action-audit.js';
 import { productionTestConfig, writeProductionConfig, initializeProject, listen, closeServer, appOrigin, waitFor, readJsonRequest, sendFinalMessage, sendToolCall } from '../helpers/production-composition-e2e.js';
@@ -376,6 +376,34 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     } } },
   });
 
+  const runningId = 'card-b';
+  cards.setStatus(runningId, 'running');
+  expect(application.runtimeApi.getStatus().status).toBe('stopped');
+  const existing = ['project', 'card-a', 'card-b'];
+  const runningHeads = existing.map(readHead);
+  const members = cards.listChildren('project');
+  const historyPaths = existing.map((id) => cardHistoryRoot(f.root, id));
+  const historyEntries = () => historyPaths.map((directory) => readdirSync(directory).sort());
+  const beforeRunningDenial = historyEntries();
+  const priorAuditIds = new Set(listControlActions(f.root).map(({ id }) => id));
+  const priorReceipts = calls.queryExternalToolCalls().length;
+
+  await expectDenial('delete_card', { ids: [runningId] }, `card '${runningId}' is running`);
+  const newAudit = listControlActions(f.root).filter(({ id }) => !priorAuditIds.has(id));
+  expect(newAudit).toHaveLength(1);
+  expect(newAudit).toMatchObject([{
+    actor: 'external:test-operator', surface: 'mcp', action: 'card.delete', safety_class: 'destructive',
+    target_id: runningId, outcome: 'denied',
+  }]);
+  const newReceipts = calls.queryExternalToolCalls().slice(priorReceipts);
+  expect(newReceipts).toHaveLength(1);
+  expect(newReceipts).toMatchObject([{ principal: 'test-operator', tool: 'delete_card', execution: 'executed', outcome: 'denied' }]);
+  expect(existing.map(readHead)).toEqual(runningHeads);
+  expect(cards.listChildren('project')).toEqual(members);
+  expect(cards.read(runningId)?.lifecycle.status).toBe('running');
+  expect(historyEntries()).toEqual(beforeRunningDenial);
+  cards.stopRunning(runningId);
+
   const ids = ['card-b', 'card-a'];
   expect(await call('delete_card', { ids })).toMatchObject({
     isError: false, structuredContent: { result: { data: { deleted: ['card-a', 'card-b'], top_level_deleted: ids } } },
@@ -415,6 +443,7 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
     ['reopen_card', 'executed', 'ok'],
     ['edit', 'executed', 'ok'],
     ['read', 'executed', 'ok'],
+    ['delete_card', 'executed', 'denied'],
     ['delete_card', 'executed', 'ok'],
   ]);
   expect(new Set(receipts.map(({ id }) => id)).size).toBe(receipts.length);

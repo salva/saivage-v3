@@ -447,7 +447,7 @@ describe('current generated state startup admission', () => {
       child.id,
       testRecordDefinition('status.md', 'code'),
     );
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     const terminalPath = cardHeadFile(root, child.id);
     const terminal = readFileSync(terminalPath);
     const cardTypes = new Map(TEST_WORKFLOWS.cardTypes);

@@ -64,7 +64,7 @@ describe('CardService scoped relationship reads', () => {
     const unlinked = publishInitialChildCard(root, input('project'), TEST_WORKFLOWS.cardTypes.get('code')!);
     const leaf = cards.create(input('project', 'goal'));
     expect(cards.listChildren(leaf.id)).toEqual([]);
-    cards.deleteSubtrees([leaf.id], () => true, 'analyst');
+    cards.deleteSubtrees([leaf.id], 'analyst');
     for (const id of [unlinked.id, leaf.id]) {
       expect(() => cards.listChildren(id)).toThrow(new Error(`Parent card '${id}' does not exist.`));
     }
@@ -126,7 +126,7 @@ describe('CardService scoped relationship reads', () => {
     expect(cards.readCurrentSubtree(unlinked.id)).toEqual([]);
     const goal = cards.create(input('project', 'goal'));
     const child = cards.create(input(goal.id));
-    cards.deleteSubtrees([goal.id], () => true, 'analyst');
+    cards.deleteSubtrees([goal.id], 'analyst');
     corruptCurrent(root, child.id);
     expect(cards.readCurrentSubtree(goal.id)).toEqual([]);
     expect(cards.readCurrentSubtree('project').map((card) => card.id)).toEqual(['project']);

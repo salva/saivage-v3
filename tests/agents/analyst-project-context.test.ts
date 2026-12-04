@@ -252,7 +252,7 @@ describe('Analyst project context', () => {
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
     });
     installRetainedChildOrder(projectRoot, persisted.read('project')!, [second.id, retained.id, child.id]);
-    persisted.deleteSubtrees([retained.id], () => true, 'analyst');
+    persisted.deleteSubtrees([retained.id], 'analyst');
     const listed = persisted.list();
     const list = jest.fn(() => listed);
     const getParent = jest.fn(() => {

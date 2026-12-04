@@ -22,7 +22,7 @@ describe('exact Card operator resources',()=>{
     const root=mkdtempSync(join(tmpdir(),'saivage-card-api-'));roots.push(root);initProjectTree(root);const cards=new CardService(root);
     const parent=cards.create(input('project','Parent'));const grandchild=cards.create(input(parent.id,'Grandchild','code'));
     const removed=cards.create(input('project','Removed'));const removedDescendant=cards.create(input(removed.id,'Removed descendant','code'));
-    cards.deleteSubtrees([removed.id],()=>true);writeFileSync(cardHeadFile(root,removedDescendant.id),'{descendant-must-not-be-read}\n');
+    cards.deleteSubtrees([removed.id]);writeFileSync(cardHeadFile(root,removedDescendant.id),'{descendant-must-not-be-read}\n');
     const model=new CardsReadModelService(root,cards,{getRuntimeState:()=>null});const read=paths();const response=model.getChildren('project',read.instrumentation);
     expect(response.body).toEqual({parent:{id:'project',title:expect.any(String),type:'project',status:'backlog',permitted_child_types:['goal','architecture','code','test','doc','data','research','ops']},children:[{id:parent.id,title:'Parent',type:'goal',status:'backlog',permitted_child_types:['goal','architecture','code','test','doc','data','research','ops']}]});
     expect(Object.keys((response.body as {children:object[]}).children[0]!)).toEqual(['id','title','type','status','permitted_child_types']);
@@ -145,7 +145,7 @@ describe('exact Card operator resources',()=>{
     expect(model.getRecord(card.id,'status.md')).toMatchObject({body:{card_id:card.id,record:{name:'status.md',revision:2,state:'empty',accepted:null,draft:null,effective_content_source:null}}});
     unlinkSync(cardRecordHeadFile(root,card.id,testRecordDefinition('brief.md','goal')));
     expect(()=>model.getRecord(card.id,'brief.md')).toThrow();
-    cards.deleteSubtrees([card.id],()=>true);
+    cards.deleteSubtrees([card.id]);
     for(const read of [()=>model.getCard(card.id),()=>model.listRecords(card.id),()=>model.getRecord(card.id,'status.md')]) expect(read()).toEqual({statusCode:404,body:{error:'Card not found',cardId:card.id}});
   });
 

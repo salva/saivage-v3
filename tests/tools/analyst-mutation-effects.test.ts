@@ -233,6 +233,14 @@ function create(cards: InstanceType<typeof CardService>, parent = 'project') {
   return cards.create({ parent, type: 'goal', title: 'fixture', bootstrap_content: 'Brief', created_by: 'analyst' });
 }
 
+function cardBytes(projectRoot: string) {
+  const directory = join(projectRoot, '.saivage', 'cards');
+  return Object.fromEntries(fs.readdirSync(directory, { recursive: true, withFileTypes: true }).map((entry) => {
+    const path = join(entry.parentPath, entry.name);
+    return [path, entry.isDirectory() ? '<directory>' : fs.readFileSync(path).toString('base64')];
+  }));
+}
+
 function completeProject(cards: InstanceType<typeof CardService>) {
   cards.setStatus('project', 'running');
   cards.commitActivationOutcome('project', { status: 'done', summary: 'done', result: workflowResult('DONE', 'done') }, '2026-10-01T00:00:00.000Z');
@@ -283,18 +291,37 @@ describe('Analyst known card effects and best-effort propagation', () => {
   it('real delete freshly rejects a target made running at its owner boundary', async () => {
     const h = harness(); const target = create(h.cards);
     const original = h.cards.deleteSubtrees.bind(h.cards);
-    let beforeOwner: Buffer | undefined;
-    jest.spyOn(h.cards, 'deleteSubtrees').mockImplementation((...args) => {
+    let beforeOwner: ReturnType<typeof cardBytes> | undefined;
+    const deletion = jest.spyOn(h.cards, 'deleteSubtrees').mockImplementation((...args) => {
       h.cards.setStatus(target.id, 'running');
-      beforeOwner = fs.readFileSync(cardHeadFile(h.projectRoot, target.id));
+      beforeOwner = cardBytes(h.projectRoot);
       return original(...args);
     });
-    const observation = jest.spyOn(h.cards, 'readCurrentSubtree');
-    await expect(h.invoke('delete_card', { ids: [target.id] })).rejects.toThrow();
-    expect(observation.mock.results[0]!.value).toMatchObject([{ id: target.id, lifecycle: { status: 'backlog' } }]);
-    expect(fs.readFileSync(cardHeadFile(h.projectRoot, target.id))).toEqual(beforeOwner);
+    const reason = `card '${target.id}' is running`;
+    const settlement = await invokeToolForLlm(h.surface, 'delete_card', { ids: [target.id] }, testLlmToolInvocationContext({ toolName: 'delete_card' }));
+    expect(settlement).toMatchObject({ kind: 'executed', execution: {
+      providerOutcome: { kind: 'failed', data: { code: 'analyst_mutation_denied', reason } },
+    } });
+    expect(deletion.mock.calls).toEqual([[[target.id], 'analyst']]);
+    expect(cardBytes(h.projectRoot)).toEqual(beforeOwner);
     expect(h.cards.read(target.id)!.lifecycle.status).toBe('running');
+    expect(h.audits()).toHaveLength(1);
+    expect(h.audits()).toMatchObject([{ action: 'card.delete', target_id: target.id, outcome: 'denied', outcome_summary: expect.stringContaining(reason) }]);
     expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it('lets a corrupt unrelated linked head escape before the selected running veto', async () => {
+    const h = harness(); const target = create(h.cards); const unrelated = create(h.cards);
+    h.cards.setStatus(target.id, 'running');
+    fs.writeFileSync(cardHeadFile(h.projectRoot, unrelated.id), 'unrelated');
+    const before = cardBytes(h.projectRoot);
+
+    await expect(h.invoke('delete_card', { ids: [target.id] })).rejects.toThrow(SyntaxError);
+    expect(cardBytes(h.projectRoot)).toEqual(before);
+    expect(h.audits()).toHaveLength(1);
+    expect(h.audits()).toMatchObject([{
+      action: 'card.delete', target_id: target.id, outcome: 'error', error: expect.stringContaining('unrelated'),
+    }]);
   });
 
   function operation(name: 'create_card' | 'cancel_card', h: ReturnType<typeof harness>) {

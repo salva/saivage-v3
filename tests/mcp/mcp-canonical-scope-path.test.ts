@@ -234,7 +234,7 @@ it('uses only committed exact paths despite reordered siblings, poisoned unlinke
         expect((error as Error).message).not.toContain('MCP server unavailable');
       }
     } finally { fs.writeFileSync(cardHeadFile(root, child), selectedHead); }
-    checking = false; cards.deleteSubtrees([a], () => true, 'analyst');
+    checking = false; cards.deleteSubtrees([a], 'analyst');
     forbidden.push(cardNamespace(root, child)); checking = true;
     expect(manager.getServerStatus(MCP_OPERATOR_CALLER, 'one')).toMatchObject({ ready: false, policy: { controllerCardId: child } });
     expect(() => manager.getServerCatalog(MCP_OPERATOR_CALLER, 'one')).toThrow('unavailable');

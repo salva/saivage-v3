@@ -611,7 +611,7 @@ describe('exact record heads and accepted predecessor chains', () => {
     cards.openRecord(card.id, 'status.md');
     cards.editRecord(card.id, 'status.md', 'draft');
     expect(cards.readRecordCurrent(card.id, 'status.md').kind).toBe('found');
-    cards.deleteSubtrees([card.id], () => true, 'analyst');
+    cards.deleteSubtrees([card.id], 'analyst');
     const path = cardRecordHeadFile(root, card.id, definition);
     const before = readFileSync(path);
     const write = () => {

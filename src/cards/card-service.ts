@@ -1138,9 +1138,8 @@ export class CardService {
 
   deleteSubtrees(
     requestedIds: readonly string[],
-    allowed: (card: CardRecord) => boolean,
     agentName: import('../schemas/index.js').OperationActor,
-  ): { deleted: string[]; requested: string[] } {
+  ): { kind: 'running'; cardId: string } | { kind: 'deleted'; requested: string[]; deleted: string[] } {
     if (requestedIds.length === 0) throw new Error('Deletion requires at least one card id.');
     const active = new Map(
       listActiveCardTraversal(this.projectRoot).map(({ card }) => [card.id, card]),
@@ -1154,14 +1153,18 @@ export class CardService {
       return true;
     });
     const order: CardRecord[] = [];
-    const visit = (card: CardRecord): void => {
-      if (card.lifecycle.status === 'running' || !allowed(card))
-        throw new Error(`Deletion denied for card '${card.id}'.`);
-      for (const id of card.active_child_order.filter((id) => active.has(id)).sort())
-        visit(active.get(id)!);
+    const visit = (card: CardRecord): string | undefined => {
+      if (card.lifecycle.status === 'running') return card.id;
+      for (const id of card.active_child_order.filter((id) => active.has(id)).sort()) {
+        const running = visit(active.get(id)!);
+        if (running !== undefined) return running;
+      }
       order.push(card);
     };
-    for (const id of roots) visit(active.get(id)!);
+    for (const id of roots) {
+      const running = visit(active.get(id)!);
+      if (running !== undefined) return { kind: 'running', cardId: running };
+    }
     for (const card of order) {
       const recordNames = [...this.workflows.cardTypes.get(card.type)!.records.keys()];
       const change = versionChange(
@@ -1177,6 +1180,6 @@ export class CardService {
       this.publishCardVersionEffects(change, cardParentId(card.id), true, recordNames);
       this.freshness.agentMembershipChanged({ scope: 'card', cardId: card.id });
     }
-    return { deleted: order.map(({ id }) => id), requested: [...requested] };
+    return { kind: 'deleted', requested: [...requested], deleted: order.map(({ id }) => id) };
   }
 }

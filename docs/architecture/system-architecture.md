@@ -1100,13 +1100,16 @@ rejects a running parent. The Planner decides when usable inputs support explici
 activation of an eligible immediate child. Sibling order does not dispatch work.
 Planner `edit_card`
 is title-only: a genuine title delta on BLOCKED or FAILED publishes CHANGED before
-the title change, without amending the brief or activating the child. Planner
-owner-first cancel differs from Analyst subtree/root/status
-preflight. Authorized deletion preflights the entire linked active subtree union,
-then publishes tombstones child before parent, sorting disjoint roots and active
-siblings by code-unit card ID, independently of display order. Deletion is not
-cancellation. Value-equal metadata updates publish nothing. Neither Planner nor
-Analyst has a live sibling reorder binding.
+the title change, without amending the brief or activating the child.
+Planner cancellation delegates to the Supervisor without a subtree preflight;
+Analyst cancellation checks its target and subtree before delegating to that
+same owner. Deletion is separate and requires intervention readiness. The Analyst
+adapter checks explicit targets in input order, rejecting `project` and checking
+exact live existence before authority. It does not walk subtrees or check grants
+on implicit descendants. Only after all explicit targets are admitted does it call
+`CardService.deleteSubtrees`, which owns the running veto and tombstone publication.
+Value-equal metadata updates publish nothing. Neither Planner nor Analyst has a
+live sibling reorder binding.
 
 Pure cards status predicates serve precise operations, not a universal terminal
 taxonomy: create/notifications admit backlog/changed/running/blocked/stopped;
@@ -1412,13 +1415,18 @@ checks, then reads the exact child again and selects entry from that fresh read
 after rechecking parent identity and durable running state. It does not carry an
 earlier entry through handoff. No sibling read supplies an activation gate.
 
-`CardService.deleteSubtrees` preflights the complete active linked tree once,
-unions overlapping roots and rejects missing or project-root requests and denied
-or running members before writes. It visits active children and disjoint roots in
-code-unit ID order, collects child-before-parent order and publishes each
+`CardService.deleteSubtrees` strictly consumes the complete active linked tree
+before checking the requested union for running members. It requires a non-empty
+request of active non-root IDs, deduplicates them and visits only their union
+from the minimal roots. Strict consumption can fail before the running check,
+even for corruption outside the union. The visit orders disjoint roots and
+active siblings by code-unit card ID, independently of display order. If it
+finds a running card, it returns that card's ID before any publication.
+Otherwise it publishes in the collected child-before-parent order, with each
 tombstone before its selecting head. Effects follow known successful
-publications only. Each committed prefix remains valid without reading unlinked
-namespaces or rewriting survivors.
+publications only; publication uncertainty permits no follow-up. Each committed
+prefix remains valid without descending into tombstoned or unlinked namespaces
+or rewriting survivors.
 
 ### File owners and selection
 

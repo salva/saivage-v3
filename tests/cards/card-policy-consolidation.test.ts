@@ -111,7 +111,7 @@ describe('card field ordering policy', () => {
     cards.editCard(child.id, { title: 'after' });
     cards.setStatus(child.id, 'running');
     cards.commitActivationOutcome(child.id, { status: 'done', summary: 'done', result: workflowResult('DONE', 'done') }, '2026-09-02T02:00:00.000Z');
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
 
     const result = cards.diffCardVersions(child.id, { fromVersion: 1, toVersion: 'current' });
     expect(result.kind).toBe('found');

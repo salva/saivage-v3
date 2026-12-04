@@ -148,7 +148,7 @@ describe('CardService scoped mutation-to-frame effects', () => {
     const child = cards.create(input(parent.id));
     flush(); clear();
 
-    cards.deleteSubtrees([parent.id], () => true);
+    cards.deleteSubtrees([parent.id]);
 
     expect(flush()).toEqual([
       ...versionFrames(child.id, parent.id),
@@ -171,8 +171,9 @@ describe('CardService scoped mutation-to-frame effects', () => {
     const targets = [other.id, leaf.id, goal.id, leaf.id];
     flush(); clear();
     const renames: string[] = [];
+    const open = jest.fn<ReplacementFileIo['open']>(openSync);
     const io: ReplacementFileIo = {
-      open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync,
+      open, write: writeSync, fsync: fsyncSync, close: closeSync,
       rename(from, to) {
         renames.push(String(to));
         if (to === cardHeadFile(root, goal.id)) throw new Error('test-only uncertain replacement');
@@ -180,16 +181,14 @@ describe('CardService scoped mutation-to-frame effects', () => {
       },
     };
     const service = new CardService(root, hub, io);
-    expect(() => service.deleteSubtrees(targets, (card) => card.id !== other.id)).toThrow(/Deletion denied/);
-    expect(renames).toEqual([]);
-    expect(flush()).toEqual([]);
     cards.setStatus(other.id, 'running'); flush(); clear();
-    expect(() => service.deleteSubtrees(targets, () => true)).toThrow(/Deletion denied/);
+    expect(service.deleteSubtrees(targets)).toEqual({ kind: 'running', cardId: other.id });
+    expect(open).not.toHaveBeenCalled();
     expect(renames).toEqual([]);
     expect(flush()).toEqual([]);
     cards.stopRunning(other.id); flush(); clear();
 
-    expect(() => service.deleteSubtrees(targets, () => true)).toThrow(PublicationOutcomeUnknownError);
+    expect(() => service.deleteSubtrees(targets)).toThrow(PublicationOutcomeUnknownError);
     expect(renames).toEqual([
       expect.stringMatching(new RegExp(`^${cardHistoryRoot(root, leaf.id)}/`)), cardHeadFile(root, leaf.id),
       expect.stringMatching(new RegExp(`^${cardHistoryRoot(root, goal.id)}/`)), cardHeadFile(root, goal.id),

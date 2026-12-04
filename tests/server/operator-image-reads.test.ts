@@ -510,7 +510,7 @@ it('pins a historical selection across real compaction and current advancement, 
       segment_id: childSegment.entry.entry_id,
       message_id: `${source}:tool-result:c`,
     };
-    cards.deleteSubtrees([child.id], () => true);
+    cards.deleteSubtrees([child.id]);
     expect(
       (await server.inject({ url: imageUrl(childSession, childLocator, childImage), headers }))
         .rawPayload,

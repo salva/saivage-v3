@@ -98,8 +98,8 @@ describe('reset-only hierarchical card storage', () => {
       expect(reorderRows.every((artifact) => artifact.change?.changed_fields.join(',') === 'active_child_order')).toBe(true);
       const appended = cards.create(input(goal.id));
       expect(cards.listChildren(goal.id)).toEqual([secondChild.id, firstChild.id, appended.id]);
-      const deleted = cards.deleteSubtrees([removed.id, firstChild.id, branch.id], () => true);
-      expect(deleted).toEqual({ requested: [removed.id, firstChild.id, branch.id], deleted: [firstChild.id, leaf.id, branch.id, otherLeaf.id, removed.id] });
+      const deleted = cards.deleteSubtrees([removed.id, firstChild.id, branch.id]);
+      expect(deleted).toEqual({ kind: 'deleted', requested: [removed.id, firstChild.id, branch.id], deleted: [firstChild.id, leaf.id, branch.id, otherLeaf.id, removed.id] });
       mkdirSync(join(root, '.saivage', 'cards', 'project', 'children', 'z'));
 
       const restarted = readStore();

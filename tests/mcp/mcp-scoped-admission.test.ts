@@ -331,7 +331,7 @@ describe('scoped MCP production admission', () => {
       // cannot leak its process while exercising an unconfirmed result.
       return { ...report, failed: [{ groupId: 'fixture-unconfirmed', diagnostic: 'unconfirmed' }] } as never;
     });
-    cards.deleteSubtrees([child.id], () => true, 'analyst');
+    cards.deleteSubtrees([child.id], 'analyst');
     expect(() => manager.getServerCatalog(MCP_OPERATOR_CALLER, 'peer')).toThrow('unavailable');
     await expect(manager.startServer(cardCaller(a.id), 'peer')).rejects.toThrow('unavailable');
     await expect(manager.unregisterServer(cardCaller(a.id), 'peer')).rejects.toThrow('containment');

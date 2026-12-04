@@ -440,7 +440,7 @@ describe('exact authenticated execution evidence APIs', () => {
     });
     const s = { ...start(), card_id: child.id };
     appendCardExecutions(root, child.id, [s]);
-    cards.deleteSubtrees([child.id], () => true, 'analyst');
+    cards.deleteSubtrees([child.id], 'analyst');
     const response = await server.inject({
       method: 'GET',
       url: `/api/cards/${child.id}/executions/${s.invocation_id}`,

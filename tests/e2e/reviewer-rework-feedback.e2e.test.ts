@@ -117,7 +117,7 @@ describe('reviewer rework completion E2E', () => {
         const nested = create(branch.id, 'code', 'Nested completed work');
         const removed = create('project', 'goal', 'Tombstoned branch');
         create(removed.id, 'code', 'Hidden nested work');
-        cards.deleteSubtrees([removed.id], () => true, 'analyst');
+        cards.deleteSubtrees([removed.id], 'analyst');
         for (const card of [nested, branch, sibling]) {
           cards.setStatus(card.id, 'running');
           cards.commitActivationOutcome(card.id, {

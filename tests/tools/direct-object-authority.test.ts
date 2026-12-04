@@ -3,7 +3,7 @@ import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CardService, initProjectTree } from '../helpers/canonical-project.js';
+import { CardService, initProjectTree, testAnalystMutationServices } from '../helpers/canonical-project.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { allowsReachedObject } from '../../src/tools/direct-object-authority.js';
 import { invokeTestTool } from '../helpers/invoke-test-tool.js';
@@ -151,7 +151,7 @@ it('preserves generic accepted record locators and denies before malformed prote
 
 it('distinguishes linked tombstones, hidden descendants and unlinked absence without orphan reads', async () => {
   const f = fixture();
-  f.store.deleteSubtrees([f.child.id], () => true, 'analyst');
+  f.store.deleteSubtrees([f.child.id], 'analyst');
   const tool = 'list_card_versions';
   expect(await invokeTestTool(f.bind(tool, ['children']), tool, { card_id: f.child.id })).toMatchObject({ success: true });
   expect(await invokeTestTool(f.bind(tool, ['self']), tool, { card_id: f.child.id })).toMatchObject({ success: false, error: expect.stringContaining('not authorized') });
@@ -195,10 +195,26 @@ it('checks Analyst compiled capabilities at card effects, not only the invocatio
     notifyCard: () => { throw new Error('Unexpected notification'); },
     submitNotification: async () => { throw new Error('Unexpected notification'); }, cancelCard: cancel });
   const create = jest.spyOn(f.store, 'create'); const deletion = jest.spyOn(f.store, 'deleteSubtrees');
+  const heads = [f.child.id, f.sibling.id].map((id) => cardHeadFile(f.projectRoot, id));
+  const before = heads.map((head) => readFileSync(head));
   expect(services.cards.create({ parent: f.parent.id, type: 'code', title: 'Denied', bootstrap_content: 'Requirements' })).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(services.cards.delete([f.child.id, f.sibling.id])).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(services.cards.reopen(f.child.id)).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(await services.cards.cancel(f.child.id)).toEqual({ kind: 'denied', reason: 'direct_object_not_authorized' });
   expect(create).not.toHaveBeenCalled(); expect(deletion).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
+  expect(heads.map((head) => readFileSync(head))).toEqual(before);
+});
+
+it('denies a missing explicitly requested descendant even when its ancestor is admitted', () => {
+  const f = fixture();
+  const missing = `${f.parent.id}-z`;
+  const before = readFileSync(cardHeadFile(f.projectRoot, f.parent.id));
+  const deletion = jest.spyOn(f.store, 'deleteSubtrees');
+  const notify = (_id: string, notification: { id: string }) => ({ ok: true as const, notificationId: notification.id });
+  const services = testAnalystMutationServices(f.projectRoot, f.store, notify);
+
+  expect(services.cards.delete([f.parent.id, missing])).toEqual({ kind: 'denied', reason: `card '${missing}' does not exist` });
+  expect(deletion).not.toHaveBeenCalled();
+  expect(readFileSync(cardHeadFile(f.projectRoot, f.parent.id))).toEqual(before);
 });
 import { UNUSED_CARD_RECORD_MUTATIONS } from '../helpers/capability-grants.js';

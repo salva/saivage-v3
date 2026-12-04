@@ -287,7 +287,7 @@ describe('workspace direct-object consumption and effects', () => {
     unlinkSync(cardRecordHeadFile(root, child.id, { filename: 'brief.md' }));
     await expect(readProject(ctx, { path: `record:///brief.md?card=${child.id}` })).rejects.toThrow(/Required bootstrap/);
     // Tombstone publication consumes card state only, not the now-unavailable record.
-    cards.deleteSubtrees([child.id], () => true, 'analyst');
+    cards.deleteSubtrees([child.id], 'analyst');
     for (const suffix of ['', '&v=1']) {
       await expect(readProject(ctx, { path: `record:///notes.md?card=${child.id}${suffix}` })).rejects.toThrow('Record not found.');
       await expect(readProject({ ...ctx, authority: recordAuthority() }, { path: `record:///notes.md?card=${child.id}${suffix}` })).rejects.toThrow('not authorized');

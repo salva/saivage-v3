@@ -62,7 +62,7 @@ function retitle(cards: CardService, title: string): CardRecord {
 
 describe('CanonicalCardFilesReadModel virtual card documents', () => {
   it('exposes only terminal card.json for a directly addressed retained tombstone',()=>{
-    const cards=fixture();const child=cards.create({type:'code',parent:'project',title:'deleted',bootstrap_content:'brief',created_by:'analyst'});cards.deleteSubtrees([child.id],()=>true,'analyst');const model=new CanonicalCardFilesReadModel(()=>cards);const namespace=`${NAMESPACE}/children/a`;
+    const cards=fixture();const child=cards.create({type:'code',parent:'project',title:'deleted',bootstrap_content:'brief',created_by:'analyst'});cards.deleteSubtrees([child.id],'analyst');const model=new CanonicalCardFilesReadModel(()=>cards);const namespace=`${NAMESPACE}/children/a`;
     expect(model.list(namespace)).toMatchObject({body:{files:[{name:'card.json'}]}});const current=model.content(`${namespace}/card.json`);expect(current).toMatchObject({body:{version:2}});if('statusCode'in current)throw new Error('expected tombstone head');expect(JSON.parse(current.body.content)).toMatchObject({format_version:8,kind:'card-tombstone',card_id:child.id,change:{summary:'card deleted',changed_fields:['deleted'],actor:'analyst'}});expect(model.content(`${namespace}/card.json?v=1`)).toMatchObject({body:{version:1}});expect(model.list(`${namespace}/children`)).toMatchObject({statusCode:404});expect(model.content(`${namespace}/brief.md`)).toMatchObject({statusCode:404});
   });
 
@@ -77,7 +77,7 @@ describe('CanonicalCardFilesReadModel virtual card documents', () => {
       card: { child_membership: [first.id, second.id], active_child_order: [second.id, first.id] },
       change: { summary: 'children reordered', changed_fields: ['active_child_order'], actor: null },
     });
-    cards.deleteSubtrees([first.id],()=>true,'reviewer');const deleted=model.content(`${NAMESPACE}/children/a/card.json`);if('statusCode'in deleted)throw new Error('expected deletion document');expect(JSON.parse(deleted.body.content).change).toEqual({summary:'card deleted',changed_fields:['deleted'],actor:'reviewer'});
+    cards.deleteSubtrees([first.id],'reviewer');const deleted=model.content(`${NAMESPACE}/children/a/card.json`);if('statusCode'in deleted)throw new Error('expected deletion document');expect(JSON.parse(deleted.body.content).change).toEqual({summary:'card deleted',changed_fields:['deleted'],actor:'reviewer'});
   });
 
   it('serves distinct current and immutable historical documents with both relationship arrays', () => {
