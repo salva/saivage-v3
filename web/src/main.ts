@@ -1,23 +1,10 @@
 import './styles/index.css';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import type { Router } from 'vue-router';
 import App from './App.vue';
 import { startAppBootstrap } from './composables/useAppBootstrap';
 import { createOperatorRouter } from './router';
 import { useWorkspaceRouteStore } from './stores/workspaceRoute';
-
-function browserRouteLocation(): string {
-  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
-}
-
-async function initializeRouterFromBrowserLocation(router: Router): Promise<void> {
-  const initialLocation = browserRouteLocation();
-  if (router.currentRoute.value.matched.length === 0 && router.currentRoute.value.fullPath !== initialLocation) {
-    await router.push(initialLocation);
-  }
-  await router.isReady();
-}
 
 async function startOperatorApp(): Promise<void> {
   const router = createOperatorRouter();
@@ -30,7 +17,7 @@ async function startOperatorApp(): Promise<void> {
 
   app.use(pinia);
   app.use(router);
-  await initializeRouterFromBrowserLocation(router);
+  await router.isReady();
   useWorkspaceRouteStore().registerRouterListener(router);
   startAppBootstrap();
   app.mount('#app');

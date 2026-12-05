@@ -1105,6 +1105,18 @@ Fixture requirements and evidence limits:
 * Preview transport mocks establish rendered behavior, not backend correctness.
   Route smoke inspects collapsed partial-message qualifiers, selected/full counts,
   byte coverage and the secondary safe-original disclosure.
+* In `tests/playwright/smoke/operator-direct-load-routes.spec.ts`,
+  “production browser direct loads initialize router and render route-owned bodies”
+  loads `/` and `/agents/agent%3Aoversight%3Aglobal?entry=msg-agent%3Aoversight%3Aglobal-1#an%63hor`
+  as documents. It checks the browser address and router `fullPath` independently
+  against each literal, then checks the matched `home` and `agent-detail` routes
+  with exact decoded params, query and hash (`#anchor` on the deep link). It
+  checks the root cockpit and the exact `agent:oversight:global` reader with visible
+  targeted entry `msg-agent:oversight:global-1`. Empty workspace Back through
+  Analyst leaves that route and reader unchanged without calling `router.replace`;
+  one native browser Back separately returns to the root cockpit. This checks the
+  production preview in Chromium with synthetic REST and WebSocket transport,
+  not backend correctness or release qualification.
 * Preview failure observation tolerates only exact same-origin `/api/` GET
   `net::ERR_ABORTED`; other failures remain asserted absent. It does not prove cause.
 * CI failure/cancellation uploads `tmp/playwright-report` and `tmp/playwright-results`

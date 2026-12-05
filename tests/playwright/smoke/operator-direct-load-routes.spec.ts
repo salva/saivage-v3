@@ -6,6 +6,7 @@ import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenB
 declare global {
   interface Window {
     promiseFailures: string[];
+    __vueRouter?: BrowserRouter;
   }
 }
 
@@ -82,11 +83,11 @@ test('REST Analyst send, reconnect and rejected UI actions leave multi-global in
 const smokeCardId = 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 const directRouteCases = [
-  { path: '/', root: '[data-testid="route-cockpit"]', bodyText: /Inspecting|Synthetic dashboard smoke card/i },
   { path: '/cards', root: '[data-testid="route-cockpit"]', bodyText: /Select a card to inspect|Synthetic Project/i },
   { path: `/cards/${smokeCardId}`, root: '[data-testid="route-cockpit"]', bodyText: /Inspecting|Synthetic dashboard smoke card/i },
   { path: '/agents/agent:analyst:global', root: '[data-testid="route-cockpit"]', bodyText: /Global session|analyst/i },
   { path: '/files', root: '[data-testid="route-files"]', bodyText: /Metadata|plan\.json/i },
+  { path: '/', root: '[data-testid="route-cockpit"]', bodyText: /Inspecting|Synthetic dashboard smoke card/i },
 ] as const;
 
 const systemSectionResources = [
@@ -117,29 +118,53 @@ async function expectSystemStripFits(strip: Locator) {
   expect(fit).toEqual({ stripFitsViewport: true, overflow: 0, clippedLabels: [] });
 }
 
-type BrowserRouterState = {
-  locationPath: string;
-  routePath: string | undefined;
-  matchedCount: number;
+type BrowserRouter = {
+  currentRoute: {
+    value: {
+      path: string;
+      fullPath: string;
+      name: string | undefined;
+      params: Record<string, string | string[]>;
+      query: Record<string, unknown>;
+      hash: string;
+      matched: unknown[];
+    };
+  };
+  replace(this: BrowserRouter, ...args: unknown[]): Promise<unknown>;
 };
 
-async function routerState(page: Page): Promise<BrowserRouterState> {
+async function routerState(page: Page) {
   return page.evaluate(() => {
-    const router = (window as Window & {
-      __vueRouter?: {
-        currentRoute?: {
-          value?: {
-            path?: string;
-            matched?: unknown[];
-          };
-        };
-      };
-    }).__vueRouter;
+    const route = window.__vueRouter?.currentRoute.value;
+    const { pathname, search, hash } = window.location;
     return {
-      locationPath: window.location.pathname,
-      routePath: router?.currentRoute?.value?.path,
-      matchedCount: router?.currentRoute?.value?.matched?.length ?? 0,
+      locationPath: pathname,
+      locationFullPath: `${pathname}${search}${hash}`,
+      routePath: route?.path,
+      fullPath: route?.fullPath,
+      name: route?.name,
+      params: route?.params,
+      query: route?.query,
+      hash: route?.hash,
+      matchedCount: route?.matched.length ?? 0,
     };
+  });
+}
+
+async function expectExactRoute(page: Page, fullPath: string, decoded: {
+  name: string;
+  params: Record<string, string>;
+  query: Record<string, string>;
+  hash: string;
+}) {
+  const [pathname] = fullPath.split(/[?#]/, 1);
+  await expect.poll(() => routerState(page), { message: `${fullPath} exact browser and router state` }).toStrictEqual({
+    locationPath: pathname,
+    locationFullPath: fullPath,
+    routePath: pathname,
+    fullPath,
+    ...decoded,
+    matchedCount: 1,
   });
 }
 
@@ -155,7 +180,9 @@ test('production browser direct loads initialize router and render route-owned b
 
   await seedTokenBeforeNavigation(page, syntheticToken);
   await installOperatorWebSocketShim(page);
-  const rest = await installOperatorRestRoutes(page);
+  const rest = await installOperatorRestRoutes(page, {
+    chatToolInvocations: [{ tool: 'navigate_back', params: {}, result: { success: true, data: { intent: 'navigate_back' } } }],
+  });
 
   for (const routeCase of directRouteCases) {
     await waitForRuntimePair(page,()=>page.goto(routeCase.path,{waitUntil:'networkidle'}));
@@ -170,6 +197,79 @@ test('production browser direct loads initialize router and render route-owned b
     });
     expect((await routerState(page)).matchedCount, `${routeCase.path} router matched records`).toBeGreaterThan(0);
   }
+
+  const cockpit = page.getByTestId('route-cockpit');
+  async function expectHome() {
+    await expectExactRoute(page, '/', { name: 'home', params: {}, query: {}, hash: '' });
+    const inspecting = cockpit.getByTestId('cockpit-inspecting');
+    await expect(inspecting).toHaveText('Inspecting Synthetic dashboard smoke card');
+    await expect(inspecting).toBeVisible();
+  }
+
+  const deepPath = '/agents/agent%3Aoversight%3Aglobal?entry=msg-agent%3Aoversight%3Aglobal-1#an%63hor';
+  const oversightSession = 'agent:oversight:global';
+  const oversightEntry = 'msg-agent:oversight:global-1';
+  async function expectOversight() {
+    await expectExactRoute(page, deepPath, {
+      name: 'agent-detail',
+      params: { id: oversightSession },
+      query: { entry: oversightEntry },
+      hash: '#anchor',
+    });
+    const header = cockpit.getByTestId('session-global-header');
+    await expect(header.getByRole('heading', { name: 'oversight — Global session', exact: true })).toBeVisible();
+    await expect(header.getByText(oversightSession, { exact: true })).toBeVisible();
+    const target = cockpit.locator('[aria-label="Exact session reader"] .targeted-conversation-entry');
+    await expect(target).toHaveAttribute('data-entry-id', oversightEntry);
+    await expect(target.getByText('Synthetic agent transcript.', { exact: true })).toBeVisible();
+  }
+
+  // The final matrix document is the immediate browser predecessor of this cold entry.
+  await expectHome();
+  await waitForRuntimePair(page, () => page.goto(deepPath));
+  await expectOversight();
+
+  const analyst = page.getByRole('region', { name: 'Analyst chat', exact: true });
+  const composer = analyst.getByRole('textbox', { name: 'Analyst chat composer' });
+  const send = analyst.getByRole('button', { name: 'Send', exact: true });
+  const backMessage = 'Cold Oversight entry: go back in the workspace';
+  await composer.fill(backMessage);
+  const replaceObserver = await page.evaluateHandle(() => {
+    const router = window.__vueRouter!;
+    const originalReplace = router.replace;
+    const observer = {
+      calls: 0,
+      restore: () => { router.replace = originalReplace; },
+    };
+    router.replace = function (this: BrowserRouter, ...args) {
+      observer.calls++;
+      return originalReplace.apply(this, args);
+    };
+    return observer;
+  });
+  try {
+    await send.click();
+    await expect.poll(() => rest.chatPosts.length).toBe(1);
+    expect(rest.chatPosts[0]).toEqual({
+      sessionId: 'agent:analyst:global',
+      body: {
+        content: backMessage,
+        workspaceContext: { view: 'cockpit', entityId: oversightSession, refinement: { entry: oversightEntry } },
+      },
+    });
+    await expect(analyst.getByText(`Synthetic analyst response to: ${backMessage}`, { exact: true })).toBeVisible();
+    await composer.fill('Fresh unsent draft after cold-entry Back');
+    await expect(send).toBeEnabled();
+    // A phantom workspace entry calls replace before the Analyst refresh, without awaiting it.
+    expect(await replaceObserver.evaluate(observer => observer.calls), 'workspace Back router replacements').toBe(0);
+    await expectOversight();
+  } finally {
+    await replaceObserver.evaluate(observer => observer.restore());
+    await replaceObserver.dispose();
+  }
+
+  await page.goBack();
+  await expectHome();
 
   expect(rest.unknown).toEqual([]);
   assertPreviewRequestFailures(failures);
