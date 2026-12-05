@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { DebugErrorRecord, ProcessView } from '../api/types';
-import { projectErrorRecord, selectErrorsBySource, selectRuntimeStatusLabel, selectSortedProcesses } from '../stores/debug-read-model';
+import {
+  projectErrorRecord,
+  selectErrorsBySource,
+  selectSortedProcesses,
+} from '../stores/debug-read-model';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
 const diagnostic = { id: 'event-diagnostic', kind: 'runtime_diagnostic', timestamp, card_id: 'card-a', goal_id: 'project', phase: 'execute', error_message: 'token=ordinary-debug-canary' } as const satisfies DebugErrorRecord;
@@ -37,15 +41,5 @@ describe('debug-read-model', () => {
 
   it('projects process ordering', () => {
     expect(selectSortedProcesses([process({ id: 'old', status: 'exited' }), process({ id: 'run', status: 'running' })]).map((entry) => entry.id)).toEqual(['run', 'old']);
-  });
-
-  it('capitalizes loaded-aware runtime status', () => {
-    expect(selectRuntimeStatusLabel(false, null)).toBe('Unknown');
-    expect(selectRuntimeStatusLabel(true, null)).toBe('Stopped');
-  });
-
-  it('labels lifecycle from the accepted runtime.status snapshot', () => {
-    const snapshot = { runtime: 'paused' as const, currentCardId: null, started_at: timestamp, restart_server_available: false, pid: 1, actorRuntime: { pauseMode: 'idle' as const, cards: [] }, oversight: null as never, serverAvailability: null as never };
-    expect(selectRuntimeStatusLabel(true, snapshot)).toBe('Paused');
   });
 });

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeState, RuntimeStatusResponse } from '../api/types';
-import { selectLifecycleGuidance, selectRuntimeStatusLabel, selectSocketDetail, selectSocketLabel, selectStatusCurrentCardId } from '../stores/runtime-read-model';
+import {
+  selectLifecycleGuidance,
+  selectSocketDetail,
+  selectSocketLabel,
+  selectStatusCurrentCardId,
+} from '../stores/runtime-read-model';
 
 function runtime(overrides: Partial<RuntimeState> = {}): RuntimeState {
   return {
@@ -47,10 +52,7 @@ function statusSnapshot(overrides: Partial<RuntimeStatusResponse> = {}): Runtime
 }
 
 describe('runtime-read-model', () => {
-  it('derives lifecycle and current-card identity only from the accepted runtime.status observation', () => {
-    expect(selectRuntimeStatusLabel({ loaded: false, statusSnapshot: null })).toBe('unknown');
-    expect(selectRuntimeStatusLabel({ loaded: true, statusSnapshot: null })).toBe('stopped');
-    expect(selectRuntimeStatusLabel({ loaded: true, statusSnapshot: statusSnapshot({ runtime: 'paused' }) })).toBe('paused');
+  it('derives current-card identity only from the accepted runtime.status observation', () => {
     expect(selectStatusCurrentCardId(statusSnapshot())).toBe('card-a');
     expect(selectStatusCurrentCardId(null)).toBe(null);
   });
@@ -71,7 +73,7 @@ describe('runtime-read-model', () => {
     ['closing', 'intervention is unavailable', 'not an automatic remedy', 'not an automatic remedy'],
     ['error', 'intervention is unavailable', 'Inspect System', 'not an automatic remedy'],
   ] as const)('projects qualified %s guidance', (status, description, detail, distinction) => {
-    const guidance = selectLifecycleGuidance({ loaded: true, unauthorized: false, status })!;
+    const guidance = selectLifecycleGuidance({ unauthorized: false, status })!;
     expect(guidance.description).toContain('Last observed lifecycle:');
     expect(guidance.description).toContain(description);
     expect(guidance.detail).toContain(detail);
@@ -83,9 +85,8 @@ describe('runtime-read-model', () => {
   });
 
   it('does not expose retained guidance as authorization when observations are unavailable', () => {
-    expect(selectLifecycleGuidance({ loaded: false, unauthorized: false, status: 'paused' })).toBeNull();
-    expect(selectLifecycleGuidance({ loaded: true, unauthorized: true, status: 'paused' })).toBeNull();
-    expect(selectLifecycleGuidance({ loaded: true, unauthorized: false, status: null })).toBeNull();
+    expect(selectLifecycleGuidance({ unauthorized: true, status: 'paused' })).toBeNull();
+    expect(selectLifecycleGuidance({ unauthorized: false, status: null })).toBeNull();
   });
 
   it('projects exact socket state without combining REST state', () => {

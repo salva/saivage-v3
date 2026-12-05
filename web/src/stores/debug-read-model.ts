@@ -1,6 +1,5 @@
 import { getEventSeverity } from '@saivage/schemas/event-catalog';
-import type { DebugErrorRecord, ProcessView, RuntimeStatus } from '../api/types';
-import { selectRuntimeModeLabel, selectRuntimeStatusLabel as selectSharedRuntimeStatusLabel } from './runtime-read-model';
+import type { DebugErrorRecord, ProcessView } from '../api/types';
 
 export interface ErrorSourceEntry { source: string; errors: DebugErrorItem[] }
 
@@ -54,10 +53,6 @@ export function selectErrorsBySource(errors: DebugErrorItem[]): Map<string, Debu
   }
   for (const list of map.values()) list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   return map;
-}
-
-export function selectRuntimeStatusLabel(loaded: boolean, statusSnapshot: { runtime: RuntimeStatus } | null): string {
-  return selectRuntimeModeLabel({ statusLabel: selectSharedRuntimeStatusLabel({ loaded, statusSnapshot }) });
 }
 
 export function selectSortedProcesses(processes: ReadonlyArray<ProcessView>): ProcessView[] {

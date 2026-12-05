@@ -1,13 +1,4 @@
-import type {
-  RuntimeStatus,
-  ServerAvailability,
-  WsConnectionState,
-} from '../api/types';
-
-export function selectRuntimeStatusLabel(options: { loaded: boolean; statusSnapshot: { runtime: RuntimeStatus } | null }): string {
-  if (!options.loaded) return 'unknown';
-  return options.statusSnapshot?.runtime ?? 'stopped';
-}
+import type { RuntimeStatus, ServerAvailability, WsConnectionState } from '../api/types';
 
 export function selectStatusCurrentCardId(statusSnapshot: { currentCardId: string | null } | null): string | null {
   return statusSnapshot?.currentCardId ?? null;
@@ -32,11 +23,10 @@ export function selectAvailabilityDetail(availability: ServerAvailability | null
 }
 
 export function selectLifecycleGuidance(options: {
-  loaded: boolean;
   unauthorized: boolean;
   status: RuntimeStatus | null;
 }): { description: string; detail: string } | null {
-  if (!options.loaded || options.unauthorized || options.status === null) return null;
+  if (options.unauthorized || options.status === null) return null;
   const qualification = 'Operations recheck current state and their own permissions; other holds may still refuse them.';
   const controls = 'Use the enabled Analyst conversation or configured external runtime controls.';
   let description: string;

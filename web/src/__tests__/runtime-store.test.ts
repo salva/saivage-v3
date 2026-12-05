@@ -1,7 +1,13 @@
-import { setActivePinia, createPinia } from 'pinia';
+import { setActivePinia, createPinia, storeToRefs } from 'pinia';
+import { isReadonly } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRuntimeStore } from '../stores/runtime';
-import { getRuntimeState, getRuntimeStatus, OperatorApiError } from '../api/client';
+import {
+  getRuntimeState,
+  getRuntimeStatus,
+  OperatorApiError,
+  restartServer as restartServerRequest,
+} from '../api/client';
 import { flushPromises } from '@vue/test-utils';
 
 const serverAvailability = {
@@ -36,6 +42,7 @@ vi.mock('../api/client', async (importOriginal) => ({
 describe('runtime store S06 read-only projection', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+    vi.mocked(restartServerRequest).mockClear();
     vi.mocked(getRuntimeState).mockResolvedValue({ projectId: 'fixture-project', runtime: null, serverAvailability });
     vi.mocked(getRuntimeStatus).mockResolvedValue(stoppedStatus);
   });
@@ -60,8 +67,13 @@ describe('runtime store S06 read-only projection', () => {
   it('keeps read-only runtime projections and fetch actions', async () => {
     const store = useRuntimeStore();
 
+    expect(store.statusSnapshot).toBeNull();
+    expect(store.status).toBeNull();
     expect(store.statusLabel).toBe('unknown');
+    expect(store.runtimeModeLabel).toBe('Unknown');
     expect(store.loaded).toBe(false);
+    expect(store.restartServerAvailable).toBe(false);
+    expect(store.oversight).toBeNull();
     expect(typeof store.fetchState).toBe('function');
     expect(typeof store.refetch).toBe('function');
 
@@ -69,6 +81,7 @@ describe('runtime store S06 read-only projection', () => {
     expect(store.loaded).toBe(true);
     expect(store.status).toBe('stopped');
     expect(store.statusLabel).toBe('stopped');
+    expect(store.runtimeModeLabel).toBe('Stopped');
     expect(store.lifecycleGuidance?.description).toContain('Last observed lifecycle: Stopped.');
     expect(store.availabilityDetail).toBe('Runtime status read failed.');
     expect(store).not.toHaveProperty('runtimeDetail');
@@ -82,6 +95,17 @@ describe('runtime store S06 read-only projection', () => {
       ...stoppedStatus,
       runtime: 'running' as const,
       currentCardId: 'card-a-b',
+      serverAvailability: {
+        ...serverAvailability,
+        components: {
+          ...serverAvailability.components,
+          runtime: {
+            state: 'available' as const,
+            source: 'runtime-application' as const,
+            checkedAt: serverAvailability.generatedAt,
+          },
+        },
+      },
       actorRuntime: {
         pauseMode: 'running' as const,
         cards: [
@@ -104,10 +128,14 @@ describe('runtime store S06 read-only projection', () => {
     await store.fetchState();
 
     expect(store.statusSnapshot).toEqual(runningStatus);
+    expect(store.status).toBe('running');
+    expect(store.statusLabel).toBe('running');
+    expect(store.runtimeModeLabel).toBe('Running');
     expect(store.currentCardId).toBe('card-a-b');
     expect(store.actorCards).toEqual(runningStatus.actorRuntime.cards);
     // /api/state says no live runtime; runtime.status still owns lifecycle help.
     expect(store.runtime).toBeNull();
+    expect(store.availabilityDetail).toBe('Runtime status read failed.');
     expect(store.lifecycleGuidance?.description).toContain('Running. Ordinary Analyst record edits are unavailable.');
     expect(store.cardWorkflowPosition('card-a-b')).toEqual(runningStatus.actorRuntime.cards[1]!.processState);
     expect(store.cardWorkflowPosition('card-zzz')).toBe(null);
@@ -117,15 +145,30 @@ describe('runtime store S06 read-only projection', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-24T12:00:00Z'));
     const store = useRuntimeStore();
+    const refs = storeToRefs(store);
     await store.fetchState();
     const completedAt = store.lastFetchedAt;
+    expect(completedAt).toBe('2026-09-24T12:00:00.000Z');
+    const acceptedStatus = store.statusSnapshot;
     const refresh = deferred<Awaited<ReturnType<typeof getRuntimeState>>>();
     vi.mocked(getRuntimeState).mockReturnValueOnce(refresh.promise);
+    vi.mocked(getRuntimeStatus).mockResolvedValueOnce({
+      ...stoppedStatus,
+      runtime: 'paused',
+      currentCardId: 'card-a',
+      restart_server_available: true,
+      actorRuntime: { pauseMode: 'paused', cards: [] },
+      oversight: { ...oversight, eligibility_reason: 'paused' },
+    });
 
     const request = store.fetchState();
+    await flushPromises();
     expect(store.loading).toBe(false);
     expect(store.refreshing).toBe(true);
     expect(store.lastKnownStatusAt).toBeNull();
+    expect(store.statusSnapshot).toBe(acceptedStatus);
+    expect(refs.restartServerAvailable.value).toBe(false);
+    expect(refs.oversight.value).toEqual(oversight);
     refresh.reject(new Error('refresh failed'));
     await expect(request).rejects.toThrow('refresh failed');
     expect(store.refreshing).toBe(false);
@@ -133,27 +176,62 @@ describe('runtime store S06 read-only projection', () => {
     expect(store.runtime).toBeNull();
     expect(store.error).toBeNull();
     expect(store.refreshError).toBe('Failed to fetch runtime state');
-    expect(store.oversight).toEqual(oversight);
+    expect(store.statusSnapshot).toBe(acceptedStatus);
+    expect(refs.restartServerAvailable.value).toBe(false);
+    expect(refs.oversight.value).toEqual(oversight);
     expect(store.lastFetchedAt).toBe(completedAt);
     expect(store.lastKnownStatusAt).toBe(completedAt);
     expect(store.lifecycleGuidance?.description).toContain('Last observed lifecycle: Stopped.');
 
     vi.setSystemTime(new Date('2026-09-24T12:05:00Z'));
+    const state = deferred<Awaited<ReturnType<typeof getRuntimeState>>>();
     const status = deferred<Awaited<ReturnType<typeof getRuntimeStatus>>>();
-    vi.mocked(getRuntimeState).mockResolvedValueOnce({ projectId: 'new-project', runtime: null, serverAvailability });
+    vi.mocked(getRuntimeState).mockReturnValueOnce(state.promise);
     vi.mocked(getRuntimeStatus).mockReturnValueOnce(status.promise);
     const retry = store.fetchState();
+    state.resolve({ projectId: 'new-project', runtime: null, serverAvailability });
     await flushPromises();
     expect(store.refreshing).toBe(true);
     expect(store.projectId).toBe('fixture-project');
+    expect(refs.status.value).toBe('stopped');
+    expect(store.statusSnapshot).toBe(acceptedStatus);
     expect(store.currentCardId).toBeNull();
+    expect(store.lastFetchedAt).toBe(completedAt);
     expect(store.lastKnownStatusAt).toBe(completedAt);
-    status.resolve({ ...stoppedStatus, runtime: 'running', currentCardId: 'card-b' });
+    expect(refs.restartServerAvailable.value).toBe(false);
+    expect(refs.oversight.value).toEqual(oversight);
+
+    vi.setSystemTime(new Date('2026-09-24T12:07:00Z'));
+    const nextOversight = {
+      ...oversight,
+      service_epoch: '2026-09-14T00:00:00.000Z',
+      eligible: true,
+      eligibility_reason: null,
+      state: 'waiting' as const,
+      remaining_wait_ms: 7_200_000,
+      last_attempt: { outcome: 'succeeded' as const, settled_at: '2026-09-24T11:00:00.000Z' },
+      last_successful_at: '2026-09-24T11:00:00.000Z',
+    };
+    status.resolve({
+      ...stoppedStatus,
+      runtime: 'running',
+      currentCardId: 'card-b',
+      restart_server_available: true,
+      actorRuntime: { pauseMode: 'running', cards: [] },
+      oversight: nextOversight,
+    });
     await retry;
+    expect(refs.status.value).toBe('running');
     expect(store.currentCardId).toBe('card-b');
     expect(store.projectId).toBe('new-project');
-    expect(store.lastFetchedAt).toBe('2026-09-24T12:05:00.000Z');
+    expect(store.lastFetchedAt).toBe('2026-09-24T12:07:00.000Z');
     expect(store.lastKnownStatusAt).toBeNull();
+    expect(store.refreshError).toBeNull();
+    expect(refs.restartServerAvailable.value).toBe(true);
+    expect(refs.oversight.value).toEqual(nextOversight);
+    expect(isReadonly(store.statusSnapshot)).toBe(true);
+    expect(isReadonly(store.oversight)).toBe(true);
+    expect(isReadonly(store.oversight?.last_attempt)).toBe(true);
   });
 
   it.each([
@@ -237,11 +315,35 @@ describe('runtime store S06 read-only projection', () => {
     expect(store.loaded).toBe(true);
   });
 
-  it('replaces the Oversight diagnostic only with a successful newer service epoch', async () => {
-    const store=useRuntimeStore();await store.fetchState();
-    const next={...stoppedStatus,oversight:{...oversight,service_epoch:'2026-09-14T00:00:00.000Z',eligible:true,eligibility_reason:null,state:'waiting' as const,remaining_wait_ms:7_200_000}};
-    vi.mocked(getRuntimeStatus).mockResolvedValueOnce(next);
+  it('checks the accepted restart capability but leaves admission to the endpoint after read denial', async () => {
+    const store = useRuntimeStore();
+    vi.mocked(getRuntimeStatus).mockResolvedValueOnce({
+      ...stoppedStatus,
+      restart_server_available: true,
+    });
     await store.fetchState();
-    expect(store.oversight).toEqual(next.oversight);
+
+    const readDenial = new OperatorApiError('runtime.status', 401, {
+      error: 'Unauthorized',
+      statusCode: 401,
+    });
+    vi.mocked(getRuntimeStatus).mockRejectedValueOnce(readDenial);
+    await expect(store.refetch()).rejects.toBe(readDenial);
+    expect(store.unauthorized).toBe(true);
+    expect(store.restartServerAvailable).toBe(true);
+
+    const restartDenial = new OperatorApiError('restart_server', 401, {
+      error: 'Unauthorized',
+      statusCode: 401,
+    });
+    vi.mocked(restartServerRequest).mockRejectedValueOnce(restartDenial);
+    await expect(store.restartServer()).rejects.toBe(restartDenial);
+    expect(restartServerRequest).toHaveBeenCalledTimes(1);
+
+    await store.refetch();
+    expect(store.unauthorized).toBe(false);
+    expect(store.restartServerAvailable).toBe(false);
+    await expect(store.restartServer()).rejects.toThrow('restart unavailable');
+    expect(restartServerRequest).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,7 +13,6 @@ import type {
   RuntimeStatusResponse,
   ServerAvailability,
 } from '../api/types';
-import type { OperatorApiSuccess } from '../api/contracts';
 import {
   getRuntimeState,
   getRuntimeStatus,
@@ -25,7 +24,6 @@ import {
   selectAvailabilityDetail,
   selectLifecycleGuidance,
   selectRuntimeModeLabel,
-  selectRuntimeStatusLabel,
   selectStatusCurrentCardId,
 } from './runtime-read-model';
 
@@ -39,33 +37,37 @@ export const useRuntimeStore = defineStore('runtime', () => {
   const projectId = ref<string | null>(null);
   const serverAvailability = ref<ServerAvailability | null>(null);
   const statusSnapshot = ref<RuntimeStatusResponse | null>(null);
-  const loaded = ref(false);
+  const acceptedStatus = readonly(statusSnapshot);
   const loading = ref(false);
   const refreshing = ref(false);
   const refreshError = ref<string | null>(null);
   const error = ref<string | null>(null);
   const lastFetchedAt = ref<string | null>(null);
   const unauthorized = ref(false);
-  const restartServerAvailable = ref(false);
-  const oversight = ref<OperatorApiSuccess<'runtime.status'>['oversight'] | null>(null);
   let requestEpoch = 0;
   let requestController: AbortController | null = null;
 
-  const status = computed<RuntimeStatus | null>(() => loaded.value && statusSnapshot.value ? statusSnapshot.value.runtime : null);
+  const loaded = computed(() => statusSnapshot.value !== null);
+  const status = computed<RuntimeStatus | null>(() => statusSnapshot.value?.runtime ?? null);
+  const restartServerAvailable = computed(
+    () => statusSnapshot.value?.restart_server_available ?? false,
+  );
+  const oversight = computed(() => acceptedStatus.value?.oversight ?? null);
   const currentCardId = computed(() => selectStatusCurrentCardId(statusSnapshot.value));
   const lastKnownStatusAt = computed(() =>
     statusSnapshot.value && !unauthorized.value && refreshError.value ? lastFetchedAt.value : null,
   );
   const actorCards = computed<RuntimeStatusResponse['actorRuntime']['cards']>(() => statusSnapshot.value?.actorRuntime.cards ?? []);
-  const statusLabel = computed<string>(() => selectRuntimeStatusLabel({ loaded: loaded.value, statusSnapshot: statusSnapshot.value }));
+  const statusLabel = computed<string>(() => status.value ?? 'unknown');
 
   const runtimeModeLabel = computed(() => selectRuntimeModeLabel({ statusLabel: statusLabel.value }));
   const availabilityDetail = computed(() => selectAvailabilityDetail(serverAvailability.value));
-  const lifecycleGuidance = computed(() => selectLifecycleGuidance({
-    loaded: loaded.value,
-    unauthorized: unauthorized.value,
-    status: status.value,
-  }));
+  const lifecycleGuidance = computed(() =>
+    selectLifecycleGuidance({
+      unauthorized: unauthorized.value,
+      status: status.value,
+    }),
+  );
   async function fetchState(): Promise<void> {
     const epoch = ++requestEpoch;
     requestController?.abort();
@@ -92,9 +94,6 @@ export const useRuntimeStore = defineStore('runtime', () => {
       projectId.value = response.projectId;
       serverAvailability.value = response.serverAvailability;
       statusSnapshot.value = liveStatus;
-      restartServerAvailable.value = liveStatus.restart_server_available;
-      oversight.value = liveStatus.oversight;
-      loaded.value = true;
       lastFetchedAt.value = nowIso();
       error.value = null;
       refreshError.value = null;
@@ -123,10 +122,10 @@ export const useRuntimeStore = defineStore('runtime', () => {
   return {
     runtime: readonly(runtime),
     projectId: readonly(projectId),
-    loaded: readonly(loaded),
-    statusSnapshot: readonly(statusSnapshot),
-    restartServerAvailable: readonly(restartServerAvailable),
-    oversight:readonly(oversight),
+    loaded,
+    statusSnapshot: acceptedStatus,
+    restartServerAvailable,
+    oversight,
     loading: readonly(loading),
     refreshing: readonly(refreshing),
     refreshError: readonly(refreshError),
