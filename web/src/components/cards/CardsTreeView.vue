@@ -5,7 +5,7 @@
       <li v-for="node in renderedTree" :key="node.card.id" :style="{ '--indent': `${2 + Math.min(node.depth, 12) * 1.25}px` }">
         <div
           class="tree-node"
-          :class="{ selected: selectedCardId === node.card.id }"
+          :class="{ selected: selectedCardId === node.card.id, nested: node.depth > 0, 'nested-deep': node.depth > 1 }"
         >
           <button
             v-if="canDiscoverChildren(node)"
@@ -126,8 +126,21 @@ const renderedTree = computed<RenderedNode[]>(() => {
 .tree-empty { padding:32px; text-align:center; color:var(--border-strong); font-size:13px; }
 .tree-list { list-style:none; padding:0; margin:0; }
 .tree-list > li { --disclosure-width: 16px; --row-gap: 3px; }
-.tree-node { display:flex; align-items:stretch; gap:var(--row-gap); padding:0 2px 0 var(--indent); transition:background .1s; line-height:1.4; border-left:3px solid transparent; }
+.tree-node { position:relative; display:flex; align-items:stretch; gap:var(--row-gap); padding:0 2px 0 var(--indent); transition:background .1s; line-height:1.4; border-left:3px solid transparent; }
 .tree-node.selected { background:var(--entry-user-bg); border-left-color:var(--accent-2); }
+.tree-node.nested::before, .tree-node.nested-deep::after {
+  content:"";
+  position:absolute;
+  bottom:0;
+  box-sizing:border-box;
+  width:6px;
+  height:3px;
+  border:solid var(--text);
+  border-width:0 0 1px 1px;
+  pointer-events:none;
+}
+.tree-node.nested::before { left:calc(var(--indent) + 1px); }
+.tree-node.nested-deep::after { left:calc(var(--indent) + 9px); }
 .node-toggle { align-self:center; border:0; padding:0; background:transparent; width:var(--disclosure-width); min-height:24px; display:flex; align-items:center; justify-content:center; font:inherit; font-size:.8em; color:var(--text-muted); cursor:pointer; flex-shrink:0; border-radius:3px; }
 .node-toggle:disabled { cursor:default; }
 .node-toggle:hover { color:var(--text); background:var(--surface-3); }
@@ -143,8 +156,8 @@ const renderedTree = computed<RenderedNode[]>(() => {
 .state-ball.card-status-done { background:var(--card-status-done); }
 .state-ball.card-status-failed { background:var(--card-status-failed); }
 .state-ball.card-status-cancelled { background:var(--card-status-cancelled); }
-.node-title, .node-path, .node-kind { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.node-title { flex:1; color:var(--text); }
+.node-path, .node-kind { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.node-title { flex:1; min-width:0; color:var(--text); overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .node-path, .node-kind { max-width:min(28%, max(0px, (100% - 6em) / 2)); font-size:.85em; }
 .node-path { color:var(--accent-2); font-family:'SF Mono',monospace; font-weight:600; }
 .node-kind { color:var(--text-muted); }
