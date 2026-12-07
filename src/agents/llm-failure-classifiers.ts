@@ -118,6 +118,23 @@ type DirectProviderFailureSource =
       embeddedStatus: number | undefined;
     };
 
+function isWrappedOverload(error: Record<string, unknown>): boolean {
+  if (!Object.hasOwn(error, 'message')) return false;
+  const { message } = error;
+  const keyCount = Object.keys(error).length;
+  return (
+    (keyCount === 1 && message === 'Upstream HTTP 503: Too many concurrent requests') ||
+    (keyCount === 4 &&
+      Object.hasOwn(error, 'type') &&
+      Object.hasOwn(error, 'code') &&
+      Object.hasOwn(error, 'param') &&
+      error.type === 'authentication_error' &&
+      error.code === null &&
+      error.param === null &&
+      message === 'authentication failed (status=503): {"error":"Too many concurrent requests"}')
+  );
+}
+
 export function classifyDirectProviderFailure(args: {
   provider: string;
   source: DirectProviderFailureSource;
@@ -144,9 +161,7 @@ export function classifyDirectProviderFailure(args: {
       source.kind === 'non_ok_http_response' &&
       source.hasAuthChallenge === false &&
       error !== undefined &&
-      Object.keys(error).length === 1 &&
-      Object.hasOwn(error, 'message') &&
-      error.message === 'Upstream HTTP 503: Too many concurrent requests';
+      isWrappedOverload(error);
     return {
       kind: wrappedOverload ? 'server_overloaded' : 'auth_permanent',
       provider,

@@ -1793,19 +1793,24 @@ diagnostic. Actual HTTP status remains exchange evidence.
 
 For an actual non-OK model HTTP 401, `classifyDirectProviderFailure` selects
 `server_overloaded` only when `classifyHttpFailure` observes no `WWW-Authenticate`
-header and the parsed direct `error` object has exactly one own key, `message`,
-with the exact value `Upstream HTTP 503: Too many concurrent requests`. Any such
-header, even empty, excludes the exception regardless of retry timing. Retry
-timing neither creates nor vetoes a match. The exchange still records 401, and
-diagnostic rendering is unchanged. Other model HTTP 401s remain terminal auth;
-the exception does not apply to opened terminals, credential refresh or
-operator/control authentication. It is a heuristic, not a gateway format contract.
+header and the parsed direct `error` object matches one of the two exact
+wrapped-overload shapes: the sole `message` key or the four-key
+`authentication_error` shape with `code` and `param` both explicitly `null` and
+its own exact decoded `message`. Only the direct object's own keys count,
+regardless of order; outer response fields do not affect matching. Header
+presence, even with an empty value, excludes both shapes. Retry/reset timing
+neither creates nor vetoes a match; other model HTTP 401s remain `auth_permanent`
+before timing is considered.
+The exchange still records 401 and uses the same diagnostic protections.
+Opened terminals, OAuth refresh and operator/control authentication do not use
+this exception. A match does not prove upstream overload.
 
-Existing auth/rate/context-content ambiguity/exact context/content/terminal
-precedence still governs exact overload aliases. `InvocationService` consumes
-`server_overloaded` from either classification through the same candidate-local,
-unbounded abortable backoff of 30–600 seconds outside ordinary
-four-failure/two-hour finite budgets.
+Existing precedence still governs exact overload aliases, including the
+overload-alias/auth conflict decision before the wrapped-overload check.
+`InvocationService` handles `server_overloaded` from either path with the same
+invocation-local, candidate-specific, abortable backoff of 30–600 seconds outside
+the ordinary four-failure/two-hour finite budgets. Waits can repeat indefinitely
+at the cap without guaranteeing recovery.
 Generic 5xx and residual 408 are finite `server_transient`; for 408, valid
 retry/reset timing alone still takes precedence. Ready viable
 admitted alternatives retain scheduler priority and exhaustion never reopens on

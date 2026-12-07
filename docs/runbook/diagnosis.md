@@ -123,25 +123,32 @@ uses the rate-limit policy instead. Exact direct `server_is_overloaded` or
 `overloaded` code/type evidence can qualify for overload backoff if it survives
 stronger auth, rate-limit, context and policy decisions.
 
-The model HTTP 401 status alone does not distinguish terminal authentication
-from overload. A non-OK model 401 is classified as `server_overloaded` only when Saivage
-observes no `WWW-Authenticate` header and the parsed direct `error` object has
-exactly one own key, `message`, with the exact value
-`Upstream HTTP 503: Too many concurrent requests`. Any `WWW-Authenticate` header,
-even empty, excludes the exception regardless of retry timing. Timing does not
-make another response qualify or prevent an otherwise exact match. The exchange
-still records HTTP 401. Overload wording elsewhere, nested status, extra keys in
-`error`, or minor wording variations do not qualify. This rule does not apply to
-opened terminals, credential refresh or operator/control authentication.
+The recorded model HTTP 401 status alone does not distinguish terminal
+authentication from overload. Saivage can classify an actual non-OK model HTTP
+401 as `server_overloaded` only when there is no `WWW-Authenticate` header and the
+parsed direct `error` object has one of these exact sets of own keys and values:
+
+- Only `message`, equal to `Upstream HTTP 503: Too many concurrent requests`.
+- Exactly `type`, `code`, `param`, and `message`: `type` is `authentication_error`,
+  both `code` and `param` are explicitly `null`, and the decoded `message` is
+  exactly `authentication failed (status=503): {"error":"Too many concurrent requests"}`.
+
+Key order and extra outer response fields do not matter. Extra keys inside
+`error`, nested matches, and wording variations do not qualify. Any
+`WWW-Authenticate` header, even empty, excludes the exception. Retry/reset
+timing neither creates nor prevents a match. The exchange still records HTTP
+401, with the same diagnostic protections. In the two December 7 JSQLite2
+incidents, the status and body were observed, but the original challenge headers
+are unknown, so neither incident can be confirmed to have matched. Opened
+terminals, OAuth refresh and operator/control authentication do not use this rule.
 
 Other model 401s remain terminal authentication failures. Verify the selected
 provider/account and its credential through authorized auth checks; do not
 expose credentials in diagnostics. For `server_overloaded`, let the existing
-invocation wait rather than resubmitting: candidate-local backoff lasts 30, 60,
-120, 240, 480, then 600 seconds, with indefinitely repeatable waits at the cap.
-The 401 exception is a conservative heuristic, not proof that a gateway
-encountered an upstream overload or that a summary failed for the same reason.
-A false match can keep retrying indefinitely.
+invocation wait rather than resubmitting: its candidate-local, abortable backoff
+lasts 30, 60, 120, 240, 480, then 600 seconds and can repeat indefinitely at the
+cap, even on a false match. The exception does not prove upstream overload or
+that a summary failed for the same reason, and waiting does not guarantee recovery.
 
 Ordinary work can use a healthy admitted alternative. A compaction summary
 shares process-local availability but has only its fixed `summarizer_candidate`.

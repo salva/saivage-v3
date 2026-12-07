@@ -100,6 +100,19 @@ describe('OpenAI Codex SSE error classification', () => {
     })).toMatchObject({ kind, status: 200 });
   });
 
+  it.each([undefined, 401])('keeps structured overload prose auth-permanent at opened HTTP 200 with embedded status %s', status => {
+    expect(failureFor({
+      type: 'error',
+      status,
+      error: {
+        type: 'authentication_error',
+        code: null,
+        param: null,
+        message: 'authentication failed (status=503): {"error":"Too many concurrent requests"}',
+      },
+    })).toMatchObject({ kind: 'auth_permanent', status: 200 });
+  });
+
   it.each([
     { type: 'error', error: { message: 'server_is_overloaded' } },
     { type: 'error', error: { metadata: { code: 'server_is_overloaded' } } },

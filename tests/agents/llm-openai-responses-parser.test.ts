@@ -17,6 +17,18 @@ describe('OpenAI Responses parser', () => {
       error: { message: 'Upstream HTTP 503: Too many concurrent requests' },
     })).toMatchObject({ kind: 'server_transient', status: 200 });
   });
+  it('keeps structured overload prose auth-permanent on an opened failed terminal', () => {
+    expect(failureFor({
+      status: 'failed',
+      http_status: 401,
+      error: {
+        type: 'authentication_error',
+        code: null,
+        param: null,
+        message: 'authentication failed (status=503): {"error":"Too many concurrent requests"}',
+      },
+    })).toMatchObject({ kind: 'auth_permanent', status: 200 });
+  });
   it.each([401, 408, 429])('does not consume embedded HTTP status %s on a failed terminal', status => {
     expect(() => parseOpenAIResponsesJson(JSON.stringify({
       status: 'failed', error: { status, message: 'synthetic failure' },

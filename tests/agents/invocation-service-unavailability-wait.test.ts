@@ -20,10 +20,18 @@ import { makeCodexJwt } from '../helpers/llm-test-helpers.js';
 const candidate: Candidate = { provider: 'p', account: null, model: 'm' };
 const alternate: Candidate = { provider: 'alt', account: null, model: 'm-alt' };
 
-function wrappedOverload(): Response {
+const soleMessageOverload = { message: 'Upstream HTTP 503: Too many concurrent requests' };
+const structuredOverload = {
+  type: 'authentication_error',
+  code: null,
+  param: null,
+  message: 'authentication failed (status=503): {"error":"Too many concurrent requests"}',
+};
+
+function wrappedModel401(error: Record<string, unknown>, headers: Record<string, string> = {}): Response {
   return new Response(
-    JSON.stringify({ error: { message: 'Upstream HTTP 503: Too many concurrent requests' } }),
-    { status: 401, headers: { 'content-type': 'application/json' } },
+    JSON.stringify({ error }),
+    { status: 401, headers: { 'content-type': 'application/json', ...headers } },
   );
 }
 
@@ -123,7 +131,10 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('retries a wrapped model HTTP 401 on the same admitted bytes at 30 seconds', async () => {
+  it.each([
+    ['sole-message', soleMessageOverload],
+    ['structured', structuredOverload],
+  ] as const)('retries a %s wrapped model HTTP 401 on the same admitted bytes at 30 seconds', async (_shape, error) => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
     const failed = jest.spyOn(availability, 'markFailed');
@@ -135,18 +146,23 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     if (admission.kind !== 'admitted' || verdict?.kind !== 'admitted')
       throw new Error('Expected admission');
 
+    const waits = jest.fn<ObserveProviderWait>();
+    const wait = { purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() };
     const sentAt: number[] = [];
     const fetch = jest.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(async () => {
         sentAt.push(Date.now());
-        return wrappedOverload();
+        return wrappedModel401(error);
       })
       .mockImplementationOnce(async () => {
+        expect(waits.mock.calls).toEqual([[wait], [null]]);
         sentAt.push(Date.now());
         return chatSuccess('recovered');
       })
       .mockRejectedValue(new Error('Unexpected extra provider attempt'));
-    const pending = svc.executeAdmittedWithRecovery(admission).catch((error: unknown) => error);
+    const pending = createInvocationServiceProvider(svc, '/unused-execution-only')
+      .executeAdmittedWithRecovery(admission, new AbortController().signal, waits)
+      .catch((failure: unknown) => failure);
 
     await jest.advanceTimersByTimeAsync(0);
     const cooling = { state: 'COOLING', reason: 'server_overloaded', untilMs: 30_000 };
@@ -154,6 +170,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(availability.getEntry(alternate)).toBeUndefined();
     await jest.advanceTimersByTimeAsync(29_999);
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(waits.mock.calls).toEqual([[wait]]);
     expect(succeeded).not.toHaveBeenCalled();
 
     await jest.advanceTimersByTimeAsync(1);
@@ -162,11 +179,11 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       result: { kind: 'message', content: 'recovered' },
       provider_exchanges: [
         {
-          source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider,
+          source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider, model: candidate.model,
           status: 'error', response_status: 401, error: { status: 401 },
         },
         {
-          source_input_id: input.inputId, attempt_index: 1, provider: candidate.provider,
+          source_input_id: input.inputId, attempt_index: 1, provider: candidate.provider, model: candidate.model,
           status: 'ok', response_status: 200,
         },
       ],
@@ -178,9 +195,43 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     ]);
     expect(failed.mock.calls).toEqual([[candidate, expect.objectContaining(cooling)]]);
     expect(succeeded.mock.calls).toEqual([[candidate]]);
+    expect(waits.mock.calls).toEqual([[wait], [null]]);
     expect(availability.getEntry(candidate)).toMatchObject({ state: 'HEALTHY' });
     expect(availability.getEntry(alternate)).toBeUndefined();
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('blocks a challenged structured model HTTP 401 for one hour without waiting or retrying', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const availability = new MemoryCandidateAvailability();
+    const failed = jest.spyOn(availability, 'markFailed');
+    const succeeded = jest.spyOn(availability, 'markSucceeded');
+    const waits = jest.fn<ObserveProviderWait>();
+    const input = request();
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(wrappedModel401(structuredOverload, { 'WWW-Authenticate': '' }))
+      .mockRejectedValue(new Error('Unexpected extra provider attempt'));
+    const pending = invoke(service({ availability }), input, undefined, waits)
+      .catch((failure: unknown) => failure);
+
+    await jest.advanceTimersByTimeAsync(0);
+    const blocked = { state: 'BLOCKED_UNTIL', reason: 'auth_permanent', untilMs: 3_600_000 };
+    expect(availability.getEntry(candidate)).toMatchObject(blocked);
+    expect(failed.mock.calls).toEqual([[candidate, expect.objectContaining(blocked)]]);
+    expect(succeeded).not.toHaveBeenCalled();
+    expect(waits).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await pending).toMatchObject({
+      failure_phase: 'provider_attempt',
+      originalFailure: { failure: { kind: 'auth_permanent', status: 401 } },
+      provider_exchanges: [
+        {
+          source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider, model: candidate.model,
+          status: 'error', response_status: 401, error: { status: 401 },
+        },
+      ],
+    });
   });
 
   it('runs real Codex HTTP-200 overload terminals beyond four attempts and two hours on frozen bytes', async () => {
@@ -368,7 +419,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const succeeded = jest.spyOn(availability, 'markSucceeded');
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       status === 401
-        ? wrappedOverload()
+        ? wrappedModel401(soleMessageOverload)
         : new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status }),
     );
     const waits = jest.fn<ObserveProviderWait>();

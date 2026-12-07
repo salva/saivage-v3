@@ -13,6 +13,12 @@ import { providerOutcomePresentation } from '../../src/agents/provider-outcome-p
 import { toolsOpts } from '../helpers/llm-test-helpers.js';
 
 const wrappedOverloadMessage = 'Upstream HTTP 503: Too many concurrent requests';
+const structuredOverload = {
+  type: 'authentication_error',
+  code: null,
+  param: null,
+  message: 'authentication failed (status=503): {"error":"Too many concurrent requests"}',
+};
 
 function mockResponse(status: number, headers: Record<string, string> = {}): Response {
   return new Response(null, { status, headers });
@@ -161,28 +167,72 @@ describe('common HTTP and transport classification', () => {
   ] as const)('uses the original error slot through the %s adapter without changing diagnostics', (transport, adapter) => {
     const provider = `openai-${transport}`;
     const candidate = { provider, account: null, model: 'm' };
-    const body = JSON.stringify({ error: { message: wrappedOverloadMessage } });
-    const classifyResponse = (status: number, headers: Record<string, string>, imageBearing = false) =>
-      adapter.classifyHttpFailure(
-        candidate, mockResponse(status, headers), body, {}, toolsOpts(), imageBearing,
-        providerOutcomePresentation(),
-      ).failure;
-
     const timings: Record<string, string>[] = [{}, { 'Retry-After': '120' }];
-    for (const timing of timings) {
-      expect(classifyResponse(401, timing)).toEqual({
-        kind: 'server_overloaded', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
-      });
-      for (const challenge of ['Bearer error="invalid_token"', '']) {
-        expect(classifyResponse(401, { ...timing, 'WWW-Authenticate': challenge })).toEqual({
-          kind: 'auth_permanent', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
+    for (const error of [{ message: wrappedOverloadMessage }, structuredOverload]) {
+      const body = JSON.stringify({ error });
+      const classifyResponse = (status: number, headers: Record<string, string>, imageBearing = false) =>
+        adapter.classifyHttpFailure(
+          candidate, mockResponse(status, headers), body, {}, toolsOpts(), imageBearing,
+          providerOutcomePresentation(),
+        ).failure;
+
+      for (const timing of timings) {
+        expect(classifyResponse(401, timing)).toEqual({
+          kind: 'server_overloaded', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
         });
+        expect(classifyResponse(401, timing, true)).toEqual({
+          kind: 'server_overloaded', provider, status: 401, message: 'LLM request failed (HTTP 401)',
+        });
+        for (const challenge of ['Bearer error="invalid_token"', '']) {
+          expect(classifyResponse(401, { ...timing, 'WWW-Authenticate': challenge })).toEqual({
+            kind: 'auth_permanent', provider, status: 401, message: `LLM request failed (HTTP 401): ${body}`,
+          });
+        }
+        expect(classifyResponse(503, timing)).toMatchObject({ kind: 'server_transient', provider, status: 503 });
+        expect(classifyResponse(403, timing)).toMatchObject({ kind: 'auth_permanent', provider, status: 403 });
       }
-      expect(classifyResponse(503, timing)).toMatchObject({ kind: 'server_transient', provider, status: 503 });
     }
-    expect(classifyResponse(401, {}, true)).toEqual({
-      kind: 'server_overloaded', provider, status: 401, message: 'LLM request failed (HTTP 401)',
-    });
+  });
+
+  it('accepts the exact structured error regardless of key order and unrelated outer fields', () => {
+    const { message, param, code, type } = structuredOverload;
+    const body = JSON.stringify({ error: { message, param, code, type }, request_id: 'synthetic' });
+    expect(classifyHttpFailure(
+      'chat',
+      mockResponse(401, { 'Retry-After': '120', 'X-RateLimit-Reset': '2026-10-01T12:00:00Z' }),
+      body,
+      { provider: 'test', model: 'm' },
+    ).failure).toMatchObject({ kind: 'server_overloaded', status: 401 });
+  });
+
+  it.each([
+    ['missing type', { ...structuredOverload, type: undefined }],
+    ['missing code', { ...structuredOverload, code: undefined }],
+    ['missing param', { ...structuredOverload, param: undefined }],
+    ['missing message', { ...structuredOverload, message: undefined }],
+    ['non-null code', { ...structuredOverload, code: 'invalid_api_key' }],
+    ['overload alias', { ...structuredOverload, code: 'server_is_overloaded' }],
+    ['non-null param', { ...structuredOverload, param: 'input' }],
+    ['changed type', { ...structuredOverload, type: 'unauthorized' }],
+    ['changed type case', { ...structuredOverload, type: 'Authentication_error' }],
+    ['extra own key', { ...structuredOverload, metadata: null }],
+    ['changed message case', { ...structuredOverload, message: structuredOverload.message.toLowerCase() }],
+    ['leading whitespace', { ...structuredOverload, message: ` ${structuredOverload.message}` }],
+    ['trailing whitespace', { ...structuredOverload, message: `${structuredOverload.message}\n` }],
+    ['message prefix', { ...structuredOverload, message: `gateway: ${structuredOverload.message}` }],
+    ['message suffix', { ...structuredOverload, message: `${structuredOverload.message}.` }],
+    ['inner JSON spacing', { ...structuredOverload, message: 'authentication failed (status=503): {"error": "Too many concurrent requests"}' }],
+    ['message alone', { message: structuredOverload.message }],
+    ['nested error', { error: structuredOverload }],
+    ['string error', structuredOverload.message],
+    ['array error', [structuredOverload]],
+  ] as const)('keeps structured HTTP 401 near miss terminal despite timing: %s', (_case, error) => {
+    expect(classifyHttpFailure(
+      'chat',
+      mockResponse(401, { 'Retry-After': '120', 'X-RateLimit-Reset': '2026-10-01T12:00:00Z' }),
+      JSON.stringify({ error }),
+      { provider: 'test', model: 'm' },
+    ).failure).toMatchObject({ kind: 'auth_permanent', status: 401 });
   });
 
   it.each([
