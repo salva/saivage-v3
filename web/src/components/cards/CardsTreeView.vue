@@ -143,8 +143,8 @@ const renderedTree = computed<RenderedNode[]>(() => {
 .state-ball.card-status-done { background:var(--card-status-done); }
 .state-ball.card-status-failed { background:var(--card-status-failed); }
 .state-ball.card-status-cancelled { background:var(--card-status-cancelled); }
-.node-path, .node-kind { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.node-title { flex:1; min-width:0; color:var(--text); overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.node-path, .node-kind, .node-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.node-title { flex:1; color:var(--text); }
 .node-path, .node-kind { max-width:min(28%, max(0px, (100% - 6em) / 2)); font-size:.85em; }
 .node-path { color:var(--accent-2); font-family:'SF Mono',monospace; font-weight:600; }
 .node-kind { color:var(--text-muted); }

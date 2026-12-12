@@ -1,7 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { cardRecords, installOperatorRestRoutes, smokeServerAvailability } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
@@ -37,6 +35,7 @@ const sqlChildTitles = [
   'Check grouped query output',
   'Resolve aliases in ORDER BY',
   'Lower compound SELECT expressions',
+  'ValidateSQLCompiler.select(grouped_queries)::result_columns[42].expected_output',
 ];
 
 function hierarchyEntry(id: string, title: string, status: string, permitted: boolean) {
@@ -226,6 +225,21 @@ function treeRow(page: Page, title: string) {
   return page.locator('.tree-node').filter({ has: page.getByText(title, { exact: true }).and(page.locator('.node-title')) });
 }
 
+function evidence(testInfo: TestInfo) {
+  return {
+    async attachGeometry(name: string, value: unknown) {
+      const path = testInfo.outputPath(`${name}.json`);
+      await writeFile(path, JSON.stringify(value, null, 2));
+      await testInfo.attach(name, { contentType: 'application/json', path });
+    },
+    async captureRow(name: string, target: Locator) {
+      const path = testInfo.outputPath(`${name}.png`);
+      await target.screenshot({ path, scale: 'css', animations: 'disabled' });
+      await testInfo.attach(name, { contentType: 'image/png', path });
+    },
+  };
+}
+
 function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
   return scroller.evaluate((element, rowTitles) => {
     const pane = element.getBoundingClientRect();
@@ -261,8 +275,8 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
           return {
             ...box(rect),
             placeholder: target.classList.contains('placeholder'),
-            fits: rect.left >= x - 0.5 && rect.right <= paneRight + 0.5
-              && rect.top >= y - 0.5 && rect.bottom <= paneBottom + 0.5,
+            fits: rect.left >= Math.max(x, rowRect.left, 0) - 0.5 && rect.right <= Math.min(rowRect.right, paneRight) + 0.5
+              && rect.top >= Math.max(y, rowRect.top, 0) - 0.5 && rect.bottom <= Math.min(rowRect.bottom, paneBottom) + 0.5,
             hit: hit(target, (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2),
           };
         };
@@ -288,27 +302,32 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
           const fits = (part: DOMRect) => part.width > 0 && part.left >= left - 0.5 && part.right <= right + 0.5
             && part.top >= top - 0.5 && part.bottom <= bottom + 0.5
             && hit(field, (part.left + part.right) / 2, (part.top + part.bottom) / 2);
-          const isTitle = selector === '.node-title';
-          const tokens = isTitle ? /\S+/g : /./gu;
-          const fittingRanges = [...fullText.matchAll(tokens)].flatMap((match) => {
-            range.setStart(field.firstChild!, match.index!);
-            range.setEnd(field.firstChild!, match.index! + match[0].length);
-            const fragments = [...range.getClientRects()];
-            const part = fragments[0];
-            // Geometry is a candidate for readability, not evidence that a glyph
-            // painted: the matching native PNG still needs visual inspection.
-            if (!part || !fits(part) || fragments.some((fragment) =>
-              fragment.left !== part.left || fragment.right !== part.right || fragment.top !== part.top)
-              || lines.some((line) => line.top === part.top && line.bottom === part.bottom
-                && (part.left < line.left - 0.5 || part.right > line.right + 0.5))) return [];
-            return [{ text: match[0], index: match.index!, range: box(part) }];
-          });
+          const canvas = document.createElement('canvas').getContext('2d')!;
+          canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const ellipsisWidth = canvas.measureText('…').width;
+          const overflow = field.scrollWidth > field.clientWidth;
+          // Measure contiguous starts, reserving the ellipsis even when Chromium
+          // returns an untrimmed layout rectangle alongside the painted extent.
+          const prefixes: Array<{ text: string; required: number; visible: boolean }> = [];
+          if (selector === '.node-title') {
+            for (let end = 1; end <= fullText.length; end++) {
+              range.setEnd(field.firstChild!, end);
+              const part = range.getBoundingClientRect();
+              const required = part.width + (overflow ? ellipsisWidth : 0);
+              const visible = fits(part) && part.left + required <= right + 0.5
+                && lines.every((line) => part.right <= line.right + 0.5)
+                && hit(field, part.right - 1, (part.top + part.bottom) / 2);
+              prefixes.push({ text: fullText.slice(0, end), required, visible });
+            }
+          }
           return {
             fullText, fullTextWidth, maxWidth: style.maxWidth, textOverflow: style.textOverflow,
+            whiteSpace: style.whiteSpace, overflowX: style.overflowX, overflow, ellipsisWidth,
+            lineHeight: parseFloat(style.lineHeight), lineTops: [...new Set(lines.map((line) => line.top - y))],
             font: { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight },
             rangeStart: firstLine ? firstLine.left - x : null, startHit,
-            fittingText: fittingRanges.map(({ text }) => text).join(isTitle ? ' ' : '') || null,
-            lines: lines.map(box), fittingRanges, fullTextFits: lines.length > 0 && lines.every(fits),
+            fittingText: prefixes.filter(({ visible }) => visible).at(-1)?.text ?? '', prefixes,
+            lines: lines.map(box), fullTextFits: !overflow && lines.length > 0 && lines.every(fits),
             bounds: box(rect),
             clip: { left: left - x, right: right - x, top: top - y, bottom: bottom - y, width: Math.max(0, right - left) },
           };
@@ -322,22 +341,17 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
         // Pool for the three fields before any individual metadata cap is applied.
         const selectionWidth = Math.min(selectRect.right, rowRect.right, paneRight) - Math.max(selectRect.left, rowRect.left, x);
         const fieldBudget = selectionWidth - selectionEdges - stateWidth - selectionGapWidth;
-        const readableTitleWidth = Math.max(0, ...title.fittingRanges.map(({ range }) => range.right - title.clip.left));
-        const pathUsed = path ? Math.min(path.fullTextWidth, path.clip.width) : 0;
-        const kindUsed = Math.min(kind.fullTextWidth, kind.clip.width);
         return {
           row: box(rowRect), inset: parseFloat(getComputedStyle(row).paddingLeft),
           outerGap: parseFloat(getComputedStyle(row).columnGap),
           disclosure: control(toggle), selection: control(select), stateWidth,
+          controls: Array.from(row.querySelectorAll('button'), control),
           status: [...state.classList].find((name) => name.startsWith('card-status-')),
           selected: select.getAttribute('aria-current') === 'true',
           title, path, kind,
           budget: {
-            selectionWidth, selectionEdges, selectionGapWidth, fieldBudget, readableTitleWidth,
-            metadataWidthWithReadableTitle: fieldBudget - readableTitleWidth,
+            selectionWidth, selectionEdges, selectionGapWidth, fieldBudget,
             fullMetadataWidth: (path?.fullTextWidth ?? 0) + kind.fullTextWidth,
-            pathWidthWithReadableTitle: fieldBudget - readableTitleWidth - kindUsed,
-            kindWidthWithReadableTitle: fieldBudget - readableTitleWidth - pathUsed,
           },
         };
       }),
@@ -346,12 +360,8 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`ordinary SQL tree comparison at ${width}x900`, async ({ page, browser }) => {
-    const mode = process.env.SAIVAGE_TREE_COMPARISON_MODE;
-    if (mode && mode !== 'baseline' && mode !== 'final') throw new Error(`Unknown tree comparison mode: ${mode}`);
-    const captureRoot = fileURLToPath(new URL('../../../docs/working/2026-12-12-ui-tree-indent-02/comparison/', import.meta.url));
-    const captureDir = mode ? join(captureRoot, mode, String(width)) : undefined;
-    if (captureDir) await mkdir(captureDir, { recursive: true });
+  test(`ordinary SQL tree comparison at ${width}x900`, async ({ page, browser }, testInfo) => {
+    const { attachGeometry, captureRow } = evidence(testInfo);
 
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
@@ -382,9 +392,7 @@ for (const width of [1440, 390]) {
       });
       await settle();
     };
-    const capture = async (name: string) => {
-      if (captureDir) await scroller.screenshot({ path: join(captureDir, `${name}.png`), scale: 'css', animations: 'disabled' });
-    };
+    const capture = (name: string) => captureRow(name, scroller);
     await expect(detail).toHaveText(projectTitle);
     await expect(discover).toHaveCount(1);
     await expect(childSelect).toHaveCount(0);
@@ -407,6 +415,12 @@ for (const width of [1440, 390]) {
     await expect(childSelect).toHaveAttribute('title', firstChildName);
     await expect(scroller.getByRole('button', { name: `${sqlGoalTitle}, Path 20, Goal`, exact: true }))
       .toHaveAttribute('title', `${sqlGoalTitle}, Path 20, Goal`);
+    for (const [index, title] of sqlChildTitles.entries()) {
+      const name = `${title}, Path 20.${index + 1}, Code`;
+      const button = scroller.getByRole('button', { name, exact: true });
+      await expect(button).toHaveAttribute('title', name);
+      expect(await button.locator('.node-title').textContent()).toBe(title);
+    }
     await settle();
     const afterSelection = await comparisonGeometry(scroller, branchTitles);
     await anchor(previousGoal);
@@ -418,10 +432,9 @@ for (const width of [1440, 390]) {
     await capture('tree-boundary');
 
     const geometry = { width, height: 900, browserVersion: browser.version(), initial, beforeDiscovery, beforeSelection, afterSelection, branch, boundary };
-    if (captureDir) await writeFile(join(captureDir, 'geometry.json'), JSON.stringify(geometry, null, 2));
+    await attachGeometry('tree-geometry', geometry);
     expect(childrenReads).toEqual(['project', sqlGoalId]);
     expect(rest.unknown).toEqual([]);
-    if (mode === 'baseline') return;
 
     expect(initial.scrollTop).toBe(0);
     for (const stage of [initial, beforeDiscovery, beforeSelection, afterSelection, branch, boundary]) {
@@ -437,7 +450,8 @@ for (const width of [1440, 390]) {
       expect(row.disclosure.fits, row.title.fullText).toBe(true);
       if (!row.disclosure.placeholder) expect(row.disclosure.hit).toBe(true);
       expect(row.selection).toMatchObject({ fits: true, hit: true });
-      expect(row.title.fittingRanges.length).toBeGreaterThan(0);
+      expect(row.disclosure.right).toBeLessThanOrEqual(row.selection.left);
+      expectSingleLine(row, 100);
     }
     const root = initial.rows[0]!;
     const [previous, goal, child, secondChild] = branch.rows;
@@ -450,15 +464,24 @@ for (const width of [1440, 390]) {
     expect(goal!.path!.fullTextFits).toBe(true);
     expect(goal!.kind.fullTextFits).toBe(true);
     expect(child!.path!.fullTextFits).toBe(true);
-    expect(goal!.title.fittingRanges.map(({ text }) => text)).toEqual(expect.arrayContaining(['Verify', 'SQL']));
-    for (const [index, word] of ['Compare', 'Check', 'Resolve', 'Lower'].entries()) {
-      expect(branch.rows[index + 2]!.title.fittingRanges[0]).toMatchObject({ index: 0, text: word });
+    expect(goal!.title.overflow).toBe(true);
+    expect(branch.rows.at(-1)!.title.overflow).toBe(true);
+    for (const [index, phrase] of ['Verify SQL', 'Compare', 'Check', 'Resolve', 'Lower', 'Validate'].entries()) {
+      const row = branch.rows[index + 1]!;
+      for (const start of index === 0 ? ['Verify', phrase] : [phrase]) {
+        const prefix = row.title.prefixes[start.length - 1]!;
+        expect(prefix.text).toBe(start);
+        if (width === 1440) expect(prefix.visible, start).toBe(true);
+        else if (!prefix.visible) expect(prefix.required, start).toBeGreaterThan(row.title.clip.width);
+      }
+      if (index > 0) {
+        expect(row.path!.fullTextFits).toBe(true);
+        if (width === 1440) expect(row.kind.fullTextFits).toBe(true);
+      }
     }
-    if (width === 1440) {
-      expect(child!.kind.fullTextFits).toBe(true);
-    } else if (!child!.kind.fullTextFits) {
+    if (!child!.kind.fullTextFits) {
       const { fieldBudget, fullMetadataWidth } = child!.budget;
-      const compareWidth = child!.title.fittingRanges[0]!.range.width;
+      const compareWidth = child!.title.prefixes['Compare'.length - 1]!.required;
       expect(compareWidth + fullMetadataWidth).toBeGreaterThan(fieldBudget);
       expect(child!.kind.clip.width).toBeCloseTo(fieldBudget - child!.path!.clip.width - child!.title.clip.width, 0);
     }
@@ -469,31 +492,12 @@ for (const width of [1440, 390]) {
       expect(neighbor.title.rangeStart!).toBeCloseTo(goal!.title.rangeStart!, 1);
     }
     expect(secondChild!.disclosure.left).toBeCloseTo(child!.disclosure.left, 1);
-    if (mode === 'final') {
-      const baseline: typeof geometry = JSON.parse(await readFile(join(captureRoot, 'baseline', String(width), 'geometry.json'), 'utf8'));
-      expect(geometry.browserVersion).toBe(baseline.browserVersion);
-      expect(initial).toMatchObject({
-        clientWidth: baseline.initial.clientWidth,
-        devicePixelRatio: baseline.initial.devicePixelRatio,
-        rootFontPx: baseline.initial.rootFontPx,
-      });
-      for (const index of [1, 2]) {
-        const before = baseline.branch.rows[index]!;
-        const after = branch.rows[index]!;
-        for (const field of ['path', 'kind'] as const) {
-          expect(after[field]!.fullText).toBe(before[field]!.fullText);
-          if (before[field]!.fullTextFits && !after[field]!.fullTextFits) {
-            const available = field === 'path' ? after.budget.pathWidthWithReadableTitle : after.budget.kindWidthWithReadableTitle;
-            expect(available + 0.5, `${after.title.fullText}: ${field} must fit without sacrificing visible title text`)
-              .toBeLessThan(after[field]!.fullTextWidth);
-          }
-        }
-      }
-    }
+    expect(secondChild!.title.rangeStart!).toBeCloseTo(child!.title.rangeStart!, 1);
   });
 }
 
-test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ page }) => {
+test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ page }, testInfo) => {
+  const { attachGeometry, captureRow } = evidence(testInfo);
   await page.setViewportSize({ width: 390, height: 900 });
   await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
   await installOperatorWebSocketShim(page);
@@ -518,8 +522,11 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
     return { origin, pane, target: target! };
   };
   const normal = await measure();
+  await captureRow('wide-ordinal', row);
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const enlarged = await measure();
+  await captureRow('wide-ordinal-enlarged', row);
+  await attachGeometry('wide-ordinal-geometry', { normal, enlarged });
   console.log(`WIDE_ORDINAL ${JSON.stringify([normal, enlarged].map(({ origin, target }) => ({
     ...origin,
     titlePx: parseFloat(target.title.font.size),
@@ -531,7 +538,10 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
     pathVisibleWidth: target.path!.clip.width,
     fieldBudget: target.budget.fieldBudget,
   })))}`);
-  for (const { origin, pane, target } of [normal, enlarged]) {
+  for (const measurement of [normal, enlarged]) {
+    const { origin, pane, target } = measurement;
+    expectSingleLine(target, measurement === normal ? 100 : 200);
+    expect(target.title.overflow).toBe(true);
     expect(origin).toEqual({ clientWidth: normal.pane.clientWidth, scrollWidth: normal.pane.clientWidth, scrollLeft: 0 });
     expect(pane).toMatchObject(origin);
     expect(pane.pageScroll).toMatchObject({ left: 0, documentWidth: 390 });
@@ -551,6 +561,7 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
   await selection.click();
   await expect(page).toHaveURL(`/cards/${wideChildIds.at(-1)!}`);
   await expect(selection).toHaveAttribute('aria-current', 'true');
+  await captureRow('wide-ordinal-selected-enlarged', row);
   expect(await scroller.evaluate(({ scrollLeft, scrollWidth, clientWidth }) => ({ scrollLeft, scrollWidth, clientWidth })))
     .toEqual(enlarged.origin);
   expect(childrenReads).toEqual(['project', wideId]);
@@ -559,81 +570,17 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
 
 async function titleGeometry(row: Locator) {
   await row.scrollIntoViewIfNeeded();
-  return row.evaluate((element) => {
-    const bounds = ({ left, top, right, bottom, width, height }: DOMRect) => ({ left, top, right, bottom, width, height });
-    const select = element.querySelector<HTMLElement>('button.node-select')!;
-    const title = select.querySelector<HTMLElement>('.node-title')!;
-    const scroller = element.closest<HTMLElement>('.cockpit-tree-scroll')!;
-    const titleRect = title.getBoundingClientRect();
-    const style = getComputedStyle(title);
-    const rowRect = element.getBoundingClientRect();
-    const pane = scroller.getBoundingClientRect();
-    const buttonRect = select.getBoundingClientRect();
-    const paneLeft = pane.left + scroller.clientLeft;
-    const paneTop = pane.top + scroller.clientTop;
-    const paneRight = paneLeft + scroller.clientWidth;
-    const paneBottom = paneTop + scroller.clientHeight;
-    const left = Math.max(titleRect.left + parseFloat(style.paddingLeft) + title.clientLeft, buttonRect.left, rowRect.left, paneLeft, 0);
-    const right = Math.min(titleRect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight), buttonRect.right, rowRect.right, paneRight, innerWidth);
-    const top = Math.max(titleRect.top, buttonRect.top, rowRect.top, paneTop, 0);
-    const bottom = Math.min(titleRect.bottom, buttonRect.bottom, rowRect.bottom, paneBottom, innerHeight);
-    const clip = { left, right, top, bottom };
-    const range = document.createRange();
-    range.selectNodeContents(title);
-    const lineFragments = Array.from(range.getClientRects());
-    const firstLine = lineFragments[0]!;
-    const text = title.firstChild as Text;
-    const pointsToTitle = (x: number, y: number) => title.contains(document.elementFromPoint(x, y));
-    const visibleWords = Array.from(text.data.matchAll(/[A-Za-z]{3,}/g)).flatMap((match) => {
-      const start = match.index!;
-      range.setStart(text, start);
-      range.setEnd(text, start + match[0].length);
-      const [rect, ...extra] = Array.from(range.getClientRects()).filter(({ width, height }) => width > 0 && height > 0);
-      // Chromium can return both layout and ellipsis-trimmed rectangles on the last line.
-      // Identical word rectangles paint the full word; a smaller fragment is not a duplicate.
-      if (!rect || extra.some((part) => part.left !== rect.left || part.right !== rect.right
-        || part.top !== rect.top || part.bottom !== rect.bottom)) return [];
-      const rounding = 0.5;
-      if (rect.left < left - rounding || rect.right > right + rounding
-        || rect.top < top - rounding || rect.bottom > bottom + rounding) return [];
-      // A word wholly past the ellipsis can have only its layout rectangle. Also
-      // require it to fit the trimmed rectangle reported for the whole line.
-      if (lineFragments.some((line) => line.top === rect.top && line.bottom === rect.bottom
-        && (rect.left < line.left - rounding || rect.right > line.right + rounding))) return [];
-      const hit = pointsToTitle((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-      return [{ word: match[0], rect: bounds(rect), hit }];
-    });
-    const canvas = document.createElement('canvas').getContext('2d')!;
-    canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const prefixWidth = canvas.measureText('Deep…').width;
-    const point = { x: left + prefixWidth / 2, y: (firstLine.top + firstLine.bottom) / 2 };
-    const controls = Array.from(element.querySelectorAll('button'), (button) => {
-      const rect = button.getBoundingClientRect();
-      const hit = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-      return { name: button.getAttribute('aria-label'), bounds: bounds(rect), hit: button.contains(hit) };
-    });
-    return {
-      available: right - left,
-      prefixWidth,
-      renderedFontPx: parseFloat(style.fontSize),
-      lineHeight: parseFloat(style.lineHeight),
-      titleHeight: titleRect.height,
-      paneWidth: scroller.clientWidth,
-      paneScrollWidth: scroller.scrollWidth,
-      paneScrollLeft: scroller.scrollLeft,
-      outerGap: parseFloat(getComputedStyle(element).columnGap),
-      indent: element.querySelector('.node-toggle')!.getBoundingClientRect().left - rowRect.left,
-      hitTitle: bottom > top && pointsToTitle(point.x, point.y),
-      controls,
-      controlsFit: controls.every(({ hit, bounds }, index) => hit && bounds.left >= paneLeft
-        && bounds.right <= Math.min(paneRight, innerWidth) + 0.5
-        && (index === 0 || bounds.left >= controls[index - 1]!.bounds.right)),
-      noHorizontalScroll: scroller.scrollWidth === scroller.clientWidth && scroller.scrollLeft === 0,
-      point,
-      clip,
-      visibleWords,
-    };
-  });
+  const text = await row.locator('.node-title').textContent();
+  const { rows, ...pane } = await comparisonGeometry(row.page().locator('.cockpit-tree-scroll'), [text!]);
+  const target = rows[0]!;
+  const { clip, lines, prefixes } = target.title;
+  const point = {
+    x: pane.pane.x + clip.left + prefixes[Math.min(4, text!.length) - 1]!.required / 2,
+    y: pane.pane.y + (lines[0]!.top + lines[0]!.bottom) / 2,
+  };
+  const hitTitle = await row.locator('.node-title').evaluate((title, { x, y }) =>
+    title.contains(document.elementFromPoint(x, y)), point);
+  return { ...pane, target, point, hitTitle };
 }
 
 async function renderedTextSize(text: Locator) {
@@ -644,11 +591,29 @@ async function renderedTextSize(text: Locator) {
   });
 }
 
-function expectTitleFit(geometry: Awaited<ReturnType<typeof titleGeometry>>) {
-  expect(geometry.available).toBeGreaterThanOrEqual(geometry.prefixWidth);
+function expectSingleLine(target: Awaited<ReturnType<typeof comparisonGeometry>>['rows'][number], textScale: number) {
+  const { title, row, controls } = target;
+  expect(title).toMatchObject({ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflowX: 'hidden', startHit: true });
+  expect(title.lineTops).toHaveLength(1);
+  expect(Math.abs(title.bounds.height - title.lineHeight)).toBeLessThanOrEqual(0.5);
+  expect(title.clip.bottom - title.clip.top).toBeGreaterThanOrEqual(title.lineHeight - 0.5);
+  const length = Math.min(title.fullText.length, textScale === 100 ? 4 : 1);
+  expect(title.prefixes[length - 1]!.visible, title.fullText).toBe(true);
+  if (textScale === 100) expect(row.height).toBe(32);
+  for (const [index, control] of controls.entries()) {
+    expect(control).toMatchObject({ fits: true, hit: true });
+    if (index) expect(control.left).toBeGreaterThanOrEqual(controls[index - 1]!.right);
+  }
+}
+
+function expectTitleFit(geometry: Awaited<ReturnType<typeof titleGeometry>>, textScale: number) {
+  expectSingleLine(geometry.target, textScale);
+  const { title } = geometry.target;
+  expect(title.prefixes[3]).toMatchObject({ text: 'Deep', visible: true });
+  expect(title.clip.width).toBeGreaterThanOrEqual(title.prefixes[3]!.required);
   expect(geometry.hitTitle).toBe(true);
-  expect(geometry.controlsFit).toBe(true);
-  expect(geometry.noHorizontalScroll).toBe(true);
+  expect(geometry.scrollWidth).toBe(geometry.clientWidth);
+  expect(geometry.scrollLeft).toBe(0);
 }
 
 async function expectVisibleFocus(control: Locator) {
@@ -662,16 +627,7 @@ async function expectVisibleFocus(control: Locator) {
 
 for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 390, textScale: 100 }, { width: 1440, textScale: 200 }]) {
   test(`deep stale branch and leaf stay readable and independently operable at ${width}px / ${textScale}% text`, async ({ page }, testInfo) => {
-    const attachGeometry = async (name: string, value: unknown) => {
-      const path = testInfo.outputPath(`${name}.json`);
-      await writeFile(path, JSON.stringify(value, null, 2));
-      await testInfo.attach(name, { contentType: 'application/json', path });
-    };
-    const captureRow = async (name: string, row: Locator) => {
-      const path = testInfo.outputPath(`${name}.png`);
-      await row.screenshot({ path, scale: 'css', animations: 'disabled' });
-      await testInfo.attach(name, { contentType: 'image/png', path });
-    };
+    const { attachGeometry, captureRow } = evidence(testInfo);
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
     await installOperatorWebSocketShim(page);
@@ -740,12 +696,13 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
       expect(elmRow!.disclosure.height).toBe(24);
       expect(elmRow!.disclosure.top - elmRow!.row.top).toBe(4);
       expect(elmRow!.disclosure.left).toBeGreaterThan(elmParent!.disclosure.left);
-      expect(elmTitle.visibleWords).toMatchObject([{ word: 'Elm', hit: true }]);
-      expect(Math.abs(elmTitle.titleHeight - elmTitle.lineHeight)).toBeLessThanOrEqual(0.5);
+      expectSingleLine(elmTitle.target, textScale);
+      expect(elmTitle.target.title).toMatchObject({ fittingText: 'Elm', fullTextFits: true, overflow: false });
     }
     const parentTitle = titles.get(deepParentId)!;
     const leafTitle = titles.get(deepLeafId)!;
     const parent = treeRow(page, parentTitle);
+    const parentItem = page.locator('.tree-list > li').filter({ has: parent });
     const leaf = treeRow(page, leafTitle);
     const toggle = parent.locator('.node-toggle');
     const parentSelect = parent.locator('.node-select');
@@ -760,8 +717,10 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
       await expect(toggle).toHaveAccessibleName(`Collapse ${parentTitle}`);
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(retry).toHaveAccessibleName(`Retry children of ${parentTitle}`);
-      await expect(retry).toHaveAccessibleDescription('Stale: Internal server error');
-      await expect(page.locator('.tree-list > li').filter({ has: parent }).locator('.node-error')).toHaveText('Stale: Internal server error');
+      for (const control of [toggle, parentSelect, retry]) {
+        await expect(control).toHaveAccessibleDescription('Stale: Internal server error');
+      }
+      await expect(parentItem.locator('.node-error')).toHaveText('Stale: Internal server error');
       await expect(leaf).toBeVisible();
     };
     await expectStaleExpanded();
@@ -792,26 +751,42 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
       ({ clientWidth, scrollWidth, scrollLeft, scrollTop }));
     const parentGeometry = await measureTitle(parent, CHAIN_DEPTH - 1, parentTitle);
     const leafGeometry = await measureTitle(leaf, CHAIN_DEPTH, leafTitle);
-    await attachGeometry('deep-tree-geometry', { width, textScale, baseline, enlarged, beforeDeepMeasurement, parentGeometry, leafGeometry });
+    await parentItem.scrollIntoViewIfNeeded();
+    const diagnostic = await parentItem.evaluate((item) => {
+      const message = item.querySelector<HTMLElement>('.node-error')!;
+      const rect = message.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(message);
+      const fragments = [...range.getClientRects()];
+      return {
+        lineTops: [...new Set(fragments.map(({ top }) => top))],
+        fits: message.scrollHeight <= message.clientHeight && message.scrollWidth <= message.clientWidth
+          && fragments.every((part) => part.top >= rect.top - 0.5 && part.bottom <= rect.bottom + 0.5
+            && part.left >= rect.left - 0.5 && part.right <= rect.right + 0.5),
+        rowBottom: item.querySelector('.tree-node')!.getBoundingClientRect().bottom,
+        top: rect.top, bottom: rect.bottom, nextTop: item.nextElementSibling!.getBoundingClientRect().top,
+      };
+    });
+    await attachGeometry('deep-tree-geometry', { width, textScale, baseline, enlarged, beforeDeepMeasurement, parentGeometry, leafGeometry, diagnostic });
     await captureRow('deep-stale-parent', parent);
+    await captureRow('deep-stale-item', parentItem);
     await captureRow('deep-leaf', leaf);
+    expect(diagnostic.fits).toBe(true);
+    expect(diagnostic.top).toBeGreaterThanOrEqual(diagnostic.rowBottom);
+    expect(diagnostic.bottom).toBeLessThanOrEqual(diagnostic.nextTop);
+    if (width === 390 || textScale === 200) expect(diagnostic.lineTops.length).toBeGreaterThan(1);
     if (enlarged) {
       for (const [index, before] of baseline.entries()) {
         expect(enlarged[index]!.px).toBeCloseTo(before.px * 2, 1);
         expect(enlarged[index]!.height).toBeGreaterThanOrEqual(before.height * 1.8);
       }
     }
-    expectTitleFit(parentGeometry);
-    expectTitleFit(leafGeometry);
+    expectTitleFit(parentGeometry, textScale);
+    expectTitleFit(leafGeometry, textScale);
     expect(beforeDeepMeasurement).toMatchObject({ scrollWidth: beforeDeepMeasurement.clientWidth, scrollLeft: 0 });
-    expect(leafGeometry.indent).toBeGreaterThan(parentGeometry.indent);
-    if (textScale === 100) {
-      expect(parentGeometry.controls).toHaveLength(3);
-      const hittableLineTops = new Set(parentGeometry.visibleWords.filter(({ hit }) => hit).map(({ rect }) => rect.top));
-      expect(hittableLineTops.size).toBe(2);
-      const [first, second] = [...hittableLineTops].sort((a, b) => a - b);
-      expect(second! - first!).toBeGreaterThanOrEqual(parentGeometry.lineHeight - 0.5);
-    }
+    expect(leafGeometry.target.disclosure.left).toBeGreaterThan(parentGeometry.target.disclosure.left);
+    expect(parentGeometry.target.controls).toHaveLength(3);
+    expect(parentGeometry.target.title.overflow).toBe(true);
 
     await parentSelect.focus();
     await page.keyboard.press('Shift+Tab');
@@ -831,9 +806,11 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await expectVisibleFocus(parentSelect);
     await page.keyboard.press('Tab');
     await expectVisibleFocus(retry);
+    await captureRow('focused-stale-retry', parentItem);
     await page.keyboard.press('Enter');
     await expectVisibleFocus(parentSelect);
     await expectStaleExpanded();
+    await captureRow('focused-stale-selection', parentItem);
     await expectOtherSelected();
     expect(childrenReads).toEqual([...acceptedAndFailed, deepParentId]);
     await page.keyboard.press('Tab');
@@ -841,7 +818,7 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await page.keyboard.press('Tab');
     await expectVisibleFocus(leafSelect);
     const leafClickGeometry = await measureTitle(leaf, CHAIN_DEPTH, leafTitle);
-    expectTitleFit(leafClickGeometry);
+    expectTitleFit(leafClickGeometry, textScale);
     const { point } = leafClickGeometry;
     await page.mouse.click(point.x, point.y);
     await expect(page).toHaveURL(`/cards/${deepLeafId}`);
@@ -849,13 +826,13 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await expect(page.getByTestId('card-flow-id')).toHaveText(deepLeafId);
     await expect(current).toHaveCount(1);
     await expect(leafSelect).toHaveAttribute('aria-current', 'true');
-    if (textScale === 100) {
-      await expect(leaf.locator('.node-toggle.placeholder')).toBeHidden();
-      const selectedLeafGeometry = await comparisonGeometry(scroller, [leafTitle]);
-      await attachGeometry('selected-leaf-geometry', { width, textScale, ...selectedLeafGeometry });
-      await captureRow('selected-leaf-row', leaf);
-      expect(selectedLeafGeometry.rows[0]).toMatchObject({ selected: true, disclosure: { placeholder: true } });
-    }
+    await expect(leaf.locator('.node-toggle.placeholder')).toBeHidden();
+    const selectedLeafGeometry = await comparisonGeometry(scroller, [leafTitle]);
+    await attachGeometry('selected-leaf-geometry', { width, textScale, ...selectedLeafGeometry });
+    await captureRow('selected-leaf-row', leaf);
+    expect(selectedLeafGeometry.rows[0]).toMatchObject({ selected: true, disclosure: { placeholder: true } });
+    expectSingleLine(selectedLeafGeometry.rows[0]!, textScale);
+    expect(selectedLeafGeometry).toMatchObject({ scrollWidth: selectedLeafGeometry.clientWidth, scrollLeft: 0 });
     expect(childrenReads).toEqual([...acceptedAndFailed, deepParentId]);
     expect(rest.unknown).toEqual([]);
   });

@@ -655,7 +655,9 @@ nothing. Runtime refresh-failure retention is unchanged.
   only the preference for showing children after a successful Retry; it makes
   no request and leaves the diagnostic visible. The separate, card-specific
   **Retry** button requests the read after an initial failure or a failed
-  refresh. Branch diagnostics are associated with the row's buttons.
+  refresh. Branch diagnostics are associated with the row's buttons. Stale
+  and error messages appear separately below the compact row and may wrap
+  without obscuring Retry or the next row.
   No configured child types means discovery is ineligible;
   an accepted empty slice instead establishes `confirmed-leaf`. Neither has a
   disclosure button, but a failed refresh of an accepted empty slice still
@@ -668,10 +670,11 @@ nothing. Runtime refresh-failure retention is unchanged.
   control if the newly accepted slice no longer includes its card.
 - Row and title starts step visibly inward from the root to the first level
   and again to the second. Deeper levels use smaller increments. Ordinary tree
-  navigation does not require horizontal scrolling. Titles that fit stay on
-  one line; constrained titles can wrap to at most two lines. When a narrow
-  pane or larger text limits space, the row can clip or hide path and type as
-  needed to give the title priority rather than require panning. Disclosure
+  navigation does not require horizontal scrolling. Each title occupies one
+  line, with an ellipsis only when it overflows. Show the path and type where
+  space permits. When a narrow pane or larger text limits space, the row can
+  clip or hide path and type as needed to give the title priority rather
+  than require panning. Disclosure
   and Retry, when offered, remain separate controls from selection. The
   selection button's accessible name and native hover text retain the full
   title, mutable logical path when present, and displayed type, even when the
