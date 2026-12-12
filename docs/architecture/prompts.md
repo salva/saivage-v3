@@ -636,6 +636,9 @@ mechanism at all. Planner considers simpler alternatives; Executor distinguishes
 correctness/ownership/authentication from optional availability/diagnostics;
 Reviewer separates violated requirements from suggestions; Oversight may advise
 against evidenced complexity-sustaining cycles without gaining strategy authority.
+The bundled default `classic-typed` Oversight prompt also covers unnecessary
+agent-added work noticed during ordinary inspection while delivery is progressing,
+using normal advice when useful rather than a separate audit.
 Stronger guarantees or weaker requirements need the requirement owner. These are
 instruction policies, not runtime gates, new outcomes or measured model improvements.
 
@@ -817,6 +820,12 @@ remain binding; refusal recovery follows the check, retry, then cancel-and-recre
 policy and does not permit evidently disallowed work. Missing, partial, stale or conflicting evidence is qualified, not
 replaced by an invented baseline.
 
+In the bundled default `classic-typed` prompt, ordinary inspection of available
+briefs, plans, handoffs or progress can also reveal agent-added steps that cost
+time, effort or tokens without serving an accepted requirement or addressing a
+concrete risk in scope. Ongoing delivery and passing checks do not establish that
+the step is necessary. This guidance adds no separate audit.
+
 The bundled default `classic-typed` Oversight prompt bases normal advice on
 what it can add to the Planner's decision. One concrete, qualified observation
 can suffice; recurrence can strengthen the evidence but is not required. A plan
@@ -825,8 +834,11 @@ notify. The prompt weighs the contribution against the response already evidence
 restating work already under way adds nothing. When supported by evidence, the
 advice can suggest a step or decision, such as selecting an integration boundary
 or reusing applicable evidence, and explain what it could achieve or what rework
-it could avoid. The other bundled Oversight prompts still call for a concrete
-recurring gap and a useful next decision.
+it could avoid. A suggestion about an unnecessary step uses the same single
+normal notice to name the step, the work it adds and a simpler route that meets
+requirements and addresses any concrete risk. This is not a checklist for other
+advice. The other bundled Oversight prompts still call for a concrete recurring
+gap and a useful next decision.
 
 Normal advice goes through ordinary admission to the nearest eligible responsible
 Planner, who retains the decision. Healthy research, truthful red cycles and deep
