@@ -2,10 +2,10 @@
   <div class="tree-container">
     <div v-if="tree.length === 0" class="tree-empty">No cards available.</div>
     <ul v-else class="tree-list">
-      <li v-for="node in renderedTree" :key="node.card.id" :style="{ '--indent': `${2 + Math.min(node.depth, 12) * 1.25}px` }">
+      <li v-for="node in renderedTree" :key="node.card.id" :style="{ '--indent': `${2 + Math.min(node.depth, 2) * 8 + Math.max(0, Math.min(node.depth, 12) - 2) * 0.25}px` }">
         <div
           class="tree-node"
-          :class="{ selected: selectedCardId === node.card.id, nested: node.depth > 0, 'nested-deep': node.depth > 1 }"
+          :class="{ selected: selectedCardId === node.card.id, shallow: node.depth === 1 || node.depth === 2 }"
         >
           <button
             v-if="canDiscoverChildren(node)"
@@ -122,32 +122,19 @@ const renderedTree = computed<RenderedNode[]>(() => {
 </script>
 
 <style scoped>
-.tree-container { container-type:inline-size; padding:4px 0; font-size:.8125rem; }
+.tree-container { --tree-font-size:.8125rem; container-type:inline-size; padding:4px 0; font-size:var(--tree-font-size); }
 .tree-empty { padding:32px; text-align:center; color:var(--border-strong); font-size:13px; }
 .tree-list { list-style:none; padding:0; margin:0; }
 .tree-list > li { --disclosure-width: 16px; --row-gap: 3px; }
 .tree-node { position:relative; display:flex; align-items:stretch; gap:var(--row-gap); padding:0 2px 0 var(--indent); transition:background .1s; line-height:1.4; border-left:3px solid transparent; }
 .tree-node.selected { background:var(--entry-user-bg); border-left-color:var(--accent-2); }
-.tree-node.nested::before, .tree-node.nested-deep::after {
-  content:"";
-  position:absolute;
-  bottom:0;
-  box-sizing:border-box;
-  width:6px;
-  height:3px;
-  border:solid var(--text);
-  border-width:0 0 1px 1px;
-  pointer-events:none;
-}
-.tree-node.nested::before { left:calc(var(--indent) + 1px); }
-.tree-node.nested-deep::after { left:calc(var(--indent) + 9px); }
 .node-toggle { align-self:center; border:0; padding:0; background:transparent; width:var(--disclosure-width); min-height:24px; display:flex; align-items:center; justify-content:center; font:inherit; font-size:.8em; color:var(--text-muted); cursor:pointer; flex-shrink:0; border-radius:3px; }
 .node-toggle:disabled { cursor:default; }
 .node-toggle:hover { color:var(--text); background:var(--surface-3); }
 .node-toggle:focus-visible, .node-retry:focus-visible { outline:2px solid var(--accent-2); outline-offset:-2px; }
 .node-toggle.placeholder { visibility:hidden; }
-.tree-node > .node-select { flex:1; min-width:0; min-height:32px; padding:3px 1px; gap:3px; }
-.state-ball { width:8px; height:8px; border-radius:999px; flex-shrink:0; }
+.tree-node > .node-select { --state-size:8px; --selection-gap:3px; flex:1; min-width:0; min-height:32px; padding:3px 1px; gap:var(--selection-gap); }
+.state-ball { width:var(--state-size); height:var(--state-size); border-radius:999px; flex-shrink:0; }
 .state-ball.card-status-backlog { background:var(--card-status-backlog); border:1px solid var(--border-strong); }
 .state-ball.card-status-running { background:var(--card-status-running); }
 .state-ball.card-status-blocked { background:var(--card-status-blocked); }
@@ -164,6 +151,16 @@ const renderedTree = computed<RenderedNode[]>(() => {
 .node-retry { align-self:center; flex-shrink:0; border:1px solid var(--border); background:var(--surface-2); color:var(--text); border-radius:4px; cursor:pointer; font:inherit; font-size:.85em; padding:2px; }
 .node-stale { color:var(--warn); }
 .node-error { color:var(--danger); font-size:.85em; padding:2px 3px 4px calc(3px + var(--indent) + var(--disclosure-width) + var(--row-gap)); overflow-wrap:anywhere; }
+@container (max-width:165px) {
+  .shallow > .node-select { --title-reserve:min(calc(4.25 * var(--tree-font-size)), 55%); }
+  .shallow .node-title { min-width:var(--title-reserve); }
+  .shallow .node-kind { max-width:none; }
+  /* Prefer the path to the type, but leave room for the title, dot and three gaps. */
+  .shallow .node-path {
+    flex-shrink:0;
+    max-width:max(0px, calc(100% - var(--title-reserve) - var(--state-size) - 3 * var(--selection-gap)));
+  }
+}
 @container (max-width:10.3125rem) {
   .tree-list > li { --row-gap: 2px; }
   .tree-node:has(.node-retry) :is(.node-path, .node-kind) { display:none; }

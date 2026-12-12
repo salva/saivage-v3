@@ -666,13 +666,16 @@ nothing. Runtime refresh-failure retention is unchanged.
   keep focus on disclosure. When a branch read settles, the tree does not
   programmatically move or reclaim focus. A refresh can still remove a focused
   control if the newly accepted slice no longer includes its card.
-- Dense rows keep distinct depth indentation. The root has no branch mark,
-  first-level rows show one, and deeper rows show two. The marks distinguish
-  these three groups, not the exact depth of deeper rows. Titles that fit stay
-  on one line; as space tightens, the title takes priority over path and type
-  and can wrap to at most two lines. The selection button's accessible name and
-  native hover text retain the full title, mutable logical path when present,
-  and displayed type, even when the row clips or hides text.
+- Row and title starts step visibly inward from the root to the first level
+  and again to the second. Deeper levels use smaller increments. Ordinary tree
+  navigation does not require horizontal scrolling. Titles that fit stay on
+  one line; constrained titles can wrap to at most two lines. When a narrow
+  pane or larger text limits space, the row can clip or hide path and type as
+  needed to give the title priority rather than require panning. Disclosure
+  and Retry, when offered, remain separate controls from selection. The
+  selection button's accessible name and native hover text retain the full
+  title, mutable logical path when present, and displayed type, even when the
+  row clips or hides text.
 - Tree rows are color-only (owner decision 2026-09-25); lifecycle text remains
   available on selected-card surfaces, not repeated on every tree row. The
   cockpit provides no card title/state search or filter. Operator card/work
