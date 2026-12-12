@@ -775,6 +775,17 @@ brief editing on eligible inactive targets, but no public notices. This is
 accepted requirement amendment, not activation direction; deliberate custom grants
 may differ. Ordinary workspace capability does not bypass record admission.
 
+The shared Planner host in the default `classic-typed` profile ties added checks,
+proofs and approvals in child briefs and activation directions to actual
+requirements, authority boundaries, concrete effects or evidenced, proportionate
+risks. Preservation of unrelated work does not by itself call for an audit.
+At ordinary child handback, the owning Planner corrects an unnecessary
+Planner-added gate where it binds: in fresh activation direction if it is only
+in the direction, or through a permitted amendment if it is in the accepted
+brief. The correction does not bypass or waive the gate or treat it as passed.
+This is guidance in that profile's Planner host, not Analyst guidance, a
+cross-profile rule or runtime enforcement.
+
 Prepared Planner, Executor and Reviewer roles connect completion of the current
 node's work and required records to an explicit `emit_result` call with a supported
 outcome and concise summary. Successful edits and readiness prose are not handoff

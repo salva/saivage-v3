@@ -1417,6 +1417,16 @@ authority; genuine accepted constraints and independent assessment remain bindin
 and requirement changes still need their authorized owner. This creates no new
 authority, notification guarantee or runtime gate.
 
+In the default `classic-typed` profile, Planner guidance also ties added checks,
+proofs and approvals in child briefs and activation directions to actual
+requirements, authority boundaries, concrete effects or evidenced, proportionate
+risks. Leaving unrelated work untouched does not by itself require auditing it.
+At ordinary child handback, the owning Planner corrects an unnecessary
+Planner-added gate where it binds: in fresh activation direction if it is only
+in the direction, or through a permitted amendment if it is in the accepted
+brief. The correction does not bypass or waive the gate or treat it as passed.
+This additional guidance is specific to that Planner, not a runtime gate.
+
 In the source `classic` and `classic-typed` shared Planner roles, the project
 Planner owns ordinary whole-project technical, architectural, sequencing and
 tradeoff decisions. Apparent tension in directions calls for judgment about actual
