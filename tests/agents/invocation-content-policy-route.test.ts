@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
 import { NO_FRESHNESS_EFFECTS, type ObserveProviderWait } from '../../src/contracts/index.js';
@@ -35,6 +36,25 @@ function request(routePass: InvocationRequest['routePass']): InvocationRequest {
 }
 
 describe('content-policy route passes', () => {
+  it('reuses pinned Responses effort bytes on an overload retry', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const svc = service(new MemoryCandidateAvailability(), {
+      first: { transportProtocol: 'openai-responses', responsesReasoning: { effort: 'low' } },
+    });
+    const value = request({ kind: 'pinned-content-policy-retry', candidate: first });
+    value.modelParams.reasoningEffort = 'max';
+    const preflight = svc.preflightPinnedContentPolicyRequest(value);
+    if (preflight.kind !== 'admitted') throw new Error('Expected pinned plan');
+    expect(preflight.plan.request.body.reasoning).toEqual({ effort: 'max' });
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(Response.json({ error: { code: 'overloaded' } }, { status: 503 }))
+      .mockResolvedValueOnce(scriptedResponses('done'));
+    const completion = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, new AbortController().signal);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await completion;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.every(([, init]) => init!.body === preflight.plan.request.serializedBody)).toBe(true);
+  });
   it.each(['success', 'refusal', 'rate', 'context', 'auth', 'timeout'] as const)('retries only pinned overload on exact retained bytes, then %s settles without route leakage', async outcome => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();

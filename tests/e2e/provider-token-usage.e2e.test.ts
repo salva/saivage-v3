@@ -24,12 +24,13 @@ import { unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
 
 afterEach(() => { jest.restoreAllMocks(); });
 const expected = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110, cached_input_tokens: 40, reasoning_output_tokens: 5 };
 
 describe('scripted provider token usage through real invocation/publication and mounted HTTP', () => {
-  it.each(['chat', 'codex'] as const)('retains %s nested usage without raw metadata', async protocol => {
+  it.each(['chat', 'codex', 'responses'] as const)('retains %s nested usage without raw metadata', async protocol => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-provider-usage-'));
     const server = Fastify({ logger: false });
     const hub = new SyncHub(new LiveSyncSocket(), 10);
@@ -41,10 +42,11 @@ describe('scripted provider token usage through real invocation/publication and 
       const config = effectiveSaivageConfigSchema.parse({
         ...structuredClone(TEST_SAIVAGE_CONFIG),
         providers: { [provider]: { models: ['test-model'], baseUrl: 'https://scripted.invalid/v1', apiKey: protocol === 'codex' ? token : 'synthetic', capabilities: {
-          transportProtocol: protocol === 'codex' ? 'openai-codex-backend' : 'openai-chat-completions', toolsMode: 'native', exclusiveToolChoiceSupport: 'native', contextWindowTokens: 100000, maxOutputTokens: 10000,
+          transportProtocol: protocol === 'codex' ? 'openai-codex-backend' : protocol === 'responses' ? 'openai-responses' : 'openai-chat-completions', toolsMode: 'native', exclusiveToolChoiceSupport: 'native', contextWindowTokens: 100000, maxOutputTokens: 10000,
         } } },
         compaction: { ...structuredClone(TEST_SAIVAGE_CONFIG.compaction), summarizer_candidate: { provider, account: null, model: 'test-model' } },
       });
+      if (protocol === 'responses') config.models.routes.analyst!.reasoning_effort = 'xhigh';
       const registry = new ProviderRegistry(config);
       const workflows = bindRuntimeWorkflows(compileProjectWorkflows(config), new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
       const groups = new ManagedProcessGroupRegistry();
@@ -62,10 +64,11 @@ describe('scripted provider token usage through real invocation/publication and 
       const wire = protocol === 'chat'
         ? JSON.stringify({ choices: [{ message: { content: 'Scripted answer.' }, finish_reason: 'stop' }], usage })
         : [{ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Scripted answer.' }] } }, { type: 'response.completed', response: { id: 'synthetic-response', usage } }].map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
-      const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(wire, { status: 200 }));
+      const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected provider request'))
+        .mockResolvedValueOnce(protocol === 'responses' ? scriptedResponses('Scripted answer.', usage) : new Response(wire, { status: 200 }));
       await app.analystRuntime.submit({ userContent: 'Give a short answer without tools.' });
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(String(fetch.mock.calls[0]![1]!.body)).not.toContain('cached_input_tokens');
+      expect(String(fetch.mock.calls[0]![1]!.body).includes('cached_input_tokens')).toBe(false);
       const rows = readProviderExchangeEntries(root, app.analystSessionId);
       expect(rows).toHaveLength(1);
       expect(rows[0]!.data.payload).toMatchObject({ status: 'ok', token_usage: expected });
@@ -76,6 +79,13 @@ describe('scripted provider token usage through real invocation/publication and 
       expect(response.statusCode).toBe(200);
       const dto = AgentLlmExchangeResponseSchema.parse(response.json());
       expect(dto.exchange).toMatchObject({ status: 'ok', token_usage: expected });
+      if (protocol === 'responses') {
+        expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).reasoning).toEqual({ effort: 'xhigh' });
+        for (const exchange of [rows[0]!.data.payload, dto.exchange]) {
+          expect(exchange.request_params.reasoning_keys).toEqual(['effort']);
+          expect(JSON.stringify(exchange.request_params).includes('xhigh')).toBe(false);
+        }
+      }
       expect(response.body).not.toContain('unconsumed-private');
       expect(response.body).not.toContain('cache_write_tokens');
       expect(response.body).not.toContain('audio_tokens');

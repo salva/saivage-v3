@@ -8,6 +8,7 @@ import type {
   RecordDeclaration,
   DurablePromptDeclaration,
   SaivageConfig,
+  RouteReasoningEffort,
   StaticPromptDeclaration,
 } from '../../schemas/index.js';
 import { parseCardTypeName, type CardStatus, type CardTypeName } from '../../schemas/index.js';
@@ -121,7 +122,12 @@ type CompiledAgentContract = Readonly<{
   tools: readonly CompiledToolReference[];
   qualityTools?: Readonly<QualityToolBindings>;
   modelRoute: string;
-  model: Readonly<{ orderedModelIds: readonly string[]; temperature: number; maxTokens: number }>;
+  model: Readonly<{
+    orderedModelIds: readonly string[];
+    temperature: number;
+    reasoningEffort?: RouteReasoningEffort;
+    maxTokens: number;
+  }>;
   skills: boolean;
   session: 'global' | 'card';
 }>;
@@ -642,6 +648,7 @@ function compileAgents(config: SaivageConfig): ReadonlyMap<AgentName, CompiledAg
         model: Object.freeze({
           orderedModelIds: expandModelOrder(config, source.model_route),
           temperature: route.temperature,
+          ...(route.reasoning_effort === undefined ? {} : { reasoningEffort: route.reasoning_effort }),
           maxTokens: route.max_tokens,
         }),
         skills: source.skills,
@@ -1875,8 +1882,15 @@ export function bindRuntimeWorkflows(
       throw new Error(
         `Agent '${name}' model route '${participant.agent.modelRoute}' has no capability-compatible configured provider candidate.`,
       );
-    const capacities = candidates.flatMap((candidate) => {
+    const capacities = candidates.flatMap((candidate, index) => {
       const capabilities = registry.getEffectiveCapabilities(candidate);
+      if (
+        participant.agent.model.reasoningEffort !== undefined &&
+        capabilities.transportProtocol !== 'openai-responses'
+      )
+        throw new Error(
+          `Agent '${name}' model route '${participant.agent.modelRoute}' reasoning_effort requires openai-responses; candidate chain index ${index} uses ${capabilities.transportProtocol}.`,
+        );
       if (
         !Number.isInteger(capabilities.contextWindowTokens) ||
         capabilities.contextWindowTokens! <= 0 ||

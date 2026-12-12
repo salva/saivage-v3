@@ -294,6 +294,7 @@ describe('operator files and debug contract handlers', () => {
     expect(body.graphs.map((graph: { card_type: string }) => graph.card_type)).toEqual(['project', 'goal', 'architecture', 'code', 'test', 'doc', 'data', 'research', 'ops']);
     expect(body.graphs[0]).toEqual(expect.objectContaining({ entries: expect.arrayContaining([expect.objectContaining({ entry: 'STOPPED', node_id: 'recover' })]), terminals: [{ terminal: 'DONE' }, { terminal: 'BLOCKED' }, { terminal: 'FAILED' }] }));
     expect(body.graphs[0].nodes[0].execution.model.candidates[0]).toEqual({ provider: 'test', model: 'test-model' });
+    expect(body.graphs[0].nodes[0].execution.model).not.toHaveProperty('reasoning_effort');
     const keys = (value: unknown): string[] => value && typeof value === 'object' ? Object.entries(value).flatMap(([key, child]) => [key, ...keys(child)]) : [];
     expect(keys(body)).not.toEqual(expect.arrayContaining(['account', 'text', 'path']));
     expect(JSON.stringify(body)).not.toMatch(/\.saivage|contractDescription/i);

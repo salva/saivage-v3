@@ -16,7 +16,10 @@ const timestamp = '2026-10-07T12:00:00.000Z';
 const malicious = '</code><img src=x onerror="window.jsonInjected=true"><script>window.jsonInjected=true</script>&';
 const irregular = ` {\r\n\t"duplicate":1, "duplicate" : 2,\r\n "large":900719925474099312345, "minus":-0, "exp":1.2300e+04,\r\n "literal":${JSON.stringify(malicious)}, "escaped":"\\u263a", "ok":true, "empty":null\r\n }\t\n`;
 const inline = { revision: 3, ok: true, missing: null };
-const config = parseOperatorResponse('config.get', 200, { config: TEST_SAIVAGE_CONFIG, warnings: ['Synthetic saved-configuration warning.'] });
+const saved = structuredClone(TEST_SAIVAGE_CONFIG);
+saved.models.routes.planner!.reasoning_effort = 'xhigh';
+saved.providers.test!.capabilities!.transportProtocol = 'openai-responses';
+const config = parseOperatorResponse('config.get', 200, { config: saved, warnings: ['Synthetic saved-configuration warning.'] });
 const exchange = parseOperatorResponse('agents.llmExchange', 200, { session_id: session, exchange: {
   contract_id: 'executor.v1', contract_name: 'executor', transport: 'generic', provider: 'test', model: 'test-model',
   source_input_id: 'synthetic-input', attempt_index: 0,
@@ -330,6 +333,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     await page.goto('/system?section=configuration');
     const system = page.getByTestId('system-configuration');
     await expect(system.locator('.config-json')).toHaveAttribute('open', '');
+    await expect(system.locator('.code-block')).toContainText('"reasoning_effort": "xhigh"');
     await capture('system-config', system);
     await copy(page, system.locator('.code-block'), JSON.stringify(config.config, null, 2));
     // There is no current JSON-in-warning owner: record the actual warning surface

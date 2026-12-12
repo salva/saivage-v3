@@ -11,7 +11,7 @@ import type {
   CapabilityMatch,
   EffectiveProviderCapabilities,
 } from './provider-capabilities.js';
-import type { CandidateRequestPlan, LlmCompleteOptions } from './provider-request.js';
+import type { CandidateRequestPlan, LlmCompleteOptions, LlmModelParams } from './provider-request.js';
 import type { ProviderTurnFailure } from './provider-turn.js';
 import type { ProviderExchangeAttempt } from './provider-exchange.js';
 import type { InvocationRoutePass } from './prepared-invocation.js';
@@ -159,6 +159,7 @@ export type AdmittedExecutionBindings = Readonly<{
   terminalToolNamesSha256: string;
   capabilityRequest: Readonly<CapabilityRequest>;
   capabilityRequestSha256: string;
+  reasoningEffort?: LlmModelParams['reasoningEffort'];
   temperature: number;
   requestedCompletionTokens: number;
   contextUtilizationFraction: number | null;

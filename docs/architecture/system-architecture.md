@@ -352,6 +352,14 @@ capacity-eligible candidates without credential/network probes. External-only mo
 omits internal Analyst model binding, not its policy/index/evidence requirements
 or card participation. Invocation later binds scopes, not source configuration.
 
+Structural compilation freezes an optional `models.routes.<name>.reasoning_effort`
+as `CompiledAgentContract.model.reasoningEffort`. Saving the declaration does
+not bind it. At server startup, before counting capacity, binding checks the
+effective transport of **every** candidate the Router returned for an opted-in
+participant. A non-`openai-responses` member fails binding, even if it is a
+fallback or cannot contribute capacity. Binding never trims the chain to make
+the override work.
+
 ### Templates and prompt closure
 
 `config/system-templates/registry.ts` explicitly registers classic, classic-typed,
@@ -1735,6 +1743,15 @@ positive capacity, actual candidate admission uses its own. Prepared input suppl
 completion/utilization once, not modelParams fallback; summary uses same retained
 winning admission/hash through application boundary.
 
+Card, Analyst and Oversight invocations carry `reasoningEffort` alongside
+temperature, not in candidate identity, affinity or availability. Prepared
+compaction still owns the requested output. `buildCandidateRequest` refuses
+unsupported transports for an explicit override. The Responses adapter chooses
+the route's `{effort}` or, on omission, the candidate's `responsesReasoning`
+before serialization. Measurement, SHA-256 and dispatch therefore use the same
+body. Internal summaries use their own candidate defaults, never the agent's
+override, even for the same provider, account and model.
+
 InvocationService admits capability-compatible candidate membership once per
 projection in route order, without credentials/exchanges/availability changes.
 Incapable candidates neither trigger nor suppress size-fixable compaction.
@@ -1742,7 +1759,7 @@ ConversationLLMActor may do one local-exact compaction/readmission before primar
 I/O. Authoritative input-context failure suspends typed admitted execution; one
 compaction can rebuild only context-failed/nonexhausted retained members, retrying
 the failed member first. It never enumerates routes to reopen rejected/exhausted
-ones. Same input, captured blocks/tools/temperature and attempt continuity remain;
+ones. Same input, captured blocks, tools, temperature, optional effort and attempt continuity remain;
 only history changes, without reappending ingress/results. Later logical operation
 refreshes records. Second rejection/failed one local pass is final, no third pass.
 
@@ -2364,9 +2381,9 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 | `GET /api/control-actions` | Bounded Analyst action evidence. | `src/contracts/operator-api-config.ts:152` |
 | `GET /api/external-tool-calls` | Body-free settled external receipts. | `src/contracts/operator-api-config.ts:116` |
 | `GET /api/events` | Authenticated retained-event query. | `src/contracts/operator-api-events.ts:46` |
-| `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:340` |
-| `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:356` |
-| `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:321` |
+| `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:347` |
+| `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:363` |
+| `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:328` |
 | `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:456` |
 | `GET /api/mcp/tools` | Server/tool hierarchy. | `src/contracts/operator-api-mcp.ts:94` |
 | `POST /api/mcp/servers/:name/start` | Start/install/complete discovery. | `src/contracts/operator-api-mcp.ts:77` |
@@ -2402,9 +2419,9 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 <!-- saivage:internal-debug-routes:start -->
 | Route | Purpose | Source |
 |---|---|---|
-| `GET /api/debug/doctor` | Authenticated bounded card diagnostic. | `src/contracts/operator-api-files-debug.ts:406` |
-| `GET /api/debug/errors` | Explicit error projection. | `src/contracts/operator-api-files-debug.ts:382` |
-| `GET /api/debug/graphs` | Non-disclosing installed workflow projection. | `src/contracts/operator-api-files-debug.ts:394` |
+| `GET /api/debug/doctor` | Authenticated bounded card diagnostic. | `src/contracts/operator-api-files-debug.ts:413` |
+| `GET /api/debug/errors` | Explicit error projection. | `src/contracts/operator-api-files-debug.ts:389` |
+| `GET /api/debug/graphs` | Non-disclosing installed workflow projection. | `src/contracts/operator-api-files-debug.ts:401` |
 <!-- saivage:internal-debug-routes:end -->
 
 ### Agent tools
@@ -2494,93 +2511,93 @@ map. These are field inventories, not defaults or permission grants.
 <!-- saivage:config-schema:start -->
 | Section | Fields | Source |
 |---|---|---|
-| `top-level` | `agents,analyst_agent,card_types,compaction,git_workflow,mcpServers,models,oversight,providers,server` | `src/schemas/saivage-config.ts:596` |
-| `agents.entry` | `capabilities,model_route,prompt,quality_tools,session,skills` | `src/schemas/saivage-config.ts:529` |
-| `git_workflow.variant1` | `enabled,format_version` | `src/schemas/saivage-config.ts:260` |
-| `git_workflow.variant2` | `correction,delivery_branch,enabled,excluded_paths,format_version,integration,preservation,private_ref_namespace,review_bindings,source_roots` | `src/schemas/saivage-config.ts:262` |
-| `git_workflow.variant2.preservation` | `interrupted_rebase,source_checkpoint` | `src/schemas/saivage-config.ts:277` |
-| `git_workflow.variant2.correction` | `agent,correction_prompt,prompt` | `src/schemas/saivage-config.ts:283` |
-| `git_workflow.variant2.correction.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:201` |
-| `git_workflow.variant2.correction.correction_prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:204` |
-| `git_workflow.variant2.review_bindings.entry` | `approved_outcome,node` | `src/schemas/saivage-config.ts:292` |
-| `agents.entry.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:200` |
-| `models` | `equivalents,failover,profiles,routes` | `src/schemas/saivage-config.ts:42` |
-| `models.routes.entry` | `candidates,max_tokens,profile,temperature` | `src/schemas/saivage-config.ts:27` |
-| `models.profiles.entry` | `allowed,preferred` | `src/schemas/saivage-config.ts:9` |
-| `providers.entry` | `accounts,apiKey,authProfile,baseUrl,capabilities,modelCapabilities,models,priority` | `src/schemas/saivage-config.ts:83` |
-| `providers.entry.capabilities` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:52` |
+| `top-level` | `agents,analyst_agent,card_types,compaction,git_workflow,mcpServers,models,oversight,providers,server` | `src/schemas/saivage-config.ts:618` |
+| `agents.entry` | `capabilities,model_route,prompt,quality_tools,session,skills` | `src/schemas/saivage-config.ts:543` |
+| `git_workflow.variant1` | `enabled,format_version` | `src/schemas/saivage-config.ts:254` |
+| `git_workflow.variant2` | `correction,delivery_branch,enabled,excluded_paths,format_version,integration,preservation,private_ref_namespace,review_bindings,source_roots` | `src/schemas/saivage-config.ts:256` |
+| `git_workflow.variant2.preservation` | `interrupted_rebase,source_checkpoint` | `src/schemas/saivage-config.ts:271` |
+| `git_workflow.variant2.correction` | `agent,correction_prompt,prompt` | `src/schemas/saivage-config.ts:277` |
+| `git_workflow.variant2.correction.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:211` |
+| `git_workflow.variant2.correction.correction_prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `git_workflow.variant2.review_bindings.entry` | `approved_outcome,node` | `src/schemas/saivage-config.ts:286` |
+| `agents.entry.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:211` |
+| `models` | `equivalents,failover,profiles,routes` | `src/schemas/saivage-config.ts:43` |
+| `models.routes.entry` | `candidates,max_tokens,profile,reasoning_effort,temperature` | `src/schemas/saivage-config.ts:27` |
+| `models.profiles.entry` | `allowed,preferred` | `src/schemas/saivage-config.ts:13` |
+| `providers.entry` | `accounts,apiKey,authProfile,baseUrl,capabilities,modelCapabilities,models,priority` | `src/schemas/saivage-config.ts:84` |
+| `providers.entry.capabilities` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:53` |
 | `providers.entry.capabilities.responsesReasoning` | `effort` | `src/schemas/saivage-config.ts:61` |
-| `providers.entry.modelCapabilities.entry` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:52` |
+| `providers.entry.modelCapabilities.entry` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:53` |
 | `providers.entry.modelCapabilities.entry.responsesReasoning` | `effort` | `src/schemas/saivage-config.ts:61` |
-| `providers.entry.accounts.entry` | `apiKey,authProfile,baseUrl,capabilities,models,priority` | `src/schemas/saivage-config.ts:71` |
-| `providers.entry.accounts.entry.capabilities` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:52` |
+| `providers.entry.accounts.entry` | `apiKey,authProfile,baseUrl,capabilities,models,priority` | `src/schemas/saivage-config.ts:72` |
+| `providers.entry.accounts.entry.capabilities` | `contextWindowTokens,exclusiveToolChoiceSupport,imageInput,maxOutputTokens,quirks,responsesReasoning,toolsMode,transportProtocol` | `src/schemas/saivage-config.ts:53` |
 | `providers.entry.accounts.entry.capabilities.responsesReasoning` | `effort` | `src/schemas/saivage-config.ts:61` |
-| `server` | `host,port` | `src/schemas/saivage-config.ts:97` |
-| `compaction` | `context_utilization_fraction,enabled,snap,summarizer_candidate,tail_fraction,trigger_fraction` | `src/schemas/saivage-config.ts:112` |
-| `compaction.summarizer_candidate` | `account,model,provider` | `src/schemas/saivage-config.ts:104` |
-| `oversight` | `agent,enabled,interval_seconds` | `src/schemas/saivage-config.ts:126` |
-| `card_types.entry` | `permitted_child_types,records,workflow` | `src/schemas/saivage-config.ts:399` |
-| `card_types.entry.records.entry` | `bootstrap,format,initialization,schema` | `src/schemas/saivage-config.ts:382` |
-| `card_types.entry.records.entry.initialization` | `format_version,template` | `src/schemas/saivage-config.ts:388` |
-| `card_types.entry.workflow` | `after_activation_commit,entries,format_version,nodes,notification_recipient` | `src/schemas/saivage-config.ts:356` |
-| `card_types.entry.workflow.after_activation_commit` | `execution,statuses` | `src/schemas/saivage-config.ts:360` |
-| `card_types.entry.workflow.after_activation_commit.execution` | `action,config,contract_version,inputs,kind` | `src/schemas/saivage-config.ts:271` |
-| `card_types.entry.workflow.after_activation_commit.execution.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:252` |
-| `card_types.entry.workflow.after_activation_commit.execution.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:256` |
-| `card_types.entry.workflow.entries` | `BACKLOG,BLOCKED,CHANGED,STOPPED` | `src/schemas/saivage-config.ts:371` |
-| `card_types.entry.workflow.entries.BACKLOG` | `node,prompt` | `src/schemas/saivage-config.ts:218` |
-| `card_types.entry.workflow.entries.BACKLOG.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.entries.CHANGED` | `node,prompt` | `src/schemas/saivage-config.ts:218` |
-| `card_types.entry.workflow.entries.CHANGED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.entries.BLOCKED` | `node,prompt` | `src/schemas/saivage-config.ts:218` |
-| `card_types.entry.workflow.entries.BLOCKED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.entries.STOPPED` | `node,prompt` | `src/schemas/saivage-config.ts:224` |
-| `card_types.entry.workflow.entries.STOPPED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry` | `descendant_context,edges,execution,initialize_records,record_prompts,records,output_record` | `src/schemas/saivage-config.ts:321` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1` | `agent,correction_prompt,data_inputs,inputs,kind,prompt` | `src/schemas/saivage-config.ts:280` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:200` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.correction_prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant1` | `enum,type` | `src/schemas/saivage-config.ts:260` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant2` | `max,min,type` | `src/schemas/saivage-config.ts:262` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant3` | `type` | `src/schemas/saivage-config.ts:268` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant4` | `type` | `src/schemas/saivage-config.ts:269` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:252` |
-| `card_types.entry.workflow.nodes.entry.execution.variant1.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:256` |
-| `card_types.entry.workflow.nodes.entry.execution.variant2` | `action,config,contract_version,inputs,kind` | `src/schemas/saivage-config.ts:271` |
-| `card_types.entry.workflow.nodes.entry.execution.variant2.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:252` |
-| `card_types.entry.workflow.nodes.entry.execution.variant2.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:256` |
-| `card_types.entry.workflow.nodes.entry.record_prompts.item` | `presence,prompt,record,selection` | `src/schemas/saivage-config.ts:332` |
-| `card_types.entry.workflow.nodes.entry.record_prompts.item.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.records.entry` | `gate,mode` | `src/schemas/saivage-config.ts:344` |
-| `card_types.entry.workflow.nodes.entry.descendant_context` | `records,require_unchanged_until_accept` | `src/schemas/saivage-config.ts:350` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1` | `inputs,pending_notifications,prompt,target` | `src/schemas/saivage-config.ts:290` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant1` | `node` | `src/schemas/saivage-config.ts:235` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:237` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:232` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:244` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.inputs.entry` | `output` | `src/schemas/saivage-config.ts:258` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2` | `cases,otherwise` | `src/schemas/saivage-config.ts:301` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item` | `id,inputs,pending_notifications,prompt,target,when` | `src/schemas/saivage-config.ts:304` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant1` | `node` | `src/schemas/saivage-config.ts:235` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:237` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:232` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:244` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.inputs.entry` | `output` | `src/schemas/saivage-config.ts:258` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.when` | `field,op,value` | `src/schemas/saivage-config.ts:307` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise` | `inputs,pending_notifications,prompt,target` | `src/schemas/saivage-config.ts:290` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant1` | `node` | `src/schemas/saivage-config.ts:235` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:237` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:232` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:244` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:203` |
-| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.inputs.entry` | `output` | `src/schemas/saivage-config.ts:258` |
-| `mcpServers.entry.variant1` | `args,autostart,command,disabled,env,format_version,policy,transport` | `src/schemas/saivage-config.ts:200` |
-| `mcpServers.entry.variant1.policy` | `controllerCardId,exposure` | `src/schemas/saivage-config.ts:185` |
-| `mcpServers.entry.variant2` | `autostart,disabled,format_version,policy,transport,url` | `src/schemas/saivage-config.ts:200` |
-| `mcpServers.entry.variant2.policy` | `controllerCardId,exposure` | `src/schemas/saivage-config.ts:185` |
+| `server` | `host,port` | `src/schemas/saivage-config.ts:98` |
+| `compaction` | `context_utilization_fraction,enabled,snap,summarizer_candidate,tail_fraction,trigger_fraction` | `src/schemas/saivage-config.ts:113` |
+| `compaction.summarizer_candidate` | `account,model,provider` | `src/schemas/saivage-config.ts:105` |
+| `oversight` | `agent,enabled,interval_seconds` | `src/schemas/saivage-config.ts:127` |
+| `card_types.entry` | `permitted_child_types,records,workflow` | `src/schemas/saivage-config.ts:499` |
+| `card_types.entry.records.entry` | `bootstrap,format,initialization,schema` | `src/schemas/saivage-config.ts:482` |
+| `card_types.entry.records.entry.initialization` | `format_version,template` | `src/schemas/saivage-config.ts:488` |
+| `card_types.entry.workflow` | `after_activation_commit,entries,format_version,nodes,notification_recipient` | `src/schemas/saivage-config.ts:456` |
+| `card_types.entry.workflow.after_activation_commit` | `execution,statuses` | `src/schemas/saivage-config.ts:460` |
+| `card_types.entry.workflow.after_activation_commit.execution` | `action,config,contract_version,inputs,kind` | `src/schemas/saivage-config.ts:371` |
+| `card_types.entry.workflow.after_activation_commit.execution.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:352` |
+| `card_types.entry.workflow.after_activation_commit.execution.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:356` |
+| `card_types.entry.workflow.entries` | `BACKLOG,BLOCKED,CHANGED,STOPPED` | `src/schemas/saivage-config.ts:471` |
+| `card_types.entry.workflow.entries.BACKLOG` | `node,prompt` | `src/schemas/saivage-config.ts:229` |
+| `card_types.entry.workflow.entries.BACKLOG.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.entries.CHANGED` | `node,prompt` | `src/schemas/saivage-config.ts:229` |
+| `card_types.entry.workflow.entries.CHANGED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.entries.BLOCKED` | `node,prompt` | `src/schemas/saivage-config.ts:229` |
+| `card_types.entry.workflow.entries.BLOCKED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.entries.STOPPED` | `node,prompt` | `src/schemas/saivage-config.ts:324` |
+| `card_types.entry.workflow.entries.STOPPED.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry` | `descendant_context,edges,execution,initialize_records,record_prompts,records,output_record` | `src/schemas/saivage-config.ts:421` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1` | `agent,correction_prompt,data_inputs,inputs,kind,prompt` | `src/schemas/saivage-config.ts:380` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.prompt` | `compactable,reference` | `src/schemas/saivage-config.ts:211` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.correction_prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant1` | `enum,type` | `src/schemas/saivage-config.ts:360` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant2` | `max,min,type` | `src/schemas/saivage-config.ts:362` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant3` | `type` | `src/schemas/saivage-config.ts:368` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.data_inputs.entry.variant4` | `type` | `src/schemas/saivage-config.ts:369` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:352` |
+| `card_types.entry.workflow.nodes.entry.execution.variant1.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:356` |
+| `card_types.entry.workflow.nodes.entry.execution.variant2` | `action,config,contract_version,inputs,kind` | `src/schemas/saivage-config.ts:371` |
+| `card_types.entry.workflow.nodes.entry.execution.variant2.inputs.entry.variant1` | `literal` | `src/schemas/saivage-config.ts:352` |
+| `card_types.entry.workflow.nodes.entry.execution.variant2.inputs.entry.variant2` | `source` | `src/schemas/saivage-config.ts:356` |
+| `card_types.entry.workflow.nodes.entry.record_prompts.item` | `presence,prompt,record,selection` | `src/schemas/saivage-config.ts:432` |
+| `card_types.entry.workflow.nodes.entry.record_prompts.item.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.records.entry` | `gate,mode` | `src/schemas/saivage-config.ts:445` |
+| `card_types.entry.workflow.nodes.entry.descendant_context` | `records,require_unchanged_until_accept` | `src/schemas/saivage-config.ts:450` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1` | `inputs,pending_notifications,prompt,target` | `src/schemas/saivage-config.ts:390` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant1` | `node` | `src/schemas/saivage-config.ts:335` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:337` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:332` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:344` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant1.inputs.entry` | `output` | `src/schemas/saivage-config.ts:358` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2` | `cases,otherwise` | `src/schemas/saivage-config.ts:401` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item` | `id,inputs,pending_notifications,prompt,target,when` | `src/schemas/saivage-config.ts:404` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant1` | `node` | `src/schemas/saivage-config.ts:335` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:337` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:332` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:344` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.inputs.entry` | `output` | `src/schemas/saivage-config.ts:358` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.cases.item.when` | `field,op,value` | `src/schemas/saivage-config.ts:407` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise` | `inputs,pending_notifications,prompt,target` | `src/schemas/saivage-config.ts:390` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant1` | `node` | `src/schemas/saivage-config.ts:335` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant2` | `export_records,promote,terminal` | `src/schemas/saivage-config.ts:337` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.target.variant2.promote.variant2` | `latest_node` | `src/schemas/saivage-config.ts:332` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.pending_notifications` | `node,prompt` | `src/schemas/saivage-config.ts:344` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.pending_notifications.prompt` | `compactable,compaction_key,reference` | `src/schemas/saivage-config.ts:214` |
+| `card_types.entry.workflow.nodes.entry.edges.entry.variant2.otherwise.inputs.entry` | `output` | `src/schemas/saivage-config.ts:358` |
+| `mcpServers.entry.variant1` | `args,autostart,command,disabled,env,format_version,policy,transport` | `src/schemas/saivage-config.ts:202` |
+| `mcpServers.entry.variant1.policy` | `controllerCardId,exposure` | `src/schemas/saivage-config.ts:188` |
+| `mcpServers.entry.variant2` | `autostart,disabled,format_version,policy,transport,url` | `src/schemas/saivage-config.ts:203` |
+| `mcpServers.entry.variant2.policy` | `controllerCardId,exposure` | `src/schemas/saivage-config.ts:188` |
 <!-- saivage:config-schema:end -->

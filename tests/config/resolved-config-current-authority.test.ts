@@ -18,6 +18,31 @@ const missingRouteMessage =
   "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.";
 
 describe('restart-only resolved configuration authority',()=>{
+  it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)('compiles %s structurally for direct and profile routes', reasoning_effort => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.models.routes.analyst!.reasoning_effort = reasoning_effort;
+    config.models.profiles.selected = { preferred: ['test-model'], allowed: [] };
+    config.models.routes.selected = { profile: 'selected', temperature: 0, max_tokens: 200, reasoning_effort };
+    const authority = createTestConfigAuthority(root(), { config });
+    const current = authority.loadEffective();
+    expect(current.workflows.analyst.model.reasoningEffort).toBe(reasoning_effort);
+    expect(Object.isFrozen(current.workflows.analyst.model)).toBe(true);
+    expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'selected' }))
+      .toMatchObject({ success: true, requires_restart: true });
+    expect(current.workflows.analyst.modelRoute).toBe('analyst');
+    expect(authority.loadEffective().workflows.analyst.model.reasoningEffort).toBe(reasoning_effort);
+  });
+
+  it.each([
+    ...['minimal', 'none', 'HIGH', ' low', 'private-value', '', null, 1, false, { effort: 'low' }]
+      .map(reasoning_effort => ({ reasoning_effort })),
+    { reasoningEffort: 'high' }, { variant: 'max' }, { reasoning: { effort: 'low' } },
+  ])('refuses invalid route input without echoing dynamic values (%#)', extra => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    Object.assign(config.models.routes.analyst!, extra);
+    expect(() => createTestConfigAuthority(root(), { config }).loadEffective())
+      .toThrow(/^Configuration validation failed: models\/routes: [a-z_]+\.$/);
+  });
   it.each([
     ['providers: {test: {apiKey: inert-value, apiKey: inert-value}}\n', /^Configuration YAML syntax invalid at line 1, column \d+\.$/],
     ['server: {}\n---\nproviders: {}\n', /^Configuration YAML syntax invalid at line 2, column \d+\.$/],

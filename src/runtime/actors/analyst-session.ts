@@ -10,6 +10,7 @@ import {
   PublicationOutcomeUnknownError,
   LocalExactAdmissionError,
   type Candidate,
+  type LlmModelParams,
   type CapabilityRequest,
   type ToolResult,
   type RestartCapability,
@@ -178,7 +179,7 @@ export class AnalystWorkspaceContextBudgetError extends Error {
 export class AnalystSession {
   readonly #sessionId: GlobalConversationSessionId;
   readonly #agentName: import('../../schemas/index.js').AgentName;
-  readonly #modelParams: Readonly<{ temperature: number; maxTokens: number }>;
+  readonly #modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
   readonly #capabilityRequest: CapabilityRequest;
   readonly #candidateChain: readonly Candidate[];
   readonly #routeUsableInputTokens: number;
@@ -201,7 +202,7 @@ export class AnalystSession {
   constructor(input: {
     sessionId: GlobalConversationSessionId;
     agentName: import('../../schemas/index.js').AgentName;
-    modelParams: Readonly<{ temperature: number; maxTokens: number }>;
+    modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
     capabilityRequest: CapabilityRequest;
     candidateChain: readonly Candidate[];
     routeUsableInputTokens: number;
@@ -605,7 +606,10 @@ export class AnalystSession {
       tools,
       compiledToolContracts,
       terminalToolNames: [],
-      modelParams: { temperature: this.#modelParams.temperature },
+      modelParams: {
+        temperature: this.#modelParams.temperature,
+        reasoningEffort: this.#modelParams.reasoningEffort,
+      },
       preparedCompaction,
       preparedContext: buildPreparedInvocationContext({
         instructionText: systemPrompt,

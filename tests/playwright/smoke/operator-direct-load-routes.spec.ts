@@ -565,6 +565,7 @@ test('authenticated System workflows select exact routes in place without intera
   await expect(pressedRoutes).toHaveCount(0);
   await expect(summary).toHaveText('Selected: red node');
   expect(await selectedJson()).toEqual(codeGraph.nodes[0]);
+  expect((await selectedJson()).execution.model.reasoning_effort).toBe('high');
 
   const green = diagram.getByRole('button', { name: /^green node, agent executor/ });
   const refactor = diagram.getByRole('button', { name: /^refactor node, agent executor/ });

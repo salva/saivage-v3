@@ -40,6 +40,24 @@ const preservedReadAndBoundedWriteExports = [
 ] as const;
 
 describe('operator API client contracts after S06 mutation removal', () => {
+  it('uses shared route effort validation for installed global declarations', async () => {
+    const response = (reasoning_effort?: string) => new Response(JSON.stringify({
+      graphs: [],
+      global_agents: [{
+        agent_name: 'analyst', session: { scope: 'global', identity: 'agent:analyst:global' },
+        prompt: { source: 'bundled-shared', declaration: { reference: 'analyst', compactable: true } },
+        model: { route: 'analyst', candidates: [], temperature: 0.2, max_tokens: 200, reasoning_effort },
+        skills: false, capabilities: { format_version: 3, grants: [] },
+      }],
+    }));
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(response('max'))
+      .mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(response('minimal')));
+    expect((await client.getDebugGraphs()).global_agents[0]!.model.reasoning_effort).toBe('max');
+    expect((await client.getDebugGraphs()).global_agents[0]!.model).not.toHaveProperty('reasoning_effort');
+    await expect(client.getDebugGraphs()).rejects.toThrow();
+  });
   it('fetches bounded image blobs with bearer headers and exact locators, retaining typed failures and abort', async () => {
     window.localStorage.setItem('saivage_api_token', 'synthetic-image-token');
     const fetch = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } }));

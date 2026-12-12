@@ -125,6 +125,8 @@ const inspectedEdges: RouteFixtureEdge[] = [
   { ...debugGraphs.graphs[0]!.edges[1]!, source_node_id: 'red' },
 ];
 const baseCodeGraph = debugGraphs.graphs[0]!;
+const executor = baseCodeGraph.nodes[0]!.execution;
+if (executor.kind !== 'agent') throw new Error('Expected executor fixture');
 export const workflowRouteDebugGraphs = parseOperatorResponse('debug.graphs', 200, {
   global_agents: debugGraphs.global_agents,
   graphs: [{
@@ -132,6 +134,7 @@ export const workflowRouteDebugGraphs = parseOperatorResponse('debug.graphs', 20
     entries: baseCodeGraph.entries.map((entry) => ({ ...entry, node_id: 'red' })),
     nodes: ['red', 'green', 'refactor'].map((node_id) => ({
       ...baseCodeGraph.nodes[0]!,
+      execution: { ...executor, model: { ...executor.model, reasoning_effort: 'high' } },
       node_id,
       outcomes: [...new Set(inspectedEdges.filter((edge) => edge.source_node_id === node_id && !edge.runtime_owned).map((edge) => edge.outcome))],
     })),

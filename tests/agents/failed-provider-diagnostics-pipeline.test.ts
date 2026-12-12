@@ -775,7 +775,7 @@ describe('failed diagnostics through real invocation owners', () => {
         ] },
         tools: [],
         terminalToolNames: [],
-        modelParams: { temperature: 0, maxTokens: 100 },
+        modelParams: { temperature: 0, maxTokens: 100, reasoningEffort: protocol === 'openai-responses' ? 'xhigh' : undefined },
         capabilityRequest: {},
         routePass: { kind: 'pinned-content-policy-retry', candidate: selected },
       });
@@ -843,6 +843,8 @@ describe('failed diagnostics through real invocation owners', () => {
           ordered: [2, 1],
         });
       if (protocol === 'openai-responses') {
+        expect(raw.reasoning).toEqual({ effort: 'xhigh' });
+        expect(stored.reasoning).toEqual(raw.reasoning);
         expect(submitted).toContain('private-encrypted-replay');
         expect(submitted).toContain('private-native-reference');
         expect(JSON.stringify(f.dumps())).not.toContain('private-encrypted-replay');

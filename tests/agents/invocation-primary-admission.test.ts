@@ -20,6 +20,8 @@ import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../h
 import { initProjectTree } from '../helpers/canonical-project.js';
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { projectProviderExchange } from '../../src/agents/provider-exchange-outbound.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
+import { createHash } from 'node:crypto';
 
 const A: Candidate = { provider: 'cand-a', account: null, model: 'model-a' };
 const B: Candidate = { provider: 'cand-b', account: null, model: 'model-b' };
@@ -65,6 +67,56 @@ function service(candidates: readonly Candidate[], overrides: Record<string, Sai
 }
 
 describe('ordinary primary-request local admission', () => {
+  it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)('measures, admits and sends exact %s Responses bytes', async reasoningEffort => {
+    const expected = `{"include":["reasoning.encrypted_content"],"input":[],"instructions":"system","max_output_tokens":2000,"model":"model-a","reasoning":{"effort":"${reasoningEffort}"},"store":false,"stream":false}`;
+    const hash = createHash('sha256').update(expected).digest('hex');
+    const estimate = Math.ceil(Buffer.byteLength(expected) / 4);
+    const { preparedCompaction: _prepared, ...common } = request([A]);
+    const invocation: InvocationRequest = {
+      ...common, tools: [], capabilityRequest: {}, contextUtilizationFraction: 1,
+      modelParams: { temperature: 0.4, maxTokens: 2000, reasoningEffort },
+    };
+    const configured = (contextWindowTokens: number) => service([A], {
+      'cand-a': { transportProtocol: 'openai-responses', contextWindowTokens },
+    });
+    const short = configured(estimate + 1999);
+    expect(short.preparePrimaryRequestAdmission(invocation).candidates[0]).toMatchObject({
+      kind: 'projection_too_large', estimatedInputTokens: estimate, usableInputTokens: estimate - 1,
+    });
+    const without = structuredClone(invocation);
+    delete without.modelParams.reasoningEffort;
+    expect(short.preparePrimaryRequestAdmission(without).kind).toBe('admitted');
+    const svc = configured(estimate + 2000);
+    const admission = svc.preparePrimaryRequestAdmission(invocation);
+    if (admission.kind !== 'admitted' || admission.candidates[0]?.kind !== 'admitted') throw new Error('Expected exact fit');
+    const plan = admission.candidates[0].plan.request;
+    expect(plan.serializedBody === expected).toBe(true);
+    expect(plan.requestHash).toBe(hash);
+    expect(plan.estimatedWireInputTokens).toBe(estimate);
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(scriptedResponses('done'));
+    await svc.executeAdmittedWithRecovery(admission);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![1]!.body === expected).toBe(true);
+  });
+
+  it('does not downgrade or retry a plain unsupported-effort rejection', async () => {
+    const svc = service([A, B], {
+      'cand-a': { transportProtocol: 'openai-responses' },
+      'cand-b': { transportProtocol: 'openai-responses' },
+    });
+    const value = request([A, B]);
+    value.modelParams.reasoningEffort = 'max';
+    const admission = svc.preparePrimaryRequestAdmission(value);
+    if (admission.kind !== 'admitted') throw new Error('Expected admission');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Unsupported reasoning.effort', param: 'reasoning.effort' } }, { status: 400 }));
+    await expect(svc.executeAdmittedWithRecovery(admission)).rejects.toMatchObject({
+      candidate: A, originalFailure: { failure: { kind: 'provider_protocol_error' } },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).reasoning).toEqual({ effort: 'max' });
+  });
   it.each([
     ['gpt-6.2-sol', false], ['gpt-6.2-sol', true],
     ['gpt-6.2-astra', false], ['gpt-6.2-astra', true],

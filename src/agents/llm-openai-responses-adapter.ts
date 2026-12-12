@@ -27,7 +27,9 @@ interface OpenAIResponsesRequest {
   tools?: readonly WireToolDefinitionCodex[];
   tool_choice?: 'auto';
   parallel_tool_calls?: false;
-  reasoning?: { effort?: 'minimal' | 'low' | 'medium' | 'high' };
+  reasoning?: EffectiveProviderCapabilities['responsesReasoning'] | {
+    effort: NonNullable<LlmCompleteOptions['reasoningEffort']>;
+  };
 }
 export const openAIResponsesAdapter: LlmProtocolAdapter = {
   credentialRequirement: 'openai_responses_api_key',
@@ -134,6 +136,7 @@ function buildOpenAIResponsesRequest(
     body.tool_choice = opts.tool_choice;
     body.parallel_tool_calls = false;
   }
-  if (capabilities?.responsesReasoning) body.reasoning = capabilities.responsesReasoning;
+  if (opts.reasoningEffort !== undefined) body.reasoning = { effort: opts.reasoningEffort };
+  else if (capabilities?.responsesReasoning) body.reasoning = capabilities.responsesReasoning;
   return body;
 }

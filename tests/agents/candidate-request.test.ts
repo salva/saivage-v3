@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
 import { buildCandidateRequest } from '../../src/agents/candidate-request.js';
+import { ProviderRegistry } from '../../src/agents/provider.js';
+import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { canonicalJson } from '../../src/schemas/index.js';
 import type { EffectiveProviderCapabilities } from '../../src/contracts/index.js';
 import type { AgentMessage } from '../../src/schemas/index.js';
@@ -74,6 +76,43 @@ const replayCases = [
 ];
 
 describe('candidate request admission artifact', () => {
+  it.each(['openai-chat-completions', 'openai-codex-backend'] as const)('rejects explicit effort at use on %s', protocol => {
+    const args = { ...base, capabilities: capabilities(protocol), adapter: selectLlmProtocolAdapter(protocol) };
+    expect(() => buildCandidateRequest({ ...args, options: { ...options, reasoningEffort: 'max' } }))
+      .toThrow('reasoning_effort requires openai-responses');
+    const plain = buildCandidateRequest(args);
+    const inherited = buildCandidateRequest({
+      ...args, capabilities: { ...args.capabilities, responsesReasoning: { effort: 'high' } },
+    });
+    expect(inherited.request.serializedBody === plain.request.serializedBody).toBe(true);
+  });
+
+  it('chooses whole effective defaults without mutating capabilities or replay/tool content', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.providers.test = {
+      models: ['model', 'overridden', 'masked'],
+      capabilities: { transportProtocol: 'openai-responses', responsesReasoning: { effort: 'minimal' } },
+      accounts: { named: { capabilities: { responsesReasoning: { effort: 'medium' } } } },
+      modelCapabilities: {
+        overridden: { responsesReasoning: { effort: 'high' } },
+        masked: { responsesReasoning: {} },
+      },
+    };
+    const registry = new ProviderRegistry(config);
+    for (const [model, account, expected] of [
+      ['model', null, { effort: 'minimal' }], ['model', 'named', { effort: 'medium' }],
+      ['overridden', 'named', { effort: 'high' }], ['masked', 'named', {}],
+    ] as const) {
+      const candidate = { ...base.candidate, model, account };
+      const effective = registry.getEffectiveCapabilities(candidate);
+      const args = { ...base, candidate, capabilities: effective, adapter: selectLlmProtocolAdapter('openai-responses') };
+      const override = buildCandidateRequest({ ...args, options: { ...options, reasoningEffort: 'max' } });
+      expect(effective.responsesReasoning).toEqual(expected);
+      const plain = buildCandidateRequest(args);
+      expect(plain.request.body.reasoning).toEqual(expected);
+      expect(override.request.serializedBody === canonicalJson({ ...plain.request.body, reasoning: { effort: 'max' } })).toBe(true);
+    }
+  });
   const nativeSentinel = 'synthetic-native-workspace-private';
   const rejectedUrl = `https://reader:${nativeSentinel}@example.test/?q=${nativeSentinel}`;
   const admittedUrl = 'project:///space%20%2A%3F%23%25.txt';

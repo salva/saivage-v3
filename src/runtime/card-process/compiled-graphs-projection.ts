@@ -56,6 +56,9 @@ export function projectCompiledGraphs(workflows: CompiledRuntimeWorkflows): Debu
               ? []
               : binding.candidateChain.map(({ provider, model }) => ({ provider, model })),
           temperature: agent.model.temperature,
+          ...(agent.model.reasoningEffort === undefined
+            ? {}
+            : { reasoning_effort: agent.model.reasoningEffort }),
           max_tokens: agent.model.maxTokens,
         },
         skills: agent.skills,
@@ -114,6 +117,9 @@ export function projectCompiledGraphs(workflows: CompiledRuntimeWorkflows): Debu
                   model,
                 })),
                 temperature: execution.agent.model.temperature,
+                ...(execution.agent.model.reasoningEffort === undefined
+                  ? {}
+                  : { reasoning_effort: execution.agent.model.reasoningEffort }),
                 max_tokens: execution.agent.model.maxTokens,
               },
               skills: execution.agent.skills,

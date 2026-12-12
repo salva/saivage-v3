@@ -7,7 +7,7 @@ import type {
   PreparedCompaction,
   InvocationRoutePass,
 } from '../../contracts/index.js';
-import type { CapabilityRequest } from '../../contracts/index.js';
+import type { CapabilityRequest, LlmModelParams } from '../../contracts/index.js';
 import type { ContextBlock, ValidatedConversation } from '../../contracts/index.js';
 import type { AgentMessage } from '../../schemas/index.js';
 
@@ -43,12 +43,12 @@ export type LlmInvocationInput = LlmInvocationInputBase &
     | {
         preparedCompaction: PreparedCompaction;
         preparedContext: PreparedInvocationContext;
-        modelParams: { temperature: number; maxTokens?: never };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens?: never };
       }
     | {
         preparedCompaction?: never;
         preparedContext?: never;
-        modelParams: { temperature: number; maxTokens: number };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number };
       }
   );
 

@@ -1,3 +1,4 @@
+import type { RouteReasoningEffort } from '../schemas/index.js';
 import type { Candidate } from './provider-candidate.js';
 import type { EffectiveProviderCapabilities } from './provider-capabilities.js';
 import type { CapabilityRequest } from './provider-capabilities.js';
@@ -16,6 +17,7 @@ interface BuiltCandidateRequest {
 
 export interface LlmModelParams {
   temperature: number;
+  reasoningEffort?: RouteReasoningEffort;
   max_tokens: number;
 }
 

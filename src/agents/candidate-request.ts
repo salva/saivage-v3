@@ -35,6 +35,11 @@ export function buildCandidateRequest(args: {
   options: LlmCompleteOptions;
 }): CandidateRequestPlan {
   assertProviderConversationSourceRows(args.providerConversation);
+  if (
+    args.options.reasoningEffort !== undefined &&
+    args.capabilities.transportProtocol !== 'openai-responses'
+  )
+    throw new Error('reasoning_effort requires openai-responses.');
   const emittedImages: ImageDescriptor[] = [];
   const body = args.adapter.buildRequestBody({
     candidate: args.candidate,

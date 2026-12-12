@@ -29,6 +29,9 @@ describe('OpenAI Responses request shape', () => {
     const options: LlmCompleteOptions = { providerSessionId: 'synthetic-provider-session', inputId: 'next', temperature: 0, max_tokens: 100, contract_id: 'c', contractName: 'contract', terminalToolOffered: [], tools: [], tool_choice: 'auto' };
     for (const candidate of [RESPONSES_A, { ...RESPONSES_A, model: 'other-model' }, RESPONSES_B]) {
       const body = ADAPTER.buildRequestBody({ candidate, capabilities: CAPABILITIES, systemPrompt: 'sys', providerConversation: { sourceSessionId: MSG.session_id, messages: rows }, options });
+      const overridden = ADAPTER.buildRequestBody({ candidate, capabilities: CAPABILITIES, systemPrompt: 'sys', providerConversation: { sourceSessionId: MSG.session_id, messages: rows }, options: { ...options, reasoningEffort: 'xhigh' } });
+      expect(overridden.input).toEqual(body.input);
+      expect(overridden.reasoning).toEqual({ effort: 'xhigh' });
       expect(body.input).toEqual([...(candidate.account === 'a' ? output : output.slice(1)), { type: 'function_call_output', call_id: rows[2]!.tool_call_id, output: rows[2]!.content }]);
       expect(JSON.stringify(body)).not.toContain('producer_account_id');
       expect(JSON.stringify(rows)).toBe(original);
@@ -129,6 +132,8 @@ describe('OpenAI Responses request shape', () => {
     );
 
     expect(sentBody?.stream).toBe(false);
+    expect(sentBody?.reasoning).toBeUndefined();
+    expect(completion.provider_exchanges[0]!.request_params.reasoning_keys).toEqual([]);
     expect(sentHeaders?.has('Accept')).toBe(false);
     expect(completion.result).toEqual({ kind: 'message', content: 'done', usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } });
     expect(completion.provider_private_context).toEqual({ kind: 'openai_responses', producer_account_id: responsesProducerAccountId(CANDIDATE), source_input_id: 'input-json', provider: 'openai', model: 'gpt-5.6', output });

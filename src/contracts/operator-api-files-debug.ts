@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { agentCapabilitiesSchema } from '../schemas/index.js';
+import { agentCapabilitiesSchema, routeReasoningEffortSchema } from '../schemas/index.js';
 import {
   agentNameSchema,
   cardIdSchema,
@@ -156,6 +156,7 @@ const DebugGraphModelSchema = z
       z.object({ provider: z.string().min(1), model: z.string().min(1) }).strict(),
     ),
     temperature: z.number(),
+    reasoning_effort: routeReasoningEffortSchema.optional(),
     max_tokens: z.number().int().positive(),
   })
   .strict();

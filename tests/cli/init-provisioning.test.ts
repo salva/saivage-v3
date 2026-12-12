@@ -40,6 +40,7 @@ describe('init provisioning before-effects admission', () => {
     expect(config.card_types).toEqual(typed.card_types);
     expect(config.models).toEqual(typed.models);
     expect(config.models.routes.planner).toEqual(freshPlanner);
+    for (const route of Object.values(config.models.routes)) expect(route).not.toHaveProperty('reasoning_effort');
     expect(config.compaction.summarizer_candidate).toEqual(typed.compaction.summarizer_candidate);
     expect(config.providers).toEqual({});
     expect(config.git_workflow?.enabled??false).toBe(false);

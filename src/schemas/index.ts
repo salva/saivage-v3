@@ -175,6 +175,8 @@ export {
 } from './outbound-card-version-change.js';
 export {
   effectiveSaivageConfigSchema,
+  routeReasoningEffortSchema,
+  type RouteReasoningEffort,
   outboundEffectiveSaivageConfigSchema,
   saivageConfigSchema,
   type SystemTemplateName,

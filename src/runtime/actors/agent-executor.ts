@@ -688,7 +688,10 @@ export class AgentExecutor {
       tools,
       compiledToolContracts,
       terminalToolNames: [TERMINAL_RESULT_TOOL_NAME],
-      modelParams: { temperature: binding.contract.model.temperature },
+      modelParams: {
+        temperature: binding.contract.model.temperature,
+        reasoningEffort: binding.contract.model.reasoningEffort,
+      },
       preparedCompaction,
       preparedContext,
       capabilityRequest: binding.capabilityRequest,

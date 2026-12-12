@@ -6,6 +6,18 @@ import { buildProviderRoutingReadModel } from '../../src/agents/provider-routing
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 
 describe('provider routing read model', () => {
+  it('reports the candidate default independently of caller route effort', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.providers.test!.capabilities!.transportProtocol = 'openai-responses';
+    config.providers.test!.capabilities!.responsesReasoning = { effort: 'minimal' };
+    const read = () => buildProviderRoutingReadModel({
+      registry: new ProviderRegistry(config), availability: new MemoryCandidateAvailability(),
+    });
+    const before = read();
+    config.models.routes.analyst!.reasoning_effort = 'max';
+    expect(read()).toEqual(before);
+    expect(before.providers.test!.capabilitiesByModel['test-model']!.responsesReasoning).toEqual({ effort: 'minimal' });
+  });
   it('projects ordered effective capabilities and exact recorded availability variants without transport URLs', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.providers = {

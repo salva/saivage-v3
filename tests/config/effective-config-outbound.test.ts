@@ -49,9 +49,12 @@ describe('effective config outbound boundary', () => {
         },
       },
     });
+    input.models.routes.analyst!.reasoning_effort = 'medium';
     const before = structuredClone(input);
 
     const projected: OutboundEffectiveSaivageConfig = projectEffectiveConfigForOutbound(input);
+    expect(projected.models.routes.analyst!.reasoning_effort).toBe('medium');
+    expect(projected.models.routes.planner).not.toHaveProperty('reasoning_effort');
 
     expect(projected).toEqual({
       ...before,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentName, CardTypeName, GlobalConversationSessionId } from '../../schemas/index.js';
-import type { Candidate } from '../../contracts/index.js';
+import type { Candidate, LlmModelParams } from '../../contracts/index.js';
 import type { CapabilityRequest } from '../../contracts/index.js';
 import {
   buildGlobalAgentIngressRows,
@@ -53,7 +53,7 @@ export class OversightSession {
   readonly #llm: ConversationLLMActor;
   readonly #conversations: ConversationFileContext;
   readonly #promptTemplates: PromptTemplateRegistry;
-  readonly #modelParams: Readonly<{ temperature: number; maxTokens: number }>;
+  readonly #modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
   readonly #capabilityRequest: CapabilityRequest;
   readonly #candidateChain: readonly Candidate[];
   readonly #routeUsableInputTokens: number;
@@ -71,7 +71,7 @@ export class OversightSession {
     provider: LLMProviderPort;
     conversations: ConversationFileContext;
     promptTemplates: PromptTemplateRegistry;
-    modelParams: Readonly<{ temperature: number; maxTokens: number }>;
+    modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
     capabilityRequest: CapabilityRequest;
     candidateChain: readonly Candidate[];
     routeUsableInputTokens: number;
@@ -173,7 +173,10 @@ export class OversightSession {
         tools,
         compiledToolContracts,
         terminalToolNames: [],
-        modelParams: { temperature: this.#modelParams.temperature },
+        modelParams: {
+          temperature: this.#modelParams.temperature,
+          reasoningEffort: this.#modelParams.reasoningEffort,
+        },
         preparedCompaction,
         preparedContext: buildPreparedInvocationContext({
           instructionText: systemPrompt,

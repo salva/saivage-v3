@@ -225,6 +225,9 @@ describe('provider exchange publication security projection', () => {
       expect(projected.model).toBe('rt_model');
     }
     expect(cases[2]!.request_params).toMatchObject({ include: ['tok_include'], reasoning_keys: ['sk-reasoning'] });
+    expect(() => projectProviderExchangeForPublication({
+      ...cases[2]!, attempt_index: 2, request_params: { ...cases[2]!.request_params, reasoning_effort: 'max' },
+    }, noOutputs)).toThrow(/unrecognized key/i);
     expect(JSON.stringify(cases.map((attempt, attempt_index) => projectProviderExchangeForPublication({ ...attempt, attempt_index }, noOutputs)))).not.toContain(OUTBOUND_RAW_MARKER);
 
     expect(() => projectProviderExchangeForPublication({

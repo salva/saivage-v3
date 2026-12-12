@@ -5,6 +5,12 @@ import { type EffectiveProviderCapabilities } from '../../src/contracts/index.js
 import { providerCapabilitySchema } from '../../src/schemas/saivage-config.js';
 
 describe('provider capability axes', () => {
+  it('keeps the capability vocabulary independent from route effort', () => {
+    for (const effort of ['minimal', 'low', 'medium', 'high'])
+      expect(providerCapabilitySchema.safeParse({ responsesReasoning: { effort } }).success).toBe(true);
+    for (const effort of ['xhigh', 'max', 'none', null])
+      expect(providerCapabilitySchema.safeParse({ responsesReasoning: { effort } }).success).toBe(false);
+  });
   it('built-in providers expose only the current capability axes', () => {
     const removedKeys = new Set(['toolCalls', 'toolChoice', 'responseShape', 'envelopeMode', 'responseFormat', 'streaming']);
     for (const [providerId, capsRaw] of Object.entries(BUILT_IN_PROVIDER_CAPABILITIES)) {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { canonicalValueSha256 } from '../../src/schemas/index.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +79,51 @@ function withMessages(value: InvocationRequest, contents: readonly string[]): In
 }
 
 describe('ordinary admitted execution immutable-membership recovery', () => {
+  it.each([undefined, 'xhigh'] as const)('binds effort (%s) before compacted retry and admitted failover', async effort => {
+    jest.useFakeTimers({ now: 0 });
+    const projectRoot = mkdtempSync(join(tmpdir(), 'effort-recovery-'));
+    roots.push(projectRoot);
+    const svc = new InvocationService({
+      projectRoot, freshness: NO_FRESHNESS_EFFECTS, candidateAvailability: new MemoryCandidateAvailability(),
+      registry: invocationProviderRegistry([A, B], {
+        'cand-a': { transportProtocol: 'openai-responses', responsesReasoning: { effort: 'low' } },
+        'cand-b': { transportProtocol: 'openai-responses', responsesReasoning: { effort: 'high' } },
+      }),
+    });
+    const value = request([A, B]);
+    if (effort) value.modelParams.reasoningEffort = effort;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(Response.json({ error: { code: 'context_length_exceeded', param: 'input' } }, { status: 400 }))
+      .mockResolvedValueOnce(serverUnavailable())
+      .mockResolvedValueOnce(scriptedResponses('done'));
+    const suspension = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+      () => { throw new Error('Expected suspension'); },
+      (error: unknown) => {
+        if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
+        return error.suspension;
+      },
+    );
+    for (const changed of effort ? [undefined, 'max'] as const : ['max'] as const) {
+      const drift = compacted(structuredClone(value));
+      if (changed) drift.modelParams.reasoningEffort = changed;
+      else delete drift.modelParams.reasoningEffort;
+      expect(() => svc.prepareAdmittedRecovery({ suspension, request: drift })).toThrow(/reasoningEffort/);
+    }
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const recovery = svc.prepareAdmittedRecovery({ suspension, request: compacted(value) });
+    expect(recovery.mandatoryFirstIdentity).toEqual(A);
+    expect(recovery.plans.map(({ plan }) => plan.candidate)).toEqual([A, B]);
+    const completion = svc.resumeAdmittedExecution(recovery);
+    await jest.advanceTimersByTimeAsync(0);
+    await completion;
+    const bodies = fetch.mock.calls.map(([, init]) => String(init!.body));
+    expect(bodies.map(raw => {
+      const body = JSON.parse(raw);
+      return [body.model, body.reasoning.effort];
+    })).toEqual([['model-a', effort ?? 'low'], ['model-a', effort ?? 'low'], ['model-b', effort ?? 'high']]);
+    expect(bodies[0] !== bodies[1]).toBe(true);
+    expect(recovery.plans.every(({ plan }, index) => plan.request.serializedBody === bodies[index + 1])).toBe(true);
+  });
   it('distinguishes the unattempted rate-limited member from the context-failed and untried members', async () => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();

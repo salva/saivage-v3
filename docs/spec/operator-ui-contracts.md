@@ -1535,6 +1535,13 @@ changes appear only after server restart. The adjacent **Route key** states: “
 are installed possibilities, not observed transitions. Lines show connections; the
 key selects exact routes.”
 
+Compare **Configuration** JSON (the freshly read saved route) with **Installed
+workflows** JSON (the startup model for a global or card agent). Each shows
+`reasoning_effort` only if declared in its own source. They can differ until
+restart. Omission does not rule out a capability default. Neither view reports
+what a provider honored. **Provider availability** is route-independent;
+Responses exchange metadata lists `reasoning_keys`, not the effort value.
+
 - The named SVG group shows directional connections. Alternatives with the same
   directed source and target share an arrow; reverse directions remain separate.
   Strokes are not selection targets. The legend distinguishes long-dashed cycle,

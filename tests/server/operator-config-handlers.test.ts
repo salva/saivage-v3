@@ -50,6 +50,7 @@ describe('config.get outbound projection', () => {
     const diagnostics = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      config.models.routes.planner!.reasoning_effort = 'xhigh';
       config.providers.test!.apiKey = '${SYNTHETIC_VALUE}${MISSING_VALUE}${ghp_SyntheticWarningName123}${github_pat_SyntheticWarningName123}${AKIA1234567890ABCDEF}';
       const handlers = buildConfigOperatorContractHandlers({
         projectRoot: root,
@@ -61,6 +62,9 @@ describe('config.get outbound projection', () => {
       const response = handlers['config.get']({} as never);
       if (response instanceof Promise) throw new Error('config.get unexpectedly returned a Promise');
       const parsed = ConfigGetResponseSchema.parse(response.body);
+      expect(parsed.config.models.routes.planner!.reasoning_effort).toBe('xhigh');
+      Object.assign(parsed.config.models.routes.planner!, { reasoning_effort: 'minimal' });
+      expect(ConfigGetResponseSchema.safeParse(parsed).success).toBe(false);
       expect(parsed.warnings).toEqual([
         "Environment variable 'MISSING_VALUE' is not set.",
         "Environment variable 'ghp_SyntheticWarningName123' is not set.",

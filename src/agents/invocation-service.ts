@@ -4,7 +4,7 @@ import {
   type AgentName,
   type ConversationSessionId,
 } from '../schemas/index.js';
-import type { FreshnessEffects } from '../contracts/index.js';
+import type { FreshnessEffects, LlmModelParams } from '../contracts/index.js';
 import { buildLlmOptions } from './llm-options-factory.js';
 import {
   candidatesEqual,
@@ -96,12 +96,12 @@ export type InvocationRequest = InvocationRequestBase &
     | {
         preparedCompaction: PreparedCompaction;
         contextUtilizationFraction?: never;
-        modelParams: { temperature: number; maxTokens?: never };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens?: never };
       }
     | {
         preparedCompaction?: never;
         contextUtilizationFraction?: number;
-        modelParams: { temperature: number; maxTokens: number };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number };
       }
   );
 
@@ -601,7 +601,11 @@ export class InvocationService {
       request.agentName,
       request.tools,
       request.terminalToolNames,
-      { temperature: request.modelParams.temperature, max_tokens: outputTokens },
+      {
+        temperature: request.modelParams.temperature,
+        reasoningEffort: request.modelParams.reasoningEffort,
+        max_tokens: outputTokens,
+      },
       undefined,
       request.inputId,
       { projectRoot: this.projectRoot, sessionId: request.sessionId },
@@ -1197,6 +1201,7 @@ function executionBindings(
     capabilityRequest,
     capabilityRequestSha256: capabilityHash,
     temperature: request.modelParams.temperature,
+    reasoningEffort: request.modelParams.reasoningEffort,
     requestedCompletionTokens,
     contextUtilizationFraction: contextUtilizationFractionOf(request),
     preparedCompactionSha256: canonicalValueSha256(request.preparedCompaction ?? null),
@@ -1217,6 +1222,7 @@ function assertBindingsUnchanged(
     'terminalToolNamesSha256',
     'capabilityRequestSha256',
     'temperature',
+    'reasoningEffort',
     'requestedCompletionTokens',
     'contextUtilizationFraction',
     'preparedCompactionSha256',

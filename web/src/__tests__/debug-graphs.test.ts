@@ -25,6 +25,25 @@ const globalAgent:DebugGlobalAgent={agent_name:'analyst',session:{scope:'global'
 describe('Debug Graphs', () => {
   beforeEach(() => { setActivePinia(createPinia()); vi.clearAllMocks(); });
 
+  it('renders only the installed effort declarations for global and card agents', () => {
+    const installed = DebugGraphsResponseSchema.parse({ global_agents: [globalAgent], graphs: [graph] });
+    const selected = installed.graphs[0]!;
+    const execution = selected.nodes[0]!.execution;
+    if (execution.kind !== 'agent') throw new Error('Expected agent fixture');
+    execution.model.reasoning_effort = 'xhigh';
+    installed.global_agents[0]!.model.reasoning_effort = 'low';
+    const parsed = DebugGraphsResponseSchema.parse(installed);
+    const panel = mount(GraphsPanel, { props: {
+      graphs: parsed.graphs, globalAgents: parsed.global_agents, graphsLoading: false, graphsRefreshing: false,
+      graphsError: null, graphsRefreshError: null, selectedGraphCardType: 'goal', selectedGraph: parsed.graphs[0]!,
+    } });
+    expect(panel.get('[data-testid="debug-global-agents"] pre').text()).toContain('"reasoning_effort": "low"');
+    const diagram = mount(DebugGraphDiagram, { props: { graph: selected } });
+    expect(diagram.get('.graph-details > pre').text()).toContain('"reasoning_effort": "xhigh"');
+    Object.assign(execution.model, { reasoning_effort: 'minimal' });
+    expect(DebugGraphsResponseSchema.safeParse(installed).success).toBe(false);
+  });
+
   it('owns initial and retained refresh state independently', async () => {
     api.getDebugGraphs.mockResolvedValueOnce({ global_agents:[globalAgent],graphs: [graph] });
     const store = useDebugStore();
@@ -65,6 +84,7 @@ describe('Debug Graphs', () => {
     expect(global.text()).toContain('Selected global agents');
     expect(global.text()).toContain('"agent_name": "analyst"');
     expect(global.text()).toContain('"compactable": false');
+    expect(global.text()).not.toContain('reasoning_effort');
     expect(global.text()).not.toMatch(/prompt body|\.saivage|"path"/i);
     expect(global.get('pre').element.textContent).toBe(JSON.stringify(globalAgent, null, 2));
     expect(global.find('.json-token-key').exists()).toBe(true);

@@ -64,6 +64,14 @@ directories are not assigned invented versions or certified by this table. Files
 current/history wrappers are projections, not durable families. Existing unversioned
 inputs are not retrofitted.
 
+Relative to `7450aa74`, `src/schemas/saivage-config.ts` adds optional
+`models.routes.<name>.reasoning_effort` to unversioned operator YAML. Existing
+inputs need no conversion. Generated state, exchange evidence and versioned
+workflow contracts are unchanged. The older strict schema rejects the key;
+before a separately authorized rollback, omit it from the stopped installation's
+input and match server and web assets. Reverting code cannot undo provider costs,
+published history or prior startup effects.
+
 ## Find historical source evidence
 
 | Family or adoption question | Evidence |

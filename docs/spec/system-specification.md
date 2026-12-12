@@ -3117,6 +3117,12 @@ Authenticated `GET /api/workflows/:cardType/presentation` (`workflows.presentati
 
 Authenticated `GET /api/debug/graphs` returns one strict graph projection for each canonical card type in canonical order.
 Its sole source is the immutable runtime workflow artifact compiled and bound during startup: the handler reads no configuration, prompt file, or runtime-state file.
+Global and card-agent model projections include `reasoning_effort` only when the
+compiled route declares it. This includes the external-only Analyst declaration
+with empty candidates. The field is neither an inherited capability nor a
+record of an attempt. In contrast, `GET /api/config`, `show_config` and the
+selected configuration preview expose the fresh saved declaration with their
+usual omissions and redaction.
 The response includes selected global agents separately, with exact session identity, safe static declaration/source, model route/candidates, skills and tools. Card graphs expose notification recipient, children, record/initializer definitions, lifecycle entries, discriminated agent/action nodes, requirements, descendant context, outcome/case routes, cycles, terminal exports/promotion and all three terminals. Only agent nodes expose safe prompts, model routes/candidates (no accounts), tools and record capabilities. Actions expose exact operation/version/provider, never fake agent bindings or private configuration. Configured routes retain semantic outcome, route ID, nullable typed test, `runtime_owned:false` and `condition:default|pending_notifications`. Runtime terminal edges use `execution:failed|execution:blocked`, `runtime_owned:true`, default condition and terminal targets. Runtime `notification:interrupt` edges target STOPPED's configured agent node, not a terminal; they expose its safe entry declaration, empty exports and null promotion. Runtime terminal edges have null prompt, empty exports and null promotion. Prompt declarations expose reference/compactable/legal optional compaction_key, never bodies/paths. Projection comes from startup compilation, not runtime history.
 Prompt bodies and paths, credentials, auth profiles, provider accounts/secrets, MCP schemas/descriptions, and mutable workflow position are not part of the contract.
 The complete response is validated before egress.
@@ -3134,7 +3140,11 @@ Valid historical rows, including rows whose actor is `planner`, remain readable 
 
 Agent identity is configuration-defined.
 Each `agents.<name>.model_route` references one `models.routes` entry; temperature and maximum output tokens belong to that route.
-Routes select either direct candidates or one profile.
+Routes select either direct candidates or one profile. Both forms accept optional
+`reasoning_effort`: exactly `low`, `medium`, `high`, `xhigh` or `max`, with no
+default, coercion or disable value. Agents sharing a route share the override;
+different routes can request different levels from the same candidate. All six
+fresh bundles omit it.
 Skill targets are exact configured names and require the target agent's declared skill capability.
 No role enum or role-indexed routing remains.
 
@@ -3201,19 +3211,35 @@ The composition projector is the singular primary selection and ordering owner. 
 The resulting request-only provider-item union contains either an intact canonical row or synthetic context text with role, exact content, origin, and block identity. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
 Transport wire encoding may differ per protocol, but provider adapters place the rendered static instruction exactly once at the protocol instruction position, map the ordered provider items directly, and project tools only from the compiled contracts. Chat uses ordinary ordered messages; Responses and Codex use equivalent ordered input messages rather than concatenating dynamic or historical system context into the static instruction.
 
-For the bundled `gpt-6.3-astra` Planner request, public Responses sends
+For the bundled `gpt-6.3-astra` Planner parameters, public Responses encodes
 `stream: false` and `max_output_tokens: 4096` without `temperature`. Codex
 streams and omits both temperature and the output-limit field. Generic Chat
 sends `temperature: 0.7` and `max_tokens: 4096`. The local output budget
-applies on all three transports.
+applies on all three transports. These are request field rules, not a guarantee
+that a bundled turn can be encoded: the Responses mapper rejects `record_prompt`
+rows.
 
-Public Responses forwards the effective `responsesReasoning` object unchanged
-as request `reasoning` when configured. Its optional `effort` accepts `minimal`,
-`low`, `medium` or `high` in Saivage configuration. The
+On every primary attempt, `openai-responses` encodes an explicit route level
+as `reasoning: {effort: <level>}` instead of the candidate's capability object.
+Otherwise it forwards the effective `responsesReasoning` object unchanged,
+including `{}`, or omits `reasoning` if absent. The capability's optional
+`effort` accepts only `minimal`, `low`, `medium` or `high`. The
 [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
 recommends switching from `minimal` to `low` when migrating to those models.
 Saivage does not perform that substitution or guarantee remote acceptance or
 results.
+
+OpenAI's [reasoning guide](https://developers.openai.com/api/docs/guides/reasoning.md#reasoning-effort)
+and [GPT-6.3 Astra model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra.md)
+document the five fixed levels for Astra and nested `reasoning.effort` on
+Responses (2026-12-12). OpenAI's Chat field `reasoning_effort` does not
+qualify generic Chat gateways, and the OAuth Codex backend is a separate
+protocol. Neither Saivage adapter maps the override; both ignore the capability
+object. Operators must qualify each model, account and endpoint with the actual
+tools, limits and other request fields. Even a successful gateway response does
+not prove the level was honored. An unsupported-parameter HTTP 400 without
+stronger evidence is terminal `provider_protocol_error`, not grounds to
+retry with reduced or omitted effort.
 
 **Codex owner-session affinity.**
 
@@ -3702,6 +3728,12 @@ index/history or startup settlement. Binding uses the same immutable Registry
 snapshot as candidate admission and performs no credential, availability, auth or
 network probe.
 
+For a participant declaring `reasoning_effort`, every member of the resulting
+capability-compatible chain must use `openai-responses`. Binding checks effective
+protocols before numeric capacity exclusions. Even a later Chat or Codex fallback
+that contributes no capacity fails startup; binding never prunes it. Structural
+save and offline init do not perform this check.
+
 ### Self-contained successor and protected context
 
 Compaction replaces one validated current conversation projection with a strictly smaller known-published successor and never rewrites an append-only body.
@@ -3904,6 +3936,15 @@ After valid completion the parser returns finalized tools before the latest mess
 
 ### Local request admission and authoritative recovery
 
+Primary admission, local readmission, pinned content-policy preflight and
+authoritative recovery build the reasoning choice before measuring fit and
+hashing the canonical bytes sent. Continuations, retries and admitted failover
+retain the route override. Recovery rejects adding, removing or changing it
+before retry. It changes neither candidate identity nor private replay rights.
+Internal summary measurement and dispatch use the fixed candidate's own defaults
+even for the same tuple, with temperature parameter 0 and a 2,000-token output
+budget. The primary override never applies to summaries.
+
 Ordinary primary execution uses one exact local admission state machine.
 `InvocationService.preparePrimaryRequestAdmission()` walks one ordinary route pass once: for every candidate in configured chain order it resolves effective capabilities, calls the pure `supportsCapabilityRequest()` exactly once against the one immutable known `CapabilityRequest`, and builds/canonical-serializes exactly one immutable request plan per projection; each candidate then receives exactly one verdict after capability, declared-limit, positive usable-input, and exact-size classification are all known.
 `admitted` requires conjunctively capability support, declared context/output limits, candidate output capacity, positive usable input, and exact estimated input no greater than that candidate's `floor(U*C)-O` ceiling. Explicit prepared or unprepared U is authoritative; only absence uses .80, irrespective of request purpose.
@@ -4019,6 +4060,7 @@ Analyst primary and continuation calls use the selected configured global Analys
 Every settled provider attempt passes through a provider-exchange-specific publication projection immediately before final schema validation and append to its canonical owner's evidence stream. Publication explicitly supplies the canonical owner session and primary or internal-summary purpose; the latter derives its unchanged internal evidence ID from that owner. Only successful primary publication emits the canonical-session exchange freshness hint.
 It preserves exact contract/provider/model/account, transport, source-input, attempt/status/time, response, finish-reason, token, terminal-tool, and assistant-output identities.
 Request parameters are one closed transport variant: `generic` has the common endpoint/`POST`/stream/tool-count members plus numeric temperature and max tokens; `codex` has only the common members; `openai-responses` adds optional max-output/store/include and exact reasoning-key values.
+Responses `reasoning_keys` records keys (`["effort"]` or `[]`), not the effort level or its source.
 The HTTP(S) endpoint preserves scheme, host, port, and path while replacing nonempty userinfo, redacting the query as a whole, and removing the fragment.
 Error name and numeric status remain exact; only error message is classified prose.
 Unknown transport members and invalid endpoints fail rather than entering generic recursion.

@@ -415,13 +415,16 @@ describe('OversightSession owned check settlement', () => {
       sessionId: 'agent:oversight:global',
       agentName: 'oversight',
       surface: { agentName: 'oversight', tools: new Map(), providers: [] },
-      provider: scriptedAdmissionProvider(async () => finalMessage()),
+      provider: scriptedAdmissionProvider(async input => {
+        expect(input.modelParams).toStrictEqual({ temperature: 0.2, reasoningEffort: 'high' });
+        return finalMessage();
+      }),
       conversations: {
         projectRoot: root,
         changes: { conversationChanged() {}, agentMembershipChanged() {} },
       },
       promptTemplates: { render } as never,
-      modelParams: { temperature: 0.2, maxTokens: 1000 },
+      modelParams: { temperature: 0.2, maxTokens: 1000, reasoningEffort: 'high' },
       capabilityRequest: { requiresTools: false, requiresExclusiveToolChoice: true },
       candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
       routeUsableInputTokens: 80_000,

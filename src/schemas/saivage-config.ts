@@ -22,10 +22,13 @@ const modelEquivalentsSchema = z.array(z.array(z.string()));
 const namedIdentifierSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 export const systemTemplateNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 const outcomeIdentifierSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
+export const routeReasoningEffortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export type RouteReasoningEffort = z.infer<typeof routeReasoningEffortSchema>;
 const modelRouteSchema = z
   .object({
     candidates: z.array(z.string().min(1)).min(1).optional(),
     profile: namedIdentifierSchema.optional(),
+    reasoning_effort: routeReasoningEffortSchema.optional(),
     temperature: z.number().min(0).max(2),
     max_tokens: z.number().int().positive(),
   })

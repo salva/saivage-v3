@@ -55,6 +55,23 @@ Healthy readiness cannot certify unconsumed history, established empty publicati
 parents, identity adoption or productive execution. Doctor's `issues_found` is a
 bounded ordinary cards-read diagnostic, not repair or global certification.
 
+### Locate a reasoning effort failure
+
+- **Structural rejection:** Check `models.routes.<name>.reasoning_effort` in
+  the selected input. Use exactly `low`, `medium`, `high`, `xhigh` or `max`,
+  or omit the key. `minimal` is a capability value only. A successful save or
+  offline init does not test the candidate chain.
+- **Startup binding refusal:** Use the reported agent, route, zero-based
+  candidate chain index and protocol. Check account and model overrides and
+  later alternatives, even those with insufficient capacity. Use an entirely
+  `openai-responses` chain or omit the override. Reconcile while stopped;
+  canonical admission and initial publication can precede this refusal.
+- **Remote rejection:** For an unsupported-parameter HTTP 400 without stronger
+  evidence, expect terminal `provider_protocol_error`, not a downgraded retry.
+  Check the actual endpoint, account and model against the tools, output limit
+  and requested level. If the route omits effort, check `responsesReasoning`.
+  Keep diagnostics redacted. A gateway can also ignore the field on success.
+
 ## Unauthorized UI or API
 
 First distinguish reachability from authentication. If the browser cannot reach

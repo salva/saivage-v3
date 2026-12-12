@@ -221,6 +221,37 @@ Image-bearing sessions need compatible primary **and summary** candidates,
 including when retained images outlast the tool that produced them. Chat never
 admits images, and Saivage does not automatically switch transports.
 
+### Request different reasoning levels from one model
+
+Use separate routes if Planner and Reviewer need different effort. This
+**custom excerpt** assumes their `model_route` values are `planner` and
+`reviewer` and both resolve to the same qualified `openai-responses` account
+and model. It replaces Reviewer's `review` profile selection. None of the six
+bundles sets `reasoning_effort`.
+
+```yaml
+models:
+  routes:
+    planner: { candidates: [gpt-6.3-astra], reasoning_effort: high, temperature: 0.7, max_tokens: 4096 }
+    reviewer: { candidates: [gpt-6.3-astra], reasoning_effort: low, temperature: 0.2, max_tokens: 4096 }
+```
+
+This illustrates request settings, not a working bundled workflow or an
+end-to-end model qualification. The Responses mapper rejects `record_prompt`
+rows. A synthetic card turn without optional `record_prompts` does not establish
+support for turns that include them.
+
+Before opting in, qualify **every** serving account, model and endpoint,
+including equivalents and fallbacks, for the chosen level with the actual
+tools and output limit. A mixed transport chain blocks startup. Higher effort
+can cost more, take longer and leave less of `max_tokens` for visible output;
+Saivage reserves no extra tokens. Check the summary candidate independently.
+
+For an authorized change, reconcile just the intended routes in the selected
+configuration while the service is stopped. Preserve the other routes and
+profiles. Use matching server and web assets and verify **Installed workflows**
+after the separately authorized restart. Saving alone does not rebind agents.
+
 ## Select agents, tools and skills
 
 Start from the generated agent declaration; edit its exact capability grants rather

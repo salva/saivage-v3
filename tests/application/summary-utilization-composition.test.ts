@@ -7,6 +7,7 @@ import * as invocationProviders from '../../src/application/invocation-service-p
 import type { InvocationService } from '../../src/agents/invocation-service.js';
 import type { AdmittedSummaryRequest } from '../../src/runtime/runtime-api.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
 
 // ESM export instrumentation only: observe the real packed object and forward
 // every call to the actual production implementation. Packing/estimation and
@@ -34,7 +35,7 @@ jest.unstable_mockModule('../../src/application/invocation-service-provider.js',
 const { createRuntimeApplication } = await import('../../src/application/runtime-composition.js');
 const { ProviderRegistry } = await import('../../src/agents/provider.js');
 const { ModelRouter } = await import('../../src/agents/model-router.js');
-const { bindRuntimeWorkflows } = await import('../../src/runtime/card-process/card-process-config.js');
+const { bindRuntimeWorkflows, compileProjectWorkflows } = await import('../../src/runtime/card-process/card-process-config.js');
 const { ManagedProcessGroupRegistry } = await import('../../src/runtime/managed-process-group-registry.js');
 const { ProcessRunner } = await import('../../src/runtime/process-runner.js');
 const { CardService } = await import('../../src/cards/card-service.js');
@@ -54,6 +55,77 @@ afterEach(() => {
 });
 
 describe('configured summary utilization through production composition', () => {
+  it.each([undefined, 'minimal'] as const)('isolates same-tuple Responses summaries (default %s)', async effort => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'summary-effort-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.models.routes.analyst!.reasoning_effort = 'xhigh';
+    config.compaction.tail_fraction = 0;
+    config.providers.test = {
+      models: ['test-model'], apiKey: 'synthetic', baseUrl: 'https://scripted.invalid',
+      capabilities: {
+        transportProtocol: 'openai-responses', toolsMode: 'native', exclusiveToolChoiceSupport: 'parallel_off',
+        contextWindowTokens: 30_000, maxOutputTokens: 10_000,
+        ...(effort ? { responsesReasoning: { effort } } : {}),
+      },
+    };
+    const registry = new ProviderRegistry(config);
+    const workflows = bindRuntimeWorkflows(compileProjectWorkflows(config), new ModelRouter(registry), registry,
+      config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+    const processes = new ManagedProcessGroupRegistry();
+    const freshness = { runtimeChanged: jest.fn(), cardProjectionChanged: jest.fn(), agentMembershipChanged: jest.fn(), conversationChanged: jest.fn(), llmExchangeChanged: jest.fn() };
+    const sent: string[] = [];
+    const primary: unknown[] = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url) !== 'https://scripted.invalid/v1/responses') throw new Error('Unexpected endpoint');
+      const bytes = String(init!.body);
+      const body = JSON.parse(bytes);
+      if (body.model !== 'test-model') throw new Error('Unexpected model');
+      if (body.tools) primary.push(body.reasoning);
+      else sent.push(bytes);
+      return scriptedResponses(body.tools ? 'done' : 'compact history');
+    });
+    const app = createRuntimeApplication({
+      assertWorkGcEntryIdle() {}, assertWorkGcReady() {}, analystStartup: { mode: 'internal' },
+      externalProjectIdentityDigest: null, onExternalAnalystOwnerFailure(error) { throw error; },
+      projectRoot, processIdentity: { pid: 42, startedAt: '2026-10-01T00:00:00.000Z' },
+      config, workflows, providerRegistry: registry, configAuthority: createTestConfigAuthority(projectRoot, { config }),
+      cardStore: new CardService(projectRoot, workflows, freshness), freshness,
+      processRunner: new ProcessRunner(projectRoot, processes, testApplicationFatalPort),
+      runtimeProcessRootScope: processes.createContainerScope(processes.rootScope, 'runtime'),
+      analystProcessRootScope: processes.createContainerScope(processes.rootScope, 'analyst'),
+      mcpToolInvocation: unusedMcpToolInvocation, restartCapability: { available: false },
+      fatalPort: testApplicationFatalPort, onOversightOwnerFailure(error) { throw error; },
+      analystSessionId: 'agent:analyst:global',
+    });
+    try {
+      await app.analystRuntime.submit({ userContent: 'source material '.repeat(14_000) });
+      expect(primary).toEqual([{ effort: 'xhigh' }]);
+      expect(sent.length).toBeGreaterThan(1);
+      expect(admissions.length).toBe(sent.length);
+      expect(packedRequests.length).toBe(sent.length);
+      for (const [index, bytes] of sent.entries()) {
+        const packed = packedRequests[index]!;
+        const admission = admissions[index]!;
+        const verdict = admission.candidates[0]!;
+        if (verdict.kind !== 'admitted') throw new Error('Missing summary plan');
+        expect(admission.bindings.temperature).toBe(0);
+        expect(admission.bindings.reasoningEffort).toBeUndefined();
+        const body = JSON.parse(bytes);
+        expect(body.max_output_tokens).toBe(2000);
+        expect(body.reasoning).toEqual(effort ? { effort } : undefined);
+        expect(bytes === packed.serializedRequest && bytes === verdict.plan.request.serializedBody).toBe(true);
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        expect(hash).toBe(packed.requestSha256);
+        expect(hash).toBe(verdict.plan.request.requestHash);
+        expect(packed.estimatedInputTokens).toBe(Math.ceil(Buffer.byteLength(bytes) / 4));
+        expect(verdict.plan.request.estimatedWireInputTokens).toBe(packed.estimatedInputTokens);
+      }
+    } finally {
+      await app.cleanupAnalystForApplicationStop();
+    }
+  });
   it('retains Codex summary-owner identity from production probes through exact admission and split sends', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'summary-codex-affinity-'));
     roots.push(projectRoot);

@@ -482,8 +482,11 @@ and its named quirk; `github-copilot` supplies its auth-profile quirk.
 Chat never admits image requests, even with `imageInput: true`. Local declarations
 do not certify remote behavior or credential validity.
 
-Public Responses sends the effective `responsesReasoning` object as `reasoning`
-without rewriting it. The [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
+Without a route override, public Responses sends the first defined
+`responsesReasoning` object from `modelCapabilities[model]`, account, provider,
+then built-in/global defaults as `reasoning`. The whole object wins: `{}` masks
+a lower effort and is sent as `{}`. No object means no `reasoning` field.
+Chat and Codex ignore this capability. The [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
 recommends `low` when migrating from `minimal`; accepting `minimal` in the
 configuration schema does not mean a remote service accepts it.
 
@@ -498,6 +501,7 @@ profiles are separate inputs, not a YAML object to paste into docs or logs.
 | `models.routes` | Required map | Named route declarations |
 | `routes.<name>.candidates` | One of candidates/profile | Nonempty list of nonempty IDs; compiler rejects duplicate route candidates |
 | `routes.<name>.profile` | One of candidates/profile | Existing named profile with nonempty resolved model list |
+| `routes.<name>.reasoning_effort` | Optional, no default | Direct or profile route: `low`, `medium`, `high`, `xhigh` or `max`; `openai-responses` only |
 | `routes.<name>.temperature` | Required | Number0..2 |
 | `routes.<name>.max_tokens` | Required | Positive integer; candidate capacity must support request |
 | `models.profiles` | `{}` | Name→strict `{preferred, allowed}` |
@@ -512,6 +516,20 @@ resolves across providers/accounts by their priorities. This is candidate orderi
 not a promise of failover for every failure class; see
 [provider failure classification](../spec/system-specification.md#provider-failure-classification-and-transport-completion).
 Saivage does not compact merely to fit a small fallback model.
+
+An explicit `reasoning_effort` replaces even an empty capability object with
+`reasoning: {effort: <level>}` on every primary attempt. It applies to all agents
+sharing the route, not to the fixed summary candidate, which uses its own
+defaults even when the tuple matches. Omission restores capability resolution;
+`null`, `none` and `minimal` are not route values.
+
+For a participating route with an override, server binding checks the entire
+ordered chain after provider membership, account selection and tool, exclusive
+choice and image filtering. Eligible named accounts displace the implicit
+account. Check effective model and account transport overrides too: even one
+`openai-chat-completions` or `openai-codex-backend` alternative fails binding
+before capacity exclusions. Saivage neither drops alternatives nor negotiates
+a lower level. A successful bind does not establish remote support.
 
 All six fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
 for both project and goal. Only Oversight selects `planning` (preferred

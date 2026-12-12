@@ -45,11 +45,16 @@ describe('dedicated JSON inspectors', () => {
     setActivePinia(createPinia());
     const store = useSystemResourcesStore();
     // Synthetic public projection; no configuration file is read.
-    store.config = { config: { server: { host: 'synthetic-host', port: 8080 } }, warnings: ['Synthetic warning'] } as unknown as NonNullable<typeof store.config>;
+    const route = { candidates: ['synthetic'], temperature: 0, max_tokens: 200 };
+    store.config = { config: {
+      server: { host: 'synthetic-host', port: 8080 },
+      models: { routes: { planner: { ...route, reasoning_effort: 'max' }, analyst: route } },
+    }, warnings: ['Synthetic warning'] } as unknown as NonNullable<typeof store.config>;
     const fetch = vi.spyOn(store, 'fetchConfig');
     const wrapper = mount(ConfigurationPanel);
     expect((wrapper.get('details').element as HTMLDetailsElement).open).toBe(true);
     expect(wrapper.get('code').element.textContent).toBe(JSON.stringify(store.config.config, null, 2));
+    expect(wrapper.get('code').text().match(/"reasoning_effort": "max"/g)).toHaveLength(1);
     expect(wrapper.find('.json-token-key').exists()).toBe(true);
     expect(wrapper.text()).toContain('Synthetic warning');
     expect(wrapper.text()).toContain('No editor');

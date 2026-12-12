@@ -17,6 +17,7 @@ export function buildLlmOptions(
       JSON.stringify(['saivage-provider-session', owner.projectRoot, owner.sessionId]),
     ),
     temperature: modelParams.temperature,
+    reasoningEffort: modelParams.reasoningEffort,
     max_tokens: modelParams.max_tokens,
     signal,
     contract_id: `${agentName}.v1`,

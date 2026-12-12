@@ -39,6 +39,7 @@ describe('system template registry',()=>{
   it.each(SYSTEM_TEMPLATES)('materializes the bundled model selections for $name', (template) => {
     const config = templateConfig(template);
     const routeFor = (agent: string) => config.models.routes[config.agents[agent]!.model_route];
+    for (const route of Object.values(config.models.routes)) expect(route).not.toHaveProperty('reasoning_effort');
     expect(routeFor('analyst')).toEqual({ candidates: ['gpt-6.2-sol'], temperature: 0.7, max_tokens: 4096 });
     expect(routeFor('executor')).toEqual({ candidates: ['gpt-6.2-sol'], temperature: 0.3, max_tokens: 8192 });
     expect(routeFor('reviewer')).toEqual({ profile: 'review', temperature: 0.2, max_tokens: 4096 });

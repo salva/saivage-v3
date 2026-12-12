@@ -100,6 +100,7 @@ function selectedConfigFixture(direct = '.saivage/saivage.yaml', analystModelRou
   const root = temporaryRoot('files-selected-config-');
   const alias = 'safe-redacted-alias';
   const config = structuredClone(TEST_SAIVAGE_CONFIG);
+  config.models.routes.planner!.reasoning_effort = 'low';
   if (analystModelRoute !== undefined) config.agents.analyst!.model_route = analystModelRoute;
   config.providers.test = {
     ...config.providers.test,
@@ -146,6 +147,7 @@ function expectSelectedProjection(
   });
   const projected = outboundEffectiveSaivageConfigSchema.parse(JSON.parse(body.content));
   expect(projected.server.port).toBe(TEST_SAIVAGE_CONFIG.server.port);
+  expect(projected.models.routes.planner!.reasoning_effort).toBe('low');
   expect(projected.providers.test).toMatchObject({ apiKey: '[REDACTED]' });
   expect(projected.providers.test).not.toHaveProperty('baseUrl');
   expect(projected.mcpServers?.remote).toMatchObject({

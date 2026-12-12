@@ -6,6 +6,7 @@ import { createTestConfigAuthority } from '../../helpers/project-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../../helpers/test-saivage-config.js';
 import { bindRuntimeWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
 import { projectCompiledGraphs } from '../../../src/runtime/card-process/compiled-graphs-projection.js';
+import { DebugGraphsResponseSchema } from '../../../src/contracts/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,19 +21,38 @@ function bindConfigured(workflows: Parameters<typeof bindRuntimeWorkflows>[0], c
 }
 
 describe('compiled Debug graph projection', () => {
+  it('projects external-only declarations without a chain and rejects invalid effort', () => {
+    const config = structuredClone(TEST_SAIVAGE_CONFIG);
+    config.models.routes.analyst!.reasoning_effort = 'max';
+    const registry = new ProviderRegistry(config);
+    const graphs = projectCompiledGraphs(bindRuntimeWorkflows(compileProjectWorkflows(config),
+      new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled: false }));
+    const analyst = graphs.global_agents.find(agent => agent.agent_name === 'analyst')!;
+    expect(analyst.model).toMatchObject({ candidates: [], reasoning_effort: 'max' });
+    Object.assign(analyst.model, { reasoning_effort: 'minimal' });
+    expect(DebugGraphsResponseSchema.safeParse(graphs).success).toBe(false);
+  });
   it('remains the startup projection after restart-only reconfiguration and changes only with a fresh artifact', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-graphs-reconfigure-'));
     try {
-      const authority = createTestConfigAuthority(root);
+      const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      config.providers.test!.capabilities!.transportProtocol = 'openai-responses';
+      config.models.routes.executor!.reasoning_effort = 'xhigh';
+      config.models.routes.oversight!.reasoning_effort = 'low';
+      const authority = createTestConfigAuthority(root, { config });
       const current = authority.loadEffective();
       const bind = (effective: typeof current) => bindConfigured(effective.workflows, effective.config);
       const startup = bind(current);
       const before = projectCompiledGraphs(startup);
+      expect(before.global_agents.find(agent => agent.agent_name === 'oversight')!.model.reasoning_effort).toBe('low');
+      const planner = (projection: typeof before) => agentExecution(projection.graphs.find(g => g.card_type === 'project')!.nodes.find(n => n.node_id === 'plan')!).model;
+      expect(planner(before)).not.toHaveProperty('reasoning_effort');
       expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'planner', modelRoute: 'executor' })).toMatchObject({ success: true, requires_restart: true });
       expect(projectCompiledGraphs(startup)).toEqual(before);
       expect(agentExecution(before.graphs.find((graph) => graph.card_type === 'project')!.nodes.find((node) => node.execution.kind === 'agent' && node.execution.agent_name === 'planner')!).model.route).toBe('planner');
       expect(before.global_agents.map(({agent_name})=>agent_name)).toEqual(['analyst','oversight']);
       const afterRestart = projectCompiledGraphs(bind(authority.loadEffective()));
+      expect(planner(afterRestart).reasoning_effort).toBe('xhigh');
       expect(agentExecution(afterRestart.graphs.find((graph) => graph.card_type === 'project')!.nodes.find((node) => node.execution.kind === 'agent' && node.execution.agent_name === 'planner')!).model.route).toBe('executor');
     } finally {
       rmSync(root, { recursive: true, force: true });

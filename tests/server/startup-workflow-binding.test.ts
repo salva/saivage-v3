@@ -19,6 +19,56 @@ function config(): SaivageConfig {
 }
 
 describe('startup workflow binding authority', () => {
+  function bind(source: SaivageConfig, internalAnalystEnabled = true) {
+    const registry = new ProviderRegistry(source);
+    return bindRuntimeWorkflows(compileProjectWorkflows(source), new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled });
+  }
+
+  it('checks disabled Oversight and card agents but not external-only Analyst or unused declarations', () => {
+    const source = config();
+    source.oversight.enabled = false;
+    source.models.routes.analyst!.reasoning_effort = 'low';
+    source.models.routes.unused = { ...source.models.routes.analyst! };
+    expect(bind(source, false).agentBindings.has('analyst')).toBe(false);
+    expect(() => bind(source)).toThrow(/analyst.*reasoning_effort.*openai-responses.*index 0.*openai-chat-completions/);
+    source.models.routes.planner!.reasoning_effort = 'high';
+    expect(() => bind(source, false)).toThrow(/planner.*reasoning_effort/);
+    source.models.routes.oversight!.reasoning_effort = 'max';
+    expect(() => bind(source, false)).toThrow(/oversight.*reasoning_effort/);
+  });
+
+  it.each(['equivalent', 'failover'] as const)('checks a later capacity-ineligible %s after profile expansion', relation => {
+    const source = config();
+    source.models.routes.analyst = { profile: 'ordered', temperature: 0, max_tokens: 200, reasoning_effort: 'xhigh' };
+    source.models.profiles.ordered = { preferred: ['test-model'], allowed: ['allowed', 'later'] };
+    if (relation === 'equivalent') source.models.equivalents = [['test-model', 'later']];
+    else source.models.failover = { 'test-model': ['later'] };
+    const provider = source.providers.test!;
+    provider.models = ['test-model', 'later', 'allowed'];
+    provider.capabilities!.transportProtocol = 'openai-responses';
+    provider.modelCapabilities = { later: { maxOutputTokens: 1, transportProtocol: 'openai-codex-backend' } };
+    expect(() => bind(source)).toThrow(/analyst.*reasoning_effort.*openai-responses.*index 1.*openai-codex-backend/);
+    provider.modelCapabilities.later!.transportProtocol = 'openai-responses';
+    const binding = runtimeAgentBinding(bind(source), 'analyst');
+    expect(binding.candidateChain.map(c => c.model)).toEqual(['test-model', 'later', 'allowed']);
+    expect(binding.routeUsableInputTokens).toBe(79_800);
+  });
+
+  it('uses named overrides, ignores excluded accounts, and reports only bounded chain facts', () => {
+    const source = config();
+    source.models.routes.analyst!.reasoning_effort = 'medium';
+    const provider = source.providers.test!;
+    provider.accounts = {
+      excluded: { models: ['other'] },
+      filtered: { models: ['test-model'], capabilities: { toolsMode: 'unsupported' } },
+      'private-name': { models: ['test-model'], capabilities: { transportProtocol: 'openai-responses' } },
+    };
+    expect(runtimeAgentBinding(bind(source), 'analyst').candidateChain.map(c => c.account)).toEqual(['private-name']);
+    provider.accounts['private-name']!.capabilities!.transportProtocol = 'openai-codex-backend';
+    expect(() => bind(source)).toThrow(/^Agent 'analyst' model route 'analyst' reasoning_effort requires openai-responses; candidate chain index 0 uses openai-codex-backend\.$/);
+    provider.modelCapabilities = { 'test-model': { transportProtocol: 'openai-responses' } };
+    expect(runtimeAgentBinding(bind(source), 'analyst').candidateChain).toHaveLength(1);
+  });
   it('binds disabled Oversight but excludes the external-only Analyst from model requirements', () => {
     const source = config();
     source.oversight.enabled = false;

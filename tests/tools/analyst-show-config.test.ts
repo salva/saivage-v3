@@ -30,6 +30,7 @@ describe('show_config outbound projection', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-show-config-'));
     try {
       const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      config.models.routes.analyst!.reasoning_effort = 'max';
       config.providers.test = {
         ...config.providers.test,
         apiKey: 'provider-secret',
@@ -48,6 +49,7 @@ describe('show_config outbound projection', () => {
       expect(result.kind).toBe('succeeded');
       if (result.kind !== 'succeeded' || typeof result.data !== 'object' || result.data === null || !('config' in result.data)) throw new Error('show_config returned no config');
       const projected = outboundEffectiveSaivageConfigSchema.parse(result.data.config);
+      expect(projected.models.routes.analyst!.reasoning_effort).toBe('max');
       expect(JSON.stringify(projected)).not.toContain('baseUrl');
       expect(JSON.stringify(projected)).not.toContain('provider-user');
       expect(JSON.stringify(projected)).not.toContain('mcp-user');

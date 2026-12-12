@@ -33,6 +33,7 @@ import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
 import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { chatSuccess } from '../helpers/invocation-provider-fixture.js';
+import { scriptedResponses } from '../helpers/scripted-responses.js';
 import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { templateConfig } from '../helpers/system-template-config.js';
 import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
@@ -462,22 +463,38 @@ describe('current runtime composition', () => {
     expect(snapshot).toHaveBeenCalledTimes(1);
   });
 
-  it('composes transition-driven Oversight concurrently with Analyst and autonomous card execution', async () => {
+  it.each(['chat', 'responses', 'responses-inherited'])('composes transition-driven Oversight concurrently with Analyst and autonomous card execution (%s)', async protocol => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'runtime-composition-oversight-e2e-'));
     roots.push(projectRoot);
-    initProjectTree(projectRoot);
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.oversight.interval_seconds = 1;
+    const responses = protocol !== 'chat';
+    if (responses) {
+      // Responses does not encode record_prompt rows. Keep bootstrap context and
+      // the real tool round trips, without optional record prompts on this path.
+      for (const type of ['project', 'goal', 'code']) {
+        for (const node of Object.values(config.card_types[type]!.workflow.nodes))
+          delete node.record_prompts;
+      }
+      config.providers.test!.baseUrl = 'https://scripted.invalid';
+      config.providers.test!.capabilities!.transportProtocol = 'openai-responses';
+      config.models.routes.executor!.reasoning_effort = 'high';
+      config.models.routes.analyst!.reasoning_effort = 'max';
+      config.models.routes.planner!.reasoning_effort = 'low';
+      if (protocol === 'responses') config.models.routes.oversight!.reasoning_effort = 'medium';
+    }
     // The auth-profile path contains inert, deliberately non-JSON skill evidence.
     // Use the provider's explicit synthetic credential, not implicit profile lookup.
     config.providers.test!.apiKey = 'inert-composition-provider-key';
+    const structural = compileProjectWorkflows(config);
+    initProjectTree(projectRoot, structural);
     const configAuthority = createTestConfigAuthority(projectRoot, { relativePath: 'ordinary/configured-settings.yaml', config });
     appendFileSync(configAuthority.path, SKILL_EVIDENCE_TEXT);
     writeSkillSourceEvidence(projectRoot, configAuthority.path, ['executor', 'analyst']);
     const binds = jest.spyOn(BoundAgentToolSet.prototype, 'bind');
     const registry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(
-      compileProjectWorkflows(config),
+      structural,
       new ModelRouter(registry),
       registry,
       config.compaction.context_utilization_fraction, { internalAnalystEnabled: true },
@@ -487,7 +504,8 @@ describe('current runtime composition', () => {
     const analystRoot = processRegistry.createContainerScope(processRegistry.rootScope, 'analyst');
     const processRunner = new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort);
     const clock = new DeterministicOversightClock();
-    const requests: string[] = [];
+    const requests: string[][] = [];
+    const efforts: Array<[string, string, string | undefined]> = [];
     const nextSkill = new Map<'analyst' | 'executor', number>();
     const skillDeliveries = new Map<'analyst' | 'executor', unknown[]>();
     const freshness = {
@@ -514,46 +532,37 @@ describe('current runtime composition', () => {
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (request, init) => {
       const raw = String(init?.body ?? (request instanceof Request ? await request.clone().text() : ''));
+      if (responses && String(request) !== 'https://scripted.invalid/v1/responses')
+        throw new Error('Unexpected provider endpoint');
       const body = JSON.parse(raw);
-      const menu = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
+      const menu = body.tools.map((tool: { name: string; function: { name: string } }) =>
+        responses ? tool.name : tool.function.name);
       const role = menu.includes('skill') ? (menu.includes('show_config') ? 'analyst' : 'executor') : null;
       const skillIndex = role ? nextSkill.get(role) ?? 0 : 0;
-      if (skillIndex === 0) requests.push(raw);
+      if (skillIndex === 0) requests.push(menu);
+      if (responses) efforts.push([
+        role ?? (menu.includes('emit_result') ? 'planner' : 'oversight'),
+        body.model, body.reasoning?.effort,
+      ]);
       const activationTarget =
         !role ? (requests.length === 1 ? goal.id : requests.length === 2 ? leaf.id : null) : null;
-      if (activationTarget)
-        return new Response(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  role: 'assistant',
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: `activate-${activationTarget}`,
-                      type: 'function',
-                      function: {
-                        name: 'activate_card',
-                        arguments: JSON.stringify({ instructions: 'Complete the scoped child task with current evidence.', card_id: activationTarget }),
-                      },
-                    },
-                  ],
-                },
-                finish_reason: 'tool_calls',
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
+      if (activationTarget) {
+        const call = {
+          id: `activate-${activationTarget}`, name: 'activate_card',
+          args: { instructions: 'Complete the scoped child task with current evidence.', card_id: activationTarget },
+        };
+        return responses ? scriptedResponses(call) : toolCalls(call);
+      }
       if (role) {
         const name = SKILL_EVIDENCE_NAMES[skillIndex];
         if (name !== undefined) {
           nextSkill.set(role, skillIndex + 1);
-          return toolCalls({ id: `${role}-skill-${name}`, name: 'skill', args: { name } });
+          const call = { id: `${role}-skill-${name}`, name: 'skill', args: { name } };
+          return responses ? scriptedResponses(call) : toolCalls(call);
         }
-        skillDeliveries.set(role, body.messages
+        skillDeliveries.set(role, responses ? body.input
+          .filter((item: { type: string }) => item.type === 'function_call_output')
+          .map((item: { output: string }) => JSON.parse(item.output)) : body.messages
           .filter((message: { role: string }) => message.role === 'tool')
           .map((message: { content: string }) => JSON.parse(message.content)));
       }
@@ -639,7 +648,13 @@ describe('current runtime composition', () => {
           `agent:executor:${leaf.id}`,
         ]),
       );
-      const menus = requests.map(body => JSON.parse(body).tools.map((tool:{function:{name:string}}) => tool.function.name) as string[]);
+      const menus = requests;
+      if (responses) expect(efforts).toEqual([
+        ['planner', 'test-model', 'low'], ['planner', 'test-model', 'low'],
+        ...Array(SKILL_EVIDENCE_NAMES.length + 1).fill(['executor', 'test-model', 'high']),
+        ...Array(SKILL_EVIDENCE_NAMES.length + 1).fill(['analyst', 'test-model', 'max']),
+        ['oversight', 'test-model', protocol === 'responses' ? 'medium' : undefined],
+      ]);
       expect(menus.some(menu => menu.includes('queue_notification') && !menu.includes('show_config') && !menu.includes('emit_result'))).toBe(true);
       expect(menus.some(menu => menu.includes('show_config'))).toBe(true);
       const expected = SKILL_EVIDENCE_NAMES.map(expectedSkillSourceEvidence);

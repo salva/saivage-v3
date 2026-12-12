@@ -44,6 +44,7 @@ const CANDIDATE = { provider: 'test', account: null, model: 'test-model' } as co
 const roots: string[] = [];
 
 afterEach(() => {
+  jest.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
@@ -165,7 +166,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
       await expect(fixture.actor.join()).resolves.toEqual({ status: 'joined' });
     } finally { settlement.mockRestore(); }
   });
-  it('carries a real marker-led P1 through strict authoritative freshness and ordinary no-smaller settlement', async () => {
+  it.each(['openai-chat-completions', 'openai-responses'] as const)('carries a real marker-led P1 through strict authoritative freshness and ordinary no-smaller settlement (%s)', async transportProtocol => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-real-actor-compaction-'));
     roots.push(root);
     initProjectTree(root);
@@ -173,13 +174,14 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const cardBlock = Object.freeze({ id: 'card-activation:project', role: 'system' as const, content: '{"card":"frozen"}', storage: 'activation_local' as const, replacement: { kind: 'retain' as const }, audience: 'primary_and_summarizer' as const, evidence: { kind: 'none' as const } });
     const nodeBlock = Object.freeze({ id: 'node-activation:project:work', role: 'system' as const, content: "Current workflow node 'work':\n\nFROZEN-COMPILED-NODE", storage: 'activation_local' as const, replacement: { kind: 'retain' as const }, audience: 'primary_and_summarizer' as const, evidence: { kind: 'none' as const } });
     const base = realCompactionInvocation(root, [cardBlock, nodeBlock]);
+    if (transportProtocol === 'openai-responses') base.modelParams.reasoningEffort = 'xhigh';
     const recordBlock = Object.freeze({ ...cardBlock, id: 'current-bootstrap:project', content: 'EXACT OPERATION BOOTSTRAP SNAPSHOT' });
     const preparedContext = withPreparedRecordBlocks(base.preparedContext, [recordBlock]);
     const input = { ...base, preparedContext, providerConversation: providerConversationProjection(readConversation(root, base.sessionId), composedPreparedBlocks(preparedContext)) };
     expect(readCurrentConversationSegment(root, input.sessionId)!.entry.version).toBe(1);
     expect(shouldCompact(input)).toBe(false);
     const candidate = input.routePass.kind === 'ordinary' ? input.routePass.candidateChain[0]! : CANDIDATE;
-    const service = new InvocationService({ projectRoot: root, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate], { [candidate.provider]: { contextWindowTokens: 3_000, maxOutputTokens: 500 } }), candidateAvailability: new MemoryCandidateAvailability() });
+    const service = new InvocationService({ projectRoot: root, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate], { [candidate.provider]: { transportProtocol, contextWindowTokens: 3_000, maxOutputTokens: 500 } }), candidateAvailability: new MemoryCandidateAvailability() });
     const productionProvider = createInvocationServiceProvider(service, root);
     const admissionInputs: PreparedLlmInvocationInput[] = [];
     const admissionKinds: string[] = [];
@@ -214,6 +216,8 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const sentBodies: string[] = [];
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       sentBodies.push(String(init?.body));
+      if (transportProtocol === 'openai-responses')
+        return Response.json({ error: { code: 'context_length_exceeded', param: 'input' } }, { status: 400 });
       return contextExhausted();
     });
     const terminal = jest.fn<LlmTerminalHandoff>();
@@ -223,6 +227,10 @@ describe('ConversationLLMActor local exact-admission transition', () => {
 
     expect(outcome).toMatchObject({ type: 'error', error: expect.stringContaining('no strictly smaller') });
     expect(admissionKinds).toEqual(['local_compaction_required', 'admitted']);
+    if (transportProtocol === 'openai-responses') {
+      expect(admissions.map(a => a.bindings.reasoningEffort)).toEqual(['xhigh', 'xhigh']);
+      expect(JSON.parse(sentBodies[0]!).reasoning).toEqual({ effort: 'xhigh' });
+    }
     expect(admissionInputs).toHaveLength(2);
     const p1 = admissionInputs[1]!;
     expect(p1).not.toBe(input);
