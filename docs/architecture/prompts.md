@@ -716,27 +716,36 @@ and still requires explicit `activate_card` under the existing role, node and
 admission rules. The message grants no child authority to a leaf, and a status
 change does not dispatch work.
 
-The shared Planner role treats a child return as evidence, not a verdict on its
-ancestors. Each still-active Planner reassesses its own obligations and acts
-through immediate children only where the node permits. An ordinary missing fact
-that matters to the next safe action or to acceptance can be resolved through a
-permitted source or the responsible owner. Alternatively, a route with independently
-authorized inputs and effects can advance the same accepted outcome. These are
-alternatives, not successive prerequisites, and an immaterial unknown need not be
-investigated. Resolving an ordinary missing fact is not resolving an uncertain
-external or native effect. Any route around such an effect must use inputs and
-effects independent of the uncertain operation and leave it and its resources
-untouched.
+Ordinary follow-through belongs to the bundled `classic-typed` shared Planner
+role, not the recovery transition. It applies at all six project and goal Planner
+nodes, even when the Planner's own step fails or proves inconclusive without a
+child handback. Safety- or provider-refused work follows separate guidance.
+Each still-active Planner assesses its own obligations: a child return is
+evidence, not a verdict on its ancestors.
 
-Useful work on disjoint obligations can continue within existing authority, but it
-neither resolves the unknown nor discharges the original obligation. If no useful
-authorized path remains for that obligation, it stays outstanding, and the
-permitted record and result handoff identifies the exact gap, its evidence and
-impact, and the concrete input, decision, capability or authority needed.
-The goal reports cross-scope gaps; the root owns ordinary cross-scope strategy.
-When an unavailable input, authority, capability or decision leaves no admissible
-progress at the current node, the BLOCKED handback identifies that exact gap.
-FAILED instead denotes conclusive failure under the generated contract.
+The question is what the step needed to accomplish or the check needed to
+establish. The Planner separates known effects and material unknowns from unmet
+acceptance. If the requirement is met, the next obligation or node handoff can
+follow. While an unmet requirement remains selected, the Planner takes the
+simplest useful authorized step available on it before switching to unrelated
+work. It can resolve an ordinary fact material to safe action or acceptance
+through a permitted source or responsible owner, or advance the same outcome
+without relying on that fact. Neither route depends on trying the other first.
+An immaterial unknown needs no inquiry. An uncertain external or native effect
+is not an ordinary missing fact: the operation and its resources stay untouched,
+and further work requires an unaffected context. Both inputs and effects must
+be authorized and independent of that operation.
+
+While waiting or blocked, useful independent work can continue within existing
+authority. It neither resolves the unknown nor discharges the original obligation.
+If no useful authorized path remains for that item, `status.md` and the node's
+result handoff describe the exact gap, evidence and impact, what input, decision,
+capability or authority would let work resume, and who can supply it. Unknown
+ownership stays explicit. The goal reports cross-scope gaps; the root owns
+ordinary cross-scope strategy. An outstanding item alone does not determine the
+node result. `blocked` requires a necessary external gap and no admissible
+progress at this node; `failed` denotes conclusive failure under the generated
+contract.
 
 Continuing independent work while an obligation is still blocked is distinct from
 deciding what goes next once it becomes actionable. At an ordinary sequencing
@@ -782,10 +791,11 @@ The shared Planner host in the default `classic-typed` profile ties added checks
 proofs and approvals in child briefs and activation directions to actual
 requirements, authority boundaries, concrete effects or evidenced, proportionate
 risks. Preservation of unrelated work does not by itself call for an audit.
-At ordinary child handback, the owning Planner corrects an unnecessary
-Planner-added gate where it binds: in fresh activation direction if it is only
-in the direction, or through a permitted amendment if it is in the accepted
-brief. The correction does not bypass or waive the gate or treat it as passed.
+The role also covers correcting needless agent-added constraints within the
+Planner's authority, from revising its own assumptions to replacing superseded
+direction or obtaining a permitted amendment where the accepted brief binds.
+This does not waive another owner's requirements, concrete risk controls,
+required evidence or independent acceptance, or turn a failed check into a pass.
 This is guidance in that profile's Planner host, not Analyst guidance, a
 cross-profile rule or runtime enforcement.
 
