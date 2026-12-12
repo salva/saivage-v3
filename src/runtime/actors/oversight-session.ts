@@ -53,7 +53,9 @@ export class OversightSession {
   readonly #llm: ConversationLLMActor;
   readonly #conversations: ConversationFileContext;
   readonly #promptTemplates: PromptTemplateRegistry;
-  readonly #modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
+  readonly #modelParams: Readonly<
+    Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }
+  >;
   readonly #capabilityRequest: CapabilityRequest;
   readonly #candidateChain: readonly Candidate[];
   readonly #routeUsableInputTokens: number;
@@ -71,7 +73,9 @@ export class OversightSession {
     provider: LLMProviderPort;
     conversations: ConversationFileContext;
     promptTemplates: PromptTemplateRegistry;
-    modelParams: Readonly<Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }>;
+    modelParams: Readonly<
+      Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number }
+    >;
     capabilityRequest: CapabilityRequest;
     candidateChain: readonly Candidate[];
     routeUsableInputTokens: number;

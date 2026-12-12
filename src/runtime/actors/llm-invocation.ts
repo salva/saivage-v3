@@ -43,12 +43,16 @@ export type LlmInvocationInput = LlmInvocationInputBase &
     | {
         preparedCompaction: PreparedCompaction;
         preparedContext: PreparedInvocationContext;
-        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens?: never };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & {
+          maxTokens?: never;
+        };
       }
     | {
         preparedCompaction?: never;
         preparedContext?: never;
-        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & {
+          maxTokens: number;
+        };
       }
   );
 

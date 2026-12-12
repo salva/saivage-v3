@@ -27,9 +27,11 @@ interface OpenAIResponsesRequest {
   tools?: readonly WireToolDefinitionCodex[];
   tool_choice?: 'auto';
   parallel_tool_calls?: false;
-  reasoning?: EffectiveProviderCapabilities['responsesReasoning'] | {
-    effort: NonNullable<LlmCompleteOptions['reasoningEffort']>;
-  };
+  reasoning?:
+    | EffectiveProviderCapabilities['responsesReasoning']
+    | {
+        effort: NonNullable<LlmCompleteOptions['reasoningEffort']>;
+      };
 }
 export const openAIResponsesAdapter: LlmProtocolAdapter = {
   credentialRequirement: 'openai_responses_api_key',

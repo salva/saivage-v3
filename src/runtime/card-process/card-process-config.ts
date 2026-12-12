@@ -648,7 +648,9 @@ function compileAgents(config: SaivageConfig): ReadonlyMap<AgentName, CompiledAg
         model: Object.freeze({
           orderedModelIds: expandModelOrder(config, source.model_route),
           temperature: route.temperature,
-          ...(route.reasoning_effort === undefined ? {} : { reasoningEffort: route.reasoning_effort }),
+          ...(route.reasoning_effort === undefined
+            ? {}
+            : { reasoningEffort: route.reasoning_effort }),
           maxTokens: route.max_tokens,
         }),
         skills: source.skills,

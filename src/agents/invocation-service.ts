@@ -96,12 +96,16 @@ export type InvocationRequest = InvocationRequestBase &
     | {
         preparedCompaction: PreparedCompaction;
         contextUtilizationFraction?: never;
-        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens?: never };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & {
+          maxTokens?: never;
+        };
       }
     | {
         preparedCompaction?: never;
         contextUtilizationFraction?: number;
-        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & { maxTokens: number };
+        modelParams: Pick<LlmModelParams, 'temperature' | 'reasoningEffort'> & {
+          maxTokens: number;
+        };
       }
   );
 
