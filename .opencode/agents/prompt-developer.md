@@ -1,7 +1,7 @@
 ---
 description: 'Model-facing wording author for one assignment from implementation-manager in an issue run, or from the acting build or plan primary for a clearly trivial direct wording fix: instructions, prompts, templates and fragments, agent bodies and descriptions, skills, and AGENTS wording. Writes the wording from the actual composition it joins. Never authors ordinary documentation, delegates, validates, stages, or commits.'
 mode: subagent
-model: openai/gpt-6.2-sol
+model: openai/gpt-6.3-astra#medium
 permissions:
   - action: read
     resource: '*'

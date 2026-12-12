@@ -1,7 +1,7 @@
 ---
 description: 'Sole implementation manager for one approved Saivage v3 issue-fix plan. Holds the one implementation lock, routes source work to code-developer, documentation to the doc pair, and model-facing assets to the prompt pair, runs required validation, stabilizes and commits coherent units, and reports. Authors no implementation or wording itself; under the lock it keeps only the factual tracker entry for its own issue current.'
 mode: subagent
-model: openai/gpt-6.2-sol
+model: openai/gpt-6.3-astra#medium
 permissions:
   - {action: edit, resource: '*', effect: allow}
   - {action: shell, resource: '*', effect: allow}

@@ -1,7 +1,7 @@
 ---
 description: 'Independent model-facing reviewer for Saivage v3 wording assets, invoked by implementation-manager in an issue run or by the acting build or plan primary for a clearly trivial direct fix. Checks positive sufficiency, clutter, linkage, composition and delivery surface, then performs an unconditional clean-room pass on the actual final composition. Read-only apart from its assigned review artifact.'
 mode: subagent
-model: openai/gpt-6.2-sol
+model: openai/gpt-6.3-astra#medium
 permissions:
   - {action: read, resource: '*', effect: allow}
   - {action: glob, resource: '*', effect: allow}

@@ -1,7 +1,7 @@
 ---
 description: 'Independent ordinary-documentation reviewer for Saivage v3, invoked by implementation-manager in an issue run or by the acting build or plan primary for a clearly trivial direct documentation fix. Compares baseline and final text and checks facts against source, structure, reader usefulness, and links. Read-only apart from its assigned review artifact. Never reviews model-facing instructions.'
 mode: subagent
-model: openai/gpt-6.2-sol
+model: openai/gpt-6.3-astra#medium
 permissions:
   - {action: read, resource: '*', effect: allow}
   - {action: glob, resource: '*', effect: allow}
