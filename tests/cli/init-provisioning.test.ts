@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { createResolvedConfigAuthority } from '../../src/config/resolved-config-authority.js';
 import { readCard } from '../../src/persistence/card-files.js';
@@ -13,6 +13,8 @@ import { compileProjectWorkflows } from '../../src/runtime/card-process/card-pro
 const cli = resolve('src/cli.ts');
 const loader = createRequire(import.meta.url).resolve('tsx');
 jest.setTimeout(120000);
+const freshPlanner = { candidates: ['gpt-6.3-astra'], temperature: 0.7, max_tokens: 4096 };
+
 function init(root: string, args: string[] = []) {
   return spawnSync(process.execPath, ['--import', loader, cli, 'init', ...args], {
     cwd: root, encoding: 'utf8', timeout: 30000,
@@ -37,6 +39,7 @@ describe('init provisioning before-effects admission', () => {
     const typed = resolveSystemTemplate('classic-typed').config;
     expect(config.card_types).toEqual(typed.card_types);
     expect(config.models).toEqual(typed.models);
+    expect(config.models.routes.planner).toEqual(freshPlanner);
     expect(config.compaction.summarizer_candidate).toEqual(typed.compaction.summarizer_candidate);
     expect(config.providers).toEqual({});
     expect(config.git_workflow?.enabled??false).toBe(false);
@@ -72,6 +75,7 @@ describe('init provisioning before-effects admission', () => {
     const paths = ['saivage.yaml','config/template.json','cards/project/card-head.json','cards/project/records/executions.jsonl']
       .map(path => join(root,'.saivage',path));
     const before = paths.map(path => readFileSync(path));
+    expect(parse(before[0]!.toString()).models.routes.planner).toEqual(freshPlanner);
     expect(before[1]!.toString()).toContain('classic-git');
     expect(before[3]!.toString()).toContain('"origin":"bootstrap"');
     expect(before[3]!.toString()).toContain('"commissioned"');
@@ -86,6 +90,12 @@ describe('init provisioning before-effects admission', () => {
     const root = mkdtempSync(join(tmpdir(), 'init-profile-'));
     expect(init(root, ['--profile', profile]).status).toBe(0);
     const configPath = join(root, '.saivage/saivage.yaml');
+    const config = parse(readFileSync(configPath, 'utf8'));
+    expect(config.models.routes.planner).toEqual(freshPlanner);
+    if (profile === 'classic-typed') {
+      config.models.routes.planner.candidates = ['operator-planner'];
+      writeFileSync(configPath, stringify(config));
+    }
     const metadata = join(root, '.saivage/config/template.json');
     const head = join(root, '.saivage/cards/project/card-head.json');
     const paths=[configPath, metadata, head,...promptFiles(join(root,'.saivage/config/prompts'))];

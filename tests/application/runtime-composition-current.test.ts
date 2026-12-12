@@ -109,7 +109,7 @@ describe('current runtime composition', () => {
     const template = resolveSystemTemplate('classic-typed');
     const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
     config.providers.openai = {
-      models: ['gpt-6.2-sol', 'gpt-5.6'],
+      models: ['gpt-6.2-sol', 'gpt-5.6', 'gpt-6.3-astra'],
       capabilities: {
         transportProtocol: 'openai-responses',
         contextWindowTokens: 1_050_000,
@@ -118,6 +118,9 @@ describe('current runtime composition', () => {
     };
 
     const { app, workflows } = composeSummaryFixture(config, template.promptRoot);
+    expect(workflows.agentBindings.get('planner')?.candidateChain).toEqual([
+      { provider: 'openai', account: null, model: 'gpt-6.3-astra' },
+    ]);
     const analyst = workflows.agentBindings.get('analyst');
     expect(analyst?.capabilityRequest.requiresImages).toBe(true);
     expect(analyst?.candidateChain).toEqual([{ provider: 'openai', account: null, model: 'gpt-6.2-sol' }]);

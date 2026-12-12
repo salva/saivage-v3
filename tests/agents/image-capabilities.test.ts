@@ -30,6 +30,25 @@ it.each(['gpt-6.2-sol', 'gpt-6.2-astra'])('defaults exact %s to images only on R
   }
 });
 
+it('keeps Astra Planner tools available without implicitly enabling images', () => {
+  const model = 'gpt-6.3-astra';
+  const planner = capabilityRequestForTools(['read', 'emit_result']);
+  const images = capabilityRequestForTools(['view_image', 'emit_result']);
+  for (const transportProtocol of ['openai-responses', 'openai-codex-backend', 'openai-chat-completions'] as const) {
+    const provider = new Provider('fixture', {
+      models: [model], capabilities: { transportProtocol },
+      accounts: { ordinary: {}, enabled: { capabilities: { imageInput: true } } },
+    });
+    const ordinary = provider.getEffectiveCapabilities(model, 'ordinary');
+    expect(ordinary.imageInput).toBe(false);
+    expect(supportsCapabilityRequest(ordinary, planner).supported).toBe(true);
+    expect(supportsCapabilityRequest(ordinary, images).supported).toBe(false);
+    const enabled = provider.getEffectiveCapabilities(model, 'enabled');
+    expect(enabled.imageInput).toBe(true);
+    expect(supportsCapabilityRequest(enabled, images).supported).toBe(transportProtocol !== 'openai-chat-completions');
+  }
+});
+
 it('uses the winning transport, including the built-in when no transport is declared', () => {
   const sol = 'gpt-6.2-sol';
   const astra = 'gpt-6.2-astra';

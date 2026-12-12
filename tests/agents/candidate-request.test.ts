@@ -196,18 +196,27 @@ describe('candidate request admission artifact', () => {
     { transportProtocol: 'openai-chat-completions' as const, hasChatLimit: true, hasResponsesLimit: false },
     { transportProtocol: 'openai-responses' as const, hasChatLimit: false, hasResponsesLimit: true },
     { transportProtocol: 'openai-codex-backend' as const, hasChatLimit: false, hasResponsesLimit: false },
-  ])('builds and canonicalizes the actual $transportProtocol body exactly once', ({ transportProtocol, hasChatLimit, hasResponsesLimit }) => {
-    const plan = buildCandidateRequest({ ...base, capabilities: capabilities(transportProtocol), adapter: selectLlmProtocolAdapter(transportProtocol) });
+  ])('builds and canonicalizes the Astra Planner $transportProtocol body exactly once', ({ transportProtocol, hasChatLimit, hasResponsesLimit }) => {
+    const plan = buildCandidateRequest({
+      ...base,
+      candidate: { ...base.candidate, model: 'gpt-6.3-astra' },
+      options: { ...options, temperature: 0.7, max_tokens: 4096 },
+      capabilities: { ...capabilities(transportProtocol), maxOutputTokens: 10_000 },
+      adapter: selectLlmProtocolAdapter(transportProtocol),
+    });
     const built = plan.request;
     expect(built.serializedBody).toBe(canonicalJson(built.body));
     expect(built.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(built.serializedBody, 'utf8') / 4));
     expect(built.requestHash).toBe(createHash('sha256').update(built.serializedBody).digest('hex'));
     expect(Object.prototype.hasOwnProperty.call(built.body, 'max_tokens')).toBe(hasChatLimit);
     expect(Object.prototype.hasOwnProperty.call(built.body, 'max_output_tokens')).toBe(hasResponsesLimit);
-    if (hasChatLimit) expect(built.body.max_tokens).toBe(321);
-    if (hasResponsesLimit) expect(built.body.max_output_tokens).toBe(321);
-    const serializedTools = JSON.stringify(built.body.tools);
-    expect(serializedTools.indexOf('read_file')).toBeLessThan(serializedTools.indexOf('emit_result'));
+    expect(built.body.model).toBe('gpt-6.3-astra');
+    expect(built.body.stream).toBe(transportProtocol === 'openai-codex-backend');
+    if (hasChatLimit) expect(built.body).toMatchObject({ temperature: 0.7, max_tokens: 4096 });
+    else expect(built.body).not.toHaveProperty('temperature');
+    if (hasResponsesLimit) expect(built.body.max_output_tokens).toBe(4096);
+    expect(built.body.tools).toMatchObject(['read_file', 'emit_result'].map(name =>
+      hasChatLimit ? { type: 'function', function: { name } } : { type: 'function', name }));
     expect(built.body.tool_choice).toBe('auto');
     expect(built.body.parallel_tool_calls).toBe(false);
   });

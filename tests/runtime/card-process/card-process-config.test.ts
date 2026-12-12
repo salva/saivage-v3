@@ -18,6 +18,12 @@ import { projectCompiledGraphs } from '../../../src/runtime/card-process/compile
 import { specializedCardTypes, specializedConfig } from '../../helpers/specialized-config.js';
 
 function source():SaivageConfig{return effectiveSaivageConfigSchema.parse(structuredClone(DEFAULT_SAIVAGE_CONFIG));}
+function bundledProviders(): SaivageConfig['providers'] {
+  return { test: {
+    models: ['gpt-5.6', 'gpt-6.2-sol', 'gpt-6.3-astra'],
+    capabilities: { transportProtocol: 'openai-responses', contextWindowTokens: 100_000, maxOutputTokens: 10_000 },
+  } };
+}
 function classicSource():SaivageConfig{return effectiveSaivageConfigSchema.parse(structuredClone(resolveSystemTemplate('classic').config));}
 const classicPromptRoot=resolveSystemTemplate('classic').promptRoot;
 function failure(change:(value:SaivageConfig)=>void,message:RegExp,profile:'classic'|'default'='default'):void{const value=profile==='classic'?classicSource():source();change(value);expect(()=>compileProjectWorkflows(value,profile==='classic'?{defaultPromptRoot:classicPromptRoot}:{})).toThrow(message);}
@@ -108,7 +114,7 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(agentExecution(plan).prompt).toEqual({promptId:'plan',compactable:false});
     expect(agentExecution(plan).correctionPrompt).toEqual({promptId:'correct-plan-result',compactable:false,compactionKey:' correction key '});
     expect(workflow.processPrompts.get(agentExecution(plan).prompt.promptId)?.text).toBe(baseline.processPrompts.get('plan' as never)?.text);
-    config.providers={test:{models:['gpt-5.6','gpt-6.2-sol'],capabilities:{transportProtocol:'openai-responses',contextWindowTokens:100_000,maxOutputTokens:10_000}}};
+    config.providers=bundledProviders();
     const registry=new ProviderRegistry(config);
     const bound=bindRuntimeWorkflows(compiled,new ModelRouter(registry),registry,config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
     const projected = projectCompiledGraphs(bound);
@@ -263,7 +269,7 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(registry.render({kind:'global-agent'},'oversight',{vocabularySnippet:'custom vocabulary'})).toContain('custom vocabulary');
   });
   it('projects exactly configured graphs and the same effective leaf tool selection used by execution',()=>{
-    const config=source();config.providers={test:{models:['gpt-5.6','gpt-6.2-sol'],capabilities:{transportProtocol:'openai-responses',contextWindowTokens:100_000,maxOutputTokens:10_000}}};
+    const config=source();config.providers=bundledProviders();
     const project=structuredClone(config.card_types.project!);project.permitted_child_types=['leaf-plan'];
     const leaf=structuredClone(config.card_types.goal!);leaf.permitted_child_types=[];
     config.card_types={project,'leaf-plan':leaf};
@@ -600,9 +606,43 @@ describe('named-agent card-type workflow compilation',()=>{
   });
 
   it('binds configured provider candidates once and fails when a required route has none',()=>{
-    const valid=source();valid.providers={test:{models:['gpt-5.6','gpt-6.2-sol'],capabilities:{transportProtocol:'openai-responses',contextWindowTokens:100_000,maxOutputTokens:10_000}}};const structural=compileProjectWorkflows(valid);const registry=new ProviderRegistry(valid);const bound=bindRuntimeWorkflows(structural,new ModelRouter(registry),registry,valid.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+    const valid=source();valid.providers=bundledProviders();const structural=compileProjectWorkflows(valid);const registry=new ProviderRegistry(valid);const bound=bindRuntimeWorkflows(structural,new ModelRouter(registry),registry,valid.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+    expect(bound.agentBindings.get('planner')?.candidateChain).toEqual([{ provider: 'test', account: null, model: 'gpt-6.3-astra' }]);
     expect(bound.runtimeBound).toBe(true);expect(bound.agentBindings.get('reviewer')?.candidateChain).toEqual([expect.objectContaining({provider:'test',model:'gpt-6.2-sol'})]);
     const unavailable=source();const unbound=compileProjectWorkflows(unavailable);const unavailableRegistry=new ProviderRegistry(unavailable);expect(()=>bindRuntimeWorkflows(unbound,new ModelRouter(unavailableRegistry),unavailableRegistry,unavailable.compaction.context_utilization_fraction, { internalAnalystEnabled: true })).toThrow(/no capability-compatible configured provider candidate/);
+  });
+
+  describe('bundled Planner eligibility', () => {
+    const model = 'gpt-6.3-astra';
+    const unavailable = /Agent 'planner' model route 'planner' has no capability-compatible configured provider candidate/;
+    const insufficient = /Agent 'planner' model route 'planner' has no configured candidate with positive usable input capacity for max_tokens 4096/;
+    function bind(overrides: SaivageConfig['providers'][string]) {
+      const config = source();
+      config.providers = { test: { ...bundledProviders().test, ...overrides } };
+      const registry = new ProviderRegistry(config);
+      return bindRuntimeWorkflows(compileProjectWorkflows(config), new ModelRouter(registry), registry,
+        config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+    }
+
+    it('requires provider membership even when the account lists Astra', () => {
+      expect(() => bind({
+        models: ['gpt-5.6', 'gpt-6.2-sol'], accounts: { selected: { models: [model] } },
+      })).toThrow(unavailable);
+    });
+
+    it('uses the implicit account when no named account lists Astra', () => {
+      const bound = bind({ accounts: { excluded: { models: ['gpt-5.6'] } } });
+      expect(bound.agentBindings.get('planner')!.candidateChain).toEqual([{ provider: 'test', account: null, model }]);
+    });
+
+    it.each([
+      { override: { toolsMode: 'unsupported' as const }, error: unavailable },
+      { override: { exclusiveToolChoiceSupport: 'unsupported' as const }, error: unavailable },
+      { override: { maxOutputTokens: 4095 }, error: insufficient },
+      { override: { contextWindowTokens: 4096 }, error: insufficient },
+    ])('rejects the sole Astra candidate with $override', ({ override, error }) => {
+      expect(() => bind({ modelCapabilities: { [model]: override } })).toThrow(error);
+    });
   });
 
   it('rejects missing agents, invalid record-write authority, invalid child authority, and graph defects',()=>{

@@ -121,22 +121,38 @@ safe adoption of retained state.
 Fresh configurations from all six bundled profiles, including provisioned
 `classic-git`, start with `providers: {}`. Provision compatible providers and
 credentials for the primary routes and verify the fixed compaction candidate
-separately. The bundle selects `gpt-6.2-sol` directly for Analyst and Executor
-and through the `review` profile's preferred list for Reviewer. Planner and
-Oversight still use the `planning` profile with preferred `gpt-5.6`. No bundled
-route selects `gpt-6.2-astra`. These are fresh defaults, not a rewrite of saved
-configuration.
+separately. Project and delegated goal Planners share one direct route:
+`candidates: [gpt-6.3-astra]`, `temperature: 0.7`, `max_tokens: 4096`.
+Only Oversight uses `planning`, which prefers `gpt-5.6`. Analyst and Executor
+select `gpt-6.2-sol` directly; Reviewer uses `review`, which prefers that same ID.
 
-For GPT-6.2 tool and image use with OpenAI's API, choose a compatible Responses
-configuration. If using Codex instead, verify that configuration separately.
+To keep these defaults, list each exact ID in the serving provider's `models`.
+Add `gpt-6.3-astra` to each intended named account's restricted `models` list
+too. An account alone cannot enable a model. If no named account qualifies,
+Saivage uses the provider's implicit account, not a different model. Planner
+needs native tools (including `emit_result`), exclusive tool choice and enough
+capacity for 4,096 output tokens with positive usable input after budgeting.
+It does not need images for its bundled tools.
+
+Existing installations keep their saved YAML. To adopt the split, reconcile
+the configuration separately while the service is stopped, then restart it
+when authorized. Replace only the Planner route's `profile` selector with the
+direct `candidates` list above; changing a shared `planning` profile would
+also move Oversight. Check provider and account eligibility, credentials,
+capabilities, limits and the fixed summary before restarting.
+
+For GPT-6.3 Astra planning and GPT-6.2 tool and image use with OpenAI's API,
+choose a compatible Responses configuration. Qualify Codex and custom gateways
+separately.
 Do not infer native tools, exclusive tool choice or image support from a provider
 brand, a custom URL or an ordinary successful chat request. Binding checks local
 capabilities; it does not probe credential validity. See the
 [capability defaults and overrides](../reference/configuration.md#capability-object)
 and [transport behavior and published limits](../spec/system-specification.md#explicit-image-observations).
 
-The following is a **three-section replacement excerpt** for a freshly initialized
-bundled profile, not a standalone configuration. Retain `agents`, `analyst_agent`,
+The following **custom example replaces all five routes and the summary**.
+It is a three-section excerpt, not the bundled split or a standalone configuration.
+Retain `agents`, `analyst_agent`,
 `oversight`, `card_types` and other desired generated sections. Replace the example
 URL, model ID and limits with verified facts for your chosen service. It assumes
 an image-capable Responses endpoint with native tools/exclusive choice; the
@@ -193,8 +209,10 @@ according to the service you actually use, and choose each route's `max_tokens`
 within the output capacity of the candidates you intend to use. Check
 `compaction.summarizer_candidate` separately: the fresh bundle selects exactly
 `{ provider: openai, account: null, model: gpt-6.2-sol }`. If you keep that tuple,
-the `openai` provider's implicit account must serve it; otherwise configure the
-exact tuple you intend to use. The summarizer does not follow agent routes or
+the `openai` provider must list Sol and no named account there may serve Sol.
+Even an account added for Astra inherits Sol if you omit its `models` list,
+displacing the implicit account. Restrict that account to Astra or deliberately
+configure a different exact summary tuple. The summarizer does not follow agent routes or
 fallbacks. Verify its own context and output capacity for the fixed 2,000-token
 output request and the configured utilization. See
 [context budgets](#set-context-budgets-and-oversight).

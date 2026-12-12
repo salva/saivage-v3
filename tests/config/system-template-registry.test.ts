@@ -11,7 +11,9 @@ import { createClassicConfig } from '../../src/config/system-templates/classic-s
 import { CLASSIC_TYPED_BASE_CONFIG } from '../../src/config/system-templates/classic-typed/template.js';
 import { OVERSIGHT_ALLOWED_TOOL_NAMES } from '../../src/contracts/index.js';
 import { minimalSystemTemplate,secondSystemTemplate } from '../fixtures/system-templates/minimal.js';
-import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { bindRuntimeWorkflows, compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { ProviderRegistry } from '../../src/agents/provider.js';
+import { ModelRouter } from '../../src/agents/model-router.js';
 import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 // @ts-expect-error Packaging tooling is JavaScript without a TypeScript declaration.
 import { assertPaadTypedConfigurationEquality, assertNewloopConfigurationEquality, collectTemplatePromptClosure } from '../../scripts/copy-system-template-prompts.js';
@@ -40,7 +42,7 @@ describe('system template registry',()=>{
     expect(routeFor('analyst')).toEqual({ candidates: ['gpt-6.2-sol'], temperature: 0.7, max_tokens: 4096 });
     expect(routeFor('executor')).toEqual({ candidates: ['gpt-6.2-sol'], temperature: 0.3, max_tokens: 8192 });
     expect(routeFor('reviewer')).toEqual({ profile: 'review', temperature: 0.2, max_tokens: 4096 });
-    expect(routeFor('planner')).toEqual({ profile: 'planning', temperature: 0.7, max_tokens: 4096 });
+    expect(routeFor('planner')).toEqual({ candidates: ['gpt-6.3-astra'], temperature: 0.7, max_tokens: 4096 });
     expect(routeFor('oversight')).toEqual({ profile: 'planning', temperature: 0.2, max_tokens: 4096 });
     expect(config.models.profiles).toEqual({
       review: { preferred: ['gpt-6.2-sol'], allowed: [] },
@@ -48,8 +50,69 @@ describe('system template registry',()=>{
     });
     expect(config.models.equivalents).toEqual([]);
     expect(config.models.failover).toEqual({});
-    expect(config.compaction.summarizer_candidate).toEqual({ provider: 'openai', account: null, model: 'gpt-6.2-sol' });
+    expect(config.compaction).toEqual({
+      enabled: true,
+      context_utilization_fraction: 0.8,
+      trigger_fraction: 0.9,
+      tail_fraction: 0.25,
+      snap: 'keep_straddler_verbatim',
+      summarizer_candidate: { provider: 'openai', account: null, model: 'gpt-6.2-sol' },
+    });
     expect(config.providers).toEqual({});
+  });
+
+  it.each(SYSTEM_TEMPLATES)('binds bundled routes and Planner nodes for $name', template => {
+    const capabilities = { transportProtocol: 'openai-responses', contextWindowTokens: 100_000, maxOutputTokens: 10_000 };
+    const config = effectiveSaivageConfigSchema.parse({
+      ...templateConfig(template),
+      providers: {
+        openai: { models: ['gpt-6.2-sol', 'gpt-5.6'], capabilities },
+        planning: {
+          models: ['gpt-6.3-astra'], capabilities,
+          accounts: { excluded: { models: ['gpt-5.6'] }, selected: { models: ['gpt-6.3-astra'] } },
+        },
+      },
+    });
+    const structural = compileProjectWorkflows(config, { defaultPromptRoot: template.promptRoot });
+    const registry = new ProviderRegistry(config);
+    const bound = bindRuntimeWorkflows(structural, new ModelRouter(registry), registry,
+      config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+    const sol = { provider: 'openai', account: null, model: 'gpt-6.2-sol' };
+    expect(registry.assertCandidate(config.compaction.summarizer_candidate)).toEqual(sol);
+    const expected = {
+      analyst: sol, executor: sol, reviewer: sol,
+      oversight: { ...sol, model: 'gpt-5.6' },
+      planner: { provider: 'planning', account: 'selected', model: 'gpt-6.3-astra' },
+    };
+    expect(bound.agentBindings.size).toBe(5);
+    for (const [name, candidate] of Object.entries(expected)) {
+      const binding = bound.agentBindings.get(name)!;
+      expect(binding.contract.model.orderedModelIds).toEqual([candidate.model]);
+      expect(binding.candidateChain).toEqual([candidate]);
+      expect(binding.routeUsableInputTokens).toBeGreaterThan(0);
+    }
+    expect(bound.agentBindings.get('planner')!.capabilityRequest).toEqual({
+      requiresTools: true, requiresExclusiveToolChoice: true, requiresImages: false,
+    });
+    for (const type of ['project', 'goal']) {
+      const states = bound.cardTypes.get(type)!.states;
+      const checkNode = (id: string, role: 'planner' | 'reviewer') => {
+        const node = states.get(`node:${id}`)!;
+        if (node.kind !== 'node') throw new Error(`Expected ${type}/${id} node`);
+        const { agent } = agentExecution(node);
+        expect(agent.name).toBe(role);
+        expect(bound.agentBindings.get(agent.name)!.contract).toBe(agent);
+      };
+      if (template.name === 'newloop2') {
+        for (const id of ['frame-plan', 'resume-assess', 'deliver']) checkNode(id, 'planner');
+        if (type === 'project') checkNode('objective-assessment', 'planner');
+        for (const id of ['alignment', 'integrated-acceptance', 'debt-assessment']) checkNode(id, 'reviewer');
+      } else {
+        for (const id of ['plan', 'recover', type === 'project' ? 'assess-completion' : 'handle-notifications'])
+          checkNode(id, 'planner');
+        checkNode('review', 'reviewer');
+      }
+    }
   });
 
   it.each(SYSTEM_TEMPLATES.filter(template=>template.name!=='newloop2'))('compiles the scoped status/review starters and existing authorship authority in $name',template=>{

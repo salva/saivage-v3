@@ -2139,12 +2139,14 @@ remains SSE/`stream:true`. Saivage rejects image-bearing Chat requests before
 dispatch, even when `imageInput` is explicitly enabled; it does not downgrade
 pixels to text. Exact `gpt-6.2-sol` and `gpt-6.2-astra` default to image capability
 when the effective transport is `openai-responses` or `openai-codex-backend`,
-unless an explicit `imageInput` override applies. Image-enabled bindings require
+unless an explicit `imageInput` override applies. `gpt-6.3-astra` has no such
+default: custom image use requires an effective `imageInput: true` declaration
+and compatible non-Chat transport. Image-enabled bindings require
 an image-compatible primary and fixed summary candidate. Retained observations
 still require image capability at use, even after tool removal.
 
 For GPT-6.2 tool and image use in Saivage with OpenAI's API, use compatible
-Responses. OpenAI's [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart)
+Responses. OpenAI's [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
 requires Responses for tool calls and says to omit `temperature` on Chat. The
 [Codex model listing](https://developers.openai.com/codex/models/) includes both
 exact IDs; Codex use requires a separately qualified configuration. The listing
@@ -2166,12 +2168,22 @@ best-effort heuristic does not measure provider tokens, determine billing or pro
 fit. Hash/admission/dispatch bind exact retained bytes; no subsequent file read or
 pixel injection occurs after admission.
 
-OpenAI's API model cards for [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+As of 2026-12-12, OpenAI's [GPT-6.3 Astra model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+lists `gpt-6.3-astra`, Responses, Chat Completions, function calling and image
+input. The [migration guide](https://developers.openai.com/api/docs/guides/latest-model)
+documents Responses use. Prefer a qualified Responses route for Planner;
+qualify Codex and custom gateways separately. The GPT-6.2 Chat restrictions
+above do not establish GPT-6.3 behavior. Neither the listings nor model selection
+in OpenCode proves account access, gateway compatibility, exclusive tool choice
+or acceptance of every Chat parameter.
+
+The GPT-6.3 Astra card and the API cards for [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
 and [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)
-each list text and image input, text output, a 1,050,000-token context window,
-922,000 maximum input tokens and 128,000 maximum output tokens. The Codex listing
-separately gives default contexts of 500,000 tokens for Sol and 272,000 for Astra
-in Codex. Neither set of numbers supplies Saivage defaults. Saivage uses the
+each list a 1,050,000-token context window, 922,000 maximum input tokens and
+128,000 maximum output tokens. The GPT-6.2 cards list text and image input
+and text output. The Codex listing separately gives default contexts of 500,000
+tokens for GPT-6.2 Sol and 272,000 for each Astra model in Codex.
+Neither set of numbers supplies Saivage defaults. Saivage uses the
 operator's `contextWindowTokens`, `maxOutputTokens` and request budgets for local
 admission, with no independent maximum-input capability field. Configure budgets
 conservatively for the actual transport and service; passing local admission does
@@ -3189,10 +3201,16 @@ The composition projector is the singular primary selection and ordering owner. 
 The resulting request-only provider-item union contains either an intact canonical row or synthetic context text with role, exact content, origin, and block identity. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
 Transport wire encoding may differ per protocol, but provider adapters place the rendered static instruction exactly once at the protocol instruction position, map the ordered provider items directly, and project tools only from the compiled contracts. Chat uses ordinary ordered messages; Responses and Codex use equivalent ordered input messages rather than concatenating dynamic or historical system context into the static instruction.
 
+For the bundled `gpt-6.3-astra` Planner request, public Responses sends
+`stream: false` and `max_output_tokens: 4096` without `temperature`. Codex
+streams and omits both temperature and the output-limit field. Generic Chat
+sends `temperature: 0.7` and `max_tokens: 4096`. The local output budget
+applies on all three transports.
+
 Public Responses forwards the effective `responsesReasoning` object unchanged
 as request `reasoning` when configured. Its optional `effort` accepts `minimal`,
 `low`, `medium` or `high` in Saivage configuration. The
-[GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart)
+[GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
 recommends switching from `minimal` to `low` when migrating to those models.
 Saivage does not perform that substitution or guarantee remote acceptance or
 results.
@@ -4534,6 +4552,17 @@ Mapping/object forms and malformed members fail selected-YAML validation as a co
 The six registered system templates are `classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop` and `newloop2`; `classic-typed` is the registry default for omitted `card_types` and the non-native bundled prompt root. Each template is materialized whole by fresh `saivage init --profile <name>`, or the default when the profile is omitted; `classic-git` alone requires explicit provisioning and commissioning rather than supplying a default effective config. Hand-authored inputs relying on omission or fallback can resolve differently or fail under a new release; this does not certify retained-state adoption. Newloop2 owns a different explicit review loop from the other three typed profiles.
 All are complete definitions containing `project`, `goal`, `architecture`, `code`, `test`, `doc`, `data`, `research`, and `ops`, in that declaration order.
 `paad-typed` and `newloop` directly reuse the frozen unextended `CLASSIC_TYPED_BASE_CONFIG`. The default `classic-typed` adds a standalone workspace-only `resolve_workspace_url` grant immediately after `read` for Planner, Executor and Reviewer. No other shipped profile adds it, `read` does not imply it, and there is no global binding. Graphs, outcomes, route order, record initialization and prompt declarations/retention are unchanged by this grant split. Existing-config init preserves YAML, prompts and marker, never upgrading or switching profiles. Later adoption requires separately authorized stopped reconciliation and independent identity/format compatibility assessment.
+
+In all six fresh configurations, `project` and delegated `goal` Planner nodes
+select the same `planner` agent. Its sole direct candidate is `gpt-6.3-astra`
+(`temperature: 0.7`, `max_tokens: 4096`), with no alternate model. Binding
+requires native tools including terminal `emit_result` and exclusive tool
+choice, not images: the bundled Planner has no `view_image` grant. Only
+Oversight uses `planning` (preferred `gpt-5.6`). Analyst and Executor select
+`gpt-6.2-sol` directly and Reviewer uses `review` (preferred `gpt-6.2-sol`).
+The fixed summary remains `{ provider: openai, account: null, model: gpt-6.2-sol }`.
+No providers ship with these routes; the effective configuration must supply
+eligible candidates and independently satisfy the exact summary selection.
 
 The independent `paad-typed` tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). The independent `newloop` tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
 

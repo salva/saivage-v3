@@ -441,6 +441,13 @@ can serve it from provider settings. With no explicit accounts the implicit acco
 is used. Its candidate `account` is `null`; named candidates carry the account name.
 Model routes do not select a named account; the fixed summarizer candidate can.
 
+For example, `gpt-6.3-astra` must appear in the provider's `models` and in
+any restricted account list intended to serve it. Excluding it from every
+named account still leaves the implicit candidate if the provider lists it.
+Conversely, any named account eligible for `gpt-6.2-sol` on `openai` displaces
+the implicit Sol candidate required by the bundled summarizer. Capability
+filtering does not retry account selection or verify remote access.
+
 ### Capability object
 
 All fields are optional **overrides**, not universal service facts:
@@ -460,6 +467,9 @@ Each capability resolves in order: model override → account → provider → b
 model/provider → global. Built-in `openai-codex` uses Codex transport, `parallel_off`
 and its named quirk; `github-copilot` supplies its auth-profile quirk.
 
+- `gpt-6.3-astra` uses ordinary capability resolution. Without a declaration,
+  `imageInput` defaults to `false` even on Responses and Codex. The bundled
+  Planner requires tools and exclusive tool choice, not image input.
 - Exact IDs `gpt-6.2-sol` and `gpt-6.2-astra` default to `imageInput: true` only
   when the resolved transport is `openai-responses` or `openai-codex-backend`.
   The highest-priority explicit `imageInput` value, `true` or `false`, wins
@@ -467,13 +477,13 @@ and its named quirk; `github-copilot` supplies its auth-profile quirk.
 - Exact older IDs `gpt-6.1-sol` and `gpt-6-astra` have a built-in `imageInput: true`
   default. On `openai-chat-completions` their `toolsMode` is forced to
   `unsupported`, even if an override says otherwise. That tool restriction does
-  not apply to the two newer IDs.
+  not apply to the GPT-6.2 IDs above or to `gpt-6.3-astra`.
 
 Chat never admits image requests, even with `imageInput: true`. Local declarations
 do not certify remote behavior or credential validity.
 
 Public Responses sends the effective `responsesReasoning` object as `reasoning`
-without rewriting it. The [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart)
+without rewriting it. The [GPT-6.2 migration quickstart](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md#migration-quickstart)
 recommends `low` when migrating from `minimal`; accepting `minimal` in the
 configuration schema does not mean a remote service accepts it.
 
@@ -503,7 +513,12 @@ not a promise of failover for every failure class; see
 [provider failure classification](../spec/system-specification.md#provider-failure-classification-and-transport-completion).
 Saivage does not compact merely to fit a small fallback model.
 
-Profile-route **excerpt** (assumes these IDs have provider declarations):
+All six fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
+for both project and goal. Only Oversight selects `planning` (preferred
+`gpt-5.6`). Empty equivalents and failover leave no alternate Planner model.
+
+This **custom profile-route example** instead routes Planner through a profile
+and assumes provider declarations for the example IDs:
 
 ```yaml
 models:
@@ -515,8 +530,8 @@ models:
   failover: {}
 ```
 
-This is not the five-route replacement used by the bundled catalog; use the
-guide's coordinated example for that task.
+The configuration guide shows a separate example replacing all five routes
+and the fixed summary together.
 
 ## Agents
 

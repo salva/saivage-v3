@@ -324,7 +324,7 @@ export function createClassicConfig(
   const routes: SaivageConfigSource['models']['routes'] = {
     analyst: { candidates: ['gpt-6.2-sol'], temperature: 0.7, max_tokens: 4096 },
     oversight: { profile: 'planning', temperature: 0.2, max_tokens: 4096 },
-    planner: { profile: 'planning', temperature: 0.7, max_tokens: 4096 },
+    planner: { candidates: ['gpt-6.3-astra'], temperature: 0.7, max_tokens: 4096 },
     reviewer: { profile: 'review', temperature: 0.2, max_tokens: 4096 },
     executor: { candidates: ['gpt-6.2-sol'], temperature: 0.3, max_tokens: 8192 },
   };

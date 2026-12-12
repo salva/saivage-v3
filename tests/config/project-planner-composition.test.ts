@@ -161,10 +161,10 @@ describe('shipped project Planner semantic composition', () => {
     roots.push(projectRoot);
     const config = effectiveSaivageConfigSchema.parse({
       ...templateConfig(template),
-      models: structuredClone(TEST_SAIVAGE_CONFIG.models),
       providers: structuredClone(TEST_SAIVAGE_CONFIG.providers),
       compaction: structuredClone(TEST_SAIVAGE_CONFIG.compaction),
     });
+    config.providers.test!.models!.push('gpt-6.3-astra', 'gpt-5.6', 'gpt-6.2-sol');
     config.providers.test!.capabilities = {
       ...config.providers.test!.capabilities, transportProtocol: 'openai-responses', imageInput: true,
     };
@@ -199,6 +199,10 @@ describe('shipped project Planner semantic composition', () => {
     const provider = scriptedAdmissionProvider(async input => {
       calls++;
       phaseCalls++;
+      expect(input.routePass).toEqual({
+        kind: 'ordinary',
+        candidateChain: [{ provider: 'test', account: null, model: 'gpt-6.3-astra' }],
+      });
       const recovery = phase === 'stopped-reentry' ? stoppedGoal : undefined;
       const selectedNode = requireNode(process, selectedNodeId);
       const contract = describeNodeResultContract(process, `node:${selectedNodeId}`);
