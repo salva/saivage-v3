@@ -1475,9 +1475,12 @@ describe('disposable production-composition smoke', () => {
     // At the Executor window below, write/A fit and B triggers the fold.
     // B and the oversized corrected summary force endpoint extension; C fits
     // after the resulting short summary without changing the selected segment.
-    const sourceA = `Unresolved task: finish card-a verification. Constraint: preserve exact admission. Decision: continue without replay. Exact identifier: record:///status.md?card=card-a. Next action: read the second source. ${'X'.repeat(20_000)}`;
+    // Cutting ASCII padding from 20,000 to 12,000 saves 2,000 estimated
+    // tokens independently for A and C, not an exact remaining capacity.
+    const paddingLength = 12_000;
+    const sourceA = `Unresolved task: finish card-a verification. Constraint: preserve exact admission. Decision: continue without replay. Exact identifier: record:///status.md?card=card-a. Next action: read the second source. ${'X'.repeat(paddingLength)}`;
     const sourceB = `Refreshed unresolved task from the second observation. Constraint: never replay prior effects. Decision: use the new observation. Exact identifier: card-a. Next action: emit verification. ${'Y'.repeat(31_000)}`;
-    const sourceC = `Later refreshed history after two distinct reads. Constraint: preserve each settled effect exactly once. Decision: finish after this observation. Exact identifier: compaction-source-c.txt. Next action: emit verification. ${'Z'.repeat(20_000)}`;
+    const sourceC = `Later refreshed history after two distinct reads. Constraint: preserve each settled effect exactly once. Decision: finish after this observation. Exact identifier: compaction-source-c.txt. Next action: emit verification. ${'Z'.repeat(paddingLength)}`;
     const evidence = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
     const traceFile = evidence ? join(evidence, 'r3-disposable-diagnostic.jsonl') : null;
     if (traceFile) writeFileSync(traceFile, '');
@@ -1678,6 +1681,8 @@ describe('disposable production-composition smoke', () => {
         if (executorCalls === 1) {
           // Chat serialization preserves canonical tool fields. Account for the
           // new surface without removing either tool from the actual invocation.
+          // The original 2,000-token tool allowance excludes the additional
+          // savings from reducing A and C padding.
           const tools = body.tools ?? [];
           const priorTools = tools.filter(({ function: tool }) =>
             tool.name !== 'list_observed_collections' && tool.name !== 'query_observed_collections');
