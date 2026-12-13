@@ -116,7 +116,8 @@ function targetId(input: ReconfigureParams): string {
 export const analystMiscToolBinders: readonly ToolBinder<ToolContext, any>[] = Object.freeze([
   defineToolBinder({
     name: 'show_config',
-    description: 'Show the current project configuration with secrets redacted.',
+    description:
+      'Show the saved project configuration with defaults applied and secrets redacted. This does not establish which bindings are active.',
     resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
     inputSchema: () => emptyInput,
     executor: (ctx, args) => executeToolAction('observational_query', () => show_config(ctx, args)),
