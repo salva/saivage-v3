@@ -1,4 +1,4 @@
-import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import type { ProviderTurnCompletion, ToolDefinition } from '../../src/contracts/index.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
@@ -152,6 +152,25 @@ function renderedNode(template: SystemTemplateDefinition, compiled: ReturnType<t
   return { process, node, contract, instruction };
 }
 
+function expectPlannerMutationSchemas(node: CompiledNodeContract, tools: readonly ToolDefinition[]) {
+  const refs = effectiveCardNodeToolReferences(agentExecution(node).agent.tools, node.childCreationTypes);
+  const mutations = tools.filter(({ function: tool }) => ['create_card', 'edit_card'].includes(tool.name));
+  expect(mutations.map(tool => tool.function.name).sort()).toEqual(
+    refs.map(ref => ref.name).filter(name => ['create_card', 'edit_card'].includes(name)).sort(),
+  );
+  for (const { function: tool } of mutations) {
+    expect(tool.parameters).toMatchObject({ additionalProperties: false });
+    if (tool.name === 'create_card') {
+      expect(tool.parameters.properties).toMatchObject({ type: { enum: [...node.childCreationTypes] } });
+      expect(tool.parameters.properties).not.toHaveProperty('depends_on');
+      expect(tool.parameters.properties).not.toHaveProperty('parent');
+    } else {
+      expect(tool.parameters.required).toEqual(['card_id', 'title']);
+    }
+  }
+  return mutations;
+}
+
 describe('shipped project Planner semantic composition', () => {
   it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'].flatMap(
     profile => (['project', 'goal'] as const).map(cardType => ({ profile, cardType })),
@@ -186,6 +205,7 @@ describe('shipped project Planner semantic composition', () => {
     let phaseCalls = 0;
     let phase = 'initial';
     let selectedNodeId = 'plan';
+    let entryMutations: ToolDefinition[];
     const direction = 'Plan the bounded goal.';
     const stoppedGoal = profile === 'classic-typed' && cardType === 'goal' ? {
       brief: [
@@ -205,6 +225,9 @@ describe('shipped project Planner semantic composition', () => {
       });
       const recovery = phase === 'stopped-reentry' ? stoppedGoal : undefined;
       const selectedNode = requireNode(process, selectedNodeId);
+      const mutations = expectPlannerMutationSchemas(selectedNode, input.tools);
+      if (phaseCalls === 1) entryMutations = structuredClone(mutations);
+      else expect(mutations).toEqual(entryMutations);
       const contract = describeNodeResultContract(process, `node:${selectedNodeId}`);
       expect(input.systemPrompt).toBe(prompts.render({ kind: 'workflow-agent', cardType }, 'planner', { contractDescription: contract }));
       expect(input.preparedContext!.stableBlocks.map(block => block.id)).toEqual([
@@ -367,15 +390,10 @@ describe('shipped project Planner semantic composition', () => {
           const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, { contractDescription: contract });
           const terminalTool = nodeResultToolDefinition(process, stateId);
           const tools = [...surfaceToolDefinitions(surface), terminalTool];
+          expectPlannerMutationSchemas(node, tools);
           expect(role.split(contract)).toHaveLength(2);
           if (execution.selectedAgentPrompt.reference === 'planner') {
             expect(role).not.toMatch(/depends_on|declared (?:card )?dependencies|dependency admission/i);
-            const create = tools.find(({ function: tool }) => tool.name === 'create_card');
-            if (create) {
-              expect(create.function.parameters).toMatchObject({ additionalProperties: false });
-              expect(create.function.parameters.properties).not.toHaveProperty('depends_on');
-              expect(create.function.parameters.properties).not.toHaveProperty('parent');
-            }
           }
           expect(tools.at(-1)!.function.name).toBe('emit_result');
           return [{

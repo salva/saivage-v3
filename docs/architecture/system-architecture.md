@@ -1146,12 +1146,23 @@ is a separate Supervisor admission, not part of either reopening operation or
 within the Planner's authority. A settled Planner cannot provide fresh admission
 for its children.
 
-Planner creation targets its own card; Analyst creation names its parent and
-rejects a running parent. The Planner decides when usable inputs support explicit
-activation of an eligible immediate child. Sibling order does not dispatch work.
-Planner `edit_card`
-is title-only: a genuine title delta on BLOCKED or FAILED publishes CHANGED before
-the title change, without amending the brief or activating the child.
+Planner creation infers the parent from the session; Analyst creation names its
+parent and rejects a running parent. The workflow compiler derives each node's
+`childCreationTypes` from the parent's permitted child types and the create grant,
+independently of activation. `effectiveCardNodeToolReferences` omits `create_card`
+for an empty set. When selected, the Planner binder passes the ordered set to
+`createPlannerCreateCardInputSchema`. The same bound Zod schema drives provider
+JSON Schema projection and local argument validation. `CardService.create` still
+reads the current parent and enforces workflow and depth admission, including
+the leaf requirement at depth twelve.
+
+Planner `edit_card` requires `card_id` and `title`. The provider checks immediate
+child scope and authority. `CardService.editCard` checks status before discarding
+an unchanged title. For a genuine correction on BLOCKED or FAILED it publishes
+CHANGED, rereads the child and then publishes the title update. These publications
+are not atomic. Neither amends the brief or activates the child.
+The Planner decides when usable inputs support explicit activation of an eligible
+immediate child. Sibling order does not dispatch work.
 Planner cancellation delegates to the Supervisor without a subtree preflight;
 Analyst cancellation checks its target and subtree before delegating to that
 same owner. Deletion is separate and requires intervention readiness. The Analyst
@@ -1159,8 +1170,7 @@ adapter checks explicit targets in input order, rejecting `project` and checking
 exact live existence before authority. It does not walk subtrees or check grants
 on implicit descendants. Only after all explicit targets are admitted does it call
 `CardService.deleteSubtrees`, which owns the running veto and tombstone publication.
-Value-equal metadata updates publish nothing. Neither Planner nor Analyst has a
-live sibling reorder binding.
+Neither Planner nor Analyst has a live sibling reorder binding.
 
 Pure cards status predicates serve precise operations, not a universal terminal
 taxonomy: create/notifications admit backlog/changed/running/blocked/stopped;

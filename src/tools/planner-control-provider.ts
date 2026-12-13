@@ -5,7 +5,7 @@ import {
 } from './direct-object-authority.js';
 import { isRuntimeStoppedInterruption } from '../runtime/runtime-api.js';
 
-import type { CardEditPatch, NewChildCardInput } from '../cards/store-api.js';
+import type { CardService, NewChildCardInput } from '../cards/store-api.js';
 import {
   activateCardArgumentsSchema,
   formatActivateCardResult,
@@ -23,7 +23,7 @@ import {
   toolSucceeded,
   throwIfPublicationOutcomeUnknown,
   plannerCancelCardInputSchema,
-  plannerCreateCardInputSchema,
+  createPlannerCreateCardInputSchema,
   plannerEditCardInputSchema,
   plannerReopenCardInputSchema,
   type ToolActionOutcome,
@@ -35,11 +35,7 @@ import { cardParentId } from '../schemas/index.js';
 interface PlannerControlStore {
   read(cardId: string): CardRecord | null;
   create?(input: NewChildCardInput): CardRecord;
-  editCard?(
-    cardId: string,
-    changes: CardEditPatch,
-    agentName: import('../schemas/index.js').AgentName,
-  ): CardRecord;
+  editCard?: CardService['editCard'];
 }
 
 export interface PlannerControlProviderContext {
@@ -52,7 +48,6 @@ export interface PlannerControlProviderContext {
   readonly parentControl: PlannerChildControlPort;
   readonly childCreationTypes: ReadonlySet<CardTypeName>;
   readonly childActivationTypes: ReadonlySet<CardTypeName>;
-  readonly cardTypeVocabulary: readonly CardTypeName[];
 }
 
 export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProviderContext, any>[] =
@@ -62,13 +57,13 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
       description:
         'Create a direct child with the complete assignment supplied in bootstrap_content. The parent is inferred from the planner session and cannot be supplied.',
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      inputSchema: () => plannerCreateCardInputSchema,
+      inputSchema: (ctx) => createPlannerCreateCardInputSchema(ctx.childCreationTypes),
       executor: (ctx, args) => executeToolAction('none', async () => createCard(ctx, args)),
     }),
     defineToolBinder({
       name: 'edit_card',
       description:
-        'Change only an immediate child’s title. Use permitted record write/edit tools to amend its accepted brief; this tool changes no requirements or lifecycle.',
+        'Change only an immediate child’s title. RUNNING, DONE and CANCELLED refuse edits. An admitted unchanged title publishes nothing. A title change on BLOCKED or FAILED publishes CHANGED before the title; other editable statuses retain their status. You cannot request a status or activate the child here. Use permitted record write/edit tools to amend its accepted brief.',
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => plannerEditCardInputSchema,
       executor: (ctx, args) => executeToolAction('none', async () => editCard(ctx, args)),
@@ -102,18 +97,14 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
 
 function createCard(
   ctx: PlannerControlProviderContext,
-  record: z.infer<typeof plannerCreateCardInputSchema>,
+  record: z.infer<ReturnType<typeof createPlannerCreateCardInputSchema>>,
 ): ToolActionOutcome {
-  const type = plannerCreatedType(record.type, ctx.cardTypeVocabulary);
-  if (!type.success) return failure(type.error);
-  if (!ctx.childCreationTypes.has(type.type))
-    return failure(`Child type '${type.type}' is not permitted for this node.`);
   const parent = ctx.store.read(ctx.parentCardId);
   if (!parent) return failure(`Planner parent card '${ctx.parentCardId}' not found.`);
   assertPlannerTarget(ctx, 'create_card', parent.id);
   if (!ctx.store.create) throw new Error('Planner create_card requires a mutable card store.');
   const input: NewChildCardInput = {
-    type: type.type,
+    type: record.type,
     parent: ctx.parentCardId,
     title: record.title,
     bootstrap_content: record.bootstrap_content,
@@ -127,7 +118,6 @@ function editCard(
   ctx: PlannerControlProviderContext,
   record: z.infer<typeof plannerEditCardInputSchema>,
 ): ToolActionOutcome {
-  if (record.card_id.length === 0) return failure('edit_card requires card_id.');
   const child = requireImmediateChild(ctx, record.card_id, 'edit_card');
   if (!child.success) return failure(child.error);
   assertPlannerTarget(ctx, 'edit_card', child.card.id);
@@ -135,11 +125,8 @@ function editCard(
     return failure(
       `edit_card cannot edit ${child.card.lifecycle.status} child '${record.card_id}'.`,
     );
-  const patch = plannerEditablePatch(record);
-  if (Object.keys(patch).length === 0)
-    return failure('edit_card requires at least one editable field.');
   if (!ctx.store.editCard) throw new Error('Planner edit_card requires a mutable card store.');
-  const updated = ctx.store.editCard(record.card_id, patch, ctx.agentName);
+  const updated = ctx.store.editCard(record.card_id, { title: record.title }, ctx.agentName);
   return toolSucceeded({ card: compactPlannerToolCard(updated) });
 }
 
@@ -237,26 +224,6 @@ function requireImmediateChild(
   if (child.type === 'project')
     return { success: false, error: `${toolName} cannot target project cards.` };
   return { success: true, card: child };
-}
-
-function plannerCreatedType(
-  value: string,
-  cardTypeVocabulary: readonly CardTypeName[],
-): { success: true; type: CardTypeName } | { success: false; error: string } {
-  if (!cardTypeVocabulary.includes(value))
-    return {
-      success: false,
-      error: `create_card.type must be one of: ${cardTypeVocabulary.filter((type) => type !== 'project').join(', ')}.`,
-    };
-  if (value === 'project')
-    return { success: false, error: 'create_card cannot create project cards.' };
-  return { success: true, type: value };
-}
-
-function plannerEditablePatch(record: z.infer<typeof plannerEditCardInputSchema>): CardEditPatch {
-  const patch: CardEditPatch = {};
-  if (record.title !== undefined) patch.title = record.title;
-  return patch;
 }
 
 function compactPlannerToolCard(card: CardRecord): {

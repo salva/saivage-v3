@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { SYSTEM_TEMPLATES } from '../../../src/config/system-templates/registry.js';
 import { agentCapabilitiesSchema, effectiveSaivageConfigSchema, parseRecordName } from '../../../src/schemas/index.js';
 import { agentCanWriteRecord, compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
-import { resolveRuntimeTool, toolCapabilityResources } from '../../../src/tools/tool-api.js';
+import { effectiveCardNodeToolReferences, resolveRuntimeTool, toolCapabilityResources } from '../../../src/tools/tool-api.js';
 import { templateConfig } from '../../helpers/system-template-config.js';
 
 const classicTemplate = SYSTEM_TEMPLATES.find(({ name }) => name === 'classic')!;
@@ -56,6 +56,11 @@ describe('compiled direct-object capabilities', () => {
     if (plan.kind !== 'node') throw new Error('Missing plan node.');
     expect([...plan.childCreationTypes]).toEqual([]);
     expect([...plan.childActivationTypes].length).toBeGreaterThan(0);
+    const tools = compiled.agents.get('planner')!.tools;
+    expect(tools.map(({ name }) => name)).toContain('create_card');
+    const selected = effectiveCardNodeToolReferences(tools, plan.childCreationTypes);
+    expect(selected.map(({ name }) => name)).not.toContain('create_card');
+    expect(selected.map(({ name }) => name)).toContain('activate_card');
     configured.resources = [{kind:'card',scopes:['all']}];
     const allowed = compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot }).cardTypes.get('project')!;
     const allowedPlan = allowed.states.get('node:plan')!;

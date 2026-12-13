@@ -258,7 +258,7 @@ export {
   readRuntimeErrorsInputSchema,
   readRuntimeEventsInputSchema,
   plannerCancelCardInputSchema,
-  plannerCreateCardInputSchema,
+  createPlannerCreateCardInputSchema,
   plannerEditCardInputSchema,
   plannerReopenCardInputSchema,
   killProcessInputSchema,

@@ -64,7 +64,8 @@ describe('planner control provider ownership delegation', () => {
     ['create_card', { type: 'code', title: 'valid', bootstrap_content: 'Brief', depends_on: [] }],
     ['edit_card', { card_id: CHILD, title: '' }],
     ['edit_card', { card_id: CHILD, title: ' \t\n' }],
-    ['edit_card', { card_id: CHILD, urgency: 'urgent' }],
+    ['edit_card', { card_id: CHILD }],
+    ['edit_card', { card_id: CHILD, title: 'valid', urgency: 'urgent' }],
   ] as Array<[string, Record<string, unknown>]>)(
     'rejects malformed %s arguments before executor/store entry %#',
     async (name, args) => {
@@ -103,8 +104,9 @@ describe('planner control provider ownership delegation', () => {
       for (const invalid of ['', ' ', '\t\n']) expect(pattern.test(invalid)).toBe(false);
       for (const valid of ['meaningful', '  meaningful title  '])
         expect(pattern.test(valid)).toBe(true);
-      expect(schema.required.includes('title')).toBe(name === 'create_card');
-      expect(schema.required).not.toContain('urgency');
+      expect(schema.required).toEqual(
+        name === 'create_card' ? ['type', 'title', 'bootstrap_content'] : ['card_id', 'title'],
+      );
     }
   });
 
@@ -147,19 +149,8 @@ describe('planner control provider ownership delegation', () => {
         sessionId: `agent:planner:${PARENT}`,
         store,
         parentControl: { activateChild, cancelChild, reopenChild },
-        childCreationTypes: new Set(),
+        childCreationTypes: new Set(['code']),
         childActivationTypes: new Set(['code']),
-        cardTypeVocabulary: [
-          'project',
-          'goal',
-          'architecture',
-          'code',
-          'test',
-          'doc',
-          'data',
-          'research',
-          'ops',
-        ],
       }),
     ]);
     return { store, activateChild, cancelChild, reopenChild, submitNotification, surface };
@@ -526,17 +517,6 @@ describe('planner control provider ownership delegation', () => {
       },
       childCreationTypes: new Set(['code']),
       childActivationTypes: new Set(),
-      cardTypeVocabulary: [
-        'project',
-        'goal',
-        'architecture',
-        'code',
-        'test',
-        'doc',
-        'data',
-        'research',
-        'ops',
-      ],
     });
     const surface = buildInvocationSurfaceFixture('planner', [provider]);
     return { root, store, child: store.read(child.id)!, surface };
@@ -657,8 +637,23 @@ describe('planner control provider ownership delegation', () => {
         data: { card: { status: 'changed', title: 'Corrected' } },
       });
       expect(test.store.read(test.child.id)).toMatchObject({
+        version_seq: test.child.version_seq + 2,
         title: 'Corrected',
         lifecycle: { status: 'changed' },
+      });
+      expect(test.store.readCardVersion(test.child.id, test.child.version_seq + 1)).toMatchObject({
+        kind: 'found',
+        value: {
+          change: { kind: 'status', changed_fields: ['lifecycle'] },
+          card: { title: test.child.title, lifecycle: { status: 'changed' } },
+        },
+      });
+      expect(test.store.readCardVersion(test.child.id, test.child.version_seq + 2)).toMatchObject({
+        kind: 'found',
+        value: {
+          change: { kind: 'update', changed_fields: ['title'] },
+          card: { title: 'Corrected', lifecycle: { status: 'changed' } },
+        },
       });
     },
   );
@@ -713,19 +708,8 @@ describe('planner control provider ownership delegation', () => {
           cancelChild: jest.fn() as never,
           reopenChild: jest.fn() as never,
         },
-        childCreationTypes: new Set(),
+        childCreationTypes: new Set(['code']),
         childActivationTypes: new Set(),
-        cardTypeVocabulary: [
-          'project',
-          'goal',
-          'architecture',
-          'code',
-          'test',
-          'doc',
-          'data',
-          'research',
-          'ops',
-        ],
       }),
     ]);
     await expect(

@@ -353,7 +353,6 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
           parentControl: value.parentControl,
           childCreationTypes: value.childCreationTypes,
           childActivationTypes: value.childActivationTypes,
-          cardTypeVocabulary: value.cardTypeVocabulary,
         };
       },
     },

@@ -310,10 +310,15 @@ useful outcomes, scope and acceptance first, with human-readable current briefs
 maintained at creation, material amendment and relevant reuse preparation.
 Presentation is flexible, not a heading schema or an every-activation audit.
 Consolidation preserves applicable obligations, evidence and uncertainty while
-separating dated snapshots/history. Bound `create_card`, `edit_card` and
-`activate_card` help identifies the operation split: supplied complete bootstrap,
-title-only metadata, and immediate task direction under accepted requirements.
-Permitted record tools accept brief amendments; parent direction cannot do so.
+separating dated snapshots/history.
+
+The same Planner tool binders supply schemas and help wherever a profile or
+custom card agent selects these tools. `create_card` takes the complete assignment in
+`bootstrap_content`; its `type` enum lists the node's creation choices in order.
+With no choices the tool is absent. `edit_card` requires `card_id` and `title`;
+its help explains when a correction also changes status. `activate_card` supplies
+immediate task direction under accepted requirements. Permitted record tools
+accept brief amendments; parent direction cannot do so.
 Source-built help and deliberately reconciled selected hosts form the adoption
 unit: packaging does not update materialized/custom hosts or authorize live edits.
 
@@ -755,9 +760,12 @@ actionable. The Planner decides when to activate a child based on usable inputs
 and applicable evidence; sibling order and declared card prerequisites do not
 control activation. Work that consumes another child's output still needs the
 actual output and any required review, export or incorporation evidence.
-Planner `edit_card` edits only the title: an actual title delta on BLOCKED or FAILED
-incidentally publishes CHANGED, but does not correct the assignment or activate
-the child.
+The default `classic-typed` Planner role reserves `edit_card` for genuine title
+corrections, never a manufactured edit to change status. An admitted unchanged
+title publishes nothing. On BLOCKED or FAILED a different title incidentally
+publishes CHANGED before the title update. This is not a substitute for corrected
+direction, acceptance of a necessary brief amendment, admitted reopening or
+separate activation.
 
 The accepted brief and its lifecycle propagation are separate effects. Successful
 propagation on BLOCKED changes the child to CHANGED. A result with `written:true`

@@ -233,6 +233,7 @@ describe('real CardProcess actor-main fatal containment', () => {
 
   it.each([
     ['create_card', { type: 'code', title: '', bootstrap_content: 'Brief' }],
+    ['create_card', { type: 'project', title: 'valid', bootstrap_content: 'Brief' }],
     ['create_card', { type: 'code', title: ' \t\n', bootstrap_content: 'Brief' }],
     [
       'create_card',
@@ -240,7 +241,8 @@ describe('real CardProcess actor-main fatal containment', () => {
     ],
     ['edit_card', { card_id: 'card-a', title: '' }],
     ['edit_card', { card_id: 'card-a', title: ' \t\n' }],
-    ['edit_card', { card_id: 'card-a', urgency: 'urgent' }],
+    ['edit_card', { card_id: 'card-a' }],
+    ['edit_card', { card_id: 'card-a', title: 'valid', urgency: 'urgent' }],
   ] as Array<[string, Record<string, unknown>]>)(
     'continues real card activation after malformed Planner %s input %#',
     async (name, args) => {

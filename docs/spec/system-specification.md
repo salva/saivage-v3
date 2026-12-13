@@ -849,9 +849,9 @@ aggregate permission implied by a role name.
 
 | Operation and caller | Scope/readiness and lifecycle admission | Additional admission | Durable effect |
 | --- | --- | --- | --- |
-| Planner create | Current Planner card through its active session; parent may be backlog, changed, running, blocked, or stopped | Compiled child type/creation ceiling | Backlog child publication followed by the parent link |
+| Planner create | Current Planner card through its active session; parent may be backlog, changed, running, blocked, or stopped | Type from the node's creation enum; live parent, workflow and depth checks still apply | Backlog child publication followed by the parent link |
 | Analyst create | Explicit global target while intervention-ready; parent must be non-running and otherwise creation-admitted | Selected Analyst ceiling/tool, permitted child type; depth above twelve rejects before parent workflow admission, and depth twelve requires a leaf workflow after ordinary admission | Backlog child publication followed by the parent link |
-| Planner edit | Immediate child only; backlog/changed/stopped preserve status, blocked/failed may change, running/done/cancelled reject | A supplied title and a real title delta | One metadata update, or for blocked/failed the existing `status -> changed` row then the update; an equal effective patch publishes nothing and does not reopen |
+| Planner edit | Immediate child only; backlog/changed/stopped preserve status, blocked/failed may change, running/done/cancelled reject | Required `card_id` and `title`; no status argument | An admitted equal title publishes nothing. A different title publishes one metadata update, preceded on blocked/failed by a separate `status -> changed` publication |
 | Planner reopen | DONE or FAILED immediate child through the exact active parent owner | Parent activation remains active/open and application-admitted; target has no activation owner; no caller-supplied parent, activation, reason, content, or ancestor scope | Exactly one child status version to CHANGED; current result/error/completion clear through the existing status effect, historical versions and accepted records remain; no parent/ancestor version, propagation, notification, dispatch, audit, or automatic activation |
 | Analyst reopen | Explicit global target while intervention-ready; blocked/done/failed only | No content delta; eligible resting ancestors are included by changed propagation | Status-only changed propagation and notifications; this is not activation |
 | Planner cancel | Immediate child through the exact active parent owner | Owner-first delegation; Planner performs no target/status/subtree preflight | Supervisor claims the active suffix and publishes cancellation deepest-first |
@@ -1961,7 +1961,9 @@ failure is not proof of no remote effect.
 
 Current inspection admits `get_card.id`, `get_tree.rootId`, and optional `list_cards.parent` only under the [exact card identity contract](#exact-card-identity-contract): `project` or a valid hierarchical non-root ID. Omitted `parent` means unrestricted discovery. Malformed IDs reject before executor entry without trimming, aliasing or normalization; a syntactically valid absent card instead enters execution and returns an ordinary failed not-found result. Successful result publication and subsequent admission permit correction in the same activation, not guaranteed continuation or retry. Strict failures in consumed canonical card heads, records or conversation indexes, unrelated I/O and publication uncertainty retain their escaping boundaries; they are not argument failures.
 
-Planner create/edit titles reject empty or whitespace-only input in the argument schema without trimming meaningful title bytes. Analyst/Planner creation and Planner editing reject supplied `priority` or `urgency` keys; neither is a current card field. Both creation contracts reject the obsolete `depends_on` key even if empty. `edit_card` retains its optional-title input and existing no-editable-field admission, not an implicit reopen. Schema-invalid arguments settle before executor entry and do not fail the activation.
+Planner `create_card` and `edit_card` require `title` and reject empty or whitespace-only input without trimming meaningful title bytes. Analyst/Planner creation and Planner editing reject supplied `priority` or `urgency` keys; neither is a current card field. Both creation contracts reject the obsolete `depends_on` key even if empty.
+
+Schema-invalid arguments, including a missing edit title or a Planner creation type outside the bound enum, settle as `rejected_before_execution` without executor entry or store access and do not fail the activation. An unchanged title still enters execution: target, authority and status checks precede the no-op decision.
 
 Analyst create's depth denials and `delete_card`'s explicit-target denials (`project`, missing, or unauthorized) are executed failed results with one denied audit. A running-card veto also settles as one executed failed result with one denied `card.delete` audit. It names the actual running member, which need not have been explicitly requested, and leaves every requested subtree unchanged: the owner checks the union before publishing any tombstone. The model may continue after these denials. Strict store corruption and other unclassified domain errors escape rather than settling as denials.
 
@@ -4925,7 +4927,7 @@ or subtree completion. These are instructions, not deterministic loop prevention
 
 Across all shipped profiles, Planner inspects existing immediate children and selects an owner by its accepted obligations and completion criteria, not its title alone. Reuse or reopen for unfinished original obligations, corrections/regressions and cross-cutting tests needed to establish that assignment; a genuinely broad owner can retain its in-scope follow-ups. Familiarity with files, useful context or previous reviews alone does not extend scope. Give a materially different bounded deliverable a properly scoped new task under the responsible parent; touching the same files is not duplication. Route work outside the current parent's scope to its responsible parent through ordinary outcomes/directions, without grandchild administration or a new approval gate. Carry forward applicable findings and artifacts as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This clarifies instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
 Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
-`edit_card` is only for a genuine immediate-child title change; it cannot edit a brief, parent, type, or lifecycle and is not a generic reopen.
+`edit_card` is for genuine immediate-child title corrections, not reopening. It cannot change the brief, parent or type, request a status or activate the child. A real correction on BLOCKED or FAILED incidentally publishes CHANGED before the title update; CHANGED can stand even if that update never completes.
 An owning Planner with the configured card-scoped `reopen_card` capability may reopen only its exact DONE or FAILED immediate child through `reopen_card({card_id:"<id>"})`; success changes only that child to CHANGED, after which explicit activation supplies the corrective direction under separate ordinary admission.
 An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
@@ -5009,9 +5011,10 @@ Final system approval promotes the latest accepted `draft` result while exportin
 
 ### Participating identities and installed inputs
 
-Card-type wire schemas validate only that identifier syntax.
+Card-type identifier syntax alone does not establish membership in a compiled workflow.
 Startup resolves every reached active canonical card against the selected compiled map and fails if its type is absent; parent/type admission follows from the reached active parent's compiled workflow. A reached retained tombstone is strictly consumed and terminates traversal before workflow, record, or session admission for that card or any descendant behind it.
-The same ordered compiled vocabulary, always including `project`, supplies the Analyst prompt, Analyst `create_card` schema/preflight, both global-Analyst and card-agent `list_cards` schemas, and Planner execution membership.
+The full ordered compiled vocabulary, always including `project`, supplies the Analyst prompt, Analyst `create_card` schema/preflight and both global-Analyst and card-agent `list_cards` schemas.
+Planner `create_card` instead exposes `type` as an enum in the node's `childCreationTypes` order. An empty set omits the tool. Unknown types fail argument validation, as do `project` and other configured types outside that set that `list_cards` accepts as filters.
 Analyst `create_card` requires one exact existing parent card ID; omission, `null`, and malformed card IDs fail invocation-schema admission.
 Analyst and Planner creation accept type, title and bootstrap content; Analyst
 additionally supplies the explicit parent while Planner infers it from the session.
@@ -5032,9 +5035,8 @@ unchanged for the same section over stable input. Historical `children` pages th
 complete stored carrier, including retained tombstoned links, and does not establish
 current liveness. `list_cards` filters are exactly status, type and parent, plus
 paging controls.
-Vocabulary membership is not creation authority: Analyst `project` calls with an explicit parent still reach the one-root domain denial, Planner retains its explicit root denial, and node/parent admission remains later.
+Vocabulary membership is not creation authority: Analyst `project` calls with an explicit parent still reach the one-root domain denial. A valid Planner type does not bypass live parent, workflow or depth admission.
 The fixed project root is published only by bootstrap and cannot be created by an agent tool.
-Planner's wire schema stays a plain string.
 `list_cards` rejects an unconfigured scalar or array filter at invocation-schema admission before its shared executor filters cards.
 Removing the prerequisite field does not change the shipped nine-name card-type
 vocabulary used by the prompt and tool schemas.

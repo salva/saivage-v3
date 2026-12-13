@@ -102,34 +102,81 @@ describe('configuration-bound card-type tool vocabulary',()=>{
     }finally{rmSync(projectRoot,{recursive:true,force:true});}
   });
 
-  it('keeps Planner wire schema open while enforcing compiled membership, root denial, and node child admission in order',async()=>{
-    const created=card('card-a','custom-leaf');
-    const store={read:jest.fn((id:string)=>id==='project'?card('project','project'):id==='card-a'?created:null),create:jest.fn(()=>created),editCard:jest.fn((_id:string,_patch:unknown,_actor:string)=>created)};
-    const provider=bindToolProvider('planner-control',plannerControlToolBinders,{authority:testPlannerAuthority(),agentName:'planner',projectRoot:'/',parentCardId:'project',sessionId:'agent:planner:project',store,parentControl:unusedParentControl,childCreationTypes:new Set(['custom-leaf']),childActivationTypes:new Set<string>(),cardTypeVocabulary:['project','custom-leaf','other']});
-    const surface=buildInvocationSurfaceFixture('planner',[provider]);
-    const schema=surface.tools.get('create_card')!.inputSchema;
-    expect(schema.safeParse({type:'wire-unknown',title:'x',bootstrap_content:'x'}).success).toBe(true);
-    expect(schema.safeParse({type:'custom-leaf',title:'x',bootstrap_content:'x',tags:[]}).success).toBe(false);
-    expect(schema.safeParse({type:'custom-leaf',title:'x',bootstrap_content:'x',related:[]}).success).toBe(false);
-    const editSchema=surface.tools.get('edit_card')!.inputSchema;
-    expect(editSchema.safeParse({card_id:'card-a',tags:[]}).success).toBe(false);
-    expect(editSchema.safeParse({card_id:'card-a',related:[]}).success).toBe(false);
-    for (const removed of [{priority:0},{urgency:'normal'}]) {
-      await expect(invokeTestTool(surface,'create_card',{type:'custom-leaf',title:'x',bootstrap_content:'x',...removed})).resolves.toMatchObject({success:false});
-      await expect(invokeTestTool(surface,'edit_card',{card_id:'card-a',title:'new',...removed})).resolves.toMatchObject({success:false});
+  it('binds ordered Planner creation choices independently of listing and activation', async () => {
+    const child = card('card-a', 'custom-leaf');
+    const store = {
+      read: jest.fn((id: string) => id === 'project' ? card('project', 'project') : child),
+      create: jest.fn((_input: unknown) => child),
+      editCard: jest.fn((_id: string, _patch: unknown, _actor: string) => ({ ...child, title: 'new' })),
+    };
+    const sessionId = 'agent:planner:project';
+    const bind = (types: string[]) => buildInvocationSurfaceFixture('planner', [
+      bindToolProvider('planner-control', plannerControlToolBinders, {
+        authority: testPlannerAuthority(), agentName: 'planner', projectRoot: '/',
+        parentCardId: 'project', sessionId, store, parentControl: unusedParentControl,
+        childCreationTypes: new Set(types), childActivationTypes: new Set(['custom-plan']),
+      }),
+    ]);
+    const vocabulary = ['project', 'custom-plan', 'custom-leaf', 'other'];
+    const listing = surfaces(vocabulary, store.read).card;
+    expect(surfaceToolDefinitions(listing)[0]!.function.parameters).toMatchObject({
+      properties: { type: { anyOf: [{ enum: vocabulary }, { items: { enum: vocabulary } }] } },
+    });
+    const create = { type: 'custom-leaf', title: 'x', bootstrap_content: '  Brief  ' };
+    const edit = { card_id: child.id, title: 'new' };
+    const surface = bind(['custom-leaf']);
+    const multiple = bind(['other', 'custom-leaf']);
+    const reversed = bind(['custom-leaf', 'other']);
+    expect(() => bind([])).toThrow();
+    for (const [bound, allowed] of [
+      [surface, ['custom-leaf']],
+      [multiple, ['other', 'custom-leaf']],
+      [reversed, ['custom-leaf', 'other']],
+    ] as const) {
+      const definition = surfaceToolDefinitions(bound).find(tool => tool.function.name === 'create_card')!;
+      expect(definition.function.parameters).toMatchObject({ properties: { type: { enum: allowed } } });
+      const schema = bound.tools.get('create_card')!.inputSchema;
+      for (const type of [...vocabulary, 'wire-unknown']) {
+        expect(schema.safeParse({ ...create, type }).success).toBe(allowed.some(value => value === type));
+      }
     }
+
+    const createExecutor = jest.spyOn(surface.tools.get('create_card')!, 'executor');
+    const editExecutor = jest.spyOn(surface.tools.get('edit_card')!, 'executor');
+    const invoke = (toolName: string, args: unknown) =>
+      invokeToolForLlm(surface, toolName, args, testLlmToolInvocationContext({ sessionId, toolName }));
+    for (const type of ['wire-unknown', 'project', 'custom-plan', 'other']) {
+      const rejected = await invoke('create_card', { ...create, type });
+      expect(rejected).toMatchObject({
+        kind: 'rejected_before_execution',
+        providerOutcome: { kind: 'failed', error: expect.stringContaining('custom-leaf') },
+      });
+      expect(rejected).toMatchObject({ providerOutcome: { error: expect.stringContaining('type') } });
+    }
+    await expect(invoke('edit_card', { card_id: child.id })).resolves.toMatchObject({
+      kind: 'rejected_before_execution',
+      providerOutcome: { kind: 'failed', error: expect.stringContaining('title') },
+    });
+    for (const removed of [{ tags: [] }, { related: [] }, { priority: 0 }, { urgency: 'normal' }]) {
+      await expect(invoke('create_card', { ...create, ...removed })).resolves.toMatchObject({ kind: 'rejected_before_execution' });
+      await expect(invoke('edit_card', { ...edit, ...removed })).resolves.toMatchObject({ kind: 'rejected_before_execution' });
+    }
+    await expect(invoke('create_card', { ...create, parent: 'project' })).resolves.toMatchObject({ kind: 'rejected_before_execution' });
+    expect(createExecutor).not.toHaveBeenCalled();
+    expect(editExecutor).not.toHaveBeenCalled();
     expect(store.read).not.toHaveBeenCalled();
     expect(store.create).not.toHaveBeenCalled();
     expect(store.editCard).not.toHaveBeenCalled();
-    await expect(invokeTestTool(surface,'edit_card',{card_id:'card-a'})).resolves.toEqual({success:false,error:'edit_card requires at least one editable field.'});
-    expect(store.editCard).not.toHaveBeenCalled();
-    await expect(invokeTestTool(surface,'edit_card',{card_id:'card-a',title:'new'})).resolves.toMatchObject({success:true,data:{card:{title:'card-a'}}});
-    expect(store.editCard).toHaveBeenCalledWith('card-a',{title:'new'},'planner');
-    await expect(invokeTestTool(surface,'create_card',{type:'wire-unknown',title:'x',bootstrap_content:'x'})).resolves.toEqual({success:false,error:'create_card.type must be one of: custom-leaf, other.'});
-    await expect(invokeTestTool(surface,'create_card',{type:'project',title:'x',bootstrap_content:'x'})).resolves.toEqual({success:false,error:'create_card cannot create project cards.'});
-    await expect(invokeTestTool(surface,'create_card',{type:'other',title:'x',bootstrap_content:'x'})).resolves.toEqual({success:false,error:"Child type 'other' is not permitted for this node."});
-    await expect(invokeTestTool(surface,'create_card',{type:'custom-leaf',title:'x',bootstrap_content:'x'})).resolves.toMatchObject({success:true,data:{card:{type:'custom-leaf'}}});
+    for (const [name, args] of [['create_card', create], ['edit_card', edit]] as const) {
+      await expect(invoke(name, args)).resolves.toMatchObject({
+        kind: 'executed', execution: { providerOutcome: { kind: 'succeeded' } },
+      });
+    }
     expect(store.create).toHaveBeenCalledTimes(1);
+    expect(store.create).toHaveBeenCalledWith(expect.objectContaining({
+      ...create, parent: 'project', bootstrap_content: 'Brief', created_by: 'planner',
+    }));
+    expect(store.editCard).toHaveBeenCalledWith(child.id, { title: 'new' }, 'planner');
   });
 
   it('rejects the obsolete Analyst create key before entry and forwards current valid inputs', async () => {

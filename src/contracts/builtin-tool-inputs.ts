@@ -354,17 +354,21 @@ export const websearchInputSchema = z
   .strict();
 export const skillInputSchema = z.object({ name: z.string().optional() }).strict();
 
-export const plannerCreateCardInputSchema = z
-  .object({
-    type: z.string(),
-    title: z.string().regex(/\S/),
-    bootstrap_content: z.string().trim().min(1),
-  })
-  .strict();
+export function createPlannerCreateCardInputSchema(childCreationTypes: ReadonlySet<CardTypeName>) {
+  if (childCreationTypes.size === 0)
+    throw new Error('Planner create_card requires a permitted child type.');
+  return z
+    .object({
+      type: cardTypeEnum([...childCreationTypes]),
+      title: z.string().regex(/\S/),
+      bootstrap_content: z.string().trim().min(1),
+    })
+    .strict();
+}
 export const plannerEditCardInputSchema = z
   .object({
     card_id: cardIdSchema,
-    title: z.string().regex(/\S/).optional(),
+    title: z.string().regex(/\S/),
   })
   .strict();
 export const plannerCancelCardInputSchema = z
