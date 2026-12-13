@@ -92,7 +92,7 @@ Run `saivage init --profile NAME` from the fresh target directory, or omit
 | Profile | Choose it for | Difference |
 | --- | --- | --- |
 | `classic` | A simpler first project | Planning/review on project and goal; most leaf types use one execute node |
-| `classic-typed` (default) | Specialized work loops | Typed code/test/research/data/doc/ops and architecture graphs; Planner, Executor and Reviewer select `resolve_workspace_url` |
+| `classic-typed` (default) | Specialized work loops | Typed code/test/research/data/doc/ops and architecture graphs; Planner, Executor and Reviewer select `resolve_workspace_url`; root Reviewer gets evidence navigation instead of a descendant list |
 | `paad-typed` | The same typed graphs with optional adapted planning guidance | Shared unextended typed base, without the default's resolver grants; PAAD-adapted role and architecture-review guidance; [attribution and scope](../architecture/prompts.md#optional-paad-typed-guidance) |
 | `classic-git` | Native source ownership on classic graphs | Requires all four explicit `--git-*` provisioning options and clean-repository commissioning described above; not an OFF-profile toggle |
 | `newloop` | Intent-to-delivery quality for code or other assets | Same unextended typed base as `paad-typed`; adapted guidance foregrounds critical analysis, progressive planning and substantive assessment; [method and limits](../architecture/prompts.md#optional-newloop-guidance) |
@@ -106,6 +106,13 @@ shows the outcomes rather than relying on role names.
 
 Newloop and PAAD are optional instruction policies, not measured model-quality
 improvements. Newloop remains native-Git OFF and enables no optional quality tools.
+
+Fresh default initialization sets `agents.reviewer.project_descendant_delivery: on_demand`.
+This changes the automatic message, not review scope, access or acceptance.
+Leaving the [agent setting](../reference/configuration.md#agents) out keeps
+the detailed inventory, even if `card_types` is omitted too. Goal reviews
+still get the inventory. For existing projects, see
+[selected configuration and prompts](../runbook/state-adoption.md#selected-configuration-and-prompts).
 
 `init` with existing configuration preserves it and existing prompt destinations;
 it is not a profile switch/upgrade. Omitting `card_types` selects the complete

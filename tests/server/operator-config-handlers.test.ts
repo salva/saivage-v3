@@ -62,6 +62,7 @@ describe('config.get outbound projection', () => {
       const response = handlers['config.get']({} as never);
       if (response instanceof Promise) throw new Error('config.get unexpectedly returned a Promise');
       const parsed = ConfigGetResponseSchema.parse(response.body);
+      expect(parsed.config.agents.reviewer!.project_descendant_delivery).toBe('on_demand');
       expect(parsed.config.models.routes.planner!.reasoning_effort).toBe('xhigh');
       Object.assign(parsed.config.models.routes.planner!, { reasoning_effort: 'minimal' });
       expect(ConfigGetResponseSchema.safeParse(parsed).success).toBe(false);

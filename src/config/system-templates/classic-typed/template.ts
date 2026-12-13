@@ -375,7 +375,10 @@ const cardTypes: CardTypesSource = {
 };
 
 export const CLASSIC_TYPED_BASE_CONFIG = createClassicConfig(cardTypes);
-const config = createClassicConfig(cardTypes, { resolveWorkspaceUrl: true });
+const config = createClassicConfig(cardTypes, {
+  resolveWorkspaceUrl: true,
+  projectReviewerOnDemand: true,
+});
 
 export const CLASSIC_TYPED_TEMPLATE = Object.freeze({
   name: 'classic-typed',

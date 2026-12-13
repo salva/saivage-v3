@@ -1545,6 +1545,13 @@ restart. Omission does not rule out a capability default. Neither view reports
 what a provider honored. **Provider availability** is route-independent;
 Responses exchange metadata lists `reasoning_keys`, not the effort value.
 
+**Configuration** JSON shows `agents.<name>.project_descendant_delivery`
+when the saved card agent selects `on_demand`. In **Installed workflows** JSON,
+`descendant_context.delivery` appears as `on_demand` only on nodes compiled
+for it. A context object without `delivery` means detailed inventory; a null
+context means no descendant feed. The saved choice can differ from startup
+until restart. Neither view exposes the private review snapshot or adds a control.
+
 - The named SVG group shows directional connections. Alternatives with the same
   directed source and target share an arrow; reverse directions remain separate.
   Strokes are not selection targets. The legend distinguishes long-dashed cycle,

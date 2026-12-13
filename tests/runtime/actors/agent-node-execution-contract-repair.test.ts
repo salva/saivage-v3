@@ -97,7 +97,7 @@ function harness(args: {
     ], model: { temperature: 0, maxTokens: 100 } } },
     initializeRecords: [],
     requirements: args.terminalVariant === 'records' ? [{ mode: 'continue', gate: 'updated', definition: { name: 'status.md' } }] : [],
-    descendantContext: args.terminalVariant === 'stale' || args.reviewerPreparationError ? { records: [] } : null,
+    descendantContext: args.terminalVariant === 'stale' || args.reviewerPreparationError ? { records: [], delivery: 'inventory' } : null,
     on: new Map([['result:complete', Object.freeze({targetStateId:'terminal:DONE',reenter:false,semantic:Object.freeze({kind:'configured-outcome',outcome:'complete',prompt:null,terminalBehavior:Object.freeze({promotion:Object.freeze({kind:'current'}),exportRecords:Object.freeze([])})})})]]),
     childCreationTypes: new Set(),
     childActivationTypes: new Set(),
@@ -182,7 +182,7 @@ function harness(args: {
       : { candidates: new Map() };
   }
   if (args.terminalVariant === 'stale') {
-    internals.captureReviewerPair = () => ({ exactContext: { role: 'user', content: 'context' }, snapshot: {} });
+    internals.captureReviewerPair = () => ({ message: { role: 'user', content: 'context' }, snapshot: {} });
     let staleCount = 0;
     internals.reviewerStaleReason = () => staleCount++ === 0 ? 'changed' : null;
   }

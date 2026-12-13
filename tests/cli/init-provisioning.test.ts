@@ -37,6 +37,7 @@ describe('init provisioning before-effects admission', () => {
     const configPath=join(root,'.saivage/saivage.yaml');
     const config=parse(readFileSync(configPath,'utf8'));
     const typed = resolveSystemTemplate('classic-typed').config;
+    expect(config.agents.reviewer.project_descendant_delivery).toBe('on_demand');
     expect(config.card_types).toEqual(typed.card_types);
     expect(config.models).toEqual(typed.models);
     expect(config.models.routes.planner).toEqual(freshPlanner);
@@ -94,6 +95,7 @@ describe('init provisioning before-effects admission', () => {
     const config = parse(readFileSync(configPath, 'utf8'));
     expect(config.models.routes.planner).toEqual(freshPlanner);
     if (profile === 'classic-typed') {
+      delete config.agents.reviewer.project_descendant_delivery;
       config.models.routes.planner.candidates = ['operator-planner'];
       writeFileSync(configPath, stringify(config));
     }

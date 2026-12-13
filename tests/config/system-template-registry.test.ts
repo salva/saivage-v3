@@ -218,10 +218,11 @@ describe('system template registry',()=>{
     expect(()=>assertPaadTypedConfigurationEquality()).not.toThrow();
   });
 
-  it('adds only the ordered workspace resolver grants to the classic-typed base',()=>{
+  it('adds only the ordered resolver grants and project reviewer selection to the typed base',()=>{
     const resolver='resolve_workspace_url';
     const roles=['planner','executor','reviewer'];
     const expected=structuredClone(CLASSIC_TYPED_BASE_CONFIG);
+    expected.agents.reviewer!.project_descendant_delivery = 'on_demand';
     for (const role of roles) {
       const {grants}=expected.agents[role]!.capabilities;
       const read=grants.findIndex(grant=>grant.tools.includes('read'));
@@ -236,6 +237,9 @@ describe('system template registry',()=>{
         .filter(([,agent])=>agent.capabilities.grants.some(grant=>grant.tools.includes(resolver)))
         .map(([role])=>role);
       expect(selected.sort()).toEqual(template===typed?[...roles].sort():[]);
+      expect(Object.entries(templateConfig(template).agents)
+        .filter(([, agent]) => agent.project_descendant_delivery !== undefined)
+        .map(([name]) => name)).toEqual(template === typed ? ['reviewer'] : []);
     }
   });
 

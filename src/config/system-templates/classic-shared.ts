@@ -166,7 +166,10 @@ function deepFreeze<T>(value: T): T {
 
 export function createClassicConfig(
   cardTypes: CardTypesSource,
-  { resolveWorkspaceUrl = false }: { resolveWorkspaceUrl?: boolean } = {},
+  {
+    resolveWorkspaceUrl = false,
+    projectReviewerOnDemand = false,
+  }: { resolveWorkspaceUrl?: boolean; projectReviewerOnDemand?: boolean } = {},
 ): SaivageConfigSource {
   const workspaceResolution = () =>
     resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : [];
@@ -276,6 +279,7 @@ export function createClassicConfig(
       session: 'card',
     },
     reviewer: {
+      ...(projectReviewerOnDemand ? { project_descendant_delivery: 'on_demand' as const } : {}),
       prompt: prompt('reviewer'),
       capabilities: capabilities(
         grant(['read'], allReads),

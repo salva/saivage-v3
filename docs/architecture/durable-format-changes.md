@@ -64,6 +64,16 @@ directories are not assigned invented versions or certified by this table. Files
 current/history wrappers are projections, not durable families. Existing unversioned
 inputs are not retrofitted.
 
+Relative to `0ef2774dd71569e7f3980ab98ce6486e58ac8299`,
+`src/schemas/saivage-config.ts` adds optional
+`agents.<name>.project_descendant_delivery: on_demand` to unversioned
+operator YAML for card agents. Omission retains inventory delivery. This
+changes future message text in the existing user envelope, not the shape or
+meaning of workflow 7, capabilities 3 or conversation 15. No new family or
+retained-input migration is needed. Earlier inventories can remain visible.
+Older strict readers reject the key; see
+[selection and rollback](../runbook/state-adoption.md#selected-configuration-and-prompts).
+
 Relative to `7450aa74`, `src/schemas/saivage-config.ts` adds optional
 `models.routes.<name>.reasoning_effort` to unversioned operator YAML. Existing
 inputs need no conversion. Generated state, exchange evidence and versioned

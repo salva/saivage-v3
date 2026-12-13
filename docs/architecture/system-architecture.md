@@ -343,6 +343,15 @@ not a duplicate destination/node index. Entries are BACKLOG/CHANGED/BLOCKED/STOP
 terminals DONE/FAILED/BLOCKED. Result outcomes and runtime execution failure/block
 edges remain distinct. A card selects by immutable type, not init profile or role.
 
+`compileAgents` carries the optional card-agent `project_descendant_delivery`.
+`compileCardTypeInputs` resolves `CompiledDescendantContext.delivery` once:
+`on_demand` only for `project` with explicit selection, otherwise `inventory`.
+Absent context remains null. Only the extended `classic-typed` configuration
+opts in, for `reviewer` at `project.review`, independently of workspace URL
+resolution. The shared type map does not select delivery. Effective configuration
+exposes the saved choice; `projectCompiledGraphs` exposes `delivery` only for
+on-demand nodes in the startup graph, not the snapshot or message.
+
 After canonical admission, `bindRuntimeWorkflows` binds the
 [specified participant set](../spec/system-specification.md#capacity-arithmetic-and-frozen-preparation).
 It installs bindings beside the same tables, using local
@@ -524,20 +533,26 @@ failure precedence is pre-join cleanup, LLM order, tracker, lifecycle.
 
 ### Agent path and shared acceptance
 
-`NodeExecution` owns record preparation, descendant snapshots, promotion,
-notifications and terminal claim. `AgentExecutor` owns selected role/tools/full
-node/parent preparation, the real conversation loop, corrections and finalization.
+`NodeExecution` owns record preparation and closure, acceptance gates and
+terminal claim coordination. `AgentExecutor` prepares role, tools, node and
+parent context, runs the conversation and corrections, and owns review capture,
+freshness comparison and the reviewed-input check for later promotion.
 Record modes/globs remain conjunctive: clean, continue/updated and selected
 initializers require direct write; edit/Webfetch does not substitute. Entry performs
 initializer/clean/continue work then captures actual head UUID/revision baselines.
 Updated acceptance requires a different UUID and greater revision; effective
 baseline0/draft0/empty content is ineligible.
 
-Reviewer context/snapshot uses one call-local root-inclusive subtree projection,
+At entry and stale refresh, `AgentExecutor.captureReviewerPair` first builds
+the private snapshot from one call-local root-inclusive subtree projection,
 preserving each card's selected ordinary entry UUID/version and current head
 UUID/revision, plus configured descendant record observations and deduplicated
-required bootstraps (accepted entry/version and current record head UUID/revision).
-Its separate reviewed-card bootstrap tuple contains the actual card ID, configured
+required bootstraps (accepted entry/version or observed absence for optional
+records, and current record head UUID/revision). It then selects the message:
+`reviewerContext` formats the detailed inventory, while `on_demand` bypasses
+that formatter and supplies a fixed navigation cue. Only the message enters
+conversation history; cue equality says nothing about snapshot equality.
+The snapshot's reviewed-card bootstrap tuple contains the actual card ID, configured
 bootstrap name and accepted immutable UUID/version only. It is captured before
 review work and retained unchanged with the accepted result; self output/head churn
 and unaccepted self drafts are not new accepted assignments.
@@ -547,12 +562,14 @@ ordered card IDs/ordinary references and all exact record tuples must still matc
 The reviewed-card accepted bootstrap tuple must match too, including equal-text
 reacceptances with new immutable identities.
 Mailbox-only card selector publications do not invalidate that accepted review;
-ordinary card or record changes do. Native promotion checks after awaited writer
+ordinary card or included descendant record changes do. Native promotion checks after awaited writer
 settlement before source selection/verification, then again before final effects.
 A mismatch remains an ordinary violation at assessment, allowing fresh review or
 replanning, not automatic replay. A stale current review discards written drafts,
-reprepares clean requirements, captures refreshed context and corrects the same
-node under original entry baselines. This is not an atomic filesystem snapshot or
+reprepares clean requirements and corrects the same node under original entry
+baselines. The failed settlement, selected notifications, refreshed message and
+correction append together. Only `afterAppend` removes those notifications and
+installs the fresh pair. This is not an atomic filesystem snapshot or
 remembered admission. The one joint 16-rearm budget covers malformed/plaintext
 results, pending notifications, stale context, record and other corrective causes.
 It is local to a node task. Following ordinary failed-child settlement, the
@@ -2381,9 +2398,9 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 | `GET /api/control-actions` | Bounded Analyst action evidence. | `src/contracts/operator-api-config.ts:152` |
 | `GET /api/external-tool-calls` | Body-free settled external receipts. | `src/contracts/operator-api-config.ts:116` |
 | `GET /api/events` | Authenticated retained-event query. | `src/contracts/operator-api-events.ts:46` |
-| `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:347` |
-| `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:363` |
-| `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:328` |
+| `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:348` |
+| `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:364` |
+| `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:329` |
 | `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:456` |
 | `GET /api/mcp/tools` | Server/tool hierarchy. | `src/contracts/operator-api-mcp.ts:94` |
 | `POST /api/mcp/servers/:name/start` | Start/install/complete discovery. | `src/contracts/operator-api-mcp.ts:77` |
@@ -2419,9 +2436,9 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 <!-- saivage:internal-debug-routes:start -->
 | Route | Purpose | Source |
 |---|---|---|
-| `GET /api/debug/doctor` | Authenticated bounded card diagnostic. | `src/contracts/operator-api-files-debug.ts:413` |
-| `GET /api/debug/errors` | Explicit error projection. | `src/contracts/operator-api-files-debug.ts:389` |
-| `GET /api/debug/graphs` | Non-disclosing installed workflow projection. | `src/contracts/operator-api-files-debug.ts:401` |
+| `GET /api/debug/doctor` | Authenticated bounded card diagnostic. | `src/contracts/operator-api-files-debug.ts:414` |
+| `GET /api/debug/errors` | Explicit error projection. | `src/contracts/operator-api-files-debug.ts:390` |
+| `GET /api/debug/graphs` | Non-disclosing installed workflow projection. | `src/contracts/operator-api-files-debug.ts:402` |
 <!-- saivage:internal-debug-routes:end -->
 
 ### Agent tools
@@ -2447,10 +2464,10 @@ not default grants. Shared reopen spelling never aliases scoped contracts.
 <!-- saivage:agent-tools:start -->
 | Agent | Tools | Source |
 |---|---|---|
-| `planner` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:254` |
-| `executor` | `apply_patch,diff_card_versions,edit,get_card_version,glob,grep,kill_process,list_card_versions,list_observed_collections,mcp_server_control,mcp_tool_call,mcp_tools,query_observed_collections,read,read_record_version,resolve_workspace_url,run_command,skill,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:296` |
-| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:278` |
-| `analyst` | `apply_patch,cancel_card,create_card,delete_card,diff_card_versions,edit,get_card,get_card_version,get_status,get_tree,glob,grep,kill_process,list_agent_sessions,list_card_versions,list_cards,list_observed_collections,list_processes_tool,mcp_server_control,mcp_tool_call,mcp_tools,navigate_back,navigate_workspace,pause_runtime,query_observed_collections,queue_notification,read,read_agent_session,read_control_actions,read_record_version,read_runtime_errors,read_runtime_events,reconfigure,reopen_card,restart_server,resume_runtime,run_command,show_config,skill,start_project,stop_project,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:173` |
+| `planner` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:258` |
+| `executor` | `apply_patch,diff_card_versions,edit,get_card_version,glob,grep,kill_process,list_card_versions,list_observed_collections,mcp_server_control,mcp_tool_call,mcp_tools,query_observed_collections,read,read_record_version,resolve_workspace_url,run_command,skill,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:300` |
+| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:281` |
+| `analyst` | `apply_patch,cancel_card,create_card,delete_card,diff_card_versions,edit,get_card,get_card_version,get_status,get_tree,glob,grep,kill_process,list_agent_sessions,list_card_versions,list_cards,list_observed_collections,list_processes_tool,mcp_server_control,mcp_tool_call,mcp_tools,navigate_back,navigate_workspace,pause_runtime,query_observed_collections,queue_notification,read,read_agent_session,read_control_actions,read_record_version,read_runtime_errors,read_runtime_events,reconfigure,reopen_card,restart_server,resume_runtime,run_command,show_config,skill,start_project,stop_project,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:177` |
 | `oversight` | `diff_card_versions,get_card,get_card_version,get_status,get_tree,glob,grep,list_agent_sessions,list_card_versions,list_cards,list_processes_tool,queue_notification,read,read_agent_session,read_record_version,read_runtime_errors,read_runtime_events` | `src/contracts/oversight-tool-policy.ts:2` |
 <!-- saivage:agent-tools:end -->
 
@@ -2511,8 +2528,8 @@ map. These are field inventories, not defaults or permission grants.
 <!-- saivage:config-schema:start -->
 | Section | Fields | Source |
 |---|---|---|
-| `top-level` | `agents,analyst_agent,card_types,compaction,git_workflow,mcpServers,models,oversight,providers,server` | `src/schemas/saivage-config.ts:618` |
-| `agents.entry` | `capabilities,model_route,prompt,quality_tools,session,skills` | `src/schemas/saivage-config.ts:543` |
+| `top-level` | `agents,analyst_agent,card_types,compaction,git_workflow,mcpServers,models,oversight,providers,server` | `src/schemas/saivage-config.ts:632` |
+| `agents.entry` | `capabilities,model_route,project_descendant_delivery,prompt,quality_tools,session,skills` | `src/schemas/saivage-config.ts:543` |
 | `git_workflow.variant1` | `enabled,format_version` | `src/schemas/saivage-config.ts:254` |
 | `git_workflow.variant2` | `correction,delivery_branch,enabled,excluded_paths,format_version,integration,preservation,private_ref_namespace,review_bindings,source_roots` | `src/schemas/saivage-config.ts:256` |
 | `git_workflow.variant2.preservation` | `interrupted_rebase,source_checkpoint` | `src/schemas/saivage-config.ts:271` |

@@ -25,6 +25,18 @@ const globalAgent:DebugGlobalAgent={agent_name:'analyst',session:{scope:'global'
 describe('Debug Graphs', () => {
   beforeEach(() => { setActivePinia(createPinia()); vi.clearAllMocks(); });
 
+  it('distinguishes selected project delivery from omitted inventory and null context', () => {
+    const context = { records: ['status.md'], require_unchanged_until_accept: true };
+    const response = { global_agents: [globalAgent], graphs: [
+      { ...graph, card_type: 'project', nodes: [{ ...graph.nodes[0], descendant_context: { ...context, delivery: 'on_demand' } }] },
+      { ...graph, nodes: [{ ...graph.nodes[0], descendant_context: context }] },
+      { ...graph, card_type: 'code' },
+    ] };
+    expect(DebugGraphsResponseSchema.parse(response)).toEqual(response);
+    Object.assign(response.graphs[0]!.nodes[0]!.descendant_context!, { delivery: 'inventory' });
+    expect(DebugGraphsResponseSchema.safeParse(response).success).toBe(false);
+  });
+
   it('renders only the installed effort declarations for global and card agents', () => {
     const installed = DebugGraphsResponseSchema.parse({ global_agents: [globalAgent], graphs: [graph] });
     const selected = installed.graphs[0]!;

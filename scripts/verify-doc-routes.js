@@ -1124,11 +1124,13 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
         throw new Error(`${path} ${CLASSIC_TYPED_BASE} must call createClassicConfig(cardTypes)`);
       }
       const options = configCall.arguments[1] && unwrapExpression(configCall.arguments[1]);
-      const option = options && ts.isObjectLiteralExpression(options) && options.properties.length === 1 && options.properties[0];
+      const required = ['resolveWorkspaceUrl', 'projectReviewerOnDemand'];
       if (configCall.arguments.length !== 2 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes'
-        || !option || !ts.isPropertyAssignment(option) || propertyName(option.name) !== 'resolveWorkspaceUrl'
-        || unwrapExpression(option.initializer).kind !== ts.SyntaxKind.TrueKeyword) {
-        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })`);
+        || !options || !ts.isObjectLiteralExpression(options) || options.properties.length !== required.length
+        || !options.properties.every((option, index) => ts.isPropertyAssignment(option)
+          && propertyName(option.name) === required[index]
+          && unwrapExpression(option.initializer).kind === ts.SyntaxKind.TrueKeyword)) {
+        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { resolveWorkspaceUrl: true, projectReviewerOnDemand: true })`);
       }
     } else if (configCall.arguments.length !== 1 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes') {
       throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes)`);

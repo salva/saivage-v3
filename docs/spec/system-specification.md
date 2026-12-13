@@ -1203,7 +1203,7 @@ Record heads use strict `format_version:3`, including previous slots. A nullable
 `exists` requires non-whitespace positive-version effective authored content; baseline0/draft0 cannot borrow eligibility from accepted backing. `updated` additionally requires a different head identity and mutable record revision above the baseline captured **after** initialization and explicit clean/open preparation. Initialization/opening alone satisfies neither gate. Ordinary A→B→A edits retain revision-based eligibility; no text fingerprint certifies authorship or adequacy. The same predicate governs required/free-draft finalization and close. Gate rejection uses ordinary corrective diagnostics; meaningful adequacy remains validation/review work.
 
 Initialization is not an agent write or progress event and is not added to the activation-written set. Known-success baseline publication uses the existing advisory invalidation hint. Current-only baseline/drafts are not immutable history promises. Discard leaves an established empty head, never absence or resurrected v0. Accepted history/URLs remain accepted-only v>=1; current effective reads expose baseline0 without a fabricated history URL. Current projections carry real head UUID/revision; historical accepted projections carry null head/revision (including bootstrap/repair) and factual immutable version/entry/provenance. Current HTTP fields remain nonnullable; history HTTP omits mutation revision. VFS/tools expose historical revision/head as null. Authorized Analyst edits suppress later initialization, while existing open workflow drafts still conflict.
-Reviewer currentness pairs every selected subtree card's `head_id` with current `version_seq` (including queue-only traffic), and every included record's head identity/revision with accepted source version/entry identity. Equal displayed revisions alone are not freshness. Reviewer context stamps name the exact card selection; no old authored review is reclassified as a new verdict.
+Reviewer currentness pairs every selected subtree card's `head_id` with current `version_seq` (including queue-only traffic), and every included descendant record's head identity/revision with accepted source version/entry identity or absence. Equal displayed revisions alone are not freshness. Inventory messages show card selection stamps; on-demand messages do not. Neither reclassifies old authored review as a new verdict.
 
 After all acceptance checks, the framework closes eligible open requirements in declaration order and then other eligible activation-written open records in record-name order.
 A graceful non-accepted settlement discards activation-written drafts in that same deterministic name-local manner before generic surface cleanup; rejected correction loops retain them.
@@ -1341,6 +1341,12 @@ requirements, optional descendant context and strict outcome edges. Action nodes
 instead select an exact compiled operation contract; they create no agent session.
 Every prompt reference is a strict declaration object. Static `agents.<name>.prompt` and node `prompt` use `{reference,compactable?}`; omitted `compactable` resolves to true, explicit true/false is preserved, and `compaction_key` is forbidden. Durable lifecycle-entry, `correction_prompt`, nonterminal edge, and pending-notification prompt sites additionally allow `compaction_key`. At those sites omitted/true forbids a key, false without a key protects every occurrence, and false with a nonempty exact key protects only the latest occurrence of that key. Keys are exact and are never trimmed, normalized, interpolated, or synthesized. A consuming site owns this policy independently of the shared referenced prompt text. Static and current-node flags never change their exact prepared delivery or create durable model-context occurrences; once-recorded structural activation evidence is distinct.
 Every descendant-context record must be declared by every transitively reachable permitted descendant type, though schemas may differ; arbitrary dynamic record names cannot enter descendant context.
+
+Only a card agent may declare `agents.<name>.project_descendant_delivery: on_demand`.
+This is the sole explicit value. It applies to that agent's `project` nodes
+with `descendant_context`, not to other card types or nodes without the feed.
+Omission keeps detailed inventory delivery, including when `card_types` is
+omitted. Selection grants no tools and changes no workflow freshness requirement.
 Terminal edges select `DONE | FAILED | BLOCKED`, ordered exports required by that source node, and `current` or reachable `latest_node` promotion. Every DONE edge from a nonrecipient node declares one `pending_notifications` alternative to an existing node run by the recipient, with its own process prompt; recipient DONE edges and all other edges forbid that declaration.
 
 Classic `project` adds objective assessment to the visible plan/review loop; `goal` retains its direct/review completion paths. The other seven classic types independently preserve one-node execution.
@@ -1590,7 +1596,19 @@ Corrections remain in the same logical node, session, baseline, and role.
 After all read-only gates, recipient terminal candidates with pending context remain in their same-node correction path. A nonrecipient DONE candidate validates records, descendant freshness, completion, and promotion, then synchronously tests only whether context is pending and either claims the ordinary terminal result when none exists or selects its compiled conditional event without claiming when context exists. Queue entries are not exposed to that nonrecipient. This decision occurs before record close or any asynchronous boundary. The conditional route closes the same accepted records, settles `emit_result` successfully, retains the real accepted result for transition context, and leaves queue selection/removal to recipient entry. Notifications admitted during that record close remain queued for recipient entry. After a no-pending result claim, enqueue is denied. Other terminal edges synchronously claim before record close, accepted tool settlement, cleanup, and later supervisor-owned publication through the exact activation owner.
 Intermediate edges retain the same close/settle/node-local cleanup ordering.
 
-Reviewer stale rejection discards the stale open review, captures one new exact descendant context and semantic snapshot pair, appends that exact refreshed context, replaces the comparison snapshot, and continues the same node.
+At entry, the descendant message precedes the transition. Inventory delivery
+lists descendants with card stamps and accepted record pointers or absence.
+On-demand delivery substitutes a fixed evidence-navigation cue, even for an
+empty tree. Both capture the same private, ordered, root-inclusive snapshot.
+When unchanged inputs are required, acceptance compares fresh selections,
+not the message. Missing required bootstraps or corrupt consumed inputs fail.
+
+On stale rejection with a corrective re-arm remaining, the runtime discards
+the stale open review, reprepares records and captures a fresh snapshot and
+message in the same mode. The failed result, any recipient notifications,
+refreshed message and correction append in that order. Only known append
+success permits notification removal and snapshot replacement. The same node
+continues; identical cues can accompany different selections.
 
 Later terminal promotion of an accepted descendant-freshness review compares its
 original configured descendant records and required bootstrap observations,
@@ -3129,6 +3147,11 @@ with empty candidates. The field is neither an inherited capability nor a
 record of an attempt. In contrast, `GET /api/config`, `show_config` and the
 selected configuration preview expose the fresh saved declaration with their
 usual omissions and redaction.
+`config.get` and `show_config` preserve the optional card-agent
+`project_descendant_delivery` in that saved configuration. Debug Graphs
+instead reports startup `descendant_context.delivery: on_demand` only where
+compiled. Omission within a context means inventory; null means no context.
+Neither projection includes the private snapshot.
 The response includes selected global agents separately, with exact session identity, safe static declaration/source, model route/candidates, skills and tools. Card graphs expose notification recipient, children, record/initializer definitions, lifecycle entries, discriminated agent/action nodes, requirements, descendant context, outcome/case routes, cycles, terminal exports/promotion and all three terminals. Only agent nodes expose safe prompts, model routes/candidates (no accounts), tools and record capabilities. Actions expose exact operation/version/provider, never fake agent bindings or private configuration. Configured routes retain semantic outcome, route ID, nullable typed test, `runtime_owned:false` and `condition:default|pending_notifications`. Runtime terminal edges use `execution:failed|execution:blocked`, `runtime_owned:true`, default condition and terminal targets. Runtime `notification:interrupt` edges target STOPPED's configured agent node, not a terminal; they expose its safe entry declaration, empty exports and null promotion. Runtime terminal edges have null prompt, empty exports and null promotion. Prompt declarations expose reference/compactable/legal optional compaction_key, never bodies/paths. Projection comes from startup compilation, not runtime history.
 Prompt bodies and paths, credentials, auth profiles, provider accounts/secrets, MCP schemas/descriptions, and mutable workflow position are not part of the contract.
 The complete response is validated before egress.
@@ -4627,7 +4650,7 @@ Compilation preserves declaration order in one immutable map and one ordered all
 There is no planning/terminal family or autonomous role classifier.
 Nodes reference card-scoped named agents; the configured global Analyst uses one global named session plus explicit parent/card targets.
 Creation authority is the named agent's compiled `create_card` grant on the existing parent intersected with that parent's `permitted_child_types`; activation separately requires its own selected `activate_card` grant and functional immediate-parent admission.
-Default Planner retains 21 tools, Reviewer 13 without MCP, Executor 20 and Analyst 45.
+See the [source-derived agent tool inventories](../architecture/system-architecture.md#agent-tools) for exact shipped selections.
 Analyst/Executor select `mcp_server_control`, `mcp_tools` and `mcp_tool_call` as independent permissions; explicitly configured Reviewer may select them, but Oversight admits none. Annotations are descriptive only.
 
 In `classic-typed`, `paad-typed` and `newloop`, `project` and `goal` permit all eight non-root types in declaration order; every other type is a leaf.
@@ -4886,6 +4909,13 @@ In bundled `classic-typed`, goal plan or recover can select `complete_direct` wh
 On a child handback, the Planner assesses the result against the child's assignment and uses evidence that still applies. A material intermediate question that still needs an independent answer can call for a focused non-author check of the relevant input against the relevant criterion through the responsible owner's authorized route. The findings inform the work but do not replace required Reviewer acceptance.
 
 The bundled `classic-typed` Planner selects `admit_review` for an independent judgment on the whole current goal or project when the full accepted brief appears delivered, the subtree appears eligible for closure, and that judgment is still needed. This is a prompt-level readiness decision based on current evidence, not approval or a separate scan. The runtime DONE gate does not run on `admit_review`. Project plan and recover can select `admit_review` directly under these conditions or select `assess_completion` to reconcile the objective. Before selecting `admit_review`, the Planner records the outstanding independent decision in `status.md` and points to it in the result summary. For each accepted child review it relies on, status cites the immutable review URL, the portion established, the applicable inputs or delivered candidate, and any material limits. The accepted edge provides the summary and the immutable same-card Planner status pointer, not the body or a recursive feed of child verdicts.
+
+Only bundled `classic-typed` selects on-demand delivery, for `project.review`.
+Whether `admit_review` comes from `plan`, STOPPED `recover` or `assess-completion`,
+the same Planner handoff focuses the investigation without limiting it to
+cited work. The Reviewer can retrieve accepted evidence and trace uncited
+branches through committed card versions. Goal review still receives the
+inventory; architecture has no descendant feed.
 
 Bundled `classic-typed` project assessment can credit settled constituent acceptance on unchanged inputs without reopening children solely for missing disposable corroboration. Missing required deliverables, new findings, changed inputs and uncovered objectives remain gaps. A known descendant state that precludes closure is recorded in `status.md`; assessment returns actionable work through `replan` without dispatching children, or reports the precise blocker if no admissible path remains. Review does not resolve that gap. When the objective appears fulfilled and the subtree appears eligible for closure, assessment selects `admit_review` if reviewed closure is required but the applicable current-activation approval is missing. It does not reopen settled children solely for that reason.
 

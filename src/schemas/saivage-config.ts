@@ -547,11 +547,25 @@ const agentDefinitionFieldsSchema = z
     model_route: namedIdentifierSchema,
     skills: z.boolean(),
     session: z.enum(['global', 'card']),
+    project_descendant_delivery: z.literal('on_demand').optional(),
     quality_tools: qualityToolBindingsSchema.optional(),
   })
   .strict();
 
+function validateProjectDelivery(
+  agent: z.infer<typeof agentDefinitionFieldsSchema>,
+  ctx: z.RefinementCtx,
+) {
+  if (agent.project_descendant_delivery && agent.session !== 'card')
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['project_descendant_delivery'],
+      message: 'Project descendant delivery requires a card session.',
+    });
+}
+
 const agentDefinitionSchema = agentDefinitionFieldsSchema.superRefine((agent, ctx) => {
+  validateProjectDelivery(agent, ctx);
   for (const name of qualityToolNames) {
     if (
       agent.capabilities.grants.some((grant) => grant.tools.includes(name)) !==
@@ -648,7 +662,12 @@ export const effectiveSaivageConfigSchema = z.object(effectiveSaivageConfigShape
 export const outboundEffectiveSaivageConfigSchema = z
   .object({
     ...effectiveSaivageConfigShape,
-    agents: z.record(agentNameSchema, agentDefinitionFieldsSchema.omit({ quality_tools: true })),
+    agents: z.record(
+      agentNameSchema,
+      agentDefinitionFieldsSchema
+        .omit({ quality_tools: true })
+        .superRefine(validateProjectDelivery),
+    ),
     providers: z.record(z.string(), outboundEffectiveProviderEntrySchema),
     git_workflow: z
       .object({ format_version: z.literal(1), enabled: z.boolean() })

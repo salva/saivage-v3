@@ -37,6 +37,7 @@ import { defineTool, executedToolOutcome, OPERATIONAL_RESULT_POLICY_TEMPLATE } f
 import { toolSucceeded, WorkGcBusyError } from '../../../src/contracts/index.js';
 import { z } from 'zod';
 import { agentExecution } from '../../helpers/workflow-execution.js';
+import { workflowResult } from '../../helpers/workflow-result.js';
 
 const profiles = ['classic', 'classic-typed', 'paad-typed', 'newloop'] as const;
 type Profile = typeof profiles[number];
@@ -109,6 +110,44 @@ function fixture(profile: Profile, steps: Step[], hooks: Partial<Pick<Parameters
     script(next: Step[]) { steps.splice(0, steps.length, ...next); cursor = 0; },
   };
 }
+
+it('refuses promotion after a descendant status replacement and promotes the fresh typed review', async () => {
+  const f = fixture('classic-typed', []);
+  const author = { kind: 'agent', agent: 'planner' } as const;
+  const child = f.cards.create({ type: 'goal', parent: 'project', title: 'Delivery',
+    bootstrap_content: 'Deliver the feature.', created_by: 'planner', bootstrap_author: author });
+  f.cards.acceptRecord(child.id, 'status.md', 'First evidence', author);
+  f.cards.setStatus(child.id, 'running');
+  f.cards.commitActivationOutcome(child.id, {
+    status: 'done', summary: 'Delivered', result: workflowResult('DONE', 'Delivered'),
+  }, new Date().toISOString());
+  f.script([
+    write('plan', 'Ready for review'), result('plan', 'admit_review'),
+    write('review', 'First verdict'), result('review', 'approved', 'First approval'),
+    { ...write('assess-completion', 'Assessment pending fresh review'), before: () => {
+      expect(f.record('review.md')!.accepted!.content).toBe('First verdict');
+      f.cards.acceptRecord(child.id, 'status.md', 'Replacement evidence', author);
+    } },
+    result('assess-completion', 'complete_reviewed'),
+    { ...result('assess-completion', 'admit_review'), before: input => {
+      expect(JSON.stringify(input.providerConversation)).toContain('no longer applies');
+      expect(f.record('status.md')).toMatchObject({
+        accepted: { source_version: 1 }, draft: { content: 'Assessment pending fresh review' },
+      });
+    } },
+    write('review', 'Replacement evidence accepted'), result('review', 'approved', 'Fresh approval'),
+    write('assess-completion', 'Fresh delivery confirmed'), result('assess-completion', 'complete_reviewed'),
+  ]);
+  const owner = await f.launch();
+  await expect(owner.settlement.promise).resolves.toMatchObject({
+    status: 'done', result: { node_id: 'review', outcome: 'approved', summary: 'Fresh approval',
+      records: [{ name: 'status.md', version: 3 }] },
+  });
+  expect(f.record('review.md')!.accepted).toMatchObject({ source_version: 2, content: 'Replacement evidence accepted' });
+  expect(f.record('status.md')!.accepted).toMatchObject({
+    author: { agent: 'planner' }, source_version: 3, content: 'Fresh delivery confirmed',
+  });
+});
 
 describe.each(profiles)('%s actual project objective reconciliation', profile => {
   it('rechecks Start admission after an awaited preparation boundary while GC owns the existing run', async () => {

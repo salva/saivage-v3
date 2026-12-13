@@ -1,5 +1,7 @@
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
+import { workflowResult } from '../helpers/workflow-result.js';
+import { cardHistoryFile } from '../../src/persistence/layout.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -283,7 +285,9 @@ function harness(
   roots.push(root);
   createProjectIdentity(root, `Specialized ${type}`);
   const config = testConfig();
-  config.card_types = effectiveSaivageConfigSchema.parse(templateConfig(resolveSystemTemplate(profile))).card_types;
+  const selected = effectiveSaivageConfigSchema.parse(templateConfig(resolveSystemTemplate(profile)));
+  config.card_types = selected.card_types;
+  config.agents = selected.agents;
   if (summary) {
     const capabilities = config.providers.test?.capabilities;
     if (!capabilities) throw new Error('test provider capabilities are missing');
@@ -366,7 +370,426 @@ function captureTestComposition(name: string, input: LlmInvocationInput): void {
   );
 }
 
+type ReviewScript<T = void> = Generator<LlmCompleteResult, T, LlmInvocationInput>;
+type ReviewRun = ReturnType<typeof harness>;
+const plannerAuthor = { kind: 'agent', agent: 'planner' } as const;
+const rootBrief = 'Verify the release fix and account for all assigned requirements.';
+const admissionSummary = 'Release candidate ready for independent verification.';
+const reviewPath = 'record:///review.md?card=project';
+const cueStart = 'Locate evidence on demand';
+
+function finishGoal(cards: CardService, id: string) {
+  cards.setStatus(id, 'running');
+  cards.commitActivationOutcome(id, {
+    status: 'done', summary: 'Delivered', result: workflowResult('DONE', 'Delivered'),
+  }, new Date().toISOString());
+}
+
+function checkReviewScope(input: LlmInvocationInput) {
+  expect(input.agentName).toBe('reviewer');
+  expect(input.preparedContext!.stableBlocks[1]!.id).toBe('node-activation:project:review');
+  const brief = input.providerConversation.messages.find(
+    row => row.kind === 'synthetic_context' && row.block_identity === 'current-bootstrap:project',
+  );
+  expect(brief?.content).toContain(rootBrief);
+  const tools = input.tools.map(t => t.function.name);
+  expect(tools).toEqual(expect.arrayContaining(['read', 'read_record_version', 'get_card_version', 'list_card_versions', 'glob', 'grep']));
+  for (const absent of ['list_cards', 'get_card', 'get_tree', 'run_command']) expect(tools).not.toContain(absent);
+}
+
+function statusUrl(text: string) {
+  const url = text.match(/record:\/\/\/status\.md\?card=[a-z-]+&v=\d+/u)?.[0];
+  if (!url) throw new Error('No accepted status citation in received evidence');
+  return url;
+}
+
+function reviewEntry(run: ReviewRun, input: LlmInvocationInput, from: string, detailed: boolean) {
+  checkReviewScope(input);
+  const rows = readConversation(run.root, parseConversationSessionId(input.sessionId)).physicalRows;
+  const messages = input.providerConversation.messages;
+  const start = detailed ? 'Reviewed card project:' : cueStart;
+  const visible = messages.filter(row => row.role === 'user' && row.kind === 'text');
+  const [delivery, edge] = visible;
+  expect(delivery!.content.startsWith(start)).toBe(true);
+  expect(edge!.content).toContain(`Previous process node: ${from}\nAccepted outcome: admit_review\nSummary: ${admissionSummary}`);
+  const url = statusUrl(edge!.content);
+  expect(url).toBe('record:///status.md?card=project&v=1');
+  const marker = rows.findIndex(row => row.kind === 'activity' && parseActivationOpenPayload(row.content, parseConversationSessionId(input.sessionId), row.timestamp) !== null);
+  expect(marker).toBeGreaterThanOrEqual(0);
+  expect(rows.slice(marker + 1, marker + 3)).toMatchObject([
+    { role: 'user', content: delivery!.content, context_policy: { compactable: true } },
+    { role: 'user', content: edge!.content },
+  ]);
+  if (!detailed) {
+    expect(Buffer.byteLength(delivery!.content)).toBeLessThan(800);
+    expect(messages.map(row => row.content).join('\n')).not.toMatch(/Descendant work:|card-[a-z]+(?:-[a-z]+)* \(goal,|private-sentinel|release-source-directory/u);
+    for (const card of run.cards.list().filter(card => card.id !== 'project')) {
+      expect(messages.some(row => new RegExp(`\\b${card.id}\\b`, 'u').test(row.content))).toBe(false);
+    }
+  }
+  return { url, delivery: delivery!.content };
+}
+
+async function rootReview(options: {
+  setup(run: ReviewRun): string;
+  review(run: ReviewRun, input: LlmInvocationInput, url: string, delivery: string): ReviewScript;
+  profile?: 'classic-typed' | 'paad-typed';
+  recover?: boolean;
+  summary?: { calls: LlmInvocationInput[]; content: string };
+  blocked?: boolean;
+}) {
+  const profile = options.profile ?? 'classic-typed';
+  const from = options.recover ? 'recover' : 'plan';
+  let script: ReviewScript | undefined;
+  let planner = 0;
+  let failure: unknown;
+  let status: string;
+  const run = harness('goal', async input => {
+    try {
+      if (input.agentName === 'planner') {
+        expect(input.preparedContext!.stableBlocks[1]!.id).toBe(`node-activation:project:${planner < 2 ? from : 'assess-completion'}`);
+        switch (++planner) {
+          case 1: return complete(tool('synthesis', 'write', { path: 'record:///status.md?card=project', content: status }));
+          case 2: return complete(tool('admission', 'emit_result', { outcome: 'admit_review', summary: admissionSummary }));
+          case 3: return complete(tool('closure', 'write', { path: 'record:///status.md?card=project', content: 'Release evidence independently accepted.' }));
+          case 4: return complete(tool('promote', 'emit_result', { outcome: 'complete_reviewed', summary: 'Release complete.' }));
+          default: throw new Error('Unexpected Planner continuation');
+        }
+      }
+      if (!script) {
+        const { url, delivery } = reviewEntry(run, input, from, profile === 'paad-typed');
+        expect(input.providerConversation.messages.map(row => row.content).join('\n')).not.toContain(status);
+        script = options.review(run, input, url, delivery);
+      }
+      const step = script.next(input);
+      if (step.done) throw new Error('Unexpected Reviewer continuation');
+      return complete(step.value);
+    } catch (error) {
+      failure = error;
+      throw error;
+    }
+  }, options.summary, 'private-sentinel assignment', profile);
+  run.cards.acceptRecord('project', 'brief.md', rootBrief, { kind: 'agent', agent: 'analyst' });
+  status = options.setup(run);
+  if (options.recover) {
+    run.cards.setStatus('project', 'running');
+    run.cards.stopRunning('project');
+  }
+  try {
+    expect((await run.supervisor.startProject()).started).toBe(true);
+    await waitUntil(() => failure !== undefined || run.supervisor.getStatus().status === 'stopped');
+    if (failure) throw failure;
+    expect(script).toBeDefined();
+    expect(run.cards.read('project')!.lifecycle.status).toBe(options.blocked ? 'blocked' : 'done');
+    expect(planner).toBe(options.blocked ? 2 : 4);
+    return run;
+  } finally {
+    await run.supervisor.stopProject();
+  }
+}
+
+function* query<T>(id: string, name: string, args: object): ReviewScript<T> {
+  const input = yield tool(id, name, args);
+  const result = latestToolResult(input);
+  expect(result).toMatchObject({ success: true });
+  return result.data as T;
+}
+
+type Position = { item_index: number; item_byte_offset: number };
+type Page<T> = { total: number; items: T[]; next: Position | null };
+type Version = { version: number; artifact_kind: string; entry_id: string };
+type RecordLink = { name: string; accepted_version_url: string | null; current_url: string };
+
+function* pages<T>(id: string, name: string, args: object, key: string, requirePaging = false): ReviewScript<T[]> {
+  const items: T[] = [];
+  let position: Position | null = null;
+  let count = 0;
+  do {
+    const data = yield* query<Record<string, Page<T>>>(`${id}-${++count}`, name, {
+      ...args, ...(position ? { position: name === 'read' ? { kind: 'collection', ...position } : position } : {}),
+    });
+    const page: Page<T> = data[key]!;
+    items.push(...page.items);
+    position = page.next;
+    if (position) expect(position.item_byte_offset).toBe(0);
+    else expect(items).toHaveLength(page.total);
+  } while (position);
+  if (requirePaging) expect(count).toBeGreaterThan(1);
+  return items;
+}
+
+function* accepted(id: string, url: string, sliced = false): ReviewScript<string> {
+  const address = new URL(url);
+  const selector = {
+    card_id: address.searchParams.get('card')!,
+    record_name: address.pathname.slice(1),
+    version: Number(address.searchParams.get('v')),
+  };
+  let body = '';
+  let offset = 0;
+  do {
+    const data = yield* query<{
+      version_url: string; total_bytes: number;
+      content: { content: string; offset_bytes: number; next_offset_bytes: number };
+    }>(`${id}-${offset}`, 'read_record_version', {
+      ...selector, byte_offset: offset, ...(sliced ? { response_bytes: 800 } : {}),
+    });
+    expect(data).toMatchObject({ ...selector, version_url: url, content_source: 'accepted', content: { offset_bytes: offset } });
+    body += data.content.content;
+    if (sliced && offset === 0) expect(data.content.next_offset_bytes).toBeLessThan(data.total_bytes);
+    offset = data.content.next_offset_bytes;
+    expect(offset).toBe(Buffer.byteLength(body));
+    if (offset === data.total_bytes) return body;
+  } while (true);
+}
+
+function* verdict(content: string, outcome = 'approved'): ReviewScript {
+  yield* query('verdict', 'write', { path: reviewPath, content });
+  yield tool('decision', 'emit_result', { outcome, summary: content });
+}
+
+function* latestVersion(id: string, card_id: string, paged = false): ReviewScript<Version> {
+  const catalog = yield* pages<Version>(id, 'list_card_versions', {
+    card_id, ...(paged ? { response_bytes: 1024 } : {}),
+  }, 'versions', paged);
+  return catalog.reduce((latest, row) => row.version > latest.version ? row : latest);
+}
+
+function* inspectTree(card_id: string, live: string[], removed: string[], cancelled: string[]): ReviewScript {
+  const latest = yield* latestVersion(`catalog-${card_id}`, card_id, card_id === 'project');
+  if (latest.artifact_kind === 'card-tombstone') {
+    removed.push(card_id);
+    return;
+  }
+  const selector = { card_id, version: latest.version };
+  const summary = yield* query<{ card: { id: string; status: string } }>(
+    `summary-${card_id}`, 'get_card_version', { ...selector, section: 'summary' },
+  );
+  expect(summary).toMatchObject({ ...selector, entry_id: latest.entry_id, artifact_kind: 'card-version', card: { id: card_id } });
+  live.push(summary.card.id);
+  if (summary.card.status === 'cancelled') cancelled.push(summary.card.id);
+  const children = yield* pages<string>(`children-${card_id}`, 'get_card_version', { ...selector, section: 'children' }, 'content');
+  for (const child of children) yield* inspectTree(child, live, removed, cancelled);
+}
+
 describe('specialized production card-type flows', () => {
+  it('follows a single accepted fix from the STOPPED handoff to the actual workspace lines', async () => {
+    const source = 'export const limit = 17;\n';
+    const evidence = `release-source-directory: lib\nsymbol: limit\n${'évidence '.repeat(130)}end of report`;
+    await rootReview({
+      recover: true,
+      setup({ root, cards, child }) {
+        mkdirSync(join(root, 'lib'));
+        writeFileSync(join(root, 'lib', 'bounds.js'), source);
+        const status = cards.acceptRecord(child.id, 'status.md', evidence, plannerAuthor);
+        finishGoal(cards, child.id);
+        return `One bounds fix. Accepted evidence: ${status.acceptedVersionUrl}`;
+      },
+      *review(_run, _input, url) {
+        const report = yield* accepted('handoff', url);
+        const fix = yield* accepted('fix', statusUrl(report), true);
+        expect(fix).toBe(evidence);
+        const directory = /^release-source-directory: (.+)$/mu.exec(fix)![1]!;
+        const pattern = /^symbol: (.+)$/mu.exec(fix)![1]!;
+        const files = yield* pages<string>('sources', 'glob', { directory, pattern: '**/*.js' }, 'matches');
+        expect(files).toHaveLength(1);
+        const hits = yield* pages<{ path: string; preview: string }>('symbol', 'grep', { path: files[0], pattern }, 'matches');
+        expect(hits).toEqual([expect.objectContaining({ preview: source.trim() })]);
+        const file = yield* query<{ content: { content: string } }>('inspect', 'read', { path: hits[0]!.path });
+        expect(file.content.content).toBe(source);
+        yield* verdict('Verified the limit of 17 in the cited implementation.');
+      },
+    });
+  });
+
+  it('discovers uncited work in stored order, retains cancelled links and separates effective search from accepted evidence', async () => {
+    let nested: string, cancelledId: string, removedId: string, sibling: string;
+    const original = 'private-sentinel accepted proof';
+    const draft = 'pending-only alternative';
+    const run = await rootReview({
+      setup({ cards, child }) {
+        const add = (parent: string, title: string) => cards.create({
+          parent, type: 'goal', title, created_by: 'planner', bootstrap_author: plannerAuthor,
+          bootstrap_content: `private-sentinel ${title}`,
+        }).id;
+        removedId = add('project', 'Removed scope');
+        sibling = add('project', 'Parallel obligation');
+        nested = add(child.id, 'Uncited evidence');
+        cancelledId = add(child.id, 'Cancelled scope');
+        expect(cards.deleteSubtrees([removedId], 'planner').kind).toBe('deleted');
+        cards.setStatus(cancelledId, 'cancelled');
+        cards.acceptRecord(nested, 'status.md', original, plannerAuthor);
+        cards.openRecord(nested, 'status.md');
+        cards.editRecord(nested, 'status.md', draft);
+        for (const id of [nested, child.id, sibling]) finishGoal(cards, id);
+        return 'Account for every branch, including uncited evidence.';
+      },
+      *review({ child }, _input, url) {
+        expect(yield* accepted('scope', url)).not.toContain(nested);
+        const live: string[] = [], removed: string[] = [], cancelled: string[] = [];
+        yield* inspectTree('project', live, removed, cancelled);
+        expect(live).toEqual(['project', child.id, nested, cancelledId, sibling]);
+        expect(removed).toEqual([removedId]);
+        expect(cancelled).toEqual([cancelledId]);
+        const inspected: string[] = [];
+        for (const id of live) {
+          const path = `record:///${id}`;
+          const links = yield* pages<RecordLink>(`links-${id}`, 'read', { path, response_bytes: 600 }, 'records', id === 'project');
+          const status = links.find(link => link.name === 'status.md' && link.accepted_version_url);
+          if (!status || id === 'project') continue;
+          const files = yield* pages<string>('declared', 'glob', { directory: path, pattern: '*.md' }, 'matches');
+          expect(files.sort()).toEqual(links.filter(link => link.accepted_version_url).map(link => link.current_url).sort());
+          const hits = yield* pages<{ path: string; preview: string }>('effective', 'grep', { path, pattern: 'pending-only|accepted proof' }, 'matches');
+          expect(hits).toEqual([expect.objectContaining({ path: status.current_url, preview: draft })]);
+          const current = yield* query<{ content: { content: string } }>('draft', 'read', { path: hits[0]!.path });
+          expect(current.content.content).toBe(draft);
+          expect(status.accepted_version_url).toBe(`record:///status.md?card=${nested}&v=1`);
+          expect(yield* accepted('original', status.accepted_version_url!)).toBe(original);
+          inspected.push(id);
+        }
+        expect(inspected).toEqual([nested]);
+        yield* verdict('Live assignments accounted for; accepted proof is distinct from the pending alternative.');
+      },
+    });
+    // Current reads need not traverse history, but a catalog must not silently skip a broken predecessor.
+    const selected = run.cards.readCardVersion(nested!, run.cards.read(nested!)!.version_seq);
+    if (selected.kind !== 'found' || !selected.value.predecessor) throw new Error('Expected predecessor');
+    writeFileSync(cardHistoryFile(run.root, nested!, selected.value.predecessor.entry_id), '{broken');
+    expect(run.cards.read(nested!)!.lifecycle.status).toBe('done');
+    expect(() => run.cards.listCardVersions(nested!)).toThrow();
+  });
+
+  it('keeps the same automatic entry and refresh across tree sizes, rejecting ordinary and accepted-status churn separately', async () => {
+    const automatic: string[] = [];
+    for (const extra of [0, 40]) {
+      const current = 'private-sentinel revised proof';
+      const fresh = 'Rechecked the renamed scope and revised proof.';
+      const run = await rootReview({
+        setup({ cards, child }) {
+          for (let i = 0; i < extra; i++) {
+            const goal = cards.create({
+              type: 'goal', parent: 'project', title: `private-sentinel-${i}`, created_by: 'planner',
+              bootstrap_author: plannerAuthor, bootstrap_content: `private-sentinel obligation ${i}`,
+            });
+            cards.setStatus(goal.id, 'cancelled');
+          }
+          const proof = cards.acceptRecord(child.id, 'status.md', 'private-sentinel initial proof', plannerAuthor);
+          finishGoal(cards, child.id);
+          return `One change: ${proof.acceptedVersionUrl}`;
+        },
+        *review({ cards, child, root }, _input, url, delivery) {
+          automatic.push(delivery);
+          const citation = statusUrl(yield* accepted('synthesis-read', url));
+          const card_id = new URL(citation).searchParams.get('card')!;
+          expect(yield* accepted('initial', citation)).toContain('initial proof');
+          for (const change of ['ordinary', 'accepted']) {
+            yield* query(`draft-${change}`, 'write', { path: reviewPath, content: `obsolete-${change}` });
+            const before = cards.read(child.id)!;
+            if (change === 'ordinary') {
+              cards.setStatus(child.id, 'changed');
+              cards.editCard(child.id, { title: 'private-sentinel renamed scope' }, 'planner');
+              finishGoal(cards, child.id);
+            } else {
+              cards.acceptRecord(child.id, 'status.md', current, plannerAuthor);
+              expect(cards.read(child.id)).toEqual(before);
+            }
+            expect(cards.listChildren('project')).toHaveLength(extra + 1);
+            expect(cards.read(child.id)!.lifecycle.status).toBe(before.lifecycle.status);
+            const refreshed = yield tool(`reject-${change}`, 'emit_result', { outcome: 'approved', summary: `obsolete-${change}` });
+            checkReviewScope(refreshed);
+            expect(latestToolResult(refreshed)).toMatchObject({ success: false, error: expect.stringContaining('Review context is stale') });
+            const persisted = readConversation(root, parseConversationSessionId(refreshed.sessionId)).physicalRows;
+            const prepared = refreshed.providerConversation.messages;
+            expect(transitionRows(refreshed).at(-1)?.content).toContain(admissionSummary);
+            expect(transitionRows(refreshed).at(-1)?.content).toContain(url);
+            for (const rows of [persisted, prepared]) {
+              const start = rows.map(row => row.role).lastIndexOf('tool');
+              expect(start).toBeGreaterThanOrEqual(0);
+              const continuation = rows.slice(start, start + 4);
+              expect(continuation).toMatchObject([
+                { role: 'tool', content: expect.stringContaining('Review context is stale') },
+                { role: 'user', content: delivery },
+                { role: 'user' },
+                { role: 'user', content: expect.stringContaining('Descendant context is stale') },
+              ]);
+              expect(continuation[2]!.content).toBe(persisted[persisted.map(row => row.role).lastIndexOf('tool') + 2]!.content);
+              expect(continuation.map(row => row.content).join('\n')).not.toContain(card_id);
+              expect(continuation.map(row => row.content).join('\n')).not.toContain('private-sentinel');
+            }
+            expect(cards.readRecordCurrent('project', 'review.md')).toMatchObject({
+              kind: 'found', value: { projection: { state: 'open', accepted: null, draft: { content: '' } } },
+            });
+            if (change === 'ordinary') {
+              const latest = yield* latestVersion('updated', card_id);
+              const summary = yield* query('renamed', 'get_card_version', { card_id, version: latest.version, section: 'summary' });
+              expect(JSON.stringify(summary)).toContain('private-sentinel renamed scope');
+            } else {
+              const links = yield* pages<RecordLink>('updated-links', 'read', { path: `record:///${card_id}` }, 'records');
+              const next = links.find(link => link.name === 'status.md')!.accepted_version_url!;
+              expect(next).not.toBe(citation);
+              expect(yield* accepted('updated-proof', next)).toBe(current);
+            }
+          }
+          yield* verdict(fresh);
+        },
+      });
+      expect(run.cards.readRecordCurrent('project', 'review.md')).toMatchObject({
+        kind: 'found', value: { projection: { draft: null, accepted: { content: fresh, source_version: 1 } } },
+      });
+    }
+    expect(automatic).toEqual([expect.any(String), automatic[0]]);
+  });
+
+  it('rediscovers the project status after real compaction and returns a missing source gap without approval', async () => {
+    const summary = { calls: [] as LlmInvocationInput[], content: 'Release verification remains open.' };
+    const gap = 'Cannot verify release: required implementation is missing.';
+    const run = await rootReview({
+      blocked: true, summary,
+      setup({ cards, child }) {
+        finishGoal(cards, child.id);
+        return 'Required implementation: unavailable.js';
+      },
+      *review(_run, _input, _url, delivery) {
+        const compacted = yield tool('pressure', 'write', {
+          path: reviewPath, content: 'Synthetic review notes. '.repeat(4000),
+        });
+        checkReviewScope(compacted);
+        const messages = compacted.providerConversation.messages;
+        expect(messages.some(row => row.kind === 'synthetic_context' && row.origin === 'history_summary' && row.content.includes(summary.content))).toBe(true);
+        expect(transitionRows(compacted)).toHaveLength(0);
+        expect(messages.some(row => row.content === delivery)).toBe(false);
+        const links = yield* pages<RecordLink>('rediscover', 'read', { path: 'record:///project' }, 'records');
+        const report = yield* accepted('rediscovered', links.find(link => link.name === 'status.md')!.accepted_version_url!);
+        const path = /^Required implementation: (.+)$/u.exec(report)![1]!;
+        const failed = yield tool('missing', 'read', { path });
+        expect(latestToolResult(failed)).toMatchObject({ success: false, error: expect.stringMatching(/ENOENT|not found|no such file|does not exist/iu) });
+        yield* verdict(gap, 'blocked');
+      },
+    });
+    expect(summary.calls.length).toBeGreaterThan(0);
+    expect(readConversationCatalog(run.root, cardAgentSessionId('reviewer', 'project')).versions.length).toBeGreaterThan(1);
+    expect(run.cards.read('project')!.lifecycle).toMatchObject({ result: { outcome: 'blocked', summary: gap } });
+    expect(run.cards.readRecordCurrent('project', 'review.md')).toMatchObject({ value: { projection: { accepted: { content: gap } } } });
+  });
+
+  it('keeps detailed root delivery for paad-typed with its own agents and workflow', async () => {
+    await rootReview({
+      profile: 'paad-typed',
+      setup({ cards, child }) {
+        cards.acceptRecord(child.id, 'status.md', 'private-sentinel original', plannerAuthor);
+        finishGoal(cards, child.id);
+        return 'A single delivered branch.';
+      },
+      *review({ child }, _input, _url, delivery) {
+        expect(delivery).toContain(`- ${child.id} (goal, done, revision `);
+        expect(delivery).toContain(`record:///status.md?card=${child.id}&v=1`);
+        expect(delivery).not.toContain(cueStart);
+        expect(yield* accepted('detailed', statusUrl(delivery))).toBe('private-sentinel original');
+        yield* verdict('Delivered branch verified.');
+      },
+    });
+  });
+
   it('amends the inactive same code child after an assessment-only refactor handback, then delivers and independently reviews save-preference', async () => {
     const oldBrief = 'Assess the existing preference default and refactor only if justified. Implementation of saving a preference is not assigned.';
     const newBrief = 'Implement save-preference in preference.cjs: remember an explicit selection of dark within the current process. Verify that saving dark replaces the light default; no disk persistence.';

@@ -34,6 +34,13 @@ ordinary project-level technical and sequencing decisions, while goal Planners
 coordinate within their accepted briefs. Material objective or binding acceptance
 changes still need the owner's decision; source prompts do not automatically update
 installed or custom hosts.
+
+Fresh `classic-typed` projects give the root Reviewer a guide to finding evidence
+on demand instead of listing every descendant. Review still covers the whole
+brief and subtree, with the same freshness and completion checks. See the
+[agent setting](docs/reference/configuration.md#agents) and
+[adoption for existing projects](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
+
 Workflows can also use non-LLM actions for finite commands. Output-capable actions
 can publish factual reports through the ordinary record owner using
 [`output_record`](docs/guides/configuration.md); command stdout and returned text

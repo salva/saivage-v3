@@ -31,6 +31,21 @@ function compiledDeclaration(value:{reference:string;compactable?:boolean;compac
 const roots:string[]=[];afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true});});
 
 describe('named-agent card-type workflow compilation',()=>{
+  it('freezes the selected delivery only for project review, not goal or leaf nodes', () => {
+    const compiled = compileProjectWorkflows(source());
+    const selections = [];
+    for (const [type, workflow] of compiled.cardTypes) {
+      for (const state of workflow.states.values()) {
+        if (state.kind !== 'node' || !state.descendantContext) continue;
+        expect(Object.isFrozen(state.descendantContext)).toBe(true);
+        selections.push([type, state.nodeId, state.descendantContext.delivery]);
+      }
+    }
+    expect(selections).toEqual([
+      ['project', 'review', 'on_demand'],
+      ['goal', 'review', 'inventory'],
+    ]);
+  });
   it('compiles initializer source fields into an independently rendered entry-context template', () => {
     const value=source(); const template='{{cardType}}/{{cardId}}/{{cardTitle}}/{{nodeId}}/{{recordName}} ${LITERAL}';
     value.card_types.project!.records['status.md']!.initialization={format_version:1,template};

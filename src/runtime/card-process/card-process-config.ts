@@ -130,6 +130,7 @@ type CompiledAgentContract = Readonly<{
   }>;
   skills: boolean;
   session: 'global' | 'card';
+  projectDescendantDelivery?: 'on_demand';
 }>;
 type CompiledRecordRequirement = Readonly<{
   definition: CompiledRecordDefinition;
@@ -137,6 +138,7 @@ type CompiledRecordRequirement = Readonly<{
   gate: RecordRequirementGate;
 }>;
 type CompiledDescendantContext = Readonly<{
+  delivery: 'inventory' | 'on_demand';
   records: readonly CompiledRecordDefinition[];
   requireUnchangedUntilAccept: boolean;
 }>;
@@ -655,6 +657,9 @@ function compileAgents(config: SaivageConfig): ReadonlyMap<AgentName, CompiledAg
         }),
         skills: source.skills,
         session: source.session,
+        ...(source.project_descendant_delivery
+          ? { projectDescendantDelivery: source.project_descendant_delivery }
+          : {}),
       }),
     ]);
   }
@@ -986,6 +991,10 @@ function compileCardTypeInputs(
       throw new Error(`${location}.workflow.nodes.${nodeId}.edges must not be empty.`);
     const descendantContext = node.descendant_context
       ? Object.freeze({
+          delivery:
+            cardType === 'project' && agent?.projectDescendantDelivery === 'on_demand'
+              ? ('on_demand' as const)
+              : ('inventory' as const),
           records: Object.freeze(
             node.descendant_context.records.map((raw) => {
               const name = parseRecordName(raw);

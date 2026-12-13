@@ -386,7 +386,12 @@ const SOURCE_MUTATIONS = [
   ['Oversight policy reexport', verifyToolContractDocs, 'src/contracts/index.ts', "export { OVERSIGHT_ALLOWED_TOOL_NAMES } from './oversight-tool-policy.js'"],
   ...['analyst', 'planner', 'reviewer', 'executor'].map((role) => [
     `shared ${role} tool set`, verifyToolContractDocs, 'src/config/system-templates/classic-shared.ts',
-    `${role}: {\n      prompt: prompt('${role}'),\n      capabilities: capabilities(`,
+    role === 'reviewer'
+      ? `reviewer: {
+      ...(projectReviewerOnDemand ? { project_descendant_delivery: 'on_demand' as const } : {}),
+      prompt: prompt('reviewer'),
+      capabilities: capabilities(`
+      : `${role}: {\n      prompt: prompt('${role}'),\n      capabilities: capabilities(`,
   ]),
   ['known projected tools', verifyToolContractDocs, 'src/tools/tool-invocation-outbound.ts', 'KNOWN_TOOL_INVOCATION_NAMES'],
   ['optional MCP registration identity', verifyToolContractDocs, 'src/tools/mcp-provider.ts', "name: 'mcp_server_register'"],
@@ -871,11 +876,21 @@ describe('documentation value contracts', () => {
         expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
       });
     }
+    const extended = `createClassicConfig(cardTypes, {
+  resolveWorkspaceUrl: true,
+  projectReviewerOnDemand: true,
+})`;
     for (const [before, after] of [
       ['export const CLASSIC_TYPED_BASE_CONFIG', 'const CLASSIC_TYPED_BASE_CONFIG'],
       ['createClassicConfig(cardTypes)', 'createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })'],
-      ['createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })', 'createClassicConfig(otherCardTypes, { resolveWorkspaceUrl: true })'],
-      ['createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })', 'createClassicConfig(cardTypes)'],
+      [extended, extended.replace('cardTypes', 'otherCardTypes')],
+      [extended, 'createClassicConfig(cardTypes)'],
+      [extended, 'createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })'],
+      [extended, 'createClassicConfig(cardTypes, { projectReviewerOnDemand: true })'],
+      [extended, extended.replace('resolveWorkspaceUrl: true', 'resolveWorkspaceUrl: false')],
+      [extended, extended.replace('projectReviewerOnDemand: true', 'projectReviewerOnDemand: false')],
+      [extended, extended.replace('projectReviewerOnDemand:', 'wrongOption:')],
+      [extended, extended.replace('projectReviewerOnDemand:', 'extra: true, projectReviewerOnDemand:')],
     ]) withProject(root => {
       replaceChecked(root, 'src/config/system-templates/classic-typed/template.ts', before, after);
       expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({

@@ -334,6 +334,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     const system = page.getByTestId('system-configuration');
     await expect(system.locator('.config-json')).toHaveAttribute('open', '');
     await expect(system.locator('.code-block')).toContainText('"reasoning_effort": "xhigh"');
+    await expect(system.locator('.code-block')).toContainText('"project_descendant_delivery": "on_demand"');
     await capture('system-config', system);
     await copy(page, system.locator('.code-block'), JSON.stringify(config.config, null, 2));
     // There is no current JSON-in-warning owner: record the actual warning surface

@@ -693,6 +693,9 @@ test('authenticated System workflows select exact routes in place without intera
   await expect(pressedRoutes).toHaveCount(0);
   await expect(summary).toHaveText('Selected: execute node');
   expect(await selectedJson()).toEqual(workflowRouteDebugGraphs.graphs[1]!.nodes[0]);
+  await cardType.selectOption('project');
+  await expect(canvas.getByRole('group', { name: 'project compiled workflow' })).toBeVisible();
+  expect(await selectedJson()).toEqual(workflowRouteDebugGraphs.graphs[2]!.nodes[0]);
   expect(rest.counts.get('GET /api/debug/graphs')).toBe(1);
   expect(rest.authorizations.includes(`Bearer ${syntheticToken}`)).toBe(true);
   expect(rest.unknown).toEqual([]);

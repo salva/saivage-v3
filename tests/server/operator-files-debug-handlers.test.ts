@@ -291,6 +291,12 @@ describe('operator files and debug contract handlers', () => {
     expect(body.global_agents.map((agent: { agent_name: string }) => agent.agent_name)).toEqual(['analyst', 'oversight']);
     expect(body.global_agents[0]).toMatchObject({ session: { scope: 'global', identity: 'agent:analyst:global' }, prompt: { declaration: { compactable: true } } });
     expect(body.graphs).toHaveLength(9);
+    expect(body.graphs[0].nodes).toContainEqual(expect.objectContaining({
+      node_id: 'review', descendant_context: expect.objectContaining({ delivery: 'on_demand' }),
+    }));
+    expect(body.graphs[1].nodes).toContainEqual(expect.objectContaining({
+      node_id: 'review', descendant_context: { records: ['status.md'], require_unchanged_until_accept: true },
+    }));
     expect(body.graphs.map((graph: { card_type: string }) => graph.card_type)).toEqual(['project', 'goal', 'architecture', 'code', 'test', 'doc', 'data', 'research', 'ops']);
     expect(body.graphs[0]).toEqual(expect.objectContaining({ entries: expect.arrayContaining([expect.objectContaining({ entry: 'STOPPED', node_id: 'recover' })]), terminals: [{ terminal: 'DONE' }, { terminal: 'BLOCKED' }, { terminal: 'FAILED' }] }));
     expect(body.graphs[0].nodes[0].execution.model.candidates[0]).toEqual({ provider: 'test', model: 'test-model' });

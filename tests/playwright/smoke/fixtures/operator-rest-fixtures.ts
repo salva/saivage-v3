@@ -139,7 +139,17 @@ export const workflowRouteDebugGraphs = parseOperatorResponse('debug.graphs', 20
       outcomes: [...new Set(inspectedEdges.filter((edge) => edge.source_node_id === node_id && !edge.runtime_owned).map((edge) => edge.outcome))],
     })),
     edges: inspectedEdges,
-  }, debugGraphs.graphs[1]!],
+  }, {
+    ...debugGraphs.graphs[1]!,
+    nodes: [{ ...baseCodeGraph.nodes[0]!, descendant_context: {
+      records: ['status.md'], require_unchanged_until_accept: true,
+    } }],
+  }, {
+    ...baseCodeGraph, card_type: 'project', permitted_child_types: ['goal'],
+    nodes: [{ ...baseCodeGraph.nodes[0]!, descendant_context: {
+      records: ['status.md'], require_unchanged_until_accept: true, delivery: 'on_demand',
+    } }],
+  }],
 });
 const projectPresentation = parseOperatorResponse('workflows.presentation', 200, {
   card_type: 'project',

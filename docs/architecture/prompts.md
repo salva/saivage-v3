@@ -156,7 +156,7 @@ reference share applicable overrides. Independent content needs independent
 references. An independently named agent selecting `planner` receives that host's
 includes; a custom `project-planner` reference receives only includes it contains.
 
-Within workflow input format 6, agent-node `execution` contains `agent`, static `prompt`
+Within workflow input format 7, agent-node `execution` contains `agent`, static `prompt`
 and durable `correction_prompt`. Action execution has neither. Process references
 remain on declarations; the compiled workflow's `processPrompts` map owns bodies.
 There is no runtime workflow-family lookup or prompt manifest.
@@ -561,10 +561,33 @@ verdict it relies on, the Planner cites the exact
 immutable accepted review URL and identifies the portion it establishes, the
 applicable inputs or delivered candidate, and any material limits. The accepted
 edge gives the Reviewer the summary and an immutable pointer to the same card's
-accepted Planner `status.md`, not the record body. Descendant status and bootstrap
-pointers are separate context, not a recursive feed of child verdicts.
+accepted Planner `status.md`, not the record body. Inventory delivery adds
+descendant status and bootstrap pointers separately, not child verdict bodies.
 On the goal's notification path back to completion, `handle-notifications`
 requires renewed `admit_review` even if the delivered context warrants no change.
+
+For `classic-typed` project review, the shipped `reviewer` agent selects
+`project_descendant_delivery: on_demand`. A fixed navigation cue takes the
+inventory's place at entry and on stale refresh. The cue and handoff are
+compactable history, not permanent memory. The accepted brief is supplied
+afresh per logical operation; conditional record prompts may be absent or
+excerpted. The private freshness snapshot is not a model-visible change list.
+After a stale rejection, even an identical cue calls for fresh assessment of
+the evidence, not reuse of the discarded verdict.
+
+The shipped tools support both a focused check and exhaustive coverage.
+`read` on `record:///<cardId>` lists `accepted_version_url` where available.
+The versioned URL or `read_record_version` identifies accepted evidence;
+in a record directory, `glob` matches names of effective declared records,
+while `grep` searches their effective text, which can be a
+draft. For uncited branches, `list_card_versions` pages locate the latest
+committed version starting at `project`. Its `get_card_version` `children`
+pages give stored order. Repeating the lookup for each child distinguishes
+`card-tombstone` links, which end traversal, from live members, including
+CANCELLED cards. Historical lists do not establish current membership.
+Catalog reads can fail on malformed history, and missing evidence remains a
+gap. This route needs the selected grants; it is not an automatic tree walk
+by the Reviewer or a requirement to repeat every child review.
 
 The Reviewer reads the cited evidence as needed and can credit applicable,
 bounded approval on unchanged inputs without repeating the child review or
@@ -1032,7 +1055,8 @@ empirical model wisdom, compliance or improved output quality.
 `classic-typed` is the default and supplies typed graphs; explicit `classic`
 supplies simpler graphs, while provisioned `classic-git` adds native source
 ownership to classic graphs. Opt-in `paad-typed` and `newloop` both use the frozen
-`CLASSIC_TYPED_BASE_CONFIG`, without the default's `resolve_workspace_url` grants.
+`CLASSIC_TYPED_BASE_CONFIG`, without the default's `resolve_workspace_url` grants
+or on-demand project review setting.
 Each has adapted guidance; newloop focuses on intent-to-delivery quality across
 code and other assets. Records, routes, identities and native-Git OFF policy are
 unchanged. Packaging compiles

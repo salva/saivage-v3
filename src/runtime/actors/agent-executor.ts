@@ -110,7 +110,7 @@ export type ReviewerSnapshot = {
   }>;
 };
 type ReviewerContextPair = {
-  exactContext: ProviderVisibleUserContextMessage;
+  message: ProviderVisibleUserContextMessage;
   snapshot: ReviewerSnapshot;
 };
 type ReviewerTreeRows = readonly {
@@ -143,6 +143,7 @@ export class AgentExecutor {
       ? this.captureReviewerPair(
           input.card.id,
           node.descendantContext.records.map((record) => record.name),
+          node.descendantContext.delivery,
         )
       : null;
     const binding = runtimeAgentBinding(this.deps.workflows, execution.agent.name);
@@ -357,6 +358,7 @@ export class AgentExecutor {
             const refreshed = this.captureReviewerPair(
               input.card.id,
               node.descendantContext!.records.map((record) => record.name),
+              node.descendantContext!.delivery,
             );
             const notifications = this.selectRecipientNotifications(process, node, input);
             const messages = [
@@ -364,7 +366,7 @@ export class AgentExecutor {
                 role: 'user' as const,
                 content: notification.content,
               })),
-              refreshed.exactContext,
+              refreshed.message,
               ...this.correctionContext(
                 process,
                 node,
@@ -491,13 +493,13 @@ export class AgentExecutor {
     roleContext.push(
       ...selected.map((notification) => ({ role: 'user' as const, content: notification.content })),
     );
-    if (reviewerPair) roleContext.push(reviewerPair.exactContext);
+    if (reviewerPair) roleContext.push(reviewerPair.message);
     roleContext.forEach((message, index) =>
       appendUserContextMessage(
         this.deps.conversations,
         sessionId,
         inputId,
-        message === reviewerPair?.exactContext ? 'reviewer_descendant' : 'notification',
+        message === reviewerPair?.message ? 'reviewer_descendant' : 'notification',
         index,
         message,
       ),
@@ -890,10 +892,22 @@ export class AgentExecutor {
     };
   }
 
-  private captureReviewerPair(cardId: string, records: readonly string[]): ReviewerContextPair {
+  private captureReviewerPair(
+    cardId: string,
+    records: readonly string[],
+    delivery: NonNullable<CompiledNodeContract['descendantContext']>['delivery'],
+  ): ReviewerContextPair {
     const rows = this.readReviewerTree(cardId);
     const snapshot = this.reviewerSnapshot(rows, records);
-    return { exactContext: this.reviewerContext(cardId, rows, snapshot), snapshot };
+    const message: ProviderVisibleUserContextMessage =
+      delivery === 'on_demand'
+        ? {
+            role: 'user',
+            content:
+              "Locate evidence on demand with selected tools. Use read on record:///<cardId> (start at record:///project if needed) to find accepted_version_url; follow it for accepted content rather than relying on a draft or search hit. When coverage requires discovering descendants, start at project and recursively page list_card_versions for each card's latest committed version, skip card-tombstone entries, and page that version's children with get_card_version. After a stale-context refusal, inspect current evidence and reassess what still applies.",
+          }
+        : this.reviewerContext(cardId, rows, snapshot);
+    return { message, snapshot };
   }
   private readReviewerTree(cardId: string): ReviewerTreeRows {
     const selected = this.deps.store.readCardInspectionTree(cardId, 12);

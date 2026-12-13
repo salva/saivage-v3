@@ -123,6 +123,16 @@ describe('restart-only resolved configuration authority',()=>{
     expect(() => authority.loadMcpServers()).toThrow(failure);
   });
 
+  it.each([true, false])('does not inject agent selection when card types are omitted: %s', (omit) => {
+    const config = structuredClone(DEFAULT_SAIVAGE_CONFIG);
+    delete config.agents.reviewer!.project_descendant_delivery;
+    if (omit) Reflect.deleteProperty(config, 'card_types');
+    const selected = createTestConfigAuthority(root(), { config }).loadEffective();
+    expect(selected.config.agents.reviewer).not.toHaveProperty('project_descendant_delivery');
+    expect(selected.workflows.cardTypes.get('project')!.states.get('node:review'))
+      .toMatchObject({ descendantContext: { delivery: 'inventory' } });
+  });
+
   it('resolves omitted card types to the complete typed default',()=>{
     const globals=structuredClone(DEFAULT_SAIVAGE_CONFIG) as Record<string,unknown>;delete globals.card_types;
     const omitted=createTestConfigAuthority(root(),{config:globals}).loadEffective();
@@ -148,6 +158,8 @@ describe('restart-only resolved configuration authority',()=>{
     const custom={project:card_types.project!,goal:{...card_types.goal!,permitted_child_types:[]}};
     const selected=createTestConfigAuthority(projectRoot,{config:{...structuredClone(DEFAULT_SAIVAGE_CONFIG),card_types:custom}}).loadEffective();
     expect(Object.keys(selected.config.card_types)).toEqual(['project','goal']);
+    expect(selected.workflows.cardTypes.get('project')!.states.get('node:review'))
+      .toMatchObject({ descendantContext: { delivery: 'on_demand' } });
     selected.config.card_types.project!.permitted_child_types.pop();
     expect(resolveSystemTemplate('classic-typed').config.card_types!.project!.permitted_child_types).toHaveLength(8);
     expect(custom.project.permitted_child_types).toEqual(['goal']);

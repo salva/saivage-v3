@@ -113,6 +113,11 @@ describe('compiled Debug graph projection', () => {
     const config=effectiveSaivageConfigSchema.parse(selected);
     const bound=bindConfigured(compileProjectWorkflows(config,{defaultPromptRoot:resolveSystemTemplate('classic-typed').promptRoot}),config);
     const projected=projectCompiledGraphs(bound);
+    const response = DebugGraphsResponseSchema.parse(projected);
+    const review = response.graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'review')!;
+    expect(review.descendant_context?.delivery).toBe('on_demand');
+    Object.assign(review.descendant_context!, { delivery: 'inventory' });
+    expect(DebugGraphsResponseSchema.safeParse(response).success).toBe(false);
     expect(projected.graphs.map(({card_type})=>card_type)).toEqual(Object.keys(expected));
     for(const [cardType,source] of Object.entries(expected)){
       const graph=projected.graphs.find((candidate)=>candidate.card_type===cardType)!;
@@ -120,7 +125,14 @@ describe('compiled Debug graph projection', () => {
       expect(graph.notification_recipient).toBe(source.workflow.notification_recipient);
       expect(graph.records).toEqual(Object.entries(source.records).map(([name,record])=>({name,...record,initialization:record.initialization??null})));
       expect(graph.entries).toEqual(Object.entries(source.workflow.entries).map(([entry,target])=>({entry,node_id:target.node,prompt:target.prompt?{reference:target.prompt.reference,compactable:target.prompt.compactable??true,...(target.prompt.compaction_key===undefined?{}:{compaction_key:target.prompt.compaction_key})}:null})));
-      expect(graph.nodes.map((node)=>({ node_id:node.node_id, process:agentExecution(node).prompt.process, correction:agentExecution(node).prompt.correction, requirements:node.requirements, descendant_context:node.descendant_context, outcomes:node.outcomes, execution: { kind: 'agent', agent_name:agentExecution(node).agent_name } }))).toEqual(Object.entries(source.workflow.nodes).map(([nodeId,node])=>({ node_id:nodeId, process:{reference:agentExecution(node).prompt.reference,compactable:agentExecution(node).prompt.compactable??true}, correction:{reference:agentExecution(node).correction_prompt.reference,compactable:agentExecution(node).correction_prompt.compactable??true,...(agentExecution(node).correction_prompt.compaction_key===undefined?{}:{compaction_key:agentExecution(node).correction_prompt.compaction_key})}, requirements:Object.entries(node.records??{}).map(([record_name,{mode,gate}])=>({record_name,mode,gate})), descendant_context:node.descendant_context?{records:node.descendant_context.records,require_unchanged_until_accept:node.descendant_context.require_unchanged_until_accept}:null, outcomes:Object.keys(node.edges), execution: { kind: 'agent', agent_name:agentExecution(node).agent } })));
+      expect(graph.nodes.map((node)=>({ node_id:node.node_id, process:agentExecution(node).prompt.process, correction:agentExecution(node).prompt.correction, requirements:node.requirements, descendant_context:node.descendant_context, outcomes:node.outcomes, execution: { kind: 'agent', agent_name:agentExecution(node).agent_name } }))).toEqual(Object.entries(source.workflow.nodes).map(([nodeId,node])=>({ node_id:nodeId, process:{reference:agentExecution(node).prompt.reference,compactable:agentExecution(node).prompt.compactable??true}, correction:{reference:agentExecution(node).correction_prompt.reference,compactable:agentExecution(node).correction_prompt.compactable??true,...(agentExecution(node).correction_prompt.compaction_key===undefined?{}:{compaction_key:agentExecution(node).correction_prompt.compaction_key})}, requirements:Object.entries(node.records??{}).map(([record_name,{mode,gate}])=>({record_name,mode,gate})),
+        descendant_context: node.descendant_context ? {
+          records: node.descendant_context.records,
+          require_unchanged_until_accept: node.descendant_context.require_unchanged_until_accept,
+          ...(cardType === 'project' && config.agents[agentExecution(node).agent]!.project_descendant_delivery
+            ? { delivery: 'on_demand' } : {}),
+        } : null,
+        outcomes:Object.keys(node.edges), execution: { kind: 'agent', agent_name:agentExecution(node).agent } })));
       const declaredPrompt = (prompt: {reference:string;compactable?:boolean;compaction_key?:string}|undefined) => prompt ? {reference:prompt.reference,compactable:prompt.compactable??true,...(prompt.compaction_key===undefined?{}:{compaction_key:prompt.compaction_key})} : null;
       const expectedEdges=Object.entries(source.workflow.nodes).flatMap(([nodeId,node])=>[
         { route_id:'notification:interrupt',test:null,source_node_id:nodeId,outcome:'notification:interrupt',runtime_owned:true,condition:'default',prompt:declaredPrompt(source.workflow.entries.STOPPED.prompt),target:{kind:'node',node_id:source.workflow.entries.STOPPED.node},export_records:[],promotion:null},

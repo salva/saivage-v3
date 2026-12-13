@@ -9,6 +9,20 @@ import { SECRET_REDACTION_PLACEHOLDER } from '../../src/redaction/index.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 
 describe('effective config outbound boundary', () => {
+  it('keeps project delivery exclusive to opted-in card agents at both boundaries', () => {
+    const input = structuredClone(TEST_SAIVAGE_CONFIG);
+    input.agents.reviewer!.project_descendant_delivery = 'on_demand';
+    const projected = projectEffectiveConfigForOutbound(effectiveSaivageConfigSchema.parse(input));
+    expect(projected.agents.reviewer!.project_descendant_delivery).toBe('on_demand');
+    for (const [name, value] of [['analyst', 'on_demand'], ['reviewer', 'inventory']] as const) {
+      Object.assign(input.agents[name]!, { project_descendant_delivery: value });
+      Object.assign(projected.agents[name]!, { project_descendant_delivery: value });
+      expect(effectiveSaivageConfigSchema.safeParse(input).success).toBe(false);
+      expect(outboundEffectiveSaivageConfigSchema.safeParse(projected).success).toBe(false);
+      delete input.agents[name]!.project_descendant_delivery;
+      delete projected.agents[name]!.project_descendant_delivery;
+    }
+  });
   it('projects the complete effective shape without endpoint credentials or input mutation', () => {
     const input = effectiveSaivageConfigSchema.parse({
       ...structuredClone(TEST_SAIVAGE_CONFIG),

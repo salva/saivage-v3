@@ -165,6 +165,9 @@ export function projectCompiledGraphs(workflows: CompiledRuntimeWorkflows): Debu
             ? null
             : {
                 records: node.descendantContext.records.map((record) => record.name),
+                ...(node.descendantContext.delivery === 'on_demand'
+                  ? { delivery: node.descendantContext.delivery }
+                  : {}),
                 require_unchanged_until_accept: node.descendantContext.requireUnchangedUntilAccept,
               },
         outcomes: processNodeOutcomes(workflow, `node:${node.nodeId}`),

@@ -50,6 +50,7 @@ describe('show_config outbound projection', () => {
       if (result.kind !== 'succeeded' || typeof result.data !== 'object' || result.data === null || !('config' in result.data)) throw new Error('show_config returned no config');
       const projected = outboundEffectiveSaivageConfigSchema.parse(result.data.config);
       expect(projected.models.routes.analyst!.reasoning_effort).toBe('max');
+      expect(projected.agents.reviewer!.project_descendant_delivery).toBe('on_demand');
       expect(JSON.stringify(projected)).not.toContain('baseUrl');
       expect(JSON.stringify(projected)).not.toContain('provider-user');
       expect(JSON.stringify(projected)).not.toContain('mcp-user');

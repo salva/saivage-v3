@@ -258,7 +258,11 @@ const DebugGraphNodeSchema = z
         .strict(),
     ),
     descendant_context: z
-      .object({ records: z.array(recordNameSchema), require_unchanged_until_accept: z.boolean() })
+      .object({
+        records: z.array(recordNameSchema),
+        require_unchanged_until_accept: z.boolean(),
+        delivery: z.literal('on_demand').optional(),
+      })
       .strict()
       .nullable(),
     outcomes: z.array(z.string().min(1)),

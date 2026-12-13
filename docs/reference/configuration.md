@@ -14,7 +14,8 @@ Registered profiles are `classic`, `classic-typed` (default), `paad-typed`,
 `classic-git`, `newloop` and `newloop2`. `paad-typed` and `newloop` share the
 frozen `CLASSIC_TYPED_BASE_CONFIG` and select independent prompt closures with
 their own adapted guidance. The default `classic-typed` uses the same typed
-declarations but adds the three `resolve_workspace_url` grants described below;
+workflow declarations but adds the three `resolve_workspace_url` grants and
+selects on-demand project descendant delivery for `reviewer` independently;
 cross-profile byte or path equality is not required. Newloop applies critical intent examination, progressive
 planning and evidence-grounded quality assessment to code or other assets, not a
 new workflow format or enforced quality guarantee. All except provision-required
@@ -553,8 +554,7 @@ and the fixed summary together.
 
 ## Agents
 
-Path `agents.<name>`; fields below are required except optional `quality_tools`
-and the inner prompt default:
+Path `agents.<name>`; fields are required unless marked optional or defaulted:
 
 | Field | Type / constraint |
 | --- | --- |
@@ -563,7 +563,13 @@ and the inner prompt default:
 | `model_route` | Existing route identifier |
 | `skills` | Boolean; must equal whether `skill` is selected |
 | `session` | `global` or `card` |
+| `project_descendant_delivery` | Optional, `card` sessions only. The only accepted value is `on_demand`; omit for the detailed inventory. |
 | `quality_tools` | Optional versioned operator bindings; must match selected quality tools |
+
+The setting follows the selected agent, including in custom configurations.
+It affects only `project` nodes with `descendant_context`. Among shipped
+profiles only `classic-typed` selects it, for `project.review`. Neither
+omitting `card_types` nor selecting a particular prompt or tool enables it.
 
 The configured `analyst_agent` must be global. Card nodes/notification recipients
 must be card-scoped. Only configured Analyst/Oversight globals may select public
@@ -660,6 +666,13 @@ scopes, misplaced patterns and resources on targetless tools fail compilation.
 authentication/native/GC/lifecycle bypass. Automatic bootstrap, record prompts,
 descendant contexts and broad global evidence are configured workflow feeds, not
 scoped read calls: this is not an information-flow or shell sandbox.
+
+With `project_descendant_delivery: on_demand`, entry and stale refresh supply
+a fixed navigation cue instead of per-descendant details. Evidence reads still
+need the corresponding grants. The workflow's `descendant_context.records`
+and `require_unchanged_until_accept` keep their meaning; the runtime still
+captures the full selection. Non-project nodes keep inventory delivery where
+configured, and nodes without descendant context gain none.
 
 Workflow7 extends
 workflow6's authorship/delegation and reviewed-input semantics with the reviewed

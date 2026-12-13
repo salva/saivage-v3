@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { CardService, initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../../helpers/canonical-project.js';
 
 import { NodeExecution as AgentNodeExecution } from '../../../src/runtime/actors/node-execution.js';
-import { AgentExecutor } from '../../../src/runtime/actors/agent-executor.js';
+import { AgentExecutor, type ReviewerSnapshot } from '../../../src/runtime/actors/agent-executor.js';
 import { PublicationOutcomeUnknownError } from '../../../src/contracts/publication-outcome.js';
 
 type RecordMethods = {
@@ -33,11 +33,12 @@ describe('AgentNodeExecution authored-record absence handling', () => {
     const inspection = jest.spyOn(store, 'readCardInspectionTree');
     const childListing = jest.spyOn(store, 'listChildren');
     const runner = new AgentExecutor({ cardId: 'project', store, workflows: TEST_RUNTIME_WORKFLOWS } as never, {} as never) as unknown as {
-      captureReviewerPair(id: string, records: readonly string[]): { snapshot: unknown };
+      captureReviewerPair(id: string, records: readonly string[], delivery: 'inventory'): { snapshot: unknown; message: { content: string } };
       reviewerStaleReason(id: string, before: unknown, records: readonly string[]): string | null;
     };
     try {
-      const pair = runner.captureReviewerPair('project', ['status.md']);
+      const pair = runner.captureReviewerPair('project', ['status.md'], 'inventory');
+      expect(pair.message.content).toContain('Displayed child');
       expect(inspection).toHaveBeenCalledTimes(1);
       expect(inspection).toHaveBeenLastCalledWith('project', 12);
       expect(childListing).not.toHaveBeenCalled();
@@ -46,6 +47,94 @@ describe('AgentNodeExecution authored-record absence handling', () => {
     } finally {
       inspection.mockRestore();
       childListing.mockRestore();
+    }
+  });
+
+  it('keeps the same small message but fences the entire ordered live tree on demand', () => {
+    const root = mkdtempSync(join(tmpdir(), 'review-demand-'));
+    roots.push(root);
+    initProjectTree(root);
+    const store = new CardService(root);
+    const runner = new AgentExecutor({ cardId: 'project', store, workflows: TEST_RUNTIME_WORKFLOWS } as never, {} as never) as unknown as {
+      captureReviewerPair(id: string, records: readonly string[], delivery: 'on_demand'): {
+        snapshot: ReviewerSnapshot;
+        message: { role: string; content: string };
+      };
+      reviewerStaleReason(id: string, before: ReviewerSnapshot, records: readonly string[]): string | null;
+    };
+    const records = ['status.md', 'brief.md'];
+    const capture = () => runner.captureReviewerPair('project', records, 'on_demand');
+    const empty = capture();
+    expect(empty.snapshot.cards.map(({ id }) => id)).toEqual(['project']);
+    expect(empty.snapshot.includedRecordVersions).toEqual([]);
+    expect(empty.message.role).toBe('user');
+    expect(empty.message.content).toContain('accepted_version_url');
+    expect(Buffer.byteLength(empty.message.content)).toBeLessThan(600);
+    const create = (parent: string, title: string) => store.create({
+      type: 'goal', parent, title, bootstrap_content: `assignment-${title}`, created_by: 'analyst',
+    });
+    const first = create('project', 'first');
+    const removed = create('project', 'removed');
+    const nested = create(first.id, 'nested');
+    const last = create('project', 'last');
+    store.deleteSubtrees([removed.id]);
+    store.acceptRecord(nested.id, 'status.md', 'nested status', { kind: 'agent', agent: 'planner' });
+    const tree = store.readCardInspectionTree('project', 12);
+    if (tree.kind !== 'found') throw new Error('Missing fixture');
+    expect(tree.value.map(({ card }) => card.id)).toEqual(['project', first.id, nested.id, last.id]);
+    const rows = [...tree.value];
+    const template = rows.at(-1)!;
+    const original = store.readRecordCurrent.bind(store);
+    const brief = original(last.id, 'brief.md');
+    const absent = original(last.id, 'status.md');
+    if (brief.kind !== 'found' || !brief.value.projection?.accepted) throw new Error('Missing brief');
+    const expected = new Map<string, ReturnType<typeof original>>();
+    for (let i = 0; i < 328; i++) {
+      const id = `card-${String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26)}`;
+      const title = `sentinel-${i}-${'x'.repeat(500)}`;
+      rows.push({ ...template, card: { ...template.card, id, title }, headId: randomUUID(),
+        ordinary: { ...template.ordinary, entry_id: randomUUID() } });
+      const projection = brief.value.projection;
+      expected.set(id, { ...brief, value: { ...brief.value, projection: {
+        ...projection, headId: randomUUID(), accepted: { ...projection.accepted!, source_entry_id: randomUUID() },
+      } } });
+    }
+    const inspection = jest.spyOn(store, 'readCardInspectionTree').mockReturnValue({ kind: 'found', value: rows });
+    const reads = jest.spyOn(store, 'readRecordCurrent').mockImplementation((id, filename) => {
+      const selected = expected.get(id);
+      if (!selected) return original(id, filename);
+      return filename === 'brief.md' ? selected : absent;
+    });
+    try {
+      const pair = capture();
+      expect(inspection).toHaveBeenCalledTimes(1);
+      expect(inspection).toHaveBeenCalledWith('project', 12);
+      expect(pair.message).toEqual(empty.message);
+      expect(pair.snapshot.reviewedCardBootstrap).toEqual(empty.snapshot.reviewedCardBootstrap);
+      expect(pair.snapshot.cards).toEqual(rows.map(({ card, headId, ordinary }) => ({
+        id: card.id, versionSeq: card.version_seq, headId, ordinary,
+      })));
+      expect(pair.snapshot.includedRecordVersions).toEqual(rows.slice(1).flatMap(({ card }) =>
+        records.map(filename => {
+          const result = store.readRecordCurrent(card.id, filename);
+          if (result.kind !== 'found') throw new Error('Missing fixture card');
+          const record = result.value.projection;
+          return { cardId: card.id, filename, headId: record?.headId ?? null, revision: record?.revision ?? null,
+            sourceVersion: record?.accepted?.source_version ?? null, sourceEntryId: record?.accepted?.source_entry_id ?? null };
+        })));
+      expect(pair.snapshot.includedRecordVersions[0]!.sourceEntryId).toBeNull();
+      expect(runner.reviewerStaleReason('project', pair.snapshot, records)).toBeNull();
+      expect(inspection).toHaveBeenCalledTimes(2);
+      rows[rows.length - 1] = { ...rows.at(-1)!, ordinary: { ...template.ordinary, entry_id: randomUUID() } };
+      expect(runner.reviewerStaleReason('project', pair.snapshot, records)).toContain('changed');
+      expect(capture().message).toEqual(empty.message);
+      reads.mockImplementationOnce(() => { throw new Error('corrupt consumed record'); });
+      expect(capture).toThrow('corrupt consumed record');
+      reads.mockReturnValueOnce(absent);
+      expect(capture).toThrow('no accepted bootstrap');
+    } finally {
+      inspection.mockRestore();
+      reads.mockRestore();
     }
   });
 

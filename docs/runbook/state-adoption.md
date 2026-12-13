@@ -251,6 +251,21 @@ Rollback needs a separately authorized matching complete-state/release decision.
 
 ## Selected configuration and prompts
 
+Fresh default `classic-typed` initialization selects
+`agents.reviewer.project_descendant_delivery: on_demand`. With existing
+configuration, `init` preserves YAML, prompt hosts and the template marker.
+Omission keeps the detailed inventory even with the default type map.
+
+Adopting [on-demand delivery](../reference/configuration.md#agents) on an
+existing project requires separately authorized stopped reconciliation of
+the selected agent input and prompt overrides as below. Use a fresh server
+process and matching web assets. Check `project.review` for
+`descendant_context.delivery: on_demand` in Installed workflows. Older strict
+readers reject the agent key: a separately authorized rollback needs matching
+inputs without it and matching server and web assets. This choice alone needs
+no migration and authorizes no deployment. It affects future messages only;
+do not rewrite history. Old inventories can still occupy context.
+
 1. Identify the exact target, service, source and intended release, selected YAML,
    compiled workflow identities and selected prompt closure. Use the
    [configuration guide](../guides/configuration.md) and actual release contracts.
