@@ -74,7 +74,10 @@ describe('OpenAI Codex adapter request shape', () => {
     ]);
     expect(JSON.parse(JSON.stringify(body)).tools[1].parameters).toEqual({
       type: 'object',
-      properties: { outcome: { type: 'string', enum: processNodeOutcomes(PROCESS, 'node:plan') }, summary: { type: 'string', minLength: 1, maxLength: 2000 } },
+      properties: {
+        outcome: { type: 'string', enum: processNodeOutcomes(PROCESS, 'node:plan') },
+        summary: { type: 'string', minLength: 1, description: 'After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.' },
+      },
       required: ['outcome', 'summary'],
       additionalProperties: false,
     });

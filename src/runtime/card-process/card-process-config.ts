@@ -297,6 +297,7 @@ const ENTRY_PORTS = ['BACKLOG', 'CHANGED', 'BLOCKED', 'STOPPED'] as const;
 const GIT_CORRECTION_NODE_ID = 'git-rebase-correction';
 const TERMINAL_PORTS = ['DONE', 'BLOCKED', 'FAILED'] as const;
 export const EMIT_RESULT_SUMMARY_MAX_CHARS = 2000;
+const EMIT_RESULT_SUMMARY_DESCRIPTION = `After trimming leading and trailing whitespace, the summary must be a nonempty string of at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} UTF-16 code units.`;
 
 class ImmutableMap<K, V> implements ReadonlyMap<K, V> {
   readonly #values: Map<K, V>;
@@ -1973,7 +1974,22 @@ export function nodeResultSchema(process: CompiledCardTypeWorkflow, stateId: str
   return z
     .object({
       outcome: z.enum(processNodeOutcomes(process, stateId) as [string, ...string[]]),
-      summary: z.string().trim().min(1).max(EMIT_RESULT_SUMMARY_MAX_CHARS),
+      summary: z
+        .string()
+        .trim()
+        .min(
+          1,
+          'Provide a summary that is not empty after trimming leading and trailing whitespace.',
+        )
+        .refinement((summary) => summary.length <= EMIT_RESULT_SUMMARY_MAX_CHARS, {
+          code: z.ZodIssueCode.too_big,
+          maximum: EMIT_RESULT_SUMMARY_MAX_CHARS,
+          type: 'string',
+          inclusive: true,
+          exact: false,
+          message: `Shorten the summary. ${EMIT_RESULT_SUMMARY_DESCRIPTION}`,
+        })
+        .describe(EMIT_RESULT_SUMMARY_DESCRIPTION),
     })
     .strict();
 }
@@ -2005,10 +2021,10 @@ export function describeNodeResultContract(
   if (!node || node.kind !== 'node')
     throw new Error(`Workflow '${process.cardType}' has no node state '${stateId}'.`);
   if (node.purpose === 'git-correction')
-    return `Call emit_result with exactly outcome (source_ready | blocked | failed) and summary (trimmed, non-empty, at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} characters). source_ready requests native verification of the completed correction before ordinary work resumes; it does not approve or complete the product. Preserve the full original work and useful later corrections, not just the partial snapshot. Use blocked or failed when correction cannot be completed, with the actual reason. git-correction.md is optional diagnostic text, not a mandatory output gate or native effect ledger.`;
+    return `Call emit_result with exactly outcome (source_ready | blocked | failed) and summary. ${EMIT_RESULT_SUMMARY_DESCRIPTION} source_ready requests native verification of the completed correction before ordinary work resumes; it does not approve or complete the product. Preserve the full original work and useful later corrections, not just the partial snapshot. Use blocked or failed when correction cannot be completed, with the actual reason. git-correction.md is optional diagnostic text, not a mandatory output gate or native effect ledger.`;
   const requirements =
     node.requirements.length === 0
       ? ''
       : ` Required record gates: ${node.requirements.map(({ definition, mode, gate }) => `${definition.name} (${mode} + ${gate})`).join(', ')}.`;
-  return `Call emit_result with exactly two fields: outcome (one of: ${processNodeOutcomes(process, stateId).join(' | ')}) and summary (a trimmed non-empty string of at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} characters).${requirements} Record templates create current-only baseline v0, not authored or accepted work. Use authorized write/edit on the current record URL to author its draft for the next document version; framework acceptance closes eligible drafts. An untouched draft0 or empty draft cannot satisfy record gates, and updated gates require a mutation after node preparation. Document versions and head mutation revisions are distinct. A nonempty edit establishes neither adequacy nor truth: assess the actual work against the brief and evidence. Existing records are not reinitialized on entry; separately configured clean may discard an open draft and start an empty cycle with accepted backing preserved.`;
+  return `Call emit_result with exactly two fields: outcome (one of: ${processNodeOutcomes(process, stateId).join(' | ')}) and summary. ${EMIT_RESULT_SUMMARY_DESCRIPTION}${requirements} Record templates create current-only baseline v0, not authored or accepted work. Use authorized write/edit on the current record URL to author its draft for the next document version; framework acceptance closes eligible drafts. An untouched draft0 or empty draft cannot satisfy record gates, and updated gates require a mutation after node preparation. Document versions and head mutation revisions are distinct. A nonempty edit establishes neither adequacy nor truth: assess the actual work against the brief and evidence. Existing records are not reinitialized on entry; separately configured clean may discard an open draft and start an empty cycle with accepted backing preserved.`;
 }

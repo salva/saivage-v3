@@ -80,29 +80,34 @@ describe('named-agent card-type workflow compilation',()=>{
     for(const node of Object.values(goal.workflow.nodes)) if(agentExecution(node).agent==='planner') agentExecution(node).agent='advisor';
     expect(compileProjectWorkflows(custom).cardTypes.get('goal')?.planningNotificationTarget).toBe(false);
   });
-  it('uses the terminal-result summary character limit in runtime validation and the generated tool',()=>{
+  it('enforces the trimmed UTF-16 summary limit at runtime without a wire maxLength',()=>{
     const process=compileProjectWorkflows(source()).cardTypes.get('project')!;
     const [stateId]=[...process.states].find(([,candidate])=>candidate.kind==='node')!;
     const outcome=processNodeOutcomes(process,stateId)[0]!;
     const schema=nodeResultSchema(process,stateId);
     const parameters=nodeResultToolDefinition(process,stateId).function.parameters;
-    expect(parameters).toEqual({type:'object',properties:{outcome:{type:'string',enum:processNodeOutcomes(process,stateId)},summary:{type:'string',minLength:1,maxLength:2000}},required:['outcome','summary'],additionalProperties:false});
+    const description=`After trimming leading and trailing whitespace, the summary must be a nonempty string of at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} UTF-16 code units.`;
+    expect(parameters).toEqual({type:'object',properties:{outcome:{type:'string',enum:processNodeOutcomes(process,stateId)},summary:{type:'string',minLength:1,description}},required:['outcome','summary'],additionalProperties:false});
+    expect(describeNodeResultContract(process,stateId)).toContain(`and summary. ${description}`);
     const validate=new Ajv().compile(parameters);
-    for(const [length,accepted] of [[2000,true],[2001,false]] as const){
-      const result={outcome,summary:'x'.repeat(length)};
-      expect(schema.safeParse(result).success).toBe(accepted);
-      expect(validate(result)).toBe(accepted);
-    }
     expect(EMIT_RESULT_SUMMARY_MAX_CHARS).toBe(2000);
-    expect(schema.parse({outcome,summary:'  useful result  '}).summary).toBe('useful result');
-    expect(schema.safeParse({outcome,summary:'   '}).success).toBe(false);
-    expect(schema.safeParse({outcome,summary:''}).success).toBe(false);
-    expect(schema.safeParse({outcome:'not-a-node-outcome',summary:'result'}).success).toBe(false);
-    expect(validate({outcome:'not-a-node-outcome',summary:'result'})).toBe(false);
-    expect(validate({outcome,summary:''})).toBe(false);
-    expect(validate({outcome})).toBe(false);
-    expect(validate({outcome,summary:'result',extra:true})).toBe(false);
-    expect(describeNodeResultContract(process,stateId)).toContain(`at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} characters`);
+    const boundary='x'.repeat(1998)+'😀';
+    for(const [summary,expected] of [
+      ['x'.repeat(2000),'x'.repeat(2000)],
+      [`  ${boundary}  `,boundary],
+      [' \tfirst\nsecond \n','first\nsecond'],
+    ] as const){
+      expect(schema.parse({outcome,summary})).toEqual({outcome,summary:expected});
+      expect(validate({outcome,summary})).toBe(true);
+    }
+    for(const summary of ['x'.repeat(2001),'x'.repeat(1999)+'😀','   ']){
+      expect(schema.safeParse({outcome,summary}).success).toBe(false);
+      expect(validate({outcome,summary})).toBe(true);
+    }
+    for(const result of [{outcome,summary:''},{outcome:'not-a-node-outcome',summary:'result'},{outcome},{summary:'result'},{outcome,summary:'result',extra:true}]){
+      expect(schema.safeParse(result).success).toBe(false);
+      expect(validate(result)).toBe(false);
+    }
   });
   it('compiles the typed template source and the derived default identically',()=>{
     const template=resolveSystemTemplate('classic-typed');

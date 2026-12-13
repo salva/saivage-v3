@@ -10,7 +10,7 @@ import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import { buildCandidateRequest } from '../../src/agents/candidate-request.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { surfaceToolDefinitions } from '../../src/tools/invocation.js';
-import { compileProjectWorkflows, nodeResultToolDefinition } from '../../src/runtime/card-process/card-process-config.js';
+import { compileProjectWorkflows, nodeResultToolDefinition, processNodeOutcomes } from '../../src/runtime/card-process/card-process-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { makeCodexJwt, unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
 import type { EffectiveProviderCapabilities, ProviderConversationProjection } from '../../src/contracts/index.js';
@@ -71,11 +71,20 @@ describe('OpenAI Chat adapter request shape', () => {
     const plan = buildCandidateRequest({ candidate, capabilities, adapter, systemPrompt: SYSTEM, providerConversation, options: opts });
     expect(tools.map((tool) => tool.function.name)).toEqual([...selected, 'emit_result']);
     expect(JSON.stringify(plan.request.body)).not.toContain('mcp_server_register');
-    expect(terminal.function.parameters).toMatchObject({ properties: { summary: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['outcome', 'summary'], additionalProperties: false });
+    expect(terminal.function.parameters).toEqual({
+      type: 'object',
+      properties: {
+        outcome: { type: 'string', enum: processNodeOutcomes(process, 'node:plan') },
+        summary: { type: 'string', minLength: 1, description: 'After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.' },
+      },
+      required: ['outcome', 'summary'],
+      additionalProperties: false,
+    });
     const wireBody = JSON.parse(plan.request.serializedBody);
     const wireTerminal = wireBody.tools.at(-1);
-    expect(capabilities.transportProtocol === 'openai-chat-completions' ? wireTerminal.function : wireTerminal)
-      .toMatchObject(terminal.function);
+    const wireFunction = capabilities.transportProtocol === 'openai-chat-completions' ? wireTerminal.function : wireTerminal;
+    expect(wireFunction).toMatchObject(terminal.function);
+    expect(wireFunction.parameters).toEqual(terminal.function.parameters);
     expect({ bodyBytes: JSON.stringify(plan.request.body), serializedBody: plan.request.serializedBody, requestHash: plan.request.requestHash }).toMatchSnapshot();
     let dispatchedBytes: string | undefined;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {

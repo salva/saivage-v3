@@ -240,8 +240,13 @@ describe('workflow5 correction participant structural closure', () => {
       expect(schema.parse({ outcome: 'source_ready', summary: 'Ready for verification.' }).outcome).toBe('source_ready');
       expect(schema.safeParse({ outcome: 'done', summary: 'done' }).success).toBe(false);
       expect(schema.safeParse({ outcome: 'source_ready', summary: 'ready', approved: true }).success).toBe(false);
-      expect(nodeResultToolDefinition(workflow, 'node:git-rebase-correction').function.parameters).toBeDefined();
-      expect(describeNodeResultContract(workflow, 'node:git-rebase-correction')).toContain('native verification');
+      const description = schema.shape.summary.description;
+      expect(description).toEqual(expect.any(String));
+      const parameters = nodeResultToolDefinition(workflow, 'node:git-rebase-correction').function.parameters;
+      expect(parameters).toHaveProperty('properties.summary', { type: 'string', minLength: 1, description });
+      expect(describeNodeResultContract(workflow, 'node:git-rebase-correction')).toContain(
+        `outcome (source_ready | blocked | failed) and summary. ${description} source_ready requests native verification`,
+      );
       expect(node.on.has('result:source_ready')).toBe(false);
       expect(node.on.get('native:verified:STOPPED')!.semantic).toEqual({ kind: 'native-correction-return', entry: 'STOPPED' });
       expect([...node.on.values()].some(t => t.targetStateId === 'terminal:DONE')).toBe(false);

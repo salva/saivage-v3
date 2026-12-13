@@ -262,7 +262,7 @@ const whitespaceSummaryCorrection = `correction: [
     "type": "string",
     "inclusive": true,
     "exact": false,
-    "message": "String must contain at least 1 character(s)",
+    "message": "Provide a summary that is not empty after trimming leading and trailing whitespace.",
     "path": [
       "summary"
     ]
@@ -275,7 +275,7 @@ const overLimitSummaryCorrection = `correction: [
     "type": "string",
     "inclusive": true,
     "exact": false,
-    "message": "String must contain at most 2000 character(s)",
+    "message": "Shorten the summary. After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.",
     "path": [
       "summary"
     ]
@@ -314,6 +314,23 @@ describe('AgentNodeExecution contract repair behavior', () => {
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
     expect(test.appendedToolResults[0]).toEqual({ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(runtimeViolation(expected))) });
     expect(expected).not.toContain("Terminal tool 'emit_result' arguments must be a JSON object.");
+  });
+
+  it('reports supplementary-character overflow in the failed result and real continuation before accepting a replacement', async () => {
+    const test = harness({
+      initial: terminal('invalid', { outcome: 'complete', summary: 'x'.repeat(1999) + '😀' }),
+      continuations: [terminal('accepted', { outcome: 'complete', summary: '  corrected  ' })],
+      useRealCorrection: true,
+    });
+
+    await expect(test.run()).resolves.toMatchObject({ outcome: 'complete', summary: 'corrected' });
+    const violation = runtimeViolation(overLimitSummaryCorrection);
+    expect(test.appendedToolResults).toEqual([{ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(violation)) }]);
+    const callback = test.continuationContextCallbacks[0] as (inputId: string) => { messages: Array<{ content: string }> };
+    expect(callback('input-2').messages.map(({ content }) => content).join('')).toBe(
+      `correct the result\n\nValidation errors:\n- ${violation}\n\nCorrective attempts remaining before this node fails: 15.`,
+    );
+    expect(test.settledToolResults).toEqual([{ toolCallId: 'accepted', result: executedNoneSettlement(toolSucceeded({ accepted: true })) }]);
   });
 
   it('accepts a terminal result after fifteen corrective re-arms', async () => {
@@ -501,7 +518,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
           type: 'object',
           properties: {
             outcome: { type: 'string', enum: ['complete'] },
-            summary: { type: 'string', minLength: 1, maxLength: 2000 },
+            summary: { type: 'string', minLength: 1, description: 'After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.' },
           },
           additionalProperties: false,
           required: ['outcome', 'summary'],

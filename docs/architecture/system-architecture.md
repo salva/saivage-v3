@@ -698,8 +698,15 @@ descriptions and scope-aware schema factories; compilation preserves ordered
 references, real binding supplies vocabulary/parent/process context. Effective node
 selection removes create only when no permitted child creation remains. The bound
 surface supplies actual definitions/capabilities; generated strict `emit_result`
-is appended separately. Exact object/schema rejection enters the shared correction
-loop; terminal settlement parses accepted, error or pending-notification variants.
+is appended separately.
+
+The generated `summary` field description states the runtime limit, but the
+JSON Schema projects only a string with `minLength: 1`, not `maxLength`.
+`nodeResultSchema` trims leading and trailing whitespace before checking that
+the summary is nonempty and at most 2,000 UTF-16 code units long. A failed
+check, like any other result schema rejection, enters the shared correction
+loop on the same node. The executor constructs an accepted, error or
+pending-notification result.
 
 Card direct-object authority comes from the selected compiled tool clauses and a
 harness-bound activation card; global actors have no relative anchor. Card version

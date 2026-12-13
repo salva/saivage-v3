@@ -14,6 +14,7 @@ import { ProcessRunner } from '../../src/runtime/process-runner.js';
 import {
   compileProjectWorkflows,
   nodeResultToolDefinition,
+  processNodeOutcomes,
   type CompiledCardTypeWorkflow,
 } from '../../src/runtime/card-process/card-process-config.js';
 import {
@@ -219,8 +220,14 @@ describe('zodToJsonSchemaMini production surface canary', () => {
           coveredNodes.add(key);
           const parameters = nodeResultToolDefinition(workflow, stateId).function.parameters;
           expectObjectSchema(parameters, key);
-          expect(parameters).toMatchObject({
-            properties: { summary: { type: 'string', minLength: 1, maxLength: 2000 } },
+          expect(parameters).toEqual({
+            type: 'object',
+            required: ['outcome', 'summary'],
+            additionalProperties: false,
+            properties: {
+              outcome: { type: 'string', enum: processNodeOutcomes(workflow, stateId) },
+              summary: { type: 'string', minLength: 1, description: 'After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.' },
+            },
           });
         }
       }

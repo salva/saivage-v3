@@ -242,8 +242,11 @@ cannot select card-specific fragments. Putting a document link or a file in
 
 Structural validation does not certify natural-language coherence. Generated node
 result and actual tool schemas remain authoritative; custom prose must be reviewed
-for stale task, authority or result advice. `emit_result` remains exactly outcome
-and nonempty summary, at most 2000 characters; there is no prose-defined alternative.
+for stale task, authority or result advice. For both ordinary and Git-correction
+nodes, `{{contractDescription}}` names the two required `emit_result` fields,
+`outcome` and `summary`. It shares the tool's `summary` field description:
+the runtime trims leading and trailing whitespace, then requires a nonempty
+string of at most 2,000 UTF-16 code units. Custom prose cannot change this rule.
 
 ### Declaration-owned retention
 

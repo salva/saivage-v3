@@ -613,8 +613,8 @@ continue until a provider frontier or natural completion. Stop contains them.
 
 Flat required typed values support ordered cases (first match, mandatory
 otherwise) and selected successor inputs. Private fields cannot route or feed
-successors. An invalid return after effects fails without retry. Agent result
-tools and their2000-character summary bound remain unchanged. Actions cannot
+successors. An invalid return after effects fails without retry. Agent results
+follow the separate [`emit_result` summary limit](#exact-terminal-result-limit). Actions cannot
 initialize, clean or close authored records. Except for the exact action output
 binding below, actions cannot write records; `continue/exists` requires
 fresh accepted authored content. Shared terminal/export/notification gates still
@@ -1577,11 +1577,18 @@ remains separately authorized.
 
 ### Exact terminal-result limit
 
-Generated `emit_result` advertises the owning summary bound via `maxLength`; runtime trim, nonempty and length validation remains authoritative. This does not promise identical Unicode/trim acceptance or provider compliance.
+For `emit_result`, the runtime trims leading and trailing whitespace from `summary`,
+then requires a nonempty string of at most 2,000 UTF-16 code units. For example,
+1,998 ASCII letters followed by 😀 reach the limit because 😀 takes two code units.
+
+The generated tool schema describes this rule but specifies only `type: string`
+and `minLength: 1` for validation of `summary`. It omits `maxLength` because JSON
+Schema would count Unicode code points before trimming. A whitespace-only or
+overlong summary can therefore pass schema validation but fail at runtime.
 
 <!-- saivage:value-contract:emit-result-limit:start -->
 ```text
-constant.emit-result-summary-max-chars = {"unit":"characters","value":2000}
+constant.emit-result-summary-max-chars = {"unit":"UTF-16 code units","value":2000}
 ```
 <!-- saivage:value-contract:emit-result-limit:end -->
 

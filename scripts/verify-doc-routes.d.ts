@@ -114,7 +114,7 @@ export interface VocabularyClaimValue {
   members: string[];
 }
 
-export type ValueContractUnit = 'bytes' | 'characters' | 'logical invocations' | 'milliseconds' | 'segments' | 'tokens';
+export type ValueContractUnit = 'bytes' | 'UTF-16 code units' | 'logical invocations' | 'milliseconds' | 'segments' | 'tokens';
 
 export interface SourceConstantClaimValue {
   unit: ValueContractUnit;

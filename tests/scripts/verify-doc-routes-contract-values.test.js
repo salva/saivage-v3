@@ -792,6 +792,7 @@ describe('documentation value contracts', () => {
   it('canonicalizes invented JSON values and rejects unsupported values', () => {
     expect(serializeValueContractClaim('vocabulary.availability-state', { members: ['zebra', 'alpha'] }))
       .toBe('{"members":["alpha","zebra"]}');
+    expect(() => serializeValueContractClaim('constant.emit-result-summary-max-chars', { unit: 'characters', value: 2000 })).toThrow('unit is unsupported');
     expect(serializeValueContractClaim('constant.sync-hub-debounce-ms', { unit: 'milliseconds', value: 17 }))
       .toBe('{"unit":"milliseconds","value":17}');
     expect(serializeValueContractClaim('constant.app-cleanup-leaf-timeout-ms', { unit: 'bytes', value: 17 }))
