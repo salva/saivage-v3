@@ -16,7 +16,7 @@ import { unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { deferred } from '../../src/runtime/actors/deferred.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
-import { compactWorkGcCard } from '../helpers/work-gc-compaction.js';
+import { compactWorkGcCard, seedCancelledGcChild } from '../helpers/work-gc-compaction.js';
 
 it.each([
   ['natural', 'paused'], ['close', 'paused'],
@@ -34,6 +34,7 @@ it.each([
     effective.config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
   const groups = new ManagedProcessGroupRegistry();
   const cards = new CardService(root, workflows, NO_FRESHNESS_EFFECTS);
+  const child = seedCancelledGcChild(cards);
   const app = createRuntimeApplication({ projectRoot: root, config: effective.config, workflows,
     configAuthority: authority, providerRegistry: registry, cardStore: cards, freshness: NO_FRESHNESS_EFFECTS,
     processIdentity: { pid: process.pid, startedAt: '2026-10-24T00:00:00.000Z' },
@@ -137,7 +138,7 @@ it.each([
       const bootstrapDirect = groups.createDirectScope(bootstrapScope, 'bootstrap-command', 'service_infrastructure');
       const survivor = app.processRunner.spawn({ command: 'sleep 30', directScope: bootstrapDirect,
         category: 'service_infrastructure', ownerId: 'bootstrap-fixture', ownerKind: 'runtime' });
-      const scratch = join(root, '.saivage/work/cards/project/tmp');
+      const scratch = join(root, `.saivage/work/cards/${child}/tmp`);
       mkdirSync(scratch, { recursive: true }); const control = join(scratch, 'unselected'); writeFileSync(control, 'scratch');
       utimesSync(control, 1, 1);
       try {
@@ -156,12 +157,11 @@ it.each([
       }
       expect(app.processRunner.workGcProtection().retainAll).toBe(false);
       const deleted = await app.collectWorkGarbage({ mode: 'delete' }, new AbortController().signal);
-      // Successful containment retires this ProcessRunner presentation. With
-      // no canonical reference its two captures are now ordinary candidates.
-      expect(deleted).toMatchObject({ disposition: 'completed', restoration: 'not_resumed', result: { deleted_count: 3 } });
+      // Retirement releases process protection, not global capture eligibility.
+      expect(deleted).toMatchObject({ disposition: 'completed', restoration: 'not_resumed', result: { deleted_count: 1 } });
       expect(existsSync(control)).toBe(false);
-      expect(existsSync(survivor.stdout_path)).toBe(false);
-      expect(existsSync(survivor.stderr_path)).toBe(false);
+      expect(existsSync(survivor.stdout_path)).toBe(true);
+      expect(existsSync(survivor.stderr_path)).toBe(true);
       expect(app.runtimeApi.getStatus().status).toBe(entryStatus);
       expect(providerCalls).toBe(2);
     }

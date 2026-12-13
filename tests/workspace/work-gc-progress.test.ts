@@ -16,6 +16,7 @@ afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); });
 it.each(['dry_run', 'delete'] as const)('observes existing completed inspections and every %s classification, not reserved temporary entries', async mode => {
   root = mkdtempSync(join(tmpdir(), 'gc-counts-')); initProjectTree(root);
   compactWorkGcCard(root, TEST_WORKFLOWS);
+  new CardService(root).setStatus('project', 'cancelled');
   appendConversationBatch({ projectRoot: root }, [agentMessageSchema.parse({
     id: randomUUID(), session_id: 'agent:planner:project', role: 'user', kind: 'text',
     content: 'A retained current observation.',
@@ -30,6 +31,7 @@ it.each(['dry_run', 'delete'] as const)('observes existing completed inspections
     utimesSync(path, time / 1000, time / 1000); return path;
   }
   file('cards/project/tmp/selected', 1000);
+  file('tmp/stash/global', 1000, 'x');
   file('cards/card-z/tmp/unlinked', 1100);
   const protectedPath = file('cards/project/tmp/protected', 1200);
   const stale = file('cards/project/tmp/stale', 1300);
@@ -43,18 +45,18 @@ it.each(['dry_run', 'delete'] as const)('observes existing completed inspections
   const inventory = await inventoryWorkGarbage(root, new AbortController().signal, progress);
   writeFileSync(stale, 'abc');
   utimesSync(stale, 1.3, 1.3);
-  const result = await collectWorkGarbage(inventory, { mode, before: 9000, targetBytes: 23, minFileBytes: 4 }, {
+  const result = await collectWorkGarbage(inventory, { mode, before: 9000, targetBytes: 24, minFileBytes: 4 }, {
     progress, workflows: TEST_WORKFLOWS, operationalInputs: { path: protectedPath },
     protection: { retainAll: false, capturePaths: [] }, assertCollecting() {}, fatal(error): never { throw error; },
   });
-  expect(result).toMatchObject({ observed_count: 7, observed_logical_bytes: 27,
+  expect(result).toMatchObject({ observed_count: 8, observed_logical_bytes: 28,
     first_global_protection: null,
-    retained: { opaque: 1, protected: 1, stale: 1, recent: 1, target: 1, below_min_file_bytes: 1 },
+    retained: { opaque: 1, protected: 2, stale: 1, recent: 1, target: 1, below_min_file_bytes: 1 },
     would_delete_count: mode === 'dry_run' ? 1 : 0,
     deleted_count: mode === 'delete' ? 1 : 0 });
-  expect(snapshots.at(-1)).toMatchObject({ phase: 'selection', candidates_processed: 7,
+  expect(snapshots.at(-1)).toMatchObject({ phase: 'selection', candidates_processed: 8,
     first_global_protection: null,
-    observed_count: 7, observed_logical_bytes: 27, inspected_cards: 1,
+    observed_count: 8, observed_logical_bytes: 28, inspected_cards: 1,
     ...(mode === 'dry_run' ? { would_delete_count: 1, would_delete_logical_bytes: 4 }
       : { deleted_count: 1, deleted_logical_bytes: 4 }) });
   expect(snapshots.at(-1)!.inspected_sessions).toBeGreaterThan(0);
@@ -86,6 +88,7 @@ it.each(['matcher', 'quoted prose'] as const)('samples advancing %s visits insid
     ? `${marker} directory=${JSON.stringify(directory)}, pattern="?${basename(kept).slice(1)}"`
     : `${Array.from({ length: 800 }, (_, i) => `label="${marker}-${i}"`).join('\n')}\nKeep \`work:///${inventory.candidates.at(-1)!.path}\`.`;
   new CardService(root).acceptRecord('project', 'review-private-fixture.md', content, { kind: 'agent', agent: 'analyst' });
+  new CardService(root).setStatus('project', 'cancelled');
 
   const snapshots: WorkGcActiveStatus[] = [];
   let sampled = 0;

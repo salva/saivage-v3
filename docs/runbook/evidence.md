@@ -256,13 +256,14 @@ artifacts) and argv are not supported secret-delivery channels. Full authoring b
 
 ## Process state and missing output
 
-[Explicit work GC](./work-gc.md) can protect concrete work in a specific card
-through current content. A running or partial stdout/stderr URL, or a current
-Webfetch stash URL, tells you where to look; it does not keep global bytes.
-Otherwise eligible global files can be deleted while their URLs still appear.
+[Explicit work GC](./work-gc.md) selects files afresh only on reached live
+`done` or `cancelled` cards, including `project`. Other cards and global work
+stay and can leave a target shortfall. A global stdout/stderr or Webfetch stash
+URL tells you where to look; it adds no advisory mark. Current content can
+protect concrete work in a specific card.
 A process owner or unfinished capture selection can protect a capture
 independently of the URL. Historical-only references do not protect attachments.
-Card compaction horizons can retain additional work, but needed files with old
+Card compaction horizons can retain additional work, but eligible files with old
 mtimes or only excluded shell references can be deleted. Missing-file/404
 presentation is not permission to delete selected evidence. GC does not promise
 source availability or lossless retention and does not delete canonical history

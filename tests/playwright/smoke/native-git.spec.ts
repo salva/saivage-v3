@@ -21,7 +21,7 @@ for (const mode of ['delivery', 'correction', 'terminated'] as const) {
     const initialized = publicNativeCli(root, 'init', ...nativeOptions);
     expect(initialized.status, initialized.stderr).toBe(0);
     // Seed accepted predecessor/current references only while bootstrap's CLI owner is gone.
-    const gcPair = mode === 'correction' ? seedNativeGcPair(root) : null;
+    const gcPair = mode === 'terminated' ? null : seedNativeGcPair(root);
     const initial = readCard(root, 'project')!.git!;
     const prior = Object.fromEntries(Object.keys(nativeIdentity).map(key => [key, process.env[key]]));
     Object.assign(process.env, nativeIdentity);
@@ -169,7 +169,7 @@ for (const mode of ['delivery', 'correction', 'terminated'] as const) {
         await expect.poll(runtimeStatus, { timeout: 60_000 }).toBe('paused');
       }
       if (mode === 'delivery') await expect.poll(() => { if (failure) throw failure; return readCard(root, 'project')!.lifecycle.status; }, { timeout: 120_000 }).toBe('done');
-      if (mode === 'terminated') await expect.poll(runtimeStatus, { timeout: 180_000 }).toBe('stopped');
+      if (mode !== 'correction') await expect.poll(runtimeStatus, { timeout: 180_000 }).toBe('stopped');
       const card = mode === 'delivery' ? 'project' : 'card-a';
       await page.goto(`${origin}/cards/${card}?facet=executions`);
       // List is bounded; advance using the actual cursor until the requested step is present.
@@ -193,28 +193,44 @@ for (const mode of ['delivery', 'correction', 'terminated'] as const) {
         await expect(page.getByTestId('overview-result-line')).toContainText('Finite synthetic delivery.');
         await page.getByText('Full recorded result and provenance (JSON)', { exact: true }).click();
         await expect(page.locator('.overview-result')).toContainText('planner');
+        const pair = gcPair!, logicalBytes = await verifyNativeGcAges(root, pair);
+        const before = nativeGcSnapshot(root, pair);
+        const collectible = [pair.historical, pair.scratch].map(path => [path, readFileSync(path)] as const);
+        const preview = await gcWork({ mode: 'dry_run', before: nativeGcBefore });
+        expect(preview).toMatchObject({ disposition: 'completed', result: { would_delete_count: 2, would_delete_logical_bytes: logicalBytes, deleted_count: 0 } });
+        expect(nativeGcSnapshot(root, pair)).toEqual(before);
+        for (const [path, bytes] of collectible) expect(readFileSync(path)).toEqual(bytes);
+        const gc = await gcWork({ mode: 'delete', before: nativeGcBefore });
+        expect(gc).toMatchObject({ disposition: 'completed', result: { deleted_count: 2, deleted_logical_bytes: logicalBytes } });
+        for (const [path] of collectible) expect(existsSync(path)).toBe(false);
+        expect(nativeGcSnapshot(root, pair)).toEqual(before);
+        expect(await runtimeStatus()).toBe('stopped');
+        await testInfo.attach('native-gc-selection', { body: JSON.stringify({ pair, before, preview, gc }), contentType: 'application/json' });
       } else if (mode === 'correction') {
         expect(readCard(root, 'card-a')!.git!.correction!.preserved_source).not.toBeNull();
         expect(fixtureGit(root, 'show', 'main:source.txt')).toBe('delivery');
         await expect(detail).toContainText('captured');
-        // Equally old settled bootstrap captures differ only in current vs historical ownership.
-        const pair = gcPair!, logicalBytes = await verifyNativeGcAges(root, pair);
+        expect(readCard(root, 'project')!.lifecycle.status).toBe('running');
+        const pair = gcPair!;
+        await verifyNativeGcAges(root, pair);
         const before = nativeGcSnapshot(root, pair);
-        const collectible = [pair.historical, pair.scratch].map(path => [path, readFileSync(path)] as const);
+        const excluded = [pair.historical, pair.scratch].map(path => [path, readFileSync(path)] as const);
         const unlinked = join(root, '.saivage/cards/card-z/records'); mkdirSync(unlinked, { recursive: true });
         writeFileSync(join(unlinked, 'executions.jsonl'), 'Malformed unlinked bootstrap evidence must never be discovered.\n');
         const unlinkedBytes = readFileSync(join(unlinked, 'executions.jsonl'));
         const originalRef = readCard(root, 'card-a')!.git!.correction!.retained_original_ref;
         const originalOid = fixtureGit(root, 'rev-parse', originalRef);
         const preview = await gcWork({ mode: 'dry_run', before: nativeGcBefore });
-        expect(preview).toMatchObject({ disposition: 'completed', result: { would_delete_count: 2, would_delete_logical_bytes: logicalBytes, deleted_count: 0 } });
+        expect(preview).toMatchObject({ disposition: 'completed', result: { first_global_protection: null,
+          would_delete_count: 0, would_delete_logical_bytes: 0, deleted_count: 0 } });
         expect(nativeGcSnapshot(root, pair)).toEqual(before);
-        for (const [path, bytes] of collectible) expect(readFileSync(path)).toEqual(bytes);
+        for (const [path, bytes] of excluded) expect(readFileSync(path)).toEqual(bytes);
         expect(readFileSync(join(unlinked, 'executions.jsonl'))).toEqual(unlinkedBytes);
         expect(await runtimeStatus()).toBe('paused');
         const gc = await gcWork({ mode: 'delete', before: nativeGcBefore });
-        expect(gc).toMatchObject({ disposition: 'completed', result: { deleted_count: 2, deleted_logical_bytes: logicalBytes } });
-        for (const [path] of collectible) expect(existsSync(path)).toBe(false);
+        expect(gc).toMatchObject({ disposition: 'completed', result: { first_global_protection: null,
+          deleted_count: 0, deleted_logical_bytes: 0 } });
+        for (const [path, bytes] of excluded) expect(readFileSync(path)).toEqual(bytes);
         expect(nativeGcSnapshot(root, pair)).toEqual(before);
         expect(fixtureGit(root, 'rev-parse', originalRef)).toBe(originalOid);
         expect(readFileSync(join(unlinked, 'executions.jsonl'))).toEqual(unlinkedBytes);

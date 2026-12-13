@@ -354,12 +354,11 @@ Start/Resume rejection never releases the hold. An ordinary Pause withdraws GC's
 automatic-resume intent; Stop/close/restart cancels GC and defeats that restoration.
 Stopped Start/mutation attempts are still busy; already paused/stopped never auto-resume.
 No transcript, execution-evidence or historical-selection semantics change.
-Canonical history remains unchanged, but historical-only work attachments may become
-unavailable irreversibly after explicit GC. Under the
-[work GC rules](../runbook/work-gc.md), advisory references can protect concrete
-work in a specific card. A displayed global stash or capture URL can outlive its
-bytes; protection there depends on an independent applicable selection or owner,
-not the displayed URL or producer identity. Card compaction horizons can retain
+Canonical history remains unchanged, but explicit [work GC](../runbook/work-gc.md)
+can permanently remove historical-only attachments on reached live `done` or
+`cancelled` cards, including `project`. Advisory references can protect concrete
+card work. Global stashes and captures are excluded from GC selection; a displayed
+URL neither marks those files nor guarantees availability. Card compaction horizons can retain
 additional work, but needed old-mtime files or files referenced only by excluded
 shell syntax can disappear. Actions and presentation are unchanged; no new UI
 control is added.

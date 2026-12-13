@@ -189,10 +189,13 @@ offline migration requires an explicit identified-project request and its full g
 ## Documentation authorities
 
 Preview [explicit work reclamation](docs/runbook/work-gc.md) before authorizing a
-separate, irreversible delete. GC uses current selections, not a history audit.
+separate, irreversible delete. Each invocation selects afresh only from reached
+live cards currently `done` or `cancelled`, including `project`. Other cards
+and global work remain in accounted bytes and can leave a target shortfall.
+GC uses current selections, not a history audit.
 Advisory references can protect concrete files or subtrees in a specific card's
-work area. Even a current exact URL to global stash or a global capture does not
-keep the bytes; otherwise eligible files can be irreversibly deleted. Card
+work area. Global stash and capture URLs add no advisory marks; GC excludes
+those files regardless. Card
 compaction horizons and operational, unfinished-execution and process-owner
 protections apply independently. An unresolved required address refuses before
 selection. Needed old files mentioned only by basename in prose, in excluded

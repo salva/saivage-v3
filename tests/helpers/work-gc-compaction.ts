@@ -4,6 +4,16 @@ import { cardAgentSessionId, agentMessageSchema } from '../../src/schemas/index.
 import { appendConversationBatch, readCurrentConversationSegment, publishCompactedConversationSegment } from '../../src/persistence/conversation-file.js';
 import { versionFilename } from '../../src/persistence/canonical-conversation-artifacts.js';
 import { readCard } from '../../src/persistence/card-files.js';
+import type { CardService } from '../../src/cards/card-service.js';
+
+/** Leave the project available for a real Run while supplying eligible scratch. */
+export function seedCancelledGcChild(cards: CardService): string {
+  const child = cards.create({ type: 'code', parent: 'project', title: 'GC fixture',
+    bootstrap_content: 'Disposable work', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' } });
+  compactWorkGcCard(cards.projectRoot, cards.workflows, child.id);
+  cards.setStatus(child.id, 'cancelled');
+  return child.id;
+}
 
 /** Give synthetic GC candidates a real owning compaction boundary, not a bypass. */
 export function compactWorkGcCard(root: string, workflows: CompiledProjectWorkflows, cardId = 'project',

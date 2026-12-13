@@ -268,6 +268,15 @@ Separately authorized deletion can irreversibly lose needed work, including
 historical-only, shell-only or old-mtime files; reverting the collector does not
 recover them. Installed applicability is unknown.
 
+GC-12 examined `023bce1c2971c7cf7662df9ec8d2f17e6c6eb474`. It narrows optional
+selection, not inventory or reference marking. `readWorkGcCard` projects the
+existing `artifact.card.lifecycle.status`; `inspectWorkGcCanonicalState` pairs
+it with the card horizon. `collectWorkGarbage` selects only eligible files on
+reached live `done` or `cancelled` cards, including `project`. Global work is
+excluded regardless of marks. No durable shape or interpretation changes, so
+no discriminator bump or conversion is required. This is a source comparison,
+not evidence of an installed release.
+
 ### Future child activation results
 
 Child activation result formatting from actual implementation source parent

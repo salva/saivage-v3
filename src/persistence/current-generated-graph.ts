@@ -11,6 +11,7 @@ import {
   type ConversationSessionId,
   type RecordDefinition,
   type CardRecord,
+  type CardStatus,
   conversationSessionIdentity,
   recordHeadFilename,
   recordNameSchema,
@@ -192,8 +193,8 @@ export async function inspectWorkGcCanonicalState(
     readonly done?: () => boolean;
   },
   progress?: WorkGcProgressPort,
-): Promise<Map<string, number | null>> {
-  const owners = new Map<string, number | null>();
+) {
+  const owners = new Map<string, { status: CardStatus; horizon: number | null }>();
   for (const path of new Set([
     workflows.analystPrompt.path,
     workflows.oversightPrompt.path,
@@ -265,7 +266,6 @@ export async function inspectWorkGcCanonicalState(
     pending.push(...card.child_membership);
     await references.content([card.title, card.status_text], card.id, 'card_content');
     if (references.done?.()) return owners;
-    owners.set(card.id, null);
     const workflow = workflows.cardTypes.get(card.type);
     if (!workflow) throw new Error('GC reached a card without a compiled workflow.');
     for (const notification of card.pending) {
@@ -357,10 +357,10 @@ export async function inspectWorkGcCanonicalState(
       if (references.done?.()) return owners;
       horizons.push(await conversation(cardAgentSessionId(agent, card.id)));
     }
-    owners.set(
-      card.id,
-      horizons.length === 0 || horizons.includes(null) ? null : Math.min(...(horizons as number[])),
-    );
+    owners.set(card.id, {
+      status: card.lifecycle.status,
+      horizon: horizons.length === 0 || horizons.includes(null) ? null : Math.min(...(horizons as number[])),
+    });
     progress?.increment('inspected_cards');
     await setImmediate();
   }

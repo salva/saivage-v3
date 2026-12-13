@@ -9,6 +9,7 @@ import {
   cardIdSchema,
   cardIdSegments,
   cardParentId,
+  cardStatusSchema,
   childCardId,
   nextCardSegment,
   uuidV4Schema,
@@ -149,6 +150,7 @@ export function readWorkGcCard(projectRoot: string, cardId: string) {
       type: z.string().min(1),
       title: z.string(),
       status_text: z.string().nullable(),
+      lifecycle: z.object({ status: cardStatusSchema }),
       child_membership: z.array(cardIdSchema),
     })
     .parse(artifact.card);

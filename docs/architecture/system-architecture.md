@@ -889,6 +889,15 @@ would-delete attribution or unlink plus directory durability. All directories st
 No persistent inventory/report, new durable family or format bump is introduced.
 `readWorkGcCard`, `readWorkGcNotification`, `readWorkGcRecord`,
 `readWorkGcConversation` and `readWorkGcExecutionPaths` own these narrow reads.
+After handling tombstones, `readWorkGcCard` projects only `status` from the
+selected `artifact.card.lifecycle` using `cardStatusSchema`. Missing, malformed
+or unknown status at use refuses before selection (`collection_failed`, null
+result, subject to cancellation precedence). `inspectWorkGcCanonicalState` pairs
+status and horizon once per reached live ID in a call-local map. Status does not
+prune traversal: excluded cards and configured global conversations still supply
+references and undergo required checks. Even an inventory with only global or
+excluded-card files older than the cutoff triggers marking.
+
 Conversation envelopes and row kinds must be decoded; the execution owner folds
 start/process/finish associations to select unfinished paths. Unneeded valid-JSON
 fields are not full-schema validated. Online collection retains normal effective
@@ -933,18 +942,34 @@ sessions is the card horizon; an empty set, empty session or ordinary genesis
 gives no horizon and protects that card's whole work area. Its content can still
 mark concrete paths in another specific card. Eligibility uses mtime against the
 horizon and optional cutoff, while ctime remains part of fresh identity checks.
-Unreached or tombstoned owners are opaque. Empty/recent inventory or genuine
-whole-work protection can skip remaining extraction; this is not an integrity pass.
+
+`collectWorkGarbage` joins each candidate's physical owner to the fresh map only
+at final selection, for preview (including offline listing) and delete alike.
+Whole-work protection counts first as `retained.protected`; no partial map can
+authorize deletion. Otherwise an all-recent inventory skips marking and counts
+as `retained.recent`. Empty inventory also needs no marking. In the normal pass:
+
+* Global files count as `retained.protected`; unreached or tombstoned card files
+  count as `retained.opaque`. A reached card, including `project`, must itself
+  be `done` or `cancelled`. Other statuses, resolver protections, absent horizons
+  and mtimes at or after the horizon count as `retained.protected`. Policy
+  exclusions do not set `first_global_protection` or create resolver marks.
+* Remaining files must predate any supplied `before`, pass fresh identity checks,
+  meet any inclusive size floor and still be needed if a target was set, in that order.
+  Selection proceeds by mtime then path. All observed logical bytes count, even
+  those excluded from selection, so the target can be unattainable.
+
 Known shell command/script sources and explicitly shell-labelled Markdown fences
 are excluded from inference, but literal non-shell arguments and unlabelled prose
-retain their ordinary inference. Old-mtime or shell-only-referenced needed files
-may be deleted.
+retain their ordinary inference. Needed files on eligible cards may be deleted
+if they have old mtimes or only shell references.
 The complete pure process-result validator and settlement projection live under
 `contracts/process-result-validation.ts` and `contracts/tool-result-projection.ts`;
 runtime composition keeps its existing semantics and shares that validator. Completed,
 fully inline process streams need not retain capture URLs. Projected URLs for
-running or incomplete streams do not by themselves keep global captures.
-Historical-only attachments and advisory-only global captures can disappear
+running or incomplete streams give no advisory mark to global captures, which
+are excluded from selection even after process retirement.
+Historical-only attachments on eligible cards can disappear
 after explicit deletion without changing canonical history.
 Nested values and text tokens cooperatively yield every 256 visited items; individual
 file reads, JSON parsing and regex operations remain synchronous and indivisible.
@@ -990,6 +1015,7 @@ reset on a change of parent and do not carry over to another glob. A full-range
 miss still visits every candidate: the number of visits is linear in the
 candidate count.
 
+Neither owner eligibility nor horizon filters the probe or the count.
 Without a useful candidate, GC skips counting, so newer matches alone do not
 gain protection from the glob. With a useful candidate, GC separately counts
 distinct matching paths in the observed file-and-directory entries across all
@@ -1680,8 +1706,8 @@ discards bodies by awaited cancellation. Successful
 no-save text can return a scalar-safe head/count/pointer under the settled envelope
 budget and stash the full normalized retained text when it does not fit inline.
 Binary/non-2xx/save paths fail max bytes.
-Webfetch itself performs no stash discovery/GC/retry; only explicit work GC may
-collect eligible stashes, even if a current `content_url` still names one.
+Webfetch itself performs no stash discovery/GC/retry. Explicit work GC inventories
+the global stash but never selects it, independently of any `content_url`.
 Write/edit admission distinguishes lexical tmp capability
 from normalized destination identity; a plain/system alias to protected .saivage
 does not acquire tmp authority. URLs redact userinfo/query/fragment before output.

@@ -20,7 +20,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'gc-projections-'));
   roots.push(root); initProjectTree(root); return root;
 }
-it('projects a current card without validating change, lifecycle or predecessor', () => {
+it('requires only nested lifecycle status and ignores change and predecessor', () => {
   const root = fixture(), head = JSON.parse(readFileSync(cardHeadFile(root, 'project'), 'utf8'));
   const path = cardHistoryFile(root, 'project', head.ordinary.entry_id);
   const value = JSON.parse(readFileSync(path, 'utf8'));
@@ -28,10 +28,16 @@ it('projects a current card without validating change, lifecycle or predecessor'
   writeFileSync(path, JSON.stringify({ ...value, format_version: 7 }));
   expect(() => readWorkGcCard(root, 'project')).toThrow(/format_version/);
   Object.assign(value, { predecessor: 'not a reference', change: 12 });
-  Object.assign(value.card, { git: 42, status: {}, dependencies: 'invalid' });
+  Object.assign(value.card, { git: 42, status: 'done', dependencies: 'invalid' });
+  for (const lifecycle of [undefined, null, {}, { status: 12 }, { status: 'unknown' }]) {
+    value.card.lifecycle = lifecycle;
+    writeFileSync(path, JSON.stringify(value));
+    expect(() => readWorkGcCard(root, 'project')).toThrow(/lifecycle|status/);
+  }
+  value.card.lifecycle = { status: 'blocked', result: 42, completed_at: false };
   writeFileSync(path, JSON.stringify(value));
   const parse = jest.spyOn(JSON, 'parse');
-  expect(readWorkGcCard(root, 'project')?.id).toBe('project');
+  expect(readWorkGcCard(root, 'project')).toMatchObject({ id: 'project', lifecycle: { status: 'blocked' } });
   expect(parse).toHaveBeenCalledTimes(2);
   parse.mockRestore();
   expect(() => new CardService(root).read('project')).toThrow();

@@ -28,7 +28,7 @@ import { acquireRuntimeLifecycleLock, publishRuntimeControlEndpoint, releaseRunt
 import { initializeRecordBaseline } from '../../src/persistence/authored-record-files.js';
 import { genericRecordDefinition } from '../../src/schemas/index.js';
 import { initProjectTree, CardService as TestCardService } from '../helpers/canonical-project.js';
-import { compactWorkGcCard } from '../helpers/work-gc-compaction.js';
+import { compactWorkGcCard, seedCancelledGcChild } from '../helpers/work-gc-compaction.js';
 import { CardService } from '../../src/cards/card-service.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
@@ -76,6 +76,7 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
     const workflows = bindRuntimeWorkflows(effective.workflows, new ModelRouter(registry), registry,
       effective.config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
     const cards = new CardService(root, workflows, NO_FRESHNESS_EFFECTS);
+    const childId = seedCancelledGcChild(cards);
     const groups = new ManagedProcessGroupRegistry();
     const app = createRuntimeApplication({ projectRoot: root, config: effective.config, workflows,
       configAuthority: authority, providerRegistry: registry, cardStore: cards, freshness: NO_FRESHNESS_EFFECTS,
@@ -98,20 +99,28 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
     server.addHook('onRequest', async () => { requestCount++; });
     const lock = acquireRuntimeLifecycleLock({ projectRoot: root, mode: 'bound' });
     try {
-      const garbage = join(root, '.saivage/work/cards/project/tmp/garbage.txt');
-      const retained = join(root, '.saivage/work/cards/project/tmp/evidence.txt');
+      const scratch = `.saivage/work/cards/${childId}/tmp`;
+      const excluded = ['cards/project/tmp/unfinished', 'tmp/stash/global'].map(name => {
+        const path = join(root, '.saivage/work', name);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, 'old');
+        utimesSync(path, 1, 1);
+        return path;
+      });
+      const garbage = join(root, scratch, 'garbage.txt');
+      const retained = join(root, scratch, 'evidence.txt');
       mkdirSync(dirname(garbage), { recursive: true });
       writeFileSync(garbage, 'disposable'); writeFileSync(retained, 'historical evidence');
       utimesSync(garbage, 1, 1); utimesSync(retained, 1, 1);
       const generic = genericRecordDefinition('review-evidence.md');
       initializeRecordBaseline(root, cards.read('project')!, { filename: 'review-evidence.md',
         format: generic.format, schema: generic.schema, bootstrap: false, declared: false },
-      () => 'Keep [evidence](tmp:///project/evidence.txt).');
-      const historical = join(root, '.saivage/work/cards/project/tmp/accepted-history.txt');
+      () => `Keep [evidence](tmp:///${childId}/evidence.txt).`);
+      const historical = join(root, scratch, 'accepted-history.txt');
       writeFileSync(historical, 'old accepted evidence');
       utimesSync(historical, 1, 1);
       const author = new TestCardService(root);
-      author.acceptRecord('project', 'review-history.md', 'tmp:///project/accepted-history.txt', { kind: 'agent', agent: 'analyst' });
+      author.acceptRecord('project', 'review-history.md', `tmp:///${childId}/accepted-history.txt`, { kind: 'agent', agent: 'analyst' });
       author.acceptRecord('project', 'review-history.md', 'Current assessment has no work URL.', { kind: 'agent', agent: 'analyst' });
       await app.runtimeApi.start();
       await app.runtimeApi.startProject();
@@ -175,7 +184,8 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
       reports.push(JSON.parse(output.mock.calls.at(-1)![0] as string));
       output.mockRestore();
        expect(reports.at(-1)).toMatchObject({ disposition: 'completed', restoration: 'not_resumed',
-         result: { retained: { protected: 1 }, first_global_protection: null } });
+         result: { retained: { protected: 3 }, first_global_protection: null } });
+      for (const path of excluded) expect(readFileSync(path, 'utf8')).toBe('old');
       expect(app.runtimeApi.getStatus().status).toBe('paused');
       expect(readFileSync(retained, 'utf8')).toBe('historical evidence');
       if (flags.includes('--delete')) expect(existsSync(historical)).toBe(false);
@@ -205,7 +215,8 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
       try {
         // Accounted bytes minus one eligible four-byte file; the second is target-retained.
         const total = ['garbage.txt', 'evidence.txt', 'accepted-history.txt', 'filter-old-a', 'filter-old-b', 'filter-equal', 'filter-new', 'filter-stale', 'filter-small']
-          .reduce((sum, name) => sum + lstatSync(join(filterRoot, name)).size, 0);
+          .reduce((sum, name) => sum + lstatSync(join(filterRoot, name)).size,
+            excluded.reduce((sum, path) => sum + lstatSync(path).size, 0));
         const filters = ['--min-file-bytes', '4', '--before', '1970-01-01T00:00:02Z', '--target-bytes', String(total - 4)];
         if (flags.includes('--delete')) {
           await run(['node', 'saivage', 'gc-work', '--dry-run', ...filters]);
@@ -219,7 +230,7 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
         const report = WorkGcResponseSchema.parse(JSON.parse(filteredOutput.mock.calls.at(-1)![0] as string));
         filteredReports.push(report);
         expect(report.result).toMatchObject({ observed_logical_bytes: total,
-          retained: { protected: 1, recent: 4, stale: 1, target: 1, below_min_file_bytes: 1 }, accounted_target_shortfall: 0 });
+          retained: { protected: 3, recent: 4, stale: 1, target: 1, below_min_file_bytes: 1 }, accounted_target_shortfall: 0 });
         expect(existsSync(join(filterRoot, 'filter-old-a'))).toBe(!flags.includes('--delete'));
         expect(existsSync(join(filterRoot, 'filter-old-b'))).toBe(true);
         expect(readFileSync(small, 'utf8')).toBe('123');
@@ -418,12 +429,12 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
         }
         // A preview is not saved deletion authority. Publish a new canonical reference
         // and invoke an independent real CLI delete against a fresh mark.
-        author.acceptRecord('project', 'review-new-reference.md', 'tmp:///project/garbage.txt', { kind: 'agent', agent: 'analyst' });
+        author.acceptRecord('project', 'review-new-reference.md', `tmp:///${childId}/garbage.txt`, { kind: 'agent', agent: 'analyst' });
         const freshOutput = jest.spyOn(console, 'log').mockImplementation(() => {});
         try {
           await run(['node', 'saivage', 'gc-work', '--delete']);
           expect(JSON.parse(freshOutput.mock.calls.at(-1)![0] as string)).toMatchObject({
-            disposition: 'completed', result: { deleted_count: 1, retained: { protected: 2 } },
+            disposition: 'completed', result: { deleted_count: 1, retained: { protected: 4 } },
           });
           expect(readFileSync(garbage, 'utf8')).toBe('disposable');
         } finally { freshOutput.mockRestore(); }
@@ -441,7 +452,7 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
           await entered.promise;
           expect(app.getWorkGcStatus()).toEqual({ active: null }); // The generic harness has no GC mode.
           expect((await realFetch(`${origin}/health`)).status).toBe(200);
-          const file = await realFetch(`${origin}/api/files/content?path=${encodeURIComponent('.saivage/work/cards/project/tmp/evidence.txt')}`,
+          const file = await realFetch(`${origin}/api/files/content?path=${encodeURIComponent(join(scratch, 'evidence.txt'))}`,
             { headers: { authorization: 'Bearer synthetic-gc-token' } });
           expect(file.status).toBe(200);
           expect(await file.text()).toContain('historical evidence');

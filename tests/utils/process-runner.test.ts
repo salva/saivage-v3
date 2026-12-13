@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, w
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { inventoryWorkGarbage, collectWorkGarbage } from '../../src/workspace/work-garbage-collector.js';
 import type { ManagedProcessScope, ProcessCategory, ProcessRunner } from '../../src/runtime/process-runner.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
@@ -19,6 +19,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function compactGcFixture(root: string): Promise<void> {
   compactWorkGcCard(root, TEST_WORKFLOWS);
+  new CardService(root).setStatus('project', 'cancelled');
   const horizons = await inspectWorkGcCanonicalState(root, TEST_WORKFLOWS, () => {}, {
     async content() {},
     async operational() {},
@@ -26,7 +27,7 @@ async function compactGcFixture(root: string): Promise<void> {
     async path() {},
     async dependencies() {},
   });
-  expect(horizons.get('project')).toBe(Date.parse('2026-10-24T00:01:00Z'));
+  expect(horizons.get('project')).toEqual({ status: 'cancelled', horizon: Date.parse('2026-10-24T00:01:00Z') });
 }
 
 describe('ProcessRunner call-local wait timers', () => {
@@ -167,13 +168,15 @@ describe('ProcessRunner managed process groups', () => {
 
   it('actual GC retains all work for a live group and whole unconsumed capture directories after buffered output settles', async () => {
     await compactGcFixture(root);
-    const scope = direct('operator_session', 'gc-live');
-    const record = launch(`${JSON.stringify(process.execPath)} -e 'console.log("first"); setTimeout(()=>console.log("last"),1000)'`, scope, 'operator_session');
+    const scope = direct('runtime_card', 'gc-live');
+    const record = runner.spawn({ command: `${JSON.stringify(process.execPath)} -e 'console.log("first"); setTimeout(()=>console.log("last"),1000)'`,
+      directScope: scope, category: 'runtime_card', cardId: 'project', ownerId: 'gc-live', ownerKind: 'agent' });
     const scratch = join(root, '.saivage/work/cards/project/tmp/free');
     mkdirSync(dirname(scratch), { recursive: true }); writeFileSync(scratch, 'scratch');
     const old = new Date('2026-10-24T00:00:00Z');
     utimesSync(scratch, old, old);
     const sibling = join(dirname(record.stdout_path), 'additional-capture'); writeFileSync(sibling, 'capture');
+    utimesSync(sibling, old, old);
     const collect = async () => collectWorkGarbage(await inventoryWorkGarbage(root, new AbortController().signal), { mode: 'delete' }, {
       workflows: TEST_WORKFLOWS, operationalInputs: {}, protection: runner.workGcProtection(),
       assertCollecting() {}, fatal: error => testApplicationFatalPort.publicationOutcomeUnknown(error),
@@ -185,12 +188,16 @@ describe('ProcessRunner managed process groups', () => {
     expect(existsSync(scratch)).toBe(true); expect(existsSync(sibling)).toBe(true);
     await runner.waitForSettlement(record.id);
     expect(readFileSync(record.stdout_path, 'utf8')).toBe('first\nlast\n');
+    for (const path of [record.stdout_path, record.stderr_path]) utimesSync(path, old, old);
     expect(runner.workGcProtection()).toMatchObject({ retainAll: false, capturePaths: [record.stdout_path, record.stderr_path] });
     expect((await collect()).deleted_count).toBe(1);
     expect(existsSync(scratch)).toBe(false); expect(existsSync(sibling)).toBe(true);
     expect(readFileSync(record.stdout_path, 'utf8')).toBe('first\nlast\n');
     runner.retireSettled(record.id, scope);
     expect(runner.workGcProtection()).toEqual({ retainAll: false, capturePaths: [] });
+    expect(await collect()).toMatchObject({ deleted_count: 2, opaque_entries: 1 });
+    expect([record.stdout_path, record.stderr_path].some(existsSync)).toBe(false);
+    expect(existsSync(sibling)).toBe(true); // Not an inventoried stream name.
   });
 
   it('preserves the observed command and executes the same original command', async () => {
@@ -286,7 +293,7 @@ describe('ProcessRunner managed process groups', () => {
     };
     const synthetic = new ProcessRunnerImplementation(syntheticRoot, fakeRegistry as never, testApplicationFatalPort);
     const syntheticScope = {} as ManagedProcessScope;
-    const record = synthetic.spawn({ command: 'synthetic', directScope: syntheticScope, category: 'runtime_card', ownerId: 'owner', ownerKind: 'agent' });
+    const record = synthetic.spawn({ command: 'synthetic', directScope: syntheticScope, category: 'runtime_card', cardId: 'project', ownerId: 'owner', ownerKind: 'agent' });
     const heldWait = synthetic.waitForSettlement(record.id);
     const terminal = surface === 'kill'
       ? synthetic.kill(record.id, { directScope: syntheticScope, category: 'runtime_card' })
@@ -300,6 +307,7 @@ describe('ProcessRunner managed process groups', () => {
     mkdirSync(dirname(garbage), { recursive: true }); writeFileSync(garbage, 'scratch');
     const old = new Date('2026-10-24T00:00:00Z');
     utimesSync(garbage, old, old);
+    for (const path of [record.stdout_path, record.stderr_path]) utimesSync(path, old, old);
     const protection = synthetic.workGcProtection();
     expect(protection.retainAll).toBe(false);
     expect(protection.capturePaths).toContain(record.stdout_path);

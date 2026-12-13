@@ -1206,7 +1206,7 @@ async function markCanonical(
   projectRoot: string,
   context: WorkGcCollectionContext,
   refs: WorkReferences,
-): Promise<Map<string, number | null>> {
+): ReturnType<typeof inspectWorkGcCanonicalState> {
   const bases = (cardId: string | null): readonly string[] =>
     cardId === null
       ? [projectRoot]
@@ -1297,10 +1297,10 @@ export async function collectWorkGarbage(
     check();
     await refs.operationalPath(dirname(path), 'process_capture');
   }
-  const owners =
+  const owners: Awaited<ReturnType<typeof inspectWorkGcCanonicalState>> =
     needsMarking && !refs.firstGlobalProtection
       ? await markCanonical(inventory.projectRoot, context, refs)
-      : new Map<string, number | null>();
+      : new Map();
   await setImmediate();
   check();
   const retained = { protected: 0, recent: 0, stale: 0, opaque: 0, target: 0 };
@@ -1368,16 +1368,22 @@ export async function collectWorkGarbage(
         classified?.();
         continue;
       }
-      if (candidate.owner !== null && !owners.has(candidate.owner)) {
+      if (candidate.owner === null) {
+        retained.protected++;
+        classified?.();
+        continue;
+      }
+      const owner = owners.get(candidate.owner);
+      if (!owner) {
         retained.opaque++;
         classified?.();
         continue;
       }
       if (
+        (owner.status !== 'done' && owner.status !== 'cancelled') ||
         refs.protects(path) ||
-        (candidate.owner !== null &&
-          (owners.get(candidate.owner) === null ||
-            candidate.mtimeMs >= owners.get(candidate.owner)!))
+        owner.horizon === null ||
+        candidate.mtimeMs >= owner.horizon
       ) {
         retained.protected++;
         classified?.();

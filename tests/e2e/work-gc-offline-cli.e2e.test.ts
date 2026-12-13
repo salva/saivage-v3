@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { initProjectTree, CardService, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
-import { compactWorkGcCard } from '../helpers/work-gc-compaction.js';
+import { compactWorkGcCard, seedCancelledGcChild } from '../helpers/work-gc-compaction.js';
+import { createResolvedConfigAuthority } from '../../src/config/index.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { acquireRuntimeLifecycleLock, readRuntimeLockStatus, releaseRuntimeLifecycleLock } from '../../src/runtime/lock.js';
 import { appendCardExecutions } from '../../src/persistence/card-execution-log.js';
@@ -19,10 +20,11 @@ import { WorkGcResponseSchema } from '../../src/contracts/work-gc.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function fixture() {
+function fixture(cancelProject = true) {
   const root = mkdtempSync(join(tmpdir(), 'gc-offline-')); roots.push(root);
   initProjectTree(root);
   compactWorkGcCard(root, TEST_WORKFLOWS);
+  if (cancelProject) new CardService(root).setStatus('project', 'cancelled');
   createTestConfigAuthority(root, { relativePath: '.saivage/saivage.yaml' });
   return root;
 }
@@ -73,8 +75,9 @@ async function cli(root: string, options: {
 }
 
 it('real offline preview and fresh delete preserve running/unmatched/native selections without replay', async () => {
-  const root = fixture();
-  new CardService(root).setStatus('project', 'running');
+  const root = fixture(false), cards = new CardService(root);
+  const child = seedCancelledGcChild(cards);
+  cards.setStatus('project', 'running');
   const input = randomUUID(), session = 'agent:analyst:global' as const;
   appendConversationBatch({ projectRoot: root }, buildGlobalAgentIngressRows(session, input, 'interrupted', { kind: 'unavailable', reason: 'not_recorded' }));
   appendStartupPendingCall(root, session, input);
@@ -87,15 +90,16 @@ it('real offline preview and fresh delete preserve running/unmatched/native sele
     { row_id: randomUUID(), invocation_id: invocation, card_id: 'project', timestamp: '2026-10-27T00:00:00.000Z', kind: 'native_started', step: 'captureRebase', binding: { origin: 'activation', activation_id: randomUUID(), parent_card_id: null, node: { node_id: 'git-rebase-correction', ordinal: 1 } }, artifact_paths: [indexRelative] },
     { row_id: randomUUID(), invocation_id: invocation, card_id: 'project', timestamp: '2026-10-27T00:00:00.000Z', kind: 'native_process_started', process_id: processId, allowed_exit_codes: [0], files: (['stdout', 'stderr'] as const).map(stream => ({ kind: 'capture', stream, path: `.saivage/work/cards/project/processes/${processId}/${stream}.log` })) },
   ]);
-  const garbage = work(root, 'cards/project/tmp/unselected');
+  const garbage = work(root, `cards/${child}/tmp/unselected`);
+  const global = work(root, 'tmp/stash/global');
   utimesSync(garbage, 2, 2);
-  const escaped = work(root, 'cards/project/tmp/with space\\line\n\r\u001b\u007f\u0085\u202e\u2028\u2029', 'second fixture');
-  const small = work(root, 'cards/project/tmp/small', '123456');
+  const escaped = work(root, `cards/${child}/tmp/with space\\line\n\r\u001b\u007f\u0085\u202e\u2028\u2029`, 'second fixture');
+  const small = work(root, `cards/${child}/tmp/small`, '123456');
   const selected = [index, ...captures, cardExecutionFile(root, 'project'), join(root, '.saivage/cards/project/card-head.json'), globalAgentConversationVersionIndexFile(root, 'analyst')].map(path => [path, readFileSync(path)] as const);
   const preview = await cli(root, { separate: true, minFileBytes: 7 });
   expect(preview).toMatchObject({ code: 0, response: { disposition: 'completed', restoration: 'not_resumed',
-    result: { observed_count: 6, observed_logical_bytes: 48, would_delete_count: 2, would_delete_logical_bytes: 21,
-      retained: { protected: 3, below_min_file_bytes: 1 }, expected_accounted_logical_bytes_remaining: 27 } } });
+    result: { observed_count: 7, observed_logical_bytes: 55, would_delete_count: 2, would_delete_logical_bytes: 21,
+      retained: { protected: 4, below_min_file_bytes: 1 }, expected_accounted_logical_bytes_remaining: 34 } } });
   expect(existsSync(runtimeProcessLockFile(root))).toBe(false); expect(existsSync(garbage)).toBe(true);
   const listed = await cli(root, {
     separate: true, listFiles: true, dryRun: true, minFileBytes: 7,
@@ -105,25 +109,26 @@ it('real offline preview and fresh delete preserve running/unmatched/native sele
     code: 0, lockPresentAtResponse: false,
     response: { disposition: 'completed', result: {
       would_delete_count: 2, would_delete_logical_bytes: 21, deleted_count: 0, deleted_logical_bytes: 0,
-      retained: { protected: 3, below_min_file_bytes: 1 },
+      retained: { protected: 4, below_min_file_bytes: 1 }, accounted_target_shortfall: 34,
     } },
   });
   expect(WorkGcResponseSchema.parse(listed.response).mode).toBe('dry_run');
   expect(listed.stdout).toBe(
-    'cards/project/tmp/with space\\\\line\\u{a}\\u{d}\\u{1b}\\u{7f}\\u{85}\\u{202e}\\u{2028}\\u{2029}\n' +
-    'cards/project/tmp/unselected\n',
+    `cards/${child}/tmp/with space\\\\line\\u{a}\\u{d}\\u{1b}\\u{7f}\\u{85}\\u{202e}\\u{2028}\\u{2029}\n` +
+    `cards/${child}/tmp/unselected\n`,
   );
   expect(listed.output).toContain('to confirm:');
   expect(listed.output).toContain('GC selection elapsed_ms=');
-  expect(listed.output).not.toContain('cards/project/tmp/unselected');
+  expect(listed.output).not.toContain(`cards/${child}/tmp/unselected`);
   expect(existsSync(runtimeProcessLockFile(root))).toBe(false);
   expect(readFileSync(escaped, 'utf8')).toBe('second fixture');
   for (const path of [garbage, index, ...captures]) expect(readFileSync(path, 'utf8')).toBe('fixture');
   expect(readFileSync(small, 'utf8')).toBe('123456');
   const deletion = await cli(root, { delete: true, separate: true, minFileBytes: 7 });
   expect(deletion).toMatchObject({ code: 0, response: { disposition: 'completed', restoration: 'not_resumed',
-    result: { deleted_count: 2, deleted_logical_bytes: 21, retained: { protected: 3, below_min_file_bytes: 1 },
-      expected_accounted_logical_bytes_remaining: 27 } } });
+    result: { deleted_count: 2, deleted_logical_bytes: 21, retained: { protected: 4, below_min_file_bytes: 1 },
+      expected_accounted_logical_bytes_remaining: 34 } } });
+  expect(readFileSync(global, 'utf8')).toBe('fixture');
   expect(existsSync(garbage)).toBe(false);
   expect(existsSync(escaped)).toBe(false);
   expect(readFileSync(small, 'utf8')).toBe('123456');
@@ -258,6 +263,9 @@ it('offline native GC collects historical-only captures but preserves current re
   fixtureGit(root, 'add', '--all'); fixtureGit(root, 'commit', '-m', 'Fixture delivery');
   expect(publicNativeCli(root, 'init', ...nativeOptions).status).toBe(0);
   const pair = seedNativeGcPair(root), logicalBytes = await verifyNativeGcAges(root, pair);
+  const { workflows } = createResolvedConfigAuthority({ path: join(root, '.saivage/saivage.yaml'),
+    projectRoot: root, interpolationEnvironment: process.env }).loadEffective();
+  new CardService(root, undefined, undefined, workflows).setStatus('project', 'cancelled');
   const before = nativeGcSnapshot(root, pair);
   const collectible = [pair.historical, pair.scratch].map(path => [path, readFileSync(path)] as const);
   const preview = await cli(root, { before: nativeGcBefore });

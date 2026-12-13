@@ -228,8 +228,9 @@ an observer. CLI progress on stderr renders its reason/source explicitly, or
 CLI output mode.
 
 Explicit [work GC](../runbook/work-gc.md) first inventories approved ordinary work
-while execution continues. Online collection then holds/parks; offline collection
-uses the separately confirmed lifecycle exclusion. When retention marking is needed,
+project-wide. Online execution can continue during inventory; the Supervisor
+hold follows inventory. Offline collection uses the separately confirmed
+lifecycle exclusion. When retention marking is needed,
 it freshly consumes necessary canonical selections and marks explicit and recognized
 inferred references before checking each candidate at use. Advisory sources are
 current live card content, pending notification bodies, selected record
@@ -240,7 +241,10 @@ dependencies protect work independently of content. Historical content, internal
 observations and producer provenance alone do not protect attachments. Invalid
 required evidence consumed by GC blocks collection; GC never repairs/truncates it. Unknown
 ownership or surviving writer effects cause retention/refusal, not guessed safety.
-Only eligible regular files under work without recognized protections can be removed;
+Default and explicit previews, offline file listing and fresh deletion select only
+regular files physically under a reached live card whose current status is exactly
+`done` or `cancelled`. This includes `project` as a card. There is no wider mode.
+Only eligible files without recognized protections can be removed;
 directories, publication temporaries and canonical/attic/backup data remain untouched.
 Content references, whether explicit/structured or inferred, can protect concrete
 files or directory subtrees only within `.saivage/work/cards/<valid-card-id>/`.
@@ -248,7 +252,7 @@ Card roots and their reserved `tmp`/`processes` roots can bound searches but do
 not blanket-retain their contents. Purpose directories such as `public`, `repos`
 and `foo`, and specific descendants of `tmp` or `processes`, are concrete.
 Global stash and capture artifacts receive no advisory protection, even from
-current exact URLs or aliases. A URL can outlive the referenced bytes.
+current exact URLs or aliases. They are ineligible regardless of marks.
 Operational inputs, unfinished selections and process-owner protections retain
 their existing authority, including root-valued references. Commissioned Git
 `source_roots` remain source filters, not unconditional directory selections.
@@ -312,7 +316,8 @@ decoded once.
 
 The cutoff count starts only if a regular-file candidate is not already marked
 by the resolver, is strictly older than `before` if supplied, and matches
-directly or through a native ancestor. It counts distinct ordinary inventoried
+directly or through a native ancestor. Neither owner status nor horizon filters
+this probe or the count. It counts distinct ordinary inventoried
 files and directories matching relative to the effective scopes, including recent,
 already protected and administrative children, but not the scope itself, symlinks,
 reserved temporary names or opaque entries. Zero matches add nothing; at 1–50,
@@ -343,7 +348,7 @@ refusal is distinct from malformed required evidence and from completed global p
 Prose inference can miss addresses, including newline-bearing filenames: decoded
 CR/LF quotations are inspected for nested references, not treated as one whole
 path. Discarded suggestions, over-threshold matchers and lossy displays can leave
-still-needed old work eligible for irreversible deletion. Neither cutoff age nor
+still-needed old work on qualifying cards eligible for irreversible deletion. Neither cutoff age nor
 the absence of a mark proves a file unneeded. Writer exclusion and fresh candidate
 checks still apply.
 
@@ -366,20 +371,40 @@ JSONL framing, row classification and unfinished-execution associations must be
 decodable; malformed required data refuses without truncation. Irrelevant malformed
 fields in valid JSON need not refuse. Ordinary consumers remain strict.
 
+Under the settled online hold or offline exclusion, GC pairs each reached live
+card's selected `artifact.card.lifecycle.status` with its horizon. This is the only
+lifecycle field consumed. Missing, malformed or unknown status at use refuses
+before selection (`collection_failed`, `result: null`, unless cancellation wins).
+Neither ancestor status, runtime state nor a prior preview supplies card status.
+The owner test applies only at final selection. Old global or excluded-card files
+still trigger marking, including required checks, and global and excluded-card
+sources can protect work on other cards.
+
 For each reached live card, the horizon is the minimum current compacted-genesis
 timestamp across unique configured card-session agents. An empty agent set, an
 established empty session or ordinary genesis gives no horizon and protects the
 whole card work area. That card's current content can still protect concrete work
 in another specific card. Missing required selections refuse; optional absent
-Oversight remains legitimate. A card file is retained when its mtime is at or after `before`
-if supplied, at or after its horizon, or covered by a reference or other protection.
-Horizon/no-horizon retention counts as `retained.protected`.
-Omitting `before` removes only that cutoff. Global work follows its own cutoff and
-protection rules; unreached and tombstoned owners remain opaque. Eligibility uses
-mtime, while ctime participates only in fresh identity checks. A needed file with a
-preserved old mtime can be deleted; rollback cannot restore it.
+Oversight remains legitimate.
 
-For card and global regular files alike, optional `min_file_bytes` requires an
+In mtime then path order, the first applicable rule classifies each processed file:
+
+1. Whole-work protection counts as `retained.protected`. Otherwise, if all files
+   are at or after `before` and marking was skipped, count `retained.recent`.
+2. Global work counts as `retained.protected`; unreached or tombstoned card work
+   counts as `retained.opaque`. For reached owners, count `retained.protected`
+   for any status other than `done` or `cancelled`, a resolver protection, no
+   horizon or mtime at or after the horizon. Owner exclusions create no resolver
+   mark or `first_global_protection`.
+3. Mtime at or after a supplied `before` counts as `retained.recent`. Omitting
+   `before` removes only this cutoff. Remaining files face fresh identity checks
+   (including ctime), then the size floor and target. Only files passing all checks
+   can appear in the offline list, count toward removals or be unlinked.
+
+On qualifying cards a needed file with a preserved old mtime can be deleted;
+rollback cannot restore it.
+
+For otherwise eligible card files, optional `min_file_bytes` requires an
 inventoried logical size at least that large. This inclusive floor is independent
 of the strict mtime cutoffs: zero permits empty files, and omission applies no
 size filter. Selection applies the floor after existing protection, opacity, age
@@ -396,14 +421,14 @@ literals and `inputs.args`, and configured MCP stdio command and args are
 operational inputs. Explicitly shell-labelled Markdown fences are masked;
 unlabelled text still receives ordinary lexical inference. Recognized non-shell
 structured and executable-argument dependencies retain their applicable rules.
-Needed work referenced only from excluded shell syntax can be deleted.
+Otherwise eligible card work referenced only from excluded shell syntax can be deleted.
 
 Empty or entirely recent inventory and genuine whole-work protection can skip
 remaining projection and extraction; a completed collection is not an integrity audit.
 Eligible concrete in-card references can protect files regardless of age. Ignoring
-administrative-root mentions and global artifact suggestions can make old files
-eligible despite intended retention. Separately authorized deletion may irreversibly
-remove historical-only attachments or advisory-only global artifacts while canonical
+administrative-root mentions can leave old card files without protection.
+Separately authorized deletion may irreversibly
+remove eligible historical-only card attachments while canonical
 history bytes and selections remain unchanged; retained URLs need not keep resolving.
 Call-local sets test candidate ancestors;
 they confer no later invocation authority. There is no GC elapsed deadline or
@@ -418,9 +443,9 @@ reports hypothetical would-delete effects; delete reports only known removals.
 Whenever `min_file_bytes` was supplied, a non-null result (including a known
 partial result) reports `retained.below_min_file_bytes`, even if zero. It counts
 only files retained by the floor, not those already retained for another reason.
-Without the floor this field is omitted. Undersized files stay in the full
-accounted inventory and contribute to remaining logical bytes, so the floor can
-leave a positive `accounted_target_shortfall`.
+Without the floor this field is omitted. All observed logical bytes, including
+global, excluded-card and undersized files, enter the remaining-byte calculation.
+Retained files can leave a positive `accounted_target_shortfall`.
 Remaining accounted logical bytes are estimates, never whole-root/physical/free-space
 claims. A separate delete always starts fresh, not from a preview report. First
 failure ends collection; outcome uncertainty is fatal before reporting, cleanup or
@@ -2551,7 +2576,7 @@ After cwd admission and before spawn, the tool lazily creates both canonical are
 
 Purpose-named children of `public`, such as `"$SAIVAGE_CARD_PUBLIC_ROOT/install-check"`, hold disposable copies, extraction areas, caches and intermediate work. Named private checkouts belong under `repos`; private means no shared checkout or automatic handoff, not secret storage or containment. The areas are reusable across commands and later activations. Cwd still defaults to the project root; HOME, TMPDIR, caches, process scope and project-owned captures are unchanged. Task-justified external work remains available in already-authorized scope, without granting unrelated changes, global installs or destructive cleanup. External files have no `work:///` locators or automatic `gc-work` coverage. Task owners preserve unrelated files and identify needed evidence before disposing of their own temporary artifacts.
 
-`processes/` and `tmp/` remain reserved; project-root `.card-*-work` siblings are not part of the workspace layout. `public` and `repos` are ordinary concrete work, not administrative roots or retention exemptions. A current reference to a concrete file or subtree can protect it without protecting siblings; a card-root mention alone does not protect its contents. Old unreferenced files can be eligible under the card horizon and other protections. There is no automatic cleanup on completion, re-entry or startup; explicit GC keeps directories, and separately consented generated-state reset still covers the entire work root. The locators and ordinary layout grant neither workspace-tool access nor exclusive write ownership. Supported agent-prompt replacement does not replace configured tool definitions.
+`processes/` and `tmp/` remain reserved; project-root `.card-*-work` siblings are not part of the workspace layout. `public` and `repos` are ordinary concrete work, not administrative roots or retention exemptions. A current reference to a concrete file or subtree can protect it without protecting siblings; a card-root mention alone does not protect its contents. Old unreferenced files can be eligible only on reached live `done` or `cancelled` cards, subject to the card horizon and other protections. There is no automatic cleanup on completion, re-entry or startup; explicit GC keeps directories, and separately consented generated-state reset still covers the entire work root. The locators and ordinary layout grant neither workspace-tool access nor exclusive write ownership. Supported agent-prompt replacement does not replace configured tool definitions.
 
 The managed-process registry consumes child `error` events immediately from spawn return, so a handled OS launch failure cannot independently crash the runtime, and it never registers a process group without a positive leader PID.
 Raw output-readable `error` events and ordinary output append-open failures are recorded by the launch's capture owner rather than thrown from stream handlers. After registry-confirmed absence and both readable drains, they force the final presentation to `failed` while retaining any known leader exit code/signal, and the original error reaches terminal-settlement awaiters including command tools and the stdio MCP observer.

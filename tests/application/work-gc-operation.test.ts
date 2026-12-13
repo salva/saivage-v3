@@ -1,22 +1,24 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, utimesSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, utimesSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { runWorkGcOperation, workGcFailureResponse } from '../../src/application/work-gc-operation.js';
 import { WorkGcMaintenanceError, WorkGcResponseSchema, WorkGcBusyError, PublicationOutcomeUnknownError, type WorkGcProgress } from '../../src/contracts/index.js';
 import { WorkGcInterruptedError, WorkGcReferenceScopeError } from '../../src/workspace/index.js';
-import { initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import type { ResolvedConfigAuthority } from '../../src/config/index.js';
 import type { ProcessRunner } from '../../src/runtime/runtime-api.js';
 import { compactWorkGcCard } from '../helpers/work-gc-compaction.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { cardHeadFile, cardHistoryFile } from '../../src/persistence/layout.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'gc-operation-')); roots.push(root); initProjectTree(root);
   compactWorkGcCard(root, TEST_WORKFLOWS);
+  new CardService(root).setStatus('project', 'cancelled');
   const path = join(root, '.saivage/work/cards/project/tmp/unselected');
   mkdirSync(join(root, '.saivage/work/cards/project/tmp'), { recursive: true }); writeFileSync(path, 'data');
   utimesSync(path, 1, 1);
@@ -36,6 +38,21 @@ function fixture() {
   };
   return { input, path, loadEffective };
 }
+it('refuses consumed invalid status before selection without reporting effects', async () => {
+  const { input, path } = fixture();
+  const head = JSON.parse(readFileSync(cardHeadFile(input.projectRoot, 'project'), 'utf8'));
+  const selected = cardHistoryFile(input.projectRoot, 'project', head.ordinary.entry_id);
+  const artifact = JSON.parse(readFileSync(selected, 'utf8'));
+  delete artifact.card.lifecycle.status;
+  writeFileSync(selected, JSON.stringify(artifact));
+  for (const mode of ['dry_run', 'delete'] as const) {
+    const response = await runWorkGcOperation({ ...input, request: { mode } });
+    expect(WorkGcResponseSchema.parse(response)).toMatchObject({
+      mode, disposition: 'refused', reason: 'collection_failed', result: null,
+    });
+    expect(existsSync(path)).toBe(true);
+  }
+});
 it('composes fresh inputs with actual engine preview and deletion, preserving effect attribution', async () => {
   const { input, path, loadEffective } = fixture();
   const preview = await runWorkGcOperation(input);

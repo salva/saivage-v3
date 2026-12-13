@@ -1,7 +1,14 @@
 # Explicit work garbage collection
 
-Use this optional operation to reclaim eligible ordinary scratch, captures and
-webfetch stashes under `.saivage/work/`. It is not startup cleanup, canonical-state
+Use this optional operation to reclaim eligible regular files under
+`.saivage/work/cards/<card-id>/`. Only a live card reached through current
+membership and now `done` or `cancelled` qualifies. `project` is a card too.
+Each card stands on its own: a cancelled child can qualify under a running
+parent. Pausing or stopping execution does not qualify a card. Global work,
+including Webfetch stashes and non-card captures, is never selected. There is
+no wider mode.
+
+This is not startup cleanup, canonical-state
 repair, reset or migration. It never removes directories, publication temporaries,
 attic, backups or canonical history. Deletion is irreversible and not transactional;
 code rollback cannot recover files. Consider a separately prepared preserved backup
@@ -15,7 +22,7 @@ task owner handles owned cleanup and keeps needed evidence and its location clea
 before disposal; this operation neither inventories nor collects those directories.
 
 Retention follows current semantic use, not the union of historical references.
-After separately authorized deletion, historical-only attachments/captures may be
+After separately authorized deletion, historical-only attachments on qualifying cards may be
 irretrievably unavailable even though canonical card, record, conversation and
 execution histories remain unchanged. Current content can protect concrete files
 or directory subtrees in a specific card's work area, even if they are old.
@@ -27,8 +34,8 @@ can protect that file or subtree. A specific capture directory under a card's
 `processes` can also qualify. The rule applies to prose, structured paths and
 locators, including bounded alias interpretations. Even a current exact Webfetch
 `content_url` to global `tmp/stash`, or a running process's URL to a global
-capture, does not protect those bytes. Otherwise eligible files can be deleted
-while the URLs remain visible. Operational dependencies, unfinished execution
+capture, gives those bytes no advisory mark. GC excludes them regardless of
+marks; a displayed URL does not guarantee availability. Operational dependencies, unfinished execution
 selections and process owners independently protect their selected scopes,
 including applicable global files and roots. Commissioned
 Git source roots are filters, not blanket work protection: a commissioned `.`
@@ -93,9 +100,9 @@ with `../*.log` can match logs directly under that card's `tmp`.
 `*` and `?` stay within a segment; a whole `**` segment crosses levels. Matching
 uses inventory names relative to the effective scope. GC starts counting if a
 candidate file matches directly or through an ancestor, is not already marked
-by the resolver, and is strictly older than `--before` if supplied. The card
-horizon applies during final selection, not when deciding whether to count:
-a file retained by its horizon can still open the count. GC counts distinct
+by the resolver, and is strictly older than `--before` if supplied. Neither card
+status nor horizon filters this check or the count: even a file on a running
+card can open the count. GC counts distinct
 matches, including recent and already protected entries.
 Entries outside the scope and the scope itself do not count. Administrative
 children can count without protecting anything. For example, `*` scoped to a
@@ -124,8 +131,8 @@ Card `run_command` lazily creates `public` and `repos` under
 `.saivage/work/cards/<card-id>/`. `SAIVAGE_CARD_PUBLIC_ROOT` and
 `SAIVAGE_CARD_SHELL_ROOT` both name `public`. The two areas are ordinary concrete work.
 Their existence does not protect files, though the card's compaction horizon and
-other existing protections may. Old unprotected checkout files, including Git
-metadata, can be reclaimed. A clone is not a backup. Prefer exact references to
+other existing protections may. On qualifying cards, old unprotected checkout
+files, including Git metadata, can be reclaimed. A clone is not a backup. Prefer exact references to
 needed artifacts or purpose-named subtrees rather than the whole area. GC keeps
 directories; completion, re-entry and startup perform no automatic cleanup.
 Task-owned explicit cleanup remains permitted; separately consented generated-state
@@ -166,7 +173,7 @@ saivage gc-work --delete --before 2026-10-01T00:00:00Z --min-file-bytes 40000000
 ```
 
 These are examples, not recommended universal retention thresholds. Omit `--before`
-to remove the optional cutoff; the card horizon still applies. Otherwise it must be
+to remove the optional cutoff; card status and horizon still apply. Otherwise it must be
 RFC3339 with an explicit zone and regular-file **mtime must be strictly earlier**.
 Equality/newer files remain.
 
@@ -184,12 +191,10 @@ take nonnegative safe integers.
 For each reached live card, GC uses the minimum current compacted-genesis timestamp
 across its unique configured card-session agents. An empty agent set, an established
 empty session or ordinary genesis means no horizon and retains the entire card work
-area. Otherwise a card file is eligible only strictly before both its horizon and
-any supplied cutoff, and only without another protection. Horizon and no-horizon
-retention count as `retained.protected`. Global work uses separate
-cutoff and protection rules. Unreached or tombstoned card work stays opaque. The
-clock is mtime, not access time or ctime; ctime is used for fresh identity checking.
-Files introduced with preserved old mtimes can be deleted despite still being needed.
+area. Otherwise a file on a `done` or `cancelled` card must predate both its
+horizon and any supplied cutoff and have no other protection. The clock is mtime,
+not access time or ctime; ctime is used for fresh identity checking.
+Preserving an old mtime can make a newly introduced, still-needed file eligible.
 
 GC does not infer references from `run_command`'s `command`, `shell.run`'s
 `config.script` (including literal wrappers in node actions and the
@@ -203,16 +208,18 @@ unclosed fence masks the remaining body. Surrounding prose, unlabelled blocks,
 inline backticks and non-shell text still receive ordinary inference, including
 complete slash-bearing paths, supported locators and nested structured references.
 Unlabelled snippets are not classified as shell; their lexical references can still
-protect work. A file referenced only by excluded shell syntax can be deleted.
+protect work. Otherwise eligible card files referenced only by excluded shell
+syntax can be deleted.
 
 Omitting both effect flags is exactly `--dry-run`. Combining `--dry-run` and
 `--delete` fails before a runtime request. An offline preview can also
 [list the selected files](#list-selected-files-offline); `--list-files` cannot
 be combined with `--delete`. Unknown options, invalid values and duplicate options
 fail. There is no saved selection, preview replay or confirmation token. A later
-delete always recomputes inventory, fresh references and final identity checks.
-A qualifying in-card reference added since preview can protect a formerly
-eligible file.
+delete starts with a new inventory and uses fresh card statuses, horizons,
+references and identity checks. Reopening a `done` card to `changed` excludes
+its files even if the preview selected them. A new qualifying reference can
+also protect a formerly eligible file.
 
 Neither preview nor an age cutoff proves selected files are unneeded. Prose
 inference can miss a space-containing path in programming-language quote syntax
@@ -220,8 +227,8 @@ or a filename with line breaks. Decoded CR/LF quotations are inspected for neste
 references rather than taken as one filename. Use a structured whole path or
 an exact locator instead. If losing a file would be unacceptable, preserve it
 separately before authorizing deletion. A delete can permanently remove needed
-work missed by inference, discarded at the match cutoff, shown only in lossy
-output, or referenced only by a global stash or capture URL. There is no estimated
+card work missed by inference, discarded at the match cutoff or shown only in
+lossy output. There is no estimated
 error rate or rollback. This collection policy applies to a fresh invocation
 using the changed collector. It requires no conversion or reset on matching
 durable contracts. Source changes do not update an installed release or authorize
@@ -314,7 +321,8 @@ To see which files an offline preview selected, run `saivage gc-work --list-file
 from the identified project root using the matching release. Dry-run is the
 default; explicit `--dry-run` and any combination of `--before`, `--min-file-bytes`
 and `--target-bytes` also work. The offline exclusion and exact terminal
-acknowledgement above still apply.
+acknowledgement above still apply. Listing uses the same fresh selection as
+any preview: only eligible files on reached `done` or `cancelled` cards appear.
 
 To capture the list privately, set `private_dir` to an existing private directory
 outside the managed project and choose a fresh filename there. Redirect only
@@ -357,7 +365,8 @@ may differ.
 
 ## What happens during either mode
 
-1. Inventory yields between synchronous ordinary-work reads; online execution may
+1. Inventory covers approved work project-wide, including global work and cards
+   of every status. It yields between synchronous ordinary-work reads; online execution may
    continue during inventory. Candidate contents are not read; inventory is not deletion authority.
    Unknown categories, symlinks and ambiguous filesystem boundaries remain opaque.
 2. Online, one private Supervisor hold rejects new Analyst submissions, independent
@@ -367,8 +376,12 @@ may differ.
    Oversight check precede marking. Already active independent HTTP MCP lifecycle
    calls/reconciliation refuse this attempt before pause, rather than being joined
    or automatically retried. Read-only views and project Stop remain available.
-3. Fresh GC-only projections read current linked membership and selections, not
-   predecessors, old segments or a complete history/native audit. Marking uses
+3. Under the settled hold or offline exclusion, fresh GC-only projections read
+   current linked membership and selections, not predecessors, old segments or a
+   complete history/native audit. GC pairs each reached live card's current
+   lifecycle status with its horizon. Even if only global or excluded-card files
+   are old, marking and required checks still apply. Global content and cards
+   that cannot lose files can still protect files on another card. Marking uses
    current card content and pending message bodies; selected record baseline, open
    draft and latest accepted content; current conversation effective summary,
    retained protected instruction contents and semantic source-row payloads; and
@@ -387,8 +400,9 @@ may differ.
    Unrelated human/program writers must be quiescent in the affected domain. Empty or
    entirely recent inventory or genuine whole-work protection can skip remaining
    projections; completion does not certify canonical integrity.
-4. The same selection algorithm rechecks each exact candidate's identity, size,
-   mtime/ctime, protections and cancellation immediately before its effect. Changed,
+4. Only at final selection does GC test the status of the card whose work area
+   physically contains the file. It checks protections, age, fresh identity
+   (including mtime/ctime), size, target and cancellation before removal. Changed,
    replaced, disappeared or newly created files are not substituted or recrawled.
    Preview records hypothetical removals only; delete unlinks eligible regular
    files and accounts only known successes. Reserved `.saivage-tmp` entries are
@@ -457,7 +471,8 @@ CLI stderr renders, for example,
 final JSON uses `"first_global_protection":{"reason":"process_owner_uncertain","source":"process_owner"}`.
 Null is `first_global_protection=null` on stderr and JSON null in the response.
 In progress or active status it means no global mark observed yet. Only a completed
-result's null means none was established in the collection. Individual protections can still
+result's null means none was established in the collection. Excluding global work
+or a card by status does not set this field. Individual protections can still
 cover every candidate with null. A non-null mark does not prove each file is
 individually needed or exclude additional causes. Progress can be throttled/dropped;
 a partial result is not completion, and `result:null` refusals do not fabricate a
@@ -479,6 +494,11 @@ its hold release, never holding maintenance open for delivery.
 The terminal response carries `mode`, `disposition` (`completed`,
 `interrupted`, `refused`), `reason`, `restoration`, nullable `failure` and nullable `result`.
 `completed` does not mean every file was eligible or the target was reached.
+
+A missing, malformed or unknown lifecycle status encountered on a reached live
+card stops collection before selection, even on a card with no old files.
+The response is `refused` with `reason: collection_failed` and `result: null`
+unless cancellation takes precedence.
 
 A required address that GC cannot bound stops collection before selection or
 deletion. Without cancellation, the response is `disposition: refused`,
@@ -520,8 +540,15 @@ bypass protections, modify history or launch another live sweep to obtain detail
   descendants or measure excluded bytes; `whole_work_size_known` is always false.
 * `retained` counts accounted candidates by `protected`, `recent`, `stale`,
   `opaque`, `target` (eligible but not needed), or `below_min_file_bytes`
-  (otherwise eligible but smaller than the minimum). Existing protection, opacity,
-  age and fresh identity checks take precedence over the minimum, which is checked
+  (otherwise eligible but smaller than the minimum). Each processed file counts
+  once. Whole-work protection takes precedence (`protected`). Otherwise, when
+  every file meets or exceeds the cutoff time and marking is skipped, all count
+  as `recent`. In the normal pass, global files count as `protected`, unreached
+  or tombstoned card files as `opaque`. For reached cards, any status other
+  than `done` or `cancelled`, resolver protection, no horizon or mtime at or
+  after the horizon counts as `protected`. GC then checks the optional cutoff
+  (`recent`) and whether the file is unchanged (`stale` if not) before the
+  minimum. It checks the minimum
   before the target. Whenever a minimum was requested, every non-null result
   (including a known partial result) includes this count, even if zero. Without
   a minimum, the count is omitted.
@@ -531,7 +558,8 @@ bypass protections, modify history or launch another live sweep to obtain detail
   attribution does not reconstruct or enlarge those known effect counts.
 * `expected_accounted_logical_bytes_remaining` subtracts hypothetical or known
   removals from observed bytes. `accounted_target_shortfall` is null without a
-  target, otherwise the remaining accounted excess. Undersized files still count
+  target, otherwise the remaining accounted excess. Observed bytes of global,
+  excluded-card and undersized files still count
   toward remaining bytes and can leave a shortfall even after all eligible files
   have been selected. Zero shortfall does **not** certify whole-work size,
   physical blocks or free space. Opaque/new/changed files

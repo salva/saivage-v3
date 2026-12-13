@@ -215,27 +215,50 @@ regardless of age. A specific card's root and its reserved `tmp`/`processes`
 roots may scope matching but do not mark their subtrees. Purpose directories
 and specific descendants of the reserved roots can receive marks. Global stash
 and captures receive no advisory protection, even from current exact URLs or
-aliases; the URL can remain visible after the bytes are gone. Operational inputs,
+aliases. They are ineligible for GC regardless of marks. Operational inputs,
 unfinished execution selections and process-owner protections retain their
 existing root/file/subtree authority. An actual operational root or uncertain
 process owner can protect all work; advisory references cannot.
 
-For each reached live card, use the minimum current effective compacted-genesis
+For every online or offline preview (implicit or explicit), offline file listing
+and fresh delete, select only regular files whose physical work namespace belongs
+to a reached live card with current status exactly `done` or `cancelled`. This
+includes `project` as a card. There is no wider mode. Apply this gate only at
+final selection. Keep project-wide inventory, marking triggers, traversal and
+required checks even if all old files are global or belong to excluded cards.
+Excluded cards and global sources can still protect another card's work.
+
+After tombstone handling, project each reached live card's selected
+`artifact.card.lifecycle.status` with `cardStatusSchema` in the existing fresh
+read under the settled hold or offline exclusion. Consume no other lifecycle
+field for GC. Missing, malformed or unknown status at use refuses before selection
+(`collection_failed`, null result, subject to cancellation precedence). Never
+infer status from a path, ancestor, runtime state, terminal predicate or preview.
+Pair that status once per owner in the call-local projection with its horizon:
+the minimum current effective compacted-genesis
 timestamp across the unique configured card-session agents selected by compiled
-workflow node states as its horizon. An empty agent set, established empty session
+workflow node states. An empty agent set, established empty session
 or ordinary uncompacted genesis means no horizon and retains the entire card work
 area. A missing required index or malformed required selection refuses; optional
-global Oversight absence remains legitimate. Do not search older segments. Retain
-a card-owned regular file when `before` is supplied and its mtime is at or after
-`before`, when it has no horizon or its mtime is at or after the horizon, or when
-a current reference, unfinished execution, process owner or operational protection
-covers it. Otherwise it is eligible only strictly before both applicable boundaries.
-Omitting `before` removes only that boundary. Count horizon retention as protected.
-Global/non-card work keeps its existing cutoff and protection rules. Unreached or
-tombstoned owners remain opaque, not authority to inspect persistence or delete work.
-Eligibility uses mtime, not ctime or access time; ctime remains part of the fresh
-identity check. A needed file introduced with preserved old mtime or referenced only
-by excluded shell syntax can be deleted. Code rollback cannot restore deleted bytes.
+global Oversight absence remains legitimate. Do not search older segments.
+
+Preserve empty and all-recent inventories' no-mark shortcut and genuine whole-work
+early exits. Never select from a partial projection. Classify each processed file
+once in mtime/path order, using the first applicable rule:
+
+1. Whole-work protection counts as `retained.protected`. Otherwise, when marking
+   was unnecessary because all candidates are at or after `before`, count `retained.recent`.
+2. Count global/non-card work as `retained.protected`. Count an absent card owner
+   (unreached or tombstoned) as `retained.opaque`; its work grants no authority
+   to inspect persistence. For reached owners count `retained.protected` for any
+   nonqualifying status, resolver protection, absent horizon or mtime at or after
+   the horizon. Policy exclusions create no resolver mark or `first_global_protection`.
+3. Count mtime at or after a supplied `before` as `retained.recent`. Omitting
+   `before` removes only this cutoff. Use mtime for age, not ctime or access
+   time. For remaining files check fresh identity (including ctime),
+   then inclusive minimum file size, then target. Only surviving files may enter
+   selected paths, effect counts or unlink. Include all observed logical bytes
+   in remaining and shortfall calculations; the target may be unattainable.
 
 Treat non-shell content as advisory. In prose, infer only complete slash-bearing
 native paths or supported filesystem locators, including in quotes, backticks and
@@ -333,8 +356,8 @@ count to the admitted inventoried subtree ranges, with no full-range fallback.
 Keep inventory project-wide and operational matching unchanged. Start counting
 only if a file candidate not already covered by resolver marks has mtime
 strictly below `before` when supplied and matches directly or through an
-ancestor within scope. Apply the card horizon at final selection, not during
-this precheck. Count distinct
+ancestor within scope. Neither owner eligibility nor horizon filters this
+precheck or the count. Count distinct
 matching ordinary entries across effective scopes before deciding which can
 receive marks.
 Include matching recent, already protected and administrative entries, but not
@@ -343,9 +366,10 @@ descendants only if they themselves match. Zero matches add nothing. At one to
 fifty, mark only matches eligible for protection under the reference's own
 authority; a marked directory protects its subtree. At fifty-one or more, the
 glob contributes no marks. Independent protections still apply. A separately
-authorized delete can irreversibly remove needed work referenced only by
-historical content or excluded or discarded suggestions, including visible global
-URLs, bare filenames, naked wildcards and unbounded suggestions. Canonical
+authorized delete can irreversibly remove needed eligible card work introduced
+with preserved old mtime or referenced only by history, excluded shell syntax or
+discarded suggestions such as bare filenames, naked wildcards and unbounded
+suggestions. Code rollback cannot restore deleted bytes. Canonical
 histories remain unchanged. Even complete displays may lose original bytes to
 normalization, packing or redaction. A broad or missed match can also expose
 needed work; infer no lossless, error-probability or age-based guarantee. This

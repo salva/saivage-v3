@@ -380,10 +380,13 @@ is no offline status endpoint.
 
 Follow the
 [preview-first procedure](../runbook/work-gc.md); each delete computes a new selection.
-Retention is policy, not a configuration option. GC consumes only necessary current
+No option widens selection. Preview, offline listing and delete select only files
+on reached live cards currently `done` or `cancelled`, including `project`.
+Other cards and global work remain in accounted bytes and can leave a target
+shortfall. GC consumes only necessary current
 retention projections, not a history audit. Advisory references can protect concrete
-files or subtrees in a specific card's work area; even a current exact URL to global
-stash or capture does not protect the bytes. Otherwise eligible files can be
+files or subtrees in a specific card's work area. Global stash and capture URLs
+add no advisory mark; global files are excluded regardless. Eligible card files can be
 irreversibly deleted. Card horizons and operational, unfinished-execution and
 process-owner protections are separate. An unresolved required address refuses
 before selection. See the procedure for exact rules and loss risks.

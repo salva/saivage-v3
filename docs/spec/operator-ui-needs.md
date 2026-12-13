@@ -92,13 +92,12 @@ not a claim that all filesystem writers are frozen; a separate ordinary Pause
 withdraws GC auto-resume intent.
 An already stopped project stays stopped, but Start and mutations still receive
 busy refusals during its hold. No duration/countdown or automatic completion is promised.
-Historical inspection must not imply attachment availability: explicit GC can remove
-historical-only work while leaving canonical history intact. Under the
-[work GC rules](../runbook/work-gc.md), advisory references can protect concrete
-work in a specific card, but a global stash or capture URL can stay visible after
-the bytes are deleted. Retention of those bytes depends on an independently
-applicable protection, not on the display. No UI control or availability guarantee
-is introduced.
+Historical inspection must not imply attachment availability. Explicit
+[work GC](../runbook/work-gc.md) can remove historical-only work on reached live
+`done` or `cancelled` cards, including `project`, while leaving canonical history
+intact. Advisory references can protect concrete card work. Global stashes and
+captures are excluded regardless of displayed URLs. This adds no UI control or
+availability guarantee.
 
 The operator observes autonomous engineering work lasting hours or days
 and steers it by asking the Analyst. They may

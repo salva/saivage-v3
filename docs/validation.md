@@ -92,21 +92,26 @@ contention can trigger real containment, which must not be treated as success.
 
 `web:test:operator-smoke` includes `native-git.spec.ts`: public classic-git init,
 actual server/local scripted providers and real Git delivery, correction and
-terminated-command browser evidence. The named `public native Git correction:
-real server evidence in browser` case asserts that GC previews two files and
-deletes exactly the historical capture and scratch, preserving current captures,
-the index/ref, unlinked evidence and paused state. This describes test assertions,
-not a current run result.
+terminated-command browser evidence. In the correction case, the runtime is
+paused but `project` is still `running`. Preview and delete must select nothing
+and preserve the old project files, native evidence, Git index and refs, unlinked
+evidence and pause before explicit resume. In the delivery case, after `project`
+is `done` and execution has stopped, preview and delete must select exactly the
+historical project capture and scratch, preserving the current capture and recent
+control. These are test assertions, not a current run result.
 The owning
 `tests/workspace/work-garbage-collector.test.ts` separately uses fresh public
-commissioning, compacted configured card sessions, minimal bootstrap records,
+commissioning, an eligible project, compacted configured card sessions, minimal bootstrap records,
 actual sequential bootstrap captures and a strict-valid incomplete native artifact
 selection to verify selective retention plus deletion of an unselected control.
 These native witnesses are separate from the reference-interpretation tests and
 do not certify model compliance.
 
 `tests/persistence/work-gc-projections.test.ts` exercises necessary owner-local
-decoding and refusal without truncation; `tests/workspace/work-garbage-collector.test.ts`
+decoding and refusal without truncation. It requires the selected nested
+`lifecycle.status`, rejects missing or invalid values and ignores unrelated
+lifecycle fields and misleading top-level status.
+`tests/workspace/work-garbage-collector.test.ts`
 checks current-selection I/O without old-history reads, compaction horizons,
 source-aware shell exclusion and retained non-shell inference. Its bound search
 fixtures check the call, settled receipt and both together, comparing preview
@@ -685,10 +690,14 @@ requirement warrants them.
   `tests/persistence/work-gc-projections.test.ts` and
   `tests/persistence/work-gc-import-closure.test.ts`. Synthetic collector fixtures
   compare preview and delete against exact survivors across linked cards and
-  global work, including an explicit cross-card prefix, a resolved directory
-  alias with `../*.log`, and an unresolved directory without fallback. They
-  distinguish advisory-only global stash and stream URLs from process-owner
-  protection and required receipt refusal. Retention-marking probes compare
+  global work. They check `done` and `cancelled` against every other card status,
+  global exclusion, opaque owners, target shortfall and a `done` project reopened
+  after inventory. Other cases check protection from unfinished cards and global
+  content, refusal on required bad data even with only old global candidates,
+  and empty, recent and whole-work shortcuts. Reference cases cover an explicit
+  cross-card prefix, a resolved directory alias with `../*.log`, an unresolved
+  directory without fallback, process-owner protection and required receipt
+  refusal. Retention-marking probes compare
   reads of both inventory arrays against a no-matcher baseline: rejected
   ancestor/pre-card patterns add no array reads, and admitted card and nested
   scopes avoid unrelated indices. The 50/51 fixtures count administrative

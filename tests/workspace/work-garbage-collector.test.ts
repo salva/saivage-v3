@@ -16,6 +16,7 @@ import { agentMessageSchema, type ConversationSessionId, type RecordDefinition }
 import { cardConversationVersionFile, cardConversationVersionIndexFile, cardExecutionFile, cardRecordsRoot, cardRecordHeadFile } from '../../src/persistence/layout.js';
 import type { WorkGcCollectionContext } from '../../src/workspace/work-garbage-collector.js';
 import { WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
+import { workflowResult } from '../helpers/workflow-result.js';
 import { publicNativeProject, publicNativeCli, nativeOptions, fixtureGit } from '../helpers/public-native-project.js';
 
 // Jest's VM-module named builtin exports do not follow syncBuiltinESMExports. Forward only
@@ -73,16 +74,24 @@ afterEach(() => {
   jest.restoreAllMocks(); syncBuiltinESMExports();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function fixture(compacted = true): string {
+function unfinishedFixture(compacted = true): string {
   const root = mkdtempSync(join(tmpdir(), 'work-gc-test-'));
   roots.push(root);
   initProjectTree(root);
   if (compacted) compactWorkGcCard(root, TEST_WORKFLOWS);
   return root;
 }
+function fixture(compacted = true): string {
+  const root = unfinishedFixture(compacted);
+  new CardService(root).setStatus('project', 'cancelled');
+  return root;
+}
+function cancelOwners(root: string, ...children: string[]) {
+  const cards = new CardService(root);
+  for (const id of children) compactWorkGcCard(root, TEST_WORKFLOWS, id);
+  for (const id of [...children, 'project']) cards.setStatus(id, 'cancelled');
+}
 function work(root: string, name: string, content = 'abcd', time = 1000): string {
-  const owner = /^cards\/(project|card-[a-z-]+)\//u.exec(name)?.[1];
-  if (owner && owner !== 'project' && new CardService(root).read(owner)) compactWorkGcCard(root, TEST_WORKFLOWS, owner);
   const path = join(root, '.saivage/work', name);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
@@ -228,7 +237,8 @@ describe('indexed glob passes', () => {
       found: Inventory, files: string[], kept: string[], inputs: Partial<WorkGcCollectionContext> = {},
       freshInventory: () => Promise<Inventory> = () => inventory(found.projectRoot),
     ) {
-      const eligible = files.filter(path => !kept.includes(path));
+      const survivors = files.filter(path => kept.includes(path) || path.startsWith(join(workRoot(found.projectRoot), 'tmp/stash/')));
+      const eligible = files.filter(path => !survivors.includes(path));
       const checked: string[] = [];
       const stat = fs.lstatSync;
       let selecting = false;
@@ -250,7 +260,7 @@ describe('indexed glob passes', () => {
       const deleted = await collectWorkGarbage(await freshInventory(), { mode: 'delete', ...oldBefore }, context(inputs));
       expect(deleted.deleted_count).toBe(result.would_delete_count);
       expect(deleted.deleted_logical_bytes).toBe(result.would_delete_logical_bytes);
-      expect(files.filter(existsSync).sort()).toEqual([...kept].sort());
+      expect(files.filter(existsSync).sort()).toEqual(survivors.sort());
       expect(files.map(dirname).every(existsSync)).toBe(true);
     }
 
@@ -294,7 +304,8 @@ describe('indexed glob passes', () => {
       const last = indices(found.entries, entry => counted.has(entry)).at(-1)!;
       expectVisits(actual, control, indices(paths).slice(0, count === 0 ? paths.length : first + 1),
         count === 0 ? [] : indices(found.entries).slice(0, count === 51 ? last + 1 : found.entries.length));
-      const protectedPaths = [exact, ...(count === 1 ? [late] : count === 50 ? [...siblings, newer] : [])];
+      const protectedPaths = [exact, ...noise.filter(path => dirname(path) === join(w, 'tmp/stash/unrelated')),
+        ...(count === 50 ? [...siblings, newer] : [])];
       const recent = count === 50 ? [] : [newer];
       expectClassifications(actual.result, protectedPaths, recent,
         files.filter(path => !protectedPaths.includes(path) && !recent.includes(path)));
@@ -344,14 +355,15 @@ describe('indexed glob passes', () => {
       ]));
       const actual = await preview(found);
       expectVisits(actual, control, [], []);
-      expectClassifications(actual.result, [], [], files);
+      expectClassifications(actual.result, [files[0]!], [], [files[1]!]);
       await expectSelection(found, files, []);
     });
 
     it.each([49, 50])('counts %i concrete card children plus tmp without marking tmp', async count => {
-      const root = fixture(), w = workRoot(root), scope = join(w, 'cards/project');
+      const root = unfinishedFixture(), w = workRoot(root), scope = join(w, 'cards/project');
       const child = new CardService(root).create({ type: 'code', parent: 'project', title: 'Spans',
         bootstrap_content: 'brief', created_by: 'analyst' });
+      cancelOwners(root, child.id);
       const matches = Array.from({ length: count }, (_, i) => work(root, `cards/project/item-${i}/inside`));
       const unmatched = work(root, 'cards/project/tmp/unmatched');
       const noise = [work(root, `cards/${child.id}/item-0/inside`), work(root, 'tmp/stash/item-0/inside')];
@@ -429,9 +441,9 @@ describe('indexed glob passes', () => {
         const repeated = kind.startsWith('file then');
         const isFile = kind === 'file' || repeated;
         const discard = kind.includes('50');
-        const files = isFile ? [work(root, 'tmp/stash/legacy')] :
+        const files = isFile ? [work(root, 'cards/project/tmp/legacy')] :
           Array.from({ length: discard ? 50 : 49 }, (_, i) =>
-            work(root, `tmp/stash/legacy/child-${i}.dat`));
+            work(root, `cards/project/tmp/legacy/child-${i}.dat`));
         const path = isFile ? files[0]! : dirname(files[0]!);
         const observedOnly = repeated ? Array.from({ length: discard ? 50 : 49 }, (_, i) => `child-${i}.dat`) : [];
         const shadows = [join(root, 'first-directory-observation'), join(root, 'second-directory-observation')];
@@ -491,7 +503,7 @@ describe('indexed glob passes', () => {
           expect(found.entries.slice(...span.entries)).toHaveLength(observedOnly.length + shadows.length);
           expect(found.candidates.slice(...span.candidates)).toHaveLength(observedOnly.length);
         }
-        expect(control.result.would_delete_count).toBe(files.length + noise.length);
+        expect(control.result.would_delete_count).toBe(files.length + noise.filter(path => path.startsWith(join(workRoot(root), 'cards/'))).length);
         expect(fs.realpathSync(doubled(path))).toBe(path);
          const inputs = { operationalInputs: { directory: doubled(path), pattern: '*' } };
         // Independent legacy full-walk expectations: the equal file or first
@@ -774,7 +786,7 @@ describe('exact cardwork retention', () => {
     baseline(root, content);
     expect(await cardworkPreview(root)).toMatchObject({
       first_global_protection: null,
-      retained: { protected: 0 }, would_delete_count: 2,
+      retained: { protected: 1 }, would_delete_count: 1,
     });
   });
 
@@ -848,7 +860,7 @@ describe('exact cardwork retention', () => {
     if (kind === 'unknown scope')
       baseline(root, JSON.stringify({ directory: 'work:///cards/project/shell/${unknown}', pattern: '*.ts' }));
     else baseline(root, `${publicUrl()} cardwork:///project/repos/checkout`);
-    const protectedCount = kind === 'known' ? 2 : kind === 'absent' ? 3 : 0;
+    const protectedCount = kind === 'known' ? 3 : kind === 'absent' ? 4 : 1;
     expect(await cardworkPreview(root)).toMatchObject({
       observed_count: 4, opaque_entries: 1, retained: { protected: protectedCount },
       first_global_protection: null,
@@ -857,9 +869,10 @@ describe('exact cardwork retention', () => {
   });
 
   it('does not turn cross-card URLs into graph discovery or same-card paths', async () => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Linked', bootstrap_content: 'brief',
       created_by: 'analyst' });
+    cancelOwners(root, child.id);
     work(root, `cards/${child.id}/repos/checkout/selected.ts`, 'exact');
     work(root, 'cards/project/repos/checkout/selected.ts', 'x');
     work(root, 'cards/card-z/public/opaque.ts');
@@ -906,6 +919,104 @@ describe('exact cardwork retention', () => {
 });
 
 describe('work GC two-phase selection', () => {
+  function linked(root: string, title: string) {
+    const child = new CardService(root).create({ type: 'code', parent: 'project', title,
+      bootstrap_content: 'brief', created_by: 'analyst' });
+    compactWorkGcCard(root, TEST_WORKFLOWS, child.id);
+    return child.id;
+  }
+
+  function finish(cards: InstanceType<typeof CardService>, id: string, status: 'done' | 'failed' | 'blocked') {
+    cards.setStatus(id, 'running');
+    const terminal = status === 'done' ? 'DONE' : status === 'failed' ? 'FAILED' : 'BLOCKED';
+    cards.commitActivationOutcome(id, { status, summary: status, result: workflowResult(terminal, status) }, new Date().toISOString());
+  }
+
+  it('selects only done and cancelled linked work across all statuses, retaining excluded bytes in the target', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    const statuses = ['backlog', 'running', 'blocked', 'changed', 'stopped', 'failed', 'done', 'cancelled'] as const;
+    const ids = statuses.map(status => linked(root, status));
+    const removed = linked(root, 'removed');
+    cards.deleteSubtrees([removed]);
+    for (const [i, status] of statuses.entries()) {
+      const id = ids[i]!;
+      switch (status) {
+        case 'backlog': break;
+        case 'running': case 'cancelled': cards.setStatus(id, status); break;
+        case 'stopped': cards.setStatus(id, 'running'); cards.stopRunning(id); break;
+        case 'changed': finish(cards, id, 'done'); cards.setStatus(id, 'changed'); break;
+        default: finish(cards, id, status);
+      }
+    }
+    const owners = await inspectWorkGcCanonicalState(root, TEST_WORKFLOWS, () => {}, ignoreReferences);
+    for (const [i, id] of ids.entries()) expect(owners.get(id)).toEqual({
+      status: statuses[i], horizon: Date.parse('2026-10-24T00:01:00Z'),
+    });
+    const path = (id: string) => `cards/${id}/tmp/scratch`;
+    const names = [...['project', ...ids, removed, 'card-z'].map(path), 'tmp/stash/global', 'processes/global/stdout.log'];
+    const files = names.map(name => work(root, name));
+    const selected = ids.slice(-2).map(path);
+    const selectedDryRunPaths: string[] = [];
+    for (const mode of ['dry_run', 'delete'] as const) {
+      const result = await collectWorkGarbage(await inventory(root), { mode, targetBytes: 0 }, context({ selectedDryRunPaths }));
+      expect(result).toMatchObject({ observed_count: 13, observed_logical_bytes: 52,
+        first_global_protection: null, retained: { protected: 9, opaque: 2, target: 0 },
+        expected_accounted_logical_bytes_remaining: 44, accounted_target_shortfall: 44,
+        ...(mode === 'dry_run' ? { would_delete_count: 2, would_delete_logical_bytes: 8 }
+          : { deleted_count: 2, deleted_logical_bytes: 8 }) });
+      expect(selectedDryRunPaths).toEqual(selected);
+      expect(files.map(existsSync)).toEqual(names.map(name => mode === 'dry_run' || !selected.includes(name)));
+    }
+  });
+
+  it('uses the freshly reopened project after inventory rather than the done preview', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    finish(cards, 'project', 'done');
+    const candidate = work(root, 'cards/project/tmp/scratch');
+    expect((await cardworkPreview(root)).would_delete_count).toBe(1);
+    const found = await inventory(root);
+    cards.setStatus('project', 'changed');
+    expect(await collectWorkGarbage(found, { mode: 'delete' }, context())).toMatchObject({
+      deleted_count: 0, retained: { protected: 1 }, first_global_protection: null,
+    });
+    expect(existsSync(candidate)).toBe(true);
+  });
+
+  it('keeps distinct child files referenced from unfinished parent and global content', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    const child = linked(root, 'eligible');
+    cards.setStatus(child, 'cancelled');
+    const paths = ['pending', 'record', 'global', 'free'].map(name => work(root, `cards/${child}/tmp/${name}`));
+    cards.enqueueNotification('project', { id: randomUUID(), content: `tmp:///${child}/pending`, created_at: new Date().toISOString() });
+    baseline(root, `tmp:///${child}/record`);
+    const { buildGlobalAgentIngressRows } = await import('../../src/runtime/actors/conversation-session.js');
+    appendConversationBatch({ projectRoot: root }, buildGlobalAgentIngressRows('agent:analyst:global',
+      randomUUID(), `tmp:///${child}/global`, { kind: 'unavailable', reason: 'not_recorded' }));
+    await parity(root, paths, paths.slice(0, 3));
+  });
+
+  it.each(['status', 'session'] as const)('refuses damaged excluded-owner %s even with only global old files', async fault => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    const child = linked(root, 'eligible');
+    cards.setStatus(child, 'cancelled');
+    const global = work(root, 'tmp/stash/old');
+    const control = work(root, `cards/${child}/tmp/control`, 'data', 3000);
+    if (fault === 'session') unlinkSync(cardConversationVersionIndexFile(root, 'project', 'planner'));
+    else {
+      const head = JSON.parse(readFileSync(join(root, '.saivage/cards/project/card-head.json'), 'utf8'));
+      const path = join(root, '.saivage/cards/project/card-history', `${head.ordinary.entry_id}.json`);
+      const artifact = JSON.parse(readFileSync(path, 'utf8'));
+      artifact.card.lifecycle.status = 'complete';
+      writeFileSync(path, JSON.stringify(artifact));
+    }
+    for (const before of [2000, 4000]) {
+      const found = await inventory(root);
+      for (const mode of ['dry_run', 'delete'] as const)
+        await expect(collectWorkGarbage(found, { mode, before }, context())).rejects.toThrow();
+      expect([global, control].every(existsSync)).toBe(true);
+    }
+  });
+
   it.each(['empty', 'ordinary', 'no_agents'] as const)('retains the card work area without a %s compaction boundary', async kind => {
     const root = fixture(false);
     const paths = [work(root, 'cards/project/tmp/old'), work(root, 'tmp/stash/global-old')];
@@ -916,7 +1027,7 @@ describe('work GC two-phase selection', () => {
       ...TEST_WORKFLOWS, cardTypes: new Map([...TEST_WORKFLOWS.cardTypes].map(([type, workflow]) =>
         [type, { ...workflow, states: new Map() }])),
     } : TEST_WORKFLOWS;
-    await parity(root, paths, [paths[0]!], { workflows });
+    await parity(root, paths, paths, { workflows });
   });
 
   it('uses the minimum of every unique configured session and retains equality using mtime, not new ctime', async () => {
@@ -932,29 +1043,31 @@ describe('work GC two-phase selection', () => {
       work(root, 'tmp/stash/global', 'data', early + 1),
     ];
     const result = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, context());
-    expect(result).toMatchObject({ would_delete_count: 2, retained: { protected: 2 } });
+    expect(result).toMatchObject({ would_delete_count: 1, retained: { protected: 3 } });
     expect(lstatSync(paths[0]!).ctimeMs).toBeGreaterThan(early);
     const cutoff = await collectWorkGarbage(await inventory(root), { mode: 'dry_run', before: early - 1 }, context());
     expect(cutoff).toMatchObject({ would_delete_count: 0, retained: { recent: 4 } });
     const horizons = await inspectWorkGcCanonicalState(root, TEST_WORKFLOWS, () => {}, ignoreReferences);
-    expect(horizons.get('project')).toBe(early);
+    expect(horizons.get('project')).toEqual({ status: 'cancelled', horizon: early });
   });
 
-  it('keeps cross-card but not global references from a wholly horizon-retained card', async () => {
-    const root = fixture(), cards = new CardService(root);
+  it('keeps cross-card references from a wholly horizon-retained card and excludes global work', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'brief',
       created_by: 'analyst' });
+    cancelOwners(root, child.id);
     const paths = [work(root, 'cards/project/tmp/own', 'data', Date.now()),
       work(root, `cards/${child.id}/tmp/selected`), work(root, 'tmp/stash/selected'),
       work(root, `cards/${child.id}/tmp/control`)];
     baseline(root, JSON.stringify({ paths: [`work:///cards/${child.id}/tmp/selected`, 'work:///tmp/stash/selected'] }));
-    await parity(root, paths, paths.slice(0, 2));
+    await parity(root, paths, paths.slice(0, 3));
   });
 
   it('binds relative structured, prose and native addresses to their originating card', async () => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Card origin',
       bootstrap_content: 'brief', created_by: 'analyst' });
+    cancelOwners(root, child.id);
     const write = (card: string, path: string) => work(root, `cards/${card}/${path}`);
     const keep = [
       write('project', 'logs/relative.log'), write('project', 'tmp/logs/relative.log'),
@@ -997,14 +1110,15 @@ describe('work GC two-phase selection', () => {
         { pattern: `work:///cards/${child.id}/tmp/global/*.dat` },
       ]), { kind: 'unavailable', reason: 'not_recorded' },
     ));
-    await parity(root, [...keep, ...discard], keep);
+    await parity(root, [...keep, ...discard], [...keep, ...discard.slice(6)]);
   });
 
   it('composes a relative fixed matcher prefix against the resolved explicit directory', async () => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     for (let i = 0; i < 5; i++)
       cards.create({ type: 'code', parent: 'project', title: `Alias ${i}`,
         bootstrap_content: 'brief', created_by: 'analyst' });
+    cancelOwners(root, 'card-e');
     const selected = work(root, 'cards/card-e/tmp/match.log');
     const unrelated = work(root, 'cards/project/tmp/match.log');
     const fallback = work(root, 'cards/project/tmp/missing-scope.log');
@@ -1064,10 +1178,11 @@ describe('work GC two-phase selection', () => {
   });
 
   it('reads each current owner selection once and never resolves discarded current provenance or finished payloads', async () => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     work(root, 'cards/project/tmp/control');
     cards.acceptRecord('project', 'review-extra.md', 'first accepted', { kind: 'agent', agent: 'analyst' });
     cards.acceptRecord('project', 'review-extra.md', 'current accepted', { kind: 'agent', agent: 'analyst' });
+    cards.setStatus('project', 'cancelled');
     const headPath = join(root, '.saivage/cards/project/card-head.json');
     const head = JSON.parse(readFileSync(headPath, 'utf8'));
     const cardPath = join(root, '.saivage/cards/project/card-history', `${head.ordinary.entry_id}.json`);
@@ -1150,7 +1265,7 @@ describe('work GC two-phase selection', () => {
       const { result: withoutPatterns, reads: control } = await preview();
       expect(control).toEqual({ candidates: [0], entries: [] });
       expect(withoutPatterns).toMatchObject({
-        observed_count: 8, would_delete_count: 8, retained: { protected: 0 }, first_global_protection: null,
+        observed_count: 8, would_delete_count: 4, retained: { protected: 4 }, first_global_protection: null,
       });
 
       baseline(root, JSON.stringify(patterns));
@@ -1159,7 +1274,7 @@ describe('work GC two-phase selection', () => {
         directory: join(root, '.saivage/work/cards/project/tmp'), pattern: 'old-*.dat',
       }))]);
       const overlapping = await preview();
-      expect(overlapping.result).toMatchObject({ retained: { protected: 4 }, would_delete_count: 4 });
+      expect(overlapping.result).toMatchObject({ retained: { protected: 8 }, would_delete_count: 0 });
       expect(overlapping.reads.candidates).toHaveLength(control.candidates.length + 1);
       expect(overlapping.reads.entries).toHaveLength(5);
     });
@@ -1208,12 +1323,12 @@ describe('work GC two-phase selection', () => {
       expect(relative(prefix, w).split(sep)[0]).toBe('..');
       expect(fs.realpathSync(prefix)).toBe(dirname(selected));
       appendConversationBatch({ projectRoot: root }, [message(JSON.stringify({ directory, pattern: 'inward/gc05-picked-*.dat' }))]);
-      await parity(root, [selected, sibling, stash], [selected]);
+      await parity(root, [selected, sibling, stash], [selected, stash]);
     });
 
     it.each([
-      { scope: 'ancestor', directory: '.saivage', owner: 'cards/project/tmp', otherOwner: 'tmp/stash' },
-      { scope: 'work root', directory: '.saivage/work', owner: 'tmp/stash', otherOwner: 'cards/project/tmp' },
+      { scope: 'ancestor', directory: '.saivage', owner: 'cards/project/tmp', otherOwner: 'cards/project/other' },
+      { scope: 'work root', directory: '.saivage/work', owner: 'cards/project/other', otherOwner: 'cards/project/tmp' },
     ])('does not retain a match below the $scope scope', async ({ directory, owner, otherOwner }) => {
       const root = fs.realpathSync(fixture());
       const selected = work(root, `${owner}/gc05-picked-file.dat`);
@@ -1312,7 +1427,7 @@ describe('work GC two-phase selection', () => {
 
   it.each(['glob', 'grep'] as const)('treats real record %s paths as logical, not fallback scopes', async tool => {
     for (const keep of selections) {
-      const root = fixture(), invoke = boundWorkspace(root);
+      const root = unfinishedFixture(), invoke = boundWorkspace(root);
       const preview = work(root, 'cards/project/tmp/preview-evidence');
       const control = work(root, 'cards/project/tmp/control.md');
       const statusBody = 'tmp:///example/sample tmp:///project/preview-evidence';
@@ -1326,6 +1441,7 @@ describe('work GC two-phase selection', () => {
           : [expect.objectContaining({ path: 'record:///status.md?card=project', preview: statusBody })],
       } } });
       new CardService(root).acceptRecord('project', 'status.md', 'Updated current assessment.', { kind: 'agent', agent: 'planner' });
+      new CardService(root).setStatus('project', 'cancelled');
       await parity(root, [preview, control], tool === 'grep' && keep !== 'call' ? [preview] : []);
     }
   });
@@ -1687,8 +1803,9 @@ describe('work GC two-phase selection', () => {
   });
 
   it('isolates two linked cards and keeps independently paired same-line assignment groups separate', async () => {
-    const root = fixture(), child = new CardService(root).create({ type: 'code', parent: 'project',
+    const root = unfinishedFixture(), child = new CardService(root).create({ type: 'code', parent: 'project',
       title: 'scope child', bootstrap_content: 'scope brief', created_by: 'analyst' });
+    cancelOwners(root, child.id);
     const a = work(root, 'cards/project/tmp/search/one.asm');
     const b = work(root, `cards/${child.id}/tmp/search/one.asm`);
     const other = work(root, 'cards/project/tmp/other/two.txt');
@@ -1790,7 +1907,7 @@ describe('work GC two-phase selection', () => {
       work(root, `cards/project/tmp/search/formation-${i}.asm`));
     const directoryChild = work(root, 'cards/project/tmp/search/formation-dir.asm/inside');
     const small = work(root, 'cards/project/tmp/search/small.txt');
-    const capture = work(root, 'processes/active/stdout.log');
+    const capture = work(root, 'cards/project/processes/active/stdout.log');
     baseline(root, [
       'directory="tmp:///project/search", pattern="**/*formation*.asm"',
       'Keep "tmp:///project/search/formation-0.asm"',
@@ -2002,11 +2119,12 @@ describe('work GC two-phase selection', () => {
 
   it.each(['matching_first', 'nonmatching_first'] as const)(
     'deduplicates absolute workflow globs and alias scopes without merging relative inputs (%s)', async order => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     const children = [0, 1].map(index => cards.create({
       type: 'code', parent: 'project', title: `Child ${index}`, bootstrap_content: 'brief',
       created_by: 'analyst',
     }));
+    cancelOwners(root, ...children.map(child => child.id));
     const selected = ['dedup-one.bin', 'dedup-two.bin'].map(name =>
       work(root, `cards/project/tmp/shared/${name}`));
     const control = work(root, 'cards/project/tmp/shared/control');
@@ -2118,7 +2236,7 @@ describe('work GC two-phase selection', () => {
     });
 
   it('previews and deletes work beneath content administrative roots while preserving concrete artifacts and canonical bytes', async () => {
-    const root = fixture(), w = join(root, '.saivage/work'), c = join(w, 'cards/project');
+    const root = unfinishedFixture(), w = join(root, '.saivage/work'), c = join(w, 'cards/project');
     const selected = [
       'cards/project/foo/inside', 'cards/project/tmp/foo/inside',
       'cards/project/processes/proc-selected/stdout.log', 'processes/proc-selected/stderr.log',
@@ -2140,15 +2258,16 @@ describe('work GC two-phase selection', () => {
         join(c, 'processes/proc-selected'), join(w, 'processes/proc-selected'),
         join(w, 'tmp/stash/selected'), selected[5]] }),
     ].join('\n'), { kind: 'agent', agent: 'analyst' });
+    new CardService(root).setStatus('project', 'cancelled');
     const before = await canonicalBytes(root);
     const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run', before: 2000 }, context());
-    expect(preview).toMatchObject({ observed_count: 13, would_delete_count: 8, deleted_count: 0,
-      retained: { protected: 4, recent: 1 } });
+    expect(preview).toMatchObject({ observed_count: 13, would_delete_count: 4, deleted_count: 0,
+      retained: { protected: 8, recent: 1 } });
     expect([...selected, ...garbage, recent].every(existsSync)).toBe(true);
     expect(await canonicalBytes(root)).toEqual(before);
     const deleted = await collectWorkGarbage(await inventory(root), { mode: 'delete', before: 2000 }, context());
     expect(deleted.deleted_count).toBe(preview.would_delete_count);
-    expect([...selected, ...garbage, recent].filter(existsSync)).toEqual([selected[0], selected[1], selected[2], selected[5], recent]);
+    expect([...selected, ...garbage, recent].filter(existsSync)).toEqual([...selected, garbage[3], garbage[4], recent]);
     expect(garbage.map(dirname).every(existsSync)).toBe(true);
     expect(await canonicalBytes(root)).toEqual(before);
   });
@@ -2208,7 +2327,7 @@ describe('work GC two-phase selection', () => {
 
   it('still resolves administrative lexical content paths to concrete targets or unknown scope', async () => {
     const root = fixture(), w = join(root, '.saivage/work');
-    const selected = work(root, 'cards/project/foo/inside'), garbage = work(root, 'tmp/stash/control');
+    const selected = work(root, 'cards/project/foo/inside'), garbage = work(root, 'cards/project/tmp/control');
     baseline(root, JSON.stringify({ path: w }));
     const realpath = fs.realpathSync;
     const spy = jest.spyOn(fs, 'realpathSync').mockImplementation(((path: any, ...args: any[]) =>
@@ -2267,7 +2386,7 @@ describe('work GC two-phase selection', () => {
     });
 
   it.each([[8, 4, 1000], [32, 16, 4000]])('bounded scale: %i linked cards, %i segments/session, %i candidates', async (cardCount, segmentCount, candidates) => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     const linked = [cards.read('project')!];
     for (let i = 1; i < cardCount!; i++) linked.push(cards.create({ type: 'code', parent: 'project',
       title: `bounded ${i}`, bootstrap_content: 'bounded brief', created_by: 'analyst' }));
@@ -2297,6 +2416,7 @@ describe('work GC two-phase selection', () => {
         }
       }
       work(root, `cards/${card.id}/tmp/selected`);
+      cards.setStatus(card.id, 'cancelled');
     }
     for (let i = cardCount!; i < candidates!; i++) work(root, `cards/project/tmp/control-${i}`);
     const started = performance.now(), found = await inventory(root), inventoried = performance.now();
@@ -2667,6 +2787,7 @@ describe('work GC two-phase selection', () => {
     const { readCard } = await import('../../src/persistence/card-files.js');
     const fresh = createResolvedConfigAuthority({ path: join(root, '.saivage/saivage.yaml'), projectRoot: root, interpolationEnvironment: process.env }).loadEffective();
     compactWorkGcCard(root, fresh.workflows, 'project', new Date(Date.now() + 1000).toISOString());
+    new CardService(root, undefined, undefined, fresh.workflows).setStatus('project', 'cancelled');
     const bootstrap = readCardExecutions(root, 'project');
     expect(bootstrap.find(row => row.kind === 'native_started')?.binding).toEqual({ origin: 'bootstrap' });
     const starts = bootstrap.filter(row => row.kind === 'native_process_started');
@@ -2725,7 +2846,7 @@ describe('work GC two-phase selection', () => {
     expect([index, ...captures].every(existsSync)).toBe(true);
     expect(existsSync(garbage)).toBe(false);
   });
-  it('releases fully inline captures and advisory-only Webfetch stash, but retains in-card source and query selections', async () => {
+  it('excludes global inline captures and Webfetch stash and retains in-card source and query selections', async () => {
     const root = fixture(), processId = 'proc-0123456789ab';
     const captures = ['stdout', 'stderr'].map(stream => work(root, `processes/${processId}/${stream}.log`, 'output'));
     const stash = work(root, 'tmp/stash/webfetch-1-0123456789abcdef.txt', 'downloaded');
@@ -2754,7 +2875,7 @@ describe('work GC two-phase selection', () => {
       JSON.stringify({ success: true, data: webfetch })));
     baseline(root, JSON.stringify({ image: { source_path: 'tmp:///project/source%20image.png' },
       endpoint: `https://example.invalid/api/files/image?path=${encodeURIComponent('tmp:///project/query-source.png')}` }));
-    await parity(root, [...captures, stash, image, querySource, garbage], [image, querySource]);
+    await parity(root, [...captures, stash, image, querySource, garbage], [...captures, stash, image, querySource]);
   });
 
   it.each(['write', 'webfetch saved_as', 'webfetch target'] as const)(
@@ -2818,7 +2939,7 @@ describe('work GC two-phase selection', () => {
     const projected = [status === 'running' || !stdout_complete, status === 'running' || !stderr_complete];
     expect(urls.map(url => visible.includes(url))).toEqual(projected);
     const owner = area === 'global owned';
-    await parity(root, captures, owner ? captures : card ? captures.filter((_, i) => projected[i]) : [],
+    await parity(root, captures, card ? captures.filter((_, i) => projected[i]) : captures,
       owner ? { protection: { retainAll: false, capturePaths: [captures[0]!] } } : {});
   }
 
@@ -2856,12 +2977,12 @@ describe('work GC two-phase selection', () => {
     envelope.rows.at(-1).context_policy.settlement_origin = 'unsupported_tool';
     writeFileSync(segmentPath, [...lines, JSON.stringify(envelope), ''].join('\n'));
 
-    const eligible = [sibling, raw, file, unexecuted, stash, capture];
-    const paths = [fromCall, fromResult, ...eligible];
+    const eligible = [sibling, raw, file, unexecuted];
+    const paths = [fromCall, fromResult, stash, capture, ...eligible];
     const before = await canonicalBytes(root);
     expect(await collectWorkGarbage(await inventory(root), { mode: 'dry_run', before: 2000 }, context()))
       .toMatchObject({ first_global_protection: null, observed_count: paths.length,
-        retained: { protected: 2 }, would_delete_count: eligible.length, would_delete_logical_bytes: 24 });
+        retained: { protected: 4 }, would_delete_count: eligible.length, would_delete_logical_bytes: 16 });
     // Both intended protections are smaller than every eligible file, so an exchanged protection
     // cannot satisfy both the count and the byte total.
     expect(paths.every(existsSync)).toBe(true);
@@ -2932,11 +3053,11 @@ describe('work GC two-phase selection', () => {
     expect(readFileSync(opaque, 'utf8')).toBe('unknown');
   });
 
-  it('previews and freshly deletes files at or above a floor across card and global work', async () => {
+  it('previews and freshly deletes eligible files at or above a floor', async () => {
     const root = fixture();
     const small = work(root, 'cards/project/tmp/small', '123');
     const equal = work(root, 'cards/project/tmp/equal', '1234');
-    const large = work(root, 'tmp/stash/large', '12345');
+    const large = work(root, 'cards/project/tmp/large', '12345');
     const protectedPath = work(root, 'cards/project/tmp/needed', '123456');
     baseline(root, 'Keep tmp:///project/needed');
     const paths = [small, equal, large, protectedPath];
@@ -2956,7 +3077,7 @@ describe('work GC two-phase selection', () => {
   });
 
   it('zero admits empty files but still reports a supplied floor, unlike omission', async () => {
-    const root = fixture(), empty = work(root, 'tmp/stash/empty', '');
+    const root = fixture(), empty = work(root, 'cards/project/tmp/empty', '');
     const unfiltered = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, context());
     expect(unfiltered.retained).not.toHaveProperty('below_min_file_bytes');
     expect(unfiltered).toMatchObject({ observed_count: 1, observed_logical_bytes: 0,
@@ -2974,11 +3095,11 @@ describe('work GC two-phase selection', () => {
     { targetBytes: 0, remaining: 7, shortfall: 7, selected: 3, bytes: 13 },
   ])('applies mtime then path order and all filters for target $targetBytes', async ({ targetBytes, remaining, shortfall, selected, bytes }) => {
     const root = fixture();
-    const later = work(root, 'tmp/stash/a-later', '1234', 1500);
-    const first = work(root, 'tmp/stash/b-first', '1234', 1000);
-    const tied = work(root, 'tmp/stash/c-tied', '12345', 1000);
-    const small = work(root, 'tmp/stash/z-small', '123', 1500);
-    const cutoffEqual = work(root, 'tmp/stash/d-cutoff-equal', '1234', 2000);
+    const later = work(root, 'cards/project/tmp/a-later', '1234', 1500);
+    const first = work(root, 'cards/project/tmp/b-first', '1234', 1000);
+    const tied = work(root, 'cards/project/tmp/c-tied', '12345', 1000);
+    const small = work(root, 'cards/project/tmp/z-small', '123', 1500);
+    const cutoffEqual = work(root, 'cards/project/tmp/d-cutoff-equal', '1234', 2000);
     const filters = { before: 2000, targetBytes, minFileBytes: 4 };
     const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run', ...filters }, context());
     expect(preview).toMatchObject({ observed_count: 5, observed_logical_bytes: 20,
@@ -3074,7 +3195,7 @@ describe('work GC two-phase selection', () => {
   });
 
   it('retains tombstoned/unlinked work without discovering unlinked canonical namespaces', async () => {
-    const root = fixture();
+    const root = unfinishedFixture();
     const cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'bounded', bootstrap_content: 'brief',
       created_by: 'analyst' });
@@ -3082,6 +3203,7 @@ describe('work GC two-phase selection', () => {
     const unknown = work(root, 'cards/card-z/tmp/unlinked');
     const garbage = work(root, 'cards/project/tmp/garbage');
     cards.deleteSubtrees([child.id]);
+    cards.setStatus('project', 'cancelled');
     const result = await collectWorkGarbage(await inventory(root), { mode: 'delete' }, context());
     expect(result.deleted_count).toBe(1);
     expect(result.retained.opaque).toBe(2);
@@ -3151,7 +3273,7 @@ describe('work GC two-phase selection', () => {
   });
 
   it('actually deletes only old history-only attachments, preserving current old references, recent files and every canonical byte', async () => {
-    const root = fixture();
+    const root = unfinishedFixture();
     const names = ['original', 'accepted-old', 'accepted-current', 'draft', 'pending', 'card-old', 'card-current', 'older-producer', 'context-current'];
     const paths = names.map(name => work(root, `cards/project/tmp/${name}.txt`));
     const recent = work(root, 'cards/project/tmp/recent', 'recent', 3000);
@@ -3162,7 +3284,9 @@ describe('work GC two-phase selection', () => {
     cards.acceptRecord('project', 'review-extra.md', 'tmp:///project/accepted-current.txt tmp:///project/older-producer.txt', { kind: 'agent', agent: 'analyst' });
     cards.openRecord('project', 'review-extra.md');
     cards.editRecord('project', 'review-extra.md', 'tmp:///project/draft.txt');
-    cards.enqueueNotification('project', { id: randomUUID(), content: 'tmp:///project/pending.txt', created_at: '2026-10-24T00:00:00.000Z' });
+    const source = cards.create({ type: 'code', parent: 'project', title: 'Source', bootstrap_content: 'brief', created_by: 'analyst' });
+    cards.enqueueNotification(source.id, { id: randomUUID(), content: 'tmp:///project/pending.txt', created_at: '2026-10-24T00:00:00.000Z' });
+    cards.setStatus('project', 'cancelled');
     const row = message('tmp:///project/original.txt');
     appendConversationBatch({ projectRoot: root }, [row]);
     const entryId = randomUUID();
@@ -3188,7 +3312,7 @@ describe('work GC two-phase selection', () => {
   });
 
   it.each(['card', 'record', 'conversation'] as const)('never opens malformed historical %s during GC', async kind => {
-    const root = fixture(), cards = new CardService(root);
+    const root = unfinishedFixture(), cards = new CardService(root);
     const candidate = work(root, 'cards/project/tmp/garbage');
     cards.editCard('project', { title: 'historical-card-marker' });
     const historicalCard = JSON.parse(readFileSync(join(root, '.saivage/cards/project/card-head.json'), 'utf8')).ordinary.entry_id;
@@ -3196,6 +3320,7 @@ describe('work GC two-phase selection', () => {
     cards.acceptRecord('project', 'review-extra.md', 'historical-record-marker', { kind: 'agent', agent: 'analyst' });
     const historicalRecord = JSON.parse(readFileSync(cardRecordHeadFile(root, 'project', definition()), 'utf8')).accepted.entry_id;
     cards.acceptRecord('project', 'review-extra.md', 'current record', { kind: 'agent', agent: 'analyst' });
+    cards.setStatus('project', 'cancelled');
     const row = message('historical-conversation-marker');
     appendConversationBatch({ projectRoot: root }, [row]);
     const old = readCurrentConversationSegment(root, 'agent:planner:project')!;
@@ -3359,10 +3484,10 @@ describe('work GC two-phase selection', () => {
     const root = fixture();
     const capture = work(root, 'cards/project/processes/proc/stdout.log');
     const stderr = work(root, 'cards/project/processes/proc/stderr.log');
-    const active = work(root, 'processes/active/stdout.log');
-    const activeErr = work(root, 'processes/active/stderr.log');
-    const dependency = work(root, 'tmp/stash/dependency');
-    const garbage = work(root, 'tmp/stash/garbage');
+    const active = work(root, 'cards/project/processes/active/stdout.log');
+    const activeErr = work(root, 'cards/project/processes/active/stderr.log');
+    const dependency = work(root, 'cards/project/tmp/dependency');
+    const garbage = work(root, 'cards/project/tmp/garbage');
     const start: CardExecutionStart = { kind: 'invocation_started', row_id: randomUUID(), invocation_id: randomUUID(),
       card_id: 'project', timestamp: '2026-10-24T00:00:00.000Z', operation: 'shell.run', contract_version: 1,
       provider: { kind: 'builtin', name: 'shell' }, binding: { kind: 'node', activation_id: randomUUID(), node_id: 'run', ordinal: 0 },
@@ -3373,7 +3498,7 @@ describe('work GC two-phase selection', () => {
       files: [{ kind: 'capture', stream: 'stdout', path: '.saivage/work/cards/project/processes/proc/stdout.log' },
         { kind: 'capture', stream: 'stderr', path: '.saivage/work/cards/project/processes/proc/stderr.log' }] }]);
     const result = await collectWorkGarbage(await inventory(root), { mode: 'delete' }, context({
-      operationalInputs: { source_path: 'work:///tmp/stash/dependency' },
+      operationalInputs: { source_path: 'work:///cards/project/tmp/dependency' },
       protection: { retainAll: false, capturePaths: [active] },
     }));
     expect(result.deleted_count).toBe(1);
@@ -3382,7 +3507,7 @@ describe('work GC two-phase selection', () => {
   });
 
   it.each([false, true])('completed action-output authorship alone never selects captures (current body reference: %s)', async referenced => {
-    const root = fixture(), cards = new CardService(root), invocation = randomUUID(), activation = randomUUID();
+    const root = unfinishedFixture(), cards = new CardService(root), invocation = randomUUID(), activation = randomUUID();
     const processId = 'proc-123456789abc', timestamp = '2026-10-24T00:00:00.000Z';
     const files = (['stdout', 'stderr'] as const).map(stream => ({ kind: 'capture' as const, stream,
       path: `.saivage/work/cards/project/processes/${processId}/${stream}.log` }));
@@ -3403,6 +3528,7 @@ describe('work GC two-phase selection', () => {
     cards.acceptRecord('project', 'review-extra.md', content, { kind: 'action-output', operation: 'shell.run', contract_version: 1,
       provider: { kind: 'builtin', name: 'shell' }, activation_id: activation, invocation_id: invocation, node_id: 'run', ordinal: 0,
       process_id: processId, outcome: 'passed', output, leader_exit: { exit_code: 0, signal: null } });
+    cards.setStatus('project', 'cancelled');
     const before = await canonicalBytes(root);
     const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, context());
     expect(preview.would_delete_count).toBe(referenced ? 1 : 2);
