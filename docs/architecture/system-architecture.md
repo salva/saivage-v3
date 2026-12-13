@@ -176,6 +176,16 @@ the strict private v2 descriptor and fixed credential when nonempty definitions
 are configured. Without them, it does not construct a native query transport.
 Runtime composition passes one query owner through Supervisor/card execution and
 both Analyst surfaces.
+
+`tools/retrieval-provider.ts` binds `query_observed_collections` to the shared
+strict `queryObservedCollectionsInputSchema` in `contracts/observed-collections.ts`.
+The JSON Schema projection in `contracts/zod-json-schema.ts` carries field
+descriptions into the offered definition. Collection count and uniqueness,
+the UTF-8 byte cap, the hit range and both defaults travel as guidance, not
+validation keywords. Before execution, `invokeTool` in `tools/invocation.ts`
+parses arguments with the original schema and applies defaults for omitted
+fields. Retrieval checks whether the requested names are configured.
+
 Tool binding uses the existing observational result policy and caller VFS reader;
 custom configured ceilings still decide which operations exist. Oversight remains
 unchanged. The private transport is never exposed through show_config or results.

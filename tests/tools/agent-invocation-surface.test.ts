@@ -290,6 +290,8 @@ describe('named-agent inventories and composition', () => {
     expect(execution.providerOutcome.data).toMatchObject({ total_diagnostic_entries: 0, scope: 'current_segment_rows' });
     const tools = surfaceToolDefinitions(surface);
     const definition = tools.find(tool => tool.function.name === 'read_agent_session')!;
+    const query = tools.find(tool => tool.function.name === 'query_observed_collections');
+    expect(query !== undefined).toBe(agentName === 'analyst');
     expect(definition.function.description).toBe(reader.description);
     const systemPrompt = createPromptTemplateRegistry(workflows).render({ kind: 'global-agent' }, agentName, { vocabularySnippet: formatVocabularySnippet(vocabulary) });
     const content = JSON.stringify({ success: true, data: execution.providerOutcome.data });
@@ -304,6 +306,13 @@ describe('named-agent inventories and composition', () => {
       const plan = buildCandidateRequest({ candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, adapter: selectLlmProtocolAdapter(transportProtocol), capabilities: { transportProtocol, imageInput: false, toolsMode: 'native', exclusiveToolChoiceSupport: 'native', quirks: [] }, systemPrompt, providerConversation, options: { providerSessionId: 'offline-session-navigation', inputId, temperature: 0, max_tokens: 512, contract_id: 'session-navigation', contractName: 'session-navigation', terminalToolOffered: [], tools, tool_choice: 'auto' } });
       const prepared = JSON.parse(plan.request.serializedBody);
       expect(prepared.tools.find((tool: any) => (tool.function?.name ?? tool.name) === 'read_agent_session')).toEqual(transportProtocol === 'openai-chat-completions' ? definition : { type: 'function', ...definition.function });
+      const wireQuery = prepared.tools.find((tool: any) => (tool.function?.name ?? tool.name) === 'query_observed_collections');
+      if (agentName === 'analyst') {
+        expect(wireQuery).toEqual(transportProtocol === 'openai-chat-completions'
+          ? query : { type: 'function', ...query!.function });
+      } else {
+        expect(wireQuery).toBeUndefined();
+      }
       expect(JSON.stringify(prepared)).toContain(JSON.stringify(systemPrompt).slice(1, -1));
       expect(plan.request.serializedBody).toContain('current_segment_rows');
       expect(plan.request.serializedBody).toContain('diagnostic-read');

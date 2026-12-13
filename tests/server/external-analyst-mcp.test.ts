@@ -7,6 +7,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { queryObservedCollectionsInputSchema } from '../../src/contracts/index.js';
 import { startApp, type App } from '../../src/boot/app.js';
 import { AnalystDisabledError } from '../../src/runtime/runtime-api.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
@@ -480,15 +481,39 @@ it('reopens a legitimately failed root over TCP without launching work or adding
 
 it.each(['external','both'] as const)('executes observed tools through authenticated MCP in %s mode without adding an internal turn',async(mode)=>{
   const f=await fixture(mode);
+  const transcript = readConversation(f.root, 'agent:analyst:global');
   const tools=await f.client.listTools();
   expect(tools.tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['list_observed_collections','query_observed_collections']));
+  const queryTool = tools.tools.find(tool => tool.name === 'query_observed_collections')!;
+  for (const [name, field] of Object.entries(queryObservedCollectionsInputSchema.shape)) {
+    expect(field.description?.trim()).toBeTruthy();
+    expect(queryTool.inputSchema.properties?.[name]).toMatchObject({ description: field.description });
+  }
   const listed=await f.client.callTool({name:'list_observed_collections',arguments:{}});
   expect(listed).toMatchObject({isError:false,structuredContent:{result:{data:{collections:[],hits:[],coverage:{exhaustive:false}}}}});
+  for (const args of [
+    { collections: ['private-docs', 'private-docs'], query: 'private-observed-query-canary' },
+    { collections: ['private-docs'], query: 'é'.repeat(2048) + 'x' },
+  ]) {
+    await expect(f.client.callTool({ name: queryTool.name, arguments: args })).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+      message: expect.stringMatching(/^(?:MCP error -32602: )*Tool unavailable or arguments invalid\.$/),
+      data: undefined,
+    });
+  }
   const queried=await f.client.callTool({name:'query_observed_collections',arguments:{collections:['missing'],query:'private-observed-query-canary'}});
   expect(queried).toMatchObject({isError:true});
   expect(readFileSync(f.index)).toEqual(f.before);
+  expect(readConversation(f.root, 'agent:analyst:global')).toEqual(transcript);
   const receipts=new EventQueryService(f.root).queryExternalToolCalls();
-  expect(receipts).toEqual(expect.arrayContaining([expect.objectContaining({tool:'list_observed_collections',outcome:'ok'}),expect.objectContaining({tool:'query_observed_collections',outcome:'error'})]));
+  expect(receipts.map(({ tool, execution, outcome }) => [tool, execution, outcome])).toEqual([
+    ['list_observed_collections', 'executed', 'ok'],
+    ['query_observed_collections', 'rejected_before_execution', 'error'],
+    ['query_observed_collections', 'rejected_before_execution', 'error'],
+    ['query_observed_collections', 'executed', 'error'],
+  ]);
+  expect(JSON.stringify(receipts)).not.toContain('private-docs');
+  expect(JSON.stringify(receipts)).not.toContain('é');
   expect(JSON.stringify(receipts)).not.toContain('private-observed-query-canary');
   expect(JSON.stringify(receipts)).not.toContain('exhaustive');
 },60_000);

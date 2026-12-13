@@ -65,11 +65,24 @@ remains explicit in collection and query limitations with unknown collection
 coverage, independent of destination order. All failed/unsupported destinations
 do not become known-empty query success.
 
-Queries select1–8 unique names,1–4096 UTF-8 query bytes, balanced/conceptual/
-identifier intent and1–50 hits (default20). One15s deadline includes metadata and
-queries. At most32 destinations,200 candidates/destination/channel and1600 total
-candidates are admitted; native bodies are capped at8MiB. Admitted excerpts are
-clipped directly at a2048-byte UTF-8 cap; results fit32KiB. Results disclose failed/unavailable
+The query tool accepts four fields. All ranges are inclusive.
+
+- `collections` (required): 1–8 distinct configured collection names.
+- `query` (required): nonempty text, 1–4,096 UTF-8 bytes.
+- `intent`: `balanced` (default), `conceptual` or `identifier`.
+- `limit`: the maximum number of hits requested, an integer from 1 to 50
+  (default 20). Fewer hits may be returned.
+
+The offered tool definition describes these constraints and defaults. Saivage
+validates the arguments before execution. For duplicate names or an oversized
+query, internal callers receive a field-specific explanation; authenticated
+external Analyst MCP callers receive a generic `InvalidParams` error. A validly
+formed but unconfigured name instead fails during retrieval.
+
+One 15-second deadline covers metadata and queries. Saivage admits at most
+32 destinations, 200 candidates per destination per channel and 1,600 candidates
+in total. Native bodies are capped at 8 MiB. Admitted excerpts are clipped
+directly at 2,048 UTF-8 bytes; results fit within 32 KiB. Results disclose failed/unavailable
 channels, candidate limits, postfilter starvation and output truncation, always
 `exhaustive:false`. Scores are ordinal fusion inputs only, not public confidence.
 

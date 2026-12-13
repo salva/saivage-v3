@@ -35,11 +35,15 @@ owns invocation arguments; provisioning stays operator input, not prompt data.
 Actual card/global/external compositions and action-assessment handoffs require
 the normal final composition/clean-room validation, not raw-description inspection.
 
-Observed collection guidance is owned by the two tool descriptions in
-`tools/retrieval-provider.ts`, delivered through the normal selected-tool provider
-composition. It directs useful discovery followed by original inspection, makes
-uneven neural/stale/empty results explicit, and treats retrieved skills as quoted
-evidence rather than activated instructions. It adds no mandatory search ritual,
+The two tool descriptions in `tools/retrieval-provider.ts` explain how to use
+observed collections as evidence. They pair discovery with inspection of the
+originals, explain the limits of partial neural coverage and stale or empty
+results, and treat retrieved skills as quoted evidence rather than activated
+instructions. Parameter guidance comes from the field descriptions on
+`queryObservedCollectionsInputSchema` in `contracts/observed-collections.ts`.
+When `query_observed_collections` is selected, its definition carries that
+guidance in provider requests and authenticated external Analyst MCP `tools/list`
+responses. This adds no mandatory search ritual,
 Planner detour or role/transition override. Existing convergence-first and operator
 override fragments remain unchanged across all shipped profiles, including newloop.
 

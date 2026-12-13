@@ -1,19 +1,48 @@
 import { z } from 'zod';
 
+const MIN_COLLECTIONS = 1;
+const MAX_COLLECTIONS = 8;
+const MAX_QUERY_BYTES = 4096;
+const DEFAULT_INTENT = 'balanced';
+const MIN_HITS = 1;
+const MAX_HITS = 50;
+const DEFAULT_HITS = 20;
+
 export const listObservedCollectionsInputSchema = z.object({}).strict();
 export const queryObservedCollectionsInputSchema = z
   .object({
     collections: z
       .array(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/))
-      .min(1)
-      .max(8)
-      .refine((names) => new Set(names).size === names.length),
+      .min(MIN_COLLECTIONS)
+      .max(MAX_COLLECTIONS)
+      .refine(
+        (names) => new Set(names).size === names.length,
+        'Duplicate collection names. Specify each name only once.',
+      )
+      .describe(
+        `Select ${MIN_COLLECTIONS}–${MAX_COLLECTIONS} distinct configured collection names, inclusive.`,
+      ),
     query: z
       .string()
       .min(1)
-      .refine((s) => Buffer.byteLength(s) <= 4096),
-    intent: z.enum(['balanced', 'conceptual', 'identifier']).default('balanced'),
-    limit: z.number().int().min(1).max(50).default(20),
+      .refine(
+        (s) => Buffer.byteLength(s) <= MAX_QUERY_BYTES,
+        `Query exceeds ${MAX_QUERY_BYTES} UTF-8 bytes. Shorten it to fit this limit.`,
+      )
+      .describe(`Provide nonempty query text of at most ${MAX_QUERY_BYTES} UTF-8 bytes.`),
+    intent: z
+      .enum([DEFAULT_INTENT, 'conceptual', 'identifier'])
+      .default(DEFAULT_INTENT)
+      .describe(`Omit to use ${DEFAULT_INTENT}.`),
+    limit: z
+      .number()
+      .int()
+      .min(MIN_HITS)
+      .max(MAX_HITS)
+      .default(DEFAULT_HITS)
+      .describe(
+        `Maximum number of hits requested: an integer from ${MIN_HITS} to ${MAX_HITS} inclusive. Defaults to ${DEFAULT_HITS}.`,
+      ),
   })
   .strict();
 export type ObservedQuery = z.infer<typeof queryObservedCollectionsInputSchema>;
