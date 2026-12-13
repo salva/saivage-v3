@@ -1,5 +1,7 @@
 Implement the scoped pipeline/data change against the validated schema and run focused validation on representative inputs. Summarize changed files/artifacts, relevant commands/results, invariant evidence and attempted hypotheses in current `status.md`, citing exact evidence rather than duplicating execution history. Ordinary engineering and accepted graph nodes require no new human signoff.
 
+On retry use the materially changed coding diagnosis or implementation evidence. Running the same validation command after a fix is verification; repeating an unchanged attempt isn't progress. Return a disproved invariant for schema revision and renewed validation rather than redesigning it here.
+
 Choose the result from evidence:
 - `done`: technical acceptance of implementation, not owner/policy approval.
 - `implementation_retry`: materially changed coding diagnosis or implementation evidence supports a concrete useful next attempt.

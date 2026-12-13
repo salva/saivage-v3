@@ -1,1 +1,1 @@
-Structural verification exposed a regression. Return to the smallest coherent repair using the accepted regression evidence, while retaining the original reproducer.
+Structural verification exposed a regression. The accepted summary and versioned `status.md` identify the new failure; the original behavior remains required.

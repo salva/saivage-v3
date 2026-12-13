@@ -1,1 +1,1 @@
-The implementation needs another coding attempt. Use the accepted changed diagnosis or implementation evidence; do not repeat the same action unchanged and do not revise the schema unless evidence disproves it.
+Implementation still fails. The accepted summary and versioned `status.md` supply the changed coding diagnosis or implementation evidence behind another attempt.

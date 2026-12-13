@@ -1414,7 +1414,7 @@ describe('specialized production card-type flows', () => {
     // The earlier B receipts stay small. Put bounded pressure in the last
     // registered call's exact arguments so it crosses the real trigger after
     // settlement without changing the command, output, or witness checks.
-    const fullGatePressure = '# Synthetic context pressure for the registered B full gate.\n'.repeat(176);
+    const fullGatePressure = '# Synthetic context pressure for the registered B full gate.\n'.repeat(208);
     const bGates = [
       { id: 'independent-B-release', args: { command: command('release') }, stdout: '' },
       { id: 'independent-B-encoding', args: { command: command('encoding') }, stdout: '' },

@@ -84,6 +84,23 @@ ordinary tool-result context, not protected role text, automatic post-compaction
 reload or role hot reload. Custom hosts/includes and skill names/content remain
 operator-owned; source/package composition is not installed adoption.
 
+For a model-backed Analyst submission, `AnalystSession` prepares the bounded
+`analyst.project_tree` followed by `analyst.workspace_focus`. The `classic-typed`
+role gives explicit targets priority and uses the newest submission's focus for
+references like “here”. A card omitted from the tree may need an exact `get_card`
+read, not clarification. `list_cards` and `get_tree` answer different questions
+about filtered matches and branches. A genuinely ambiguous target calls for one
+question without a tool call.
+
+The default Analyst distinguishes alternatives within a known capability class
+from an unregistered tool name: the latter can produce a list of the whole bound
+inventory, not just comparable tools. A grant absent from configuration and a
+configured operation filtered out of the running surface are distinct; `show_config`
+describes saved configuration, not live bindings. Visibility alone does not
+establish admission. A successful `restart_server` request ends the exchange,
+so work ordered before it must finish first. Scheduling requires separate
+authenticated operator confirmation (`RESTART SERVER`); neither step proves restart.
+
 Shared `queue_notification` help separately names Analyst ordinary admission and
 Oversight active-check/planning-target admission. Selected grants and effect owners
 remain authoritative; enqueue is not delivery.
@@ -443,32 +460,32 @@ and baggage review. Static projection is not delivery or quality evidence.
 | Reusable method: strategy, premise testing, progressive planning, delegation, revision, alignment and finding assessment; evidence reuse, scope and authority | Always-prepared shared role, refreshed with its generated result contract at each node entry. |
 | Today's task: scope, required products, evidence responsibility and outcome distinctions | Actual current-node process host; its node text also orients the compaction summary. |
 | Accepted findings, immutable citations, outstanding obligations | One-time edge/handoff; not a second destination task. |
-| Correct the attempted result/record violations using supplied diagnostics and budget | Correction host; not indiscriminate reimplementation or a future activation's task. |
+| Rejected attempt and required-record violations | Correction host, alongside separate runtime diagnostics and remaining budget. |
 | Current selected record data | Supplier/record-context host; not indispensable init-only procedure. |
 | Parameter/output mechanics | Generated tool/result contract. |
 
-For ordinary shipped Executor correction, the correction host keeps the
-diagnostic-led result and required-record correction, conditional delivery work
-and `emit_result` submission. The prepared Executor role frames the current node
-against historical work and distinguishes completion from mere submission; the
-current node and generated contract supply its actual outcomes and gates. Runtime
-diagnostics remain separate, and earlier correction occurrences are not rewritten.
+In `classic-typed`, a correction addresses the rejected submission without
+restarting valid work. The diagnostics do not limit reassessment: new evidence
+can change the Planner's decision or the Executor's delivery, checks and status.
+On stale review the Reviewer reassesses current evidence and recreates `review.md`,
+even if the refreshed navigation cue looks identical. Each role resubmits with
+`emit_result` under the current node's contract. Earlier corrections remain history.
 Custom or materialized hosts may differ and need deliberate reconciliation of the
 selected role and correction host; source edits do not update installed hosts.
 
-The primary invocation receives the prepared role with the generated result contract
-for the current node, then the current node, card and parent-direction blocks and the
-current accepted bootstrap. That role is prepared at each node entry, not startup-only
-memory; it stays in place through the node's continuations and after compaction.
+The primary card invocation has a prepared role including the generated result
+contract, with tools bound separately. The prepared blocks are card identity,
+full current node, optional advisory parent direction, then current accepted
+bootstrap. The role and task persist through continuations and primary re-entry
+after compaction. A new node entry prepares its own role, task and contract.
 Structural activation markers are not replayed as ordinary context.
 
-Compaction summary orientation receives only the current node, card, parent-direction
-and bootstrap blocks plus the protected instruction occurrences still retained. It does
-not receive the prepared role text or its generated contract, and the summarizer's own
-instructions govern that request. A node therefore states its task scope, required
-products, evidence responsibility and outcome distinctions in its own text, which is
-sufficient task orientation for the summarizer. Reusable method is left to the prepared
-role that the primary invocation receives; a node does not restate it.
+The summarizer uses its own instructions. Its read-only orientation includes
+those card, node, optional direction and bootstrap blocks plus retained protected
+instructions, not the primary role or generated contract. This orientation is
+separate from the inherited summary and historical source ranges being summarized.
+The node itself therefore describes the task, products, evidence and outcome
+distinctions; the primary role supplies reusable method.
 Conditional record-prompt feeds may be suppressed when the observation is unchanged;
 the accepted bootstrap block is still supplied freshly at each logical operation.
 
@@ -508,6 +525,13 @@ scoped work, useful verification/current status; Reviewer owns independent
 inspection and review records; Analyst resolves requests within permitted controls;
 Oversight performs bounded diagnosis/advice or successful no-action. Neutral
 project-guidance fragments are not role implementation or global enforcement.
+
+The `classic-typed` Analyst, Executor and Reviewer hosts include conditional
+MCP guidance even when no MCP tools are bound. Selected tool help covers
+operation mechanics. Discovery, calls and server control are separate grants:
+call access alone cannot supply missing discovery. The roles distinguish stale
+identities that prevent dispatch from failures with possible effects, and warn
+against automatic replay. Neither this guidance nor a tool name grants access.
 
 In `classic-typed`, the three shared card roles rely on ordinary OS and tool
 contracts from first use. A binding requirement, concrete trust boundary or
@@ -634,8 +658,12 @@ Test diagnose is classification, not verify acceptance. On an exact stable candi
 with unchanged criteria, useful bounded independent investigation may finish before
 one consolidated owner handoff; no finding quota or expanded corpus is prescribed.
 Unsafe shared state, hangs, budget conflict or explicit owner return can curtail it.
-Node cleanup still contains direct commands at handoff. Planner routes repair
-through original direct-child owners; final combined input needs applicable
+Node cleanup still contains direct commands at handoff. In `classic-typed`, a
+revision handoff preserves findings and the immutable review URL without choosing
+a child. The Planner assesses each finding, explains rejected remedies and fixes
+its own planning or citation errors locally. It routes delegated repairs through
+responsible immediate children, sequencing shared-file edits. The final combined
+input needs applicable
 independent adjudication and all required gates, not automatic broad reruns at
 every intermediate edit or stale acceptance.
 
@@ -900,8 +928,12 @@ requirements and addresses any concrete risk. This is not a checklist for other
 advice. The other bundled Oversight prompts still call for a concrete recurring
 gap and a useful next decision.
 
-Normal advice goes through ordinary admission to the nearest eligible responsible
-Planner, who retains the decision. Healthy research, truthful red cycles and deep
+In `classic-typed`, local advice goes through ordinary admission to the nearest
+responsible nonterminal `planning_target: true` card; strategic or cross-scope
+advice goes only to the root when eligible. The Planner retains the
+decision. Oversight records unavailable recipients and needed owner choices in
+its inspectable conversation, without promising an alert. Healthy research,
+truthful red cycles and deep
 review remain legitimate; an unchanged remainder alone does not require advice.
 A check with nothing useful to add succeeds without action, and lack of observed
 handling does not make an equivalent notice worth repeating. Normal advice does not
@@ -1109,8 +1141,9 @@ legitimate completion or honest blocker/failure without child dispatch or delive
 In `classic-typed`, assessment reads actual applicable accepted records and
 substantive sources as needed and credits settled constituent acceptance on
 unchanged inputs without reopening it solely for a missing disposable log.
-Descendant DONE is a pointer, not a verdict; required deliverables, new findings,
-changed inputs and uncovered objectives remain real gaps. A known descendant
+Descendant DONE is a pointer, not a verdict. Changed inputs call for reassessing
+affected evidence; missing deliverables, unresolved findings and uncovered
+objectives remain gaps. A known descendant
 state that precludes closure is a gap in `status.md`: assessment returns
 actionable work via `replan` or reports the precise blocker if no admissible
 path remains. It neither dispatches children nor seeks review to resolve that gap.
@@ -1120,7 +1153,20 @@ current-activation approval is promotable. An earlier review of the unchanged
 objective can still support its merits, and the need for fresh approval alone
 does not reopen settled constituents. Project plan and recover can still go
 directly to `admit_review` under the whole-card conditions; assessment is not a
-prerequisite.
+prerequisite. Neither node can finish the project.
+
+The default assessment distinguishes two ways to finish a fulfilled objective
+with an eligible subtree. `complete_direct` promotes the Planner's assessment
+when current evidence covers the entire finite objective and no finding,
+continuing obligation or required independent judgment remains. `complete_reviewed`
+promotes the latest accepted project `review` result in this activation. The
+prompt calls for that result to be `approved` and still applicable, with all
+obligations resolved. Both paths export the assessment's accepted `status.md`;
+on reviewed closure it cites the immutable review URL. An earlier approval
+cannot replace a superseding revision verdict. If continuing scope requires an
+owner choice and no admissible progress remains, `blocked` identifies that
+decision and what was accomplished.
+
 Reconciled continuing work calls for `replan`, not implementation or further
 readiness polishing inside assessment; no additional review is needed merely to
 return remaining work to planning. Typed research similarly submits evidence to

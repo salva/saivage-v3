@@ -4,4 +4,6 @@ Select `coverage_passing` only when the identified coverage task is satisfied an
 
 If inspection finds only unfinished acceptance investigation and no concrete missing coverage to implement, identify the unresolved review item, why it belongs to verification, and the needed Planner assignment correction in status and the `blocked` summary. There is no no-op return-to-verify outcome; do not reinterpret `coverage_passing` as one.
 
+Keep independent findings within this assignment. Settle running checks before handoff; finish useful safe coverage on stable inputs within budget or curtail for invalid conditions, risk, limits or explicit owner return. Mark unreached cases unevaluated.
+
 Use `blocked` for genuinely unavailable required input, a concrete assignment/correction needing another owner (including an independently assigned review finding), or applicable explicit owner direction to return for reassignment. Preserve current work/effects and required status, state the real reason and needed next owner/action, then return at the supported boundary. Owner-requested return need not exhaust technically possible work; unfinished permitted investigation alone is not a blocker. A notice alone is not the return.

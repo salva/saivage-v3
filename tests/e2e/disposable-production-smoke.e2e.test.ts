@@ -909,7 +909,7 @@ describe('disposable production-composition smoke', () => {
           success: true,
         });
         expect(
-          (await analystChat(app, `Create its leaf.\n${'X'.repeat(1_708)}`, 1)).toolInvocations[0]
+          (await analystChat(app, `Create its leaf.\n${'X'.repeat(2_400)}`, 1)).toolInvocations[0]
             .result,
         ).toMatchObject({ success: true });
         const queued = await analystChat(app, 'Urgently notify the inactive leaf.', 2);
@@ -999,7 +999,7 @@ describe('disposable production-composition smoke', () => {
     // Only the first election adds weight to the Planner's interrupted settlement.
     const firstActivation = {
       ...activateChild,
-      instructions: `${activateChild.instructions}\n${'X'.repeat(5_000)}`,
+      instructions: `${activateChild.instructions}\n${' '.repeat(10_000)}X`,
     };
     const analystTools = [
       {
@@ -1631,7 +1631,7 @@ describe('disposable production-composition smoke', () => {
         if (oldPlannerCalls === 1) {
           toolCall(response, 100, 'write', {
             path: 'record:///status.md?card=project',
-            content: 'Pre-restart open planning status.',
+            content: `Pre-restart open planning status.\n${' '.repeat(7_000)}X`,
           });
           return;
         }

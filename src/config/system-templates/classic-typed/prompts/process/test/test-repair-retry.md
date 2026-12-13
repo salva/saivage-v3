@@ -1,1 +1,1 @@
-The repair still fails. Use the accepted changed diagnosis or implementation evidence for a materially informed next attempt; do not repeat the same action unchanged.
+The focused test still fails. The accepted summary and versioned `status.md` supply the changed diagnosis or implementation evidence behind another attempt.

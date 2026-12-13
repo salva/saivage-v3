@@ -1,3 +1,3 @@
-Assess the `{{cardType}}` planning card against its current accepted brief using durable cards and records, applicable evidence and accepted review findings, and delivered context. Use shared Planner policy to decide what work can advance and update `status.md` with current evidence, decisions and remaining work.
+Recover `{{cardType}}` priorities from the accepted brief, current cards and records, effects, findings and delivered context. Advance work through its owners. Update `status.md` with decisions, evidence and remaining obligations. Phase entry proves no gate passed.
 
-Select `complete_direct`, `admit_review`, `blocked` or `failed` only at the shared current-evidence boundaries. Reconstruct neither acceptance nor a completed gate from prior phase entry.
+Regardless of child count, select `complete_direct` on sufficient current evidence for the entire brief and eligible subtree with no outstanding independent obligation. If delivery and eligibility appear established but independent judgment is needed, select `admit_review`. Use `blocked` for missing necessary input with no admissible progress or `failed` for conclusive failure.

@@ -1,1 +1,1 @@
-The accepted component review requires revision. Keep its unresolved concrete findings actionable in current `status.md` with the immutable versioned `review.md` URL; assess their warranted remedies in the draft before renewed component review.
+Component review requires revision. The accepted summary and immutable versioned `review.md` identify the outstanding component findings.
