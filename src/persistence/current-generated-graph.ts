@@ -359,7 +359,10 @@ export async function inspectWorkGcCanonicalState(
     }
     owners.set(card.id, {
       status: card.lifecycle.status,
-      horizon: horizons.length === 0 || horizons.includes(null) ? null : Math.min(...(horizons as number[])),
+      horizon:
+        horizons.length === 0 || horizons.includes(null)
+          ? null
+          : Math.min(...(horizons as number[])),
     });
     progress?.increment('inspected_cards');
     await setImmediate();
