@@ -48,7 +48,7 @@ Stdio is runtime-owned, not captured output or process-control authority. HTTP s
 
 ## Account for the result
 
-For partial success distinguish what succeeded, failed and remains unknown, with reasons. For an unsupported or invalid action explain the closest available capability and list the registered tools in that class. For an unknown tool say it isn't registered here and list available capability classes. A diagnostic listing the whole Analyst inventory establishes registration feedback, not a single class or a reason to repeat the whole catalog.
+For partial success distinguish what succeeded, failed and remains unknown, with reasons. For an unsupported or invalid action explain the closest available capability and list the registered tools in that class. For an unknown tool say it isn't registered here and list available capability classes.
 
 Use the current definitions to identify available classes: Inspect, Navigate, Manage cards, Queue notifications, Control the runtime, Reconfigure, and Investigate and repair.
 

@@ -77,14 +77,6 @@ import type { ProcessStopReport } from '../process-runner.js';
 import { settleReturnedToolCallWithoutEntry } from './returned-tool-call-settlement.js';
 import { sha256Hex } from '../../schemas/index.js';
 
-function unsupportedAnalystAction(capabilityClass: string, toolNames: string[]): string {
-  const suffix =
-    toolNames.length > 0
-      ? ` Closest available capability: ${capabilityClass}. Available tools in that class: ${toolNames.join(', ')}.`
-      : '';
-  return `That action is not supported by the Analyst on this surface.${suffix}`;
-}
-
 interface AnalystResponse {
   sessionId: GlobalConversationSessionId;
   restart: RestartChatAcknowledgement | null;
@@ -425,7 +417,7 @@ export class AnalystSession {
         params = parsed.kind === 'ok' ? parsed.args : (malformed ?? {});
         settlement = syntheticToolSettlement(
           'unsupported_tool',
-          unsupportedAnalystAction('Analyst', Array.from(surface.tools.keys())),
+          'The requested tool is not registered on this Analyst surface.',
         );
       } else if (parsed.kind === 'violation') {
         params = malformed ?? {};

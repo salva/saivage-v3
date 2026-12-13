@@ -92,10 +92,14 @@ read, not clarification. `list_cards` and `get_tree` answer different questions
 about filtered matches and branches. A genuinely ambiguous target calls for one
 question without a tool call.
 
-The default Analyst distinguishes alternatives within a known capability class
-from an unregistered tool name: the latter can produce a list of the whole bound
-inventory, not just comparable tools. A grant absent from configuration and a
-configured operation filtered out of the running surface are distinct; `show_config`
+The current submission’s tool definitions determine which tools are available.
+For an unknown name, `AnalystSession` reports only that the tool is not
+registered on this surface. The default Analyst role uses the definitions to describe available
+capability classes for an unknown name, or to identify the closest capability
+and its registered tools for an unsupported or invalid action.
+
+A grant absent from configuration and a configured operation filtered out of
+the running surface are distinct; `show_config`
 describes saved configuration, not live bindings. Visibility alone does not
 establish admission. A successful `restart_server` request ends the exchange,
 so work ordered before it must finish first. Scheduling requires separate

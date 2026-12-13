@@ -449,12 +449,48 @@ describe('Analyst parsed tool invocation', () => {
     await expect(test.runtime.awaitNaturalTurnCompletion()).rejects.toThrow(outcome === 'rejected' ? 'closed tracker failure' : 'abandoned an external dependency');
   });
 
-  it('returns the registered catalog in unsupported-tool responses', async () => {
+  it.each([
+    { tool: 'deom', args: '{"value":"ok"}', params: { value: 'ok' } },
+    { tool: 'start_project', args: '{}', params: {} },
+    { tool: 'start_project', args: '{', params: {} },
+  ])('settles unregistered $tool with arguments $args before continuation', async ({ tool, args, params }) => {
     const executor = jest.fn(async () => executedToolOutcome('none', toolSucceeded('unused')));
-    const test = analyst('{}', executor, { requestedToolName: 'unknown' });
-    const response = await test.session.submit({ userContent: 'unsupported action' });
+    let history!: ReturnType<typeof readConversation>;
+    const test = analyst(args, executor, {
+      requestedToolName: tool,
+      beforeContinuation(projectRoot) {
+        history = readConversation(projectRoot, 'agent:analyst:global');
+      },
+    });
+    const response = await test.session.submit({ userContent: 'Try the requested tool.' });
     expect(executor).not.toHaveBeenCalled();
-    expect(response.toolInvocations?.[0]?.result).toMatchObject({ success: false, error: expect.stringContaining('Closest available capability: Analyst. Available tools in that class: demo.') });
+    expect(test.completeTurn).toHaveBeenCalledTimes(2);
+    const initial = test.completeTurn.mock.calls[0]![0];
+    const continuation = test.completeTurn.mock.calls[1]![0];
+    expect(initial.tools.map(definition => definition.function.name)).toEqual(['demo']);
+    expect(continuation.tools).toEqual(initial.tools);
+    expect(continuation.compiledToolContracts).toEqual(initial.compiledToolContracts);
+
+    const result = { success: false, error: 'The requested tool is not registered on this Analyst surface.' };
+    expect(response.toolInvocations).toStrictEqual([{
+      tool, params, result, sourceInputId: initial.inputId, toolCallId: 'call-1',
+    }]);
+    expect(history.unmatchedCall).toBeNull();
+    const pair = history.sourceRows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
+    const identity = { tool, tool_call_id: 'call-1' };
+    expect(pair).toMatchObject([
+      { ...identity, kind: 'tool_call', id: `${initial.inputId}:tool-call:call-1` },
+      {
+        ...identity, kind: 'tool_result', id: `${initial.inputId}:tool-result:call-1`,
+        context_policy: { settlement_origin: 'unsupported_tool', evidence: { kind: 'none' } },
+      },
+    ]);
+    expect(JSON.parse(pair[0]!.content).tool_calls).toEqual([
+      { id: 'call-1', type: 'function', function: { name: tool, arguments: args } },
+    ]);
+    expect(pair[1]!.content).toBe(canonicalJson(response.toolInvocations![0]!.result));
+    expect(continuation.providerConversation.messages.filter(row => row.kind === 'tool_result'))
+      .toMatchObject([{ ...identity, content: pair[1]!.content }]);
   });
 
   it('admits one synchronous turn owner, rejects overlap as typed busy, and never queues the loser', async () => {
