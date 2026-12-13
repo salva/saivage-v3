@@ -480,15 +480,20 @@ the source node, outcome, summary and immutable accepted-record URLs. The full c
 prelude supplies accepted facts rather than another copy of that method. For test
 `diagnose / coverage_ready`, `add-coverage / coverage_passing` and
 `repair / tests_passing` transitions to `verify`, the retained `test-to-verify`
-edge qualifies passing focused tests as applicable author/check evidence, not
-independent approval, whether they passed at diagnosis or after coverage or repair.
-The current `test-verify` node owns the remaining acceptance work. In
-`classic-typed`, immediately preceding same-card checks are one source, not a
-time limit: earlier reviewed results may establish their applicable part on
-unchanged inputs and criteria. Lost disposable output or a new activation alone
-does not require a rerun; changed dependencies, fixtures, oracle or criteria,
-current counterexamples or unknown applicability require affected investigation
-and needed checks. Explicitly required checks and deliverables remain required.
+edge carries focused test evidence, not independent approval. In `classic-typed`
+it reports what the prior node established, not that it ran a new command or
+that the pass still applies. `test-diagnose` can use reviewed results for
+unchanged behavior, tests, fixtures, oracle and criteria even on a new candidate.
+It explains the coverage and remaining work in `status.md`. `test-add-coverage`
+and `test-repair` still require focused execution.
+
+The default `test-verify` node owns acceptance on the stable integrated input.
+It uses the handoff or earlier applicable evidence by reference and finishes
+the affected suite, source/control/caller review, integration checks and other
+assigned acceptance work. Its `status.md` explains the conclusions, exact input
+and provenance, actual results, reuse and limits. A missing disposable log
+alone does not require a rerun; a pointer cannot replace required primary
+evidence. The other typed profiles retain their same-card guidance.
 
 These are source/package selections, not an update to installed or custom hosts.
 Existing authored edge occurrences remain historical; removing a future occurrence
@@ -503,6 +508,28 @@ scoped work, useful verification/current status; Reviewer owns independent
 inspection and review records; Analyst resolves requests within permitted controls;
 Oversight performs bounded diagnosis/advice or successful no-action. Neutral
 project-guidance fragments are not role implementation or global enforcement.
+
+In `classic-typed`, the three shared card roles rely on ordinary OS and tool
+contracts from first use. A binding requirement, concrete trust boundary or
+evidence of malfunction can warrant investigating a guarantee. For example,
+the Executor uses Git object IDs and inspects the actual diff for authorized
+Git work, without extra hashes to prove ordinary reads or transfers. A commit
+does not identify mutable or untracked inputs, built artifacts or what ran.
+Checking an explicitly pinned external archive against its admission digest
+serves a different purpose: it establishes the input for reuse.
+
+Reuse follows each check or claim across nodes, activations and candidate
+changes. Ordinary evidence must still support the result on matching relevant
+inputs and criteria. The Planner directs the responsible immediate child to
+the changed work, affected interactions and open criteria on the combined
+input; advisory direction cannot amend the accepted brief. The Executor
+investigates material doubts and contrary evidence, runs needed focused checks
+and completes outstanding mandatory checks, including explicit fresh runs.
+The Reviewer requests needed execution through its owner and independently
+judges the combined delivery against every assigned criterion, including
+broader or exhaustive requirements. Reusing evidence does not confer approval:
+neither Executor findings, author checks, child DONE nor an old verdict
+supplies a required first or fresh Reviewer decision.
 
 For `classic` and `classic-typed`, the separate physical
 `agents/_shared/planner.md` hosts share strategy guidance for both project
