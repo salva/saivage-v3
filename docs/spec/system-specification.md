@@ -2768,7 +2768,8 @@ optional `--discard-card` and `--card-type`; discard/type require a card target,
 and type requires discard. Controls, reset and help accept no options.
 Unknown, inapplicable, positional, missing-value, and repeated singleton inputs fail before lock or write effects, including equal repetitions and mixed separated/equals spellings.
 Server startup receives typed parsed inputs rather than argv.
-Those same inputs select both the canonical pre-lock project root and `--create-runtime` intent and the complete environment inside terminal cleanup.
+Start uses those inputs to determine `--create-runtime` intent and to select and canonicalize the project root before acquiring the lifecycle lock.
+Under the lock, environment loading runs within terminal cleanup and reuses that canonical pathname without reselecting the root, even when an explicit YAML path points outside the project.
 Selection is project root `--project-root` > `SAIVAGE_PROJECT_ROOT` > current working directory; config path `--config` > `SAIVAGE_CONFIG` > `<resolved-project-root>/.saivage/saivage.yaml`; host `--host` > `SAIVAGE_HOST` > selected config `server.host` > `0.0.0.0`; and port `--port` > `SAIVAGE_PORT` > selected config `server.port` > `8080`.
 Each chain selects its highest-precedence raw value before validating only that selected value.
 This specification is the exact owner of those four startup precedence chains; deployment procedures reference rather than redefine them.

@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { OutboundHttpEvent } from '../../src/contracts/index.js';
@@ -34,7 +34,7 @@ async function runCompositionScenario(options: {
   factoryError?: Error;
   lifecycle?: string[];
 } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'server-http-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'server-http-')));
   const terminal = createAppTerminalCoordinator();
   const initializeDispatched = deferred<void>();
   const headersRelease = deferred<void>();
@@ -70,7 +70,7 @@ async function runCompositionScenario(options: {
       if (body.method === 'notifications/initialized') return new Response(null, { status: 202 });
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: body.method === 'tools/list' ? { tools: [] } : {} }), { headers: { 'content-type': 'application/json' } });
     });
-    const environment = await loadEnvironment({ projectRoot: root, createRuntime: false }, { NODE_ENV: 'test', LOG_LEVEL: 'info' });
+    const environment = await loadEnvironment(root, {}, { NODE_ENV: 'test', LOG_LEVEL: 'info' });
     const processes = createTestProcessRunner(root);
     terminal.registerAdmissionCloser('process-admission', () => processes.processRunner.closeLaunchAdmission());
     startup = createServerServices({ processRegistry: processes.registry, processRunner: processes.processRunner, onExternalAnalystOwnerFailure(error) { throw error; }, environment, terminal, processIdentity: { pid: 42, startedAt: '2026-10-14T00:00:00.000Z' }, fatalPort: testApplicationFatalPort, onOversightOwnerFailure: error => { throw error; } }).then(

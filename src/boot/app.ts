@@ -221,7 +221,7 @@ export async function startApp(options: StartAppOptions): Promise<App> {
   let server: ServerInstance;
   let boundListener: App['boundListener'];
   try {
-    environment = await loadEnvironment(options, env);
+    environment = await loadEnvironment(projectRoot, options, env);
     assertInitializerCurrent();
     for (const warning of environment.configWarnings) console.error(formatConfigWarning(warning));
     if (

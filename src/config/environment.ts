@@ -137,10 +137,10 @@ export function resolveStartupProjectRoot(inputs: StartInputs, env: EnvironmentS
 }
 
 export async function loadEnvironment(
-  inputs: StartInputs,
+  projectRoot: string,
+  inputs: Omit<StartInputs, 'projectRoot' | 'createRuntime'>,
   env: EnvironmentSource,
 ): Promise<Environment> {
-  const projectRoot = resolveStartupProjectRoot(inputs, env);
   const selectedConfig =
     inputs.config ?? env['SAIVAGE_CONFIG'] ?? `${projectRoot}/.saivage/saivage.yaml`;
   const configPath = resolve(selectedConfig);

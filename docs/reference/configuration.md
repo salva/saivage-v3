@@ -286,7 +286,7 @@ bundled template values are listed separately from defaults.
 | Cross-field semantics, prompts, graph, tool scope | [`compileProjectWorkflows`](https://github.com/salva/saivage-v3/blob/HEAD/src/runtime/card-process/card-process-config.ts) |
 | Candidate capabilities/model resolution | [`Provider`](https://github.com/salva/saivage-v3/blob/HEAD/src/agents/provider.ts), [capability merge](https://github.com/salva/saivage-v3/blob/HEAD/src/agents/provider-capabilities.ts) |
 | Live model/tool capacity binding | `bindRuntimeWorkflows` in the workflow compiler |
-| Startup selection | [`loadEnvironment`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/environment.ts), [`parseCommand`](https://github.com/salva/saivage-v3/blob/HEAD/src/cli.ts), [Analyst startup](https://github.com/salva/saivage-v3/blob/HEAD/src/config/analyst-mode.ts) |
+| Startup selection | [`parseCommand`](https://github.com/salva/saivage-v3/blob/HEAD/src/cli.ts) parses CLI inputs. [`startApp`](https://github.com/salva/saivage-v3/blob/HEAD/src/boot/app.ts) calls [`resolveStartupProjectRoot`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/environment.ts) before locking, then passes that root to [`loadEnvironment`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/environment.ts) under the lock. See also [Analyst startup](https://github.com/salva/saivage-v3/blob/HEAD/src/config/analyst-mode.ts). |
 
 Default path is `<project>/.saivage/saivage.yaml`. Ordinary string values expand
 `${ENV_VAR}` from the captured startup environment. Missing variables substitute
@@ -309,7 +309,7 @@ release; this does not establish safe adoption of retained state.
 
 | Command | Project root | YAML / control authority |
 | --- | --- | --- |
-| `start` | `--project-root` → `SAIVAGE_PROJECT_ROOT` → cwd, canonicalized | `--config` → `SAIVAGE_CONFIG` → selected root's `.saivage/saivage.yaml` |
+| `start` | `--project-root` → `SAIVAGE_PROJECT_ROOT` → cwd, canonicalized before locking | `--config` → `SAIVAGE_CONFIG` → `<resolved-project-root>/.saivage/saivage.yaml`. Explicit relative paths resolve from cwd, not the selected root. An explicit path does not change the root. |
 | `init`, `reset`, `repair` | Exact cwd, canonicalized; no ancestor search | That root's `.saivage/saivage.yaml`, with the invoking process's interpolation environment; Start root/config selectors do not apply |
 | `status`, `pause`, `resume`, `stop`, `restart_server` | Nearest ancestor of cwd, including cwd, containing `.saivage/saivage.yaml` (`findProjectRoot`) | Only the selected project's verified live lock endpoint/auth; never endpoint rediscovery from YAML, flags, environment or defaults |
 | `gc-work` | Same ancestor search, canonicalized | Live: published endpoint/auth only, without `--list-files`. Missing lock only: interactive offline exclusion and that root's canonical YAML with process interpolation environment |

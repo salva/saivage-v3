@@ -7,15 +7,19 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { startApp, type App } from '../../src/boot/app.js';
+import { readRuntimeLockStatus } from '../../src/runtime/lock.js';
+import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
 import { publishTestProjectRuntime as publishInitialProjectRuntime } from '../helpers/initial-project-fixture.js';
 import { CardService } from '../../src/cards/card-service.js';
 import {
@@ -781,6 +785,69 @@ describe('application startup generated-state admission', () => {
     expect(existsSync(saivageCardsRoot(root))).toBe(true);
     expect(existsSync(join(shadowedRoot, '.saivage'))).toBe(false);
   });
+
+  it.each(['default', 'explicit'])(
+    'keeps the locked root when the alias is retargeted with %s YAML',
+    async (selection) => {
+      const a = realpathSync(projectRoot());
+      const b = realpathSync(projectRoot());
+      const configA = join(a, '.saivage', 'saivage.yaml');
+      const configB = join(b, '.saivage', 'saivage.yaml');
+      for (const [path, port] of [[configA, 8123], [configB, 8124]] as const) {
+        const config = structuredClone(TEST_SAIVAGE_CONFIG);
+        config.server.port = port;
+        replaceConfigYaml(path, config);
+      }
+      const directory = mkdtempSync(join(tmpdir(), 'saivage-app-alias-'));
+      roots.push(directory);
+      const alias = join(directory, 'project');
+      symlinkSync(a, alias, 'dir');
+
+      let lockedBeforeRetarget = false;
+      const { createContainerScope } = ManagedProcessGroupRegistry.prototype;
+      jest.spyOn(ManagedProcessGroupRegistry.prototype, 'createContainerScope')
+        .mockImplementationOnce(function (this: ManagedProcessGroupRegistry, parent, label) {
+          const scope = createContainerScope.call(this, parent, label);
+          if (label === 'initial-project') {
+            lockedBeforeRetarget = readRuntimeLockStatus(a).kind === 'live';
+            unlinkSync(alias);
+            symlinkSync(b, alias, 'dir');
+          }
+          return scope;
+        });
+
+      const explicit = selection === 'explicit';
+      const app = await startApp({
+        createRuntime: true,
+        host: '127.0.0.1',
+        port: '0',
+        ...(explicit
+          ? {
+              config: relative(process.cwd(), configB),
+              env: { NODE_ENV: 'test', SAIVAGE_PROJECT_ROOT: alias, SAIVAGE_CONFIG: configA },
+            }
+          : { projectRoot: alias, env: { NODE_ENV: 'test' } }),
+      });
+      apps.push(app);
+      expect(lockedBeforeRetarget).toBe(true);
+      expect(realpathSync(alias)).toBe(b);
+      expect(app.environment.configAuthority.path).toBe(explicit ? configB : configA);
+      expect(app.environment.config.server.port).toBe(explicit ? 8124 : 8123);
+      expect(app.environment.projectRoot).toBe(a);
+      expect(app.server.runtimeApplication.cardStore.projectRoot).toBe(a);
+      expect(app.server.runtimeApplication.processRunner.projectRoot).toBe(a);
+      expect(existsSync(cardHeadFile(a, 'project'))).toBe(true);
+      expect(existsSync(cardHeadFile(b, 'project'))).toBe(false);
+      expect(readRuntimeLockStatus(a)).toMatchObject({
+        kind: 'live',
+        record: { control_endpoint: { origin: `http://127.0.0.1:${app.boundListener.port}` } },
+      });
+      expect(readRuntimeLockStatus(b).kind).toBe('missing');
+      apps.pop();
+      await app.stop();
+      expect(readRuntimeLockStatus(a).kind).toBe('missing');
+    },
+  );
 
   it('boots a newly published runtime with the explicit specialized compiled authority', async () => {
     const root = projectRoot();

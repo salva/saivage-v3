@@ -310,9 +310,16 @@ passes typed `StartInputs`; boot does not reparse argv. Root precedence is CLI,
 environment, cwd; config is CLI, environment, selected-root default; host/port are
 CLI, environment, YAML, defaults. Each chain selects the raw source before
 validating it. Token, log level and Node environment remain environment-owned.
-`boot/app.ts::startApp` creates the terminal coordinator and acquires exclusion
-before environment and generated effects,
-narrows the lock to immutable `{pid,startedAt}` and injects it. A post-listen TCP
+`boot/app.ts::startApp` calls `resolveStartupProjectRoot`, creates the terminal
+coordinator and acquires bound lifecycle exclusion before environment loading
+or generated-state effects. Boot narrows the lock to immutable `{pid,startedAt}`
+for injection. Under exclusion, boot passes the canonical pathname
+to `loadEnvironment(projectRoot, options, env)` without reselecting the root.
+The loader uses it for the default YAML path and workflow compilation, and
+`createServerServices` receives it through `environment.projectRoot`. An explicit
+YAML path changes only which file is loaded, not the project root.
+
+A post-listen TCP
 observation supplies the announced bound address, not delegation authority or proof
 of reachability; lock endpoint publication is separate.
 
