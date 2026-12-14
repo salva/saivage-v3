@@ -566,6 +566,24 @@ Malformed card routes make no detail request and share typed **Card not found**.
   logical history; duplicate pending requests are inert. Explicit participant
   choices use ordinary push and remain in both histories. Failed replacement
   leaves the real empty facet in history and projects no uncommitted destination.
+- On `/files`, only a single `root=output` selects Output; otherwise the
+  effective root is Metadata. A single `preview=source` bypasses root
+  correction and opens content directly without listing a directory.
+  For browsing, a single nonempty `path` selects Output for `.saivage/work`
+  and its slash descendants, and Metadata for `.saivage` and its other slash
+  descendants (including `.saivage/workshop`).
+- On direct loads and subsequent navigation, including query-only changes,
+  the router corrects a conflicting effective root before committing the visit.
+  The corrected query contains only `root` and the exact `path` as parsed by
+  the router, without further decoding or normalization. Matching roots and
+  unclassified paths (including missing, empty or repeated values) leave the
+  URL unchanged.
+- Correction counts as one Files visit, not an intermediate stop in either
+  history. A push adds one browser entry; a replacement or initial load adds
+  no extra entry. After opening `work` from Metadata at `.saivage`, one browser
+  Back returns to Metadata and Forward restores Output at `.saivage/work`.
+  Independently, Analyst Back (`navigate_back`) from that newly opened Output
+  visit restores Metadata in one step using the workspace stack.
 - Workspace navigation intents keep singular target kinds: `card` → card
   cockpit; `transcript` → exact session reader; `process`/`process_list` →
   System Processes; `agent_session_list` → **System > Agent sessions**

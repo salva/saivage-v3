@@ -2450,9 +2450,14 @@ and `GET /api/debug/errors`; the store stamps browser receipt time only on accep
 success, including an empty response. Doctor manual, MCP no polling, Events
 explicit refresh/pages.
 
-Files owns route selection/listing/preview lifetime separately; reconnect joins pending
-route resolution, then represented listing/preview, never default-root replacement.
-Listing age 30 s resets only accepted listing, not preview or callback time. Lexical and
+The operator router alone corrects Files root mismatches before navigation commits,
+including on query-only changes. Source previews bypass correction. The mounted
+`FilesView` resolves the committed path and cancels superseded resolutions.
+The Files store tracks each root's listing, error and age separately from preview
+state. Reconnect joins a pending route resolution if one exists. Otherwise it
+refreshes the represented listing and any still-selected preview, or just the
+source preview, without replacing the route with a default root. Only an
+accepted listing resets its 30 s age timer, not a preview or callback. Lexical and
 resolved privacy/card reservation precedes generic stat/content; exact ENOENT alone
 is absence and indeterminate classifier fails closed. Card aliases never fall through.
 Selected-config aliases use effective projection; another protected default YAML

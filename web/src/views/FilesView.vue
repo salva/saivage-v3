@@ -98,10 +98,9 @@ import PanelHeader from '../components/ui/PanelHeader.vue';
 import SelectableRow from '../components/ui/SelectableRow.vue';
 import StatusBanner from '../components/ui/StatusBanner.vue';
 import ViewState from '../components/ui/ViewState.vue';
+import { effectiveFileRoot, isSourcePreview, type FileRoot } from '../router/files-route';
 import type { FileEntry } from '../api/types';
 import type { Tone } from '../utils/status';
-
-type FileRoot = 'meta' | 'output';
 
 const route = useRoute();
 const imagePath = ref('');
@@ -118,8 +117,8 @@ const {
   viewerError, viewerState, unauthorized,
 } = storeToRefs(fileStore);
 
-const activeRoot = computed<FileRoot>(() => route.query.root === 'output' ? 'output' : 'meta');
-const sourcePreview = computed(() => route.query.preview === 'source');
+const activeRoot = computed(() => effectiveFileRoot(route.query));
+const sourcePreview = computed(() => isSourcePreview(route.query));
 watch([viewedFilePath, () => route.fullPath], () => { imagePath.value = ''; });
 const activeRootPath = computed(() => activeRoot.value === 'meta' ? '.saivage' : '.saivage/work');
 const activeRootLabel = computed(() => activeRoot.value === 'meta' ? 'Metadata' : 'Output');
@@ -192,12 +191,6 @@ function parentPath(path: string): string {
   const normalized = path.replace(/\/+$/, '');
   const index = normalized.lastIndexOf('/');
   return index > 0 ? normalized.slice(0, index) : normalized;
-}
-
-function rootForPath(path: string): FileRoot | null {
-  if (path === '.saivage/work' || path.startsWith('.saivage/work/')) return 'output';
-  if (path === '.saivage' || path.startsWith('.saivage/')) return 'meta';
-  return null;
 }
 
 function canonicalPathForRoot(rootName: FileRoot, queryPath: unknown): string {
@@ -273,11 +266,6 @@ async function applyQueryPath(operation: RouteResolution, rootName: FileRoot, pa
   if (source) {
     fileStore.clearViewedFile();
     await fileStore.fetchFileContent(path);
-    return;
-  }
-  const pathRoot = rootForPath(path);
-  if (pathRoot && pathRoot !== rootName) {
-    if (isCurrent()) await router.push({ name: 'files', query: { root: pathRoot, path } });
     return;
   }
   const browse = rootName === 'meta' ? fileStore.navigateMeta : fileStore.navigateOutput;

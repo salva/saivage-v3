@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach, onTestFinished } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
-import { createPinia } from 'pinia';
-import { createRouter, createWebHistory } from 'vue-router';
+import { createPinia, disposePinia } from 'pinia';
+import { createMemoryHistory } from 'vue-router';
+import { createOperatorRouter } from '../router';
+import { useWorkspaceRouteStore } from '../stores/workspaceRoute';
 import FilesView from '../views/FilesView.vue';
 import { useFileStore } from '../stores/files';
 import type { FileContent, FilesListResponse } from '../api/types';
@@ -63,13 +65,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function makeRouter() {
-  return createRouter({
-    history: createWebHistory(),
-    routes: [{ path: '/files', name: 'files', component: FilesView }],
-  });
-}
-
 async function mountFilesView(opts?: {
   initialRoute?: string;
   listFilesImpl?: (path?: string) => Promise<FilesListResponse>;
@@ -86,15 +81,27 @@ async function mountFilesView(opts?: {
   const pinia = createPinia();
   const fileStore = useFileStore(pinia);
   opts?.configureStore?.(fileStore);
-  const router = makeRouter();
+  const router = createOperatorRouter(createMemoryHistory());
+  const visits: string[] = [];
+  const stopObserving = router.afterEach((to, _from, failure) => {
+    if (!failure) visits.push(to.fullPath);
+  });
   await router.push(opts?.initialRoute ?? '/files');
   await router.isReady();
+  const readyRoute = router.currentRoute.value;
+  const workspace = useWorkspaceRouteStore(pinia);
+  workspace.registerRouterListener(router);
 
   const wrapper = mount(FilesView, {
     global: { plugins: [pinia, router], config: { errorHandler: opts?.errorHandler } },
   });
+  onTestFinished(() => {
+    if (!wrapper.vm.$.isUnmounted) wrapper.unmount();
+    stopObserving();
+    disposePinia(pinia);
+  });
   await flushPromises();
-  return { wrapper, router, fileStore };
+  return { wrapper, router, fileStore, readyRoute, workspace, visits };
 }
 
 describe('FilesView', () => {
@@ -598,17 +605,153 @@ describe('FilesView', () => {
     wrapper.unmount();
   });
 
-  it.each([
-    ['.saivage/work', 'output'],
-    ['.saivage/work/logs/output.txt', 'output'],
-    ['.saivage/logs/app.jsonl', 'meta'],
-  ])('selects the canonical root for deep link %s', async (path, expectedRoot) => {
-    const { wrapper, router } = await mountFilesView({
-      initialRoute: `/files?root=meta&path=${encodeURIComponent(path)}`,
+  it.each(['browser', 'workspace'])('restores Metadata with one %s Back after clicking work', async (back) => {
+    const meta = '/files?root=meta&path=.saivage';
+    const output = '/files?root=output&path=.saivage/work';
+    const { wrapper, router, workspace, visits, fileStore } = await mountFilesView({
+      initialRoute: meta,
+      listFilesImpl: async (path) => {
+        if (path === '.saivage/work') return mockOutputRootFiles;
+        if (path !== '.saivage') throw new Error(`Unexpected listing: ${path}`);
+        return {
+          path,
+          files: [
+            ...mockMetaRootFiles.files,
+            { name: 'work', path: '.saivage/work', type: 'directory', modifiedAt: '2025-06-01T00:00:00Z' },
+          ],
+        };
+      },
     });
+    const browseOutput = vi.spyOn(fileStore, 'navigateOutput');
+    function expectListing(root: 'meta' | 'output') {
+      const isMeta = root === 'meta';
+      const path = isMeta ? '.saivage' : '.saivage/work';
+      expect(router.currentRoute.value.fullPath).toBe(isMeta ? meta : output);
+      expect(workspace.current).toEqual({
+        view: 'files', routeName: 'files', entityId: path, refinement: { root, path },
+      });
+      expect(wrapper.get('.pill[aria-pressed="true"]').text()).toBe(isMeta ? 'Metadata' : 'Output');
+      expect(wrapper.findAll('.entry-name').map(entry => entry.text())).toEqual(
+        isMeta ? ['cards', 'plan.json', 'work'] : ['logs', 'output.txt'],
+      );
+    }
 
-    expect(router.currentRoute.value.query).toEqual({ root: expectedRoot, path });
-    wrapper.unmount();
+    expectListing('meta');
+    const work = wrapper.findAll('.file-entry').find(row => row.get('.entry-name').text() === 'work');
+    await work!.trigger('click');
+    await flushPromises();
+    expect.soft(visits).toEqual([meta, output]);
+    expectListing('output');
+    expect(browseOutput).toHaveBeenCalledOnce();
+    expect(browseOutput).toHaveBeenCalledWith('.saivage/work');
+    expect(vi.mocked(listFiles).mock.calls.map(([path]) => path)).toEqual(['.saivage', '.saivage/work']);
+
+    if (back === 'browser') router.back();
+    else workspace.apply({ intent: 'navigate_back' });
+    await flushPromises();
+    expect(visits).toEqual([meta, output, meta]);
+    expectListing('meta');
+
+    if (back === 'browser') {
+      router.forward();
+      await flushPromises();
+      expect(visits).toEqual([meta, output, meta, output]);
+      expectListing('output');
+      expect(browseOutput).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(listFiles).mock.calls.map(([path]) => path)).toEqual([
+        '.saivage', '.saivage/work', '.saivage', '.saivage/work',
+      ]);
+    }
+  });
+
+  it.each([
+    ['/files?root=meta&path=.saivage%2Fwork', '.saivage/work'],
+    ['/files?path=.saivage%2Fwork%2Flogs', '.saivage/work/logs'],
+  ])('corrects %s by readiness without creating a logical Back entry', async (initialRoute, path) => {
+    const { router, readyRoute, visits, workspace } = await mountFilesView({ initialRoute });
+    const expected = `/files?root=output&path=${path}`;
+    expect(readyRoute.fullPath).toBe(expected);
+    expect(visits).toEqual([expected]);
+    expect(listFiles).toHaveBeenCalledOnce();
+    expect(listFiles).toHaveBeenCalledWith(path, expect.any(AbortSignal));
+    const replace = vi.spyOn(router, 'replace');
+    workspace.apply({ intent: 'navigate_back' });
+    await flushPromises();
+    expect(replace).not.toHaveBeenCalled();
+    expect(visits).toEqual([expected]);
+    expect(workspace.current.refinement).toEqual({ root: 'output', path });
+  });
+
+  it('corrects a same-record replace to Metadata without inserting another browser entry', async () => {
+    const { router, visits, wrapper, fileStore } = await mountFilesView();
+    await router.push('/files?root=output');
+    await flushPromises();
+    await router.replace('/files?root=output&path=.saivage%2Fworkshop');
+    await flushPromises();
+    const expected = ['/files', '/files?root=output', '/files?root=meta&path=.saivage/workshop'];
+    expect(visits).toEqual(expected);
+    expect(fileStore.metaPath).toBe('.saivage/workshop');
+    expect(wrapper.get('.pill[aria-pressed="true"]').text()).toBe('Metadata');
+    expect(listFiles).toHaveBeenLastCalledWith('.saivage/workshop', expect.any(AbortSignal));
+    router.back();
+    await flushPromises();
+    expect(visits).toEqual([...expected, '/files']);
+    expect(router.currentRoute.value.fullPath).toBe('/files');
+    expect(wrapper.get('.file-list').text()).toContain('plan.json');
+  });
+
+  it.each(['#', '?', '+', '%23'])('preserves literal filename data %s through correction and preview', async (literal) => {
+    const parent = '.saivage/work/logs';
+    const name = `result${literal}.json`;
+    const path = `${parent}/${name}`;
+    vi.mocked(getFileContent).mockResolvedValue({ ...jsonContent, path });
+    const { readyRoute, visits, fileStore } = await mountFilesView({
+      initialRoute: `/files?root=meta&path=${encodeURIComponent(path)}`,
+      listFilesImpl: async (requested) => {
+        if (requested === path) {
+          throw new OperatorApiError('files.list', 400, { error: 'ValidationError', message: 'Path is not a directory', issues: [] });
+        }
+        return { path: parent, files: [{ name, path, type: 'file', size: 2048, modifiedAt: '2025-06-01T12:00:00Z' }] };
+      },
+    });
+    expect(readyRoute.query).toEqual({ root: 'output', path });
+    expect(readyRoute.hash).toBe('');
+    expect(visits).toEqual([readyRoute.fullPath]);
+    expect(vi.mocked(listFiles).mock.calls.map(([requested]) => requested)).toEqual([path, parent]);
+    expect(getFileContent).toHaveBeenCalledOnce();
+    expect(getFileContent).toHaveBeenCalledWith(path, expect.any(AbortSignal));
+    expect(fileStore.viewedFilePath).toBe(path);
+  });
+
+  it('keeps a conflicting work source preview unchanged and reads only content', async () => {
+    const path = '.saivage/work/output.txt';
+    const initialRoute = `/files?root=meta&preview=source&path=${encodeURIComponent(path)}#source`;
+    vi.mocked(getFileContent).mockResolvedValue({ ...jsonContent, path });
+    const { readyRoute, visits, wrapper } = await mountFilesView({ initialRoute });
+    expect(readyRoute.query).toEqual({ root: 'meta', preview: 'source', path });
+    expect(visits).toEqual([initialRoute]);
+    expect(wrapper.find('[data-testid="files-source-preview"]').exists()).toBe(true);
+    expect(listFiles).not.toHaveBeenCalled();
+    expect(getFileContent).toHaveBeenCalledOnce();
+    expect(getFileContent).toHaveBeenCalledWith(path, expect.any(AbortSignal));
+  });
+
+  it.each([
+    ['/files', 'Metadata', '.saivage'],
+    ['/files?root=output', 'Output', '.saivage/work'],
+    ['/files?root=output&path=', 'Output', '.saivage/work'],
+    ['/files?path', 'Metadata', '.saivage'],
+    ['/files?path=.saivage/work&path=.saivage/cards', 'Metadata', '.saivage'],
+    ['/files?path=.saivage/logs&extra=keep#here', 'Metadata', '.saivage/logs'],
+    ['/files?root=output&root=meta&path=.saivage', 'Metadata', '.saivage'],
+    ['/files?root=output&path=record%3A%2F%2F%2Fstatus.md&extra=keep#here', 'Output', 'record:///status.md'],
+  ])('leaves %s unchanged and uses its effective listing root', async (initialRoute, root, path) => {
+    const { wrapper, visits, readyRoute } = await mountFilesView({ initialRoute });
+    expect(readyRoute.fullPath).toBe(initialRoute);
+    expect(visits).toEqual([initialRoute]);
+    expect(wrapper.get('.pill[aria-pressed="true"]').text()).toBe(root);
+    expect(listFiles).toHaveBeenCalledOnce();
+    expect(listFiles).toHaveBeenCalledWith(path, expect.any(AbortSignal));
   });
 
   it('shows viewer state when file preview is blocked', async () => {

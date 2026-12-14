@@ -71,6 +71,37 @@ async function reconnect(page: Page) {
   await expect(page.getByTestId('strip-socket')).toHaveText('Connected');
 }
 
+test('opening work from Metadata takes one browser Back and Forward between Files roots', async ({ page }) => {
+  const f = await fixture(page);
+  f.directories.set(meta, {
+    status: 200,
+    body: { path: meta, files: [{ name: 'work', path: output, type: 'directory', modifiedAt }] },
+  });
+  f.directories.set(output, listing(output, [`${output}/output.txt`]));
+  const metadataUrl = '/files?root=meta&path=.saivage';
+  const work = page.getByTestId('files-list').getByText('work', { exact: true });
+  async function expectMetadata() {
+    await expect(page).toHaveURL(metadataUrl);
+    await expect(page.getByRole('button', { name: 'Metadata', pressed: true })).toBeVisible();
+    await expect(work).toBeVisible();
+  }
+  async function expectOutput() {
+    await expect(page).toHaveURL('/files?root=output&path=.saivage/work');
+    await expect(page.getByRole('button', { name: 'Output', pressed: true })).toBeVisible();
+    await expect(page.getByTestId('files-list').getByText('output.txt', { exact: true })).toBeVisible();
+  }
+
+  await waitForRuntimePair(page, () => page.goto(metadataUrl));
+  await expectMetadata();
+  await work.click();
+  await expectOutput();
+  await page.goBack();
+  await expectMetadata();
+  await page.goForward();
+  await expectOutput();
+  expect(f.rest.unknown).toEqual([]);
+});
+
 test('preview and elapsed age do not observe changed directory entries; manual and reconnect reads do', async ({ page }) => {
   await page.clock.install();
   const f = await fixture(page);
