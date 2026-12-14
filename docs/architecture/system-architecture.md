@@ -1404,9 +1404,24 @@ replacement. No old call/result is reconstructed from child status or replayed.
 
 ### Stop, application close and cancellation
 
-Result/cancel compete for one terminal winner. Cancel claims exact active suffix,
-preserves already-done descendants, publishes deepest-first and joins cached
-settlement. Controlled interruption preserves parked calls and known evidence for
+Result, cancellation and interruption compete for one terminal winner.
+`cancelOwnedOrStored` checks the whole active suffix before claiming any winner
+or moving leases to settling. One failure boundary covers that claim, preparation
+of all processors before any abort, and the awaited deepest-first settlement loop.
+`settleCancellation` memoizes each owner's promise so concurrent callers can join
+it. It joins the processor, returns native source when configured, freshly lists
+children and cancels eligible stored descendants before publishing the owner's
+status and releasing it. Authority checks fence continuation across awaits.
+
+An ordinary failure after claim starts `beginHalt('runtime_failure')` only for
+the same installed Run without an existing halt. A conflict or stored-only
+failure does not trigger it. The live status publisher retains its own
+`publication_failure` halt. Cancellation rethrows without awaiting halt: the
+halt may itself need to join the processor making the call. It interrupts
+admitted and settling child leases and rejects remaining owner settlements
+before joins, so a parent cannot stay waiting for natural child delivery.
+
+Controlled interruption preserves parked calls and known evidence for
 truthful no-continuation settlement. App teardown directly disposes/freeze-joins;
 it can take over that same settlement, never revive work.
 

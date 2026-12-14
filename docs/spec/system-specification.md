@@ -2366,7 +2366,7 @@ field. It alone coordinates structure, current card, run identity/status,
 status-derived intervention readiness, Pause, terminal winners and halt. Status
 is internal uninitialized until startup succeeds; there is no second readiness flag.
 Each plain `CardActivationOwner` has phase
-`prepared_root|child_admission|active|settling` and winner `open|result|cancel`.
+`prepared_root|child_admission|active|settling` and winner `open|result|cancel|interrupt`.
 One nullable halt freezes exact owners, one shared `RuntimeStoppedInterruption`
 and promise. CardProcess remains a micro-actor; direct Conversation LLM is a
 provider/tool state machine without BaseActor/event queue/lifecycle settlement.
@@ -2455,7 +2455,7 @@ The installed runtime's exact live-card map is the only resolver for running can
 If a target or cancellable descendant is live, the request routes to those exact actors.
 A running card with missing or duplicate live ownership is impossible and fails fast; no direct write fallback exists.
 
-The supervisor synchronously claims cancellation versus result on the exact owner suffix before outward work.
+The Supervisor synchronously claims cancellation only if every owner in the exact live suffix is active with an open winner and every corresponding parent lease is admitted. A result or interruption claim conflicts with cancellation.
 Cancellation remains a distinct publication authority, publishes deepest-first, preserves done descendants, settles once, and removes ownership only through the checked one-map transition.
 
 Cancellation has its own status rule: every status except done and cancelled is cancellable.
@@ -2464,6 +2464,10 @@ Planner cancellation checks immediate-child identity and delegates owner-first t
 Analyst cancellation rejects the root and preflights the complete requested subtree; any done or cancelled member rejects the entire request before cancellation, and the operation may reach the runtime port while running/pausing/paused.
 Supervisor remains the lifecycle owner: it claims active suffixes, publishes deepest-first, skips and preserves noncancellable stored descendants, rejects a noncancellable requested stored target, and fails on durable running state without an owner.
 Direct domain cancellation is for verified nonrunning/stopped work under lifecycle-lock and permission admission.
+
+An ordinary failure before the live claim or in a stored-only cancellation does not itself halt the Run. After the claim, an ordinary failure, including one while cancelling stored descendants, starts a `runtime_failure` halt if the same Run is still installed and no halt has taken over. Stop, application close or a `publication_failure` halt from publishing a live owner's status stays in charge. The Supervisor rethrows the original failure or takeover interruption without waiting for containment. Publication outcome unknown is fatal before any halt, reporting or cleanup.
+
+Cancellation is not transactional. Published status changes and pending-notification removals stand even if a later step fails. A rejected cancellation returns no partial `cancelled_card_ids` receipt. Only after runtime cancellation succeeds does the Analyst mutation attempt change propagation and include its separate `propagation` report in the success result.
 
 Analyst record mutation has a separate exhaustive `analystRecordEditEffect`: backlog, changed, running, and stopped preserve their status; blocked, done, and failed reopen to changed; cancelled rejects.
 For changed, stopped, and reopening targets, record-specific propagation shares one target-inclusive path through the first running card (inclusive), or through root if none is running. Only encountered blocked, done, or failed cards transition to changed; already-changed targets and ancestors receive no repeated changed transition. It attempts an ordinary change notification to the edited target and each ancestor whose compiled `permittedChildTypes` is nonempty, including the first running ancestor when child-capable, then stops there. Cancelled ancestors are not reopened; the runtime notification owner retains authority to refuse notification.

@@ -208,6 +208,20 @@ after all owner/result/interruption conflicts pass, then publishes deepest-first
 Durable running without an exact owner is an invariant failure, never direct-write
 fallback. Stop/close may interrupt unfinished cancellation; they never initiate it.
 
+**Do not retry a rejected cancellation blindly.** Some descendants may already
+be cancelled and their pending notifications cleared. Those changes stand.
+On [publication uncertainty](./state-adoption.md#stop-on-uncertainty), stop
+immediately without inspecting the outcome or attempting cleanup.
+
+For an ordinary rejection, check runtime status. A conflict before the live
+claim or a stored-only failure does not itself stop execution. After a live
+claim, failure triggers containment of that Run unless a halt has already
+taken over or the Run has ended. Rejection does not mean containment is
+complete. Successful containment leaves the runtime `stopped`; failed
+containment retains `error`, Stop rejects and Run is blocked. Even when
+stopped, cards can still be durably `running`. See [Startup and Run recovery](#startup-and-run-recovery)
+for how eligible running chains settle, not for replaying cancellation.
+
 ## Startup and Run recovery
 
 After lifecycle exclusion and required config/canonical admission, server startup

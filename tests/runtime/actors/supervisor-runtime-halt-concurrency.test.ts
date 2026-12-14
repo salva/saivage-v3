@@ -1318,10 +1318,115 @@ describe('Supervisor singular runtime halt concurrency', () => {
     expect(h.store.setStatus).not.toHaveBeenCalled();
   });
 
-  it('denies a conflicted owned suffix before claiming or disposing any ancestor', async () => {
+  it.each(['listChildren', 'stored setStatus', 'owner setStatus'] as const)(
+    'rejects cancellation and its joiner before containment finishes on %s failure',
+    async (fault) => {
+      const h = harness(true);
+      const beginHalt = jest.spyOn(h.internals, 'beginHalt');
+      const deliver = jest.spyOn(h.lease!, 'deliverOutcome');
+      const failure = new Error(`Failed ${fault}`);
+      const publication = fault === 'owner setStatus';
+      const writes = fault === 'listChildren' ? [] : [[publication ? 'card-a' : 'card-a-a', 'cancelled']];
+      if (fault === 'listChildren') {
+        h.store.listChildren.mockImplementationOnce(id => {
+          expect(id).toBe('card-a');
+          throw failure;
+        });
+      } else {
+        if (!publication) {
+          h.lifecycle.set('card-a-a', 'backlog');
+          h.store.listChildren.mockReturnValueOnce(['card-a-a']);
+        }
+        h.store.setStatus.mockImplementationOnce(() => { throw failure; });
+      }
+
+      const cancellation = h.supervisor.cancelCard(fault === 'stored setStatus' ? 'project' : 'card-a', 'cancel');
+      const joiner = h.supervisor.cancelCard('card-a', 'join');
+      expect(h.lease!.phase()).toBe('settling');
+      expect(h.childProcessor!.actor.joinActivation).toHaveBeenCalledTimes(1);
+      h.childProcessor!.join.resolve([]);
+      await Promise.all([
+        expect(within(cancellation)).rejects.toBe(failure),
+        expect(within(joiner)).rejects.toBe(failure),
+      ]);
+
+      const halt = h.internals.halt!;
+      expect(halt.trigger).toBe(publication ? 'publication_failure' : 'runtime_failure');
+      expect(halt.owners).toEqual([h.root, h.child]);
+      expect(beginHalt.mock.calls).toEqual(publication
+        ? [['publication_failure', h.child, failure]]
+        : [['runtime_failure']]);
+      expect(h.terminateScopeTree).toHaveBeenCalledTimes(1);
+      expect(h.lease!.phase()).toBe('interrupted');
+      await expect(within(h.lease!.activation)).rejects.toBe(halt.interruption);
+      await expect(within(h.root.settlement.promise)).rejects.toBe(halt.interruption);
+      await expect(within(h.child!.settlement.promise)).rejects.toBe(publication ? failure : halt.interruption);
+      expect(h.store.setStatus.mock.calls).toEqual(writes);
+
+      const stop = h.supervisor.stopProject();
+      expect(h.internals.halt).toBe(halt);
+      h.rootProcessor.join.resolve([]);
+      h.processTermination.resolve(processReport);
+      await expect(within(stop)).resolves.toEqual({ status: 'stopped', contained: true });
+      expect(h.internals.activationOwners.size).toBe(0);
+      expect(h.internals.halt).toBeNull();
+      expect(h.terminateScopeTree).toHaveBeenCalledTimes(1);
+      expect(deliver).not.toHaveBeenCalled();
+      expect(h.store.setStatus.mock.calls).toEqual(writes);
+    },
+  );
+
+  it('keeps the original Stop interruption when Stop takes over after a stored cancellation', async () => {
+    const h = harness(true);
+    const beginHalt = jest.spyOn(h.internals, 'beginHalt');
+    const deliver = jest.spyOn(h.lease!, 'deliverOutcome');
+    h.lifecycle.set('card-a-a', 'backlog');
+    h.lifecycle.set('card-a-b', 'backlog');
+    h.store.listChildren.mockReturnValueOnce(['card-a-a', 'card-a-b']);
+    const write = h.store.setStatus.getMockImplementation()!;
+    let stop!: ReturnType<typeof h.supervisor.stopProject>;
+    h.store.setStatus.mockImplementationOnce((id, status) => {
+      const result = write(id, status);
+      stop = h.supervisor.stopProject();
+      return result;
+    });
+    const cancellation = h.supervisor.cancelCard('card-a', 'cancel').catch(error => error);
+    h.childProcessor!.join.resolve([]);
+    const rejection = await within(cancellation);
+    const halt = h.internals.halt!;
+    expect(halt.trigger).toBe('stop');
+    expect(rejection).toBe(halt.interruption);
+    await expect(within(h.lease!.activation)).rejects.toBe(halt.interruption);
+    expect(beginHalt.mock.calls).toEqual([['stop']]);
+    h.rootProcessor.join.resolve([]);
+    h.processTermination.resolve(processReport);
+    await expect(within(stop)).resolves.toEqual({ status: 'stopped', contained: true });
+    expect(h.terminateScopeTree).toHaveBeenCalledTimes(1);
+    expect(h.store.setStatus.mock.calls).toEqual([['card-a-a', 'cancelled']]);
+    expect(h.lifecycle.get('card-a-a')).toBe('cancelled');
+    expect(deliver).not.toHaveBeenCalled();
+    expect(h.internals.activationOwners.size).toBe(0);
+  });
+
+  it('leaves unrelated live work running on a stored-only cancellation failure', async () => {
+    const h = harness(true);
+    const failure = new Error('Stored write failed');
+    h.lifecycle.set('card-b', 'backlog');
+    h.store.setStatus.mockImplementationOnce(() => { throw failure; });
+    await expect(h.supervisor.cancelCard('card-b', 'stored only')).rejects.toBe(failure);
+    expect(h.store.setStatus.mock.calls).toEqual([['card-b', 'cancelled']]);
+    expect(h.internals.halt).toBeNull();
+    expect(h.terminateScopeTree).not.toHaveBeenCalled();
+    expect(h.supervisor.getStatus().status).toBe('running');
+    expect(h.lease!.phase()).toBe('admitted');
+    expect(h.rootProcessor.dispose).not.toHaveBeenCalled();
+    expect(h.childProcessor!.dispose).not.toHaveBeenCalled();
+  });
+
+  it.each(['interrupt', 'cancel'] as const)('denies a conflicted %s suffix before claiming or disposing any ancestor', async winner => {
     const h = harness(true);
     if (!h.child) throw new Error('Expected child owner.');
-    h.child.terminalWinner = 'interrupt';
+    h.child.terminalWinner = winner;
     h.child.phase = 'settling';
 
     await expect(h.supervisor.cancelCard('project', 'must be all or deny')).rejects.toThrow(
@@ -1331,6 +1436,10 @@ describe('Supervisor singular runtime halt concurrency', () => {
     expect(h.root.terminalWinner).toBe('open');
     expect(h.root.phase).toBe('active');
     expect(h.rootProcessor.dispose).not.toHaveBeenCalled();
+    expect(h.childProcessor!.dispose).not.toHaveBeenCalled();
+    expect(h.internals.halt).toBeNull();
+    expect(h.terminateScopeTree).not.toHaveBeenCalled();
+    expect(h.store.setStatus).not.toHaveBeenCalled();
   });
 
   it('hands a cancellation preparation exception to the existing halt without stranding claimed owners', async () => {
@@ -1401,6 +1510,32 @@ describe('Supervisor singular runtime halt concurrency', () => {
       await cancellation.catch(() => undefined);
       await h.supervisor.stopProject().catch(() => undefined);
     }
+  });
+
+  it('delivers stored cancellation uncertainty once without further traversal, settlement or containment', async () => {
+    const failure = new PublicationOutcomeUnknownError();
+    const publicationOutcomeUnknown = jest.fn((error: PublicationOutcomeUnknownError): never => { throw error; });
+    const h = harness(true, { publicationOutcomeUnknown });
+    const beginHalt = jest.spyOn(h.internals, 'beginHalt');
+    const deliver = jest.spyOn(h.lease!, 'deliverOutcome');
+    const interrupt = jest.spyOn(h.lease!, 'interrupt');
+    h.lifecycle.set('card-a-a', 'backlog');
+    h.lifecycle.set('card-a-b', 'backlog');
+    h.store.listChildren.mockReturnValueOnce(['card-a-a', 'card-a-b']);
+    h.store.setStatus.mockImplementationOnce(() => { throw failure; });
+    const cancellation = h.supervisor.cancelCard('project', 'cancel suffix');
+    h.childProcessor!.join.resolve([]);
+    await expect(within(cancellation)).rejects.toBe(failure);
+    expect(publicationOutcomeUnknown).toHaveBeenCalledTimes(1);
+    expect(publicationOutcomeUnknown.mock.calls[0]![0]).toBe(failure);
+    expect(h.store.listChildren.mock.calls).toEqual([['card-a'], ['card-a-a']]);
+    expect(h.store.read.mock.calls).toEqual([['card-a-a']]);
+    expect(h.store.setStatus.mock.calls).toEqual([['card-a-a', 'cancelled']]);
+    expect(h.rootProcessor.actor.joinActivation).not.toHaveBeenCalled();
+    expect(beginHalt).not.toHaveBeenCalled();
+    expect(h.terminateScopeTree).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
   });
 
   it.each(['preparation', 'join'] as const)('delivers cancellation %s uncertainty fatally without follow-on abort, halt or publication', async (phase) => {

@@ -467,6 +467,99 @@ describe('Supervisor notification admission at terminal ownership', () => {
     await h.supervisor.stopProject();
   });
 
+  it('contains a claimed Analyst cancellation when a fresh descendant read fails after a stored sibling commits', async () => {
+    const entered = deferred();
+    let goalId = '';
+    let projectCalls = 0;
+    const h = harness(scriptedAdmissionProvider(async (input, signal) => {
+      if (input.sessionId === 'agent:planner:project') {
+        projectCalls += 1;
+        if (projectCalls > 1) throw new Error('Project continued after failed cancellation.');
+        return {
+          result: {
+            kind: 'tool_calls',
+            tool_calls: [{
+              id: 'dispatch-goal',
+              type: 'function',
+              function: {
+                name: 'activate_card',
+                arguments: JSON.stringify({ card_id: goalId, instructions: 'Complete this scoped work.' }),
+              },
+            }],
+          },
+          chatFinishControl: 'absent',
+          provider_exchanges: [],
+        } satisfies ProviderTurnCompletion;
+      }
+      entered.resolve();
+      return await new Promise<never>((_resolve, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }));
+    const create = (type: 'goal' | 'code', parent: string, title: string) => h.cards.create({
+      type, parent, title, bootstrap_content: 'Brief', created_by: 'analyst',
+      bootstrap_author: { kind: 'agent', agent: 'analyst' },
+    }).id;
+    goalId = create('goal', 'project', 'Goal');
+    const first = create('code', goalId, 'First');
+    const second = create('code', goalId, 'Second');
+    try {
+      expect((await h.supervisor.startProject()).started).toBe(true);
+      await entered.promise;
+      const { activationOwners } = h.supervisor as unknown as {
+        activationOwners: Map<string, CardActivationOwner>;
+      };
+      const lease = activationOwners.get(goalId)!.parentRelationship!.invocation;
+      expect(lease.phase()).toBe('admitted');
+      const unchangedHeads = () => ['project', goalId, second].map(id =>
+        readFileSync(cardHeadFile(h.projectRoot, id)),
+      );
+      const before = unchangedHeads();
+      const failure = new Error('Fresh second child read failed.');
+      const observation = jest.spyOn(h.cards, 'readCurrentSubtree');
+      const notifyCard = jest.fn(h.supervisor.notifyCard.bind(h.supervisor));
+      const setStatus = h.cards.setStatus.bind(h.cards);
+      let firstPublished = false;
+      const writes = jest.spyOn(h.cards, 'setStatus').mockImplementation((id, status) => {
+        const result = setStatus(id, status);
+        if (id === first && status === 'cancelled') firstPublished = true;
+        return result;
+      });
+      const mutations = createAnalystMutationServices({
+        author: { kind: 'agent', agent: 'analyst' },
+        authority: { anchorCardId: null, tools: h.cards.workflows.analyst.tools.filter(({ name }) => name === 'cancel_card') },
+        store: h.cards, configAuthority: {} as never, notifyCard, submitNotification: jest.fn() as never,
+        cancelCard: (id, reason) => {
+          expect(observation.mock.results[0]!.value).toMatchObject([
+            { id: goalId, lifecycle: { status: 'running' } },
+            { id: first, lifecycle: { status: 'backlog' } },
+            { id: second, lifecycle: { status: 'backlog' } },
+          ]);
+          const read = h.cards.read.bind(h.cards);
+          jest.spyOn(h.cards, 'read').mockImplementation(cardId => {
+            if (firstPublished && cardId === second) throw failure;
+            return read(cardId);
+          });
+          return h.supervisor.cancelCard(id, reason);
+        },
+      });
+
+      await expect(mutations.cards.cancel(goalId)).rejects.toBe(failure);
+      expect(lease.phase()).toBe('interrupted');
+      await expect(lease.activation).rejects.toBeInstanceOf(RuntimeStoppedInterruption);
+      await waitFor(() => h.supervisor.getStatus().status === 'stopped');
+      expect(activationOwners.size).toBe(0);
+      expect(projectCalls).toBe(1);
+      expect(notifyCard).not.toHaveBeenCalled();
+      expect(writes.mock.calls).toEqual([[first, 'cancelled']]);
+      expect(h.cards.read(first)?.lifecycle.status).toBe('cancelled');
+      expect(unchangedHeads()).toEqual(before);
+    } finally {
+      await h.supervisor.stopProject();
+    }
+  });
+
   it('freshly rejects a stored cancel target changed after the Analyst subtree observation', async () => {
     const provider = scriptedAdmissionProvider(async () => { throw new Error('Unexpected provider call.'); });
     const h = harness(provider);

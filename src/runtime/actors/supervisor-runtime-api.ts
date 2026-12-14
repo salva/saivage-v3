@@ -2156,48 +2156,61 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         if (suffix.at(-1)!.childCardId && !current)
           throw new Error('Owned child relationship has no owner.');
       }
-      const cancelReason = { reason, cancelled_at: this.now() };
-      this.ownershipTransition(true, () => {
-        for (const item of suffix) {
-          this.requireOwnerAuthority(item);
-          if (item.phase !== 'active')
-            throw new Error(
-              `Card '${item.cardId}' cannot be cancelled while activation ownership is '${item.phase}'.`,
-            );
-          if (item.terminalWinner !== 'open')
-            throw new Error(
-              `Card '${item.cardId}' ${item.terminalWinner} already claimed the activation.`,
-            );
-          if (item.parentRelationship && item.parentRelationship.invocation.phase() !== 'admitted')
-            throw new Error(`Card '${item.cardId}' child admission is not open for cancellation.`);
-        }
-        for (const item of suffix) {
-          item.terminalWinner = 'cancel';
-          item.phase = 'settling';
-          item.cancellationReason = cancelReason;
-          if (item.parentRelationship) item.parentRelationship.invocation.markSettling();
-        }
-      });
-      const cancellations = suffix.map((item) => ({ item, cancellation: new Error(reason) }));
+      const run = this.runIdentity;
+      let claimed = false;
       try {
+        this.ownershipTransition(true, () => {
+          for (const item of suffix) {
+            this.requireOwnerAuthority(item);
+            if (item.phase !== 'active')
+              throw new Error(
+                `Card '${item.cardId}' cannot be cancelled while activation ownership is '${item.phase}'.`,
+              );
+            if (item.terminalWinner !== 'open')
+              throw new Error(
+                `Card '${item.cardId}' ${item.terminalWinner} already claimed the activation.`,
+              );
+            if (
+              item.parentRelationship &&
+              item.parentRelationship.invocation.phase() !== 'admitted'
+            )
+              throw new Error(
+                `Card '${item.cardId}' child admission is not open for cancellation.`,
+              );
+          }
+          claimed = true;
+          for (const item of suffix) {
+            item.terminalWinner = 'cancel';
+            item.phase = 'settling';
+            if (item.parentRelationship) item.parentRelationship.invocation.markSettling();
+          }
+        });
+        const cancelReason = { reason, cancelled_at: this.now() };
+        const cancellations = suffix.map((item) => {
+          item.cancellationReason = cancelReason;
+          return { item, cancellation: new Error(reason) };
+        });
         for (const { item, cancellation } of cancellations)
           item.processor.prepareForRuntimeHalt(cancellation);
         for (const { item, cancellation } of cancellations)
           item.abortController.abort(cancellation);
+        const cancelled: string[] = [];
+        const settlementOrder = [...suffix].reverse();
+        for (const [index, item] of settlementOrder.entries()) {
+          const result = await this.settleCancellation(item);
+          if (index + 1 < settlementOrder.length) this.requireOwnerAuthority(owner);
+          for (const id of result.cancelled_card_ids) {
+            if (!cancelled.includes(id)) cancelled.push(id);
+          }
+        }
+        return { card_id: cardId, status: 'cancelled', cancelled_card_ids: cancelled };
       } catch (error) {
         if (error instanceof PublicationOutcomeUnknownError)
           this.behavior.fatalPort.publicationOutcomeUnknown(error);
-        void this.beginHalt('runtime_failure').catch(() => undefined);
+        if (claimed && run && this.runIdentity === run && !this.halt)
+          void this.beginHalt('runtime_failure').catch(() => undefined);
         throw error;
       }
-      const cancelled: string[] = [];
-      const settlementOrder = [...suffix].reverse();
-      for (const [index, item] of settlementOrder.entries()) {
-        const result = await this.settleCancellation(item);
-        if (index + 1 < settlementOrder.length) this.requireOwnerAuthority(owner);
-        for (const id of result.cancelled_card_ids) if (!cancelled.includes(id)) cancelled.push(id);
-      }
-      return { card_id: cardId, status: 'cancelled', cancelled_card_ids: cancelled };
     }
     const card = this.behavior.actorStore.read(cardId);
     if (!card) throw new Error(`Card '${cardId}' not found.`);
@@ -2402,24 +2415,10 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     if (owner.cancellationSettlement) return owner.cancellationSettlement;
     owner.cancellationSettlement = (async () => {
       this.requireOwnerAuthority(owner);
-      try {
-        await owner.processor.joinActivation();
-      } catch (error) {
-        if (error instanceof PublicationOutcomeUnknownError)
-          this.behavior.fatalPort.publicationOutcomeUnknown(error);
-        void this.beginHalt('runtime_failure').catch(() => undefined);
-        throw error;
-      }
+      await owner.processor.joinActivation();
       this.requireOwnerAuthority(owner);
       if (this.behavior.workflows.gitPolicy) {
-        try {
-          await this.returnSource(owner);
-        } catch (error) {
-          if (error instanceof PublicationOutcomeUnknownError)
-            this.behavior.fatalPort.publicationOutcomeUnknown(error);
-          if (!this.halt) void this.beginHalt('runtime_failure').catch(() => undefined);
-          throw error;
-        }
+        await this.returnSource(owner);
         this.requireOwnerAuthority(owner);
       }
       const cancelledDescendants: string[] = [];
