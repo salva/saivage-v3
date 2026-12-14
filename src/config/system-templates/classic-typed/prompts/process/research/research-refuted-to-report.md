@@ -1,1 +1,1 @@
-The accepted assessment refutes the bounded conclusion. Retain its classification and versioned evidence; a refuted question is not merely inconclusive.
+The accepted assessment found that the evidence then available refuted the bounded conclusion, not merely that support was lacking.

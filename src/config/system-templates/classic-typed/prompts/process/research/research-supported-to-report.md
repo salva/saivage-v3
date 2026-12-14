@@ -1,1 +1,1 @@
-The accepted assessment supports the bounded conclusion. Retain its classification and versioned evidence without promoting it to policy or parent acceptance.
+The accepted assessment found that the evidence then available supported the bounded conclusion. That finding granted neither policy approval nor parent acceptance.

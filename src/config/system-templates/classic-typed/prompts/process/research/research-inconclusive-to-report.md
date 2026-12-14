@@ -1,1 +1,1 @@
-The accepted assessment is bounded-inconclusive. Preserve its versioned evidence, remaining uncertainty and reasons scoped investigation ended; this is neither support nor refutation.
+The accepted assessment found neither support nor refutation sufficient to settle the question. Reasonable investigation within scope had been exhausted.

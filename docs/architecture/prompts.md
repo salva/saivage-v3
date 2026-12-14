@@ -1242,10 +1242,25 @@ decision and what was accomplished.
 
 Reconciled continuing work calls for `replan`, not implementation or further
 readiness polishing inside assessment; no additional review is needed merely to
-return remaining work to planning. Typed research similarly submits evidence to
-assessment, its supported classification to report, and the completed bounded
-report to its parent. It does not invent a research review node or treat report
-completion as downstream independent acceptance. Classic research uses execute.
+return remaining work to planning.
+
+In `classic-typed` research, `explore` submits evidence to `assess`. Each
+`assess` → `report` edge describes the finding at the time: `supported`,
+`refuted` or `bounded_inconclusive`. The prepared `research-report` prompt
+owns the current answer within the accepted brief. Entry alone calls for no
+new investigation. The Executor investigates material doubt and corrects the
+report when newly available verified evidence changes the answer, not on an
+assertion alone. The report cites the earlier versioned evidence and the new
+evidence, explaining why the inference changed and what still holds. The
+node exports `status.md`, which distinguishes the accepted assessment from
+the current conclusion and points to the report and final evidence.
+
+The same Executor handles both nodes. Its correction is not independent
+reassessment, and there is no research review node. Independent judgment
+required for the report remains binding; `done` completes only the bounded
+deliverable, without waiting for or granting downstream acceptance. Classic
+research uses a single `execute` node.
+
 Accepted-edge context carries actual Reviewer evidence/immutable links; compaction
 may summarize it, so links do not substitute for needed body reads. STOPPED prepares
 recover from current facts; historical review is not a new activation verdict.
