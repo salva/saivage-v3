@@ -723,7 +723,12 @@ export class CardService {
     instrumentation?: CanonicalReadInstrumentation,
     checkLiveTarget?: ReachedCardCheck,
   ): CardTargetRead<{ parent: CardRecord; headId: string; activeChildren: CardRecord[] }> {
-    const result = readCanonicalCardHierarchy(this.projectRoot, id, instrumentation, checkLiveTarget);
+    const result = readCanonicalCardHierarchy(
+      this.projectRoot,
+      id,
+      instrumentation,
+      checkLiveTarget,
+    );
     return result.kind === 'card-not-found'
       ? result
       : {

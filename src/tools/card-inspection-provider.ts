@@ -236,7 +236,11 @@ function getCard(
   const checkLiveTarget = (reachedId: string) =>
     assertReachedObjectAuthority(ctx.authority, 'get_card', { kind: 'card', cardId: reachedId });
 
-  function packSection(card: CardRecord, headId: string, items: readonly unknown[]): ToolActionOutcome {
+  function packSection(
+    card: CardRecord,
+    headId: string,
+    items: readonly unknown[],
+  ): ToolActionOutcome {
     const base = { card_id: card.id, head_id: headId, version_seq: card.version_seq, section };
     const observation = canonicalValueSha256({ surface: 'get_card', ...base, items });
     const { data } = packCollectionData({
@@ -244,7 +248,11 @@ function getCard(
       total: items.length,
       position: position ?? { item_index: 0, item_byte_offset: 0 },
       item: (index) => items[index]!,
-      render: (page: CollectionPage) => ({ ...base, observation_sha256: observation, content: page }),
+      render: (page: CollectionPage) => ({
+        ...base,
+        observation_sha256: observation,
+        content: page,
+      }),
     });
     return toolSucceeded(data);
   }
