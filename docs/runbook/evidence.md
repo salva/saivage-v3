@@ -262,6 +262,17 @@ artifacts) and argv are not supported secret-delivery channels. Full authoring b
 
 ## Process state and missing output
 
+In **Processes**, **Timed out: Yes** means the command owner chose to terminate
+the command at its execution deadline. Check the leader's exit code or signal
+and the group state separately. The leader may have exited successfully while
+descendants remained, and the label does not confirm that the group is gone.
+A signal alone or an expired `run_command` or `wait_process` wait does not set
+the label. After a wait expires, the command may still be running.
+
+**Refresh** can miss a timeout if the owner has already retired the row.
+For the recorded outcome, check the execution finish evidence when available.
+A saved process list shows only what was reported at the time.
+
 [Explicit work GC](./work-gc.md) selects files afresh only on reached live
 `done` or `cancelled` cards, including `project`. Other cards and global work
 stay and can leave a target shortfall. A global stdout/stderr or Webfetch stash

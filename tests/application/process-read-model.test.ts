@@ -18,6 +18,7 @@ function record(overrides: Partial<ProcessRecord> = {}): ProcessRecord {
     started_at: '2026-01-01T00:00:00.000Z',
     completed_at: null,
     exit_code: null,
+    timed_out: false,
     signal: null,
     stdout_path: '/workspace/project/.saivage/work/cards/card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa/processes/proc-1/stdout.log',
     stderr_path: '/workspace/project/.saivage/work/cards/card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa/processes/proc-1/stderr.log',
@@ -66,8 +67,9 @@ describe('process operator view projection', () => {
     expect(view.logs).toEqual({ stdout: null, stderr: null });
   });
 
-  it('preserves the timed_out heuristic used by operator routes', async () => {
-    await expect(processView(record({ status: 'failed', exit_code: null }))).resolves.toHaveProperty('timed_out', true);
+  it('projects the command deadline decision independently of status and exit code', async () => {
+    await expect(processView(record({ status: 'failed', exit_code: null }))).resolves.toHaveProperty('timed_out', false);
     await expect(processView(record({ status: 'failed', exit_code: 1 }))).resolves.toHaveProperty('timed_out', false);
+    await expect(processView(record({ status: 'killed', timed_out: true }))).resolves.toHaveProperty('timed_out', true);
   });
 });

@@ -64,6 +64,7 @@ export interface ProcessRecord {
   started_at: string;
   completed_at: string | null;
   exit_code: number | null;
+  timed_out: boolean;
   signal: string | null;
   stdout_path: string;
   stderr_path: string;
@@ -77,6 +78,7 @@ interface InteractiveProcessLaunch {
 interface CapturedProcessLaunch {
   readonly id: string;
   snapshot(): ProcessRecord;
+  recordTimeout(): void;
 }
 
 export interface ProcessWaitResult {
@@ -228,7 +230,13 @@ export class ProcessRunner {
       },
       { onSpawn: spec.onSpawn, settlementDeadlineMs: 5000, stdin: spec.stdin },
     );
-    return { id: presentation.record.id, snapshot: () => snapshot(presentation.record) };
+    return {
+      id: presentation.record.id,
+      snapshot: () => snapshot(presentation.record),
+      recordTimeout() {
+        presentation.record.timed_out = true;
+      },
+    };
   }
 
   spawnInteractive(spec: InteractiveProcessSpawnSpec): InteractiveProcessLaunch {
@@ -514,6 +522,7 @@ export class ProcessRunner {
       started_at: now(),
       completed_at: null,
       exit_code: null,
+      timed_out: false,
       signal: null,
       stdout_path: stdoutPath,
       stderr_path: stderrPath,

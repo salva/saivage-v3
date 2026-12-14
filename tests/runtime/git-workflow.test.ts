@@ -19,6 +19,7 @@ import {
   nativeGitRefs,
   type NativeGitRequest,
 } from '../../src/runtime/git-workflow.js';
+import type { ProcessRecord } from '../../src/runtime/process-runner.js';
 import { randomUUID } from 'node:crypto';
 import { createTestProcessRunner } from '../helpers/test-process-runner.js';
 import { pathToFileURL } from 'node:url';
@@ -45,6 +46,7 @@ async function argvStep(
   stopAfter?: 'normalize' | 'abort',
   deadline = 120000,
   commands?: (readonly string[])[],
+  retired?: ProcessRecord[],
 ) {
   const composition = createTestProcessRunner(request.project_root);
   const controller = new AbortController();
@@ -60,9 +62,10 @@ async function argvStep(
       return record;
     });
   }
-  if (stopAfter) {
+  if (stopAfter || retired) {
     const retire = runner.retireSettled.bind(runner);
     jest.spyOn(runner, 'retireSettled').mockImplementation((...args) => {
+      retired?.push(runner.get(args[0])!);
       const result = retire(...args);
       if (args[0] === stopProcess) controller.abort();
       return result;
@@ -232,6 +235,7 @@ test.each([
   writeFileSync(join(tools, 'git'), `#!/usr/bin/python3\nimport os,sys,json\nwith open(${JSON.stringify(trace)},'a') as f: f.write(json.dumps({'argv':sys.argv[1:],'index':os.environ.get('GIT_INDEX_FILE'),'optional':os.environ.get('GIT_OPTIONAL_LOCKS')})+'\\n')\nif sys.argv[1:]==['rebase','--abort']: open('.git/abort-started','w').close()\nfail=${JSON.stringify(failedCommand)}\nif fail and sys.argv[1:1+len(fail)]==fail: sys.exit(73)\nos.execv(${JSON.stringify(gitBinary)},[${JSON.stringify(gitBinary)}]+sys.argv[1:])\n`);
   chmodSync(join(tools, 'git'), 0o755);
   const oldPath = process.env.PATH;
+  const retired: ProcessRecord[] = [];
   let result;
   try {
     process.env.PATH = `${tools}:${oldPath}`;
@@ -242,7 +246,8 @@ test.each([
       task: entered.task, owner, invocation_id: randomUUID(), preserved_source: capture.preserved_source,
       rebase_observation: capture.rebase_observation },
       scenario === 'stop-after-normalize' ? 'normalize' : scenario === 'stop-after-abort' ? 'abort' : undefined,
-      scenario === 'async-wait-abort' ? 60000 : 120000));
+      scenario === 'async-wait-abort' ? 60000 : 120000, undefined,
+      scenario === 'async-wait-abort' ? retired : undefined));
   } catch (error) {
     if (!scenario.startsWith('stop-after-')) throw error;
     expect(error).toMatchObject({ name: 'AbortError' });
@@ -271,8 +276,15 @@ test.each([
     expect(result.effects).not.toContain('index-normalized');
     expect(readFileSync(join(root, 'd/source.ts'), 'utf8')).toBe('S descendant');
     const rows = readCardExecutions(root, owner.card_id);
-    expect(rows.at(-1)).toMatchObject({ kind: 'native_process_finished', disposition: 'timed_out', status: 'killed',
+    const finish = rows.at(-1);
+    if (finish?.kind !== 'native_process_finished') throw new Error('Expected native command finish.');
+    expect(finish).toMatchObject({ disposition: 'timed_out', status: 'killed',
       leader_exit: { exit_code: 0 }, process: { group: 'absent' } });
+    expect(retired.length).toBeGreaterThan(1);
+    for (const record of retired) expect(record.timed_out).toBe(record.id === finish.process_id);
+    expect(retired.at(-1)).toMatchObject({
+      id: finish.process_id, status: 'killed', evidence: { leader_exit: { exit_code: 0 }, group: 'absent' },
+    });
     return;
   }
   if (scenario.endsWith('failure')) {

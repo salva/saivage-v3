@@ -280,20 +280,24 @@ test('Stop takes over the saved real native command settlement before root provi
     promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort, freshness: NO_FRESHNESS_EFFECTS,
     provider: scriptedAdmissionProvider(async () => { calls++; throw new Error('Provider must not be admitted.'); }) });
   const spawn = f.processes.processRunner.spawnCaptured.bind(f.processes.processRunner);
+  let switchLaunch: ReturnType<typeof spawn> | undefined;
   const commands: readonly string[][] = [];
   const trace = commands as string[][];
   jest.spyOn(f.processes.processRunner, 'spawnCaptured').mockImplementation(spec => {
     trace.push([...spec.args]);
-    return spawn({ ...spec, onSpawn(record) {
+    const launch = spawn({ ...spec, onSpawn(record) {
       spec.onSpawn(record);
       if (spec.args[0] === 'switch') stop = supervisor.stopProject();
     } });
+    if (spec.args[0] === 'switch') switchLaunch = launch;
+    return launch;
   });
   try {
     await expect(supervisor.startProject()).rejects.toThrow(/stopped/);
     expect(stop).toBeDefined(); await stop;
     expect(calls).toBe(0);
     expect(trace.at(-1)?.[0]).toBe('switch');
+    expect(switchLaunch?.snapshot().timed_out).toBe(false);
     expect(supervisor.getStatus().status).toBe('stopped');
     expect(f.processes.processRunner.list()).toEqual([]);
     expect(f.store.read('project')!.lifecycle.status).toBe('backlog');

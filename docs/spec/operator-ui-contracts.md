@@ -1425,6 +1425,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   `work:///` log references. Successfully stopped scope-tree selections disappear
   after terminal settlement and retirement. Retirement does not erase a known link or
   promise retention; there is no terminate control or process-history cache.
+- In **Processes**, show **Timed out: Yes** only when the current row supplies
+  `timed_out: true`. Omit the label for false. The label reports the decision
+  to terminate at the command deadline, not completion or confirmed containment.
 - Unavailable current rows display **Evidence unavailable**, group uncertainty and
   **Leader exit observed** (actual code/signal/time or Not observed). A running row
   with leader exit displays **Awaiting group/output settlement**, not confirmed

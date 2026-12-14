@@ -729,8 +729,10 @@ describe('process provider', () => {
     if (!slow.success) throw new Error(slow.error);
     const slowId = (slow.data as { process_id: string }).process_id;
     expect(slow.data).toEqual(expect.objectContaining({ status: 'running' }));
-    expect(processes.processRunner.get(slowId)).toMatchObject({ status: 'running' });
+    expect(processes.processRunner.get(slowId)).toMatchObject({ status: 'running', timed_out: false });
+    const kill = jest.spyOn(processes.processRunner, 'kill');
     const killed = await invokeTestTool(surface, 'kill_process', { process_id: slowId });
+    expect(await kill.mock.results[0]!.value).toMatchObject({ id: slowId, status: 'killed', timed_out: false });
     expect(killed).toEqual(expect.objectContaining({ success: true, data: expect.objectContaining({ status: 'killed' }) }));
     expect(processes.processRunner.get(slowId)).toBeNull();
   }));

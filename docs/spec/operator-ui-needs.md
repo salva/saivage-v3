@@ -641,6 +641,8 @@ advisory horizon is not an exact invocation send promise.
 with supplied owner/card identity, status, output references, and MCP connection/status
 evidence. Check retirement: a no-longer-listed process is not reconstructed as a completed
 history row, and visible ownership never grants a terminate control.
+Distinguish a decision to terminate a command at its execution deadline from
+a signal exit or an expired wait for a still-running command.
 Distinguish unavailable group/cleanup authority from actual leader exit and output
 settlement. Inspect stream open/EOF/close independently of capture errors; neither EOF
 nor leader success confirms cleanup. Later activations cannot take ownership; service-level

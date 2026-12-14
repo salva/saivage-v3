@@ -11,11 +11,12 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 
 describe('transported process evidence presentation', () => {
   it('renders independent facts, refresh and readable logs without a terminate control', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ processes: [unavailableProcess] }), { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ processes: [{ ...unavailableProcess, timed_out: true }] }), { status: 200 })));
     const response = await listProcesses();
     const panel = mount(ProcessesPanel, { props: { sortedProcesses: response.processes, processesLoading: false, processesError: null, selectedProcessId: null }, global: { stubs: { RouterLink: true } } });
     expect(panel.text()).toContain('Evidence unavailable');
     expect(panel.text()).toContain('Leader exit observed:code 1');
+    expect(panel.text()).toContain('Timed out:Yes');
     expect(panel.text()).toContain('Stream open · Capture failed: synthetic stdout capture error');
     expect(panel.text()).toContain('EOF observed · Capture failed: synthetic stderr capture error');
     expect(panel.text()).toContain('Later activations cannot take ownership');
@@ -25,11 +26,13 @@ describe('transported process evidence presentation', () => {
     expect(panel.emitted('browse-log')).toEqual([[unavailableProcess.logs.stdout]]);
     await panel.setProps({ sortedProcesses: [{ ...unavailableProcess, status: 'running', evidence: { ...unavailableProcess.evidence, group: 'tracked', stdout: 'closed' } }] });
     expect(panel.text()).toContain('Awaiting group/output settlement');
+    expect(panel.text()).not.toContain('Timed out:');
     expect(panel.text()).toContain('Closed without observed EOF · Capture failed');
     await panel.find('button').trigger('click');
     expect(panel.emitted('refresh')).toHaveLength(1);
     await panel.setProps({ sortedProcesses: response.processes });
     expect(panel.text()).toContain('Evidence unavailable');
+    expect(panel.text()).toContain('Timed out:Yes');
     panel.unmount();
     vi.unstubAllGlobals();
   });

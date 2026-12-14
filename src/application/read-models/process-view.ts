@@ -15,7 +15,7 @@ export function buildProcessView(projectRoot: string, record: ProcessRecord): Pr
     started_at: record.started_at,
     ended_at: record.completed_at ?? null,
     exit_code: record.exit_code ?? null,
-    timed_out: record.exit_code === null && record.status === 'failed',
+    timed_out: record.timed_out,
     owner_id: record.owner_id,
     owner_kind: record.owner_kind,
     session_id: record.agent_session_id ?? null,

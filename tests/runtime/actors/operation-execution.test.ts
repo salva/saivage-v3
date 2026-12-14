@@ -5,6 +5,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import Fastify from 'fastify';
+import { settleToolActionOutcome } from '../../../src/contracts/index.js';
+import { processesOperatorApiContracts } from '../../../src/contracts/operator-api-processes.js';
+import { createEventLog } from '../../../src/observability/index.js';
+import { AuthPolicy } from '../../../src/server/auth-policy.js';
+import { ContractRuntime } from '../../../src/server/contract-runtime.js';
+import { buildProcessOperatorContractHandlers } from '../../../src/server/routes/operator-process-handlers.js';
+import { globalObservationToolBinders, type GlobalObservationToolContext } from '../../../src/tools/global-observation-tools.js';
 import { invokeOperation } from '../../../src/runtime/actors/operation-execution.js';
 import { executeFiniteOperation, resolveOperationReadablePath } from '../../../src/runtime/operation-execution.js';
 import { shellRunOperation } from '../../../src/runtime/card-process/shell-operation.js';
@@ -169,13 +177,52 @@ it('routes an observed leader signal separately from nonzero', async () => {
   const f = fixture('kill -TERM $$');
   await expect(invokeOperation(f.args)).resolves.toMatchObject({ result: { outcome: 'signalled', values: { signal: 'SIGTERM' } } });
 });
-it('terminates and joins before accepting timeout', async () => {
-  const f = fixture('sleep 30', { timeout_ms: 40 });
-  await expect(invokeOperation(f.args)).resolves.toMatchObject({ result: { outcome: 'timed_out' } });
-  expect(readCardExecutions(f.projectRoot, 'project').at(-1)).toMatchObject({ disposition: 'timed_out', process: { group: 'absent' }, leader_exit: { signal: 'SIGTERM', exit_code: null } });
+it.each([
+  { script: 'sleep 30', timed_out: true, status: 'killed', signal: 'SIGTERM', outcome: 'timed_out' },
+  { script: 'kill -USR1 $$', timed_out: false, status: 'failed', signal: 'SIGUSR1', outcome: 'signalled' },
+])('joins $outcome and reports its deadline decision on both process lists before retirement', async ({ script, timed_out, status, signal, outcome }) => {
+  const f = fixture(script, timed_out ? { timeout_ms: 40 } : {});
+  const context = { projectRoot: f.projectRoot, processRunner: f.runner };
+  const fastify = Fastify({ logger: false });
+  new ContractRuntime({
+    authPolicy: new AuthPolicy(),
+    eventLogger: createEventLog(f.projectRoot),
+    fatalPort: testApplicationFatalPort,
+  }).mount(fastify, processesOperatorApiContracts, buildProcessOperatorContractHandlers(context));
+  const list = globalObservationToolBinders.find(b => b.name === 'list_processes_tool')!
+    .bind(context as GlobalObservationToolContext);
+  let api: unknown;
+  let tool: unknown;
+  const close = f.runner.closeAndTerminateDirectScope.bind(f.runner);
+  jest.spyOn(f.runner, 'closeAndTerminateDirectScope').mockImplementationOnce(async args => {
+    let report;
+    try {
+      const response = await fastify.inject({ method: 'GET', url: '/api/processes' });
+      api = { statusCode: response.statusCode, body: response.json() };
+      const action = await list.executor({}, new AbortController().signal);
+      tool = settleToolActionOutcome(action.providerOutcome).providerResult;
+    } finally {
+      report = await close(args);
+    }
+    return report;
+  });
+  try {
+    await expect(invokeOperation(f.args)).resolves.toMatchObject({ result: { outcome } });
+    const finish = readCardExecutions(f.projectRoot, 'project').at(-1);
+    if (finish?.kind !== 'invocation_finished' || !finish.process) throw new Error('Expected process finish.');
+    const leader_exit = { signal, exit_code: null };
+    expect(finish).toMatchObject({ disposition: timed_out ? 'timed_out' : 'returned', process: { group: 'absent' }, leader_exit });
+    const row = { id: finish.process.id, status, exit_code: null, timed_out, evidence: { group: 'absent', leader_exit } };
+    expect(api).toMatchObject({ statusCode: 200, body: { processes: [row] } });
+    expect(tool).toMatchObject({ success: true, data: { processes: { items: [row] } } });
+    expect(f.runner.list()).toEqual([]);
+  } finally {
+    await fastify.close();
+  }
 });
 it('joins cancellation with the exact reason, never returning a configured outcome', async () => {
   const f = fixture('sleep 30');
+  const kill = jest.spyOn(f.runner, 'kill');
   const spawned = new Promise<void>((resolve) => {
     const original = f.runner.spawnCaptured.bind(f.runner);
     jest.spyOn(f.runner, 'spawnCaptured').mockImplementation((args) => original({ ...args, onSpawn: (record) => { args.onSpawn(record); resolve(); } }));
@@ -186,6 +233,7 @@ it('joins cancellation with the exact reason, never returning a configured outco
   await spawned;
   f.controller.abort(reason);
   await assertion;
+  expect(await kill.mock.results[0]!.value).toMatchObject({ timed_out: false });
   expect(readCardExecutions(f.projectRoot, 'project').at(-1)).toMatchObject({ disposition: 'cancelled', outcome: null, process: { group: 'absent' } });
   expect(f.runner.list()).toEqual([]);
 });

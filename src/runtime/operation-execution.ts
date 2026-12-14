@@ -256,7 +256,10 @@ export async function executeFiniteOperation(
               commandSignal.removeEventListener('abort', abort);
             }
             if (winner !== 'settled') {
-              if (winner === 'timeout') timeoutReason = `Command exceeded ${command.timeoutMs}ms.`;
+              if (winner === 'timeout') {
+                timeoutReason = `Command exceeded ${command.timeoutMs}ms.`;
+                commandLaunch.recordTimeout();
+              }
               try {
                 await runner.kill(commandLaunch.id, {
                   directScope: scope,

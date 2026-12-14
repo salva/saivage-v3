@@ -1611,25 +1611,22 @@ export async function runGitWorkflow(input: {
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abort: (() => void) | undefined;
-    let timedOut = false;
     try {
-      const interrupted = new Promise<'interrupted'>((done) => {
-        abort = () => done('interrupted');
+      const interrupted = new Promise<'timeout' | 'aborted'>((done) => {
+        abort = () => done('aborted');
         signal.addEventListener('abort', abort, { once: true });
-        timer = setTimeout(() => {
-          timedOut = true;
-          done('interrupted');
-        }, remaining);
+        timer = setTimeout(() => done('timeout'), remaining);
         if (signal.aborted) abort();
       });
       const winner = await Promise.race([settlement.then(() => 'settled' as const), interrupted]);
       // An invalidated owner may only contain, never consume captures or continue.
-      if (winner === 'interrupted') {
+      if (winner !== 'settled') {
+        if (winner === 'timeout') proc.recordTimeout();
         await runner.kill(proc.id, {
           directScope: scope,
           category: 'runtime_card',
           graceMs: 1000,
-          reason: timedOut ? 'Native Git deadline expired.' : 'Native Git owner interrupted.',
+          reason: winner === 'timeout' ? 'Native Git deadline expired.' : 'Native Git owner interrupted.',
         });
       }
       const finished = (await settlement).record;
@@ -1637,7 +1634,6 @@ export async function runGitWorkflow(input: {
       const ev = finished.evidence;
       const natural =
         winner === 'settled' &&
-        !timedOut &&
         (finished.status === 'exited' || finished.status === 'failed') &&
         ev.group === 'absent' &&
         ev.group_diagnostic === null &&
@@ -1655,11 +1651,11 @@ export async function runGitWorkflow(input: {
         kind: 'native_process_finished',
         process_id: finished.id,
         status: finished.status,
-        disposition: accepted ? 'returned' : timedOut ? 'timed_out' : 'failed',
+        disposition: accepted ? 'returned' : winner === 'timeout' ? 'timed_out' : 'failed',
         leader_exit: ev.leader_exit,
         leader_error: ev.leader_error,
         interruption: null,
-        timeout_reason: timedOut ? 'Native Git invocation deadline expired.' : null,
+        timeout_reason: winner === 'timeout' ? 'Native Git invocation deadline expired.' : null,
         process: {
           id: finished.id,
           group: ev.group,

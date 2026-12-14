@@ -730,7 +730,9 @@ post-effect results are engine failures, not retry/no-effect outcomes. Actions
 have no fake agent/session/tool call. Ordinary continue/exists uses accepted records.
 
 The finite executor saves `waitForSettlement` for the launch ID and uses the
-same ID for termination on timeout or interruption. Only a fulfilled join
+same ID for termination on timeout or interruption. Only when the command
+deadline wins against settlement and interruption does `executeFiniteOperation`
+call `recordTimeout()` on that launch before requesting termination. Only a fulfilled join
 permits command routing or stdout consumption. After direct cleanup, one
 detached launch snapshot supplies capture paths, output checks, provenance
 and finish facts. If capture alone rejects, the executor records `unavailable`
@@ -1785,10 +1787,25 @@ Terminal wait/kill/cleanup captures records before await, forms call-local resul
 and retires only eligible exact presentations; entered overlapping consumers keep
 their captures. Scope cleanup joins only report-stopped groups/drains, retains failed
 and unavailable scopes and propagates ordinary failure after selected joins.
-`spawnCaptured` returns only the launch ID and `snapshot()`. Each call copies
-that launch's current runner record, not its initial state. Direct or tree
+
+`spawnCaptured` returns a `CapturedProcessLaunch` with `id`, `snapshot()` and
+`recordTimeout()`. Both methods use the exact launch's current presentation.
+`recordTimeout()` sets only its `timed_out` flag, initially false; it neither
+signals the group nor changes earlier copies from `snapshot()`. Direct or tree
 cleanup can retire the ID from lookup and control without losing the caller's
 observation, even when the join rejects. The snapshot grants no process control.
+
+Like the finite executor, `runGitWorkflow` records a timeout before requesting
+termination only when the deadline wins. Each Git command races settlement and
+interruption against the remaining invocation budget. The same immutable winner
+determines the termination reason and whether the finish reports a timeout;
+a timer firing during an abort join cannot change the decision.
+
+`GET /api/processes` and `list_processes_tool` read the shared server runner's
+current list. `buildProcessView` copies `timed_out` directly, independently of
+status and leader exit. `ProcessWaitResult.timedOut` describes one wait only:
+an expired wait on a running process neither sets the flag nor retires the row.
+Recording a command deadline does not extend the row's lifetime.
 
 Process logs append synchronously per callback, no retained WriteStream lifecycle;
 uncertain output writes are fatal before retirement/evidence/cleanup.

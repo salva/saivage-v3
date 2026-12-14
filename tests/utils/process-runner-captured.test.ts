@@ -151,6 +151,7 @@ describe('captured argv process ownership', () => {
     expect(child.stderr.destroyed).toBe(true);
     expect(runner.get(record.id)).toMatchObject({
       status: 'unavailable',
+      timed_out: false,
       evidence: {
         group: 'absent',
         leader_exit: { exit_code: 0 },
@@ -174,8 +175,12 @@ describe('captured argv process ownership', () => {
     cleanup.push(async () => { child.stdout.destroy(); child.stderr.destroy(); rmSync(root, { recursive: true, force: true }); });
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     const scope = {} as never;
-    runner.spawnCaptured({ file: process.execPath, args: [], directScope: scope, category: 'runtime_card', ownerId: 'unconfirmed', ownerKind: 'runtime', onSpawn() {} });
+    const launch = runner.spawnCaptured({ file: process.execPath, args: [], directScope: scope, category: 'runtime_card', ownerId: 'unconfirmed', ownerKind: 'runtime', onSpawn() {} });
     child.emit('spawn'); child.emit('exit', 0, null);
+    const before = launch.snapshot();
+    launch.recordTimeout();
+    expect(runner.list()).toMatchObject([{ id, status: 'running', timed_out: true }]);
+    expect(before.timed_out).toBe(false);
     const direct = runner.closeAndTerminateDirectScope({ directScope: scope, category: 'runtime_card', reason: 'Stop' });
     const runtime = runner.terminateScopeTree({ rootScope: {} as never, categories: ['runtime_card'], reason: 'Stop' });
     const assertions = [expect(direct).rejects.toThrow('Group remained live.'), expect(runtime).rejects.toThrow('Group remained live.')];
@@ -184,7 +189,7 @@ describe('captured argv process ownership', () => {
     await jest.advanceTimersByTimeAsync(1);
     await Promise.all(assertions);
     expect(child.stdout.destroyed).toBe(true); expect(child.stderr.destroyed).toBe(true);
-    expect(runner.get(id)).toMatchObject({ status: 'unavailable', evidence: { group: 'tracked', group_diagnostic: 'Group remained live.', stdout: 'closed', stderr: 'closed' } });
+    expect(runner.get(id)).toMatchObject({ status: 'unavailable', timed_out: true, evidence: { group: 'tracked', group_diagnostic: 'Group remained live.', stdout: 'closed', stderr: 'closed' } });
     expect(jest.getTimerCount()).toBe(0);
   });
 });
