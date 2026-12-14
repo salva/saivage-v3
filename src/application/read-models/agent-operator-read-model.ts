@@ -353,15 +353,7 @@ export class AgentOperatorReadModelService {
   ): ConversationSessionId[] {
     const workflow = this.workflows.cardTypes.get(type);
     if (!workflow) throw new Error(`No compiled workflow for '${type}'.`);
-    const names = [
-      ...new Set(
-        [...workflow.states.values()].flatMap((state) =>
-          state.kind === 'node' && state.execution.kind === 'agent'
-            ? [state.execution.agent.name]
-            : [],
-        ),
-      ),
-    ].sort();
+    const names = [...workflow.cardSessionAgentNames].sort();
     return names.map((name) => cardAgentSessionId(name, cardId));
   }
 
@@ -395,14 +387,8 @@ export class AgentOperatorReadModelService {
     const card = head.kind === 'card-version' ? head.card : head.final_card;
     const workflow = this.workflows.cardTypes.get(card.type);
     if (!workflow) throw new Error(`No compiled workflow for '${card.type}'.`);
-    const configured = [...workflow.states.values()].some(
-      (state) =>
-        state.kind === 'node' &&
-        state.execution.kind === 'agent' &&
-        state.execution.agent.session === 'card' &&
-        state.execution.agent.name === identity.agentName,
-    );
-    if (!configured) throw new AgentSessionNotFoundError(`Agent session '${sessionId}' not found.`);
+    if (!workflow.cardSessionAgentNames.has(identity.agentName))
+      throw new AgentSessionNotFoundError(`Agent session '${sessionId}' not found.`);
     return {
       kind: 'card' as const,
       scope: {

@@ -22,7 +22,6 @@ import {
   cardNotificationSchema,
   valuesEqual,
   type CardNotification,
-  type AgentName,
   type CardRecord,
   type RecordName,
   type RecordDefinition,
@@ -821,15 +820,7 @@ function initializeCardConversations(
   workflow: CompiledCardTypeWorkflow,
   temporary?: PublicationTemporaryIdFactory,
 ): void {
-  const names = new Set<AgentName>();
-  for (const state of workflow.states.values())
-    if (
-      state.kind === 'node' &&
-      state.execution.kind === 'agent' &&
-      state.execution.agent.session === 'card'
-    )
-      names.add(state.execution.agent.name);
-  for (const name of names)
+  for (const name of workflow.cardSessionAgentNames)
     initializeConversation(projectRoot, cardAgentSessionId(name, card.id), temporary);
 }
 

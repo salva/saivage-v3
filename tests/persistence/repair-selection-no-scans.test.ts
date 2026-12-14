@@ -53,7 +53,7 @@ function guardInspection(failRead?: string) {
 }
 
 it.each([
-  'card', 'record', 'mailbox', 'malformed-mailbox', 'discard-usable', 'discard-both-disagree',
+  'card', 'record', 'nonmember', 'mailbox', 'malformed-mailbox', 'discard-usable', 'discard-both-disagree',
   'discard-read-current', 'discard-read-previous', 'restore-read-current',
 ] as const)('limits inspection to the exact selected documents (%s)', (scenario) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'repair-attribution-'));
@@ -71,6 +71,18 @@ it.each([
     fs.writeFileSync(path, JSON.stringify(value));
   };
   const cardTarget = { kind: 'card', cardId: id } as const;
+  if (scenario === 'nonmember') {
+    const index = cardConversationVersionIndexFile(root, id, 'planner');
+    const guard = guardInspection();
+    expect(() => inspectRepairTarget(root, TEST_WORKFLOWS, {
+      kind: 'conversation', sessionId: `agent:planner:${id}`,
+    })).toThrow('Conversation is not a configured card session.');
+    expect(guard.paths).toContain(current);
+    expect(guard.paths).not.toContain(index);
+    expect(guard.paths).not.toContain(conversationPreviousIndexFile(index));
+    guard.noScans();
+    return;
+  }
   if (scenario === 'record') {
     const definition = { filename: 'status.md' };
     cards.acceptRecord(id, definition.filename, 'first', { kind: 'agent', agent: 'analyst' });

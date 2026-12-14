@@ -367,6 +367,15 @@ not a duplicate destination/node index. Entries are BACKLOG/CHANGED/BLOCKED/STOP
 terminals DONE/FAILED/BLOCKED. Result outcomes and runtime execution failure/block
 edges remain distinct. A card selects by immutable type, not init profile or role.
 
+While collecting prompt IDs from the final validated state table,
+`buildCardTypeStateTable` also collects the agent names selected by agent nodes.
+Each workflow's immutable `cardSessionAgentNames` set keeps each name at its
+first occurrence in state order. The injected Git correction node adds a session
+if it alone selects that name; otherwise it shares the existing card session.
+Initial session publication, Supervisor recovery and post-discard checks use
+first-occurrence order. Generated-state admission, work GC and operator session
+candidate construction each sort a copy of the names in code-unit order.
+
 `compileAgents` carries the optional card-agent `project_descendant_delivery`.
 `compileCardTypeInputs` resolves `CompiledDescendantContext.delivery` once:
 `on_demand` only for `project` with explicit selection, otherwise `inventory`.
@@ -1514,9 +1523,10 @@ the same for only imminent configured card activation or a new explicit internal
 Analyst submission. Malformed/nonfinal/multiple-unmatched history always fails.
 
 Supervisor's one broader card-chain loop is shared by startup and explicit Run.
-It selects all committed linked running cards, rejects branching/discontinuity, then
-for each leaf-to-root card stabilizes distinct configured agent sessions in graph
-order and immediately publishes stopped before next ancestor. Card recovery owns
+It selects all committed linked running cards and rejects branching or discontinuity.
+Working leaf to root, Supervisor stabilizes each card's sessions in the workflow's
+`cardSessionAgentNames` order (first occurrence, not sorted), then immediately
+publishes that card as stopped before moving to its parent. Card recovery owns
 classification/recovery notice, not globals. Clean/system-only/settled-terminal/
 exact recovered sessions are read-only; tool-pending gets uncertainty mate+notice,
 provider/text-pending notice only. Notice binds latest valid activation and exact
@@ -2365,9 +2375,16 @@ sessions. One request-local executing-session map supplies active/busy, not tran
 app logs/browser joins. Started_at comes from index; exact history access remains
 lifecycle-ungated. Current/history both validate canonical data then exclude private
 rows and project safe opaque results. Cursor/version selection follows complete
-validation. Current instructions render all matching **loaded** bindings without
-conversation/evidence/disk reread, dynamic context/tools/wire bodies or provider
-invocation; initially closed browser disclosure owns abort/discard/reopen/Refresh.
+validation.
+
+For a card session, `getCurrentInstructions` reads the exact committed card to
+resolve ownership and type (the retained `final_card` for a tombstone), then
+checks the agent name against that type's `cardSessionAgentNames`. It renders
+every matching node in declaration order, even when several share one session.
+Global sessions use the selected global binding. Both paths use **loaded**
+templates without reading prompt files, conversations or evidence. Neither
+includes dynamic context, tools or wire bodies or invokes a provider.
+The initially closed browser disclosure owns abort/discard/reopen/Refresh.
 Same-session segment updates do not refetch it. Historical text remains separate.
 
 `InvocationService` observes entry to and exit from its actual retry sleep. The

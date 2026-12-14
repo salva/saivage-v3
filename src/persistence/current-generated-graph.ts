@@ -7,7 +7,6 @@ import { cardParentId } from '../schemas/index.js';
 import {
   cardAgentSessionId,
   globalAgentSessionId,
-  type AgentName,
   type ConversationSessionId,
   type RecordDefinition,
   type CardRecord,
@@ -51,18 +50,6 @@ function strictRead<T>(owner: string, read: () => T): T {
 interface AdmittedCard {
   readonly card: CardRecord;
   readonly workflow: CompiledCardTypeWorkflow;
-}
-
-function cardConversationAgents(workflow: CompiledCardTypeWorkflow): AgentName[] {
-  const names = new Set<AgentName>();
-  for (const state of workflow.states.values())
-    if (
-      state.kind === 'node' &&
-      state.execution.kind === 'agent' &&
-      state.execution.agent.session === 'card'
-    )
-      names.add(state.execution.agent.name);
-  return [...names].sort();
 }
 
 function definitions(workflow: CompiledCardTypeWorkflow): RecordDefinition[] {
@@ -126,7 +113,7 @@ export function initializeAndValidateCurrentGeneratedState(
   const admitted = admitCurrentCards(projectRoot, workflows);
   const sessionIds: ConversationSessionId[] = [globalAgentSessionId(workflows.analyst.name)];
   for (const { card, workflow } of admitted) {
-    for (const agentName of cardConversationAgents(workflow))
+    for (const agentName of [...workflow.cardSessionAgentNames].sort())
       sessionIds.push(cardAgentSessionId(agentName, card.id));
   }
   for (const sessionId of sessionIds) requireConversationCatalog(projectRoot, sessionId);
@@ -353,7 +340,7 @@ export async function inspectWorkGcCanonicalState(
       await references.path(resolve(projectRoot, prompt.path), 'workflow_input');
     }
     const horizons: (number | null)[] = [];
-    for (const agent of cardConversationAgents(workflow)) {
+    for (const agent of [...workflow.cardSessionAgentNames].sort()) {
       if (references.done?.()) return owners;
       horizons.push(await conversation(cardAgentSessionId(agent, card.id)));
     }

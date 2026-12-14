@@ -198,6 +198,7 @@ describe('workflow4 typed action compilation', () => {
     const graph = projectCompiledGraphs(bound).graphs.find(
       ({ card_type }) => card_type === 'code',
     )!;
+    expect([...bound.cardTypes.get('code')!.cardSessionAgentNames]).toEqual(['executor']);
     const presentation = projectWorkflowPresentation(compiled.cardTypes.get('code')!);
     const identity = {
       kind: 'action',

@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import type { CardExecutionStart } from '../../src/persistence/card-execution-log.js';
-import { agentMessageSchema, type ConversationSessionId, type RecordDefinition } from '../../src/schemas/index.js';
+import { agentMessageSchema, type AgentName, type ConversationSessionId, type RecordDefinition } from '../../src/schemas/index.js';
 import { cardConversationVersionFile, cardConversationVersionIndexFile, cardExecutionFile, cardRecordsRoot, cardRecordHeadFile } from '../../src/persistence/layout.js';
 import type { WorkGcCollectionContext } from '../../src/workspace/work-garbage-collector.js';
 import { WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
@@ -1020,14 +1020,14 @@ describe('work GC two-phase selection', () => {
   });
 
   it.each(['empty', 'ordinary', 'no_agents'] as const)('retains the card work area without a %s compaction boundary', async kind => {
-    const root = fixture(false);
+    const root = fixture(kind === 'no_agents');
     const paths = [work(root, 'cards/project/tmp/old'), work(root, 'tmp/stash/global-old')];
     if (kind === 'ordinary') appendConversationBatch({ projectRoot: root }, [message('ordinary genesis')]);
     if (kind !== 'no_agents')
       compactWorkGcCard(root, TEST_WORKFLOWS, 'project', agent => agent === 'planner' ? null : '2026-10-25T00:00:00Z');
     const workflows = kind === 'no_agents' ? {
       ...TEST_WORKFLOWS, cardTypes: new Map([...TEST_WORKFLOWS.cardTypes].map(([type, workflow]) =>
-        [type, { ...workflow, states: new Map() }])),
+        [type, { ...workflow, states: new Map(), cardSessionAgentNames: new Set<AgentName>() }])),
     } : TEST_WORKFLOWS;
     await parity(root, paths, paths, { workflows });
   });

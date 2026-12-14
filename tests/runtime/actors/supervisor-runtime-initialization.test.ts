@@ -99,8 +99,8 @@ describe('Supervisor initialization lifecycle', () => {
   it('settles configured multi-agent sessions of a deep chain in card order, without touching an unrelated sibling or launching work', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-configured-recovery-')); roots.push(root);
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
-    config.agents['quality-inspector'] = structuredClone(config.agents.reviewer!);
-    agentExecution(config.card_types.goal!.workflow.nodes.review!).agent = 'quality-inspector';
+    config.agents['audit-inspector'] = structuredClone(config.agents.reviewer!);
+    agentExecution(config.card_types.goal!.workflow.nodes.review!).agent = 'audit-inspector';
     const compiled = compileProjectWorkflows(config);
     publishInitialProjectRuntime(root, compiled);
     const registry = new ProviderRegistry(config);
@@ -113,6 +113,7 @@ describe('Supervisor initialization lifecycle', () => {
     const chain = ['project', parent.id, middle.id, leaf.id];
     chain.forEach((id) => cards.setStatus(id, 'running'));
     seedInterruptedSession(root, `agent:planner:${middle.id}`, 'pending_call');
+    seedInterruptedSession(root, `agent:audit-inspector:${middle.id}`, 'pending_provider');
     seedInterruptedSession(root, `agent:executor:${leaf.id}`, 'pending_provider');
     const beforeSibling = readFileSync(cardHeadFile(root, sibling.id));
     const events: string[] = [];
@@ -131,10 +132,13 @@ describe('Supervisor initialization lifecycle', () => {
     await runtime.start();
     expect(events).toEqual([
       `conversation:agent:executor:${leaf.id}`, `stop:${leaf.id}`,
-      `conversation:agent:planner:${middle.id}`, `conversation:agent:planner:${middle.id}`, `stop:${middle.id}`,
+      `conversation:agent:planner:${middle.id}`, `conversation:agent:planner:${middle.id}`,
+      `conversation:agent:audit-inspector:${middle.id}`, `stop:${middle.id}`,
       `stop:${parent.id}`, 'stop:project',
     ]);
-    expect(readConversation(root, `agent:quality-inspector:${middle.id}`).physicalRows).toHaveLength(0);
+    expect(readConversation(root, `agent:audit-inspector:${parent.id}`).physicalRows).toHaveLength(0);
+    const reviewRows = readConversation(root, `agent:audit-inspector:${middle.id}`).physicalRows;
+    expect(reviewRows.at(-1)).toMatchObject({ kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT });
     expect(readConversation(root, `agent:planner:${middle.id}`).physicalRows.map((row) => row.kind).slice(-2)).toEqual(['tool_result', 'model_recovered']);
     expect(readConversation(root, `agent:executor:${leaf.id}`).physicalRows.at(-1)).toMatchObject({ kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT });
     expect(readFileSync(cardHeadFile(root, sibling.id))).toEqual(beforeSibling);
@@ -146,7 +150,8 @@ describe('Supervisor initialization lifecycle', () => {
     const sessionBytes = readConversation(root, `agent:planner:${middle.id}`).physicalRows;
     const second = createSupervisorRuntimeApi({ actorStore: cards, workflows, conversations: { projectRoot: root }, runtimeGate: new RuntimeGate(), fatalPort: testApplicationFatalPort } as never);
     await second.start();
-    expect(events).toHaveLength(7);
+    expect(events).toHaveLength(8);
+    expect(readConversation(root, `agent:audit-inspector:${middle.id}`).physicalRows).toEqual(reviewRows);
     expect(chain.map((id) => readFileSync(cardHeadFile(root, id)))).toEqual(bytes);
     expect(readConversation(root, `agent:planner:${middle.id}`).physicalRows).toEqual(sessionBytes);
   });

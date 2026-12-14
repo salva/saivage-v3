@@ -194,6 +194,10 @@ describe('named-agent card-type workflow compilation',()=>{
     const compiled=compileProjectWorkflows(config);
     expect(compiled.cardTypes.get('project')).toMatchObject({notificationRecipient:'strategist',planningNotificationTarget:true});
     expect(compiled.cardTypes.get('strategy-scope')).toMatchObject({notificationRecipient:'strategist',planningNotificationTarget:false});
+    const names = compiled.cardTypes.get('strategy-scope')!.cardSessionAgentNames;
+    expect([...names]).toEqual(['strategist', 'reviewer']);
+    expect(Object.isFrozen(names)).toBe(true);
+    for (const mutator of ['add', 'delete', 'clear']) expect(names).not.toHaveProperty(mutator);
   });
   it('compiles the exact complete specialized set with only defined roles and compiler-owned runtime edges',()=>{
     const expected=specializedCardTypes();

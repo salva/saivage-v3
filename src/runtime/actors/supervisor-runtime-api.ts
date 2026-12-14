@@ -389,7 +389,9 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     // True means the operation completed and this caller still authorizes progression.
     // Startup returns true or throws; prepared Run may return false after failure or halt takeover.
     for (const card of [...chain].reverse()) {
-      for (const agentName of eligibleAgents(this.behavior.workflows, card)) {
+      const workflow = this.behavior.workflows.cardTypes.get(card.type);
+      if (!workflow) throw new Error(`No compiled workflow for '${card.type}'.`);
+      for (const agentName of workflow.cardSessionAgentNames) {
         const sessionId = cardAgentSessionId(agentName, card.id);
         if (
           !publish(() => {
@@ -2866,20 +2868,4 @@ export function createSupervisorRuntimeApi(
   options: SupervisorRuntimeApiOptions,
 ): SupervisorRuntimeApi {
   return new SupervisorRuntimeApi(options);
-}
-function eligibleAgents(
-  workflows: CompiledRuntimeWorkflows,
-  card: CardRecord,
-): readonly import('../../schemas/index.js').AgentName[] {
-  const workflow = workflows.cardTypes.get(card.type);
-  if (!workflow) throw new Error(`No compiled workflow for '${card.type}'.`);
-  return [
-    ...new Set(
-      [...workflow.states.values()].flatMap((state) =>
-        state.kind === 'node' && state.execution.kind === 'agent'
-          ? [state.execution.agent.name]
-          : [],
-      ),
-    ),
-  ];
 }

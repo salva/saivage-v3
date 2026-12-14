@@ -226,6 +226,8 @@ describe('workflow5 correction participant structural closure', () => {
   }
   test('compiles one real Executor in each same state table with non-product outcomes and projections', () => {
     const { config, workflows } = fixture();
+    expect([...workflows.cardTypes.get('project')!.cardSessionAgentNames]).toEqual(['planner', 'reviewer', 'executor']);
+    expect([...workflows.cardTypes.get('code')!.cardSessionAgentNames]).toEqual(['executor']);
     for (const workflow of workflows.cardTypes.values()) {
       const node = workflow.states.get('node:git-rebase-correction');
       if (node?.kind !== 'node' || node.purpose !== 'git-correction') throw new Error('Missing correction node');
@@ -287,7 +289,11 @@ describe('workflow5 correction participant structural closure', () => {
     expect(readConversationCatalog(root, cardAgentSessionId('executor', leaf.id))).toBeDefined();
     // This isolated child is not linked into the project; admission follows canonical root only.
     unlinkSync(cardConversationVersionIndexFile(root, 'project', 'executor'));
-    expect(() => initializeAndValidateCurrentGeneratedState(root, workflows)).toThrow('Required conversation index');
+    const admit = () => initializeAndValidateCurrentGeneratedState(root, workflows);
+    const missingExecutor = `Required conversation index for current configured session '${session}' is missing`;
+    expect(admit).toThrow(missingExecutor);
+    unlinkSync(cardConversationVersionIndexFile(root, 'project', 'planner'));
+    expect(admit).toThrow(missingExecutor);
   });
   test('conversation grammar retains named executor identity and treats correction name as data', () => {
     const timestamp = new Date().toISOString();

@@ -282,15 +282,7 @@ export function inspectRepairTarget(
             bootstrap: false,
             declared: false,
           });
-        const names = new Set<string>();
-        for (const state of workflow.states.values())
-          if (
-            state.kind === 'node' &&
-            state.execution.kind === 'agent' &&
-            state.execution.agent.session === 'card'
-          )
-            names.add(state.execution.agent.name);
-        for (const name of names)
+        for (const name of workflow.cardSessionAgentNames)
           readCurrentConversationSegment(
             root,
             ConversationSessionIdSchema.parse(`agent:${name}:${target.cardId}`),
@@ -372,15 +364,7 @@ export function inspectRepairTarget(
       const card = readCard(root, identity.cardId, instrumentation);
       if (!card) throw new Error('Conversation card is not active and linked.');
       const workflow = admitCardType(card.type);
-      if (
-        ![...workflow.states.values()].some(
-          (state) =>
-            state.kind === 'node' &&
-            state.execution.kind === 'agent' &&
-            state.execution.agent.session === 'card' &&
-            state.execution.agent.name === identity.agentName,
-        )
-      )
+      if (!workflow.cardSessionAgentNames.has(identity.agentName))
         throw new Error('Conversation is not a configured card session.');
     }
     const currentPath =

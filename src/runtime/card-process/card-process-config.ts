@@ -253,6 +253,7 @@ export interface CompiledCardTypeWorkflow {
     execution: CompiledActionExecution;
   }> | null;
   readonly cardType: CardTypeName;
+  readonly cardSessionAgentNames: ReadonlySet<AgentName>;
   readonly notificationRecipient: AgentName;
   readonly planningNotificationTarget: boolean;
   readonly permittedChildTypes: ReadonlySet<CardTypeName>;
@@ -1480,8 +1481,10 @@ function buildCardTypeStateTable(
   const states = immutableMap(stateEntries);
   validateCompiledActorTable('lifecycle:ready', states);
   const ids = new Set<ProcessPromptId>();
+  const names: AgentName[] = [];
   for (const state of states.values()) {
     if (state.kind === 'node' && state.execution.kind === 'agent') {
+      names.push(state.execution.agent.name);
       ids.add(state.execution.prompt.promptId);
       ids.add(state.execution.correctionPrompt.promptId);
     }
@@ -1501,6 +1504,7 @@ function buildCardTypeStateTable(
   return Object.freeze({
     afterActivationCommit: draft.afterActivationCommit,
     cardType: draft.cardType,
+    cardSessionAgentNames: immutableSet(names),
     notificationRecipient: draft.notificationRecipient,
     planningNotificationTarget: [...states.values()].some(
       (state) =>
