@@ -205,19 +205,23 @@ interface GitCommandOptions {
   indexPath?: string;
 }
 
+interface GitCommandResult {
+  text: string;
+  status: number;
+}
+
 /** Call-local domain sequencing; each command is owned by the existing runner. */
 class GitWorkflow {
   readonly effects: NativeGitEffect[] = [];
   private mutating = false;
   private readonly root: string;
-  private lastStatus = 0;
 
   constructor(
     private readonly input: NativeGitRequest,
     private readonly command: (
       args: readonly string[],
       options: GitCommandOptions,
-    ) => Promise<{ text: string; status: number }>,
+    ) => Promise<GitCommandResult>,
     private readonly assertCurrent: () => void,
   ) {
     this.root = realpathSync(input.project_root);
@@ -228,13 +232,19 @@ class GitWorkflow {
     return value;
   }
 
-  private async git(args: readonly string[], options: GitCommandOptions = {}): Promise<string> {
+  private async gitResult(
+    args: readonly string[],
+    options: GitCommandOptions,
+  ): Promise<GitCommandResult> {
     this.assertCurrent();
     if (options.mutation) this.mutating = true;
     const result = this.current(await this.command(args, options));
-    this.lastStatus = result.status;
     if (options.mutation) this.mutating = false;
-    return result.text;
+    return result;
+  }
+
+  private async git(args: readonly string[], options: GitCommandOptions = {}): Promise<string> {
+    return this.current(await this.gitResult(args, options)).text;
   }
 
   private async exactSelection(expected: z.infer<typeof selection>): Promise<void> {
@@ -361,8 +371,8 @@ class GitWorkflow {
             mergeAttributes[index + 1]!,
           ),
       );
-    this.current(
-      await this.git(
+    const replay = this.current(
+      await this.gitResult(
         [
           'rebase',
           '--merge',
@@ -380,7 +390,7 @@ class GitWorkflow {
         { mutation: true, accepted: [0, 1] },
       ),
     );
-    if (this.lastStatus === 0) {
+    if (replay.status === 0) {
       this.effects.push('rebase-completed');
       this.current(await this.exactSelection(input.expected));
       const tip = this.current(await this.git(['rev-parse', 'HEAD^{commit}'])).trim();
@@ -1063,10 +1073,10 @@ class GitWorkflow {
         if (before.dirty) throw new NativeRefusal('Commissioning requires clean delivery source.');
         const branch = nativeGitRefs(input.owner, input.invocation_id).branch_ref;
         this.current(await this.git(['check-ref-format', branch]));
-        this.current(
-          await this.git(['show-ref', '--verify', '--quiet', branch], { accepted: [0, 1] }),
+        const probe = this.current(
+          await this.gitResult(['show-ref', '--verify', '--quiet', branch], { accepted: [0, 1] }),
         );
-        if (this.lastStatus !== 1)
+        if (probe.status !== 1)
           throw new NativeRefusal('Commissioning private ref already exists.');
         this.current(
           await this.git(['update-ref', branch, input.expected.observed_tip, ''], {
@@ -1561,7 +1571,7 @@ export async function runGitWorkflow(input: {
   const command = async (
     args: readonly string[],
     options: GitCommandOptions,
-  ): Promise<{ text: string; status: number }> => {
+  ): Promise<GitCommandResult> => {
     current();
     const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) throw new NativeUncertainty('Native Git invocation deadline expired.');
