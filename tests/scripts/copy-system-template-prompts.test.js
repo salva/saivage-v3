@@ -6,7 +6,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { SYSTEM_TEMPLATES, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { minimalSystemTemplate, secondSystemTemplate } from '../fixtures/system-templates/minimal.js';
 import { SYNTHETIC_GIT_PROVISIONING } from '../../scripts/system-template-fixtures.js';
-import { assertPaadTypedConfigurationEquality, assertNewloopConfigurationEquality, collectTemplatePromptClosure, copySystemTemplatePrompts } from '../../scripts/copy-system-template-prompts.js';
+import { collectTemplatePromptClosure, copySystemTemplatePrompts } from '../../scripts/copy-system-template-prompts.js';
 
 function assert(condition, message) { if (!condition) throw new Error(message); }
 function expectThrows(run, pattern) {
@@ -34,9 +34,9 @@ function assertTreesEqual(sourceRoot, outputRoot) {
 function runCopySystemTemplatePromptsTest() {
   const root = mkdtempSync(join(tmpdir(), 'template-packaging-'));
   const output = join(root, 'dist');
-  const copyTemplate = (name, label = name) => {
-    const template = resolveSystemTemplate(name);
-    const promptRoot = join(root, label);
+  const copyTemplate = () => {
+    const template = resolveSystemTemplate('classic');
+    const promptRoot = join(root, 'broken');
     cpSync(template.promptRoot, promptRoot, { recursive: true });
     return { ...template, config: structuredClone(template.config), promptRoot };
   };
@@ -91,7 +91,7 @@ function runCopySystemTemplatePromptsTest() {
     rmSync(join(union, 'fragments/_shared/specialist-piece.md'));
     expectThrows(() => collectTemplatePromptClosure({ template: second }), /ENOENT|specialist-piece\.md/u);
 
-    const broken = copyTemplate('classic', 'broken');
+    const broken = copyTemplate();
     write(broken.promptRoot, 'extra.md', 'unselected');
     expectThrows(() => copySystemTemplatePrompts({ templates: [broken], distRoot: output }), /must contain exactly its compiled closure/u);
     rmSync(join(broken.promptRoot, 'extra.md'));
@@ -106,16 +106,6 @@ function runCopySystemTemplatePromptsTest() {
     writeFileSync(selected, bytes);
     broken.config.agents.executor.capabilities.grants = [];
     expectThrows(() => collectTemplatePromptClosure({ template: broken }), /capabilit|tool|grant|Too small/u);
-
-    for (const [name, check] of [['paad-typed', assertPaadTypedConfigurationEquality], ['newloop', assertNewloopConfigurationEquality]]) {
-      check();
-      expectThrows(() => check({ templates: [] }), /requires system template/u);
-      const changed = copyTemplate(name, `${name}-config-drift`);
-      changed.config.agents.executor.capabilities.grants.reverse();
-      expectThrows(() => check({ templates: [changed] }), /configuration differs/u);
-      changed.config = structuredClone(resolveSystemTemplate('classic-typed').config);
-      expectThrows(() => check({ templates: [changed] }), /configuration differs/u);
-    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -135,8 +125,6 @@ function runIndependentPromptEditsTest() {
       const typed = templates.find(template => template.name === 'classic-typed');
       const target = join(typed.promptRoot, path);
       writeFileSync(target, `${readFileSync(target, 'utf8')}\n<!-- independent fixture annotation -->\n`);
-      assertPaadTypedConfigurationEquality({ templates });
-      assertNewloopConfigurationEquality({ templates });
       const output = copySystemTemplatePrompts({ templates, distRoot: join(root, 'dist') });
       for (const entry of output) {
         const template = templates.find(template => template.name === entry.name);

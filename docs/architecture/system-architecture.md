@@ -390,8 +390,10 @@ scan/loader/manifest.
 `paad-typed` and `newloop` directly reuse the frozen unextended
 `CLASSIC_TYPED_BASE_CONFIG`, not the default template object or runtime
 inheritance. A separate factory call builds the default from the same
-`cardTypes` with `resolveWorkspaceUrl: true`, adding only the three standalone
-workspace grants before freeze.
+`cardTypes` with `resolveWorkspaceUrl: true` and `projectReviewerOnDemand: true`.
+Before freezing the config, it grants `resolve_workspace_url` to the Planner,
+Executor and Reviewer and sets the project Reviewer's `project_descendant_delivery`
+to `on_demand`.
 Newloop's independent prompt closure includes adaptations in the three shared
 Planner, Executor and Reviewer roles and five process hosts; these are not an exhaustive
 comparison with the current default. Graphs, identities, routes, records and
@@ -415,8 +417,7 @@ The compiler exact-selects project-card/project-shared/bundled-card/bundled-shar
 hosts and direct fragments. Global scope uses shared tiers only. It freezes role
 tokens and eagerly renders process text; a typed `global` card is not a global
 host. Packaging compiles each template standalone and checks exact physical
-source and output closure. Source/output byte fidelity is qualified independently;
-PAAD and newloop configuration checks retain ordered-tool equality with typed.
+source and output closure. Separate copier tests check source/output byte fidelity.
 No cross-profile prompt byte or selected-path equality is required.
 Compiled composition runs through build, not routine alone. These checks qualify
 source/package instructions and legal paths, not model compliance or improved
@@ -455,8 +456,8 @@ or for the Planner to dispatch work that needs verified incorporation. Ordinary
 architecture design under separate authorization, reporting actual observations
 in `status.md`; its design approval is not an execution result.
 
-Newloop2's selected physical closure is independently compiled/copied/recompiled; PAAD
-and newloop retain their typed configuration checks, not relative prompt parity.
+Packaging independently compiles newloop2, copies its selected prompt files and
+recompiles the copied tree.
 Across these four typed profiles, code `green / still_red → green` and research
 `explore / evidence_ready → assess` are promptless authored edges; the three test
 routes into `verify` retain their shared evidence-qualification prompt. The first

@@ -4,7 +4,6 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } fr
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYSTEM_TEMPLATES, materializeSystemTemplate } from '../src/config/system-templates/registry.js';
-import { CLASSIC_TYPED_BASE_CONFIG } from '../src/config/system-templates/classic-typed/template.js';
 import { effectiveSaivageConfigSchema } from '../src/schemas/saivage-config.js';
 import { compileProjectWorkflows } from '../src/runtime/card-process/card-process-config.js';
 import { SYNTHETIC_GIT_PROVISIONING } from './system-template-fixtures.js';
@@ -60,23 +59,9 @@ function assertEqualPaths(actual, expected, message) {
   }
 }
 
-/** Preserve the currently shared functional configuration, including tool order. */
-export function assertPaadTypedConfigurationEquality({ templates = SYSTEM_TEMPLATES } = {}) {
-  const paad = templates.find((entry) => entry.name === 'paad-typed');
-  if (!paad) throw new Error("PAAD typed configuration requires system template 'paad-typed'.");
-  if (JSON.stringify(CLASSIC_TYPED_BASE_CONFIG) !== JSON.stringify(paad.config)) throw new Error('PAAD typed configuration differs from the unextended classic-typed base.');
-}
-
 function assertExactTree(root, closure, templateName) {
   assertDirectory(root, templateName);
   assertEqualPaths(walkFiles(root), closure, `System template '${templateName}' prompt tree must contain exactly its compiled closure`);
-}
-
-/** Preserve the currently shared functional configuration, including tool order. */
-export function assertNewloopConfigurationEquality({ templates = SYSTEM_TEMPLATES } = {}) {
-  const newloop = templates.find((entry) => entry.name === 'newloop');
-  if (!newloop) throw new Error("Newloop configuration requires system template 'newloop'.");
-  if (JSON.stringify(CLASSIC_TYPED_BASE_CONFIG) !== JSON.stringify(newloop.config)) throw new Error('Newloop configuration differs from the unextended classic-typed base.');
 }
 
 function copyTree(sourceRoot, outputRoot, closure, templateName) {
@@ -114,8 +99,6 @@ export function copySystemTemplatePrompts({ templates = SYSTEM_TEMPLATES, distRo
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    assertPaadTypedConfigurationEquality({ templates: SYSTEM_TEMPLATES });
-    assertNewloopConfigurationEquality({ templates: SYSTEM_TEMPLATES });
     const packaged = copySystemTemplatePrompts();
     console.log(packaged.map((entry) => `Copied ${entry.count} '${entry.name}' prompt artifacts to ${relative(repoRoot, entry.outputRoot)}`).join('\n'));
   } catch (error) {

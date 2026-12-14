@@ -16,7 +16,7 @@ import { ProviderRegistry } from '../../src/agents/provider.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
 import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 // @ts-expect-error Packaging tooling is JavaScript without a TypeScript declaration.
-import { assertPaadTypedConfigurationEquality, assertNewloopConfigurationEquality, collectTemplatePromptClosure } from '../../scripts/copy-system-template-prompts.js';
+import { collectTemplatePromptClosure } from '../../scripts/copy-system-template-prompts.js';
 
 describe('system template registry',()=>{
   it('registers the profiles with isolated module-relative prompt roots',()=>{
@@ -215,7 +215,6 @@ describe('system template registry',()=>{
     expect(paad.config).toBe(CLASSIC_TYPED_BASE_CONFIG);
     expect(Object.isFrozen(paad.config)).toBe(true);
     expect(collectTemplatePromptClosure({template:paad})).toContain('process/project/specialized-plan.md');
-    expect(()=>assertPaadTypedConfigurationEquality()).not.toThrow();
   });
 
   it('adds only the ordered resolver grants and project reviewer selection to the typed base',()=>{
@@ -267,7 +266,6 @@ describe('system template registry',()=>{
     expect(Object.isFrozen(newloop.config.card_types!.project!.workflow.nodes)).toBe(true);
     expect(Object.isFrozen(newloop.config.agents)).toBe(true);
     expect(collectTemplatePromptClosure({template:newloop})).toContain('process/project/specialized-plan.md');
-    expect(()=>assertNewloopConfigurationEquality()).not.toThrow();
   });
 
   it('compiles each selected Executor with its observed guidance closure and one rendered outcome contract',()=>{

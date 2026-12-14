@@ -1191,13 +1191,11 @@ ownership to classic graphs. Opt-in `paad-typed` and `newloop` both use the froz
 or on-demand project review setting.
 Each has adapted guidance; newloop focuses on intent-to-delivery quality across
 code and other assets. Records, routes, identities and native-Git OFF policy are
-unchanged. Packaging compiles
-each registered template standalone, observes the complete selected artifact closure
-and checks each physical source and copied output against its own closure. Source/
-output byte fidelity is qualified per profile. PAAD and newloop retain exact
-base reuse and unextended ordered-tool checks, but no cross-profile prompt
-path or byte equality is required. There is no union tree or maintained
-numeric closure count.
+unchanged. Packaging compiles each registered template independently and checks
+that its source and copied prompt trees contain exactly the artifacts selected
+by the compiler. Copier tests compare each profile's copied files with its own
+source files byte for byte. No cross-profile prompt path or byte equality is
+required. There is no union tree or maintained numeric closure count.
 All closures include five shared roles, six project-guidance fragments, the shared
 operator-policy-overrides fragment and graph-selected process hosts. Fresh
 config-absent init materializes the selected closure, marker and YAML last.
@@ -1424,4 +1422,4 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/actors/compaction/summarizer.ts` | Summary request assembly from supplied instructions and ordered items, invocation and source-owned attempt evidence. |
 | `src/application/read-models/agent-operator-read-model.ts` | Current loaded instructions and exact historical/image inspection. |
 | `src/config/system-templates/<name>/prompts/**` | Per-template complete bundled closure. |
-| `scripts/copy-system-template-prompts.js` | Per-profile compiler-derived closure and byte-preserving package copying; `paad-typed` and `newloop` config equality against `CLASSIC_TYPED_BASE_CONFIG`. |
+| `scripts/copy-system-template-prompts.js` | Compiles each profile, copies its selected prompt files and recompiles the copy to check the output against the source closure. |

@@ -20,8 +20,8 @@ notification and conversation owners, not a test-owned workflow engine or live
 provider. They cover fresh graph ordering and loops, selective reentry, gates,
 descendant versus own-record freshness, FAILED versus actual Stop/recovery and
 uncertainty settlement, parent grants, final notifications, feeds/session reuse,
-compaction/history, all typed leaves and fresh CLI/package closure. Existing
-profile parity and specialized/completion regressions remain separate.
+compaction/history, all typed leaves and fresh CLI/package closure. Regression
+tests for existing profiles and specialized/completion cases remain separate.
 
 `tests/e2e/newloop2-flows.e2e.test.ts` and `tests/helpers/newloop2-fixture.ts`
 exercise the goal incorporation return through real selected tools. A
@@ -1008,10 +1008,14 @@ broken fragments, pages, output and prefix checks.
 builds docs/web, then runs `npm run test:compiled-prompt-composition` and
 `npm run test:static-serving`. Packaging independently compiles each profile,
 checks its exact source and output closure and copies its selected artifacts.
-Packaging compares `paad-typed` and `newloop` independently against the unextended
-`CLASSIC_TYPED_BASE_CONFIG`, including ordered tools. No cross-profile prompt path
-or byte equality is required. Composition compares source/package bytes and
-all five selected roles. Routine does not run these build checks.
+No cross-profile prompt path or byte equality is required. The compiled composition
+smoke test compares each profile's source and packaged file lists and decoded
+UTF-8 prompt text, then checks composition for all five roles. Routine does not
+run these build checks.
+
+Separate copier tests compare source and copied files byte for byte. Registry
+tests, not packaging, assert that `paad-typed` and `newloop` each reference
+the same frozen `CLASSIC_TYPED_BASE_CONFIG` object.
 
 Static smoke uses actual Fastify against freshly built assets: `/docs` redirect,
 landing/linked pages/resources, CSS/JS/conditional icons, missing docs 404, SPA `/`
