@@ -341,6 +341,202 @@ async function within<T>(promise: Promise<T>): Promise<T> {
   }
 }
 
+async function rootLaunch(fatalPort: ApplicationFatalPort = testApplicationFatalPort) {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-halt-prefix-'));
+  roots.push(projectRoot);
+  initProjectTree(projectRoot);
+  const cards = new CardService(projectRoot);
+  const processes = createTestProcessRunner(projectRoot);
+  const gate = new RuntimeGate();
+  const turn = barrier<AbortSignal>();
+  const provider = scriptedAdmissionProvider(async (_input, signal) => {
+    turn.resolve(signal);
+    return new Promise<never>((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+  });
+  const admission = jest.spyOn(provider, 'preparePrimaryRequestAdmission');
+  const execute = jest.spyOn(provider, 'executeAdmittedWithRecovery');
+  const pinned = jest.spyOn(provider, 'preflightPinnedContentPolicyRequest');
+  const executePinned = jest.spyOn(provider, 'executePinnedContentPolicyRequest');
+  const terminate = jest.spyOn(processes.processRunner, 'terminateScopeTree');
+  const firstRunning = jest.fn<(owner: CardActivationOwner) => void>();
+  const storeAccess = jest.fn<(key: PropertyKey) => void>();
+  const supervisor = createSupervisorRuntimeApi({
+    fatalPort,
+    ...testAutonomousCompaction,
+    runtimeGate: gate,
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
+    processIdentity: { pid: 1, startedAt: 'now' },
+    retrieval: createObservedCollections(projectRoot),
+    actorStore: fatalPort === testApplicationFatalPort ? cards : new Proxy(cards, {
+      get(target, key) {
+        storeAccess(key);
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+    workflows: TEST_RUNTIME_WORKFLOWS,
+    provider,
+    conversations: { projectRoot },
+    freshness: {
+      runtimeChanged() {
+        if (internals.status === 'running' && !firstRunning.mock.calls.length)
+          firstRunning(internals.activationOwners.get('project')!);
+      },
+      agentMembershipChanged() {},
+    },
+    processRunner: processes.processRunner,
+    runtimeProcessRootScope: processes.runtimeProcessRootScope,
+    promptTemplates: createTestPromptTemplateRegistry(),
+  });
+  const internals = supervisor as unknown as SupervisorInternals;
+  await supervisor.start();
+  const beginHalt = jest.spyOn(internals, 'beginHalt');
+  const open = jest.spyOn(gate, 'open');
+  const commit = jest.spyOn(cards, 'commitActivationOutcome');
+  const stopRunning = jest.spyOn(cards, 'stopRunning');
+  const activateStopped = jest.spyOn(cards, 'activateStopped');
+  function expectNoTurn() {
+    for (const call of [admission, execute, pinned, executePinned, commit])
+      expect(call).not.toHaveBeenCalled();
+  }
+  return { cards, supervisor, internals, gate, open, firstRunning, turn, terminate, beginHalt,
+    stopRunning, activateStopped, expectNoTurn, storeAccess, scope: processes.runtimeProcessRootScope };
+}
+
+describe('consumed root handoff', () => {
+  it('rejects the Analyst launch read before containment joins and recovers on fresh Start', async () => {
+    const h = await rootLaunch();
+    const termination = barrier<ProcessStopReport>();
+    h.terminate.mockImplementationOnce(() => termination.promise);
+    const write = jest.spyOn(h.cards, 'setStatus');
+    const failure = new Error('root launch read');
+    const failedRead = jest.fn<(id: string, open: boolean) => void>();
+    h.firstRunning.mockImplementationOnce(owner => {
+      expect(write.mock.results[0]?.type).toBe('return');
+      jest.spyOn(owner.processor, 'activate');
+      jest.spyOn(owner.processor, 'joinActivation');
+      jest.spyOn(h.cards, 'read').mockImplementationOnce(id => {
+        failedRead(id, h.gate.isOpen);
+        throw failure;
+      });
+    });
+
+    await expect(within(start_project({ runtime: h.supervisor } as never))).rejects.toBe(failure);
+    const owner = h.firstRunning.mock.calls[0]![0];
+    expect(write.mock.calls).toEqual([['project', 'running']]);
+    expect(write.mock.results[0]).toMatchObject({ type: 'return', value: { lifecycle: { status: 'running' } } });
+    const published = write.mock.results[0]!.value;
+    expect(failedRead.mock.calls).toEqual([['project', true]]);
+    expect(h.supervisor.getStatus()).toMatchObject({ status: 'closing', currentCardId: 'project' });
+    expect(h.gate.isOpen).toBe(false);
+    expect(() => h.supervisor.assertInterventionReady()).toThrow();
+    expect(h.beginHalt).toHaveBeenCalledTimes(1);
+    const halt = h.internals.halt!;
+    expect(halt.trigger).toBe('runtime_failure');
+    expect(halt.failure).toBe(failure);
+    expect(halt.owners).toHaveLength(1);
+    expect(halt.owners[0]).toBe(owner);
+    expect(h.internals.activationOwners.get('project')).toBe(owner);
+    await expect(within(owner.settlement.promise)).rejects.toBe(failure);
+    expect(owner.processor.joinActivation).toHaveBeenCalledTimes(1);
+    expect(h.terminate).toHaveBeenCalledTimes(1);
+    expect(h.terminate.mock.calls[0]![0].rootScope).toBe(h.scope);
+    expect(owner.processor.activate).not.toHaveBeenCalled();
+    h.expectNoTurn();
+    termination.resolve(processReport);
+    await within(halt.promise);
+    expect(h.supervisor.getStatus()).toMatchObject({ status: 'stopped', currentCardId: null });
+    expect(h.supervisor.getRuntimeState()).toBeNull();
+    expect(h.internals.runIdentity).toBeNull();
+    expect(h.internals.halt).toBeNull();
+    expect(h.internals.activationOwners.size).toBe(0);
+    expect(h.gate.isOpen).toBe(false);
+    expect(h.terminate).toHaveBeenCalledTimes(1);
+    expect(() => h.supervisor.assertInterventionReady()).not.toThrow();
+    expect(h.cards.read('project')).toEqual(published);
+    expect(h.stopRunning).not.toHaveBeenCalled();
+    expect(h.activateStopped).not.toHaveBeenCalled();
+    h.expectNoTurn();
+
+    await expect(within(h.supervisor.startProject())).resolves.toMatchObject({ started: true, status: 'running' });
+    const signal = await within(h.turn.promise);
+    expect(signal.aborted).toBe(false);
+    expect(h.stopRunning.mock.calls).toEqual([['project']]);
+    expect(h.activateStopped.mock.calls).toEqual([['project']]);
+    expect(h.stopRunning.mock.invocationCallOrder[0]!).toBeLessThan(h.activateStopped.mock.invocationCallOrder[0]!);
+    const fresh = h.internals.activationOwners.get('project')!;
+    expect(fresh).not.toBe(owner);
+    expect(fresh.entry).toBe('STOPPED');
+    expect(h.gate.isOpen).toBe(true);
+    const joinFresh = jest.spyOn(fresh.processor, 'joinActivation');
+    await expect(within(h.supervisor.stopProject())).resolves.toEqual({ status: 'stopped', contained: true });
+    expect(joinFresh).toHaveBeenCalledTimes(1);
+    expect(signal.aborted).toBe(true);
+  });
+
+  it.each(['Stop', 'throw'])('respects %s during running invalidation', async mode => {
+    const h = await rootLaunch();
+    const failure = new Error('running invalidation');
+    let stop!: ReturnType<typeof h.supervisor.stopProject>;
+    let winner!: NonNullable<SupervisorInternals['halt']>;
+    h.firstRunning.mockImplementationOnce(owner => {
+      jest.spyOn(owner.processor, 'activate');
+      if (mode === 'throw') throw failure;
+      stop = h.supervisor.stopProject();
+      winner = h.internals.halt!;
+    });
+    const rejection = await within(h.supervisor.startProject().catch(error => error));
+    const owner = h.firstRunning.mock.calls[0]![0];
+    const cause = mode === 'Stop' ? winner.interruption : failure;
+    expect(rejection).toBe(cause);
+    expect(h.beginHalt).toHaveBeenCalledTimes(1);
+    expect(h.beginHalt.mock.calls[0]![0]).toBe(mode === 'Stop' ? 'stop' : 'runtime_failure');
+    await expect(within(owner.settlement.promise)).rejects.toBe(cause);
+    if (mode === 'Stop') {
+      expect(winner.owners[0]).toBe(owner);
+      expect(winner.promise).toBe(h.beginHalt.mock.results[0]!.value);
+      await expect(within(stop)).resolves.toEqual({ status: 'stopped', contained: true });
+    } else {
+      const result = h.beginHalt.mock.results[0]!;
+      if (result.type !== 'return') throw new Error('Expected beginHalt to return its promise.');
+      await within(result.value);
+    }
+    expect(h.supervisor.getStatus().status).toBe('stopped');
+    expect(h.open).not.toHaveBeenCalled();
+    expect(h.gate.isOpen).toBe(false);
+    expect(owner.processor.activate).not.toHaveBeenCalled();
+    expect(h.terminate).toHaveBeenCalledTimes(1);
+    h.expectNoTurn();
+  });
+
+  it('delivers launch uncertainty once without follow-up', async () => {
+    const unknown = new PublicationOutcomeUnknownError();
+    const sentinel = new Error('fatal boundary');
+    const publicationOutcomeUnknown = jest.fn((_error: PublicationOutcomeUnknownError): never => { throw sentinel; });
+    const h = await rootLaunch({ publicationOutcomeUnknown });
+    const calls: unknown[] = [];
+    h.firstRunning.mockImplementationOnce(owner => {
+      calls.push(jest.spyOn(owner.processor, 'activate'), jest.spyOn(owner.processor, 'disposeActivation'),
+        jest.spyOn(owner.processor, 'prepareForRuntimeHalt'), jest.spyOn(owner.processor, 'joinActivation'),
+        jest.spyOn(owner.settlement, 'resolve'), jest.spyOn(owner.settlement, 'reject'));
+      jest.spyOn(h.cards, 'read').mockImplementationOnce(id => {
+        expect(id).toBe('project');
+        expect(h.gate.isOpen).toBe(true);
+        h.storeAccess.mockClear();
+        throw unknown;
+      });
+    });
+    await expect(within(h.supervisor.startProject())).rejects.toBe(sentinel);
+    expect(publicationOutcomeUnknown).toHaveBeenCalledTimes(1);
+    expect(publicationOutcomeUnknown.mock.calls[0]![0]).toBe(unknown);
+    expect(calls).toHaveLength(6);
+    for (const call of [...calls, h.storeAccess, h.beginHalt, h.terminate]) expect(call).not.toHaveBeenCalled();
+    h.expectNoTurn();
+  });
+});
+
 describe('Supervisor singular runtime halt concurrency', () => {
   it('returns distinct ordinary Start refusals for running, settled paused and application close', async () => {
     const h = harness();
@@ -1121,33 +1317,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
   it.each([false, true])(
     'halts a running publication whose canonical append is visible=%s, then uses normal recovery',
     async (canonical) => {
-      const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-halt-prefix-'));
-      roots.push(projectRoot);
-      initProjectTree(projectRoot);
-      const cards = new CardService(projectRoot);
-      const processes = createTestProcessRunner(projectRoot);
-      const supervisor = createSupervisorRuntimeApi({
-        fatalPort: testApplicationFatalPort,
-        ...testAutonomousCompaction,
-        runtimeGate: new RuntimeGate(),
-        selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot,
-        processIdentity: { pid: 1, startedAt: 'now' },
-        retrieval: createObservedCollections(projectRoot),
-        actorStore: cards,
-        workflows: TEST_RUNTIME_WORKFLOWS,
-        provider: scriptedAdmissionProvider(
-          async (_input: unknown, signal: AbortSignal) =>
-            new Promise<never>((_resolve, reject) =>
-              signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
-            ),
-        ),
-        conversations: { projectRoot },
-        freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
-        processRunner: processes.processRunner,
-        runtimeProcessRootScope: processes.runtimeProcessRootScope,
-        promptTemplates: createTestPromptTemplateRegistry(),
-      });
-      await supervisor.start();
+      const { cards, supervisor } = await rootLaunch();
       const original = cards.setStatus.bind(cards);
       const failure = new Error('publication outcome unknown');
       const write = jest.spyOn(cards, 'setStatus').mockImplementationOnce((id, status) => {

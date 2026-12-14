@@ -47,6 +47,13 @@ ordinary settled failed tool result with `status`, `started:false`, `stopped` an
 - `entry_refused` retains its current entry summary and may follow owner/source
   or publication effects. Inspect status/diagnostics; it is not a no-effects claim.
 
+An unexpected root launch error rejects Start rather than returning a refusal.
+Rejection proves neither that nothing changed nor that containment finished.
+**Publication uncertainty is fatal:** stop immediately without inspection, retry
+or cleanup. For an ordinary launch error, `closing` means containment is still
+underway. Success leaves the runtime `stopped`; retained `error` blocks Run
+and requires a separately authorized service restart.
+
 Use selected `read_agent_session` diagnostics and exact-message inspection for
 dated evidence; retained failure text is not a fresh execution. These are
 matching-source tools, not proof any particular installation (including PM) has
@@ -223,6 +230,11 @@ stopped, cards can still be durably `running`. See [Startup and Run recovery](#s
 for how eligible running chains settle, not for replaying cancellation.
 
 ## Startup and Run recovery
+
+After an ordinary launch failure, the project card can still be `running` even
+when the runtime is `stopped`. Only startup or a new explicit Run can settle
+that interrupted chain. Each service action or Run needs its own authorization;
+both recovery and fresh activation can fail.
 
 After lifecycle exclusion and required config/canonical admission, server startup
 strictly consumes configured Analyst, then Oversight only if its exact index is

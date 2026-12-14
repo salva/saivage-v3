@@ -199,6 +199,9 @@ export class CardProcessActor extends BaseActor {
   activate(input: CardActivationInput, signal: AbortSignal): Promise<ProcessOutcome> {
     if (this.#result !== null)
       throw new Error(`Card process '${this.cardId}' must be activated exactly once.`);
+    const event = input.nativeSource?.correctionPending()
+      ? 'native:correction'
+      : `activate:${input.entry}`;
     this.#activationInput = input;
     this.#correctionReturnEntry = input.entry;
     this.#activationSignal = signal;
@@ -208,9 +211,7 @@ export class CardProcessActor extends BaseActor {
     this.#operationTracker = new ActivationOperationTracker();
     this.#acceptedByNode.clear();
     this.#result = deferred<ProcessOutcome>();
-    this.parkedSendEvent(
-      input.nativeSource?.correctionPending() ? 'native:correction' : `activate:${input.entry}`,
-    );
+    this.parkedSendEvent(event);
     return this.#result.promise;
   }
 

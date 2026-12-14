@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createSupervisorRuntimeApi } from '../../../src/runtime/actors/supervisor-runtime-api.js';
+import type { CardActivationOwner } from '../../../src/runtime/actors/card-activation-owner.js';
 import { RuntimeGate } from '../../../src/runtime/runtime-gate.js';
 import { NO_FRESHNESS_EFFECTS } from '../../../src/contracts/index.js';
 import { CardService, initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../../helpers/canonical-project.js';
@@ -57,6 +58,74 @@ function fixture() {
     review_bindings: {} } as GitWorkflowPolicy;
   return { root, store, tip, branch, workflows: { ...TEST_RUNTIME_WORKFLOWS, gitPolicy }, processes: createTestProcessRunner(root) };
 }
+
+test('consumed root handoff contains native correction selection failure without a detached rejection', async () => {
+  const f = fixture();
+  const gate = new RuntimeGate();
+  const failure = new Error('native correction selection');
+  const provider = scriptedAdmissionProvider(async () => { throw new Error('Unexpected provider turn'); });
+  const admission = jest.spyOn(provider, 'preparePrimaryRequestAdmission');
+  const execute = jest.spyOn(provider, 'executeAdmittedWithRecovery');
+  const pinned = jest.spyOn(provider, 'preflightPinnedContentPolicyRequest');
+  const executePinned = jest.spyOn(provider, 'executePinnedContentPolicyRequest');
+  const commit = jest.spyOn(f.store, 'commitActivationOutcome');
+  const terminate = jest.spyOn(f.processes.processRunner, 'terminateScopeTree');
+  const reads: string[] = [];
+  let owner!: CardActivationOwner;
+  const supervisor = createSupervisorRuntimeApi({ ...testAutonomousCompaction, workflows: f.workflows,
+    retrieval: createObservedCollections(f.root),
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH, projectRoot: f.root, actorStore: f.store,
+    conversations: { projectRoot: f.root }, runtimeGate: gate,
+    processRunner: f.processes.processRunner, runtimeProcessRootScope: f.processes.runtimeProcessRootScope,
+    processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
+    promptTemplates: createTestPromptTemplateRegistry(), fatalPort: testApplicationFatalPort,
+    provider, freshness: NO_FRESHNESS_EFFECTS,
+    runtimeStatusChanged(status) {
+      if (status !== 'running') return;
+      owner = internals.activationOwners.get('project')!;
+      const read = f.store.read.bind(f.store);
+      const selection = jest.spyOn(f.store, 'read').mockImplementationOnce(id => {
+        reads.push(`input:${id}`);
+        return read(id);
+      });
+      const activate = owner.processor.activate.bind(owner.processor);
+      jest.spyOn(owner.processor, 'joinActivation');
+      jest.spyOn(owner.processor, 'activate').mockImplementationOnce((input, signal) => {
+        const correction = jest.spyOn(input.nativeSource!, 'correctionPending');
+        selection.mockImplementationOnce(id => {
+          expect(gate.isOpen).toBe(true);
+          expect(correction).toHaveBeenCalledTimes(1);
+          reads.push(`correction:${id}`);
+          throw failure;
+        });
+        return activate(input, signal);
+      });
+    },
+  });
+  const internals = supervisor as unknown as {
+    activationOwners: Map<string, CardActivationOwner>;
+    beginHalt(trigger: string, owner: CardActivationOwner, failure: Error): Promise<void>;
+  };
+  const halt = jest.spyOn(internals, 'beginHalt');
+  await expect(supervisor.startProject()).rejects.toBe(failure);
+  expect(reads).toEqual(['input:project', 'correction:project']);
+  expect(halt).toHaveBeenCalledTimes(1);
+  expect(halt.mock.calls[0]![0]).toBe('runtime_failure');
+  expect(halt.mock.calls[0]![1]).toBe(owner);
+  expect(halt.mock.calls[0]![2]).toBe(failure);
+  await expect(owner.settlement.promise).rejects.toBe(failure);
+  await expect(halt.mock.results[0]!.value).resolves.toBeUndefined();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(owner.processor.joinActivation).toHaveBeenCalledTimes(1);
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect(gate.isOpen).toBe(false);
+  expect(supervisor.getStatus()).toMatchObject({ status: 'stopped', currentCardId: null });
+  expect(internals.activationOwners.size).toBe(0);
+  for (const call of [admission, execute, pinned, executePinned, commit]) expect(call).not.toHaveBeenCalled();
+  expect(f.store.read('project')!.lifecycle.status).toBe('running');
+  expect(readCardExecutions(f.root, 'project').filter(row => row.kind === 'native_finished').map(row => row.outcome))
+    .toEqual(['entered']);
+}, 120000);
 
 test('real public Run enters root source and provider failure returns source before FAILED publication', async () => {
   const f = fixture();

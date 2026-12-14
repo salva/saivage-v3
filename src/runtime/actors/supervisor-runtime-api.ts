@@ -602,16 +602,24 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       !this.applicationAdmissionOpen
     )
       throw new Error('Prepared runtime launch is no longer admissible.');
-    this.ownershipTransition(true, () => {
-      this.preparedLaunch = null;
-      this.status = 'running';
-    });
-    const postTransitionHalt = this.halt as RuntimeHalt | null;
-    if (postTransitionHalt?.owners.includes(owner)) throw postTransitionHalt.interruption;
-    if (this.getStatus().status !== 'running' || !this.applicationAdmissionOpen)
-      throw new Error('Prepared runtime launch lost admission during invalidation.');
-    this.runtimeGate.open();
-    this.activateProcessor(owner);
+    try {
+      this.ownershipTransition(true, () => {
+        this.preparedLaunch = null;
+        this.status = 'running';
+      });
+      const postTransitionHalt = this.haltFor(owner);
+      if (postTransitionHalt) throw postTransitionHalt.interruption;
+      if (this.getStatus().status !== 'running' || !this.applicationAdmissionOpen)
+        throw new Error('Prepared runtime launch lost admission during invalidation.');
+      this.runtimeGate.open();
+      this.activateProcessor(owner);
+    } catch (error) {
+      if (error instanceof PublicationOutcomeUnknownError)
+        this.behavior.fatalPort.publicationOutcomeUnknown(error);
+      if (this.runIdentity === launch.runIdentity && !this.halt)
+        void this.beginHalt('runtime_failure', owner, error as Error).catch(() => undefined);
+      throw error;
+    }
     return this.runtimeState();
   }
 

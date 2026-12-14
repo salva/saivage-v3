@@ -515,12 +515,21 @@ Supervisor owns one activation map, singular halt identity and guarded synchrono
 child_admission, active and settling. The transition changes in-memory phases,
 relationships, currentness, run/gate/leaf/winner state and coherent invalidation;
 I/O, abort delivery and joins occur outside it with exact identity checks after
-awaits. Durable running without an exact live owner fails. No owner repository,
+awaits. Active operations requiring a live owner fail if a durably running card
+lacks that exact owner. No owner repository,
 factory, queue, generation or second authority exists.
 
 Each processor is ready before owner visibility and starts only after known running
-publication. Run installs prepared root before recovery/publication; startup has
-no activation owner. Child work enters only through an exact-parent
+publication. Startup has no activation owner. `beginStartProject` installs the
+prepared root before recovery and publishes the project card as `running`.
+`launchStartedProject` synchronously consumes the plan, sets the runtime to
+`running`, notifies observers, rechecks admission, opens `RuntimeGate` and
+installs activation observers via `activateProcessor`. `CardProcessActor.activate`
+selects the initial event via `correctionPending()` when native source is enabled,
+before allocating the result promise, so a failed selection leaves no unobserved
+promise. Allocation still precedes dispatch.
+
+Child work enters only through an exact-parent
 `PlannerChildControlPort` and invocation lease; provider code cannot choose parent
 authority. Same-lease joins perform no target I/O. Dependency/status denial precedes
 owner/processor creation. Natural release removes the exact relationship/map owner
@@ -1431,6 +1440,10 @@ before awaits, aborts/disposes all then joins. This settlement-before-join break
 LLM→child lease→activation cycles. Success clears authority to stopped; failure
 retains halt/graph in error and blocks Run. Stop writes no card outcome. App close,
 Stop and actor-main containment converge there; publication uncertainty bypasses it.
+An ordinary synchronous root handoff failure starts this halt for the same Run
+unless another halt already won. Start propagates the error without awaiting joins.
+Even successful containment can leave a durably running project without a live
+owner for strict recovery at startup or a later explicit Run.
 
 Boot's terminal coordinator synchronously tries every admission closer before its
 first await, then reverse-registration bounded cleanup leaves. Runtime cleanup awaits
