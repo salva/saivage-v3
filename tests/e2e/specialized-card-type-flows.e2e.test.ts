@@ -1,5 +1,6 @@
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { directSummarySource, notificationTextFor } from '../helpers/notification-presentation.js';
+import { decodeTransition, isTransitionRow, isTransitionText } from '../helpers/transition-presentation.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { cardHistoryFile } from '../../src/persistence/layout.js';
@@ -147,7 +148,7 @@ function assertRecordedNodeInstructions(
       expect(publicRows.find((entry) => entry.id === row.id)?.instruction_origin).toBe(
         'workflow_prompt',
       );
-    for (const row of rows.filter((row) => row.content.startsWith('Previous process node:')))
+    for (const row of rows.filter(isTransitionRow))
       expect(row.instruction_origin).toBeUndefined();
     const nonPromptNeighbors = rows.filter(
       (row) => row.role === 'assistant' || row.kind === 'tool_result' || row.kind === 'activity',
@@ -320,12 +321,7 @@ function harness(
 }
 
 function transitionRows(input: LlmInvocationInput) {
-  return input.providerConversation.messages.filter(
-    (row) =>
-      row.role === 'user' &&
-      row.kind === 'text' &&
-      row.content.startsWith('Previous process node:'),
-  );
+  return input.providerConversation.messages.filter(isTransitionRow);
 }
 function latestToolResult(input: LlmInvocationInput) {
   const row = input.providerConversation.messages.filter(({ role }) => role === 'tool').at(-1);
@@ -412,9 +408,10 @@ function reviewEntry(run: ReviewRun, input: LlmInvocationInput, from: string, de
   const visible = messages.filter(row => row.role === 'user' && row.kind === 'text');
   const [delivery, edge] = visible;
   expect(delivery!.content.startsWith(start)).toBe(true);
-  expect(edge!.content).toContain(`Previous process node: ${from}\nAccepted outcome: admit_review\nSummary: ${admissionSummary}`);
-  const url = statusUrl(edge!.content);
-  expect(url).toBe('record:///status.md?card=project&v=1');
+  const handoff = decodeTransition(edge!.content);
+  expect(handoff).toEqual({ node: from, outcome: 'admit_review', summary: admissionSummary,
+    urls: ['record:///status.md?card=project&v=1'] });
+  const url = handoff.urls[0]!;
   const marker = rows.findIndex(row => row.kind === 'activity' && parseActivationOpenPayload(row.content, parseConversationSessionId(input.sessionId), row.timestamp) !== null);
   expect(marker).toBeGreaterThanOrEqual(0);
   expect(rows.slice(marker + 1, marker + 3)).toMatchObject([
@@ -701,8 +698,8 @@ describe('specialized production card-type flows', () => {
             expect(latestToolResult(refreshed)).toMatchObject({ success: false, error: expect.stringContaining('Review context is stale') });
             const persisted = readConversation(root, parseConversationSessionId(refreshed.sessionId)).physicalRows;
             const prepared = refreshed.providerConversation.messages;
-            expect(transitionRows(refreshed).at(-1)?.content).toContain(admissionSummary);
-            expect(transitionRows(refreshed).at(-1)?.content).toContain(url);
+            expect(decodeTransition(transitionRows(refreshed).at(-1)!.content))
+              .toMatchObject({ summary: admissionSummary, urls: [url] });
             for (const rows of [persisted, prepared]) {
               const start = rows.map(row => row.role).lastIndexOf('tool');
               expect(start).toBeGreaterThanOrEqual(0);
@@ -1337,7 +1334,9 @@ describe('specialized production card-type flows', () => {
           if (n === 1) {
             const record = run.cards.readRecordCurrent(childId, 'status.md');
             if (record.kind !== 'found' || !record.value.projection?.acceptedVersionUrl) throw new Error('Missing exploration acceptance');
-            expect(JSON.stringify(transitionRows(input))).toContain(record.value.projection.acceptedVersionUrl);
+            expect(decodeTransition(transitionRows(input).at(-1)!.content)).toMatchObject({
+              node: 'explore', outcome: 'evidence_ready', urls: [record.value.projection.acceptedVersionUrl],
+            });
             accepted.set('explore', historical(1));
             return complete(status('Supported bounded observation; inference applies only to fixture input, not policy.'));
           }
@@ -1347,8 +1346,9 @@ describe('specialized production card-type flows', () => {
         if (n === 1) {
           const record = run.cards.readRecordCurrent(childId, 'status.md');
           if (record.kind !== 'found' || !record.value.projection?.acceptedVersionUrl) throw new Error('Missing assessment acceptance');
-          expect(JSON.stringify(transitionRows(input))).toContain(record.value.projection.acceptedVersionUrl);
-          expect(JSON.stringify(transitionRows(input))).toContain('supported');
+          expect(decodeTransition(transitionRows(input).at(-1)!.content)).toMatchObject({
+            node: 'assess', outcome: 'supported', urls: [record.value.projection.acceptedVersionUrl],
+          });
           accepted.set('assess', historical(2));
           return complete(status('Final bounded report: fixture observation supports only the assessed question. Independent parent acceptance remains outstanding.'));
         }
@@ -1553,8 +1553,13 @@ describe('specialized production card-type flows', () => {
     }
     const findings = 'Candidate A: release.cjs returns false, expected true per caller.txt (original release owner); encoding.cjs returns ascii, expected utf8 per caller.txt (original encoding owner). Reproduce with fixture.cjs release and fixture.cjs encoding: each actual assertion exits 1. Retain both counterexamples and publication prerequisite behavior as meaningful regression coverage. Release-dependent publication not evaluated: masked by release prerequisite, not a third defect. Arithmetic unchanged and accepted; independent broad arithmetic checks passed. Full combined acceptance gate outstanding; no assessor repair.';
     const summary = `Finite assignment only: release, encoding, dependent publication and arithmetic. ${findings}`;
-    const reviewRevision =
-      /^Previous process node: review\nAccepted outcome: revision_required\nSummary: [^\n]*\nRecords:\n- (record:\/\/\/review\.md\?card=project&v=\d+)$/mu;
+    function reviewRevision(content: string) {
+      return content.split('\n').find(line => {
+        if (!isTransitionText(line) || !line.endsWith('}')) return false;
+        const facts = decodeTransition(line);
+        return facts.node === 'review' && facts.outcome === 'revision_required';
+      });
+    }
     const summaries = {
       calls: summaryCalls,
       get content() {
@@ -1571,8 +1576,8 @@ describe('specialized production card-type flows', () => {
             (!row.block_identity.includes(':[kind=new_source ') &&
               !row.block_identity.endsWith(':[kind=inherited_history]'))
           ) continue;
-          const revision = reviewRevision.exec(row.content);
-          if (revision) return `${summary}\n\n${revision[0]}`;
+          const revision = reviewRevision(row.content);
+          if (revision) return `${summary}\n\n${revision}`;
         }
         return summary;
       },
@@ -1639,12 +1644,13 @@ describe('specialized production card-type flows', () => {
             (row) => row.kind === 'synthetic_context' && row.origin === 'history_summary',
           );
           const revision =
-            reviewRevision.exec(transitionRows(input).at(-1)?.content ?? '') ??
-            reviewRevision.exec(historySummary?.content ?? '');
+            reviewRevision(transitionRows(input).at(-1)?.content ?? '') ??
+            reviewRevision(historySummary?.content ?? '');
           const review = run.cards.readRecordCurrent('project', 'review.md');
           const acceptedUrl = review.kind === 'found' ? review.value.projection?.acceptedVersionUrl : null;
           if (!acceptedUrl) throw new Error('Missing accepted project review.');
-          expect(revision?.[1]).toBe(acceptedUrl);
+          if (!revision) throw new Error('Missing project revision handoff.');
+          expect(decodeTransition(revision).urls).toEqual([acceptedUrl]);
         }
         const action = actions[parentCalls - 1];
         if (!action) throw new Error(`Unexpected batch parent ${parentCalls}`);
@@ -2015,7 +2021,9 @@ else throw new Error('Unknown fixture mode');
           earlierVerdict = review.value.projection.accepted.source_version;
           if (profile === 'classic-typed') {
             expect(outcomeEnum(input)).toEqual(['admit_review', 'blocked', 'failed']);
-            expect(transitionRows(input).at(-1)?.content).toContain('Previous process node: review\nAccepted outcome: approved\n');
+            expect(decodeTransition(transitionRows(input).at(-1)!.content)).toMatchObject({
+              node: 'review', outcome: 'approved', urls: [review.value.projection.acceptedVersionUrl],
+            });
             captureTestComposition('goal-classic-typed-handler-notice', input);
           }
           return complete(tool('goal-notification-status', 'write', {
@@ -2809,11 +2817,9 @@ else throw new Error('Unknown fixture mode');
       'verify',
     ]);
     const firstVerify = nodeInputs.find(({ node }) => node === 'verify')!.input;
-    const transition = transitionRows(firstVerify).at(-1)!.content;
-    expect(transition).toContain(
-      'Previous process node: diagnose\nAccepted outcome: coverage_ready',
-    );
-    expect(transition).toMatch(/record:\/\/\/status\.md\?card=card-[a-z-]+&v=\d+/u);
+    expect(decodeTransition(transitionRows(firstVerify).at(-1)!.content)).toMatchObject({
+      node: 'diagnose', outcome: 'coverage_ready', urls: [`record:///status.md?card=${childId}&v=1`],
+    });
     const process = run.workflows.cardTypes.get('test')!;
     const verify = process.states.get('node:verify')!;
     if (verify.kind !== 'node') throw new Error('missing verify node');
@@ -3495,16 +3501,11 @@ else throw new Error('Unknown fixture mode');
       { node: 'green', outcome: 'still_red', summary: 'First repair remains red.', content: 'First repair remains red.' },
       { node: 'green', outcome: 'green', summary: 'Focused check passes.', content: 'Second repair is green.' },
     ];
-    const factualPreludes = acceptedVisits.map((visit, index) => [
-      `Previous process node: ${visit.node}`,
-      `Accepted outcome: ${visit.outcome}`,
-      `Summary: ${visit.summary}`,
-      'Records:',
-      `- record:///status.md?card=${childId}&v=${index + 1}`,
-    ]);
-    expect(transitions.map(text => text.split('\n').slice(0, 5))).toEqual(factualPreludes);
-    expect(rows.filter(row => row.role === 'user' && row.kind === 'text' && row.content.startsWith('Previous process node: '))
-      .map(row => row.content.split('\n').slice(0, 5))).toEqual(factualPreludes);
+    const factualPreludes = acceptedVisits.map(({ node, outcome, summary }, index) => ({
+      node, outcome, summary, urls: [`record:///status.md?card=${childId}&v=${index + 1}`],
+    }));
+    expect(transitions.map(decodeTransition)).toEqual(factualPreludes);
+    expect(rows.filter(isTransitionRow).map(row => decodeTransition(row.content))).toEqual(factualPreludes);
     for (const [index, visit] of acceptedVisits.entries()) {
       expect(run.cards.readRecordVersion(childId, 'status.md', index + 1)).toMatchObject({
         kind: 'found',
@@ -3619,7 +3620,9 @@ else throw new Error('Unknown fixture mode');
         }),
         tool('system-one-result', 'emit_result', {
           outcome: 'revision_required',
-          summary: 'Address integration invariant.',
+          summary: profile === 'classic-typed'
+            ? `Address integration invariant.\nRecords:\n- record:///review.md?card=${childId}&v=1`
+            : 'Address integration invariant.',
         }),
         tool('component-two-write', 'write', {
           path: `record:///review.md?card=${childId}`,
@@ -3695,8 +3698,8 @@ else throw new Error('Unknown fixture mode');
       expect.objectContaining({ role: 'user', kind: 'text' }),
     ]);
     expect(queued[0]!.instruction_origin).toBeUndefined();
-    const contexts = nodeStarts.slice(1).map(({ input }) => transitionRows(input).at(-1)!.content);
-    expect(contexts.map((text) => text.match(/^Previous process node: ([^\n]+)/u)?.[1])).toEqual([
+    const contexts = nodeStarts.slice(1).map(({ input }) => decodeTransition(transitionRows(input).at(-1)!.content));
+    expect(contexts.map(context => context.node)).toEqual([
       'draft',
       'component-review',
       'system-review',
@@ -3708,23 +3711,32 @@ else throw new Error('Unknown fixture mode');
     ]);
     for (const { node, input } of nodeStarts.slice(1)) {
       const messages = input.providerConversation.messages;
-      let transitionIndex = -1;
-      for (let index = messages.length - 1; index >= 0; index -= 1) {
-        const row = messages[index]!;
-        if (
-          row.role === 'user' &&
-          row.kind === 'text' &&
-          row.content.startsWith('Previous process node:')
-        ) {
-          transitionIndex = index;
-          break;
+      const prelude = transitionRows(input).at(-1)!;
+      const transitionIndex = messages.findIndex(row => row === prelude);
+      expect(transitionIndex).toBeGreaterThanOrEqual(0);
+      const facts = decodeTransition(prelude.content);
+      expect(facts.urls).toEqual([expect.stringMatching(/^record:\/\/\/(status|review)\.md\?card=card-[a-z-]+&v=\d+$/u)]);
+      const process = run.workflows.cardTypes.get('architecture')!;
+      if (profile === 'classic-typed' && input === nodeStarts[3]!.input) {
+        expect(input.agentName).toBe('executor');
+        expect(node).toBe('draft');
+        expect(facts).toEqual({
+          node: 'system-review', outcome: 'revision_required',
+          urls: [`record:///review.md?card=${childId}&v=2`],
+          summary: `Address integration invariant.\nRecords:\n- record:///review.md?card=${childId}&v=1`,
+        });
+        const route = process.states.get('node:system-review')!.on.get('result:revision_required')!;
+        if (route.semantic.kind !== 'configured-outcome' || !route.semantic.prompt)
+          throw new Error('Missing system revision prompt');
+        expect(messages[transitionIndex + 1]).toMatchObject({
+          role: 'user', kind: 'text', content: process.processPrompts.get(route.semantic.prompt.promptId)!.text,
+        });
+        for (const [index, content] of ['Component review approved.', 'System revision required.'].entries()) {
+          expect(run.cards.readRecordVersion(childId, 'review.md', index + 1)).toMatchObject({
+            kind: 'found', value: { projection: { accepted: { source_version: index + 1, content } } },
+          });
         }
       }
-      expect(transitionIndex).toBeGreaterThanOrEqual(0);
-      expect(messages[transitionIndex]!.content).toMatch(
-        /record:\/\/\/(status|review)\.md\?card=card-[a-z-]+&v=\d+/u,
-      );
-      const process = run.workflows.cardTypes.get('architecture')!;
       const compiledNode = process.states.get(`node:${node}`)!;
       if (compiledNode.kind !== 'node') throw new Error(`missing compiled node ${node}`);
       const selectedText = process.processPrompts.get(agentExecution(compiledNode).prompt.promptId)!.text;
@@ -3741,12 +3753,11 @@ else throw new Error('Unknown fixture mode');
         false,
       );
     }
-    const reviewUrls = contexts
-      .filter((text) => text.includes('review.md?'))
-      .map((text) => text.match(/record:\/\/\/review\.md\?card=[^\s]+&v=\d+/u)![0]);
-    expect(new Set(reviewUrls).size).toBe(reviewUrls.length);
+    const reviewUrls = contexts.flatMap(context => context.urls)
+      .filter(url => url.startsWith('record:///review.md?'));
+    expect(reviewUrls).toEqual([1, 2, 3, 4, 5].map(version => `record:///review.md?card=${childId}&v=${version}`));
     for (const url of reviewUrls) {
-      const version = Number(url.match(/&v=(\d+)$/u)![1]);
+      const version = Number(new URL(url).searchParams.get('v'));
       const record = run.cards.readRecordVersion(childId, 'review.md', version);
       expect(record.kind === 'found' && record.value.projection.versionUrl).toBe(url);
     }
@@ -3972,21 +3983,15 @@ else throw new Error('Unknown fixture mode');
     const recordedTransitions = new Map(
       readConversationCatalog(run.root, transitionSession).versions.flatMap(({ version }) =>
         readHistoricalConversationSegment(run.root, transitionSession, version)
-          .rows.filter(
-            (row) =>
-              row.role === 'user' &&
-              row.kind === 'text' &&
-              row.content.startsWith(
-                'Previous process node: schema\nAccepted outcome: schema_ready',
-              ),
-          )
+          .rows.filter(isTransitionRow)
+          .filter(row => decodeTransition(row.content).node === 'schema')
           .map((row) => [row.id, row.content] as const),
       ),
     );
     expect(recordedTransitions.size).toBe(1);
-    const transition = [...recordedTransitions.values()][0]!;
-    expect(transition).toContain('Previous process node: schema\nAccepted outcome: schema_ready');
-    expect(transition).toMatch(/record:\/\/\/status\.md\?card=card-[a-z-]+&v=\d+/u);
+    expect(decodeTransition([...recordedTransitions.values()][0]!)).toMatchObject({
+      node: 'schema', outcome: 'schema_ready', urls: [`record:///status.md?card=${childId}&v=1`],
+    });
     const schemaState = process.states.get('node:schema')!;
     if (schemaState.kind !== 'node') throw new Error('missing schema node');
     const schemaText = process.processPrompts.get(agentExecution(schemaState).prompt.promptId)!.text;

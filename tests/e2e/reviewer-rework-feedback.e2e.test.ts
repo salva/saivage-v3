@@ -1,4 +1,5 @@
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
+import { transitionText } from '../helpers/transition-presentation.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
@@ -34,8 +35,8 @@ import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
 import { cardHeadFile } from '../../src/persistence/layout.js';
 
 const REVIEW_SUMMARY = 'Add explicit remediation evidence before approval.';
-const FEEDBACK_HANDOFF =
-  'Previous process node: review\nAccepted outcome: revision_required\nSummary: Add explicit remediation evidence before approval.\nRecords:\n- record:///review.md?card=project&v=1\n\n';
+const FEEDBACK_HANDOFF = transitionText('review', 'revision_required',
+  ['record:///review.md?card=project&v=1'], 'Add explicit remediation evidence before approval.') + '\n\n';
 const FEEDBACK_PROMPT = TEST_WORKFLOWS.cardTypes
   .get('project')!
   .processPrompts.get('review-to-plan' as never)!.text;

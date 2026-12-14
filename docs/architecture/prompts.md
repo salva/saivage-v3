@@ -386,13 +386,24 @@ authorship attributes credential use, not a verified person/model.
 
 ### Entry data and record initialization
 
+An accepted agent handoff starts with one compact JSON object in ordinary user
+text. The source node, accepted outcome and framework-selected record URLs
+precede the previous agent's summary. Even a multiline list of citations stays
+inside the summary string. Only the URL array identifies the versions selected
+for this result. An accepted action instead supplies a quoted observation with
+the node, operation, contract version, outcome, summary, execution detail link
+and accepted records. A receipt is never acceptance.
+
+The destination session gets the observation or agent handoff once, before
+any separate edge prompt. This first message is compactable history, not a
+prepared instruction. It can recur on continuation until covered by compaction,
+which need not preserve its exact wording or URLs.
+
 Selected typed inputs append once as compactable quoted user data after actual
 entry/recovery/predecessor facts and optional prompt. Compiled selection governs
 which typed values appear; their field names do not trigger masking. Empty inputs add no row;
 compaction does not reappend them. Fresh entry resolves fresh inputs, not prior
-action logs. An accepted action handoff carries its ordinary summary, selected
-facts, exact invocation detail and immutable accepted-record links through existing
-text context; a receipt is never acceptance.
+action logs.
 
 Record initialization is separate: explicit node `initialize_records` and exact
 head absence trigger lazy rendering of
@@ -519,10 +530,10 @@ the accepted bootstrap block is still supplied freshly at each logical operation
 
 In `classic-typed`, `paad-typed`, `newloop` and `newloop2`, the code
 `green / still_red → green` retry and research `explore / evidence_ready → assess`
-handoff have no authored edge prompt. Their accepted-transition prelude still carries
-the source node, outcome, summary and immutable accepted-record URLs. The full current
-`code-green` or `research-assess` node owns the destination task and method; the
-prelude supplies accepted facts rather than another copy of that method. For test
+handoff have no authored edge prompt. Both still receive the JSON handoff.
+For example, a retry summary can cite an earlier review even when the URL
+array selects only `status.md`. The prepared `code-green` or `research-assess`
+node instructions supply the destination task and method. For test
 `diagnose / coverage_ready`, `add-coverage / coverage_passing` and
 `repair / tests_passing` transitions to `verify`, the retained `test-to-verify`
 edge carries focused test evidence, not independent approval. In `classic-typed`

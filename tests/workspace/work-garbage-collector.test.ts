@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { notificationLabel, notificationTextFor } from '../helpers/notification-presentation.js';
+import { transitionText } from '../helpers/transition-presentation.js';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID, createHash } from 'node:crypto';
@@ -1062,6 +1063,21 @@ describe('work GC two-phase selection', () => {
       work(root, `cards/${child.id}/tmp/control`)];
     baseline(root, JSON.stringify({ paths: [`work:///cards/${child.id}/tmp/selected`, 'work:///tmp/stash/selected'] }));
     await parity(root, paths, paths.slice(0, 3));
+  });
+
+  it('retains a prose reference in a transition summary during preview', async () => {
+    const root = fixture();
+    const kept = work(root, 'cards/project/tmp/jobs/report.log', 'protected');
+    const control = work(root, 'cards/project/tmp/report.log', 'abc');
+    const text = transitionText('plan', 'admit_review', ['record:///status.md?card=project&v=1'],
+      'The results in jobs/report.log cover the focused check.');
+    appendConversationBatch({ projectRoot: root }, [message(text + '\n\n')]);
+    const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, context());
+    expect(preview).toMatchObject({
+      observed_count: 2, first_global_protection: null, retained: { protected: 1 },
+      would_delete_count: 1, would_delete_logical_bytes: 3,
+    });
+    expect([kept, control].every(existsSync)).toBe(true);
   });
 
   it.each(['bare', 'delivered'])('retains the same scoped basename in %s nested notification JSON during preview', async form => {

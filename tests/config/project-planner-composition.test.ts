@@ -1,5 +1,6 @@
 import type { ProviderTurnCompletion, ToolDefinition } from '../../src/contracts/index.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
+import { decodeTransition, isTransitionRow, transitionText } from '../helpers/transition-presentation.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -88,12 +89,16 @@ function accepted(node: CompiledNodeContract, outcome: string, cardId: string): 
 
 function transition(process: CompiledCardTypeWorkflow, source: string, outcome: string, target: string): string {
   const node = requireNode(process, source);
-  const result = accepted(node, outcome, process.cardType === 'project' ? 'project' : 'card-a');
+  const cardId = process.cardType === 'project' ? 'project' : 'card-a';
+  const result = accepted(node, outcome, cardId);
   const rendered = transitionRenderer.transitionContext(process, {
     context: { source: `node:${source}`, event: `result:${outcome}`, target: `node:${target}` },
     acceptedResult: result,
   } as NodeTransition);
-  if (!rendered.length) throw new Error(`Missing ${process.cardType} ${source}/${outcome} transition context.`);
+  const record = source === 'plan' ? 'status.md' : 'review.md';
+  const prelude = transitionText(source, outcome, [`record:///${record}?card=${cardId}&v=2`], `${source} evidence retained`);
+  expect(rendered.map(row => row.content)).toEqual(target === 'assess-completion'
+    ? [prelude] : [prelude + '\n\n', routePrompt(process, `node:${source}`, result.event)]);
   return rendered.map(({content})=>content).join('');
 }
 
@@ -108,7 +113,10 @@ function pendingNotificationTransition(process: CompiledCardTypeWorkflow): strin
     context: { source: 'node:review', event: result.event, target: 'node:handle-notifications' },
     acceptedResult: result,
   } as NodeTransition);
-  if (!rendered.length) throw new Error(`Missing ${process.cardType} accepted-review notification transition context.`);
+  expect(rendered.map(row => row.content)).toEqual([
+    transitionText('review', 'approved', [`record:///review.md?card=${cardId}&v=2`], 'review evidence retained') + '\n\n',
+    routePrompt(process, 'node:review', result.event),
+  ]);
   return rendered.map(({content})=>content).join('');
 }
 
@@ -548,8 +556,11 @@ describe('shipped project Planner semantic composition', () => {
       expect(projected.messages.filter(message => message.kind !== 'synthetic_context').map(message => message.content))
         .toEqual(history.map(message => message.content));
       if (previous) {
-        expect(projected.messages.map(message => message.content).join('\n')).toContain(previous.acceptedResult!.acceptedRecords[0]!.url);
-        expect(projected.messages.map(message => message.content).join('\n')).toContain(`Accepted outcome: ${previous.acceptedResult!.outcome}`);
+        const incoming = previous.acceptedResult!;
+        expect(decodeTransition(projected.messages.filter(isTransitionRow).at(-1)!.content)).toEqual({
+          node: incoming.nodeId, outcome: incoming.outcome, summary: incoming.summary,
+          urls: incoming.acceptedRecords.map(record => record.url),
+        });
       }
       if (classicTyped) {
         const nodePromptPaths: Record<string, string> = {
@@ -571,10 +582,7 @@ describe('shipped project Planner semantic composition', () => {
         if (cardType === 'project' && nodeId === 'plan') expect(outcomes).not.toContain('complete_direct');
         if (previous) {
           const { context } = previous;
-          const { summary: incomingSummary, nodeId: source, acceptedRecords } = previous.acceptedResult!;
           const contents = projected.messages.map(message => message.content);
-          expect(contents.find(content => content.startsWith(`Previous process node: ${source}\n`) &&
-            content.includes(`Summary: ${incomingSummary}\n`))).toContain(`Records:\n- ${acceptedRecords[0]!.url}`);
           if (nodeId === 'review' || nodeId === 'handle-notifications') {
             const edgePrompt = nodeId === 'review' ? 'specialized-plan-to-review' : 'review-to-notifications';
             const route = process.states.get(context.source)!.on.get(context.event)!;
@@ -723,28 +731,15 @@ describe('shipped project Planner semantic composition', () => {
       const stopped = stoppedTransition(process);
       expect(stopped.endsWith(routePrompt(process, 'entry:STOPPED', 'entry:route'))).toBe(true);
       const reviewAdmission = transition(process, 'plan', 'admit_review', 'review');
-      expect(reviewAdmission).toContain('Previous process node: plan\nAccepted outcome: admit_review');
-      expect(reviewAdmission).toContain(`record:///status.md?card=${cardId}&v=2`);
-      expect(reviewAdmission.endsWith(routePrompt(process, 'node:plan', 'result:admit_review'))).toBe(true);
       const reviewRevision = transition(process, 'review', 'revision_required', 'plan');
-      expect(reviewRevision).toContain('Previous process node: review\nAccepted outcome: revision_required');
-      expect(reviewRevision).toContain(`record:///review.md?card=${cardId}&v=2`);
-      expect(reviewRevision.endsWith(routePrompt(process, 'node:review', 'result:revision_required'))).toBe(true);
+      const approval = cardType === 'goal' ? pendingNotificationTransition(process) : transition(process, 'review', 'approved', 'assess-completion');
       if (cardType === 'goal') {
-      const notificationHandoff = pendingNotificationTransition(process);
-      expect(notificationHandoff).toContain('Previous process node: review\nAccepted outcome: approved');
-      expect(notificationHandoff).toContain('Summary: review evidence retained');
-      expect(notificationHandoff).toContain(`record:///review.md?card=${cardId}&v=2`);
-      expect(notificationHandoff.endsWith(routePrompt(process, 'node:review', 'result:approved:pending-notifications'))).toBe(true);
       const handler = requireNode(process, 'handle-notifications');
       const handlerPrompt = process.processPrompts.get(agentExecution(handler).prompt.promptId)!;
       expect(handlerPrompt.text).toBe(readFileSync(handlerPrompt.path, 'utf8').replaceAll('{{cardType}}', cardType));
       expect(processNodeOutcomes(process, 'node:handle-notifications')).toEqual(['admit_review', 'blocked', 'failed']);
       expect(processNodeOutcomes(process, 'node:handle-notifications')).not.toContain('complete_direct');
       } else {
-        const assessmentHandoff = transition(process, 'review', 'approved', 'assess-completion');
-        expect(assessmentHandoff).toContain('Previous process node: review\nAccepted outcome: approved');
-        expect(assessmentHandoff).toContain(`record:///review.md?card=${cardId}&v=2`);
         expect(process.states.has('node:handle-notifications')).toBe(false);
       }
       if (templateName !== 'classic')
@@ -761,7 +756,7 @@ describe('shipped project Planner semantic composition', () => {
             return {nodeId,role:rendered.instruction,contract:rendered.contract,node:requirePrompt(process,agentExecution(rendered.node).prompt.promptId),correction:requirePrompt(process,agentExecution(rendered.node).correctionPrompt.promptId)};
           }),
           stopped, reviewAdmission, reviewRevision,
-          approval:cardType === 'goal' ? pendingNotificationTransition(process) : transition(process,'review','approved','assess-completion'),
+          approval,
         },null,2));
       }
     }

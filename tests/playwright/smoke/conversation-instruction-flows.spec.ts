@@ -2,6 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { readConversation } from '../../../src/persistence/conversation-file.js';
 import { createInstructionFlow, instructionFlowToken } from '../../helpers/conversation-instruction-flows.js';
+import { decodeTransition, isTransitionRow } from '../../helpers/transition-presentation.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 
 // Source acceptance: all history comes from compiled classic-typed actors and
@@ -156,11 +157,18 @@ test('B: actual Executor → Reviewer handoff keeps once-only target preludes, e
     await sourceOrder(timeline, reviewer.activations.map(start => start.markerId));
     for (const start of reviewer.activations) {
       const owned = reviewer.rows.filter(row => start.rowIds.includes(row.id));
-      const prelude = owned.filter(row => row.content.startsWith('Previous process node:'));
+      const prelude = owned.filter(isTransitionRow);
       expect(prelude).toHaveLength(1);
       const context = prelude[0]!;
       expect(context.instruction_origin).toBeUndefined();
-      expect(context.content).toContain(start.node === 'component-review' ? 'Summary: Initial draft ready.' : 'Summary: Component scope approved.');
+      const facts = decodeTransition(context.content);
+      const component = start.node === 'component-review';
+      expect(facts).toEqual({
+        node: component ? 'draft' : 'component-review',
+        outcome: component ? 'ready_for_component_review' : 'approved',
+        summary: component ? 'Initial draft ready.' : 'Component scope approved.',
+        urls: [`record:///${component ? 'status' : 'review'}.md?card=${flow.childId}&v=1`],
+      });
       expect(reviewer.rows.filter(row => row.content === context.content).map(row => row.id)).toEqual([context.id]);
       const index = owned.indexOf(context);
       const edge = owned[index + 1]!;
@@ -178,11 +186,9 @@ test('B: actual Executor → Reviewer handoff keeps once-only target preludes, e
       await expect(contextBand).not.toContainText('Recorded workflow instruction');
       await expect(contextBand.locator('.instruction-disclosure')).toHaveCount(0);
       await expect(timeline.locator(`[data-entry-id="${edge.id}"]`)).toContainText('Recorded workflow instruction');
-      const recordUrls = context.content.match(/record:\/\/\/(?:status|review)\.md\?card=[^\s]+&v=\d+/gu)!;
-      expect(recordUrls.length).toBeGreaterThan(0);
       // Generated plain record URLs are preserved text, not fabricated Markdown
       // links. Their owning context row is the exact navigable source anchor.
-      for (const url of recordUrls) {
+      for (const url of facts.urls) {
         await expect(contextBand).toContainText(url);
         const record = new URL(url);
         const name = record.pathname.slice(1);

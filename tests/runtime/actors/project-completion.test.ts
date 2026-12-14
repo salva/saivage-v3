@@ -1,5 +1,6 @@
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
+import { decodeTransition, isTransitionRow } from '../../helpers/transition-presentation.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { directSummarySource, notificationLabel, notificationTextFor, pendingNotificationFailure } from '../../helpers/notification-presentation.js';
 import { DURABLE_PRIMARY_CONTENT_POLICY } from '../../../src/schemas/index.js';
@@ -492,9 +493,8 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
       expect(assessment.tools.map(tool => tool.function.name)).toContain('activate_card');
       expect(assessment.preparedContext!.stableBlocks.some(block => block.id.startsWith('parent-direction:'))).toBe(false);
       const plan = f.requests.at(-1)!;
-      expect(plan.providerConversation.messages.some(row => row.role === 'user' && row.content.startsWith(
-        'Previous process node: assess-completion\nAccepted outcome: replan\n',
-      ))).toBe(true);
+      expect(decodeTransition(plan.providerConversation.messages.filter(isTransitionRow).at(-1)!.content))
+        .toMatchObject({ node: 'assess-completion', outcome: 'replan' });
       const rows = readConversation(f.root, assessment.sessionId).physicalRows;
       expect(rows.filter(row => row.kind === 'tool_call').map(row => row.tool)).toEqual([
         'write', 'emit_result', 'emit_result', 'write', 'write', 'emit_result',
@@ -574,8 +574,11 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     if (row.kind !== 'text') throw new Error('Expected delivered Planner notice');
     expect(row.context_policy).toEqual(DURABLE_PRIMARY_CONTENT_POLICY);
     expect(row.instruction_origin).toBeUndefined();
-    const handoff = readConversation(f.root, session).sourceRows.find(row => row.content.startsWith('Previous process node: review'))!;
-    expect(handoff.content).toContain('record:///review.md?card=project&v=1');
+    const handoff = readConversation(f.root, session).sourceRows.filter(isTransitionRow)
+      .find(row => decodeTransition(row.content).node === 'review')!;
+    expect(decodeTransition(handoff.content)).toMatchObject({
+      outcome: 'approved', urls: ['record:///review.md?card=project&v=1'],
+    });
     for (let ordinal = 1; ordinal <= 4; ordinal++) {
       const inputId = `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
       appendActivationMarker({ projectRoot: f.root }, session, { event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'planner', card_id: 'project', input_id: inputId });
@@ -595,15 +598,16 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const successor = readCurrentConversationSegment(f.root, session)!;
     expect(successor.index.format_version).toBe(15); expect(successor.entry.version).toBe(source.entry.version + 1);
     expect(readHistoricalConversationSegment(f.root, session, source.entry.version).rows).toEqual(source.rows);
-    const sourceMessages = summaryRequests.flatMap(request => request.providerConversation.messages)
-      .filter(message => message.content.includes(`source=${row.id} `));
-    expect(sourceMessages.map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''))).toEqual([directSummarySource(row)]);
+    for (const sourceRow of [row, handoff]) {
+      const sourceMessages = summaryRequests.flatMap(request => request.providerConversation.messages)
+        .filter(message => message.content.includes(`source=${sourceRow.id} `));
+      expect(sourceMessages.map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''))).toEqual([directSummarySource(sourceRow)]);
+    }
     const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext));
     const successorRequest = { ...input, providerConversation: primary };
     expect(nodeOf(successorRequest)).toBe('assess-completion');
     expect(primary.messages.some(message => message.content === handoff.content)).toBe(false);
     expect(primary.messages.some(message => message.content.includes(notice))).toBe(false);
-    expect(JSON.stringify(summaryRequests)).toContain(handoff.content.split('\n')[0]!);
     expect(primary.messages.some(message => 'block_identity' in message && message.block_identity === 'current-bootstrap:project')).toBe(true);
     expect(JSON.stringify(primary)).toContain('Deliver evidenced beta');
     const generated = prepared.tools.find(tool => tool.function.name === 'emit_result')!.function.parameters as { properties: { outcome: { enum: string[] } } };

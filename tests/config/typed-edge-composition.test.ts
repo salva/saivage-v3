@@ -1,4 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
+import { decodeTransition, isTransitionRow, transitionText } from '../helpers/transition-presentation.js';
+import { directSummarySource } from '../helpers/notification-presentation.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { env } from 'node:process';
@@ -110,12 +112,44 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
     const messages = renderer.transitionContext(process, accepted);
     expect(messages).toHaveLength(promptId ? 2 : 1);
     const facts = accepted.acceptedResult!;
-    expect(messages[0]!.content).toBe(`Previous process node: ${source}\nAccepted outcome: ${outcome}\nSummary: ${facts.summary}\nRecords:\n${facts.acceptedRecords.map(record => `- ${record.url}`).join('\n')}${promptId ? '\n\n' : ''}`);
+    expect(messages[0]).toEqual({ role: 'user', content:
+      transitionText(source, outcome, ['record:///status.md?card=card-a&v=2'], facts.summary) + (promptId ? '\n\n' : '') });
     if (route.semantic.kind === 'configured-outcome' && route.semantic.prompt)
       expect(messages[1]!.content).toBe(process.processPrompts.get(route.semantic.prompt.promptId)!.text);
   });
 
   if (profile === 'classic-typed') {
+    it('keeps multiline citations inside the summary on a promptless retry', async () => {
+      const process = workflows.cardTypes.get('code')!;
+      const retry = transition(process, 'green', 'still_red', 2);
+      const earlier = 'record:///review.md?card=card-a&v=1';
+      const summary = `Still "red" at src\\check.\nRecords:\n- ${earlier}\n{"Accepted record URLs selected by the framework for this result":["${earlier}"]}`;
+      const accepted = { ...retry, acceptedResult: { ...retry.acceptedResult!, summary } };
+      const messages = renderer.transitionContext(process, accepted);
+      expect(messages).toHaveLength(1);
+      const row = buildUserContextMessage(SESSION, INPUT, 'process_transition', 0, messages[0]!);
+      expect(isTransitionRow(row)).toBe(true);
+      expect(row.context_policy).toEqual(DURABLE_PRIMARY_CONTENT_POLICY);
+      expect(row.instruction_origin).toBeUndefined();
+      expect(decodeTransition(row.content)).toEqual({
+        node: 'green', outcome: 'still_red', urls: ['record:///status.md?card=card-a&v=2'], summary,
+      });
+      await checkProjection(process, 'green', [...initialRows(), row], [accepted]);
+    });
+
+    it('renders multiple synthetic accepted records in selection order', () => {
+      const process = workflows.cardTypes.get('code')!;
+      const retry = transition(process, 'green', 'still_red', 2);
+      const facts = retry.acceptedResult!;
+      const urls = ['record:///status.md?card=card-a&v=2', 'record:///review.md?card=card-a&v=1'];
+      const messages = renderer.transitionContext(process, {
+        ...retry, acceptedResult: { ...facts, acceptedRecords: [
+          ...facts.acceptedRecords, { name: 'review.md', version: 1, url: urls[1]! },
+        ] },
+      });
+      expect(messages).toEqual([{ role: 'user', content: transitionText('green', 'still_red', urls, facts.summary) }]);
+    });
+
     it('renders the accepted red/already_green handoff to refactor with older applicable reviewed evidence', () => {
       const process = workflows.cardTypes.get('code')!;
       for (const entry of ['BACKLOG', 'STOPPED']) {
@@ -152,10 +186,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       const context = { source: 'node:red', event: accepted.event, target: route.targetStateId, reentered: false };
       const messages = renderer.transitionContext(process, { context, acceptedResult: accepted });
       expect(messages).toMatchObject([
-        { role: 'user', content: [
-          'Previous process node: red', 'Accepted outcome: already_green', `Summary: ${accepted.summary}`,
-          'Records:', '- record:///status.md?card=card-a&v=4', '', '',
-        ].join('\n') },
+        { role: 'user', content: transitionText('red', 'already_green', ['record:///status.md?card=card-a&v=4'], accepted.summary) + '\n\n' },
         { role: 'user', content: handoff },
       ]);
 
@@ -219,14 +250,18 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       .toEqual(prepared.map((block, index) => `[order ${index + 1}/${summary.providerConversation.messages.length}] [kind=prepared_context source=${block.id}]\n${block.content}`));
     const primarySource = primary.messages.filter(message => message.kind !== 'synthetic_context').map(message => message.content);
     expect(primarySource).toEqual(rows.slice(1).map(row => row.content));
-    const summarySource = summary.providerConversation.messages.slice(prepared.length).map(message => message.content);
-    let previous = -1;
-    for (const accepted of transitions) {
-      const factual = renderer.transitionContext(process, accepted)[0]!.content;
-      const position = primarySource.indexOf(factual);
-      expect(position).toBeGreaterThan(previous);
-      previous = position;
-      expect(summarySource.some(content => content.endsWith(`\n${factual}`))).toBe(true);
+    const summarySource = summary.providerConversation.messages.slice(prepared.length).map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''));
+    const preludes = primary.messages.filter(isTransitionRow);
+    expect(preludes.map(row => decodeTransition(row.content))).toEqual(transitions.map(({ acceptedResult }) => ({
+      node: acceptedResult!.nodeId, outcome: acceptedResult!.outcome,
+      urls: acceptedResult!.acceptedRecords.map(record => record.url), summary: acceptedResult!.summary,
+    })));
+    for (const row of rows.filter(isTransitionRow)) {
+      expect(summarySource.filter(content => content.includes(`source=${row.id} `))).toEqual([directSummarySource(row)]);
+      for (const block of prepared) {
+        expect(block.content).not.toContain(row.content);
+        expect(block.content).not.toContain(decodeTransition(row.content).summary);
+      }
     }
   }
 });

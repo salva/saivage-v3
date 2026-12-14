@@ -1,4 +1,5 @@
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { decodeTransition, isTransitionRow } from '../helpers/transition-presentation.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   newloop2Fixture,
@@ -250,9 +251,10 @@ describe('newloop2 real owner semantic flows', () => {
             ...dispatch(goal, 'deliver', stale, `Exact approved ${candidateId}, development base ${baseId}; submit only if turn-old is current.`),
             before: (input) => {
               sameBase();
-              const context = JSON.stringify(input.providerConversation);
-              expect(context).toContain('Accepted outcome: ready_to_incorporate');
-              expect(context).toContain(`record:///review.md?card=${goal}&v=4`);
+              const context = input.providerConversation.messages.filter(isTransitionRow).at(-1)!;
+              expect(decodeTransition(context.content)).toMatchObject({
+                node: 'debt-assessment', outcome: 'ready_to_incorporate', urls: [`record:///review.md?card=${goal}&v=4`],
+              });
             },
           },
           runDelivery(stale, 'execute', submit('turn-old')),

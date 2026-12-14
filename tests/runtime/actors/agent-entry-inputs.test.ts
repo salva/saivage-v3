@@ -1,5 +1,6 @@
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
+import { decodeTransition, isTransitionRow } from '../../helpers/transition-presentation.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -218,10 +219,17 @@ it('delivers one separate selected representation after an agent predecessor', a
   const f = fixture(raw, 'agent'); const owner = await launch(f); await owner.settlement.promise;
   expect(f.requests).toHaveLength(2);
   const latest = readConversation(f.root, 'agent:planner:project').sourceRows;
-  expect(latest.filter(row => row.content.startsWith(LABEL))).toHaveLength(2); // one per actual entry
-  for (const row of latest.filter(row => row.content.startsWith(LABEL)))
+  const inputs = latest.filter(row => row.content.startsWith(LABEL));
+  expect(inputs).toHaveLength(2); // one per actual entry
+  for (const row of inputs)
     expect(JSON.parse(row.content.slice(LABEL.length))).toEqual(raw);
-  expect(latest.filter(row => row.content.startsWith('Previous process node:')).every(row => !row.content.includes(LABEL))).toBe(true);
+  const preludes = latest.filter(isTransitionRow);
+  expect(preludes).toHaveLength(1);
+  expect(decodeTransition(preludes[0]!.content)).toEqual({
+    node: 'plan', outcome: 'complete', urls: [], summary: 'Finite assessment complete.',
+  });
+  expect(preludes[0]!.content).not.toContain(LABEL);
+  expect(latest.indexOf(preludes[0]!)).toBeLessThan(latest.indexOf(inputs[1]!));
   capture('agent-edge', f.requests[1]);
 });
 

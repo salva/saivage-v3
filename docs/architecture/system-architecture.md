@@ -461,8 +461,10 @@ Across these four typed profiles, code `green / still_red → green` and researc
 `explore / evidence_ready → assess` are promptless authored edges; the three test
 routes into `verify` retain their shared evidence-qualification prompt. The first
 three profiles share the typed graph declarations, while newloop2 declares its own
-matching leaf routes. Runtime transition facts, node preparation and record gates
-are unchanged. The removed edge hosts are absent from the selected source/package
+matching leaf routes. `AgentExecutor.routeContext` renders the same compact JSON
+handoff for agent predecessors with or without an edge prompt. A promptless
+route omits only the prompt message, not the handoff or the destination's
+prepared node instructions. The removed edge hosts are absent from the selected source/package
 closures; this does not update installed materialized or custom hosts.
 [Prompt handling](./prompts.md) owns host tokens, declaration retention,
 customization and prepared-versus-historical explanation.
@@ -552,6 +554,14 @@ initializers require direct write; edit/Webfetch does not substitute. Entry perf
 initializer/clean/continue work then captures actual head UUID/revision baselines.
 Updated acceptance requires a different UUID and greater revision; effective
 baseline0/draft0/empty content is ineligible.
+
+`NodeExecution.closeAcceptedRecords` returns `acceptedRecords` in node
+requirement order. Each entry identifies a required record's accepted version,
+whether newly closed or already accepted. Other records written by the agent
+also close on acceptance but do not enter that list. For `configured-outcome`
+and `configured-pending-notifications`, `AgentExecutor.routeContext` takes the
+agent handoff's URL array directly from the staged result, not from citations
+in the summary or a fresh read of record heads.
 
 At entry and stale refresh, `AgentExecutor.captureReviewerPair` first builds
 the private snapshot from one call-local root-inclusive subtree projection,
