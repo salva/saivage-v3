@@ -154,7 +154,15 @@ uncertainty after source-head rename and after parent delivery-head rename, befo
 child facts can be selected, checking no later filesystem/signal/runner calls,
 abort-listener release, gate transition or parent continuation. Its separate known
 head-open failure retains one factual delivered execution without publishing child
-DONE or replaying delivery. These subprocess witnesses retain their scratch receipts.
+DONE or replaying delivery.
+
+In `native-entry-blocked-head`, the harness injects uncertainty just after
+renaming the real project head for a native entry BLOCKED result. The child
+test checks exit status 1, the exact `PublicationOutcomeUnknownError` fatal
+diagnostic and the final `renamed:…/card-head.json` marker after
+`entry-blocked:project`. It observes no provider call, Start result, halt or
+instrumented follow-up. These subprocess witnesses retain their scratch receipts;
+they do not cover every timing or establish recovery.
 
 The ordinary backend selection includes `tests/quality/native-engines.test.ts`, so
 complete `npm test` requires explicit `SAIVAGE_QUALITY_NATIVE_ROOT` provisioned

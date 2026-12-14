@@ -1,6 +1,6 @@
 # System architecture
 
-Start admission remains Supervisor-owned. Expected application/runtime or terminal-root refusal is a typed value, not an invocation exception. The Analyst wrapper carries that value as an ordinary executed-tool failed settlement and can continue its turn. Terminal-root refusal precedes activation-owner/Run installation; the distinct post-launch `entry_refused` may follow effects. Unexpected failures still throw, and publication uncertainty retains the fatal boundary. This adds no lifecycle state, coordinator, preflight reader or automatic recovery.
+The Supervisor owns Start admission. Application, runtime and terminal-root refusals precede installation of a new Run. The distinct post-launch `entry_refused` requires the prepared root's natural BLOCKED settlement. The Analyst wrapper projects these typed refusals as ordinary failed tool results, so the turn can continue. Settlement exceptions propagate instead; publication uncertainty is fatal.
 
 ## Static brand ownership
 
@@ -520,11 +520,15 @@ lacks that exact owner. No owner repository,
 factory, queue, generation or second authority exists.
 
 Each processor is ready before owner visibility and starts only after known running
-publication. Startup has no activation owner. `beginStartProject` installs the
-prepared root before recovery and publishes the project card as `running`.
+publication. Startup has no activation owner. `beginStartProject` selects STOPPED
+for a nonempty running chain. Otherwise `cardProcessEntryForStatus` maps the
+startable root's lifecycle to BACKLOG, CHANGED, BLOCKED or STOPPED. Preparation
+installs the root owner, settles any chain leaf-to-root, calls `enterSource` for
+native Git and publishes the project card as `running`.
 `launchStartedProject` synchronously consumes the plan, sets the runtime to
-`running`, notifies observers, rechecks admission, opens `RuntimeGate` and
-installs activation observers via `activateProcessor`. `CardProcessActor.activate`
+`running`, notifies observers, rechecks admission, opens `RuntimeGate` and calls
+`activateProcessor`. Ordinarily this passes the selected entry to the processor
+and installs observers; `startProject` returns at launch. `CardProcessActor.activate`
 selects the initial event via `correctionPending()` when native source is enabled,
 before allocating the result promise, so a failed selection leaves no unobserved
 promise. Allocation still precedes dispatch.
@@ -535,6 +539,21 @@ authority. Same-lease joins perform no target I/O. Dependency/status denial prec
 owner/processor creation. Natural release removes the exact relationship/map owner
 before caller delivery. Root natural settlement requires no owned children and the
 strict durable chain `[project]` before publication, with no post-publication scan.
+
+When `enterSource` records a root refusal on an untouched clean parent,
+`activateProcessor` sends the BLOCKED outcome directly to `settleResult`.
+After the same root checks, it commits `git-workflow-blocked` (step `enter`)
+and calls `releaseRootNaturally` without processor activation, provider turn,
+postcommit hook or ordinary processor join. Only on this branch does `startProject`
+await the prepared owner's existing settlement after launch. The settlement task
+can return while a halt owns settlement, so task completion, committed bytes and visible
+`stopped` are not substitutes for that promise. Only the matching BLOCKED result
+yields `entry_refused` with that release's stopped state and summary.
+
+If release notification throws after detachment but before resolution, the
+refusal observer rejects the waiting root directly. As for other stale observers,
+it joins a retained halt or starts containment for a remaining live Run without
+attributing the stale failure to a current owner. With neither, it starts no halt.
 
 The Planner control provider passes the child outcome to
 `formatActivateCardResult`, which owns the compact outward activation payload.
@@ -1445,6 +1464,22 @@ unless another halt already won. Start propagates the error without awaiting joi
 Even successful containment can leave a durably running project without a live
 owner for strict recovery at startup or a later explicit Run.
 
+During native entry settlement, a chain failure or ordinary BLOCKED publication
+failure that wins the halt rejects the root with its original cause. A winning
+Stop supplies the shared `RuntimeStoppedInterruption` even if BLOCKED already
+committed. Start follows the owner rejection without waiting for containment.
+
+`beginHalt` records containment failures separately. The initial `closing`
+transition in `ownershipTransition` tries the status notification and then
+invalidation, in that order, before synchronous owner cleanup. The first ordinary
+notification error wins over later containment errors without replacing the halt
+trigger or owner cause. Neither notification failure skips the remaining work:
+invalidation after a status error, lease interruption, owner rejection, aborts,
+joins and process termination. The halt retains the graph in `error`; joining
+and later Stop calls reject with the retained failure. Publication uncertainty
+is immediately fatal even after an ordinary error, with no subsequent read,
+retry, result, halt, logging or cleanup.
+
 Boot's terminal coordinator synchronously tries every admission closer before its
 first await, then reverse-registration bounded cleanup leaves. Runtime cleanup awaits
 the same halt, not duplicate Stop/root termination. Fixed component/code reports
@@ -1473,8 +1508,9 @@ exact recovered sessions are read-only; tool-pending gets uncertainty mate+notic
 provider/text-pending notice only. Notice binds latest valid activation and exact
 deterministic source, not child outcome. Actions/logs grant no replay.
 
-Startup is ownerless and stays stopped; Run installs prepared root and uses its
-publish/currentness checks, then STOPPED root launch. First failure ends loop; a
+Startup is ownerless and stays stopped. Run uses the prepared root's authority
+for recovery publications. Recovery selects STOPPED for the root, but native
+entry refusal can still prevent processor dispatch. First failure ends loop; a
 known partial stopped-descendant prefix is valid for a genuinely new attempt.
 Ordinary Stop can leave durable running for later Run recovery. No multi-card
 transaction, actor reconstruction, graph-position recovery or automatic Run exists.

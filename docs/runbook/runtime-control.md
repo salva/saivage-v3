@@ -13,7 +13,7 @@ to authorized correction or escalation; control/refusal semantics remain here.
 
 | Intent | Operation and expected observation |
 |---|---|
-| Start project work from stopped | Analyst `start_project({})`; a new Run activates project through its configured entry |
+| Start project work from stopped | Analyst `start_project({})`; success means launch, not completion |
 | Pause autonomous provider admission | `pause_runtime({})` / `saivage pause`; `pausing` is not yet `paused` |
 | Continue the same settled-paused Run | `resume_runtime({})` / `saivage resume`; not a new Run |
 | Contain card execution | `stop_project({})` / `saivage stop`; inspect `contained`, not merely HTTP success |
@@ -44,15 +44,23 @@ ordinary settled failed tool result with `status`, `started:false`, `stopped` an
   the same Run; running needs no new Start. For transitional/error status inspect
   `get_status` and relevant runtime/session diagnostics, rather than looping.
 - `application_closing` requires the lifecycle/operator owner, not Start retries.
-- `entry_refused` retains its current entry summary and may follow owner/source
-  or publication effects. Inspect status/diagnostics; it is not a no-effects claim.
+- `entry_refused` is a settled native Git refusal **after launch**. The project
+  committed BLOCKED and the same root released naturally without processor
+  activation or a provider turn. The error retains the entry summary. `started:false`,
+  `stopped:true` and `status:'stopped'` describe that release, not a later Run.
+  Inspect current status and diagnostics; the refusal does not authorize a retry.
 
-An unexpected root launch error rejects Start rather than returning a refusal.
-Rejection proves neither that nothing changed nor that containment finished.
-**Publication uncertainty is fatal:** stop immediately without inspection, retry
-or cleanup. For an ordinary launch error, `closing` means containment is still
-underway. Success leaves the runtime `stopped`; retained `error` blocks Run
-and requires a separately authorized service restart.
+**Publication uncertainty is fatal:** stop immediately without inspection, retry,
+logging, halt or cleanup. No Start result follows that boundary.
+
+An ordinary launch or settlement exception rejects Start instead of returning
+a refusal. A failed chain check or publication can leave project `running`.
+Stop can interrupt settlement even after BLOCKED commits, and a release
+notification can fail after the runtime shows `stopped`. Rejection proves neither
+absence of effects nor completed containment and grants no retry authority.
+If containment starts, `closing` means it is still underway. Successful containment
+leaves the runtime `stopped`; retained `error` blocks Run and requires a separately
+authorized service restart.
 
 Use selected `read_agent_session` diagnostics and exact-message inspection for
 dated evidence; retained failure text is not a fresh execution. These are
@@ -142,6 +150,10 @@ outcome, ToolResult or provider round. Near-terminal result/cancellation may hav
 published or be abandoned. Continuation fences prevent post-freeze publication.
 Known enqueue results have a narrow matching-result settlement ordering before
 disposal; that result never certifies complete halt.
+
+Start can reject before Stop finishes. Stop can fail separately, for example
+if a closing notification fails even though the interrupted Start received
+`RuntimeStoppedInterruption`.
 
 `{status:'stopped',contained:true}` means that halt completed; no live runtime
 returns `contained:false`, not a new containment claim. Failed halt retains error,
@@ -249,8 +261,12 @@ rejecting branching/discontinuous topology, and works leaf-to-root: stabilize th
 card's configured sessions, immediately publish its stopped artifact/head, then
 advance to its ancestor. Startup creates no activation owner and publishes usable
 stopped only after success, before MCP/listener/readiness/operator admission.
-Run uses the same operation then activates only project through STOPPED. A recovery
-notice is not resume/redispatch authority. Existing broader startup/init reads of
+Run selects STOPPED for project when it must recover a running chain. Without
+one, the project card's lifecycle selects BACKLOG, CHANGED, BLOCKED or STOPPED.
+For example, a still-blocked project selects BLOCKED even when the runtime is
+`stopped`. Ordinary launch passes the selected entry to the root processor;
+native entry refusal skips processor activation. A recovery notice is not
+resume/redispatch authority. Existing broader startup/init reads of
 stopped sessions/evidence/records remain strict; the suspect set bounds corrective
 writers, not consumption.
 
