@@ -402,9 +402,15 @@ and duplicate-free `target_agents`, each naming a configured skill-enabled agent
 Do not remap targets from old fixed role labels; the default Planner lacks `skill`.
 Absent and empty indexes need no invented entries. Reset does not parse or fix them.
 
-Historical JSON-path, `streaming`, `card_type_set`, removed `mcp_reconcile`, old
-prompt-layout and result-field transitions are recorded in the
-[format reference](../architecture/durable-format-changes.md), not supported inputs.
+The old config path `.saivage/saivage.json`, removed keys `streaming`,
+`card_type_set` and `mcp_reconcile`, and old prompt layouts and result fields
+are examples of obsolete forms, not supported alternatives or a conversion checklist.
+Compare the owning schemas and semantic consumers in the pinned source and intended
+target releases for the selected inputs, workflow and prompt closure, and results.
+The [format reference](../architecture/durable-format-changes.md#purpose-and-evidence-limits)
+provides only selected evidence. Neither a missing entry nor matching format numbers
+establishes compatibility. If applicability is unclear, stop; do not start to test it.
+
 If separately adopting an old config filename, first establish stopped exclusion
 and require the old source to exist and YAML destination not to exist. A collision
 blocks: never overwrite, merge or auto-select. JSON syntax itself is valid YAML;
