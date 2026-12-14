@@ -525,19 +525,19 @@ export function readCanonicalCardHierarchy(
   projectRoot: string,
   parentId: string,
   instrumentation?: CanonicalReadInstrumentation,
+  checkLiveTarget?: ReachedCardCheck,
 ): CardTargetRead<CanonicalLinkedChildrenProjection> {
-  cardIdSchema.parse(parentId);
-  const realProjectRoot = resolve(projectRoot);
-  const target = readLinkedCard(realProjectRoot, parentId, false, instrumentation);
-  if (!target) return { kind: 'card-not-found' };
+  const reached = readActiveCardPath(projectRoot, parentId, instrumentation);
+  if (!reached) return { kind: 'card-not-found' };
+  checkLiveTarget?.(parentId);
   return {
     kind: 'found',
     value: {
-      parent: canonicalProjection(target),
+      parent: canonicalProjection(reached.fold),
       activeChildren: readCanonicalChildrenOfReached(
-        realProjectRoot,
+        reached.canonicalProjectRoot,
         parentId,
-        target,
+        reached.fold,
         instrumentation,
       ).map(canonicalProjection),
     },

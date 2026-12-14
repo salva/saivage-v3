@@ -511,10 +511,12 @@ export class CardService {
     cardId: string,
     instrumentation?: CanonicalReadInstrumentation,
     selection?: { readonly authority: DirectObjectAuthority; readonly tool: string },
+    checkLiveTarget?: ReachedCardCheck,
   ): CardDeclaredRecordMetadataResult {
     const reached = readActiveCardPath(this.projectRoot, cardId, instrumentation);
     if (!reached) return { kind: 'card-not-found' };
     const card = reached.fold.current.card;
+    checkLiveTarget?.(card.id);
     return {
       kind: 'found',
       value: {
@@ -719,8 +721,9 @@ export class CardService {
   getCardChildren(
     id: string,
     instrumentation?: CanonicalReadInstrumentation,
+    checkLiveTarget?: ReachedCardCheck,
   ): CardTargetRead<{ parent: CardRecord; headId: string; activeChildren: CardRecord[] }> {
-    const result = readCanonicalCardHierarchy(this.projectRoot, id, instrumentation);
+    const result = readCanonicalCardHierarchy(this.projectRoot, id, instrumentation, checkLiveTarget);
     return result.kind === 'card-not-found'
       ? result
       : {

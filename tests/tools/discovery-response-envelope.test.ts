@@ -13,7 +13,8 @@ import { invokeTestTool } from '../helpers/invoke-test-tool.js';
 import { cardInspectionToolBinders } from '../../src/tools/card-inspection-provider.js';
 import { cardVersionToolBinders } from '../../src/tools/card-version-provider.js';
 import { analystWorkspaceToolBinders, workspaceToolBinders } from '../../src/tools/workspace-provider.js';
-import { canonicalJson } from '../../src/schemas/index.js';
+import { canonicalJson, canonicalValueSha256 } from '../../src/schemas/index.js';
+import type { CollectionPage } from '../../src/tools/response-packer.js';
 import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
 import {
   emptyToolInputSchema,
@@ -50,6 +51,46 @@ function analystSurface(cards: CardService, projectRoot: string, cardTypeVocabul
 }
 
 describe('cut-over discovery surfaces exact envelope contract', () => {
+  it('binds get_card pages to the selected head and complete projected collection, and rejects scalar positions', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-card-sections-'));
+    roots.push(root);
+    initProjectTree(root);
+    const cards = new CardService(root);
+    for (let i = 0; i < 8; i++) {
+      cards.create({ type: 'goal', parent: 'project', title: `Goal ${i}`, bootstrap_content: 'brief', created_by: 'analyst' });
+    }
+    const surface = analystSurface(cards, root);
+    const selected = cards.getCanonicalCard('project');
+    if (selected.kind !== 'found') throw new Error('Missing fixture project');
+    const { card, headId } = selected.value;
+    const start = { item_index: 0, item_byte_offset: 0 };
+    for (const section of ['children', 'records']) {
+      const args = { id: card.id, section };
+      const base = { card_id: card.id, head_id: headId, version_seq: card.version_seq, section };
+      const full = await invokeTestTool(surface, 'get_card', args);
+      expect(full).toMatchObject({ success: true, data: { ...base, content: { position: start, next: null } } });
+      const { items, total } = (full.data as { content: CollectionPage }).content;
+      expect(items).toHaveLength(total);
+      const observation_sha256 = canonicalValueSha256({ surface: 'get_card', ...base, items });
+      expect(full.data).toMatchObject({ observation_sha256 });
+
+      const bounded = { ...args, response_bytes: 640 };
+      const first = await invokeTestTool(surface, 'get_card', bounded);
+      expect(first).toMatchObject({ success: true, data: { ...base, observation_sha256, content: { total, position: start } } });
+      expect(envelopeBytes(first.data)).toBeLessThanOrEqual(bounded.response_bytes);
+      const { next } = (first.data as { content: CollectionPage }).content;
+      if (!next) throw new Error(`Expected a bounded ${section} continuation`);
+      expect(next.item_index > 0 || next.item_byte_offset > 0).toBe(true);
+      const second = await invokeTestTool(surface, 'get_card', { ...bounded, position: next });
+      expect(second).toMatchObject({ success: true, data: { ...base, observation_sha256, content: { total, position: next } } });
+      expect(envelopeBytes(second.data)).toBeLessThanOrEqual(bounded.response_bytes);
+    }
+    for (const section of ['summary', 'workflow']) {
+      expect(await invokeTestTool(surface, 'get_card', { id: card.id, section, position: start }))
+        .toMatchObject({ success: false, error: `Section '${section}' is a bounded scalar section and accepts no position.` });
+    }
+  });
+
   it('never exceeds the envelope for huge Unicode titles, notifications, versions, diffs, and wide collections', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-envelope-'));
     roots.push(projectRoot);

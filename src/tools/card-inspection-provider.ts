@@ -233,18 +233,26 @@ function getCard(
   responseBytes: number,
 ): ToolActionOutcome {
   const store = ctx.store;
-  const target = store.getCardDetail(cardId);
-  if (target.kind === 'card-not-found') return cardNotFound(cardId);
-  assertReachedObjectAuthority(ctx.authority, 'get_card', { kind: 'card', cardId });
-  let card: CardRecord = target.value.card;
-  let headId: string = target.value.headId;
-  let sectionItems: readonly unknown[] | undefined;
+  const checkLiveTarget = (reachedId: string) =>
+    assertReachedObjectAuthority(ctx.authority, 'get_card', { kind: 'card', cardId: reachedId });
+
+  function packSection(card: CardRecord, headId: string, items: readonly unknown[]): ToolActionOutcome {
+    const base = { card_id: card.id, head_id: headId, version_seq: card.version_seq, section };
+    const observation = canonicalValueSha256({ surface: 'get_card', ...base, items });
+    const { data } = packCollectionData({
+      cap: responseBytes,
+      total: items.length,
+      position: position ?? { item_index: 0, item_byte_offset: 0 },
+      item: (index) => items[index]!,
+      render: (page: CollectionPage) => ({ ...base, observation_sha256: observation, content: page }),
+    });
+    return toolSucceeded(data);
+  }
+
   if (section === 'children') {
-    const result = store.getCardChildren(cardId);
+    const result = store.getCardChildren(cardId, undefined, checkLiveTarget);
     if (result.kind === 'card-not-found') return cardNotFound(cardId);
-    card = result.value.parent;
-    headId = result.value.headId;
-    sectionItems = result.value.activeChildren
+    const items = result.value.activeChildren
       .filter((child) =>
         allowsReachedObject(ctx.authority, 'get_card', { kind: 'card', cardId: child.id }),
       )
@@ -257,58 +265,41 @@ function getCard(
           title: titlePreview(child.title),
         };
       });
-  } else if (section === 'records') {
-    const result = store.listDeclaredRecordMetadata(cardId);
-    if (result.kind === 'card-not-found') return cardNotFound(cardId);
-    card = result.value.card;
-    headId = result.value.headId;
-    sectionItems = recordMetadataItems(result.value.card.id, result.value.definitions);
+    return packSection(result.value.parent, result.value.headId, items);
   }
+  if (section === 'records') {
+    const result = store.listDeclaredRecordMetadata(cardId, undefined, undefined, checkLiveTarget);
+    if (result.kind === 'card-not-found') return cardNotFound(cardId);
+    const { card, headId, definitions } = result.value;
+    return packSection(card, headId, recordMetadataItems(card.id, definitions));
+  }
+
+  const target = store.getCardDetail(cardId);
+  if (target.kind === 'card-not-found') return cardNotFound(cardId);
+  const { card, headId } = target.value;
+  checkLiveTarget(card.id);
   const base = { card_id: card.id, head_id: headId, version_seq: card.version_seq, section };
+  if (position !== undefined)
+    throw new ToolArgumentValidationError(
+      `Section '${section}' is a bounded scalar section and accepts no position.`,
+    );
   if (section === 'summary') {
-    if (position !== undefined)
-      throw new ToolArgumentValidationError(
-        "Section 'summary' is a bounded scalar section and accepts no position.",
-      );
     const data = projectBoundedCardSummary({ base, card, responseBytes });
     return toolSucceeded(data);
   }
-  if (section === 'workflow') {
-    if (position !== undefined)
-      throw new ToolArgumentValidationError(
-        "Section 'workflow' is a bounded scalar section and accepts no position.",
-      );
-    const workflow = ctx.store.workflows.cardTypes.get(card.type);
-    if (!workflow) throw new Error(`No compiled workflow for '${card.type}'.`);
-    const data = {
-      ...base,
-      notification_recipient: workflow.notificationRecipient,
-      planning_target: workflow.planningNotificationTarget,
-      permitted_child_types: [...workflow.permittedChildTypes],
-      current_process_position: ctx.currentProcessPosition?.(card.id) ?? null,
-    };
-    if (Buffer.byteLength(settledSuccessBytes(data), 'utf8') > responseBytes)
-      throw new ToolArgumentValidationError(
-        `Section 'workflow' does not fit the requested response_bytes budget of ${responseBytes}.`,
-      );
-    return toolSucceeded(data);
-  }
-  const complete = sectionItems!;
-  const observation = canonicalValueSha256({
-    surface: 'get_card',
-    card_id: card.id,
-    head_id: headId,
-    version_seq: card.version_seq,
-    section,
-    items: complete,
-  });
-  const { data } = packCollectionData({
-    cap: responseBytes,
-    total: complete.length,
-    position: position ?? { item_index: 0, item_byte_offset: 0 },
-    item: (index) => complete[index]!,
-    render: (page: CollectionPage) => ({ ...base, observation_sha256: observation, content: page }),
-  });
+  const workflow = store.workflows.cardTypes.get(card.type);
+  if (!workflow) throw new Error(`No compiled workflow for '${card.type}'.`);
+  const data = {
+    ...base,
+    notification_recipient: workflow.notificationRecipient,
+    planning_target: workflow.planningNotificationTarget,
+    permitted_child_types: [...workflow.permittedChildTypes],
+    current_process_position: ctx.currentProcessPosition?.(card.id) ?? null,
+  };
+  if (Buffer.byteLength(settledSuccessBytes(data), 'utf8') > responseBytes)
+    throw new ToolArgumentValidationError(
+      `Section 'workflow' does not fit the requested response_bytes budget of ${responseBytes}.`,
+    );
   return toolSucceeded(data);
 }
 

@@ -7,7 +7,7 @@ import { CardService, initProjectTree, testAnalystMutationServices } from '../he
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { allowsReachedObject } from '../../src/tools/direct-object-authority.js';
 import { invokeTestTool } from '../helpers/invoke-test-tool.js';
-import { cardNamespace, cardHeadFile, cardHistoryFile, cardRecordHeadFile } from '../../src/persistence/layout.js';
+import { cardNamespace, cardHeadFile, cardHistoryFile, cardRecordHeadFile, cardRecordsRoot } from '../../src/persistence/layout.js';
 import type { CapabilityScope } from '../../src/schemas/index.js';
 import { createAnalystMutationServices } from '../../src/application/analyst-mutation-services.js';
 
@@ -74,9 +74,68 @@ it('filters actual collection/related rows before totals, cursors and projection
   expect(await invokeTestTool(f.bind('get_card', ['self', 'children']), 'get_card',
     { id: f.parent.id, section: 'children', response_bytes: 512 }))
     .toMatchObject({ success: true, data: { content: { total: 1, items: [{ id: f.child.id }] } } });
-  const metadata = jest.spyOn(f.store, 'listDeclaredRecordMetadata');
-  expect(await invokeTestTool(f.bind('get_card', ['self']), 'get_card', { id: f.child.id, section: 'records' })).toMatchObject({ success: false });
-  expect(metadata).not.toHaveBeenCalled();
+});
+
+const collections = ['children', 'records'] as const;
+
+function selectedPaths(root: string, id: string) {
+  const head = cardHeadFile(root, id);
+  const selection = JSON.parse(readFileSync(head, 'utf8'));
+  return [head, cardHistoryFile(root, id, selection.ordinary.entry_id)];
+}
+
+function traceCollections(f: ReturnType<typeof fixture>) {
+  const events: string[] = [];
+  const io = { onRead: (path: string) => events.push(path) };
+  const wrap = (check?: (id: string) => void) => (id: string) => {
+    events.push(`check:${id}`);
+    check!(id);
+  };
+  const detail = jest.spyOn(f.store, 'getCardDetail');
+  const children = f.store.getCardChildren.bind(f.store);
+  const records = f.store.listDeclaredRecordMetadata.bind(f.store);
+  const childReader = jest.spyOn(f.store, 'getCardChildren').mockImplementation(
+    (id, _io, check) => children(id, io, wrap(check)),
+  );
+  const recordReader = jest.spyOn(f.store, 'listDeclaredRecordMetadata').mockImplementation(
+    (id, _io, selection, check) => records(id, io, selection, wrap(check)),
+  );
+  const invoke = async (id: string, section: typeof collections[number], scope: CapabilityScope) => {
+    events.length = 0;
+    childReader.mockClear();
+    recordReader.mockClear();
+    const result = await invokeTestTool(f.bind('get_card', [scope]), 'get_card', { id, section });
+    expect(detail).not.toHaveBeenCalled();
+    expect(childReader).toHaveBeenCalledTimes(section === 'children' ? 1 : 0);
+    expect(recordReader).toHaveBeenCalledTimes(section === 'records' ? 1 : 0);
+    return result;
+  };
+  return { events, invoke };
+}
+
+it.each(collections)('selects once and checks the live target before protected %s reads', async section => {
+  const f = fixture();
+  const { events, invoke } = traceCollections(f);
+  const id = f.child.id;
+  const prefix = [...['project', f.parent.id, id].flatMap(key => selectedPaths(f.projectRoot, key)), `check:${id}`];
+  const protectedPath = section === 'children'
+    ? cardHeadFile(f.projectRoot, f.grandchild.id)
+    : cardRecordHeadFile(f.projectRoot, id, { filename: 'brief.md' });
+  expect(await invoke(id, section, 'descendants')).toMatchObject({ success: true });
+  if (section === 'children') {
+    expect(events).toEqual([...prefix, ...selectedPaths(f.projectRoot, f.grandchild.id)]);
+  } else {
+    expect(events.slice(0, prefix.length)).toEqual(prefix);
+    const reads = events.slice(prefix.length);
+    expect(reads).toContain(protectedPath);
+    for (const path of reads) expect(path.startsWith(`${cardRecordsRoot(f.projectRoot, id)}/`)).toBe(true);
+  }
+  writeFileSync(protectedPath, '{invalid protected head');
+  expect(await invoke(id, section, 'self')).toMatchObject({ success: false, error: expect.stringContaining('not authorized') });
+  expect(events).toEqual(prefix);
+  await expect(invoke(id, section, 'descendants')).rejects.toThrow(/JSON/);
+  expect(events.slice(0, prefix.length)).toEqual(prefix);
+  expect(events.at(-1)).toBe(protectedPath);
 });
 
 it('denies history/record bodies and unlinked exact namespaces without accepting a model anchor', async () => {
@@ -166,14 +225,36 @@ it('distinguishes linked tombstones, hidden descendants and unlinked absence wit
     expect(await invokeTestTool(f.bind(tool, ['all']), tool, { card_id: id })).toMatchObject({ success: false, error: `Card '${id}' not found.` });
     expect(await record(['all'], id)).toMatchObject({ success: false, error: `Card '${id}' not found.` });
   }
+  const { events, invoke } = traceCollections(f);
+  for (const section of collections) {
+    for (const id of [f.child.id, f.grandchild.id, orphan, 'card-z']) {
+      expect(await invoke(id, section, 'self')).toMatchObject({ success: false, error: `Card '${id}' not found.` });
+      const reached = id === 'card-z' ? ['project'] : id === orphan
+        ? ['project', f.parent.id] : ['project', f.parent.id, f.child.id];
+      expect(events).toEqual(reached.flatMap(key => selectedPaths(f.projectRoot, key)));
+    }
+  }
+  unlinkSync(cardHeadFile(f.projectRoot, 'project'));
+  for (const section of collections) {
+    expect(await invoke('project', section, 'self')).toMatchObject({ success: false, error: "Card 'project' not found." });
+    expect(events).toEqual([cardHeadFile(f.projectRoot, 'project')]);
+  }
 });
 
-it.each(['head', 'current', 'missing-current'] as const)('strictly rejects broken %s admission before a denied grant', async fault => {
+it.each(['head', 'current', 'missing-current', 'missing-head'] as const)('strictly rejects broken %s admission before a denied grant', async fault => {
   const f = fixture();
   const selected = JSON.parse(readFileSync(cardHeadFile(f.projectRoot, f.child.id), 'utf8'));
-  const path = fault === 'head' ? cardHeadFile(f.projectRoot, f.child.id) : cardHistoryFile(f.projectRoot, f.child.id, selected.ordinary.entry_id);
-  if (fault === 'missing-current') unlinkSync(path); else writeFileSync(path, '{invalid admission');
-  await expect(invokeTestTool(f.bind('list_card_versions', ['self']), 'list_card_versions', { card_id: f.child.id })).rejects.toThrow(fault === 'missing-current' ? /ENOENT/ : /JSON/);
+  const path = fault.endsWith('head') ? cardHeadFile(f.projectRoot, f.child.id) : cardHistoryFile(f.projectRoot, f.child.id, selected.ordinary.entry_id);
+  const missing = fault.startsWith('missing');
+  if (missing) unlinkSync(path); else writeFileSync(path, '{invalid admission');
+  const error = missing ? /ENOENT/ : /JSON/;
+  await expect(invokeTestTool(f.bind('list_card_versions', ['self']), 'list_card_versions', { card_id: f.child.id })).rejects.toThrow(error);
+  const { events, invoke } = traceCollections(f);
+  for (const section of collections) {
+    await expect(invoke(f.child.id, section, 'self')).rejects.toThrow(error);
+    expect(events.at(-1)).toBe(path);
+    expect(events.some(event => event.startsWith('check:'))).toBe(false);
+  }
 });
 
 it('denies Planner parent/metadata effects and activation before namespace claim, edit or lease delegation', async () => {

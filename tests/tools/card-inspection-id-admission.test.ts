@@ -17,6 +17,7 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 const cases = [
+  { name: 'get_card', field: 'id', method: 'getCardChildren', args: { section: 'children' } },
   { name: 'get_card', field: 'id', method: 'listDeclaredRecordMetadata', args: { section: 'records', position: { item_index: 0, item_byte_offset: 0 }, response_bytes: 8000 } },
   { name: 'get_tree', field: 'rootId', method: 'readCardInspectionTree', args: {} },
   { name: 'list_cards', field: 'parent', method: 'listCardInspectionRows', args: {} },
@@ -33,7 +34,7 @@ function fixture() {
 }
 
 describe('current card-inspection ID admission', () => {
-  it.each(cases)('$name rejects malformed and non-string IDs without store entry', async ({ name, field, args }) => {
+  it.each(cases)('$name ($method) rejects malformed and non-string IDs without store entry', async ({ name, field, args }) => {
     const { cards, invoke } = fixture();
     const reads = [
       jest.spyOn(cards, 'listDeclaredRecordMetadata'), jest.spyOn(cards, 'getCardDetail'),
@@ -49,7 +50,7 @@ describe('current card-inspection ID admission', () => {
     }
   });
 
-  it.each(cases)('$name admits root and hierarchical IDs, with executed not-found for absent cards', async ({ name, field, method, args }) => {
+  it.each(cases)('$name ($method) admits root and hierarchical IDs, with executed not-found for absent cards', async ({ name, field, method, args }) => {
     const { cards, invoke } = fixture();
     const parent = cards.create({ type: 'goal', parent: 'project', title: 'Parent', bootstrap_content: 'Parent brief', created_by: 'analyst' });
     const child = cards.create({ type: 'code', parent: parent.id, title: 'Child', bootstrap_content: 'Child brief', created_by: 'analyst' });
@@ -59,7 +60,7 @@ describe('current card-inspection ID admission', () => {
       read.mockClear();
       const settlement = await invoke(name, { ...args, [field]: id });
       expect(settlement.kind).toBe('executed');
-      expect(read).toHaveBeenCalledTimes(id === 'card-a-b' && name === 'get_card' ? 0 : 1);
+      expect(read).toHaveBeenCalledTimes(1);
       if (settlement.kind !== 'executed') throw new Error('Expected executor entry.');
       const result = settleToolActionOutcome(settlement.execution.providerOutcome).providerResult;
       expect(result.success).toBe(id !== 'card-a-b');
@@ -77,7 +78,7 @@ describe('current card-inspection ID admission', () => {
     expect(settleToolActionOutcome(settlement.execution.providerOutcome).providerResult).toMatchObject({ success: true, data: { cards: { total: 1, items: [expect.objectContaining({ id: 'project' })] } } });
   });
 
-  it.each(cases)('$name advertises the owning root-or-pattern grammar to the provider', ({ name, field, args }) => {
+  it.each(cases)('$name ($method) advertises the owning root-or-pattern grammar to the provider', ({ name, field, args }) => {
     const { surface } = fixture();
     const parameters = llmToolDefinition(surface.tools.get(name)!).function.parameters;
     const schema = parameters as { properties: Record<string, { anyOf: unknown[] }>; required?: string[] };
