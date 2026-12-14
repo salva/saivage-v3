@@ -58,7 +58,7 @@ export {
   readCanonicalCard,
   readCanonicalLiveCardPath,
   readCanonicalCardHierarchy,
-  readCanonicalLinkedCardHistoryTree,
+  iterateCanonicalLinkedCardHistoryTree,
   readCard,
   readCommittedCardArtifactCatalog,
   readCommittedCardCurrent,

@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
 import { cardHeadFile, cardPreviousHeadFile, cardHistoryFile, cardMailboxFile } from '../../src/persistence/layout.js';
 import { cardHeadSchema } from '../../src/persistence/canonical-card-artifacts.js';
-import { inspectCardSelection, readCardRepairParent, restoreCardSelection, readCanonicalLinkedCardHistoryTree, readCommittedCardDiffSelection } from '../../src/persistence/card-files.js';
+import { inspectCardSelection, readCardRepairParent, restoreCardSelection, iterateCanonicalLinkedCardHistoryTree, readCommittedCardDiffSelection } from '../../src/persistence/card-files.js';
 import { PublicationOutcomeUnknownError } from '../../src/contracts/publication-outcome.js';
 import type { ReplacementFileIo } from '../../src/persistence/replace-file.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { CanonicalCardFilesReadModel } from '../../src/application/read-models/canonical-card-files-read-model.js';
 import { buildContentPolicyReadModel } from '../../src/application/read-models/content-policy-read-model.js';
-import { COMPACTION_SUMMARY_BLOCKED_SUMMARY, CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY } from '../../src/schemas/index.js';
+import { cardAgentSessionId, COMPACTION_SUMMARY_BLOCKED_SUMMARY, CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY } from '../../src/schemas/index.js';
 import { cardGitFactsSchema, type CardGitFacts } from '../../src/schemas/git-source.js';
 import { projectCardRecordForOutbound } from '../../src/application/read-models/card-outbound.js';
 
@@ -273,12 +273,71 @@ describe('card immutable history and pending-only mailbox', () => {
     expect(cards.diffCardVersions(child.id, { fromVersion: 5, toVersion: 8 })).toEqual({ kind: 'version-not-found', version: 5, side: 'from' });
     expect(() => cards.diffCardVersions(child.id, { fromVersion: 2, toVersion: 8 })).toThrow();
   });
-  it('retains content-policy evidence through ordinary predecessors without opening cleared mailbox bodies', () => {
-    const { root, cards, child } = fixture(); const message = notice(); cards.enqueueNotification(child.id, message); cards.setStatus(child.id, 'running');
-    const settledAt = new Date().toISOString(); cards.commitActivationOutcome(child.id, { status: 'blocked', summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
-      result: { kind: 'content-policy-refusal', summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY, session_id: `agent:executor:${child.id}`, marker_id: 'marker', evidence_url: '/evidence' } }, settledAt);
-    writeFileSync(cardMailboxFile(root, child.id, message.id), 'forgotten invalid bytes'); cards.setStatus(child.id, 'changed');
-    expect(buildContentPolicyReadModel(root)).toMatchObject({ refusal_high_water: 1, latest: { card_id: child.id, blocked_at: settledAt } });
+  function refuse(cards: CardService, id: string, marker: string, settledAt: string) {
+    cards.setStatus(id, 'running');
+    const evidence = { session_id: cardAgentSessionId('executor', id), marker_id: marker, evidence_url: `/evidence/${marker}` };
+    const summary = CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY;
+    const { artifact } = cards.commitActivationOutcome(id, {
+      status: 'blocked', summary, result: { kind: 'content-policy-refusal', summary, ...evidence },
+    }, settledAt);
+    return { version: artifact.version, locator: { card_id: id, ...evidence, blocked_at: settledAt } };
+  }
+
+  function expectSummary(root: string, refusal_high_water: number, latest: ReturnType<typeof refuse>['locator'] | null) {
+    const expectedReads: string[] = [];
+    Array.from(iterateCanonicalLinkedCardHistoryTree(root, { onRead: path => expectedReads.push(path) }));
+    const reads: string[] = [];
+    expect(buildContentPolicyReadModel(root, { onRead: path => reads.push(path) })).toStrictEqual({ refusal_high_water, latest });
+    expect(reads).toEqual(expectedReads);
+    return reads;
+  }
+
+  it('orders retained refusals by settlement time, card ID and artifact version without opening cleared mail', () => {
+    const { root, cards, child } = fixture();
+    expectSummary(root, 0, null);
+    const message = notice();
+    cards.enqueueNotification(child.id, message);
+    const settledAt = new Date().toISOString();
+    const first = refuse(cards, child.id, 'first', settledAt);
+    const mailbox = cardMailboxFile(root, child.id, message.id);
+    writeFileSync(mailbox, 'forgotten invalid bytes');
+    cards.setStatus(child.id, 'changed');
+    expect(expectSummary(root, 1, first.locator)).not.toContain(mailbox);
+
+    const second = refuse(cards, child.id, 'second', settledAt);
+    expect(second.version).toBeGreaterThan(first.version);
+    expectSummary(root, 2, second.locator);
+    const project = refuse(cards, 'project', 'project', settledAt);
+    expect(second.version).toBeGreaterThan(project.version);
+    expectSummary(root, 3, project.locator);
+
+    cards.setStatus(child.id, 'changed');
+    const later = refuse(cards, child.id, 'later', new Date(Date.parse(settledAt) + 1000).toISOString());
+    expectSummary(root, 4, later.locator);
+  });
+
+  it('counts refusal history at a reached tombstone but not below it', () => {
+    const { root, cards } = fixture();
+    const goal = cards.create({ type: 'goal', parent: 'project', title: 'Goal', bootstrap_content: 'Plan', created_by: 'analyst' });
+    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Leaf', bootstrap_content: 'Execute', created_by: 'planner' });
+    const goalRefusal = refuse(cards, goal.id, 'goal', '2026-12-14T12:00:00.000Z');
+    const leafRefusal = refuse(cards, leaf.id, 'leaf', '2026-12-14T12:00:01.000Z');
+    expectSummary(root, 2, leafRefusal.locator);
+    cards.deleteSubtrees([goal.id], 'analyst');
+    expect(expectSummary(root, 1, goalRefusal.locator)).not.toContain(cardHeadFile(root, leaf.id));
+  });
+
+  it('rejects a corrupt child predecessor even after finding a project refusal', () => {
+    const { root, cards, child } = fixture();
+    const project = refuse(cards, 'project', 'project', new Date().toISOString());
+    const predecessor = cardHistoryFile(root, child.id, head(root, child.id).ordinary.entry_id);
+    cards.editCard(child.id, { title: 'current' });
+    expectSummary(root, 1, project.locator);
+    writeFileSync(predecessor, '{broken');
+    expect(cards.read(child.id)?.title).toBe('current');
+    const reads: string[] = [];
+    expect(() => buildContentPolicyReadModel(root, { onRead: path => reads.push(path) })).toThrow();
+    expect(reads).toContain(predecessor);
   });
 
   it('retains strict compaction-summary BLOCKED result and ordinary reopening without inventing policy evidence', () => {
@@ -286,7 +345,7 @@ describe('card immutable history and pending-only mailbox', () => {
     cards.commitActivationOutcome(child.id, { status: 'blocked', summary: COMPACTION_SUMMARY_BLOCKED_SUMMARY,
       result: { kind: 'compaction-summary-blocked', summary: COMPACTION_SUMMARY_BLOCKED_SUMMARY, session_id: `agent:executor:${child.id}`, summary_input_id: randomUUID() } }, new Date().toISOString());
     expect(cards.readCardVersion(child.id, 3)).toMatchObject({ kind: 'found', value: { card: { lifecycle: { status: 'blocked', result: { kind: 'compaction-summary-blocked' } } }, change: { terminal_summary: { content_policy: null } } } });
-    expect(buildContentPolicyReadModel(root)).toEqual({ refusal_high_water: 0, latest: null });
+    expectSummary(root, 0, null);
     cards.setStatus(child.id, 'running'); expect(cards.read(child.id)).toMatchObject({ lifecycle: { status: 'running', result: null } });
   });
   it('projects Files current revision and retained history separately without physical mailbox/history paths', () => {
@@ -392,7 +451,7 @@ describe('card immutable history and pending-only mailbox', () => {
     expect(head(root, child.id)).toMatchObject({ version_seq: 4, pending: [] });
     expect(cards.diffCardVersions(child.id, { fromVersion: 1, toVersion: 'current' })).toMatchObject({ kind: 'found', target: { kind: 'version', version: 4 }, toArtifact: { kind: 'card-tombstone' } });
     expect(cards.diffCardVersions(child.id, { fromVersion: 1, toVersion: 4 })).toMatchObject({ kind: 'found', target: { kind: 'version', version: 4 }, toArtifact: { kind: 'card-tombstone' } });
-    expect(readCanonicalLinkedCardHistoryTree(root).at(-1)!.tombstone).not.toBeNull();
+    expect([...iterateCanonicalLinkedCardHistoryTree(root)].at(-1)!.tombstone).not.toBeNull();
   });
 
   it('current consumption does not preflight retained ancestors, while history rejects missing or nondecreasing links', () => {

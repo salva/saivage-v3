@@ -656,13 +656,6 @@ export function listCards(projectRoot: string): CardRecord[] {
   return listActiveCardTraversal(projectRoot).map(({ card }) => card);
 }
 
-export function readCanonicalLinkedCardHistoryTree(
-  projectRoot: string,
-  instrumentation?: CanonicalReadInstrumentation,
-): readonly CanonicalLinkedCardHistoryProjection[] {
-  return Object.freeze([...iterateCanonicalLinkedCardHistoryTree(projectRoot, instrumentation)]);
-}
-
 export function* iterateCanonicalLinkedCardHistoryTree(
   projectRoot: string,
   instrumentation?: CanonicalReadInstrumentation,
