@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { InvalidDocumentError } from './selection-inspection.js';
 
 import { isSetStatusTransition, summarizeChangedFields } from '../cards/status-api.js';
 import {
@@ -240,6 +241,9 @@ function requireChange(
 export const REPAIR_CARD_LOSS_SUMMARY =
   'Generated card history, records and conversations were discarded under explicit repair; all prior history is lost.';
 export function validateInitialCard(card: CardRecord, path: string): void {
+  function invalid(message: string): never {
+    throw new InvalidDocumentError(`Card stream '${path}' ${message}.`);
+  }
   const common =
     card.child_membership.length === 0 &&
     card.active_child_order.length === 0 &&
@@ -248,7 +252,7 @@ export function validateInitialCard(card: CardRecord, path: string): void {
     card.status_text === null &&
     card.status_text_updated_at === null &&
     card.pending_notifications.length === 0;
-  if (!common) fail(path, 'has an invalid initial card');
+  if (!common) invalid('has an invalid initial card');
   if (
     card.git !== null &&
     (card.id !== 'project' ||
@@ -261,7 +265,7 @@ export function validateInitialCard(card: CardRecord, path: string): void {
       card.git.correction !== null ||
       card.git.last_delivery !== null)
   )
-    fail(path, 'has invalid initial commissioned root facts');
+    invalid('has invalid initial commissioned root facts');
   if (card.created_by === 'runtime:repair') {
     if (
       card.title !== `Recovered card ${card.id} — data discarded` ||
@@ -271,16 +275,16 @@ export function validateInitialCard(card: CardRecord, path: string): void {
       card.lifecycle.error !== REPAIR_CARD_LOSS_SUMMARY ||
       card.lifecycle.completed_at !== card.created_at
     )
-      fail(path, 'has an invalid synthetic repair initial card');
+      invalid('has an invalid synthetic repair initial card');
     if ((card.id === 'project') !== (card.type === 'project'))
-      fail(path, 'has an invalid synthetic repair root/type');
+      invalid('has an invalid synthetic repair root/type');
     return;
   }
-  if (card.lifecycle.status !== 'backlog') fail(path, 'has an invalid ordinary initial lifecycle');
+  if (card.lifecycle.status !== 'backlog') invalid('has an invalid ordinary initial lifecycle');
   if (card.id === 'project') {
     if (card.type !== 'project' || card.created_by !== 'runtime:bootstrap')
-      fail(path, 'has an invalid initial project card');
-  } else if (card.type === 'project') fail(path, 'has an invalid initial child card');
+      invalid('has an invalid initial project card');
+  } else if (card.type === 'project') invalid('has an invalid initial child card');
 }
 
 function validateTerminal(

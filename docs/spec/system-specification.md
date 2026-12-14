@@ -4559,15 +4559,31 @@ bytes/absence afterward. No unattended/all-target mode, head regeneration, scann
 replay, automatic restart or compatibility is permitted. The
 [runbook](../runbook/state-adoption.md#current-format-repair) owns the complete procedure.
 
-Card/record restoration fresh-publishes the complete strict previous selection with
-new head UUID; it never renames prev or invents a historical revision. It can lose
+Ordinary card or record restoration requires a missing or independently invalid
+current head, or a missing or malformed selected body (card artifact, pending
+notification or accepted record). If decoded documents disagree about ownership,
+identity, version or the state they jointly select, inspection stops before reading
+the previous slot or proposing effects. Disagreement does not identify a corrupt
+file. An unclassified failure also stops inspection.
+
+The complete previous selection must pass strict inspection before a proposal.
+After consent and recheck, repair moves a present invalid head to the attic
+**before** publishing the previous payload. For a body failure, repair replaces
+the head first and moves only the exact malformed body **after** successful
+publication. A missing head or body needs no move. Both paths publish a fresh
+head UUID, never rename prev or invent a historical revision. Restoration can lose
 latest queue/membership/lifecycle/acceptance/draft changes, resurrect prior state
 and unlink descendants. Queue-only prev may select the same broken artifact. An
 unusable candidate fails without older-history search. A recognizable card-version
 or tombstone artifact with an explicit unsupported integer `format_version` in
 any inspected selection refuses before a proposal, without interpreting the payload
-or trying another slot after the refusal. Record-only damage never permits
-discarding a healthy card.
+or trying another slot after the refusal.
+
+Separate `--discard-card` inspection tests usability, not which file is at fault.
+A recognized card selection disagreement counts against that slot only. Both
+slots must independently be unusable; a usable previous selection blocks discard
+even when ordinary restoration refused. Unclassified failures and record-only
+damage do not qualify.
 
 Conversation inspection shares pure prefix/schema/identity/source-metadata/semantic
 validation with ordinary consumers; no mutation precedes consent. Valid current

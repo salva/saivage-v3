@@ -20,11 +20,9 @@ import {
   type RecordDefinition,
 } from '../schemas/index.js';
 import type { CompiledProjectWorkflows } from '../runtime/runtime-api.js';
-import { cardHeadSchema } from './canonical-card-artifacts.js';
-import { recordHeadSchema } from './canonical-record-artifacts.js';
+import { SelectionInspectionError } from './selection-inspection.js';
 import {
   CardSelectionInvalidError,
-  UnsupportedCardArtifactFormatError,
   inspectCardSelection,
   inspectRepairSelectedChildren,
   readCardRepairParent,
@@ -94,14 +92,6 @@ interface RepairDecision {
   recheck(): void;
   validate(): void;
 }
-function json(bytes: Buffer): unknown {
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-}
-function corruption(error: unknown): void {
-  const code = (error as NodeJS.ErrnoException).code;
-  if (code !== undefined && code !== 'ENOENT' && code !== 'ERR_ENCODING_INVALID_ENCODED_DATA')
-    throw error;
-}
 
 /** One offline call-local decision. Exact observations are discarded with the call. */
 export function inspectRepairTarget(
@@ -158,34 +148,35 @@ export function inspectRepairTarget(
       },
     });
   };
-  const consumedFailurePath = () => observations.at(-1)!;
+  const restore = (
+    path: string,
+    failure: SelectionInspectionError['failure'] | undefined,
+    description: string,
+    publish: (mode: 'replacement' | 'initial') => void,
+  ) => {
+    if (failure?.kind === 'invalid-head') move(path);
+    const mode = !failure || failure.kind === 'invalid-head' ? 'initial' : 'replacement';
+    steps.push({ description, apply: () => publish(mode) });
+    if (failure?.kind === 'malformed-body') move(failure.path);
+  };
   let validate: () => void;
   if (target.kind === 'card') {
     const parent = readCardRepairParent(root, target.cardId, instrumentation);
     const currentPath = cardHeadFile(root, target.cardId);
     const current = read(currentPath);
-    let healthy = false;
-    let selectorValid = false;
-    let failedPath = currentPath;
+    let failure: SelectionInspectionError['failure'] | undefined;
     let currentType: string | undefined;
     if (current !== null) {
       try {
-        const head = cardHeadSchema.parse(json(current));
-        selectorValid = head.card_id === target.cardId;
         const candidate = inspectCardSelection(root, target.cardId, current, instrumentation);
-        healthy = true;
         currentType = candidate.current.card.type;
-        // Workflow/configuration damage is outside previous-selection repair.
       } catch (error) {
-        if (error instanceof UnsupportedCardArtifactFormatError) throw error;
-        corruption(error);
-        failedPath = consumedFailurePath().path;
-        if (error instanceof CardSelectionInvalidError || failedPath === currentPath)
-          selectorValid = false;
+        if (error instanceof SelectionInspectionError) failure = error.failure;
+        else if (!options.discardCard || !(error instanceof CardSelectionInvalidError)) throw error;
       }
     }
     if (options.discardCard) {
-      if (healthy)
+      if (currentType !== undefined)
         throw new Error(
           'Healthy current card selection refuses discard; record-only damage is not eligibility.',
         );
@@ -196,8 +187,8 @@ export function inspectRepairTarget(
           inspectCardSelection(root, target.cardId, previous, instrumentation);
           previousUsable = true;
         } catch (error) {
-          if (error instanceof UnsupportedCardArtifactFormatError) throw error;
-          corruption(error);
+          if (!(error instanceof SelectionInspectionError) && !(error instanceof CardSelectionInvalidError))
+            throw error;
         }
       }
       if (previousUsable)
@@ -246,8 +237,8 @@ export function inspectRepairTarget(
           publishDiscardedCard(root, target.cardId, workflow);
         },
       });
-    } else if (healthy) {
-      admitCardType(currentType!, parent?.type);
+    } else if (currentType !== undefined) {
+      admitCardType(currentType, parent?.type);
       summary.push('Current card selection is healthy; no repair effects.');
     } else {
       const previous = read(cardPreviousHeadFile(root, target.cardId));
@@ -260,19 +251,12 @@ export function inspectRepairTarget(
       summary.push(
         'Restore exactly the previous card selection. Latest membership/lifecycle/queue changes may be lost; prior state may be resurrected and descendants unlinked.',
       );
-      if (current !== null && !selectorValid) move(currentPath);
-      steps.push({
-        description: 'Fresh-publish previous card payload with a new head identity.',
-        apply: () =>
-          restoreCardSelection(
-            root,
-            target.cardId,
-            candidate.selection,
-            current !== null && selectorValid ? 'replacement' : 'initial',
-          ),
-      });
-      if (selectorValid && observations.find((row) => row.path === failedPath)?.bytes !== null)
-        move(failedPath);
+      restore(
+        currentPath,
+        failure,
+        'Fresh-publish previous card payload with a new head identity.',
+        (mode) => restoreCardSelection(root, target.cardId, candidate.selection, mode),
+      );
     }
     validate = () => {
       const bytes = readCanonicalBytesOrMissing(currentPath);
@@ -335,26 +319,17 @@ export function inspectRepairTarget(
         };
     const currentPath = cardRecordHeadFile(root, card.id, definition);
     const current = read(currentPath);
-    let healthy = false;
-    let selectorValid = false;
-    let failedPath = currentPath;
+    let failure: SelectionInspectionError['failure'] | undefined;
     if (current !== null) {
       try {
-        const head = recordHeadSchema.parse(json(current));
-        selectorValid =
-          head.card_id === card.id &&
-          head.record_name === definition.filename &&
-          head.record_format === definition.format &&
-          head.schema === definition.schema &&
-          (!definition.bootstrap || head.accepted !== null);
         inspectAuthoredRecordSelection(root, card.id, definition, current, instrumentation);
-        healthy = true;
       } catch (error) {
-        corruption(error);
-        failedPath = consumedFailurePath().path;
+        if (!(error instanceof SelectionInspectionError)) throw error;
+        failure = error.failure;
       }
     }
-    if (healthy) summary.push('Current record selection is healthy; no repair effects.');
+    if (current !== null && !failure)
+      summary.push('Current record selection is healthy; no repair effects.');
     else {
       const previous = read(cardRecordPreviousHeadFile(root, card.id, definition));
       if (current === null && previous === null && !definition.bootstrap)
@@ -372,26 +347,23 @@ export function inspectRepairTarget(
         summary.push(
           'Restore exactly previous accepted/draft selection; latest acceptance or draft changes may be lost. Record failure never authorizes healthy-card discard.',
         );
-        if (current !== null && !selectorValid) move(currentPath);
-        steps.push({
-          description: 'Fresh-publish previous record payload with a new head identity.',
-          apply: () =>
-            restoreAuthoredRecordSelection(
-              root,
-              card.id,
-              definition,
-              candidate.head,
-              current !== null && selectorValid ? 'replacement' : 'initial',
-            ),
-        });
-        if (selectorValid && observations.find((row) => row.path === failedPath)?.bytes !== null)
-          move(failedPath);
+        restore(
+          currentPath,
+          failure,
+          'Fresh-publish previous record payload with a new head identity.',
+          (mode) => restoreAuthoredRecordSelection(root, card.id, definition, candidate.head, mode),
+        );
       }
     }
     validate = () => {
       readCurrentAuthoredRecord(root, card, definition);
     };
   } else {
+    function corruption(error: unknown): void {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== undefined && code !== 'ENOENT' && code !== 'ERR_ENCODING_INVALID_ENCODED_DATA')
+        throw error;
+    }
     const identity = conversationSessionIdentity(target.sessionId);
     if (identity.cardId === null) {
       if (!workflows.selectedGlobalParticipants.has(identity.agentName))
@@ -458,7 +430,7 @@ export function inspectRepairTarget(
         );
       } catch (error) {
         corruption(error);
-        const failed = consumedFailurePath();
+        const failed = observations.at(-1)!;
         if (index.versions.length < 2)
           throw new Error('First segment unavailable; no indexed predecessor rollback.');
         const predecessor = inspectConversationSegment(

@@ -1671,8 +1671,22 @@ prompts/skills/instructions, diagnostics, repair-attic and locks remain outside.
 Every pre-existing lock blocks; no siblings/orphans are discovered. Noncanonical
 temps/unlinked namespaces remain ignored forever during normal operation.
 
-`repair-target.ts` is pure exact candidate inspection, shared with CLI consent/
-byte-absence recheck. Previous selectors are whole candidates; indexed rollback is
+`inspectCardSelection` and `inspectAuthoredRecordSelection` use the strict
+persistence readers to distinguish an independently invalid head from a missing
+or malformed selected body. For malformed bodies the reader supplies the exact
+path. A mismatch between decoded documents invalidates the selection without
+identifying either file as corrupt. For ordinary restoration, `inspectRepairTarget`
+in `repair-target.ts` propagates that failure before looking up the previous
+slot. It uses observed card and record bytes or absence for rechecking, never
+read order to assign fault.
+
+Inspection returns a decision without applying it. `cli-repair.ts` publishes the
+proposal, obtains consent for the proposed effects, then invokes the decision's
+recheck, ordered steps and exact-owner validation. The decision places an invalid
+head move before publication and a malformed body move after successful head
+replacement. Missing paths need no move.
+
+Previous selectors are whole candidates; indexed rollback is
 only immediate wholly valid predecessor, never historical tail truncation. Current
 tail is reported truncation; restoring index publishes first then truncates its
 now-current reported suffix. Eligible separate discard needs both unusable card

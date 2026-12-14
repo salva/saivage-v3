@@ -468,8 +468,9 @@ closing, scans no history and never regenerates a head.
    prevent recursive self-inclusion in a full backup. Strict identity/config/workflow
    loading and exclusive bound lifecycle ownership with null control endpoint apply
    throughout. There is no unattended/`--yes`, all-target, arbitrary-file or resume mode.
-4. Type `BACKUP COMPLETE <target>` before inspection. Read the proposal and external
-   provisional report, including exact moves, losses and tail effects. Type
+4. Type `BACKUP COMPLETE <target>` before inspection. If inspection succeeds,
+   read the proposal and external provisional report, including exact moves,
+   losses and tail effects. If the CLI proposes changes, type
    `REPAIR <target>` only to consent to those effects. The CLI then rechecks exact
    inspected bytes/absence; a change aborts. Refusal leaves candidate bytes untouched,
    including torn tails. Reports expose safe identities/paths/counts, not corrupt
@@ -481,10 +482,24 @@ closing, scans no history and never regenerates a head.
 
 ### What restoration can lose
 
+For a card or record, even a usable previous head cannot tell you which file
+is wrong if the current head and a readable document disagree. For example,
+a head may name a valid acceptance belonging to another record. Moving it
+could break that record. Ordinary repair stops at the disagreement **before
+checking the previous slot**. It neither replaces the head nor moves the body.
+
+When the previous selection passes inspection, check the proposed order:
+
+- **Invalid head:** move that head to the attic before publishing the replacement.
+- **Malformed selected body:** publish the replacement head first. Only after
+  that succeeds, move the exact malformed card artifact, pending notification
+  or accepted record to the attic.
+- **Missing head or body:** publish the replacement head without a move.
+
 | Target | Candidate and consequences |
 |---|---|
 | Card | Exact previous head plus selected documents. Fresh head UUID, never rename prev over current. May lose latest lifecycle, queue or membership and resurrect prior state/unlink descendants. Queue-only prev may select the same broken artifact. No older search. A recognizable unsupported card artifact in any inspected selection refuses before a proposal; repair does not try another slot after that refusal. |
-| Record | Complete previous accepted/draft selection. Latest draft/acceptance can be lost. Healthy current is no-op; genuinely absent optional record stays absent. Record damage never permits healthy-card discard. |
+| Record | Complete previous record head with a fresh head UUID, including baseline, draft and accepted selection where present. Newer changes to any of these can be lost. Healthy current is a no-op; an optional record absent from both slots stays absent. Record damage never permits healthy-card discard. |
 | Conversation index | Exact valid previous index. Fresh-publish it before any reported now-current tail truncation. No replacement empty history or genesis discovery. |
 | Newest conversation body | With a strict-valid index, roll back only to its immediate **wholly valid** indexed predecessor. No first-segment rollback, corrupt predecessor salvage or historical-tail truncation to qualify. |
 | Current torn suffix | Only an identifiable unterminated suffix after complete retained-prefix validation. Tail-only proposal leaves selector unchanged. Complete malformed prefix fails unchanged, even if followed by a torn suffix. |
@@ -497,6 +512,8 @@ are blockers, not permission for discovery, normalization or synthetic history.
 ### Separately confirmed card loss
 
 Only independently unusable **current AND previous card selections** qualify.
+Disagreement can make one card selection unusable, but a usable previous
+selection blocks discard even if ordinary restoration refused.
 A recognizable unsupported card artifact in either inspected selection refuses
 before a proposal; it does not count toward discard eligibility. A healthy current
 selection refuses discard without inspecting the previous slot.
@@ -529,6 +546,11 @@ Planner reopen it to CHANGED and execute placeholder requirements. Replace lost
 requirements first; this is recommended, not an operator-only enforced hold.
 
 ### Repair failure and retained attic
+
+**Stay stopped and keep automatic restarts disabled.** Preserve the backup.
+If inspection refuses before a proposal, there is no provisional report or
+action consent prompt. Repair leaves both slots and selected bodies untouched.
+That refusal is not permission to discard a card or edit files by hand.
 
 Repair is nontransactional. Known completed steps are reported only after success;
 the first known failure, including report failure, ends the attempt without retry

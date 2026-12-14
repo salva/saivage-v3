@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  inspectDocument,
+  InvalidDocumentError,
+  selectedBody,
+  SelectionInspectionError,
+} from './selection-inspection.js';
+import {
   sha256Hex,
   uuidV4Schema,
   positiveSafeIntegerSchema,
@@ -84,8 +90,11 @@ function exactIdentity(
     value.record_name !== definition.filename ||
     value.record_format !== definition.format ||
     value.schema !== definition.schema
-  )
-    throw new Error(`Record '${cardId}/${definition.filename}' exact identity mismatch.`);
+  ) {
+    const message = `Record '${cardId}/${definition.filename}' exact identity mismatch.`;
+    if (value.kind === 'record-head') throw new InvalidDocumentError(message);
+    throw new Error(message);
+  }
 }
 function bytes(value: RecordHead | AuthoredRecordVersionArtifact): Buffer {
   return Buffer.from(`${JSON.stringify(value)}\n`);
@@ -154,7 +163,7 @@ function decodeHead(cardId: string, definition: RecordDefinition, data: Buffer):
   const head = recordHeadSchema.parse(parseJson(data));
   exactIdentity(head, cardId, definition);
   if (definition.bootstrap && head.accepted === null)
-    throw new Error('Bootstrap record has no accepted selection.');
+    throw new InvalidDocumentError('Bootstrap record has no accepted selection.');
   return head;
 }
 
@@ -166,8 +175,11 @@ export function inspectAuthoredRecordSelection(
   data: Buffer,
   instrumentation?: CanonicalReadInstrumentation,
 ): { readonly head: RecordHead; readonly projection: CurrentRecordProjection } {
-  const head = decodeHead(cardId, definition, data);
-  return { head, projection: currentProjection(projectRoot, definition, head, instrumentation) };
+  const head = inspectDocument({ kind: 'invalid-head' }, () => decodeHead(cardId, definition, data));
+  const accepted = head.accepted
+    ? readAccepted(projectRoot, cardId, definition, head.accepted, instrumentation, true).accepted
+    : null;
+  return { head, projection: project(definition, head, accepted) };
 }
 
 /** Caller owns offline consent/recheck; the selection remains call-local, never write authority. */
@@ -193,14 +205,14 @@ function readAccepted(
   definition: RecordDefinition,
   reference: AcceptedRecordReference,
   instrumentation?: CanonicalReadInstrumentation,
+  inspecting = false,
 ): AuthoredRecordVersionArtifact {
-  const artifact = authoredRecordVersionArtifactSchema.parse(
-    parseJson(
-      readCanonicalBytes(
-        cardAcceptedRecordFile(projectRoot, cardId, reference.entry_id),
-        instrumentation,
-      ),
-    ),
+  const path = cardAcceptedRecordFile(projectRoot, cardId, reference.entry_id);
+  const artifact = selectedBody(
+    path,
+    inspecting,
+    () => readCanonicalBytes(path, instrumentation),
+    (data) => authoredRecordVersionArtifactSchema.parse(parseJson(data)),
   );
   exactIdentity(artifact, cardId, definition);
   if (artifact.entry_id !== reference.entry_id || artifact.version !== reference.version)
@@ -210,17 +222,24 @@ function readAccepted(
     artifact.predecessor === null &&
     (artifact.version !== 1 || artifact.accepted.author.kind === 'action-output')
   )
-    throw new Error('Invalid bootstrap accepted origin.');
+    invalidOrigin('Invalid bootstrap accepted origin.');
   if (
     artifact.accepted.author.kind === 'runtime' &&
     artifact.accepted.author.purpose === 'bootstrap' &&
     (!definition.bootstrap || artifact.version !== 1 || artifact.predecessor !== null)
   )
-    throw new Error('Invalid runtime bootstrap acceptance.');
+    invalidOrigin('Invalid runtime bootstrap acceptance.');
   if (definition.bootstrap && artifact.accepted.author.kind === 'action-output')
-    throw new Error('Action output cannot author a bootstrap record.');
+    invalidOrigin('Action output cannot author a bootstrap record.');
   return artifact;
+
+  function invalidOrigin(message: string): never {
+    const error = new InvalidAcceptanceOriginError(message);
+    if (inspecting) throw new SelectionInspectionError({ kind: 'malformed-body', path }, error);
+    throw error;
+  }
 }
+class InvalidAcceptanceOriginError extends Error {}
 function project(
   definition: RecordDefinition,
   head: RecordHead,

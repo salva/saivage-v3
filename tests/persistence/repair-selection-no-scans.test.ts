@@ -2,19 +2,156 @@ import { afterEach, expect, it, jest } from '@jest/globals';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { inspectCardSelection, readCardRepairParent, restoreCardSelection, UnsupportedCardArtifactFormatError } from '../../src/persistence/card-files.js';
 import { inspectRepairTarget } from '../../src/persistence/repair-target.js';
 import { inspectAuthoredRecordSelection, restoreAuthoredRecordSelection } from '../../src/persistence/authored-record-files.js';
 import { appendConversationBatch, inspectConversationIndex, inspectConversationSegment } from '../../src/persistence/conversation-file.js';
-import { cardHeadFile, cardHistoryFile, cardPreviousHeadFile, cardRecordPreviousHeadFile, cardConversationVersionIndexFile, conversationPreviousIndexFile } from '../../src/persistence/layout.js';
+import {
+  cardAcceptedRecordFile,
+  cardHeadFile,
+  cardHistoryFile,
+  cardMailboxFile,
+  cardPreviousHeadFile,
+  cardRecordHeadFile,
+  cardRecordPreviousHeadFile,
+  cardConversationVersionIndexFile,
+  conversationPreviousIndexFile,
+} from '../../src/persistence/layout.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
 
 const roots: string[] = [];
 afterEach(() => {
   jest.restoreAllMocks(); syncBuiltinESMExports();
   while (roots.length) fs.rmSync(roots.pop()!, {recursive:true, force:true});
+});
+
+function guardInspection(failRead?: string) {
+  const originalOpen = fs.openSync;
+  const paths: string[] = [];
+  const scan = jest.spyOn(fs, 'readdirSync').mockImplementation(() => {
+    throw new Error('unexpected scan');
+  });
+  const directory = jest.spyOn(fs, 'opendirSync').mockImplementation(() => {
+    throw new Error('unexpected directory open');
+  });
+  jest.spyOn(fs, 'openSync').mockImplementation((path, flags, ...rest) => {
+    if (flags !== 'r' && flags !== fs.constants.O_RDONLY) throw new Error('inspection write descriptor');
+    paths.push(String(path));
+    if (path === failRead) throw new Error('unexpected body read failure');
+    return originalOpen(path, flags, ...rest);
+  });
+  syncBuiltinESMExports();
+  return {
+    paths,
+    noScans() {
+      expect(scan).not.toHaveBeenCalled();
+      expect(directory).not.toHaveBeenCalled();
+    },
+  };
+}
+
+it.each([
+  'card', 'record', 'mailbox', 'malformed-mailbox', 'discard-usable', 'discard-both-disagree',
+  'discard-read-current', 'discard-read-previous', 'restore-read-current',
+] as const)('limits inspection to the exact selected documents (%s)', (scenario) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'repair-attribution-'));
+  roots.push(root);
+  initProjectTree(root);
+  const cards = new CardService(root);
+  const { id } = cards.create({
+    type: 'code', parent: 'project', title: 'first', bootstrap_content: 'brief', created_by: 'analyst',
+  });
+  const current = cardHeadFile(root, id);
+  const previous = cardPreviousHeadFile(root, id);
+  const read = (path: string) => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const replace = (path: string, value: unknown) => {
+    fs.unlinkSync(path);
+    fs.writeFileSync(path, JSON.stringify(value));
+  };
+  const cardTarget = { kind: 'card', cardId: id } as const;
+  if (scenario === 'record') {
+    const definition = { filename: 'status.md' };
+    cards.acceptRecord(id, definition.filename, 'first', { kind: 'agent', agent: 'analyst' });
+    cards.acceptRecord(id, definition.filename, 'second', { kind: 'agent', agent: 'analyst' });
+    const path = cardRecordHeadFile(root, id, definition);
+    const sibling = cardRecordHeadFile(root, id, { filename: 'brief.md' });
+    const { accepted } = read(sibling);
+    replace(path, { ...read(path), accepted });
+    const body = cardAcceptedRecordFile(root, id, accepted.entry_id);
+    const guard = guardInspection();
+    expect(() => inspectRepairTarget(root, TEST_WORKFLOWS, {
+      kind: 'record', cardId: id, name: definition.filename,
+    })).toThrow('exact identity mismatch');
+    expect(guard.paths.slice(guard.paths.indexOf(path))).toEqual([path, body]);
+    expect(guard.paths).not.toContain(sibling);
+    expect(guard.paths).not.toContain(cardRecordPreviousHeadFile(root, id, definition));
+    guard.noScans();
+    return;
+  }
+  if (scenario === 'mailbox' || scenario === 'malformed-mailbox') {
+    const notification = {
+      id: '11111111-1111-4111-8111-111111111111',
+      content: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    cards.enqueueNotification(id, notification);
+    const body = cardMailboxFile(root, id, notification.id);
+    const message = read(body);
+    message.notification.id = '22222222-2222-4222-8222-222222222222';
+    fs.writeFileSync(body, scenario === 'mailbox' ? JSON.stringify(message) : 'bad message');
+    const guard = guardInspection();
+    const inspect = () => inspectRepairTarget(root, TEST_WORKFLOWS, cardTarget);
+    if (scenario === 'mailbox') {
+      expect(inspect).toThrow('mailbox reference and document identity disagree');
+      expect(guard.paths.at(-1)).toBe(body);
+      expect(guard.paths).not.toContain(previous);
+    } else {
+      expect(inspect().steps.map((step) => step.description)).toEqual([
+        expect.stringContaining('Fresh-publish previous card'),
+        expect.stringContaining(`Move exact corrupt canonical path ${relative(root, body)} to `),
+      ]);
+      expect(guard.paths).toContain(previous);
+    }
+    guard.noScans();
+    return;
+  }
+  cards.editCard(id, { title: 'second' });
+  const head = read(current);
+  const prior = read(previous);
+  const latestId = head.ordinary.entry_id;
+  head.ordinary.entry_id = prior.ordinary.entry_id;
+  const body = cardHistoryFile(root, id, head.ordinary.entry_id);
+  if (scenario === 'discard-read-previous') replace(current, {});
+  else replace(current, head);
+  if (scenario === 'discard-both-disagree') {
+    prior.ordinary.entry_id = latestId;
+    replace(previous, prior);
+  }
+  const guard = guardInspection(scenario.includes('read-') ? body : undefined);
+  const inspect = () => inspectRepairTarget(
+    root, TEST_WORKFLOWS, cardTarget,
+    scenario.startsWith('discard') ? { discardCard: true, cardType: 'code' } : {},
+  );
+  if (scenario === 'discard-both-disagree') {
+    expect(inspect().steps.at(-1)?.description).toContain('Publish synthetic runtime:repair');
+    expect(guard.paths.slice(guard.paths.indexOf(current))).toEqual([
+      current, body, previous, cardHistoryFile(root, id, latestId),
+    ]);
+    guard.noScans();
+    return;
+  }
+  expect(inspect).toThrow(
+    scenario === 'card' ? 'history reference and document identity disagree'
+      : scenario === 'discard-usable' ? 'Usable previous card selection refuses discard'
+      : 'unexpected body read failure',
+  );
+  expect(guard.paths.at(-1)).toBe(body);
+  expect(guard.paths.includes(previous)).toBe(
+    scenario === 'discard-usable' || scenario === 'discard-read-previous',
+  );
+  guard.noScans();
 });
 
 it.each(['discard-no-previous', 'discard-unsupported-previous', 'restore-usable-previous', 'restore-unsupported-previous', 'discard-healthy-current'] as const)(
@@ -33,20 +170,13 @@ it.each(['discard-no-previous', 'discard-unsupported-previous', 'restore-usable-
     const unsupported = JSON.stringify({ ...JSON.parse(fs.readFileSync(selected, 'utf8')), format_version: 7 });
     fs.writeFileSync(selected, unsupported);
     if (inspectPrevious) fs.writeFileSync(currentArtifact, 'malformed current');
-    const originalOpen = fs.openSync;
-    const paths: string[] = [];
-    jest.spyOn(fs, 'readdirSync').mockImplementation(() => { throw new Error('unexpected scan'); });
-    jest.spyOn(fs, 'openSync').mockImplementation((path, flags, ...rest) => {
-      if (flags !== 'r' && flags !== fs.constants.O_RDONLY) throw new Error('inspection write descriptor');
-      paths.push(String(path));
-      return originalOpen(path, flags, ...rest);
-    });
-    syncBuiltinESMExports();
+    const { paths, noScans } = guardInspection();
     expect(() => inspectRepairTarget(root, TEST_WORKFLOWS, { kind: 'card', cardId: card.id }, {
       discardCard: scenario.startsWith('discard'),
     })).toThrow(scenario === 'discard-healthy-current' ? /Healthy current card selection refuses discard/ : UnsupportedCardArtifactFormatError);
     expect(paths.at(-1)).toBe(scenario === 'discard-healthy-current' ? currentArtifact : selected);
     expect(paths.includes(previous)).toBe(inspectPrevious);
+    noScans();
     expect(fs.readFileSync(selected, 'utf8')).toBe(unsupported);
     expect(fs.existsSync(join(root, '.saivage', 'repair-attic'))).toBe(false);
   },

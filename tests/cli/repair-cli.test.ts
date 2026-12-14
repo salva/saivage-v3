@@ -2,7 +2,7 @@ import { afterEach, expect, it, jest } from '@jest/globals';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { stringify } from 'yaml';
 import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
@@ -11,6 +11,7 @@ import {
   cardHeadFile,
   cardPreviousHeadFile,
   cardRecordHeadFile,
+  cardRecordPreviousHeadFile,
   cardAcceptedRecordFile,
   cardHistoryRoot,
   cardHistoryFile,
@@ -24,7 +25,10 @@ import {
   appLogFile,
 } from '../../src/persistence/layout.js';
 import { initializeAndValidateCurrentGeneratedState } from '../../src/persistence/current-generated-graph.js';
-import { validateInitialCard } from '../../src/persistence/canonical-card-artifacts.js';
+import { cardHeadSchema, validateInitialCard } from '../../src/persistence/canonical-card-artifacts.js';
+import { recordHeadSchema } from '../../src/persistence/canonical-record-artifacts.js';
+import { inspectCardSelection } from '../../src/persistence/card-files.js';
+import { inspectAuthoredRecordSelection } from '../../src/persistence/authored-record-files.js';
 import { appendAppLogEntry } from '../../src/persistence/app-log.js';
 import {
   appendConversationBatch,
@@ -339,7 +343,164 @@ it('rechecks inspected bytes after consent and refuses changed data', async () =
   expect(fs.readFileSync(path, 'utf8')).toBe('changed');
   expect(fs.readFileSync(f.report, 'utf8')).not.toContain('Completed:');
 });
-it.each(['selector', 'identity', 'artifact'] as const)(
+async function expectInspectionRefusal(
+  f: ReturnType<typeof fixture>,
+  target: string,
+  paths: string[],
+) {
+  const before = paths.map((path) => fs.readFileSync(path));
+  question.mockImplementation(async (text) =>
+    text.includes('BACKUP COMPLETE') ? `BACKUP COMPLETE ${target}` : `REPAIR ${target}`,
+  );
+  await expect(run(f.args(target))).rejects.toThrow('Repair stopped without further effects.');
+  expect(question.mock.calls).toEqual([[expect.stringContaining(`BACKUP COMPLETE ${target}`)]]);
+  expect(fs.existsSync(f.report)).toBe(false);
+  expect(fs.existsSync(join(f.root, '.saivage', 'repair-attic'))).toBe(false);
+  expect(paths.map((path) => fs.readFileSync(path))).toEqual(before);
+  expect(fs.existsSync(runtimeProcessLockFile(f.root))).toBe(false);
+}
+it('refuses a v2 card reference to the valid v1 body before proposing restoration', async () => {
+  const f = fixture();
+  const id = f.child.id;
+  f.cards.editCard(id, { title: 'second' });
+  const path = cardHeadFile(f.root, id);
+  const prev = cardPreviousHeadFile(f.root, id);
+  const previous = () => inspectCardSelection(f.root, id, fs.readFileSync(prev));
+  const first = previous();
+  expect(first.current.card).toMatchObject({ version_seq: 1, title: 'first' });
+  const entryId = first.selection.ordinary.entry_id;
+  const current = JSON.parse(fs.readFileSync(path, 'utf8'));
+  current.ordinary.entry_id = entryId;
+  expect(cardHeadSchema.parse(current).ordinary.version).toBe(2);
+  fs.unlinkSync(path);
+  fs.writeFileSync(path, JSON.stringify(current));
+  const read = () => f.cards.read(id);
+  const mismatch = `Card '${id}' history reference and document identity disagree.`;
+  expect(read).toThrow(mismatch);
+
+  await expectInspectionRefusal(f, `card:${id}`, [path, prev, cardHistoryFile(f.root, id, entryId)]);
+  expect(previous().current.card).toMatchObject({ version_seq: 1, title: 'first' });
+  expect(read).toThrow(mismatch);
+});
+it.each(['other record', 'wrong version'] as const)(
+  'refuses a status reference to a valid acceptance with %s before proposing restoration',
+  async (fault) => {
+    const f = fixture();
+    const id = f.child.id;
+    const definition = {
+      filename: 'status.md',
+      format: 'markdown' as const,
+      schema: 'work-status.v1',
+      bootstrap: false,
+      declared: true,
+    };
+    f.cards.acceptRecord(id, 'status.md', 'first', { kind: 'agent', agent: 'analyst' });
+    f.cards.acceptRecord(id, 'status.md', 'second', { kind: 'agent', agent: 'analyst' });
+    const path = cardRecordHeadFile(f.root, id, definition);
+    const prev = cardRecordPreviousHeadFile(f.root, id, definition);
+    const briefPath = cardRecordHeadFile(f.root, id, { filename: 'brief.md' });
+    const previous = () =>
+      inspectAuthoredRecordSelection(f.root, id, definition, fs.readFileSync(prev));
+    const first = previous();
+    expect(first.projection.accepted).toMatchObject({ source_version: 1, content: 'first' });
+    const brief = recordHeadSchema.parse(JSON.parse(fs.readFileSync(briefPath, 'utf8')));
+    const readBrief = () => f.cards.readRecordCurrent(id, 'brief.md');
+    const originalBrief = readBrief();
+    expect(originalBrief).toMatchObject({
+      kind: 'found',
+      value: {
+        projection: {
+          filename: 'brief.md',
+          accepted: { source_entry_id: brief.accepted!.entry_id, content: 'brief' },
+        },
+      },
+    });
+    const current = JSON.parse(fs.readFileSync(path, 'utf8'));
+    if (fault === 'other record') current.accepted = brief.accepted;
+    else current.accepted.entry_id = first.head.accepted!.entry_id;
+    expect(recordHeadSchema.parse(current)).toMatchObject({
+      record_name: 'status.md',
+      draft: null,
+      accepted: { version: fault === 'other record' ? 1 : 2 },
+    });
+    fs.unlinkSync(path);
+    fs.writeFileSync(path, JSON.stringify(current));
+    const read = () => f.cards.readRecordCurrent(id, 'status.md');
+    const mismatch =
+      fault === 'other record'
+        ? `Record '${id}/status.md' exact identity mismatch.`
+        : 'Accepted record reference identity mismatch.';
+    expect(read).toThrow(mismatch);
+
+    await expectInspectionRefusal(f, `record:${id}/status.md`, [
+      path,
+      prev,
+      briefPath,
+      cardAcceptedRecordFile(f.root, id, first.head.accepted!.entry_id),
+      cardAcceptedRecordFile(f.root, id, brief.accepted!.entry_id),
+    ]);
+    expect(previous().projection.accepted).toMatchObject({ source_version: 1, content: 'first' });
+    expect(read).toThrow(mismatch);
+    expect(readBrief()).toEqual(originalBrief);
+  },
+);
+function expectRestorationReport(
+  f: ReturnType<typeof fixture>,
+  source: string | null,
+  order: 'head' | 'body',
+) {
+  const lines = fs.readFileSync(f.report, 'utf8').split('\n');
+  const proposed = lines.filter((line) => line.startsWith('Proposed '));
+  const completed = lines.filter((line) => line.startsWith('Completed: '));
+  const publish = expect.stringContaining('Fresh-publish previous');
+  const move = source && expect.stringContaining(`Move exact corrupt canonical path ${relative(f.root, source)} to `);
+  expect(proposed).toEqual(!source ? [publish] : order === 'head' ? [move, publish] : [publish, move]);
+  expect(completed).toEqual(proposed.map((line) => line.replace(/^Proposed \d+:/, 'Completed:')));
+  expect(lines).toContainEqual(expect.stringContaining('Exact repaired owner validated'));
+  expect(fs.existsSync(join(f.root, '.saivage', 'repair-attic'))).toBe(source !== null);
+  expect(fs.existsSync(runtimeProcessLockFile(f.root))).toBe(false);
+}
+it.each(['malformed', 'missing', 'changed'] as const)(
+  'handles a distinct %s selected card body without moving the selector',
+  async (fault) => {
+    const f = fixture();
+    const id = f.child.id;
+    const target = `card:${id}`;
+    f.cards.editCard(id, { title: 'second' });
+    const path = cardHeadFile(f.root, id);
+    const prev = cardPreviousHeadFile(f.root, id);
+    const current = fs.readFileSync(path);
+    const previous = fs.readFileSync(prev);
+    const head = cardHeadSchema.parse(JSON.parse(current.toString()));
+    const prior = cardHeadSchema.parse(JSON.parse(previous.toString()));
+    const body = cardHistoryFile(f.root, id, head.ordinary.entry_id);
+    if (fault === 'missing') fs.unlinkSync(body);
+    else fs.writeFileSync(body, 'bad current body');
+    question.mockImplementation(async (text) => {
+      if (text.includes('BACKUP COMPLETE')) return `BACKUP COMPLETE ${target}`;
+      if (fault === 'changed') fs.writeFileSync(body, 'changed at consent');
+      return `REPAIR ${target}`;
+    });
+    if (fault === 'changed') {
+      await expect(run(f.args(target))).rejects.toThrow('Repair stopped');
+      expect(fs.readFileSync(body, 'utf8')).toBe('changed at consent');
+      expect(fs.readFileSync(path)).toEqual(current);
+      expect(fs.readFileSync(prev)).toEqual(previous);
+      expect(fs.readFileSync(f.report, 'utf8')).not.toContain('Completed:');
+      expect(fs.existsSync(join(f.root, '.saivage', 'repair-attic'))).toBe(false);
+      expect(fs.existsSync(runtimeProcessLockFile(f.root))).toBe(false);
+      return;
+    }
+    await run(f.args(target));
+    expectRestorationReport(f, fault === 'missing' ? null : body, 'body');
+    expect(fs.existsSync(body)).toBe(false);
+    expect(fs.readFileSync(prev)).toEqual(current);
+    const restored = cardHeadSchema.parse(JSON.parse(fs.readFileSync(path, 'utf8')));
+    expect([head.head_id, prior.head_id]).not.toContain(restored.head_id);
+    expect(f.cards.read(id)).toMatchObject({ version_seq: 1, title: 'first' });
+  },
+);
+it.each(['selector', 'identity', 'artifact', 'hash', 'origin'] as const)(
   'restores previous record with exact corrupt %s move in the reported order',
   async (fault) => {
     const f = fixture();
@@ -355,17 +516,29 @@ it.each(['selector', 'identity', 'artifact'] as const)(
     f.cards.acceptRecord(f.child.id, 'status.md', 'second', { kind: 'agent', agent: 'analyst' });
     const path = cardRecordHeadFile(f.root, f.child.id, definition);
     const current = JSON.parse(fs.readFileSync(path, 'utf8'));
-    const badPath =
-      fault !== 'artifact'
-        ? path
-        : cardAcceptedRecordFile(f.root, f.child.id, current.accepted.entry_id);
-    if (fault !== 'artifact') fs.unlinkSync(path);
-    fs.writeFileSync(
-      badPath,
-      fault === 'identity'
-        ? JSON.stringify({ ...current, record_name: 'other.md' })
-        : 'bad selected data',
-    );
+    const prev = cardRecordPreviousHeadFile(f.root, f.child.id, definition);
+    const previous = JSON.parse(fs.readFileSync(prev, 'utf8'));
+    const selector = fault === 'selector' || fault === 'identity';
+    const badPath = selector
+      ? path
+      : cardAcceptedRecordFile(f.root, f.child.id, current.accepted.entry_id);
+    if (selector) fs.unlinkSync(path);
+    if (fault === 'hash' || fault === 'origin') {
+      const artifact = JSON.parse(fs.readFileSync(badPath, 'utf8'));
+      if (fault === 'hash') artifact.accepted.content_sha256 = '0'.repeat(64);
+      else artifact.accepted.author = { kind: 'runtime', purpose: 'bootstrap' };
+      fs.writeFileSync(badPath, JSON.stringify(artifact));
+      expect(() => f.cards.readRecordCurrent(f.child.id, 'status.md')).toThrow(
+        fault === 'hash' ? 'Invalid accepted content, hash or size.' : 'Invalid runtime bootstrap acceptance.',
+      );
+    } else {
+      fs.writeFileSync(
+        badPath,
+        fault === 'identity'
+          ? JSON.stringify({ ...current, record_name: 'other.md' })
+          : 'bad selected data',
+      );
+    }
     question.mockImplementation(async (text) =>
       text.includes('BACKUP COMPLETE') ? `BACKUP COMPLETE ${target}` : `REPAIR ${target}`,
     );
@@ -375,11 +548,14 @@ it.each(['selector', 'identity', 'artifact'] as const)(
       kind: 'found',
       value: { projection: { accepted: { content: 'first' } } },
     });
-    expect(JSON.parse(fs.readFileSync(path, 'utf8')).head_id).not.toBe(current.head_id);
-    const report = fs.readFileSync(f.report, 'utf8');
-    const completed = report.split('\n').filter((line) => line.startsWith('Completed:'));
-    expect(completed[fault !== 'artifact' ? 0 : 1]).toContain('Move exact corrupt');
-    expect(completed[fault !== 'artifact' ? 1 : 0]).toContain('Fresh-publish');
+    const fresh = recordHeadSchema.parse(JSON.parse(fs.readFileSync(path, 'utf8')));
+    expect([current.head_id, previous.head_id]).not.toContain(fresh.head_id);
+    expectRestorationReport(f, badPath, selector ? 'head' : 'body');
+    if (selector) expect(fs.existsSync(prev)).toBe(false);
+    else {
+      expect(fs.existsSync(badPath)).toBe(false);
+      expect(JSON.parse(fs.readFileSync(prev, 'utf8'))).toEqual(current);
+    }
   },
 );
 it('refuses existing owner and invalid or unattended options before prompts/effects', async () => {
@@ -454,15 +630,14 @@ it.each(['unreachable', 'missing-prev', 'same-selected-damage'] as const)(
         content: 'queue-only',
         created_at: new Date().toISOString(),
       });
-      const head = JSON.parse(fs.readFileSync(cardHeadFile(f.root, id), 'utf8'));
-      fs.writeFileSync(
-        join(
-          f.root,
-          '.saivage/cards/project/children/a/card-history',
-          `${head.ordinary.entry_id}.json`,
-        ),
-        'bad artifact',
-      );
+      const current = cardHeadFile(f.root, id);
+      const previous = cardPreviousHeadFile(f.root, id);
+      const head = cardHeadSchema.parse(JSON.parse(fs.readFileSync(current, 'utf8')));
+      expect(JSON.parse(fs.readFileSync(previous, 'utf8')).ordinary).toEqual(head.ordinary);
+      const body = cardHistoryFile(f.root, id, head.ordinary.entry_id);
+      fs.writeFileSync(body, 'bad artifact');
+      await expectInspectionRefusal(f, target, [current, previous, body]);
+      return;
     }
     const path = cardHeadFile(f.root, f.child.id);
     const before = fs.readFileSync(path);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { inspectDocument, InvalidDocumentError, selectedBody } from './selection-inspection.js';
 
 import { summarizeChangedFields } from '../cards/status-api.js';
 import type { NewChildCardInput } from '../cards/store-api.js';
@@ -201,10 +202,27 @@ function readArtifact(
   cardId: string,
   reference: CardArtifactReference,
   instrumentation?: CanonicalReadInstrumentation,
+  inspecting = false,
 ): CardArtifact {
-  const document = parseJson(
-    readCanonicalBytes(cardHistoryFile(projectRoot, cardId, reference.entry_id), instrumentation),
+  const path = cardHistoryFile(projectRoot, cardId, reference.entry_id);
+  const artifact = selectedBody(
+    path,
+    inspecting,
+    () => readCanonicalBytes(path, instrumentation),
+    (bytes) => decodeArtifact(cardId, bytes),
   );
+  if (
+    artifact.card_id !== cardId ||
+    artifact.entry_id !== reference.entry_id ||
+    artifact.version !== reference.version
+  )
+    throw new CardSelectionInvalidError(
+      `Card '${cardId}' history reference and document identity disagree.`,
+    );
+  return artifact;
+}
+function decodeArtifact(cardId: string, bytes: Buffer): CardArtifact {
+  const document = parseJson(bytes);
   if (
     document !== null &&
     typeof document === 'object' &&
@@ -216,14 +234,13 @@ function readArtifact(
     document.format_version !== CARD_ARTIFACT_FORMAT_VERSION
   )
     throw new UnsupportedCardArtifactFormatError(cardId, document.format_version);
-  const artifact = cardArtifactSchema.parse(document);
-  if (
-    artifact.card_id !== cardId ||
-    artifact.entry_id !== reference.entry_id ||
-    artifact.version !== reference.version
-  )
-    throw new Error(`Card '${cardId}' history reference and document identity disagree.`);
-  return artifact;
+  return cardArtifactSchema.parse(document);
+}
+function decodeHead(cardId: string, bytes: Buffer) {
+  const selection = cardHeadSchema.parse(parseJson(bytes));
+  if (selection.card_id !== cardId)
+    throw new InvalidDocumentError(`Card '${cardId}' head owner mismatch.`);
+  return selection;
 }
 function decodeCurrent(
   projectRoot: string,
@@ -231,9 +248,15 @@ function decodeCurrent(
   bytes: Buffer,
   instrumentation?: CanonicalReadInstrumentation,
 ): CurrentCardSelection {
-  const selection = cardHeadSchema.parse(parseJson(bytes));
-  if (selection.card_id !== cardId) throw new Error(`Card '${cardId}' head owner mismatch.`);
+  const selection = decodeHead(cardId, bytes);
   const head = readArtifact(projectRoot, cardId, selection.ordinary, instrumentation);
+  return projectCurrent(cardId, selection, head);
+}
+function projectCurrent(
+  cardId: string,
+  selection: CurrentCardSelection['selection'],
+  head: CardArtifact,
+): CurrentCardSelection {
   const tombstone = head.kind === 'card-tombstone' ? head : null;
   if (
     tombstone &&
@@ -258,6 +281,7 @@ function decodeCurrent(
             pending_notifications: selection.pending,
           });
   } catch (error) {
+    if (!(error instanceof z.ZodError)) throw error;
     throw new CardSelectionInvalidError(`Card '${cardId}' head projection is invalid.`, {
       cause: error,
     });
@@ -288,14 +312,11 @@ export function inspectCardSelection(
   instrumentation?: CanonicalReadInstrumentation,
 ): CurrentCardSelection {
   cardIdSchema.parse(cardId);
-  const fold = decodeCurrent(projectRoot, cardId, bytes, instrumentation);
-  for (const id of fold.selection.pending) {
-    const message = cardMailboxMessageSchema.parse(
-      parseJson(readCanonicalBytes(cardMailboxFile(projectRoot, cardId, id), instrumentation)),
-    );
-    if (message.card_id !== cardId || message.notification.id !== id)
-      throw new Error(`Card '${cardId}' mailbox reference and document identity disagree.`);
-  }
+  const selection = inspectDocument({ kind: 'invalid-head' }, () => decodeHead(cardId, bytes));
+  const head = readArtifact(projectRoot, cardId, selection.ordinary, instrumentation, true);
+  const fold = projectCurrent(cardId, selection, head);
+  for (const id of selection.pending)
+    readNotification(projectRoot, cardId, id, instrumentation, true);
   return fold;
 }
 
@@ -370,14 +391,27 @@ export function readPendingCardNotifications(
 ): CardNotification[] {
   const current = readActiveCardFold(projectRoot, cardId);
   if (!current) throw new Error(`Card '${cardId}' does not exist.`);
-  return current.selection.pending.map((id) => {
-    const message = cardMailboxMessageSchema.parse(
-      parseJson(readCanonicalBytes(cardMailboxFile(projectRoot, cardId, id))),
+  return current.selection.pending.map((id) => readNotification(projectRoot, cardId, id));
+}
+function readNotification(
+  projectRoot: string,
+  cardId: string,
+  id: string,
+  instrumentation?: CanonicalReadInstrumentation,
+  inspecting = false,
+): CardNotification {
+  const path = cardMailboxFile(projectRoot, cardId, id);
+  const message = selectedBody(
+    path,
+    inspecting,
+    () => readCanonicalBytes(path, instrumentation),
+    (bytes) => cardMailboxMessageSchema.parse(parseJson(bytes)),
+  );
+  if (message.card_id !== cardId || message.notification.id !== id)
+    throw new CardSelectionInvalidError(
+      `Card '${cardId}' mailbox reference and document identity disagree.`,
     );
-    if (message.card_id !== cardId || message.notification.id !== id)
-      throw new Error(`Card '${cardId}' mailbox reference and document identity disagree.`);
-    return message.notification;
-  });
+  return message.notification;
 }
 
 function readRoot(
