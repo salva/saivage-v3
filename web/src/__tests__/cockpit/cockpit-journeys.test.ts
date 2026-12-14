@@ -269,6 +269,9 @@ describe('cockpit acceptance fixtures', () => {
     const { wrapper, router } = await mountAt('/cards/card-a', pinia);
 
     expect(wrapper.get('[data-testid="cockpit-inspecting"]').text()).toBe('Inspecting Waiting parent goal');
+    expect(wrapper.get('[data-testid="card-flow-exact-position"]').text()).toContain('type goal; state await; node await');
+    expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+    expect(wrapper.find('.observed-node, [data-testid="card-flow-outcomes"]').exists()).toBe(false);
     const note = wrapper.get('[data-testid="cockpit-subject-bar"]').text();
     expect(note).toContain('Current work:');
     expect(note).toMatch(/Running deep child|card-a-b/);
@@ -276,6 +279,7 @@ describe('cockpit acceptance fixtures', () => {
     await wrapper.get('[data-testid="go-to-current-work"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/cards/card-a-b');
+    expect(wrapper.findAll('[data-node-id="execute"] h4 .observed-node')).toHaveLength(1);
 
     wrapper.unmount();
   });
@@ -323,6 +327,103 @@ describe('cockpit acceptance fixtures', () => {
     wrapper.unmount();
   });
 
+  it('joins delayed same-type detail and topology only to the inspected card, then follows its observation in place', async () => {
+    const pinia = createPinia();
+    const runtime = useRuntimeStore(pinia);
+    const status = runtimeStatusSnapshot();
+    status.actorRuntime.cards.push({
+      cardId: 'card-a-c', actorState: 'running',
+      processState: { cardType: 'code', stateId: 'node:execute', kind: 'node', nodeId: 'repair', executionOrdinal: 5 },
+    });
+    api.getRuntimeStatus.mockResolvedValue(status);
+    await runtime.fetchState();
+    const graph = deferred<ReturnType<typeof cyclicCodePresentation>>();
+    api.getWorkflowPresentation.mockReturnValueOnce(graph.promise);
+    const { wrapper, router } = await mountAt('/cards/card-a-b', pinia);
+    expect(wrapper.text()).toContain('Loading configured workflow');
+    const detail = deferred<{ card: ReturnType<typeof cardDetail> }>();
+    api.getCard.mockReturnValueOnce(detail.promise);
+    await router.push('/cards/card-a-c');
+    await flushPromises();
+    expect(wrapper.find('.flow-graph-details').exists()).toBe(false);
+    detail.resolve({ card: cardDetail('card-a-c') });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="card-flow-exact-position"]').text()).toContain('node repair');
+    expect(wrapper.find('.observed-node').exists()).toBe(false);
+    graph.resolve(cyclicCodePresentation());
+    await flushPromises();
+    const header = wrapper.get('.card-flow-header').element;
+    expect(runtime.currentCardId).toBe('card-a-b');
+    expect(wrapper.findAll('.observed-node')).toHaveLength(1);
+    expect(wrapper.get('[data-node-id="repair"] h4 .observed-node').text()).toBe('Observed node');
+    expect(wrapper.get('[data-testid="card-flow-outcomes"] .route-target').text()).toBe('to node execute');
+    const pending = deferred<typeof status>();
+    api.getRuntimeStatus.mockReturnValueOnce(pending.promise);
+    const refresh = runtime.fetchState();
+    await flushPromises();
+    expect(wrapper.find('[data-node-id="repair"] .observed-node').exists()).toBe(true);
+    pending.resolve(runtimeStatusSnapshot());
+    await refresh;
+    await flushPromises();
+    expect(wrapper.find('.observed-node').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="card-flow-position"]').text()).toContain('No current workflow position');
+    const changed = runtimeStatusSnapshot();
+    changed.actorRuntime.cards.push({ ...changed.actorRuntime.cards[1]!, cardId: 'card-a-c' });
+    api.getRuntimeStatus.mockResolvedValue(changed);
+    await runtime.fetchState();
+    await flushPromises();
+    expect(wrapper.get('.card-flow-header').element).toBe(header);
+    expect(wrapper.findAll('.observed-node')).toHaveLength(1);
+    expect(wrapper.get('[data-node-id="execute"] h4 .observed-node').text()).toBe('Observed node');
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code']]);
+    wrapper.unmount();
+  });
+
+  it.each(['/cards/card-a-b', '/agents/agent:executor:card-a-b'])('keeps detail and runtime availability independent on %s', async path => {
+    const pinia = createPinia();
+    const runtime = useRuntimeStore(pinia);
+    api.getRuntimeStatus.mockRejectedValueOnce(new Error('initial status failure'));
+    await expect(runtime.fetchState()).rejects.toThrow('initial status failure');
+    const { wrapper } = await mountAt(path, pinia);
+    expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+    expect(wrapper.find('.observed-node').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="card-flow-position"]').text()).toContain('No current workflow position');
+    await runtime.fetchState();
+    await flushPromises();
+    expect(wrapper.findAll('.observed-node')).toHaveLength(1);
+    const cards = useCardStore(pinia);
+    const detail = deferred<{ card: ReturnType<typeof cardDetail> }>();
+    api.getCard.mockReturnValueOnce(detail.promise);
+    const refresh = cards.fetchCardDetail('card-a-b');
+    await flushPromises();
+    const stale = () => {
+      expect(wrapper.text()).toContain('Card detail is stale');
+      expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+      expect(wrapper.find('.observed-node').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="card-flow-position"]').text()).toContain("Observed workflow step: executor's step");
+      expect(wrapper.text()).not.toContain('Last-observed workflow step');
+    };
+    stale();
+    detail.reject(new Error('detail refresh failure'));
+    await refresh;
+    await flushPromises();
+    stale();
+    expect(wrapper.text()).toContain('detail refresh failure');
+    await cards.retryCardDetail();
+    await flushPromises();
+    expect(wrapper.findAll('.observed-node')).toHaveLength(1);
+    expect(wrapper.get('[data-node-id="execute"] h4 .observed-node').text()).toBe('Observed node');
+    if (path.startsWith('/agents/')) {
+      api.getCard.mockRejectedValueOnce(new OperatorApiError('cards.get', 404, { error: 'Card not found', cardId: 'card-a-b' }));
+      await cards.fetchCardDetail('card-a-b');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="card-flow-unavailable"]').exists()).toBe(true);
+      expect(wrapper.find('.flow-graph-details, .observed-node, [data-testid="card-flow-outcomes"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('Waiting for conversation');
+    }
+    wrapper.unmount();
+  });
+
   it('keeps an unknown home honest when the initial runtime observation fails', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -352,6 +453,7 @@ describe('cockpit acceptance fixtures', () => {
     await runtime.fetchState();
     const { wrapper, router } = await mountAt(path, pinia);
     const acceptedAt = runtime.lastFetchedAt;
+    expect(wrapper.findAll('.observed-node')).toHaveLength(hasPosition ? 1 : 0);
     const selected = useCardStore(pinia).selectedCardId;
     const next = runtimeStatusSnapshot({ currentCardId: 'card-a' });
     api.getRuntimeStatus.mockResolvedValue(next);
@@ -366,6 +468,9 @@ describe('cockpit acceptance fixtures', () => {
       expect(note().get('a').text()).toMatch(/^Inspect /);
     }
     if (hasPosition) {
+      expect(wrapper.find('.observed-node').exists()).toBe(false);
+      expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+      expect(wrapper.find('[data-testid="card-flow-outcomes"]').exists()).toBe(true);
       const step = wrapper.get('[data-testid="card-flow-position"]');
       expect(step.text()).toContain('Last-observed workflow step');
       expect(step.get('time').attributes('datetime')).toBe(acceptedAt);
@@ -386,12 +491,14 @@ describe('cockpit acceptance fixtures', () => {
     const beforeRetry = [api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length];
     await note().get('button').trigger('click');
     expect(note().get('button').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('.observed-node').exists()).toBe(false);
     expect(note().text()).toContain(formatTimestamp(acceptedAt));
     expect([api.getRuntimeState.mock.calls.length, api.getRuntimeStatus.mock.calls.length, api.getCard.mock.calls.length])
       .toEqual([beforeRetry[0]! + 1, beforeRetry[1]! + 1, beforeRetry[2]]);
     retry.resolve(next);
     await flushPromises();
     expect(runtime.lastFetchedAt).toBe('2026-09-24T12:01:00.000Z');
+    if (path.startsWith('/agents/')) expect(wrapper.findAll('[data-node-id="execute"] .observed-node')).toHaveLength(1);
     expect(wrapper.find('[data-testid="cockpit-last-observed"]').exists()).toBe(false);
     expect(router.currentRoute.value.path).toBe(path);
     expect(useCardStore(pinia).selectedCardId).toBe(path === '/' ? 'card-a' : selected);
@@ -418,12 +525,15 @@ describe('cockpit acceptance fixtures', () => {
     const stripRetry = () => wrapper.get('[data-testid="strip-runtime-retry"]');
     expect(current().get('a').text()).toBe('card-a-b');
     expect(step().text()).toContain('Observed workflow step');
+    expect(wrapper.findAll('.observed-node')).toHaveLength(1);
     expect(wrapper.text()).toContain('Prior attributed problem');
     const denied = new OperatorApiError('runtime.status', 401, { error: 'Unauthorized', statusCode: 401 });
     api.getRuntimeStatus.mockRejectedValueOnce(denied);
     await expect(runtime.fetchState()).rejects.toBe(denied);
     await flushPromises();
     function expectDenied() {
+      expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+      expect(wrapper.find('.observed-node, [data-testid="card-flow-outcomes"]').exists()).toBe(false);
       expect(current().text()).toBe('Current work unavailable');
       expect(current().find('a').exists()).toBe(false);
       expect(step().text()).toContain('No current workflow position is available');
@@ -446,9 +556,10 @@ describe('cockpit acceptance fixtures', () => {
     await flushPromises();
     expectDenied();
     expect(stripRetry().attributes('disabled')).toBeUndefined();
-    api.getRuntimeStatus.mockResolvedValue(runtimeStatusSnapshot({ currentCardId: 'card-a', actorRuntime: { pauseMode: 'running', cards: [] } }));
+    api.getRuntimeStatus.mockResolvedValue(runtimeStatusSnapshot({ currentCardId: 'card-a' }));
     await stripRetry().trigger('click');
     await flushPromises();
+    expect(wrapper.findAll('[data-node-id="execute"] .observed-node')).toHaveLength(1);
     expect(current().get('a').text()).toBe('card-a');
     expect(wrapper.find('[data-testid="go-to-current-work"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Prior attributed problem');
@@ -481,6 +592,7 @@ describe('cockpit acceptance fixtures', () => {
       props: {
         cardId: 'card-a-b',
         detail: cardDetail('card-a-b'),
+        detailStale: false,
         position: { cardType: 'code', stateId: 'execute', kind: 'node', nodeId: 'execute', executionOrdinal: 12 },
         lastKnownStatusAt: null,
       },
@@ -491,15 +603,15 @@ describe('cockpit acceptance fixtures', () => {
 
     const technical = wrapper.get('[data-testid="card-flow-technical"]');
     expect(technical.attributes('open')).toBeUndefined();
-    const outcomes = wrapper.get('[data-testid="card-flow-outcomes"]').text();
-    expect(outcomes).toContain('done (default) → terminal DONE');
-    expect(outcomes).toContain('needs-repair (default) → node repair');
+    const outcomes = wrapper.get('[data-testid="card-flow-outcomes"]');
+    expect(outcomes.findAll('.route-facts').map(item => item.text())).toEqual(['done · default', 'needs-repair · default']);
+    expect(outcomes.findAll('.route-target').map(item => item.text())).toEqual(['to terminal DONE', 'to node repair']);
     expect(wrapper.text()).not.toContain('will proceed');
 
-    const graphText = wrapper.get('.flow-graph-details').text();
-    expect(graphText).toContain('repair —needs-repair (default)→ node execute');
-    expect(graphText).toContain('executor — node execute');
-    expect(graphText).toContain('executor — node repair');
+    const repair = wrapper.get('[data-node-id="repair"]');
+    expect(repair.get('li .route-facts').text()).toBe('needs-repair · default');
+    expect(repair.get('li .route-target').text()).toBe('to node execute');
+    expect(wrapper.findAll('.node-identity').map(item => item.text())).toEqual(['Agent executor · Product', 'Agent executor · Product']);
     wrapper.unmount();
   });
 
@@ -515,11 +627,21 @@ describe('cockpit acceptance fixtures', () => {
       const pinia = createPinia();
       setActivePinia(pinia);
       const wrapper = mount(CardFlowHeader, {
-        props: { cardId: 'card-a-b', detail: cardDetail('card-a-b'), position, lastKnownStatusAt: null },
+        props: { cardId: 'card-a-b', detail: cardDetail('card-a-b'), detailStale: false, position, lastKnownStatusAt: null },
         global: { plugins: [pinia], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
       });
       await flushPromises();
       expect(wrapper.get('[data-testid="card-flow-position"]').text()).toContain(wording);
+      expect(wrapper.findAll('.flow-node')).toHaveLength(2);
+      expect(wrapper.find('.observed-node').exists()).toBe(false);
+      if (position?.kind === 'entry') expect(wrapper.get('[data-testid="card-flow-outcomes"]').text()).toBe('Configured entry BACKLOG activates node execute.');
+      if (position?.kind === 'terminal') expect(wrapper.text()).toContain('observed terminal has no configured outgoing outcomes');
+      if (position) {
+        await wrapper.setProps({ position: { ...position, cardType: 'goal' } });
+        expect(wrapper.text()).toContain('does not match');
+        expect(wrapper.find('[data-testid="card-flow-outcomes"]').exists()).toBe(false);
+        expect(wrapper.text()).not.toContain('observed terminal has no configured outgoing outcomes');
+      }
       expect(wrapper.get('[data-testid="card-flow-technical"]').attributes('open')).toBeUndefined();
       wrapper.unmount();
     }
@@ -562,6 +684,7 @@ describe('cockpit acceptance fixtures', () => {
     expect(wrapper.get('[data-testid="session-global-header"]').text()).toContain('analyst');
     expect(wrapper.text()).toContain('not owned by a card flow');
     expect(wrapper.find('[data-testid="card-flow-id"]').exists()).toBe(false);
+    expect(api.getWorkflowPresentation).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

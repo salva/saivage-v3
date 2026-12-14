@@ -18,7 +18,10 @@ export const useWorkflowPresentationStore = defineStore('workflowPresentation', 
     if (active) return active;
     state.loading = true;
     state.error = null;
-    const request = getWorkflowPresentation(cardType).then((value) => { state.value = value; })
+    const request = getWorkflowPresentation(cardType).then((value) => {
+      if (value.card_type !== cardType) throw new Error('Configured workflow type does not match the requested card type.');
+      state.value = value;
+    })
       .catch((error: unknown) => { state.error = error instanceof Error ? error.message : 'Configured workflow unavailable.'; })
       .finally(() => { state.loading = false; pending.delete(cardType); });
     pending.set(cardType, request);

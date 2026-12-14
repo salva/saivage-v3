@@ -229,10 +229,20 @@ cannot substitute for a recorded outcome, revision numbers do not measure comple
 and absent fields are not invented. Complete source content remains directly readable
 from Overview, not only through navigation.
 
-**F9 — Should — Workflow explanation.** Let the operator inspect the selected type's
-configured entries, agent responsibilities, outcome transitions, and terminal meanings.
-Check a custom type and a cyclic workflow: static possibilities are distinguishable
-from observed execution; named agents and record declarations are not hard-coded roles.
+**F9 — Should — Workflow explanation.** From the inspected card or its session,
+let the operator follow a configured entry to a node, identify the responsible
+agent or action, and trace each possible outcome and its conditions to another
+node, the same node, or a terminal. Distinguish these possibilities from a route
+taken, a prediction, agent activity, or lifecycle acceptance.
+
+Check a custom type and a cyclic workflow with keyboard alone and zoomed text.
+Two nodes sharing an agent remain distinct, an action implies no agent session,
+and parallel routes remain distinguishable even with the same outcome and target.
+Distinguish a self-loop from a return to an earlier node. Use installed names and
+record declarations, not hard-coded roles. When inspecting a card other than
+current work, locate only its own matching observed node. Check stale detail,
+last-observed runtime, denial, and missing or mismatched positions: none identifies
+a current node, and the installed possibilities remain readable when available.
 
 **F10 — Must — Change explanation and comparison.** Let the operator inspect card
 versions, publication times, available ordinary change summaries/fields/actors, a selected
@@ -765,7 +775,7 @@ All other F-numbers remain unchanged.
 
 - **N1 — Current-work synthesis (F2–F3):** runtime ownership, current-card identity,
   committed hierarchy, and backend-decorated session liveness exist. Runtime status also
-  supplies a per-owned-card process-state projection of observed entry/node/terminal
+  supplies a per-owned-card process-state projection of observed ready/entry/node/terminal
   position; the per-type compiled-workflow presentation supplies configured entries,
   nodes, outcome edges, and terminals. Their integrated presentation in current-work
    orientation must preserve their distinct authorities. Current

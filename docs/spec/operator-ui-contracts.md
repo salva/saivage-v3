@@ -587,20 +587,51 @@ Malformed card routes make no detail request and share typed **Card not found**.
   position is available, including on runtime denial, the header says so
   without inferring idle or finished. The exact global-session reader has
   no card header.
-  Exact position/state/node/ordinal, configured outcomes and conditions, the
-  complete configured workflow, and publication facts live in the initially
-  closed **Workflow & technical details** disclosure. Header and Participants
-  consume `workflows.presentation` for the exact detail type, including all
-  entries, nodes, configured/runtime edges, terminals, and record labels.
-  Same-type pending reads are shared; detail arrival/type changes select only
-  matching facts, accepted facts are immutable for the server incarnation,
-  and failed reads offer explicit retry. System alone retains rich Debug Graph
-  installed bindings. None of these structural facts supplies liveness or
-  runtime ownership. The header is a named,
-  keyboard-focusable scrollport bounded to at most 45% of the available
-  center/session height; expanding it preserves an independently usable body
-  scrollport. An unavailable card flow retains exact identity and its explicit
-  warning rather than fabricating hierarchy or workflow context.
+- The initially closed **Workflow & technical details** disclosure gives the
+  exact observation (type, state, ready/entry/node/terminal identity and node
+  execution ordinal as applicable), card publication facts, **Configured
+  outcomes** and **Configured workflow** for the installed type. Header and
+  Participants share pending `workflows.presentation` reads by admitted card
+  detail type. Show loading, and offer **Retry** on failure, including a response
+  for the wrong type. Only matching responses become immutable facts for the
+  server incarnation. Without detail for the inspected card, show no map;
+  an unavailable card flow retains exact identity and its warning without
+  inventing hierarchy or type. System retains the richer Debug Graph bindings.
+- In presentation order, show one **Node** heading per exact ID, even without
+  entries. Give the **Agent** name or **Action** operation, contract version and
+  provider kind/name, and label **Product** or **Git correction** from `purpose`.
+  Group incoming lifecycle **Entries** by target and outgoing routes by source,
+  preserving order within each group. End with all **Terminals**, including
+  untargeted ones, then ordered **Records** names with bootstrap labels, not
+  initializer bodies. Entry `BLOCKED` is distinct from terminal `BLOCKED`.
+- Both the map and a matched node's **Configured outcomes** use one list item
+  per edge, including generated and parallel routes. Lead with the exact outcome,
+  label the route ID if different, show `default` or `pending_notifications`
+  and independently any `when` field, operator and JSON literal. Preserve literal
+  whitespace. Follow with **to node** or **to terminal** and the exact destination;
+  add **(same node)** only for a self-loop. These are possibilities, not execution
+  order, history, predictions, liveness or runtime ownership. Mark no edge.
+- Match the inspected card's accepted runtime position to the installed type
+  and, for a node, its exact node ID. On mismatch retain the exact observation,
+  explain the mismatch and associate no routes. A matching entry explains its
+  target without marking it; a matching terminal has no outgoing outcomes.
+  Ready and absent positions select no routes. Keep the map independently.
+- Show one bordered **Observed node** label on the matching heading only with
+  non-stale card detail and `lastKnownStatusAt === null`. Recompute on card or
+  observation changes, even within one type. A runtime refresh failure removes
+  the label through retry; denial withholds the position altogether. Only an
+  accepted runtime success restores runtime orientation after denial. An ordinary
+  pending refresh, socket state or elapsed time alone does not invalidate an
+  accepted observation. Stale detail retains the map under **Card detail is
+  stale** but suppresses the label until fresh detail returns, without changing
+  the runtime observation's freshness.
+- The named, keyboard-focusable header scrolls independently of the facet or
+  transcript. Its 45% height ceiling tightens to 32% in the Cockpit center and
+  21% for an exact card session. Show visible focus on the header, native
+  disclosure summary and **Retry**. Wrap long text and stack destinations after
+  route facts in narrow panes, without nested map scrolling or per-row tab stops.
+  Observation refresh does not open the disclosure, move focus, reorder nodes
+  or reset the reading position.
 - Overview is work-first, in this order: **Objective**, **Activity and
   participants**, **Recorded result and records**, **Source ownership**,
   **Problems and waiting**, then **Parent and related work**. **Source
@@ -1599,11 +1630,12 @@ honesty-rule changes. Owners: `web/src/utils/legibility.ts` and
   Overview's **Open [agent name] session status and conversation** link opens the
   exact `agent-detail` reader for that row, unlike the card-wide
   **Open Conversations…** link. The summary itself supplies no wait evidence.
-- `positionGloss` supplies the primary **Observed workflow step** only from the
-  per-type compiled-workflow presentation (node → owning agent's step; terminal → configured end
-  states). Exact raw position belongs in **Workflow & technical details**;
-  without matching presentation the UI states that workflow details are unavailable rather
-  than guessing a role or business milestone.
+- For a node, the header passes `positionGloss` a presentation only when both
+  type and node ID match. It then describes the named agent's step or the
+  action, contract and provider.
+  Otherwise it reports unavailable node details. Ready, entry and terminal use
+  neutral wording independent of that lookup; a terminal is not lifecycle
+  acceptance. Exact position belongs in **Workflow & technical details**.
 - The recorded-result one-liner quotes the backend-recorded `summary`
   verbatim (120-char truncation; full JSON one disclosure away); key
   listing exists only for future summary-less shapes.

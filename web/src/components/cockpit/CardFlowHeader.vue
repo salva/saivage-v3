@@ -6,9 +6,9 @@
     tabindex="0"
   >
     <div class="flow-title-row">
-      <h2 class="flow-title" data-testid="card-flow-title">{{ detail?.title ?? cardId }}</h2>
-      <span v-if="detail" class="flow-kind">{{ labelForCardType(detail.type) }}</span>
-      <StatusBadge v-if="detail" :status="statusForCard(detail.lifecycle.status)" />
+      <h2 class="flow-title" data-testid="card-flow-title">{{ admittedDetail?.title ?? cardId }}</h2>
+      <span v-if="admittedDetail" class="flow-kind">{{ labelForCardType(admittedDetail.type) }}</span>
+      <StatusBadge v-if="admittedDetail" :status="statusForCard(admittedDetail.lifecycle.status)" />
       <span class="flow-id mono" :title="cardId" data-testid="card-flow-id">{{ cardId }}</span>
       <span v-if="flowUnavailable" class="flow-unavailable" data-testid="card-flow-unavailable"
         >Card flow unavailable</span
@@ -62,9 +62,9 @@
           </p>
         </section>
 
-        <section v-if="detail">
+        <section v-if="admittedDetail">
           <h3>Card publication</h3>
-          <p>Card revision {{ detail.version_seq }} · updated {{ fmtDate(detail.updated_at) }}</p>
+          <p>Card revision {{ admittedDetail.version_seq }} · updated {{ fmtDate(admittedDetail.updated_at) }}</p>
           <p>
             Card revision counts all mutations, including private queue selection changes; not every
             revision is retained ordinary history. It is not a measure of work completed.
@@ -74,18 +74,20 @@
         <section>
           <h3>Configured outcomes</h3>
           <template v-if="graph">
-            <ul
-              v-if="positionOutcomes.length"
-              class="flow-outcomes"
+            <p v-if="position && !matchedPosition">The observation does not match this configured workflow.</p>
+            <WorkflowRoutes
+              v-else-if="observedGroup?.edges.length"
+              :edges="observedGroup.edges"
               data-testid="card-flow-outcomes"
-            >
-              <li v-for="outcome in positionOutcomes" :key="outcome">{{ outcome }}</li>
-            </ul>
-            <p v-else-if="position?.kind === 'terminal'">
+            />
+            <p v-else-if="observedEntry" data-testid="card-flow-outcomes">
+              Configured entry {{ observedEntry.entry }} activates node {{ observedEntry.node_id }}.
+            </p>
+            <p v-else-if="matchedPosition?.kind === 'terminal'">
               The observed terminal has no configured outgoing outcomes.
             </p>
             <p v-else>The observation is not pinned to configured outgoing outcomes.</p>
-            <p v-if="position && lastKnownStatusAt">These outcomes are conditional on the last-observed position.</p>
+            <p v-if="matchedPosition && lastKnownStatusAt">These outcomes are conditional on the last-observed position.</p>
             <p>Configured outcomes are possibilities, not predictions or history.</p>
           </template>
           <ViewState
@@ -105,53 +107,32 @@
         </section>
 
         <section v-if="graph" class="flow-graph-details">
-          <h3>Full configured workflow ({{ graph.card_type }})</h3>
-          <p class="flow-graph-row">
-            <strong>Nodes:</strong>
-            <span v-for="node in graph.nodes" :key="node.node_id"
-              >{{
-                node.execution.kind === 'agent'
-                  ? node.execution.agent_name
-                  : `${node.execution.action} · contract ${node.execution.contract_version} · ${node.execution.provider.kind} ${node.execution.provider.name}`
-              }}
-              — node <span class="mono">{{ node.node_id }}</span></span
-            >
-          </p>
-          <p class="flow-graph-row">
-            <strong>Entries:</strong>
-            <span v-for="entry in graph.entries" :key="entry.entry"
-              ><span class="mono">{{ entry.entry }}</span> → node
-              <span class="mono">{{ entry.node_id }}</span></span
-            >
-          </p>
-          <p class="flow-graph-row">
-            <strong>Edges:</strong>
-            <span v-for="edge in graph.edges" :key="`${edge.source_node_id}:${edge.route_id}`"
-              ><span class="mono">{{ edge.source_node_id }}</span> —{{ edge.route_id }} ({{
-                edge.condition
-              }})<template v-if="edge.test">
-                when {{ edge.test.field }} {{ edge.test.op }}
-                {{ JSON.stringify(edge.test.value) }}</template
-              >→
-              {{
-                edge.target.kind === 'node'
-                  ? `node ${edge.target.node_id}`
-                  : `terminal ${edge.target.terminal}`
-              }}</span
-            >
-          </p>
-          <p class="flow-graph-row">
-            <strong>Terminals:</strong>
-            <span v-for="terminal in graph.terminals" :key="terminal.terminal">{{
-              terminal.terminal
-            }}</span>
-          </p>
-          <p class="flow-graph-row">
-            <strong>Records:</strong>
-            <span v-for="record in graph.records" :key="record.name"
-              >{{ record.name }}{{ record.bootstrap ? ' (bootstrap)' : '' }}</span
-            >
-          </p>
+          <h3>Configured workflow ({{ graph.card_type }})</h3>
+          <p>Installed possibilities, not history, execution order or predictions.</p>
+          <section v-for="{ node, entries, edges } in groups" :key="node.node_id" class="flow-node" :data-node-id="node.node_id">
+            <h4>
+              Node <span class="mono">{{ node.node_id }}</span>
+              <span
+                v-if="observedGroup?.node === node && lastKnownStatusAt === null && !detailStale"
+                class="observed-node"
+              >Observed node</span>
+            </h4>
+            <p class="node-identity">
+              <template v-if="node.execution.kind === 'agent'">Agent {{ node.execution.agent_name }}</template>
+              <template v-else>Action {{ node.execution.action }} · contract {{ node.execution.contract_version }} · provider {{ node.execution.provider.kind }} {{ node.execution.provider.name }}</template>
+              · {{ node.purpose === 'git-correction' ? 'Git correction' : 'Product' }}
+            </p>
+            <p v-if="entries.length" class="node-entries">Entries: {{ entries.map(item => item.entry).join(', ') }}</p>
+            <WorkflowRoutes v-if="edges.length" :edges="edges" />
+          </section>
+          <h4>Terminals</h4>
+          <ul class="flow-labels">
+            <li v-for="terminal in graph.terminals" :key="terminal.terminal">{{ terminal.terminal }}</li>
+          </ul>
+          <h4>Records</h4>
+          <ul class="flow-labels">
+            <li v-for="record in graph.records" :key="record.name">{{ record.name }}{{ record.bootstrap ? ' (bootstrap)' : '' }}</li>
+          </ul>
         </section>
       </div>
     </details>
@@ -160,7 +141,7 @@
 
 <script setup lang="ts">
 import { computed, watch } from 'vue';
-import type { CardDetail, CardWorkflowPosition } from '../../api/types';
+import type { CardDetail, CardWorkflowPosition, WorkflowPresentation } from '../../api/types';
 import { cardRouteChain, useCardStore } from '../../stores/cards';
 import { useWorkflowPresentationStore } from '../../stores/workflowPresentation';
 import { formatRecentTimestamp, formatTimestamp } from '../../utils/timestamp';
@@ -168,10 +149,12 @@ import { labelForCardType, statusForCard } from '../../utils/status';
 import { positionGloss } from '../../utils/legibility';
 import StatusBadge from '../ui/StatusBadge.vue';
 import ViewState from '../ui/ViewState.vue';
+import WorkflowRoutes from './WorkflowRoutes.vue';
 
 const props = defineProps<{
   cardId: string;
   detail: CardDetail | null;
+  detailStale: boolean;
   flowUnavailable?: boolean;
   position: CardWorkflowPosition | null;
   lastKnownStatusAt: string | null;
@@ -179,18 +162,19 @@ const props = defineProps<{
 
 const cardStore = useCardStore();
 const presentations = useWorkflowPresentationStore();
-const presentation = computed(() => (props.detail ? presentations.scope(props.detail.type) : null));
+const admittedDetail = computed(() => !props.flowUnavailable && props.detail?.id === props.cardId ? props.detail : null);
+const presentation = computed(() => admittedDetail.value ? presentations.scope(admittedDetail.value.type) : null);
 const graphsLoading = computed(() => presentation.value?.loading ?? false);
 const graphsError = computed(() => presentation.value?.error ?? null);
 watch(
-  () => props.detail?.type,
+  () => admittedDetail.value?.type,
   (type) => {
     if (type) void presentations.fetch(type);
   },
   { immediate: true },
 );
 function retryGraphs(): void {
-  if (props.detail) void presentations.fetch(props.detail.type);
+  if (admittedDetail.value) void presentations.fetch(admittedDetail.value.type);
 }
 function fmtDate(ts: string): string {
   return formatRecentTimestamp(ts);
@@ -204,12 +188,43 @@ const chainCards = computed(() =>
 
 const graph = computed(() => presentation.value?.value ?? null);
 
+interface NodeGroup {
+  node: WorkflowPresentation['nodes'][number];
+  entries: WorkflowPresentation['entries'];
+  edges: WorkflowPresentation['edges'];
+}
+
+const groups = computed(() => {
+  const workflow = graph.value;
+  if (!workflow) return [];
+  const ordered = workflow.nodes.map<NodeGroup>((node) => ({ node, entries: [], edges: [] }));
+  const byId = new Map(ordered.map(group => [group.node.node_id, group]));
+  for (const entry of workflow.entries) byId.get(entry.node_id)!.entries.push(entry);
+  for (const edge of workflow.edges) byId.get(edge.source_node_id)!.edges.push(edge);
+  return ordered;
+});
+
+const typedPosition = computed(() => props.position?.cardType === graph.value?.card_type ? props.position : null);
+const observedGroup = computed(() => {
+  const position = typedPosition.value;
+  if (position?.kind !== 'node') return null;
+  return groups.value.find(group => group.node.node_id === position.nodeId);
+});
+const matchedPosition = computed(() => {
+  const position = typedPosition.value;
+  return position?.kind === 'node' && !observedGroup.value ? null : position;
+});
+const observedEntry = computed(() => {
+  const position = matchedPosition.value;
+  if (position?.kind === 'entry') return graph.value?.entries.find(item => item.entry === position.entry);
+});
+
 const observedPosition = computed(() => {
   const position = props.position;
   if (!position) return 'No current workflow position is available.';
   if (position.kind === 'node')
     return (
-      positionGloss(position, graph.value) ??
+      positionGloss(position, observedGroup.value ? graph.value : null) ??
       'Workflow details are unavailable for the observed node.'
     );
   if (position.kind === 'entry') return 'At a configured workflow entry.';
@@ -220,28 +235,12 @@ const observedPosition = computed(() => {
 const exactPosition = computed(() => {
   const position = props.position;
   if (!position) return '';
+  const identity = `type ${position.cardType}; state ${position.stateId}`;
   if (position.kind === 'node')
-    return `state ${position.stateId}; node ${position.nodeId}; execution ordinal ${position.executionOrdinal}`;
-  if (position.kind === 'entry') return `state ${position.stateId}; entry ${position.entry}`;
-  if (position.kind === 'ready') return `state ${position.stateId}; ready`;
-  return `state ${position.stateId}; terminal ${position.terminal}`;
-});
-
-const positionOutcomes = computed<string[]>(() => {
-  const position = props.position;
-  if (!graph.value || !position) return [];
-  if (position.kind === 'node')
-    return graph.value.edges
-      .filter((edge) => edge.source_node_id === position.nodeId)
-      .map(
-        (edge) =>
-          `${edge.route_id} (${edge.condition})${edge.test ? ` when ${edge.test.field} ${edge.test.op} ${JSON.stringify(edge.test.value)}` : ''} → ${edge.target.kind === 'node' ? `node ${edge.target.node_id}` : `terminal ${edge.target.terminal}`}`,
-      );
-  if (position.kind === 'entry') {
-    const entry = graph.value.entries.find((candidate) => candidate.entry === position.entry);
-    return entry ? [`Configured entry ${entry.entry} activates node ${entry.node_id}.`] : [];
-  }
-  return [];
+    return `${identity}; node ${position.nodeId}; execution ordinal ${position.executionOrdinal}`;
+  if (position.kind === 'entry') return `${identity}; entry ${position.entry}`;
+  if (position.kind === 'ready') return `${identity}; ready`;
+  return `${identity}; terminal ${position.terminal}`;
 });
 </script>
 
@@ -260,7 +259,9 @@ const positionOutcomes = computed<string[]>(() => {
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.card-flow-header:focus-visible {
+.card-flow-header:focus-visible,
+.flow-technical > summary:focus-visible,
+.flow-technical-body button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -333,35 +334,45 @@ const positionOutcomes = computed<string[]>(() => {
   flex-direction: column;
   gap: 10px;
   padding-top: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
 }
 .flow-technical-body section {
   min-width: 0;
 }
-.flow-technical-body h3 {
+.flow-technical-body h3,
+.flow-technical-body h4 {
   margin: 0 0 4px;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--text);
 }
 .flow-technical-body p {
   margin: 2px 0;
 }
-.flow-outcomes {
-  margin: 3px 0;
-  padding-left: 18px;
-  color: var(--text);
+.flow-node {
+  margin: 8px 0;
+  padding: 8px 10px 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
 }
-.flow-graph-details {
-  padding-bottom: 4px;
+.observed-node {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  color: var(--accent-2);
+  font-size: 12px;
+  border-radius: 4px;
 }
-.flow-graph-row {
+.flow-labels {
+  padding: 0;
+  margin: 0 0 8px;
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-}
-.flow-graph-row > span {
-  display: inline-block;
+  gap: 4px 16px;
 }
 .flow-technical-body :deep(.view-state) {
   padding: 8px 0;

@@ -68,8 +68,29 @@ Expand tree branches to discover children in committed sibling order. There is n
 tree title/state search/filter; ask the Analyst to locate work by known information
 or expand manually. The card header gives exact lifecycle text and **Observed
 workflow step**; a workflow position is not evidence an agent is currently running.
-Open **Workflow & technical details** for configured mechanics rather than treating
-them as the work product.
+
+### Follow a workflow route
+
+Open **Workflow & technical details** on the card or in its session. Start with
+**Configured outcomes** for the observed step, or scroll to **Configured workflow**
+to trace possibilities from any **Node**. Find the entry under **Entries** or
+look for **Observed node**. Use the node ID, not just the agent name: one agent
+can have several steps.
+
+Read each row from the outcome through the route ID (if different), condition
+and any `when` test to the destination. Compare all rows for the same outcome:
+`default` and `pending_notifications` can lead to different destinations.
+For **to node**, find that ID's heading; **(same node)** loops back to this
+step. A **to terminal** row ends that route, not necessarily with acceptance. The map
+doesn't say which route ran or will run. For the whole graph, open System >
+**Installed workflows**.
+
+**Observed node** needs a matching node observation for this card and fresh
+card detail. Ready, entry, terminal, missing, denied or mismatched observations
+mark no node. If a runtime refresh fails with a retained position, read the **Last-observed workflow
+step** timestamp; any associated outcomes refer to that earlier observation.
+**Card detail is stale** also hides the marker, even if runtime refreshed
+successfully. A missing marker does not mean work has stopped.
 
 ## Choose a facet for the question
 

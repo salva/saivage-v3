@@ -94,6 +94,7 @@
             class="conversation-context-header"
             :card-id="subjectCardId"
             :detail="subjectDetail"
+            :detail-stale="selectedDetailFreshness.stale"
             :flow-unavailable="cardUnavailable"
             :position="subjectPosition"
             :last-known-status-at="lastKnownStatusAt"
@@ -126,7 +127,7 @@
             <StatusBanner v-if="selectedDetailFreshness.stale" tone="warning" title="Card detail is stale" :message="selectedDetailFreshness.refreshError ?? 'Refreshing card detail.'">
               <template #action><button v-if="selectedDetailFreshness.staleReason === 'refresh-failed'" type="button" @click="retryDetail">Retry</button></template>
             </StatusBanner>
-            <CardFlowHeader :card-id="subjectCardId" :detail="subjectDetail" :position="subjectPosition" :last-known-status-at="lastKnownStatusAt" />
+            <CardFlowHeader :card-id="subjectCardId" :detail="subjectDetail" :detail-stale="selectedDetailFreshness.stale" :position="subjectPosition" :last-known-status-at="lastKnownStatusAt" />
             <CardOverviewFacet v-if="facet === 'overview'" :card-id="subjectCardId" :detail="subjectDetail" />
             <CardConversationsFacet v-else-if="facet === 'conversations'" :card-id="subjectCardId" :detail="subjectDetail" :selected-session-id="null" :entry-id="null" :rail-admitted="true" />
             <CardExecutionsFacet v-else-if="facet === 'executions'" :card-id="subjectCardId" />

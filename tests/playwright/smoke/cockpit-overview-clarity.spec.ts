@@ -1,5 +1,9 @@
-import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
+import type { WorkflowPresentation } from '../../../src/contracts/operator-api-workflows.js';
+import { DEFAULT_SAIVAGE_CONFIG, DEFAULT_SYSTEM_TEMPLATE } from '../../../src/config/system-templates/registry.js';
+import { compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
+import { projectWorkflowPresentation } from '../../../src/runtime/card-process/workflow-presentation-projection.js';
 import { installOperatorRestRoutes, smokeCardId, smokeServerAvailability } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 
@@ -105,6 +109,18 @@ function largeGraph() {
   };
 }
 
+function cyclePresentation(): WorkflowPresentation {
+  const graph = largeGraph();
+  return parseOperatorResponse('workflows.presentation', 200, {
+    card_type: graph.card_type,
+    nodes: graph.nodes.map(({ purpose, node_id, execution, initialize_records, output_record }) => ({ purpose, node_id, execution: { kind: 'agent', agent_name: execution.agent_name }, initialize_records, output_record })),
+    entries: graph.entries.map(({ entry, node_id }) => ({ entry, node_id })),
+    edges: graph.edges.map(({ source_node_id, outcome, route_id, test, condition, target }) => ({ source_node_id, outcome, route_id, test, condition, target })),
+    terminals: graph.terminals,
+    records: graph.records.map(({ name, bootstrap, initialization }) => ({ name, bootstrap, initialization })),
+  });
+}
+
 function transcriptEntries() {
   return Array.from({ length: 18 }, (_, index) => ({
     id: `77777777-7777-4777-8${String(index).padStart(3, '0')}-777777777777`,
@@ -132,13 +148,17 @@ async function json(route: Route, payload: unknown, status = 200): Promise<void>
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) });
 }
 
-async function installClarityFixture(page: Page): Promise<Fixture> {
+type WorkflowSample = { graph: WorkflowPresentation; nodeId: string };
+
+async function installClarityFixture(page: Page, sample?: WorkflowSample): Promise<Fixture> {
   const requests: string[] = [];
   const recordReads: string[] = [];
   const recordOrder: string[] = [];
   const heldRefresh = deferred();
   let constraintsReads = 0;
-  const graph = largeGraph();
+  const graph = sample?.graph ?? cyclePresentation();
+  const nodeId = sample?.nodeId ?? 'node-01';
+  const type = graph.card_type;
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -151,13 +171,13 @@ async function installClarityFixture(page: Page): Promise<Fixture> {
     if (path === '/api/state') return json(route, parseOperatorResponse('runtime.getState', 200, { projectId: 'project', runtime: { status: 'running', project_id: 'project', pid: 4242, started_at: now, current_card_id: smokeCardId, updated_at: now }, serverAvailability: smokeServerAvailability }));
     if (path === '/api/runtime/status') return json(route, parseOperatorResponse('runtime.status', 200, {
       runtime: 'running', currentCardId: smokeCardId, started_at: now, pid: 4242,
-      actorRuntime: { pauseMode: 'running', cards: [{ cardId: smokeCardId, actorState: 'running', processState: { cardType: 'code', stateId: 'node:node-01', kind: 'node', nodeId: 'node-01', executionOrdinal: 37 } }] },
+      actorRuntime: { pauseMode: 'running', cards: [{ cardId: smokeCardId, actorState: 'running', processState: { cardType: type, stateId: `node:${nodeId}`, kind: 'node', nodeId, executionOrdinal: 37 } }] },
       oversight: { agent_name: 'oversight', session_id: 'agent:oversight:global', enabled: true, eligible: true, eligibility_reason: null, state: 'waiting', remaining_wait_ms: 7_200_000, last_attempt: null, last_successful_at: null, service_epoch: now }, restart_server_available: false, serverAvailability: smokeServerAvailability,
     }));
     if (path === '/api/cards/project/children') return json(route, parseOperatorResponse('cards.children', 200, {
       parent: { id: 'project', type: 'project', title: 'Synthetic Project', status: 'running', permitted_child_types: ['goal', 'code'] },
       children: [
-        { id: smokeCardId, type: 'code', title: longCardTitle, status: 'failed', permitted_child_types: [] },
+        { id: smokeCardId, type, title: longCardTitle, status: sample ? 'running' : 'failed', permitted_child_types: [] },
         ...Array.from({ length: 24 }, (_, index) => ({
           id: `card-${String.fromCharCode(98 + index)}`,
           type: 'code',
@@ -167,7 +187,9 @@ async function installClarityFixture(page: Page): Promise<Fixture> {
         })),
       ],
     }));
-    if (path === `/api/cards/${smokeCardId}`) return json(route, parseOperatorResponse('cards.get', 200, { card }));
+    if (path === `/api/cards/${smokeCardId}`) return json(route, parseOperatorResponse('cards.get', 200, {
+      card: sample ? { ...card, type, lifecycle: { status: 'running', result: null, error: null, completed_at: null } } : card,
+    }));
     if (path === `/api/cards/${smokeCardId}/records`) {
       await json(route, parseOperatorResponse('cards.records.list', 200, { card_id: smokeCardId, records: descriptors }));
       recordOrder.push('descriptors:response');
@@ -202,24 +224,17 @@ async function installClarityFixture(page: Page): Promise<Fixture> {
       const segmentId = '11111111-1111-4111-8111-111111111111';
       return json(route, parseOperatorResponse('agents.conversation', 200, { session_id: id, segment_id: segmentId, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segmentId, segment_version: 1, message_id: entries.at(-1)?.id ?? null } }));
     }
-    if (path === `/api/workflows/${graph.card_type}/presentation`) return json(route, parseOperatorResponse('workflows.presentation', 200, {
-      card_type: graph.card_type,
-      nodes: graph.nodes.map(({ purpose, node_id, execution, initialize_records, output_record }) => ({ purpose, node_id, execution: { kind: 'agent', agent_name: execution.agent_name }, initialize_records, output_record })),
-      entries: graph.entries.map(({ entry, node_id }) => ({ entry, node_id })),
-      edges: graph.edges.map(({ source_node_id, outcome, route_id, test, condition, target }) => ({ source_node_id, outcome, route_id, test, condition, target })),
-      terminals: graph.terminals,
-      records: graph.records.map(({ name, bootstrap, initialization }) => ({ name, bootstrap, initialization })),
-    }));
+    if (path === `/api/workflows/${type}/presentation`) return json(route, parseOperatorResponse('workflows.presentation', 200, graph));
     return route.fallback();
   });
   return { requests, recordReads, recordOrder, releaseHeldRefresh: heldRefresh.resolve };
 }
 
-async function setup(page: Page): Promise<{ base: Awaited<ReturnType<typeof installOperatorRestRoutes>>; fixture: Fixture }> {
+async function setup(page: Page, sample?: WorkflowSample): Promise<{ base: Awaited<ReturnType<typeof installOperatorRestRoutes>>; fixture: Fixture }> {
   await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
   await installOperatorWebSocketShim(page);
   const base = await installOperatorRestRoutes(page);
-  const fixture = await installClarityFixture(page);
+  const fixture = await installClarityFixture(page, sample);
   return { base, fixture };
 }
 
@@ -238,6 +253,228 @@ async function openDetailsByKeyboard(page: Page, summary: ReturnType<Page['locat
   await expect(summary).toBeFocused();
   await page.keyboard.press('Enter');
 }
+
+const literal = `quoted "case"  ${'segment-'.repeat(16)}`;
+
+function actionSample(): WorkflowSample {
+  const graph = cyclePresentation();
+  const nodeId = graph.nodes[0].node_id;
+  graph.nodes[0].execution = { kind: 'action', action: 'shell.run', contract_version: 1, provider: { kind: 'builtin', name: 'shell' } };
+  const edge = { ...graph.edges[0], outcome: 'passed' };
+  graph.edges.splice(0, 1,
+    { ...edge, route_id: 'passed:case:note', test: { field: 'message', op: 'eq', value: literal } },
+    { ...edge, route_id: 'passed:case:zero', test: { field: 'exit_code', op: 'eq', value: 0 } },
+    { ...edge, route_id: 'passed:otherwise', target: { kind: 'terminal', terminal: 'BLOCKED' } },
+  );
+  return { graph, nodeId };
+}
+
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press('Tab');
+    if (await target.evaluate(element => element === document.activeElement)) break;
+  }
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+  expect(await target.evaluate(element => element.matches(':focus-visible') && parseFloat(getComputedStyle(element).outlineWidth) > 0)).toBe(true);
+}
+
+async function pageDownHeader(page: Page, header: Locator) {
+  await header.focus();
+  const progress = await header.evaluateHandle(async element => {
+    element.scrollTop = 0;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const state = { settled: false };
+    function onEnd() {
+      if (element.scrollTop <= 0) return;
+      state.settled = true;
+      element.removeEventListener('scrollend', onEnd);
+    }
+    element.addEventListener('scrollend', onEnd);
+    return state;
+  });
+  try {
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => progress.evaluate(state => state.settled)).toBe(true);
+    expect(await header.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  } finally {
+    await progress.dispose();
+  }
+}
+
+async function positionInHeader(target: Locator, align: 'center' | 'start' | 'end' = 'center') {
+  await target.evaluate((element, align) => {
+    const header = element.closest<HTMLElement>('.card-flow-header')!;
+    const box = element.getBoundingClientRect();
+    const offset = align === 'start' ? -2 : align === 'end' ? box.height - header.clientHeight + 2 : (box.height - header.clientHeight) / 2;
+    header.scrollTop += box.top - header.getBoundingClientRect().top - header.clientTop + offset;
+  }, align);
+  await expect(target).toBeInViewport();
+}
+
+async function inspectRow(row: Locator, page: Page, info: TestInfo, name: string) {
+  await positionInHeader(row);
+  const metrics = await row.evaluate(element => {
+    const header = element.closest<HTMLElement>('.card-flow-header')!;
+    const center = header.closest<HTMLElement>('.cockpit-center')!;
+    const body = center.querySelector<HTMLElement>('[data-testid="facet-overview"]')!;
+    const facts = element.querySelector<HTMLElement>('.route-facts')!;
+    const target = element.querySelector<HTMLElement>('.route-target')!;
+    const rect = (item: Element) => {
+      const { top, bottom, left, right, width, height } = item.getBoundingClientRect();
+      return { top, bottom, left, right, width, height, overflow: item.scrollWidth - item.clientWidth };
+    };
+    return {
+      center: rect(center), header: rect(header), body: rect(body), row: rect(element),
+      facts: rect(facts), target: rect(target), lines: facts.offsetHeight / parseFloat(getComputedStyle(facts).lineHeight),
+      scrollTop: header.scrollTop, headerClient: header.clientHeight, bodyScroll: body.scrollHeight - body.clientHeight,
+      viewport: [innerWidth, innerHeight], font: getComputedStyle(facts).fontSize,
+    };
+  });
+  const { center, header, body, facts, target } = metrics;
+  expect(metrics.scrollTop).toBeGreaterThan(0);
+  expect(header.height).toBeLessThanOrEqual(center.height * 0.32 + 2);
+  expect(header.bottom).toBeLessThanOrEqual(body.top + 1);
+  expect(header.left).toBeGreaterThanOrEqual(center.left - 1);
+  expect(header.right).toBeLessThanOrEqual(center.right + 1);
+  expect(body.height).toBeGreaterThan(160);
+  expect(metrics.bodyScroll).toBeGreaterThan(0);
+  for (const box of [center, header, metrics.row, facts, target]) expect(box.overflow).toBeLessThanOrEqual(1);
+  expect(facts.right <= target.left || facts.bottom <= target.top).toBe(true);
+  expect(metrics.row.left).toBeGreaterThanOrEqual(header.left);
+  expect(metrics.row.right).toBeLessThanOrEqual(header.right);
+  if (metrics.row.height <= metrics.headerClient - 2) {
+    await expect(row).toBeInViewport({ ratio: 1 });
+  } else {
+    for (const edge of ['start', 'end'] as const) {
+      await positionInHeader(row, edge);
+      const bounds = await row.evaluate(element => {
+        const head = element.closest<HTMLElement>('.card-flow-header')!;
+        const top = head.getBoundingClientRect().top + head.clientTop;
+        const box = element.getBoundingClientRect();
+        return { start: box.top - top, end: top + head.clientHeight - box.bottom, scrollTop: head.scrollTop };
+      });
+      expect(bounds[edge]).toBeGreaterThanOrEqual(0);
+      expect(bounds[edge]).toBeLessThanOrEqual(3);
+      console.log('Workflow row edge', await screenshot(page, info, `${name}-${edge}.png`), JSON.stringify(bounds));
+    }
+    await positionInHeader(row);
+  }
+  const path = await screenshot(page, info, `${name}.png`);
+  console.log('Workflow row', path, JSON.stringify(metrics));
+  return metrics;
+}
+
+for (const scenario of [
+  { type: 'code', nodeId: 'green', width: 1920, height: 1080 },
+  { type: 'goal', nodeId: 'review', width: 900, height: 700 },
+  { type: 'action', nodeId: 'node-01', width: 900, height: 700 },
+  { type: 'action', nodeId: 'node-01', width: 1920, height: 1080 },
+] as const) {
+  const { type, nodeId, width, height } = scenario;
+  const zoom = type === 'action' && width === 1920;
+  const name = `workflow-${type}-${width}x${height}${zoom ? '-text150' : ''}`;
+  test(`${name}: read configured routes in the keyboard scrollport`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
+    const sample = type === 'action' ? actionSample() : {
+      graph: projectWorkflowPresentation(compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG).cardTypes.get(type)!),
+      nodeId,
+    };
+    const { fixture, base } = await setup(page, sample);
+    await page.goto(`/cards/${smokeCardId}`);
+    const overview = page.getByTestId('facet-overview');
+    await expect(overview.getByText('Parent and related work')).toBeAttached();
+    const header = page.locator('.card-flow-header');
+    const summary = header.locator('summary');
+    const technical = page.getByTestId('card-flow-technical');
+    const map = header.locator('.flow-graph-details');
+    const node = map.locator(`[data-node-id="${nodeId}"]`);
+    const marker = node.locator('h4 .observed-node');
+    await expect(marker).toBeAttached();
+    await expect(map).toBeHidden();
+    const initialUrl = page.url();
+    await tabTo(page, header);
+    await tabTo(page, summary);
+    await page.keyboard.press('Enter');
+    await expect(map.getByRole('heading', { name: `Configured workflow (${sample.graph.card_type})`, exact: true })).toBeVisible();
+    if (zoom) {
+      await header.evaluate(root => {
+        const sizes = Array.from(root.querySelectorAll<HTMLElement>('*'), item => [item, parseFloat(getComputedStyle(item).fontSize)] as const);
+        for (const [item, size] of sizes) item.style.fontSize = `${size * 1.5}px`;
+      });
+    }
+    await expect(map.locator('.observed-node')).toHaveCount(1);
+    await expect(marker).toHaveText('Observed node');
+    await expect(map.locator('h4 .mono')).toHaveText(sample.graph.nodes.map(item => item.node_id));
+    const items = node.getByRole('listitem');
+    const outgoing = sample.graph.edges.filter(edge => edge.source_node_id === nodeId);
+    await expect(items.locator('.route-facts strong')).toHaveText(outgoing.map(edge => edge.outcome));
+    await pageDownHeader(page, header);
+    await positionInHeader(marker);
+    await expect(marker).toBeInViewport({ ratio: 1 });
+    await screenshot(page, info, `${name}-heading.png`);
+    if (type === 'code') {
+      const loop = items.filter({ hasText: 'still_red' });
+      await expect(loop.locator('.route-target')).toHaveText('to node green (same node)');
+      await inspectRow(loop, page, info, `${name}-loop`);
+      const back = map.locator('[data-node-id="refactor"] li').filter({ hasText: 'regressed' });
+      await expect(back.locator('.route-target')).toHaveText('to node green');
+      await inspectRow(back, page, info, `${name}-return`);
+    } else if (type === 'goal') {
+      const approved = items.filter({ has: page.getByText('approved', { exact: true }) });
+      await expect(approved.locator('.route-facts')).toHaveText([
+        'approved · default', 'approved · route approved:pending-notifications · pending_notifications',
+      ]);
+      await expect(approved.locator('.route-target')).toHaveText(['to terminal DONE', 'to node handle-notifications']);
+      await inspectRow(approved.first(), page, info, `${name}-approved`);
+      await inspectRow(approved.last(), page, info, `${name}-pending`);
+    } else {
+      await expect(node.locator('.node-identity')).toContainText('Action shell.run · contract 1 · provider builtin shell');
+      await expect(items.locator('.route-target')).toHaveText(['to node node-02', 'to node node-02', 'to terminal BLOCKED']);
+      expect(await items.first().locator('.route-facts').textContent()).toBe(`passed · route passed:case:note · default · when message eq ${JSON.stringify(literal)}`);
+      const metrics = await inspectRow(items.first(), page, info, `${name}-predicate`);
+      expect(metrics.lines).toBeGreaterThan(1.5);
+      if (zoom) expect(parseFloat(metrics.font)).toBeGreaterThanOrEqual(19);
+    }
+    await header.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    const records = map.locator('.flow-labels').last().locator('li');
+    await expect(records).toHaveText(sample.graph.records.map(record => record.name + (record.bootstrap ? ' (bootstrap)' : '')));
+    if (type === 'goal') await expect(records.filter({ hasText: 'review.md' })).toHaveCount(1);
+    await expect(records.last()).toBeInViewport({ ratio: 1 });
+    const end = await header.evaluate(element => element.scrollTop);
+    await overview.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    expect(await overview.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect(await header.evaluate(element => element.scrollTop)).toBe(end);
+    await summary.focus();
+    await page.keyboard.press('Space');
+    await expect(technical).not.toHaveAttribute('open', '');
+    await expect(map).toBeHidden();
+    expect(page.url()).toBe(initialUrl);
+    expect(fixture.requests.filter(path => path.startsWith('/api/workflows/'))).toEqual([`/api/workflows/${sample.graph.card_type}/presentation`]);
+    expect(fixture.requests).not.toContain('/api/debug/graphs');
+    expect(detailReads(fixture)).toEqual([]);
+    expect(base.unknown).toEqual([]);
+  });
+}
+
+test('a keyboard retry replaces a mismatched presentation without leaving the inspected card', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await setup(page);
+  await page.route('**/api/workflows/code/presentation', route => json(route, parseOperatorResponse(
+    'workflows.presentation', 200, { ...cyclePresentation(), card_type: 'goal' },
+  )), { times: 1 });
+  await page.goto(`/cards/${smokeCardId}`);
+  const header = page.locator('.card-flow-header');
+  await openDetailsByKeyboard(page, header.locator('summary'));
+  const retry = header.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(header.locator('.flow-graph-details')).toHaveCount(0);
+  await tabTo(page, retry);
+  await page.keyboard.press('Enter');
+  await expect(header.locator('[data-node-id="node-01"] h4 .observed-node')).toHaveText('Observed node');
+  await expect(page).toHaveURL(url => url.pathname === `/cards/${smokeCardId}`);
+});
 
 test('work-first Overview uses custom current sources without request fan-out at desktop size', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -333,11 +570,13 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await openDetailsByKeyboard(page, technicalSummary);
   await expect(header.getByTestId('card-flow-outcomes').getByText('continue-along-the-long-custom-cycle-01', { exact: false })).toBeVisible();
   const topology = header.locator('.flow-graph-details');
-  await expect(topology).toContainText('custom-worker-42');
-  await expect(topology).toContainText('BACKLOG → node node-01');
-  await expect(topology).toContainText('continue-along-the-long-custom-cycle-42 (default)→ node node-01');
-  const terminals = topology.locator('.flow-graph-row').filter({ hasText: 'Terminals:' });
-  for (const terminal of ['DONE', 'BLOCKED', 'FAILED']) await expect(terminals).toContainText(terminal);
+  await expect(topology.locator('.flow-node')).toHaveCount(42);
+  await expect(topology.locator('[data-node-id="node-01"] .node-entries')).toHaveText('Entries: BACKLOG, CHANGED, BLOCKED, STOPPED');
+  const last = topology.locator('[data-node-id="node-42"]');
+  await expect(last.locator('.node-identity')).toContainText('Agent custom-worker-42');
+  await expect(last.locator('.route-facts')).toHaveText('continue-along-the-long-custom-cycle-42 · default');
+  await expect(last.locator('.route-target')).toHaveText('to node node-01');
+  await expect(topology.locator('.flow-labels').first().getByRole('listitem')).toHaveText(['DONE', 'BLOCKED', 'FAILED']);
   await expect(topology).toContainText(`${objectiveName} (bootstrap)`);
 
   const cockpitMetrics = await page.evaluate(() => {
@@ -347,7 +586,7 @@ test('constrained shared Cockpit keeps exact conversation context and independen
     const rect = (element: HTMLElement) => { const value = element.getBoundingClientRect(); return { top: value.top, bottom: value.bottom, left: value.left, right: value.right, width: value.width, height: value.height }; };
     return { viewport: { width: innerWidth, height: innerHeight }, center: rect(center), header: rect(head), body: rect(body), centerClient: center.clientHeight, centerScroll: center.scrollHeight, headerClient: head.clientHeight, headerScroll: head.scrollHeight, bodyClient: body.clientHeight, bodyScroll: body.scrollHeight };
   });
-  expect(cockpitMetrics.header.height).toBeLessThanOrEqual(cockpitMetrics.center.height * 0.45 + 2);
+  expect(cockpitMetrics.header.height).toBeLessThanOrEqual(cockpitMetrics.center.height * 0.32 + 2);
   expect(cockpitMetrics.headerScroll).toBeGreaterThan(cockpitMetrics.headerClient);
   expect(cockpitMetrics.body.height).toBeGreaterThanOrEqual(200);
   expect(cockpitMetrics.bodyScroll).toBeGreaterThan(cockpitMetrics.bodyClient);
@@ -357,21 +596,18 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   expect(cockpitMetrics.center.bottom).toBeLessThanOrEqual(cockpitMetrics.viewport.height + 1);
   expect(cockpitMetrics.header.right).toBeLessThanOrEqual(cockpitMetrics.viewport.width + 1);
 
-  await header.focus();
-  const headerBefore = await header.evaluate((element) => element.scrollTop);
-  await page.keyboard.press('PageDown');
-  await expect.poll(() => header.evaluate((element) => element.scrollTop)).toBeGreaterThan(headerBefore);
+  await pageDownHeader(page, header);
   await header.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(header.getByText(graphLastMarker)).toBeVisible();
   const overview = page.getByTestId('facet-overview');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.waitForTimeout(300);
   await header.evaluate((element) => { element.scrollTop = 137; });
   const settledHeaderScroll = await header.evaluate((element) => element.scrollTop);
   await overview.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(overview.getByText('Parent and related work')).toBeVisible();
   expect(await header.evaluate((element) => element.scrollTop)).toBe(settledHeaderScroll);
   await header.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect(header.getByText(graphLastMarker)).toBeInViewport({ ratio: 1 });
   await screenshot(page, testInfo, 'cockpit-overview-expanded-900x700.png');
 
   const openSession = overview.getByRole('link', { name: 'Open executor session status and conversation', exact: true });
@@ -414,7 +650,7 @@ test('constrained shared Cockpit keeps exact conversation context and independen
     const rect = (element: HTMLElement) => { const value = element.getBoundingClientRect(); return { top: value.top, bottom: value.bottom, left: value.left, right: value.right, width: value.width, height: value.height }; };
     return { viewport: { width: innerWidth, height: innerHeight }, route: rect(route), header: rect(head), transcript: rect(transcript), routeClient: route.clientHeight, routeScroll: route.scrollHeight, headerClient: head.clientHeight, headerScroll: head.scrollHeight, transcriptClient: transcript.clientHeight, transcriptScroll: transcript.scrollHeight };
   });
-  expect(sessionMetrics.header.height).toBeLessThanOrEqual(sessionMetrics.route.height * 0.45 + 2);
+  expect(sessionMetrics.header.height).toBeLessThanOrEqual(sessionMetrics.route.height * 0.21 + 2);
   expect(sessionMetrics.headerScroll).toBeGreaterThan(sessionMetrics.headerClient);
   expect(sessionMetrics.transcript.height).toBeGreaterThanOrEqual(160);
   expect(sessionMetrics.transcriptScroll).toBeGreaterThan(sessionMetrics.transcriptClient);
@@ -453,16 +689,14 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await analystComposer.focus();
   await expect(analystComposer).toBeFocused();
 
-  await sessionHeader.focus();
-  const sessionHeaderBefore = await sessionHeader.evaluate((element) => element.scrollTop);
-  await page.keyboard.press('PageDown');
-  await expect.poll(() => sessionHeader.evaluate((element) => element.scrollTop)).toBeGreaterThan(sessionHeaderBefore);
+  await pageDownHeader(page, sessionHeader);
   await sessionHeader.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(sessionHeader.getByText(graphLastMarker)).toBeVisible();
   await rounds.evaluate((element) => { element.scrollTop = 0; });
   await expect(firstTranscriptMessage).toBeVisible();
   await rounds.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(session.getByText(transcriptLastMarker)).toBeVisible();
+  await expect(sessionHeader.getByText(graphLastMarker)).toBeInViewport({ ratio: 1 });
   await screenshot(page, testInfo, 'cockpit-conversation-expanded-900x700.png');
 
   const otherParticipant = participantRail.getByRole('button', { name: /View status and conversation/ }).filter({ hasText: otherSessionId });
