@@ -60,15 +60,7 @@ async function main() {
           start: { line: finding.location.row, column: finding.location.column },
           end: { line: finding.end_location.row, column: finding.end_location.column },
         })),
-        coverage: request.paths.files.map((file) => ({
-          file,
-          status: analysis.selectedFiles.includes(file)
-            ? analysis.disposition === 'analysis_failed'
-              ? 'parse-or-execution-failed'
-              : 'analyzed'
-            : 'ignored',
-          detail: null,
-        })),
+        coverage: analysis.coverage,
         limitations: [
           'Ruff file selection and check are separate observations; sources may change between them.',
           'Native configured rule suppressions/exclusions remain policy, not exhaustive unsuppressed checking.',

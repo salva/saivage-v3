@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createAnalystOperationSurface } from '../../src/application/analyst-operation-surface.js';
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { invokeTool } from '../../src/tools/invocation.js';
@@ -101,6 +101,72 @@ try {
     assert(toolResult.artifacts.every((artifact) => artifact.path.startsWith('work:///quality/')));
     assert.equal(readCardExecutions(root, 'project').length, rows.length, 'global tool must not append card execution history');
     assert.deepEqual(readFileSync(join(root, 'fixtures', filename)), before);
+  }
+  const excludeClean = 'fixtures/exclude-clean.toml';
+  writeFileSync(join(root, excludeClean), 'exclude = ["clean.py"]\n[lint]\nselect = ["F"]\n');
+  const clean = realpathSync(join(root, 'fixtures/clean.py'));
+  const failure = 'parse-or-execution-failed';
+  for (const { nativeConfig, extra, rule } of [
+    { nativeConfig: 'fixtures/bad-ruff.toml', extra: null, rule: null },
+    { nativeConfig: excludeClean, extra: null, rule: null },
+    { nativeConfig: excludeClean, extra: 'fixtures/defect.py', rule: 'F821' },
+    { nativeConfig: excludeClean, extra: 'fixtures/parse.py', rule: 'invalid-syntax' },
+  ]) {
+    const execution = compileActionExecution({
+      action: 'code-quality.python.ruff', contract_version: 1, inputs: {},
+      config: {
+        cwd: 'fixtures', native_config: nativeConfig, exclusions: [],
+        source_paths: extra ? ['fixtures/clean.py', extra] : ['fixtures/clean.py'],
+        ruff_binary: join(resolve(tools), 'venv/bin/ruff'), timeout_ms: 30000, terminate_grace_ms: 100,
+      },
+    }, workflows.operations, 'node');
+    const { invocationId, result } = await invoke(execution);
+    assert.equal(result.outcome, 'analysis_failed');
+    assert.equal(result.values.coverage_complete, false);
+    assert.equal(result.values.analyzed_files, rule === 'F821' ? 1 : 0);
+    const artifact = (name: string) =>
+      JSON.parse(readFileSync(join(root, '.saivage/work/quality', invocationId, name), 'utf8'));
+    const metadata = artifact('metadata.json');
+    const observations = artifact('native.json').complete_helper_result;
+    const badConfig = nativeConfig !== excludeClean;
+    const selected = extra ? realpathSync(join(root, extra)) : null;
+    assert.equal(metadata.invocation, invocationId);
+    assert.equal(metadata.outcome, 'analysis_failed');
+    assert.equal(metadata.coverage_complete, false);
+    assert.deepEqual(metadata.skipped, []);
+    assert.match(metadata.diagnostic, /\S/);
+    assert.deepEqual(metadata.coverage, [
+      { file: clean, status: badConfig ? failure : 'ignored', detail: null },
+      ...(selected ? [{ file: selected, status: rule === 'F821' ? 'analyzed' : failure, detail: null }] : []),
+    ]);
+    assert.equal(observations.length, badConfig ? 2 : 3);
+    assert.deepEqual(observations[0].args, ['--version']);
+    const selection = observations[1];
+    assert(selection.args.includes('--show-files'));
+    if (badConfig) {
+      assert.match(metadata.diagnostic, /Native file selection failed/);
+      assert.notEqual(selection.exit_code, 0);
+      assert.match(selection.stderr, /\S/);
+      assert.equal(result.values.finding_count, 0);
+      continue;
+    }
+    assert.equal(selection.exit_code, 0);
+    assert.deepEqual(selection.stdout.split(/\r?\n/u).filter(Boolean), selected ? [selected] : []);
+    const check = observations[2];
+    assert(check.args.includes('--output-format'));
+    assert.equal(check.exit_code, selected ? 1 : 0);
+    const diagnostics = JSON.parse(check.stdout);
+    assert.equal(result.values.finding_count, diagnostics.length);
+    if (!selected) {
+      assert.deepEqual(diagnostics, []);
+      continue;
+    }
+    assert(diagnostics.some((item: { filename: string; code: string }) =>
+      item.filename === selected && item.code === rule));
+    const findings = artifact('findings.json');
+    assert.equal(findings.length, diagnostics.length);
+    assert(findings.some((item: { file: string; rule: string }) =>
+      item.file === selected && item.rule === rule));
   }
   writeFileSync(join(root, 'fixtures/unsupported.txt'), 'This is not JavaScript.');
   const compileJavaScript = (scope: { source_paths: string[]; exclusions: string[]; native_config?: string }) =>

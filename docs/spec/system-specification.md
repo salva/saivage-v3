@@ -631,6 +631,12 @@ owner, use preprovisioned exact native pins, and are absent from default workflo
 Findings are analysis evidence, not workflow/product acceptance; incomplete coverage
 or native/configuration failure is never clean. See [quality configuration](../reference/configuration.md#quality-actions).
 
+For Ruff, failed file discovery establishes no coverage. Only a successful,
+validated `--show-files` result can identify omitted files as `ignored`.
+If Ruff validly checks some intended files but omits others, the checked files
+count as `analyzed` and their findings remain available. The action still returns
+`analysis_failed` with `coverage_complete: false`.
+
 A node whose compiled action declares output may set `output_record: check-report.md`, naming one declared
 nonbootstrap own-card record required by that node as `continue/updated`. Agent
 nodes, no-output actions and hooks cannot select it. Compiled declarations select

@@ -702,6 +702,14 @@ uncertainty reaches the existing fatal boundary; no child-side publication proto
 registry or cleanup is added. Returned-text report bytes remain private until normal
 NodeExecution output acceptance. Native tool grants are not implied by registration.
 
+For both the Python action and its bound tool, the host applies exclusions
+before handing the intended files to Ruff. `analyzeRuff` derives per-file rows
+from native discovery and check results, not from the aggregate outcome.
+The packaged helper passes those rows through. `quality-operations.ts` checks
+that each intended file appears exactly once and no other file appears, then
+evaluates completeness with the host's separate skip list. It counts `analyzed`
+rows for `analyzed_files` even when an `ignored` row makes the operation fail.
+
 `operation-contract.ts` explicitly compiles builtins or declared plugins with
 qualified identity/contract version and reserved namespace checks. It is not a
 dynamic plugin service. The shared schema-level operation identity owns the same

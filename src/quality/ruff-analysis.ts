@@ -38,6 +38,18 @@ interface NativeObservation {
   stderr: string;
 }
 
+function ruffCoverage(
+  intended: readonly string[],
+  selected: readonly string[] | null,
+  checkedStatus: 'analyzed' | 'parse-or-execution-failed',
+) {
+  return intended.map((file) => ({
+    file,
+    status: selected !== null && !selected.includes(file) ? ('ignored' as const) : checkedStatus,
+    detail: null,
+  }));
+}
+
 /** Native children run inside the single managed helper's process group, never detached. */
 export function analyzeRuff(args: {
   config: RuffConfig;
@@ -47,7 +59,7 @@ export function analyzeRuff(args: {
   files: readonly string[];
 }): {
   observations: NativeObservation[];
-  selectedFiles: string[];
+  coverage: ReturnType<typeof ruffCoverage>;
   findings: z.infer<typeof diagnostics>;
   disposition: 'clean' | 'findings' | 'analysis_failed';
   diagnostic: string | null;
@@ -85,7 +97,7 @@ export function analyzeRuff(args: {
   if (args.files.length === 0)
     return {
       observations,
-      selectedFiles: [],
+      coverage: [],
       findings: [],
       disposition: 'analysis_failed',
       diagnostic: 'No supported source files selected.',
@@ -103,7 +115,7 @@ export function analyzeRuff(args: {
   if (selection.exit_code !== 0)
     return {
       observations,
-      selectedFiles: [],
+      coverage: ruffCoverage(args.files, null, 'parse-or-execution-failed'),
       findings: [],
       disposition: 'analysis_failed',
       diagnostic: 'Native file selection failed; no scan coverage established.',
@@ -122,11 +134,11 @@ export function analyzeRuff(args: {
       selectedFiles,
       args.files,
     );
-    return { observations, selectedFiles, ...interpreted };
+    return { observations, ...interpreted };
   } catch (error) {
     return {
       observations,
-      selectedFiles,
+      coverage: ruffCoverage(args.files, selectedFiles, 'parse-or-execution-failed'),
       findings: [],
       disposition: 'analysis_failed',
       diagnostic: `Native Ruff result could not be validated: ${error instanceof Error ? error.message : String(error)}`,
@@ -142,6 +154,7 @@ export function interpretRuffResult(
 ) {
   if (exitCode !== 0 && exitCode !== 1)
     return {
+      coverage: ruffCoverage(intended, selected, 'parse-or-execution-failed'),
       findings: [],
       disposition: 'analysis_failed' as const,
       diagnostic: `Native Ruff execution/configuration failed (exit${exitCode}).`,
@@ -151,16 +164,17 @@ export function interpretRuffResult(
     throw new Error('Ruff diagnostic names a file outside its native selection.');
   if (exitCode === 0 && findings.some((finding) => finding.severity === 'error'))
     throw new Error('Ruff success exit contradicts error diagnostics.');
-  const complete =
-    selected.length > 0 &&
-    intended.length === selected.length &&
-    new Set(selected).size === selected.length &&
-    intended.every((file) => selected.includes(file));
-  const failed =
-    !complete ||
+  const checkFailed =
     findings.some((finding) => finding.code === 'invalid-syntax') ||
     (exitCode === 1 && findings.length === 0);
+  const coverage = ruffCoverage(
+    intended,
+    selected,
+    checkFailed ? 'parse-or-execution-failed' : 'analyzed',
+  );
+  const failed = coverage.length === 0 || coverage.some((row) => row.status !== 'analyzed');
   return {
+    coverage,
     findings,
     disposition: failed
       ? ('analysis_failed' as const)

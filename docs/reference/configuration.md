@@ -205,6 +205,24 @@ No projectService, injected programs or syntax-only fallback. Missing/suppressed
 observation or mixed typed/untyped scope fails. Inline suppressions remain disclosed
 policy; lint is not `tsc` or complete correctness.
 
+For Python, compare `skipped` and `coverage` in `metadata.json`. The host
+applies `exclusions` before invoking Ruff. Paths skipped by that rule appear in `skipped`
+as `excluded`, not in Ruff coverage, and do not by themselves make a nonempty
+analysis incomplete. Other host skips do. For each file sent to Ruff:
+
+- If `--show-files` exits nonzero, every file gets `parse-or-execution-failed`.
+  The JSON check does not run.
+- A successful, validated file list gives `ignored` to each file it omits,
+  even if the list is empty. Selection alone earns no coverage.
+- A valid JSON check without syntax failures gives `analyzed` to the selected
+  files. A failed or unusable check result gives all selected files
+  `parse-or-execution-failed`; omitted files stay `ignored`.
+
+For example, if Ruff ignores one file and validly checks the other, `analyzed_files`
+is 1 and any findings remain available, but `coverage_complete` is false and the
+outcome is `analysis_failed`. Discovery and checking are separate observations;
+sources can change between them.
+
 One managed helper owns metadata/analyzer children. Node compile cache is disabled;
 ESLint uses fix:false/cache:false and an invocation-owned unused cache location;
 Ruff forces no-fix/no-fix-only/no-cache/force-exclude. Host publication selects exact

@@ -98,7 +98,15 @@ function ruffEvidence() {
   assert.equal(defect.disposition, 'findings');
   for (const code of ['F821', 'B006']) assert(defect.findings.some((finding) => finding.code === code), code);
   assert.equal(run('parse.py').disposition, 'analysis_failed');
-  assert.equal(run('clean.py', 'bad-ruff.toml').disposition, 'analysis_failed');
+  const bad = run('clean.py', 'bad-ruff.toml');
+  assert.equal(bad.disposition, 'analysis_failed');
+  assert.deepEqual(bad.coverage, [
+    { file: join(cwd, 'clean.py'), status: 'parse-or-execution-failed', detail: null },
+  ]);
+  assert.deepEqual(bad.findings, []);
+  const selection = bad.observations.at(-1)!;
+  assert(selection.args.includes('--show-files'));
+  assert.notEqual(selection.exit_code, 0);
   assert.equal(run('fixable.py').disposition, 'findings');
   assert.deepEqual(names.map((name) => readFileSync(join(cwd, name))), before);
 }
