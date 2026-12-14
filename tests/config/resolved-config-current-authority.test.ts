@@ -7,7 +7,7 @@ import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { specializedCardTypes } from '../helpers/specialized-config.js';
 import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema, saivageConfigSchema } from '../../src/schemas/index.js';
-import type { ConfigMutation } from '../../src/config/resolved-config-authority.js';
+import type { ReconfigureParams } from '../../src/config/index.js';
 import * as YAML from 'yaml';
 
 const roots:string[]=[];afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true});});
@@ -27,7 +27,7 @@ describe('restart-only resolved configuration authority',()=>{
     const current = authority.loadEffective();
     expect(current.workflows.analyst.model.reasoningEffort).toBe(reasoning_effort);
     expect(Object.isFrozen(current.workflows.analyst.model)).toBe(true);
-    expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'selected' }))
+    expect(authority.applyChange({ action: 'set_agent_model_route', agent: 'analyst', model_route: 'selected' }))
       .toMatchObject({ success: true, requires_restart: true });
     expect(current.workflows.analyst.modelRoute).toBe('analyst');
     expect(authority.loadEffective().workflows.analyst.model.reasoningEffort).toBe(reasoning_effort);
@@ -53,7 +53,7 @@ describe('restart-only resolved configuration authority',()=>{
     const authority = createTestConfigAuthority(root());
     writeFileSync(authority.path, source);
     expect(() => authority.loadEffective()).toThrow(failure);
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 }))
       .toEqual({ success: false, fieldPath: '/', message: expect.stringMatching(failure) });
     expect(readFileSync(authority.path, 'utf8')).toBe(source);
   });
@@ -101,7 +101,7 @@ describe('restart-only resolved configuration authority',()=>{
     const before = readFileSync(authority.path);
     const message = 'Configuration validation failed: providers: invalid_type.';
     expect(() => authority.loadEffective()).toThrow(message);
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 }))
       .toEqual({ success: false, fieldPath: 'providers', message });
     expect(readFileSync(authority.path)).toEqual(before);
   });
@@ -179,7 +179,7 @@ describe('restart-only resolved configuration authority',()=>{
   it('preserves explicit nested model-equivalence arrays exactly',()=>{const config=structuredClone(TEST_SAIVAGE_CONFIG);config.models.equivalents=[['base-model','equivalent-model'],['other-model']];const effective=createTestConfigAuthority(root(),{config}).loadEffective();expect(effective.config.models.equivalents).toEqual([['base-model','equivalent-model'],['other-model']]);});
   it('rejects a legacy string-valued model-equivalence mapping at the selected YAML boundary',()=>{const config={...structuredClone(TEST_SAIVAGE_CONFIG),models:{...structuredClone(TEST_SAIVAGE_CONFIG.models),equivalents:{'base-model':'equivalent-model'}}};const authority=createTestConfigAuthority(root(),{config});expect(()=>authority.loadEffective()).toThrow(/Configuration validation failed: models\/equivalents:/);});
   it('rejects a complete model-equivalence mapping when one member was formerly discarded',()=>{const config={...structuredClone(TEST_SAIVAGE_CONFIG),models:{...structuredClone(TEST_SAIVAGE_CONFIG.models),equivalents:{'base-model':['equivalent-model'],malformed:7}}};const authority=createTestConfigAuthority(root(),{config});expect(()=>authority.loadEffective()).toThrow(/Configuration validation failed: models\/equivalents:/);});
-  it('validates the complete candidate before replacement and never mutates the current compiled artifact',()=>{const projectRoot=root();const authority=createTestConfigAuthority(projectRoot);const current=authority.loadEffective();const result=authority.applyChange({kind:'set_agent_model_route',agent:'analyst',modelRoute:'executor'});expect(result).toMatchObject({success:true,requires_restart:true});expect(current.workflows.analyst.modelRoute).toBe('analyst');expect(authority.loadEffective().workflows.analyst.modelRoute).toBe('executor');expect(current.workflows).not.toBe(authority.loadEffective().workflows);});
+  it('validates the complete candidate before replacement and never mutates the current compiled artifact',()=>{const projectRoot=root();const authority=createTestConfigAuthority(projectRoot);const current=authority.loadEffective();const result=authority.applyChange({action:'set_agent_model_route',agent:'analyst',model_route:'executor'});expect(result).toMatchObject({success:true,requires_restart:true});expect(current.workflows.analyst.modelRoute).toBe('analyst');expect(authority.loadEffective().workflows.analyst.modelRoute).toBe('executor');expect(current.workflows).not.toBe(authority.loadEffective().workflows);});
   it('corrects a schema-valid compiler-only current error while ordinary reads still reject it', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.agents.analyst!.model_route = 'missing-route';
@@ -187,7 +187,7 @@ describe('restart-only resolved configuration authority',()=>{
     expect(effectiveSaivageConfigSchema.safeParse(config).success).toBe(true);
     const authority = createTestConfigAuthority(root(), { config });
     expect(() => authority.loadEffective()).toThrow(new Error(missingRouteMessage));
-    expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'executor' }))
+    expect(authority.applyChange({ action: 'set_agent_model_route', agent: 'analyst', model_route: 'executor' }))
       .toMatchObject({ success: true, requires_restart: true, config: { agents: { analyst: { model_route: 'executor' } } } });
     expect(YAML.parse(readFileSync(authority.path, 'utf8')).agents.analyst.model_route).toBe('executor');
     expect(authority.loadEffective().workflows.analyst.modelRoute).toBe('executor');
@@ -201,7 +201,7 @@ describe('restart-only resolved configuration authority',()=>{
     const authority = createTestConfigAuthority(root(), { config });
     const before = readFileSync(authority.path);
     expect(() => authority.loadEffective()).toThrow(new Error(missingRouteMessage));
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 }))
       .toEqual({ success: false, fieldPath: '/', message: missingRouteMessage });
     expect(readFileSync(authority.path)).toEqual(before);
   });
@@ -229,7 +229,7 @@ describe('restart-only resolved configuration authority',()=>{
     const before = readFileSync(authority.path);
     const message = 'Configuration workflow compilation failed.';
     expect(() => authority.loadEffective()).toThrow(new Error(message));
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 }))
       .toEqual({ success: false, fieldPath: '/', message });
     expect(readFileSync(authority.path)).toEqual(before);
   });
@@ -239,7 +239,7 @@ describe('restart-only resolved configuration authority',()=>{
     config.server.port = -1;
     const authority = createTestConfigAuthority(root(), { config });
     const before = readFileSync(authority.path);
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 }))
       .toMatchObject({ success: false, fieldPath: 'server/port', message: expect.stringContaining('Configuration validation failed: server/port:') });
     expect(readFileSync(authority.path)).toEqual(before);
   });
@@ -247,16 +247,16 @@ describe('restart-only resolved configuration authority',()=>{
   it('rejects a schema-invalid edited candidate without replacement', () => {
     const authority = createTestConfigAuthority(root());
     const before = readFileSync(authority.path);
-    expect(authority.applyChange({ kind: 'set_server_setting', key: 'port', value: -1 }))
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: -1 }))
       .toEqual({ success: false, fieldPath: 'server/port', message: 'Configuration validation failed: server/port: too_small.' });
     expect(readFileSync(authority.path)).toEqual(before);
   });
 
-  it.each<[ConfigMutation, string, string]>([
-    [{ kind: 'set_agent_model_route', agent: 'missing', modelRoute: 'executor' }, 'agents/missing', "Unknown agent 'missing'."],
-    [{ kind: 'set_agent_model_route', agent: 'analyst', modelRoute: 'missing-route' }, 'models/routes/missing-route', "Unknown model route 'missing-route'."],
-    [{ kind: 'set_model_failover', forModel: 'missing-model', orderedFailoverModels: [] }, 'models/failover/missing-model', "Unknown model 'missing-model'."],
-    [{ kind: 'set_model_failover', forModel: 'test-model', orderedFailoverModels: ['missing-target'] }, 'models/failover/test-model', "Unknown failover model 'missing-target'."],
+  it.each<[ReconfigureParams, string, string]>([
+    [{ action: 'set_agent_model_route', agent: 'missing', model_route: 'executor' }, 'agents/missing', "Unknown agent 'missing'."],
+    [{ action: 'set_agent_model_route', agent: 'analyst', model_route: 'missing-route' }, 'models/routes/missing-route', "Unknown model route 'missing-route'."],
+    [{ action: 'set_model_failover', for_model: 'missing-model', ordered_failover_models: [] }, 'models/failover/missing-model', "Unknown model 'missing-model'."],
+    [{ action: 'set_model_failover', for_model: 'test-model', ordered_failover_models: ['missing-target'] }, 'models/failover/test-model', "Unknown failover model 'missing-target'."],
   ])('denies unsupported membership without publication: %j', (mutation, fieldPath, message) => {
     const authority = createTestConfigAuthority(root());
     const before = readFileSync(authority.path);
@@ -275,7 +275,7 @@ describe('restart-only resolved configuration authority',()=>{
       "Environment variable 'UNSET_KEY' is not set.",
       "Environment variable 'UNSET_HOST' is not set.",
     ]);
-    const result = authority.applyChange({ kind: 'set_server_setting', key: 'host', value: '127.0.0.1' });
+    const result = authority.applyChange({ action: 'set_server_setting', key: 'host', value: '127.0.0.1' });
     expect(result.success).toBe(true);
     if (!result.success) throw new Error(result.message);
     expect(result.warnings).toEqual(["Environment variable 'UNSET_KEY' is not set."]);

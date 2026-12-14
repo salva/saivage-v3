@@ -47,7 +47,7 @@ describe('compiled Debug graph projection', () => {
       expect(before.global_agents.find(agent => agent.agent_name === 'oversight')!.model.reasoning_effort).toBe('low');
       const planner = (projection: typeof before) => agentExecution(projection.graphs.find(g => g.card_type === 'project')!.nodes.find(n => n.node_id === 'plan')!).model;
       expect(planner(before)).not.toHaveProperty('reasoning_effort');
-      expect(authority.applyChange({ kind: 'set_agent_model_route', agent: 'planner', modelRoute: 'executor' })).toMatchObject({ success: true, requires_restart: true });
+      expect(authority.applyChange({ action: 'set_agent_model_route', agent: 'planner', model_route: 'executor' })).toMatchObject({ success: true, requires_restart: true });
       expect(projectCompiledGraphs(startup)).toEqual(before);
       expect(agentExecution(before.graphs.find((graph) => graph.card_type === 'project')!.nodes.find((node) => node.execution.kind === 'agent' && node.execution.agent_name === 'planner')!).model.route).toBe('planner');
       expect(before.global_agents.map(({agent_name})=>agent_name)).toEqual(['analyst','oversight']);

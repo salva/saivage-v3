@@ -337,10 +337,17 @@ omitted `card_types` to the complete registry-default classic-typed map (no per-
 required effective map and calls `compileProjectWorkflows`. Deleted selectors and
 old model shapes fail, not normalize. The same decoder serves mutation
 preconditions without compiling current graphs; a correcting candidate is fully
-compiled before replacement. Reconfigure publishes next-start YAML and returns
-`requires_restart:true`, never installs it into this process. Load warnings are
+compiled before replacement. Load warnings are
 immutable advisory strings without environment values; boot/offline CLI own stderr output, REST its
 warning array, without diagnostic reload or probes.
+
+The audited Analyst `reconfigure` tool passes the parsed `ReconfigureParams`
+from `src/config/reconfigure-contract.ts` unchanged through
+`AnalystConfigMutationService.apply` to `ResolvedConfigAuthority.applyChange`.
+The authority publishes YAML for the next start without changing live bindings.
+On success, the service builds the public receipt explicitly from `applied:true`,
+`requires_restart:true`, the requested `action` and its specific input fields.
+The candidate's effective configuration and warnings stay internal.
 
 Compilation has no credentials, network, MCP, process or generated-state effects.
 It resolves named agents/tool references/model order, records/globs/gates,

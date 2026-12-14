@@ -3,6 +3,7 @@ import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isSeq } from 'yaml';
 import { z } from 'zod';
 
 import { AnalystRuntime, AnalystSession, AnalystTurnBusyError } from '../../src/runtime/actors/analyst-session.js';
@@ -23,7 +24,8 @@ import { scriptedAdmissionProvider, testCompactionPolicy, unusedMcpToolInvocatio
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { canonicalJson, parseActivationOpenPayload } from '../../src/schemas/index.js';
-import { PublicationOutcomeUnknownError, type ApplicationFatalPort, type RestartCapability } from '../../src/contracts/index.js';
+import { AnalystInterventionNotReadyError, PublicationOutcomeUnknownError, type ApplicationFatalPort, type RestartCapability } from '../../src/contracts/index.js';
+import type { ReconfigureParams } from '../../src/config/index.js';
 import { globalAgentConversationVersionFile } from '../../src/persistence/layout.js';
 import { deterministicRoundId } from '../../src/schemas/round-id-server.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
@@ -121,32 +123,29 @@ function analyst(
 }
 
 describe('Analyst parsed tool invocation', () => {
-  it.each([
-    ['show_config', 'syntax'],
-    ['reconfigure', 'schema'],
-    ['reconfigure', 'compilation'],
-  ] as const)(
-    'settles the real %s selected-config %s failure without source content',
-    async (name, stage) => {
-      const args = name === 'show_config' ? {} : { action: 'set_server_setting', key: 'port', value: 8181 };
+  describe('selected configuration', () => {
+    async function invoke(
+      name: 'show_config' | 'reconfigure',
+      args: object,
+      config: unknown,
+      assertReady: () => void = () => {},
+    ) {
       const test = analyst(JSON.stringify(args), async () => { throw new Error('Demo must not run'); }, {
         requestedToolName: name,
       });
-      const config = structuredClone(TEST_SAIVAGE_CONFIG);
-      if (stage === 'compilation') config.agents.analyst!.model_route = 'inert-history-missing-route';
-      const configAuthority = createTestConfigAuthority(test.projectRoot, {
-        config: stage === 'compilation' ? config : {
-          ...config,
-          providers: { 'inert-history-provider': { apiKey: { 'inert-history-key': 'inert-history-value' } } },
-        },
-      });
-      if (name === 'show_config') {
-        writeFileSync(configAuthority.path, 'providers: {test: {apiKey: inert-history-value, apiKey: inert-history-value}}\n');
-      }
+      const configAuthority = createTestConfigAuthority(test.projectRoot, { config });
+      if (typeof config === 'string') writeFileSync(configAuthority.path, config);
       const before = readFileSync(configAuthority.path);
       const notUsed = (): never => { throw new Error('Unexpected card/runtime effect'); };
       const processes = createTestProcessRunner(test.projectRoot);
-      const readiness = jest.fn();
+      const readiness = jest.fn(assertReady);
+      const analystMutations = createAnalystMutationServices({
+        author: { kind: 'agent', agent: 'analyst' },
+        authority: { anchorCardId: null, tools: test.cardStore.workflows.analyst.tools },
+        store: test.cardStore,
+        configAuthority, notifyCard: notUsed, submitNotification: notUsed, cancelCard: notUsed,
+      });
+      const apply = jest.spyOn(analystMutations.config, 'apply');
       const binder = analystMiscToolBinders.find(tool => tool.name === name)!;
       const definition = binder.bind({
         cardTypeVocabulary: test.cardStore.workflows.cardTypeVocabulary,
@@ -167,12 +166,7 @@ describe('Analyst parsed tool invocation', () => {
         restartCapability: { available: false },
         eventQueries: new EventQueryService(test.projectRoot),
         captureExecutingLlmSnapshots: notUsed,
-        analystMutations: createAnalystMutationServices({
-          author: { kind: 'agent', agent: 'analyst' },
-          authority: { anchorCardId: null, tools: test.cardStore.workflows.analyst.tools },
-          store: test.cardStore,
-          configAuthority, notifyCard: notUsed, submitNotification: notUsed, cancelCard: notUsed,
-        }),
+        analystMutations,
       });
       test.setSurface({ agentName: 'analyst', tools: new Map([[name, definition]]), providers: [{ providerName: 'test', tools: [definition] }] });
       const response = await test.runtime.submit({ userContent: 'Try the selected operation once.' });
@@ -190,6 +184,87 @@ describe('Analyst parsed tool invocation', () => {
       expect(test.completeTurn.mock.calls[1]![0].providerConversation.messages.find(row => row.kind === 'tool_result'))
         .toMatchObject({ tool: name, content: result!.content });
       const audit = listControlActions(test.projectRoot);
+      return { settled, audit, readiness, apply, configAuthority, before };
+    }
+
+    function withFallbacks() {
+      const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      config.models.routes.executor!.candidates = ['test-model', 'fallback-a', 'fallback-z'];
+      return config;
+    }
+
+    it.each<[ReconfigureParams, string, string[], unknown]>([
+      [{ action: 'set_agent_model_route', agent: 'analyst', model_route: 'executor' },
+        'analyst', ['agents', 'analyst', 'model_route'], 'executor'],
+      [{ action: 'set_model_failover', for_model: 'test-model', ordered_failover_models: ['fallback-z', 'fallback-a'] },
+        'test-model', ['models', 'failover', 'test-model'], ['fallback-z', 'fallback-a']],
+      [{ action: 'set_server_setting', key: 'host', value: 'next.invalid' },
+        'host', ['server', 'host'], 'next.invalid'],
+      [{ action: 'set_server_setting', key: 'port', value: 8181 },
+        'port', ['server', 'port'], 8181],
+    ])('saves and audits %j once for next start', async (args, target, path, value) => {
+      const { settled, audit, readiness, apply, configAuthority } = await invoke('reconfigure', args, withFallbacks());
+      expect(readiness).toHaveBeenCalledTimes(1);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(settled).toEqual({ success: true, data: { applied: true, requires_restart: true, ...args } });
+      expect(audit).toEqual([{
+        id: expect.any(String), created_at: expect.any(String), actor: 'analyst', surface: 'web-chat',
+        action: `reconfigure.${args.action}`, safety_class: 'low', target_kind: 'config', target_id: target,
+        params_summary: canonicalJson(args), outcome: 'ok', outcome_summary: 'mutation applied',
+      }]);
+      const saved = configAuthority.readDocument().getIn(path);
+      expect(isSeq(saved) ? saved.toJSON() : saved).toEqual(value);
+    });
+
+    it('denies duplicate known failover targets at compilation without saving', async () => {
+      const args = { action: 'set_model_failover', for_model: 'test-model', ordered_failover_models: ['fallback-z', 'fallback-z'] };
+      const { settled, audit, readiness, apply, configAuthority, before } = await invoke('reconfigure', args, withFallbacks());
+      const action = 'reconfigure.set_model_failover';
+      const reason = 'Configuration workflow compilation failed.';
+      expect(readiness).toHaveBeenCalledTimes(1);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(settled).toEqual({
+        success: false, error: `Application denied ${action}: ${reason}.`,
+        data: { code: 'analyst_mutation_denied', action, reason },
+      });
+      expect(audit).toEqual([expect.objectContaining({
+        action, target_id: args.for_model, params_summary: canonicalJson(args), outcome: 'denied',
+        outcome_summary: `application admission denied: ${reason}`,
+      })]);
+      expect(readFileSync(configAuthority.path).equals(before)).toBe(true);
+    });
+
+    it('denies reconfiguration before apply when intervention is not ready', async () => {
+      const args = { action: 'set_server_setting', key: 'port', value: 8181 };
+      const error = new AnalystInterventionNotReadyError();
+      const { settled, audit, readiness, apply, configAuthority, before } = await invoke(
+        'reconfigure', args, withFallbacks(), () => { throw error; },
+      );
+      expect(readiness).toHaveBeenCalledTimes(1);
+      expect(apply).not.toHaveBeenCalled();
+      expect(settled).toEqual({ success: false, error: error.message, data: { code: 'intervention_not_ready' } });
+      expect(audit).toEqual([expect.objectContaining({
+        action: 'reconfigure.set_server_setting', target_id: 'port', params_summary: canonicalJson(args),
+        outcome: 'denied', outcome_summary: error.message,
+      })]);
+      expect(readFileSync(configAuthority.path).equals(before)).toBe(true);
+    });
+
+    it.each([
+      ['show_config', 'syntax'],
+      ['reconfigure', 'schema'],
+      ['reconfigure', 'compilation'],
+    ] as const)('settles the real %s selected-config %s failure without source content', async (name, stage) => {
+      const args = name === 'show_config' ? {} : { action: 'set_server_setting', key: 'port', value: 8181 };
+      const config = structuredClone(TEST_SAIVAGE_CONFIG);
+      if (stage === 'compilation') config.agents.analyst!.model_route = 'inert-history-missing-route';
+      const source = stage === 'syntax'
+        ? 'providers: {test: {apiKey: inert-history-value, apiKey: inert-history-value}}\n'
+        : stage === 'compilation' ? config : {
+          ...config,
+          providers: { 'inert-history-provider': { apiKey: { 'inert-history-key': 'inert-history-value' } } },
+        };
+      const { settled, audit, readiness, configAuthority, before } = await invoke(name, args, source);
       if (name === 'show_config') {
         expect(settled).toMatchObject({
           success: false, error: expect.stringMatching(/^Configuration YAML syntax invalid at line 1, column \d+\.$/),
@@ -211,9 +286,9 @@ describe('Analyst parsed tool invocation', () => {
         })]);
       }
       expect(JSON.stringify({ settled, audit })).not.toMatch(/inert-history-(provider|key|value|missing-route)/);
-      expect(readFileSync(configAuthority.path)).toEqual(before);
-    },
-  );
+      expect(readFileSync(configAuthority.path).equals(before)).toBe(true);
+    });
+  });
 
   it('settles real terminal-root Start refusal and continues the same Analyst turn', async () => {
     const test = analyst('{}', async () => { throw new Error('Demo must not run'); }, { requestedToolName: 'start_project' });

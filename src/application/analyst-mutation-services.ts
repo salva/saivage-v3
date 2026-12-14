@@ -1,7 +1,7 @@
 import type { CardService } from '../cards/store-api.js';
 import { PROJECT_CARD_ID, createCardNotification } from '../cards/store-api.js';
 import { canCancelCardStatus, canCreateChildInStatus } from '../cards/status-api.js';
-import type { ConfigMutation, ResolvedConfigAuthority } from '../config/index.js';
+import type { ReconfigureParams, ResolvedConfigAuthority } from '../config/index.js';
 import { projectNotificationSubmission } from './notification-result-projection.js';
 import {
   cardDepth,
@@ -48,7 +48,7 @@ interface AnalystCardMutationService {
 }
 
 interface AnalystConfigMutationService {
-  apply(mutation: ConfigMutation): AnalystMutationOutcome;
+  apply(mutation: ReconfigureParams): AnalystMutationOutcome;
 }
 
 interface AnalystNotificationMutationService {
@@ -258,31 +258,31 @@ class AnalystCardMutationImplementation implements AnalystCardMutationService {
 
 class AnalystConfigMutationImplementation implements AnalystConfigMutationService {
   constructor(private readonly authority: ResolvedConfigAuthority) {}
-  apply(mutation: ConfigMutation): AnalystMutationOutcome {
+  apply(mutation: ReconfigureParams): AnalystMutationOutcome {
     const result = this.authority.applyChange(mutation);
     if (!result.success) return denied(result.message);
-    switch (mutation.kind) {
+    switch (mutation.action) {
       case 'set_agent_model_route':
         return success({
           applied: true,
           requires_restart: true,
-          action: mutation.kind,
+          action: mutation.action,
           agent: mutation.agent,
-          model_route: mutation.modelRoute,
+          model_route: mutation.model_route,
         });
       case 'set_model_failover':
         return success({
           applied: true,
           requires_restart: true,
-          action: mutation.kind,
-          for_model: mutation.forModel,
-          ordered_failover_models: [...mutation.orderedFailoverModels],
+          action: mutation.action,
+          for_model: mutation.for_model,
+          ordered_failover_models: [...mutation.ordered_failover_models],
         });
       case 'set_server_setting':
         return success({
           applied: true,
           requires_restart: true,
-          action: mutation.kind,
+          action: mutation.action,
           key: mutation.key,
           value: mutation.value,
         });

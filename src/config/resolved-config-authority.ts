@@ -11,6 +11,7 @@ import {
 } from '../schemas/index.js';
 import { interpolateValue, type EnvironmentSource } from './env-interpolation.js';
 import { replaceConfigYaml } from './config-file.js';
+import type { ReconfigureParams } from './reconfigure-contract.js';
 import {
   compileProjectWorkflows,
   MissingAgentModelRouteError,
@@ -20,16 +21,6 @@ import {
 import { throwIfPublicationOutcomeUnknown } from '../contracts/index.js';
 import { decodeTextBuffer } from '../utils/index.js';
 import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from './system-templates/registry.js';
-
-export type ConfigMutation =
-  | { readonly kind: 'set_agent_model_route'; readonly agent: string; readonly modelRoute: string }
-  | {
-      readonly kind: 'set_model_failover';
-      readonly forModel: string;
-      readonly orderedFailoverModels: readonly string[];
-    }
-  | { readonly kind: 'set_server_setting'; readonly key: 'port'; readonly value: number }
-  | { readonly kind: 'set_server_setting'; readonly key: 'host'; readonly value: string };
 
 type ConfigMutationResult =
   | {
@@ -63,7 +54,7 @@ export interface ResolvedConfigAuthority {
     warnings: readonly string[];
   };
   loadEffectivePreview(maxSourceBytes: number, classifyText: boolean): ConfigPreview;
-  applyChange(mutation: ConfigMutation): ConfigMutationResult;
+  applyChange(mutation: ReconfigureParams): ConfigMutationResult;
 }
 
 function isRecord(value: unknown): value is RawConfig {
@@ -261,7 +252,7 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
     );
   }
 
-  applyChange(mutation: ConfigMutation): ConfigMutationResult {
+  applyChange(mutation: ReconfigureParams): ConfigMutationResult {
     try {
       const document = this.readDocument();
       const current = this.decodeDocument(document).config;
@@ -292,10 +283,10 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
 
   private applyMutation(
     document: ConfigDocument,
-    mutation: ConfigMutation,
+    mutation: ReconfigureParams,
     current: SaivageConfig,
   ): ConfigMutationResult | void {
-    switch (mutation.kind) {
+    switch (mutation.action) {
       case 'set_agent_model_route':
         if (!document.getIn(['agents', mutation.agent]))
           return {
@@ -303,13 +294,13 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
             fieldPath: `agents/${mutation.agent}`,
             message: `Unknown agent '${mutation.agent}'.`,
           };
-        if (!document.getIn(['models', 'routes', mutation.modelRoute]))
+        if (!document.getIn(['models', 'routes', mutation.model_route]))
           return {
             success: false,
-            fieldPath: `models/routes/${mutation.modelRoute}`,
-            message: `Unknown model route '${mutation.modelRoute}'.`,
+            fieldPath: `models/routes/${mutation.model_route}`,
+            message: `Unknown model route '${mutation.model_route}'.`,
           };
-        document.setIn(['agents', mutation.agent, 'model_route'], mutation.modelRoute);
+        document.setIn(['agents', mutation.agent, 'model_route'], mutation.model_route);
         return;
       case 'set_model_failover':
         {
@@ -325,23 +316,23 @@ class ResolvedConfigAuthorityImpl implements ResolvedConfigAuthority {
           }
           for (const group of current.models.equivalents)
             for (const model of group) models.add(model);
-          if (!models.has(mutation.forModel))
+          if (!models.has(mutation.for_model))
             return {
               success: false,
-              fieldPath: `models/failover/${mutation.forModel}`,
-              message: `Unknown model '${mutation.forModel}'.`,
+              fieldPath: `models/failover/${mutation.for_model}`,
+              message: `Unknown model '${mutation.for_model}'.`,
             };
-          for (const model of mutation.orderedFailoverModels)
+          for (const model of mutation.ordered_failover_models)
             if (!models.has(model))
               return {
                 success: false,
-                fieldPath: `models/failover/${mutation.forModel}`,
+                fieldPath: `models/failover/${mutation.for_model}`,
                 message: `Unknown failover model '${model}'.`,
               };
         }
         document.setIn(
-          ['models', 'failover', mutation.forModel],
-          [...mutation.orderedFailoverModels],
+          ['models', 'failover', mutation.for_model],
+          [...mutation.ordered_failover_models],
         );
         return;
       case 'set_server_setting':

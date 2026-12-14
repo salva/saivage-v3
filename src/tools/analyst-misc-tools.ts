@@ -13,7 +13,6 @@ import {
 import {
   reconfigureParamsSchema,
   type ReconfigureParams,
-  type ConfigMutation,
   projectEffectiveConfigForOutbound,
 } from '../config/index.js';
 import { toolSucceeded } from '../contracts/index.js';
@@ -66,40 +65,17 @@ async function reconfigure(
   const actionName = `reconfigure.${params.action}`;
   return runAuditedAnalystTool(
     ctx,
-    params as ReconfigureParams & Record<string, unknown>,
+    params,
     {
       action: actionName,
       safety_class: 'low',
       target_kind: 'config',
       getTargetId: () => targetId(params),
       lifecycle: { kind: 'intervention_ready', timing: 'immediate_before_mutation' },
-      mutate: (_prepared, input, mutation) => {
-        const change = reconfigureMutation(input);
-        return mutation.services.config.apply(change);
-      },
+      mutate: (_prepared, input, mutation) => mutation.services.config.apply(input),
     },
     signal,
   );
-}
-
-function reconfigureMutation(input: ReconfigureParams): ConfigMutation {
-  switch (input.action) {
-    case 'set_agent_model_route':
-      return { kind: 'set_agent_model_route', agent: input.agent, modelRoute: input.model_route };
-    case 'set_model_failover':
-      return {
-        kind: 'set_model_failover',
-        forModel: input.for_model,
-        orderedFailoverModels: input.ordered_failover_models,
-      };
-    case 'set_server_setting':
-      switch (input.key) {
-        case 'port':
-          return { kind: 'set_server_setting', key: input.key, value: input.value };
-        case 'host':
-          return { kind: 'set_server_setting', key: input.key, value: input.value };
-      }
-  }
 }
 
 function targetId(input: ReconfigureParams): string {

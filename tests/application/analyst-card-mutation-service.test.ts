@@ -302,10 +302,15 @@ describe('other Analyst mutation facets', () => {
   });
 
   it('calls the configuration authority exactly once through apply', () => {
-    const applyChange = jest.fn(() => ({ success: true, requires_restart: true }));
+    const applyChange = jest.fn((_command: typeof command) => ({ success: true, requires_restart: true }));
     const bundle = createAnalystMutationServices({ author: { kind: 'agent', agent: 'analyst' }, authority: { anchorCardId: null, tools: [] }, store: {} as CardService, configAuthority: { applyChange } as never, notifyCard: jest.fn((_id, notification: { id: string }) => ({ ok: true as const, notificationId: notification.id })), submitNotification: jest.fn() as never, cancelCard: jest.fn() as never });
-    expect(bundle.config.apply({ kind: 'set_server_setting', key: 'host', value: '127.0.0.1' })).toMatchObject({ kind: 'returned', success: true });
+    const command = { action: 'set_server_setting', key: 'host', value: '127.0.0.1', extra: 'inert' } as const;
+    expect(bundle.config.apply(command)).toEqual({
+      kind: 'returned', success: true,
+      data: { applied: true, requires_restart: true, action: 'set_server_setting', key: 'host', value: '127.0.0.1' },
+    });
     expect(applyChange).toHaveBeenCalledTimes(1);
+    expect(applyChange).toHaveBeenCalledWith(command);
   });
 
   it('relies on the notification owner result without a separate card read', async () => {

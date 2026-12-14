@@ -281,6 +281,7 @@ bundled template values are listed separately from defaults.
 | --- | --- |
 | YAML shape and defaults | [`saivageConfigSchema`](https://github.com/salva/saivage-v3/blob/HEAD/src/schemas/saivage-config.ts) |
 | Selected file, decode, effective type map and publication | [`ResolvedConfigAuthority`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/resolved-config-authority.ts) |
+| Supported Analyst `reconfigure` inputs | [`reconfigureParamsSchema` and `ReconfigureParams`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/reconfigure-contract.ts) |
 | Environment expansion/exceptions | [`interpolateValue`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/env-interpolation.ts) |
 | Cross-field semantics, prompts, graph, tool scope | [`compileProjectWorkflows`](https://github.com/salva/saivage-v3/blob/HEAD/src/runtime/card-process/card-process-config.ts) |
 | Candidate capabilities/model resolution | [`Provider`](https://github.com/salva/saivage-v3/blob/HEAD/src/agents/provider.ts), [capability merge](https://github.com/salva/saivage-v3/blob/HEAD/src/agents/provider-capabilities.ts) |
@@ -289,8 +290,8 @@ bundled template values are listed separately from defaults.
 
 Default path is `<project>/.saivage/saivage.yaml`. Ordinary string values expand
 `${ENV_VAR}` from the captured startup environment. Missing variables substitute
-empty strings and, after successful loading, produce advisory warnings without environment values
-without values. Keys are not expansion hosts. Record initializer `template` and
+empty strings and, after successful loading, produce advisory warnings without
+environment values. Keys are not expansion hosts. Record initializer `template` and
 action execution `config`/`inputs` and durable prompt `compaction_key` values remain
 literal. The latter exception applies to lifecycle entry, correction, record,
 direct/conditional route and pending-notification declarations, not arbitrary

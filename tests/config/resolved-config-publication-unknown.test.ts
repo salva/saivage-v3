@@ -24,7 +24,7 @@ describe('resolved config publication uncertainty', () => {
     const readDocument = jest.spyOn(Object.getPrototypeOf(authority), 'readDocument');
     let caught: unknown;
     try {
-      authority.applyChange({ kind: 'set_server_setting', key: 'port', value: 8181 });
+      authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 });
     } catch (error) {
       caught = error;
     }
