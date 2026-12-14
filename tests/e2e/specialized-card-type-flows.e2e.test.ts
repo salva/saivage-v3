@@ -1,4 +1,5 @@
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
+import { directSummarySource, notificationTextFor } from '../helpers/notification-presentation.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { cardHistoryFile } from '../../src/persistence/layout.js';
@@ -1088,7 +1089,7 @@ describe('specialized production card-type flows', () => {
         }));
         if (parentCalls === 2) {
           expect(childCalls).toBe(17); // Two record refusals, fourteen rearms, then exhaustion with no exchange.
-          expect(input.providerConversation.messages.some(({ content }) => content === direction)).toBe(true);
+          expect(input.providerConversation.messages.filter(({ role, content }) => role === 'user' && content === notificationTextFor(direction))).toHaveLength(1);
           counts.push(childCalls);
           expect(latestToolResult(input)).toMatchObject({ success: true, data: {
             card_id: childId, outcome: 'failed', result: { kind: 'runtime-failure' },
@@ -1132,7 +1133,7 @@ describe('specialized production card-type flows', () => {
       expect(invocation).toBeLessThanOrEqual(2);
       const messages = input.providerConversation.messages.map(({ content }) => content).join('\n');
       if (invocation === 2 && childCalls === 1) {
-        expect(messages).toContain(JSON.stringify(direction));
+        expect(input.preparedContext!.stableBlocks.find(block => block.id === parentBlockId)!.content).toContain(JSON.stringify(direction));
         expect(messages).toContain('Still missing the required terminal action.');
         expect(input.inputId).not.toBe(starts[0]!.inputId);
       }
@@ -1234,7 +1235,7 @@ describe('specialized production card-type flows', () => {
       expect(messages).toContain('External or domain effects may or may not have happened.');
       expect(messages).toContain('"outcome_unknown":true');
       expect(messages).toContain(JSON.stringify(direction));
-      expect(messages).toContain(notice);
+      expect(input.providerConversation.messages.filter(row => row.role === 'user' && row.content === notificationTextFor(notice))).toHaveLength(1);
       expect(messages).toContain(brief);
       if (childCalls === 1) {
         freshInputId = input.inputId;
@@ -1286,7 +1287,7 @@ describe('specialized production card-type flows', () => {
       expect(calls.filter(row => row.tool_call_id === 'historical-write')).toHaveLength(1);
       expect(calls.slice(1).map(row => row.tool)).toEqual(['read', 'write', 'emit_result']);
       for (const call of calls.slice(1)) expect(call.content).not.toContain('uncertain-target.txt');
-      expect(rows.filter(row => row.content === notice)).toHaveLength(1);
+      expect(rows.filter(row => row.content === notificationTextFor(notice))).toHaveLength(1);
       expect(run.cards.read(childId)!.pending_notifications).toEqual([]);
       expect(run.cards.read(childId)!.lifecycle.status).toBe('blocked');
       expect(run.cards.readRecordCurrent(childId, 'status.md')).toMatchObject({
@@ -2007,7 +2008,7 @@ else throw new Error('Unknown fixture mode');
       if (goalCalls === 2) return complete(tool('goal-review-admission','emit_result',{outcome:'admit_review',summary:'Assessment complete without unnecessary decomposition; ready for scoped independent review.'}));
       if (notification && [3, 4].includes(goalCalls)) {
         expect(input.preparedContext!.stableBlocks[1]!.id).toBe(`node-activation:${goalId}:handle-notifications`);
-        expect(input.providerConversation.messages.some(message => message.role === 'user' && message.content === notice)).toBe(true);
+        expect(input.providerConversation.messages.filter(message => message.role === 'user' && message.content === notificationTextFor(notice))).toHaveLength(1);
         if (goalCalls === 3) {
           const review = run.cards.readRecordCurrent(goalId, 'review.md');
           if (review.kind !== 'found' || !review.value.projection?.accepted) throw new Error('Missing initial goal verdict');
@@ -2603,7 +2604,7 @@ else throw new Error('Unknown fixture mode');
         if (reviewCalls <= 7) expect(plannerCalls).toBe(2); // Delivered advice is not an activation return.
         if (reviewCalls === 1)
           expect(input.providerConversation.messages.map(({ content }) => content)).toContain(
-            ownerDirection,
+            notificationTextFor(ownerDirection),
           );
         if (reviewCalls === 2)
           expect(latestToolResult(input)).toMatchObject({
@@ -3689,12 +3690,11 @@ else throw new Error('Unknown fixture mode');
     ]);
     assertRecordedNodeInstructions(run.root, nodeStarts);
     const executorRows = readConversation(run.root, `agent:executor:${childId}`).physicalRows;
-    expect(executorRows.filter((row) => row.content === notificationText)).toEqual([
+    const queued = executorRows.filter((row) => row.content === notificationTextFor(notificationText));
+    expect(queued).toEqual([
       expect.objectContaining({ role: 'user', kind: 'text' }),
     ]);
-    expect(
-      executorRows.find((row) => row.content === notificationText)?.instruction_origin,
-    ).toBeUndefined();
+    expect(queued[0]!.instruction_origin).toBeUndefined();
     const contexts = nodeStarts.slice(1).map(({ input }) => transitionRows(input).at(-1)!.content);
     expect(contexts.map((text) => text.match(/^Previous process node: ([^\n]+)/u)?.[1])).toEqual([
       'draft',
@@ -3908,7 +3908,14 @@ else throw new Error('Unknown fixture mode');
       .join('\n');
     const schemaForCorrection = process.states.get('node:schema')!;
     if (schemaForCorrection.kind !== 'node') throw new Error('missing schema correction owner');
-    expect(summarizedSource).toContain('Owner constraint: preserve the supplied field names.');
+    const delivered = notificationTextFor('Owner constraint: preserve the supplied field names.');
+    const notices = nodeInputs[0]!.input.providerConversation.messages.filter(
+      row => row.kind === 'text' && row.role === 'user' && row.content === delivered,
+    );
+    expect(notices).toHaveLength(1);
+    const notice = notices[0]!;
+    if (notice.kind !== 'text') throw new Error('Expected delivered data notice');
+    expect(summarizedSource).toContain(directSummarySource(notice));
     expect(summarizedSource).toContain(
       process.processPrompts.get(agentExecution(schemaForCorrection).correctionPrompt.promptId)!.text,
     );

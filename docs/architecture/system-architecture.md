@@ -1343,12 +1343,29 @@ continue and global agents do not use that gate. Resume opens that same Run fron
 
 ### Notifications and urgent joins
 
-Mailbox selection belongs to current card head. Only the compiled designated
-recipient delivers/removes selected UUIDs, append-before-remove; interruption can
-duplicate delivery. Normal enqueue acknowledges admission, never delivery. At
-recipient terminal arbitration, pending context receives a failed paired result/
-bodies/correction in one append before exact-ID removal. Nonrecipient DONE has a
-source-declared pending alternative to recipient in the same table; it performs
+The current card head selects the mailbox. Enqueue acknowledges admission, not
+delivery. Only the compiled designated recipient receives and removes notices.
+In `agent-executor.ts`, `notificationMessage` renders each body as one ordinary
+user message at entry, in ordinary and corrective continuations, on pending
+refusal and on stale reviewer refresh. The JSON text quotes the original body
+under a channel label, without attributing a sender or changing storage or receipts.
+
+`AgentExecutor` selects notices for any schema-valid recipient `emit_result`
+before `nodeContext.accept`, including nonterminal outcomes. After an initially
+empty selection, `node-execution.ts` can return `pendingNotifications` after
+awaiting native source preparation or verification. The executor then repeats
+selection for the same call. The `pending_notifications` failure establishes
+that notices were pending at rejection, not necessarily at submission. Each admitted re-arm for
+this reason appends the paired failure, ordered notices, correction and
+diagnostics in one continuation batch without claiming the result.
+
+Entry appends notices individually before any reviewer message and removes
+selected IDs before transition context. Continuations remove them in `afterAppend`.
+Both require known append success; interruption before exact-ID removal can
+duplicate delivery. Publication uncertainty forbids follow-up.
+
+Nonrecipient DONE has a source-declared pending alternative to the recipient
+in the same table; it performs
 normal acceptance before testing presence, without exposing the queue. BLOCKED,
 cancel/refusal/failure may clear undelivered context. Ordinary queries expose no
 queue count/IDs/membership; generic version changes may still reveal activity.

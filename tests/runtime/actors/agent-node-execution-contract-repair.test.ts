@@ -1,4 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { notificationTextFor, pendingNotificationFailure } from '../../helpers/notification-presentation.js';
+import type { ProviderVisibleUserContextMessage } from '../../../src/runtime/actors/conversation-session.js';
 import { z } from 'zod';
 
 import { NodeExecution as AgentNodeExecution } from '../../../src/runtime/actors/node-execution.js';
@@ -40,7 +42,7 @@ function harness(args: {
   discardError?: Error;
   useRealCorrection?: boolean;
   protectedCorrection?: boolean;
-  executeContinuationHook?: boolean;
+  noticeAtHook?: boolean;
   recordRejections?: number;
 }) {
   const events: string[] = [];
@@ -51,7 +53,14 @@ function harness(args: {
   const llmInputArguments: unknown[][] = [];
   const plainTextCorrections: string[] = [];
   const plainTextCorrectionMessages: Array<readonly { content: string; protection?: { compactable: boolean; compaction_key?: string } }[]> = [];
-  const continuationContextCallbacks: Array<unknown> = [];
+  type Messages = readonly ProviderVisibleUserContextMessage[];
+  type Hook = (inputId: string) => { messages: Messages; afterAppend?: () => void } | undefined;
+  const continuationMessages: Messages[] = [];
+  function captureHook(hook: Hook, prefix: Messages = []) {
+    const prepared = hook('continuation-input');
+    continuationMessages.push([...prefix, ...(prepared?.messages ?? [])]);
+    prepared?.afterAppend?.();
+  }
   const continuations = [...(args.continuations ?? [])];
   const next = (): LLMActorOutcome => {
     const outcome = continuations.shift();
@@ -60,8 +69,20 @@ function harness(args: {
   };
   const llm = {
     turn: async (_input: unknown, _signal: AbortSignal, handoff: unknown) => { events.push('turn'); handoffs.push(handoff); return args.initial; },
-    continueAfterPlainText: async (correction: readonly { content: string; protection?: { compactable: boolean; compaction_key?: string } }[], _signal: AbortSignal, handoff: unknown, context: unknown) => { events.push('continue-plain-text'); plainTextCorrections.push(correction.map(({content})=>content).join('')); plainTextCorrectionMessages.push(correction); handoffs.push(handoff); continuationContextCallbacks.push(context); return next(); },
-    appendToolResult: async (toolCallId: string, result: unknown, _signal: AbortSignal, context?: unknown) => { events.push(`append:${toolCallId}`); appendedToolResults.push({ toolCallId, result }); continuationContextCallbacks.push(context); if(args.executeContinuationHook&&typeof context==='function'){const prepared=(context as (inputId:string)=>{afterAppend?:()=>void})('continuation-input');prepared.afterAppend?.();} return { outcome: next(), settled: {} }; },
+    continueAfterPlainText: async (correction: Messages, _signal: AbortSignal, handoff: unknown, context: Hook) => {
+      events.push('continue-plain-text');
+      plainTextCorrections.push(correction.map(({content})=>content).join(''));
+      plainTextCorrectionMessages.push(correction);
+      handoffs.push(handoff);
+      captureHook(context, correction);
+      return next();
+    },
+    appendToolResult: async (toolCallId: string, result: unknown, _signal: AbortSignal, context: Hook) => {
+      events.push(`append:${toolCallId}`);
+      appendedToolResults.push({ toolCallId, result });
+      captureHook(context);
+      return { outcome: next(), settled: {} };
+    },
     toolInvocationContext: () => { events.push('tool-context'); return {}; },
     claimResultAndCloseContinuation: (_outcome: ToolOutcome, _reason: Error, claim: () => void) => { events.push('claim-continuation'); claim(); },
     settleToolResultWithoutContinuation: async (toolCallId: string, result: unknown) => { events.push('settle-terminal'); settledToolResults.push({ toolCallId, result }); },
@@ -112,11 +133,11 @@ function harness(args: {
     ]),
     processPrompts: new Map([['work', { text: 'perform the current work' }], ['correct', { text: 'correct the result' }]]),
   };
-  const selectNotifications: () => Array<{ id: string; content: string }> = args.terminalVariant === 'pending'
-    ? jest.fn<() => Array<{ id: string; content: string }>>().mockReturnValueOnce([{ id: '00000000-0000-4000-8000-000000000001', content: 'operator context' }]).mockReturnValue([])
-    : args.terminalVariant === 'stale' && args.executeContinuationHook
-      ? jest.fn<() => Array<{ id: string; content: string }>>().mockReturnValueOnce([]).mockReturnValueOnce([{ id: '00000000-0000-4000-8000-000000000001', content: 'operator context' }]).mockReturnValue([])
-      : () => [];
+  const selectNotifications = jest.fn<() => Array<{ id: string; content: string }>>().mockReturnValue([]);
+  if (args.noticeAtHook && args.terminalVariant && args.terminalVariant !== 'pending')
+    selectNotifications.mockReturnValueOnce([]);
+  if (args.terminalVariant === 'pending' || args.noticeAtHook)
+    selectNotifications.mockReturnValueOnce([{ id: '00000000-0000-4000-8000-000000000001', content: 'operator context' }]);
   const removeNotifications=jest.fn((_ids: readonly string[]) => { events.push('remove-notifications'); });
   const input = {
     card,
@@ -182,7 +203,8 @@ function harness(args: {
       : { candidates: new Map() };
   }
   if (args.terminalVariant === 'stale') {
-    internals.captureReviewerPair = () => ({ message: { role: 'user', content: 'context' }, snapshot: {} });
+    let revision = 0;
+    internals.captureReviewerPair = () => ({ message: { role: 'user', content: 'context' }, snapshot: { revision: ++revision } });
     let staleCount = 0;
     internals.reviewerStaleReason = () => staleCount++ === 0 ? 'changed' : null;
   }
@@ -198,7 +220,7 @@ function harness(args: {
     stateId,
     plainTextCorrections,
     plainTextCorrectionMessages,
-    continuationContextCallbacks,
+    continuationMessages,
     removeNotifications,
     createDirectScope,
     directScope,
@@ -296,9 +318,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
 
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
     expect(test.appendedToolResults[0]).toEqual({ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed("Terminal tool 'emit_result' arguments must be a JSON object.")) });
-    expect(test.continuationContextCallbacks[0]).toEqual(expect.any(Function));
-    const context = (test.continuationContextCallbacks[0] as (inputId:string) => { messages: Array<{ content: string }> })('input-2');
-    expect(context.messages.map(({content})=>content).join('')).toBe(objectGuardCorrection);
+    expect(test.continuationMessages[0]!.map(({content})=>content).join('')).toBe(objectGuardCorrection);
   });
 
   it.each([
@@ -326,8 +346,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete', summary: 'corrected' });
     const violation = runtimeViolation(overLimitSummaryCorrection);
     expect(test.appendedToolResults).toEqual([{ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(violation)) }]);
-    const callback = test.continuationContextCallbacks[0] as (inputId: string) => { messages: Array<{ content: string }> };
-    expect(callback('input-2').messages.map(({ content }) => content).join('')).toBe(
+    expect(test.continuationMessages[0]!.map(({ content }) => content).join('')).toBe(
       `correct the result\n\nValidation errors:\n- ${violation}\n\nCorrective attempts remaining before this node fails: 15.`,
     );
     expect(test.settledToolResults).toEqual([{ toolCallId: 'accepted', result: executedNoneSettlement(toolSucceeded({ accepted: true })) }]);
@@ -453,40 +472,44 @@ describe('AgentNodeExecution contract repair behavior', () => {
     expect(test.handoffs).toHaveLength(2);
     expect(test.handoffs[1]).toBe(test.handoffs[0]);
     expect(test.plainTextCorrections).toEqual(['correct the result\n\nValidation errors:\n- emit_result is required.\n\nCorrective attempts remaining before this node fails: 15.']);
-    expect(test.continuationContextCallbacks[0]).toEqual(expect.any(Function));
+    expect(test.continuationMessages[0]).toEqual(test.plainTextCorrectionMessages[0]);
   });
 
   it('keeps configured correction text separate from runtime diagnostics on the plain-result path', async () => {
-    const test = harness({ initial: resultOutcome, continuations: [terminal('accepted')], useRealCorrection: true, protectedCorrection: true });
+    const test = harness({ initial: resultOutcome, continuations: [terminal('accepted')], useRealCorrection: true, protectedCorrection: true, noticeAtHook: true });
 
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
     expect(test.plainTextCorrectionMessages[0]).toEqual([
       { role: 'user', content: 'correct the result', instruction_origin: 'workflow_prompt', protection: { compactable: false, compaction_key: ' ${POLICY_KEY} ' } },
       { role: 'user', content: '\n\nValidation errors:\n- emit_result is required.\n\nCorrective attempts remaining before this node fails: 15.' },
     ]);
+    expect(test.continuationMessages[0]).toEqual([
+      ...test.plainTextCorrectionMessages[0]!,
+      { role: 'user', content: notificationTextFor('operator context') },
+    ]);
+    expect(test.removeNotifications.mock.calls).toEqual([[['00000000-0000-4000-8000-000000000001']]]);
   });
 
   it.each([
-    ['invalid terminal arguments', undefined, terminal('rejected', null), []],
-    ['record validation', 'records' as const, terminal('rejected'), []],
-    ['descendant completion gate', 'incomplete' as const, terminal('rejected'), []],
-    ['pending recipient notifications', 'pending' as const, terminal('rejected'), ['operator context']],
-    ['stale Reviewer context', 'stale' as const, terminal('rejected'), ['operator context', 'context']],
-  ])('orders ordinary context before protected configured correction and ordinary diagnostics for %s', async (_label, terminalVariant, initial, expectedPrefix) => {
-    const test = harness({ initial, continuations: [terminal('accepted')], terminalVariant, useRealCorrection: true, protectedCorrection: true, executeContinuationHook: true });
+    ['invalid terminal arguments', undefined, terminal('rejected', null)],
+    ['record validation', 'records' as const, terminal('rejected')],
+    ['descendant completion gate', 'incomplete' as const, terminal('rejected')],
+    ['pending recipient notifications', 'pending' as const, terminal('rejected')],
+    ['stale Reviewer context', 'stale' as const, terminal('rejected')],
+  ])('orders ordinary context before protected configured correction and ordinary diagnostics for %s', async (_label, terminalVariant, initial) => {
+    const test = harness({ initial, continuations: [terminal('accepted')], terminalVariant, useRealCorrection: true, protectedCorrection: true, noticeAtHook: true });
 
-    await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
-    const callback = test.continuationContextCallbacks[0] as (inputId: string) => { messages: Array<{ content: string; protection?: { compactable: boolean; compaction_key?: string } }>; afterAppend?: () => void };
-    const continuation = callback('continuation-input');
-    expect(continuation.messages.slice(0, expectedPrefix.length).map(({content})=>content)).toEqual(expectedPrefix);
-    expect(continuation.messages.slice(expectedPrefix.length, expectedPrefix.length + 2)).toEqual([
+    const accepted = await test.run();
+    expect(accepted).toMatchObject({ outcome: 'complete' });
+    if (terminalVariant === 'stale') expect(accepted).toMatchObject({ reviewerSnapshot: { revision: 2 } });
+    expect(test.continuationMessages[0]).toEqual([
+      { role: 'user', content: notificationTextFor('operator context') },
+      ...(terminalVariant === 'stale' ? [{ role: 'user', content: 'context' }] : []),
       { role: 'user', content: 'correct the result', instruction_origin: 'workflow_prompt', protection: { compactable: false, compaction_key: ' ${POLICY_KEY} ' } },
       expect.objectContaining({ role: 'user', content: expect.stringMatching(/^\n\nValidation errors:\n- .+\n\nCorrective attempts remaining before this node fails: 15\.$/us) }),
     ]);
-    if(terminalVariant==='pending'||terminalVariant==='stale'){
-      expect(test.removeNotifications).toHaveBeenCalledWith(['00000000-0000-4000-8000-000000000001']);
-      expect(test.events.indexOf('append:rejected')).toBeLessThan(test.events.indexOf('remove-notifications'));
-    }
+    expect(test.removeNotifications.mock.calls).toEqual([[['00000000-0000-4000-8000-000000000001']]]);
+    expect(test.events.indexOf('append:rejected')).toBeLessThan(test.events.indexOf('remove-notifications'));
   });
 
   it('invokes and appends a nonterminal result before continuing to terminal acceptance', async () => {
@@ -498,7 +521,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
     expect(test.events.indexOf('append:lookup-1')).toBeLessThan(test.events.indexOf('claim-continuation'));
     expect(test.events[test.events.indexOf('append:lookup-1') - 1]).toBe('current');
     expect(test.appendedToolResults[0]).toEqual({ toolCallId: 'lookup-1', result: executedNoneSettlement(toolSucceeded('found')) });
-    expect(test.continuationContextCallbacks[0]).toEqual(expect.any(Function));
+    expect(test.continuationMessages[0]).toEqual([]);
   });
 
   it('accepts an immutable terminal result before successful cleanup', async () => {
@@ -541,7 +564,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
   });
 
   const settlementCases: Array<[string, NonNullable<Parameters<typeof harness>[0]['terminalVariant']>, unknown]> = [
-    ['pending notifications', 'pending', { success: false, error: 'emit_result was not accepted because operator context is pending.', data: { reason: 'pending_notifications' } }],
+    ['pending notifications', 'pending', pendingNotificationFailure],
     ['record violations', 'records', { success: false, error: 'Record validation failed.' }],
     ['stale descendant context', 'stale', { success: false, error: 'Review context is stale: changed.' }],
     ['incomplete descendant completion', 'incomplete', { success: false, error: "Completion gate failed: descendant 'card-a' is 'running'." }],
@@ -551,11 +574,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
     const failure = expected as { error: string; data?: unknown };
     expect(test.appendedToolResults[0]).toEqual({ toolCallId: 'rejected', result: executedNoneSettlement(toolFailed(failure.error, failure.data)) });
-    expect(test.continuationContextCallbacks[0]).toEqual(expect.any(Function));
-    if (terminalVariant === 'pending' || terminalVariant === 'stale' || terminalVariant === 'records' || terminalVariant === 'incomplete') {
-      const context = (test.continuationContextCallbacks[0] as () => { messages: Array<{ content: string }> })();
-      expect(context.messages.at(-1)?.content).toContain('Corrective attempts remaining before this node fails: 15.');
-    }
+    expect(test.continuationMessages[0]!.at(-1)?.content).toContain('Corrective attempts remaining before this node fails: 15.');
   });
 
   it('rethrows publication uncertainty before cleanup', async () => {

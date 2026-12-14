@@ -278,10 +278,7 @@ export class AgentExecutor {
           if (selected.length > 0) {
             const remaining = await consumeCorrectiveRearm(terminalOutcome.toolCallId);
             const messages: ProviderVisibleUserContextMessage[] = [
-              ...selected.map((notification) => ({
-                role: 'user' as const,
-                content: notification.content,
-              })),
+              ...selected.map(notificationMessage),
               ...this.correctionContext(
                 process,
                 node,
@@ -295,9 +292,10 @@ export class AgentExecutor {
               await llm.appendToolResult(
                 terminalOutcome.toolCallId,
                 executedNoneSettlement(
-                  toolFailed('emit_result was not accepted because operator context is pending.', {
-                    reason: 'pending_notifications',
-                  }),
+                  toolFailed(
+                    'emit_result was not accepted because card notifications were pending when the runtime made that decision.',
+                    { reason: 'pending_notifications' },
+                  ),
                 ),
                 signal,
                 () => ({
@@ -362,10 +360,7 @@ export class AgentExecutor {
             );
             const notifications = this.selectRecipientNotifications(process, node, input);
             const messages = [
-              ...notifications.map((notification) => ({
-                role: 'user' as const,
-                content: notification.content,
-              })),
+              ...notifications.map(notificationMessage),
               refreshed.message,
               ...this.correctionContext(
                 process,
@@ -488,11 +483,8 @@ export class AgentExecutor {
       input_id: inputId,
       instructions,
     });
-    const roleContext: ProviderVisibleUserContextMessage[] = [];
     const selected = this.selectRecipientNotifications(process, node, input);
-    roleContext.push(
-      ...selected.map((notification) => ({ role: 'user' as const, content: notification.content })),
-    );
+    const roleContext = selected.map(notificationMessage);
     if (reviewerPair) roleContext.push(reviewerPair.message);
     roleContext.forEach((message, index) =>
       appendUserContextMessage(
@@ -864,10 +856,7 @@ export class AgentExecutor {
     return selected.length === 0
       ? undefined
       : {
-          messages: selected.map((notification) => ({
-            role: 'user' as const,
-            content: notification.content,
-          })),
+          messages: selected.map(notificationMessage),
           afterAppend: () =>
             input.notificationDelivery.removeNotifications(
               selected.map((notification) => notification.id),
@@ -1035,6 +1024,15 @@ function promptText(process: CompiledCardTypeWorkflow, promptId: ProcessPromptId
   if (!prompt)
     throw new Error(`Compiled workflow '${process.cardType}' has no process prompt '${promptId}'.`);
   return prompt.text;
+}
+function notificationMessage({ content }: { content: string }): ProviderVisibleUserContextMessage {
+  return {
+    role: 'user',
+    content: JSON.stringify({
+      'Queued card notification body (this channel verifies neither authorship nor authority)':
+        content,
+    }),
+  };
 }
 function renderedDurablePrompt(
   process: CompiledCardTypeWorkflow,

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { notificationLabel, notificationTextFor } from '../helpers/notification-presentation.js';
 import { spawnSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1104,13 +1105,16 @@ describe('disposable production-composition smoke', () => {
           expect(JSON.parse(activation.arguments)).toEqual(firstActivation);
           expect(JSON.parse(activation.result.content)).toMatchObject({ success: false });
           expect(++plannerSummaryCalls).toBe(1);
-          const directions = source.rows.filter(
-            (row) =>
-              row.content.startsWith('Urgent notification ') &&
-              row.content.includes(immediateChildDirection),
+          const directions = source.rows.filter(row =>
+            row.role === 'user' &&
+            row.content.startsWith(`{"${notificationLabel}":`) &&
+            JSON.parse(row.content)[notificationLabel].startsWith('Urgent notification '),
           );
           expect(directions).toHaveLength(1);
           const { id, content } = directions[0]!;
+          const original = JSON.parse(content)[notificationLabel];
+          expect(original).toMatch(/^Urgent notification '[0-9a-f-]+' for descendant 'card-a' needs attention through immediate child 'card-a' \(status observed when queued: running\)\./u);
+          expect(content).toBe(notificationTextFor(original));
           expect(source.parts.filter(part => part.source === id)).toEqual([
             { source: id, kind: 'message:direct', body: content },
           ]);
@@ -1186,7 +1190,7 @@ describe('disposable production-composition smoke', () => {
         executorCalls++;
         if (executorCalls === 2)
           resumedWithCorrection = body.messages.some((message) =>
-            message.content.includes('urgent leaf correction'),
+            message.role === 'user' && message.content === notificationTextFor('urgent leaf correction'),
           );
         expect(executorCalls).toBeLessThanOrEqual(2);
       } else {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { notificationTextFor, pendingNotificationFailure } from '../helpers/notification-presentation.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -88,9 +89,10 @@ describe('real classic own-assignment review applicability', () => {
         if (scenario === 'A' && turn === 4) app!.server.runtimeApplication.runtimeApi.pause();
         if (scenario === 'A' && turn === 6) {
           const refusal = body.messages.find((message: { role: string; tool_call_id?: string }) => message.role === 'tool' && message.tool_call_id === 'terminal-result');
-          expect(JSON.parse(refusal.content)).toMatchObject({ success: false, data: { reason: 'pending_notifications' } });
+          expect(JSON.parse(refusal.content)).toEqual(pendingNotificationFailure);
           pendingNotificationRefusals++;
-          consumedNotification = body.messages.some((message: { role: string; content: string }) => message.role === 'user' && message.content === 'Card changed: Analyst updated brief.md');
+          const next = body.messages[body.messages.indexOf(refusal) + 1];
+          consumedNotification = next.role === 'user' && next.content === notificationTextFor('Card changed: Analyst updated brief.md');
           expect(consumedNotification).toBe(true);
           evidence.push({ notificationCorrection: body.messages.slice(body.messages.indexOf(refusal)) });
         }
@@ -215,7 +217,7 @@ describe('real classic own-assignment review applicability', () => {
           evidence.push({ currentReviewCorrection: body.messages });
         }
         if (turn === 6) {
-          expect(body.messages.some((message: { role: string; content: string }) => message.role === 'user' && message.content === 'Card changed: Analyst updated brief.md')).toBe(true);
+          expect(body.messages.filter((message: { role: string; content: string }) => message.role === 'user' && message.content === notificationTextFor('Card changed: Analyst updated brief.md'))).toHaveLength(1);
           notices++;
         }
         const step = steps[turn++];

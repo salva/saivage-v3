@@ -1,4 +1,5 @@
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
+import { notificationTextFor, pendingNotificationFailure } from '../../helpers/notification-presentation.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
@@ -163,10 +164,16 @@ test.each(['record', 'notification', 'descendant', 'interruption', 'dirty-review
         }
         const n = (counts.get(node) ?? 0) + 1; counts.set(node, n);
         const id = `${node}-${n}`;
-        const failed = input.providerConversation.messages.find(message => message.kind === 'tool_result' && message.tool_call_id === 'assess-completion-' + (mode === 'dirty-reviewed' ? '4' : '2') && JSON.parse(message.content).success === false);
-        if (failed) {
+        const messages = input.providerConversation.messages;
+        const failedIndex = messages.findIndex(message => message.kind === 'tool_result' && message.tool_call_id === 'assess-completion-' + (mode === 'dirty-reviewed' ? '4' : '2') && JSON.parse(message.content).success === false);
+        if (failedIndex !== -1) {
           rejected = true;
-          if (mode === 'notification') expect(JSON.stringify(input.providerConversation)).toContain('Fresh await notification');
+          if (mode === 'notification') {
+            expect(JSON.parse(messages[failedIndex]!.content)).toEqual(pendingNotificationFailure);
+            expect(messages[failedIndex + 1]).toMatchObject({
+              role: 'user', content: notificationTextFor('Fresh await notification'),
+            });
+          }
           return call(id, 'emit_result', { outcome: 'blocked', summary: 'Fresh acceptance invalidated.' });
         }
         if (node === 'review') return n === 1

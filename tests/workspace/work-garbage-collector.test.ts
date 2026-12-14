@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
+import { notificationLabel, notificationTextFor } from '../helpers/notification-presentation.js';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID, createHash } from 'node:crypto';
@@ -1061,6 +1062,21 @@ describe('work GC two-phase selection', () => {
       work(root, `cards/${child.id}/tmp/control`)];
     baseline(root, JSON.stringify({ paths: [`work:///cards/${child.id}/tmp/selected`, 'work:///tmp/stash/selected'] }));
     await parity(root, paths, paths.slice(0, 3));
+  });
+
+  it.each(['bare', 'delivered'])('retains the same scoped basename in %s nested notification JSON during preview', async form => {
+    const root = fixture();
+    const kept = work(root, 'cards/project/tmp/jobs/report.log', 'protected');
+    const control = work(root, 'cards/project/tmp/report.log', 'abc');
+    const label = work(root, `cards/project/tmp/${notificationLabel}`, 'de');
+    const body = JSON.stringify({ details: JSON.stringify({ cwd: 'jobs', file: 'report.log' }) });
+    appendConversationBatch({ projectRoot: root }, [message(form === 'bare' ? body : notificationTextFor(body))]);
+    const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, context());
+    expect(preview).toMatchObject({
+      observed_count: 3, first_global_protection: null, retained: { protected: 1 },
+      would_delete_count: 2, would_delete_logical_bytes: 5,
+    });
+    expect([kept, control, label].every(existsSync)).toBe(true);
   });
 
   it('binds relative structured, prose and native addresses to their originating card', async () => {

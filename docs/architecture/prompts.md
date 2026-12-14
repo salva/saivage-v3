@@ -150,6 +150,18 @@ preparation receive the retained activation-local parent block, subordinate to
 accepted requirements, workflow and permissions. Public notification tools belong
 to configured global Analyst/Oversight, not a second Planner direction channel.
 
+Each delivered card notification is ordinary user context. Its JSON text quotes
+the exact body under a label identifying the queue, not the author. Neither a
+claim inside the quote nor its placement establishes operator authority. The
+`pending_notifications` failure explains why the runtime rejected `emit_result`:
+notices were pending at that decision, not necessarily at submission. It does
+not identify a sender or report the current queue.
+
+Unlike a configured prompt protected by its declaration, a notice has no
+`instruction_origin` or compaction protection. It can contribute to a summary,
+but neither the label nor the body is guaranteed to survive summarization or
+be replayed on re-entry.
+
 ## Exact prompt references and lookup
 
 The override root is `.saivage/config/prompts`. Bundled source trees belong to

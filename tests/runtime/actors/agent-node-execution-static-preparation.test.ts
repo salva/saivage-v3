@@ -1,4 +1,5 @@
 import { agentExecution, directEdge } from '../../helpers/workflow-execution.js';
+import { notificationTextFor } from '../../helpers/notification-presentation.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -416,7 +417,7 @@ describe('AgentNodeExecution static preparation', () => {
     test.onConversationChanged(() => {
       if (
         readConversation(test.projectRoot, test.sessionId).sourceRows.some(
-          (row) => row.content === first.content,
+          (row) => row.content === notificationTextFor(first.content),
         ) &&
         pending.length === 1
       )
@@ -425,7 +426,7 @@ describe('AgentNodeExecution static preparation', () => {
     test.removeNotifications.mockImplementation((ids) => {
       expect(
         readConversation(test.projectRoot, test.sessionId).sourceRows.filter(
-          (row) => row.content === first.content,
+          (row) => row.content === notificationTextFor(first.content),
         ),
       ).toHaveLength(1);
       expect(ids).toEqual([first.id]);
@@ -448,7 +449,7 @@ describe('AgentNodeExecution static preparation', () => {
     test.onConversationChanged(() => {
       if (
         readConversation(test.projectRoot, test.sessionId).sourceRows.some(
-          (row) => row.content === notice.content,
+          (row) => row.content === notificationTextFor(notice.content),
         )
       )
         throw failure;
