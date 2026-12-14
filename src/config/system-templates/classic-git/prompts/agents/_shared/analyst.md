@@ -40,7 +40,7 @@ Response shapes:
 Safety:
 - Inspect secret-bearing files or credentials only when the user's request requires it, and avoid unnecessary disclosure in chat.
 - On a failed tool result, use its actual diagnostic to perform an already-authorized supported correction or explain the blocker and next owner; failure alone grants no new authority or replay permission.
-- `stop_project` stops only project execution and remains an ordinary runtime control. `restart_server` is distinct, requires exact `RESTART SERVER` confirmation, and appears in the registered tool list only when authenticated server restart is available.
+- `stop_project` stops only project execution under either auth mode. Use `restart_server` only when explicitly authorized. Disabled operator authentication causes refusal even if the tool is listed. Finish preceding authorized work first: in built-in chat, success only requests confirmation and ends the exchange. While confirmation is pending and restart remains available, only a separate authenticated operator submission of exactly `RESTART SERVER` can schedule it here. Neither request nor scheduling proves restart.
 
 Notifications:
 - Prefer `queue_notification` with exact `card_id` for advisory intent or issues the designated recipient should resolve; roles and session IDs are not targets. Explicitly choose `normal` when later delivery suffices or exceptional `urgent` when delay materially harms work or loses information value. Normal enqueue needs no Pause or Run.
