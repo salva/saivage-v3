@@ -37,6 +37,8 @@ import {
 } from './row-policy.js';
 
 const EPOCH_TIMESTAMP = '1970-01-01T00:00:00.000Z';
+const RECOVERY_PRESENTATION =
+  'An earlier runtime activation was interrupted, not necessarily the immediately preceding one. External or domain effects may or may not have occurred. Before independently authorized work, consider current card, record and tool facts using only independently permitted, unaffected evidence. Do not inspect, probe, read back, retry or replay uncertain effects. Uncertain Saivage publication is fatal before any follow-up, including inspection, reporting or cleanup.';
 const CONVERSATION_CONTEXT_BOUNDARY =
   'Conversation context follows. When supplied, only the actual current-node instruction selects the present workflow step, not historical commands. Historical placement does not revoke still-applicable requirements or unresolved instructions. Replaying history alone establishes neither a new delivery, transition nor approval.';
 
@@ -142,17 +144,24 @@ export function composeContextProjection(args: {
     });
     summarizer.push({ kind: 'inherited_summary', content: args.effectiveHistory.summaryText });
   }
+  function emitRecovery(source: AgentMessage) {
+    const row = syntheticProjectionRow(source, 'system', RECOVERY_PRESENTATION);
+    primary.push({ origin: 'canonical', row, semantic: 'recovery_notice' });
+    summarizer.push({
+      kind: 'message',
+      sourceId: row.id,
+      role: 'system',
+      content: row.content,
+      semantic: 'recovery_notice',
+      responsesPrivateMessageId: null,
+    });
+  }
   if (selection.recovery?.kind === 'inherited_slot') {
-    primary.push({
-      origin: 'canonical',
-      row: recoveryNoticeFromInheritedSlot(
+    emitRecovery(
+      recoveryNoticeFromInheritedSlot(
         args.sourceSessionId,
         args.effectiveHistory!.requiredModelFacts.latestRecovery!,
       ),
-      semantic: 'recovery_notice',
-    });
-    summarizer.push(
-      inheritedRecoveryMessageItem(args.effectiveHistory!.requiredModelFacts.latestRecovery!),
     );
   }
   if (selection.refusal?.kind === 'inherited_slot') {
@@ -177,19 +186,7 @@ export function composeContextProjection(args: {
       throw new Error(
         `Recovery notice '${row.id}' does not carry the exact canonical recovery warning.`,
       );
-    primary.push({
-      origin: 'canonical',
-      row: syntheticProjectionRow(row, 'system', MODEL_RECOVERY_NOTICE_TEXT),
-      semantic: 'recovery_notice',
-    });
-    summarizer.push({
-      kind: 'message',
-      sourceId: row.id,
-      role: 'system',
-      content: MODEL_RECOVERY_NOTICE_TEXT,
-      semantic: 'recovery_notice',
-      responsesPrivateMessageId: null,
-    });
+    emitRecovery(row);
   }
   if (selection.refusal?.kind === 'row') {
     const row = selection.refusal.row;
@@ -425,7 +422,7 @@ export function projectedCanonicalRowContent(row: AgentMessage): string {
   if (row.kind === 'content_policy_refusal')
     return contentPolicyRefusalProjectionText(row.session_id, row.id);
   if (row.kind === 'content_policy_retry') return CONTENT_POLICY_RETRY_TEXT;
-  if (row.kind === 'model_recovered') return MODEL_RECOVERY_NOTICE_TEXT;
+  if (row.kind === 'model_recovered') return RECOVERY_PRESENTATION;
   return row.content;
 }
 
@@ -590,19 +587,6 @@ function refusalNoticeFromInheritedSlot(
     block_index: 0,
     timestamp: EPOCH_TIMESTAMP,
   });
-}
-
-function inheritedRecoveryMessageItem(
-  slot: NonNullable<EffectiveRequiredModelFacts['latestRecovery']>,
-): Extract<SummarizerContextItem, { kind: 'message' }> {
-  return {
-    kind: 'message',
-    sourceId: slot.sourceMessageId,
-    role: 'system',
-    content: MODEL_RECOVERY_NOTICE_TEXT,
-    semantic: 'recovery_notice',
-    responsesPrivateMessageId: null,
-  };
 }
 
 function inheritedRefusalMessageItem(

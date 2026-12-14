@@ -5,6 +5,7 @@ import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
 import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
 import { canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, MODEL_RECOVERY_NOTICE_TEXT, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { LlmCompleteOptions } from '../../src/contracts/index.js';
@@ -99,6 +100,9 @@ describe('protocol adapters consume the composed projection', () => {
   });
 
   it('projects each repeated recovery and refusal semantic exactly once before adapter mapping', () => {
+    expect(providerConversation.messages.filter(item => item.kind === 'synthetic_context' && item.origin === 'recovery_notice')).toEqual([
+      expect.objectContaining({ block_identity: `${INPUT_B}:model-recovered`, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION }),
+    ]);
     expect(identities).toEqual(['prepared-card', 'prepared-node', `${SESSION}:context-boundary`, 'history-block', `${INPUT_B}:model-recovered`, refusalB.id, 'u1']);
   });
 
@@ -111,7 +115,7 @@ describe('protocol adapters consume the composed projection', () => {
     expect(chat.messages.findIndex((message) => message.content === boundary.content)).toBe(3);
     expect(chat.messages.findIndex((message) => message.content === summary.content)).toBe(4);
     expect(chat.messages.filter((message) => message.content === 'prefix-instructions')).toHaveLength(1);
-    expect(chat.messages.filter((message) => message.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+    expect(chat.messages.filter((message) => message.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
   });
 
   it('Codex keeps static instructions singular and maps ordered synthetic system context into input', () => {
@@ -120,7 +124,7 @@ describe('protocol adapters consume the composed projection', () => {
     expect(body.input.slice(0, 4).map((item) => item.role)).toEqual(['system', 'system', 'system', 'system']);
     expect(JSON.stringify(body.input).match(/FULL-BRIEF/g)).toHaveLength(1);
     expect(JSON.stringify(body.input).match(/EXACT-COMPILED-NODE/g)).toHaveLength(1);
-    expect(JSON.stringify(body.input).match(new RegExp(MODEL_RECOVERY_NOTICE_TEXT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))).toHaveLength(1);
+    expect(JSON.stringify(body.input).split(EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(2);
   });
 
   it('Responses keeps static instructions singular and maps ordered synthetic system context into input', () => {
@@ -131,7 +135,7 @@ describe('protocol adapters consume the composed projection', () => {
     expect(serializedInput.match(/FULL-BRIEF/g)).toHaveLength(1);
     expect(serializedInput.match(/EXACT-COMPILED-NODE/g)).toHaveLength(1);
     expect(serializedInput.indexOf('EXACT-COMPILED-NODE')).toBeLessThan(serializedInput.indexOf(serializedSummary));
-    expect(serializedInput.match(new RegExp(MODEL_RECOVERY_NOTICE_TEXT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))).toHaveLength(1);
+    expect(serializedInput.split(EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(2);
     expect(JSON.stringify(body)).not.toContain('RAW-A');
     expect(JSON.stringify(body)).not.toContain('RAW-B');
   });

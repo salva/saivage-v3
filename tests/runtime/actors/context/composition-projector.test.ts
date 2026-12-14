@@ -20,8 +20,11 @@ import {
   type ToolResultPolicyTemplate,
 } from '../../../../src/schemas/index.js';
 import type { ProcessToolResult } from '../../../../src/contracts/operator-api-processes.js';
+import { deterministicRoundId } from '../../../../src/schemas/round-id-server.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../../../helpers/recovery-presentation.js';
 import {
   composeContextProjection,
+  currentCoveredRequiredFactRows,
   providerConversationFromComposedContext,
   type ComposedContextProjection,
   type EffectiveCompactedHistoryFacts,
@@ -100,7 +103,7 @@ const canonicalRows = (composed: ComposedContextProjection): readonly AgentMessa
   composed.primary.flatMap((entry) => (entry.origin === 'canonical' ? [entry.row] : []));
 
 const recoveryRow = (inputId: string): AgentMessage =>
-  row({ id: `${inputId}:model-recovered`, role: 'system', kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT, context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, round_id: `r-pre-${'1'.repeat(32)}`, block_index: 1 });
+  row({ id: `${inputId}:model-recovered`, role: 'system', kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT, context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, round_id: deterministicRoundId('pre', inputId), block_index: 1 });
 
 const refusalRow = (inputId: string): AgentMessage =>
   buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: inputId, candidate: { provider: 'test', account: null, model: 'model' }, providerResponse: `RAW-REFUSAL-${inputId}` });
@@ -369,6 +372,65 @@ describe('latest record observation source order', () => {
 });
 
 describe('bounded repeated-event rule', () => {
+  it('keeps A historical on immediate re-entry and after B completes, including when A and B are covered at C', () => {
+    const marker = (inputId: string) => agentMessageSchema.parse(row({
+      id: `${SESSION}:activation:${inputId}`, role: 'system', kind: 'activity',
+      context_policy: STRUCTURAL_ROW_POLICY.activation_boundary, round_id: deterministicRoundId('pre', inputId),
+      content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'planner', card_id: 'project', input_id: inputId, timestamp: TS }),
+    }));
+    const a = marker(INPUT_A);
+    const b = marker(INPUT_B);
+    const c = marker('33333333-3333-4333-8333-333333333333');
+    const notice = agentMessageSchema.parse(recoveryRow(INPUT_A));
+    const call = agentMessageSchema.parse(callRow(INPUT_B, 'finish', 'emit_result', OPERATIONAL_RESULT_POLICY_TEMPLATE, '{"outcome":"admit_review","summary":"Ready for review."}'));
+    const result = agentMessageSchema.parse(resultRow(INPUT_B, 'finish', 'emit_result', canonicalJson({ success: true, data: {} }), OPERATIONAL_RESULT_POLICY_TEMPLATE));
+    const coveredRows = [a, notice, b, call, result];
+    const original = structuredClone(coveredRows);
+    const source = validateConversation(SESSION, [...coveredRows, c]);
+    const history = compactedHistorySchema.parse({
+      summaryText: 'B submitted for review.',
+      requiredModelFacts: deriveRequiredModelFacts({
+        inherited: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] },
+        coveredRows, source,
+      }),
+      protectedPrompts: [],
+    });
+    validateCompactedHistorySuccessor({ source, sourceVersion: 1, successor: history, coveredRows });
+    const successor = validateConversation(SESSION, [c], undefined, {
+      id: INPUT_B, timestamp: TS, sourceVersion: 1, coveredThroughMessageId: result.id, history,
+    });
+    const originalHistory = structuredClone(history);
+    const immediate = validateConversation(SESSION, [a, notice, b]);
+    const warning = expect.objectContaining({ kind: 'synthetic_context', origin: 'recovery_notice', block_identity: notice.id, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION });
+    const summaryWarning = { kind: 'message', semantic: 'recovery_notice', sourceId: notice.id, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION, responsesPrivateMessageId: null };
+    for (const conversation of [immediate, source, successor]) {
+      const composed = compose(conversation.sourceRows, { effectiveHistory: conversation === successor ? {
+        ...history, historyMessageId: `${INPUT_B}:compacted-history`, sourceVersion: 1, coveredThroughMessageId: result.id,
+      } : null });
+      expect(composed.recoveryNoticeMessageId).toBe(notice.id);
+      const projection = providerConversationProjection(conversation, []);
+      expect(projection).toEqual(providerConversationFromComposedContext(composed));
+      expect(projection.messages).toEqual([
+        expect.objectContaining({ origin: 'context_boundary' }),
+        ...(conversation === successor ? [expect.objectContaining({ origin: 'history_summary', content: expect.stringContaining(history.summaryText) })] : []),
+        warning,
+        ...(conversation === source ? [call, result] : []),
+      ]);
+      expect(composed.summarizer).toEqual([
+        ...(conversation === successor ? [{ kind: 'inherited_summary', content: history.summaryText }] : []),
+        summaryWarning,
+        ...(conversation === source ? [expect.objectContaining({ kind: 'settled_tool_bundle', toolName: 'emit_result', resultContent: result.content })] : []),
+      ]);
+    }
+    expect(currentCoveredRequiredFactRows({ sourceSessionId: SESSION, requiredModelFacts: history.requiredModelFacts, uncoveredRows: [c] })).toEqual([
+      expect.objectContaining({ id: notice.id, content: MODEL_RECOVERY_NOTICE_TEXT }),
+    ]);
+    expect(coveredRows).toEqual(original);
+    expect(history).toEqual(originalHistory);
+    expect(compose([b, call, result, c]).recoveryNoticeMessageId).toBeNull();
+    expect(() => compose([{ ...notice, content: EXPECTED_RECOVERY_PRESENTATION }])).toThrow(/exact canonical recovery warning/);
+  });
+
   it('projects only the newest uncovered recovery and refusal, each exactly once, without mutating genesis', () => {
     const refusalA = refusalRow(INPUT_A);
     const refusalB = refusalRow(INPUT_B);
@@ -382,7 +444,9 @@ describe('bounded repeated-event rule', () => {
     });
     const composed = compose([recoveryRow(INPUT_A), recoveryRow(INPUT_B), refusalA, refusalB], { effectiveHistory });
     const rows = canonicalRows(composed);
-    expect(rows.filter((row) => row.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+    expect(rows.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
+    expect(canonicalRows(compose([recoveryRow(INPUT_B)], { effectiveHistory })).map(row => row.id)).toEqual([refusalA.id, `${INPUT_B}:model-recovered`]);
+    expect(canonicalRows(compose([refusalB], { effectiveHistory })).map(row => row.id)).toEqual([`${INPUT_A}:model-recovered`, refusalB.id]);
     expect(composed.recoveryNoticeMessageId).toBe(`${INPUT_B}:model-recovered`);
     expect(composed.refusalNoticeMessageId).toBe(refusalB.id);
     expect(rows.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusalB.id))).toHaveLength(1);
@@ -404,7 +468,7 @@ describe('bounded repeated-event rule', () => {
     const composed = compose([], { effectiveHistory });
     const rows = canonicalRows(composed);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ id: recovery.sourceMessageId, role: 'system', kind: 'text', content: MODEL_RECOVERY_NOTICE_TEXT });
+    expect(rows[0]).toMatchObject({ id: recovery.sourceMessageId, role: 'system', kind: 'text', content: EXPECTED_RECOVERY_PRESENTATION });
     expect(rows[1]).toMatchObject({ id: markerId, role: 'user', kind: 'text', content: contentPolicyRefusalProjectionText(SESSION, markerId) });
     expect(composed.recoveryNoticeMessageId).toBe(recovery.sourceMessageId);
     expect(composed.refusalNoticeMessageId).toBe(markerId);

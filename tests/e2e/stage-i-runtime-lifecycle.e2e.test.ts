@@ -14,6 +14,7 @@ import { createObservedCollections } from '../../src/retrieval/index.js';
 import type { LlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import type { LlmCompleteResult, ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
 import { type AgentMessage, MODEL_RECOVERY_NOTICE_TEXT } from '../../src/schemas/index.js';
 import { initProjectTree } from '../helpers/classic-project.js';
 import { scriptedAdmissionProvider } from '../helpers/llm-test-helpers.js';
@@ -142,8 +143,11 @@ describe('Stage-I runtime lifecycle E2E', () => {
     await waitUntil(() => inputs.length === 3);
     expect(inputs[2]!.sessionId).toBe('agent:planner:project');
     expect(inputs[2]!.inputId).not.toBe(inputs[1]!.inputId);
-    expect(inputs[2]!.providerConversation.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'system', kind: 'synthetic_context', origin: 'recovery_notice', content: MODEL_RECOVERY_NOTICE_TEXT })]));
-    expect(readConversation(projectRoot, 'agent:planner:project').physicalRows.filter((row) => row.kind === 'model_recovered')).toHaveLength(1);
+    const notices = readConversation(projectRoot, 'agent:planner:project').physicalRows.filter((row) => row.kind === 'model_recovered');
+    expect(notices).toEqual([expect.objectContaining({ content: MODEL_RECOVERY_NOTICE_TEXT })]);
+    expect(inputs[2]!.providerConversation.messages.filter(row => row.kind === 'synthetic_context' && row.origin === 'recovery_notice')).toEqual([
+      expect.objectContaining({ role: 'system', block_identity: notices[0]!.id, content: EXPECTED_RECOVERY_PRESENTATION }),
+    ]);
     expect(cards.read(child.id)?.lifecycle.status).toBe('stopped');
     await expect(runtime.stopProject()).resolves.toEqual({ status: 'stopped', contained: true });
   });

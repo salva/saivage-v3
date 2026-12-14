@@ -137,7 +137,8 @@ offline evidence establishes composition, not model understanding or compliance.
 | Parent direction | Exact Supervisor parent relationship; entire child activation | Advisory bytes with trusted invocation provenance; never transitive to grandchildren. |
 | Accepted bootstrap and record inputs | Synchronous supplier at each newly armed logical primary operation | Same-read requirements snapshot, retained unchanged through that operation's maintenance/retries. |
 | Conditional record prompt | Supplier compares actual prior conversation selection knowledge | Actual rendered occurrence, with declaration-owned retention; not guaranteed refresh. |
-| Entry, edge, correction, notification and recovery context | Actual producer occurrence at its existing conversation position | Attributed context or task delta; not current-node selection authority. |
+| Entry, edge, correction, notification and recovery transition context | Actual producer occurrence at its existing conversation position | Attributed context or task delta; not current-node selection authority. |
+| Runtime interruption notice (`model_recovered`) | Latest in the session until superseded; projected before retained instructions and ordinary suffix rows | Historical warning about uncertain effects, not a recovery assignment. |
 | Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted selected data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
 | Latest record observations | Internal source-order fold of actual observations and retained suffix | Preparation, strict successor validation and audit bookkeeping, not an automatic primary/summarizer ledger or body recall, acceptance or later write authority. |
 | Global ingress | Analyst/Oversight owner | No automatic card/bootstrap/parent feed; confirmed restart is model-free. |
@@ -436,6 +437,19 @@ may supersede old status/authorization claims; still-applicable requirements and
 one-time accepted handoff obligations do not expire. Summary/replay grants no
 approval. Uncovered tool/private bundles remain atomic and visible according to
 their policy until successful compaction covers a strict source prefix.
+
+Suppose activation A is interrupted, B completes normally and C starts in the
+same card session. C still sees A's warning, even after a summary covering B.
+Its position does not date the interruption: activation markers are omitted,
+and the projector moves even an uncovered warning ahead of ordinary messages.
+Refine receives the warning as historical source when newly covered, not as a
+task to investigate. An unchanged inherited notice is not sent again on each fold.
+
+Neither B's completion nor the warning settles A's external or domain effects.
+Only independently permitted, unaffected current card, record and tool facts
+can inform separately authorized work. The notice grants no inspection, probe,
+readback, retry or replay of uncertain effects. Uncertain Saivage publication
+is fatal before any follow-up, including inspection, reporting or cleanup.
 
 Primary copies of successful current process results may omit only done+complete
 stream URLs after strict acceptance and update the copied serialization/hash.
@@ -1374,7 +1388,8 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/records/record-prompt-content.ts` | Encoded excerpt construction and disclosure. |
 | `src/runtime/actors/context/composition-projector.ts` | Ordered primary/summary projection and provenance boundary. |
 | `src/contracts/conversation-validation.ts` | Actual source facts, protection, pairing and coverage. |
-| `src/runtime/actors/compaction/summarizer.ts` | Refine instruction/source composition and source-owned attempt evidence. |
+| `src/runtime/actors/compaction/refine-accumulator.ts` | Refine instructions, projected source ranges and historical descriptions of superseded facts. |
+| `src/runtime/actors/compaction/summarizer.ts` | Summary request assembly from supplied instructions and ordered items, invocation and source-owned attempt evidence. |
 | `src/application/read-models/agent-operator-read-model.ts` | Current loaded instructions and exact historical/image inspection. |
 | `src/config/system-templates/<name>/prompts/**` | Per-template complete bundled closure. |
 | `scripts/copy-system-template-prompts.js` | Per-profile compiler-derived closure and byte-preserving package copying; `paad-typed` and `newloop` config equality against `CLASSIC_TYPED_BASE_CONFIG`. |

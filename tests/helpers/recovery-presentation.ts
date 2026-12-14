@@ -1,0 +1,2 @@
+export const EXPECTED_RECOVERY_PRESENTATION =
+  'An earlier runtime activation was interrupted, not necessarily the immediately preceding one. External or domain effects may or may not have occurred. Before independently authorized work, consider current card, record and tool facts using only independently permitted, unaffected evidence. Do not inspect, probe, read back, retry or replay uncertain effects. Uncertain Saivage publication is fatal before any follow-up, including inspection, reporting or cleanup.';

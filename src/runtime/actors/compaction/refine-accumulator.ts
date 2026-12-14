@@ -2,7 +2,6 @@ import { Buffer } from 'node:buffer';
 
 import {
   canonicalJson,
-  MODEL_RECOVERY_NOTICE_TEXT,
   contentPolicyRefusalProjectionText,
   type AgentMessage,
   type CompactedHistory,
@@ -669,7 +668,7 @@ function supersededSlotComponents(args: {
       identity: facts.latestRecovery.sourceMessageId,
       kind: 'superseded_recovery_notice',
       role: 'system',
-      content: `An earlier runtime interruption of activation ${facts.latestRecovery.activationInputId} was recovered before this history; its recovery notice read exactly: ${MODEL_RECOVERY_NOTICE_TEXT}`,
+      content: `Runtime activation ${facts.latestRecovery.activationInputId} was interrupted. External or domain effects were uncertain. Only independently permitted, unaffected current card, record and tool facts could inform authorized work. The notice granted no inspection, probe, readback, retry or replay of uncertain effects. Uncertain Saivage publication barred all follow-up, including inspection, reporting or cleanup.`,
     });
   const refusal =
     args.includeRefusal &&

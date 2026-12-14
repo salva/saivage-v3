@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { cardConversationVersionFile, cardConversationVersionIndexFile } from '../../src/persistence/layout.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
 import { stabilizeAgentSession } from '../../src/runtime/actors/conversation-recovery.js';
 import { type AgentMessage, type ConversationSessionId, MODEL_RECOVERY_NOTICE_TEXT } from '../../src/schemas/index.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY as TEXT_ROW_POLICY_FIXTURE, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
@@ -122,12 +123,12 @@ describe('stable same-session recovery', () => {
     stabilizeAgentSession({ sessionId, conversations: { projectRoot }, terminalToolNames: new Set(['emit_result']) });
     const providerConversation = providerConversationProjection(readConversation(projectRoot, sessionId), []);
     const generic = providerConversation.messages;
-    const notice = generic.find((row) => row.content === MODEL_RECOVERY_NOTICE_TEXT)!;
+    const notices = generic.filter(row => row.kind === 'synthetic_context' && row.origin === 'recovery_notice');
     const failed = generic.find((row) => row.kind === 'tool_result');
     if (!failed || failed.kind === 'synthetic_context') throw new Error('Expected a canonical recovered tool-result row.');
     expect(failed.id).toBe(`${source}:tool-result:call-1`);
     expect(JSON.parse(failed.content)).toMatchObject({ success: false, data: { outcome_unknown: true } });
-    expect(generic).toContainEqual(expect.objectContaining({ role: 'system', kind: 'synthetic_context', origin: 'recovery_notice', content: MODEL_RECOVERY_NOTICE_TEXT }));
+    expect(notices).toEqual([expect.objectContaining({ role: 'system', block_identity: `${source}:model-recovered`, content: EXPECTED_RECOVERY_PRESENTATION })]);
 
     const options = { providerSessionId: 'synthetic-provider-session', inputId: 'wire-check', contract_id: 'test.v1', contractName: 'test', tools: [], tool_choice: 'auto' as const, terminalToolOffered: [], temperature: 0, max_tokens: 10 };
     const codex = selectLlmProtocolAdapter('openai-codex-backend').buildRequestBody({
@@ -162,8 +163,12 @@ describe('stable same-session recovery', () => {
     expect(chat.messages).toEqual(expect.arrayContaining([
       expect.objectContaining({ role: 'assistant', tool_calls: [expect.objectContaining({ id: 'call-1' })] }),
       { role: 'tool', content: failed.content, tool_call_id: 'call-1' },
-      { role: 'system', content: notice.content },
+      { role: 'system', content: EXPECTED_RECOVERY_PRESENTATION },
     ]));
+    for (const wire of [chat.messages, responses.input, codex.input]) {
+      expect(JSON.stringify(wire).split(EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(2);
+      expect(JSON.stringify(wire)).not.toContain(MODEL_RECOVERY_NOTICE_TEXT);
+    }
   });
 
   it('treats one exact final content-policy refusal marker as clean and rejects rows after it', () => {

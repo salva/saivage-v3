@@ -22,6 +22,7 @@ import {
 } from '../../src/schemas/index.js';
 import type { ValidatedConversation } from '../../src/contracts/conversation-validation.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import { EMPTY_COVERAGE_SUMMARY, SUMMARY_REFINE_INSTRUCTION } from '../../src/runtime/actors/compaction/refine-accumulator.js';
 import { type SummarizerProviderPort } from '../../src/runtime/actors/compaction/summarizer.js';
@@ -429,10 +430,10 @@ describe('accumulated compaction history generations', () => {
       expect(gen1.rows.map((row) => row.id)).toEqual(['t3']);
       expect(gen1.conversation.effectiveRequiredModelFacts).toEqual(history1.requiredModelFacts);
       const primary1 = providerConversationProjection(gen1.conversation, []).messages;
-      expect(primary1.filter((row) => row.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+      expect(primary1.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(primary1.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
       const summarizer1 = composedOf(gen1.conversation).summarizer;
-      expect(summarizer1.filter((item) => item.kind === 'message' && item.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+      expect(summarizer1.filter((item) => item.kind === 'message' && item.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(summarizer1.filter((item) => item.kind === 'message' && item.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
       expect(summarizer1[0]).toMatchObject({ kind: 'inherited_summary', content: history1.summaryText });
       expect(JSON.stringify(summarizer1)).not.toContain('RAW-REFUSAL');
@@ -458,7 +459,7 @@ describe('accumulated compaction history generations', () => {
       expect(gen2.rows.map((row) => row.id)).toEqual(['t6']);
       const projected2 = providerConversationProjection(gen2.conversation, []).messages;
       expect(projected2.some((row) => row.content.includes(bundleFiveBody))).toBe(false);
-      expect(projected2.filter((row) => row.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+      expect(projected2.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(history2.summaryText.includes('BUNDLE-FIVE')).toBe(true);
 
       appendConversationBatch({ projectRoot: root }, [activation(7), text('t7', BIG), activation(8), text('t8', BIG)]);
@@ -473,12 +474,15 @@ describe('accumulated compaction history generations', () => {
       expect(mergeInputs3.some((call) => call.contents.some((content) => content.includes('superseded_')))).toBe(false);
       const projected3 = providerConversationProjection(gen3.conversation, []).messages;
       expect(projected3.some((row) => row.content.includes(bundleFiveBody))).toBe(false);
-      expect(projected3.filter((row) => row.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+      expect(projected3.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(projected3.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
       const reread = readConversation(root, SESSION);
       expect(reread.effectiveRequiredModelFacts).toEqual(history1.requiredModelFacts);
       const summarizer3 = composedOf(reread).summarizer;
-      expect(summarizer3.filter((item) => item.kind === 'message' && item.content === MODEL_RECOVERY_NOTICE_TEXT)).toHaveLength(1);
+      expect(summarizer3.filter((item) => item.kind === 'message' && item.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
+      for (const calls of [mergeInputs2, mergeInputs3]) {
+        expect(calls.flatMap(parseSummaryContents).filter(part => part.label.includes('source_kind=message:recovery_notice'))).toEqual([]);
+      }
       expect(summarizer3.filter((item) => item.kind === 'message' && item.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
       expect(readConversationCatalog(root, SESSION).versions.map(({ version }) => version)).toEqual([1, 2, 3, 4]);
     } finally { rmSync(root, { recursive: true, force: true }); }
@@ -803,7 +807,7 @@ describe('accumulated compaction history generations', () => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-history-slot-identity-'));
     initProjectTree(root);
     try {
-      const malformed: AgentMessage = { ...recoveryNotice(1), content: 'not the canonical warning' };
+      const malformed: AgentMessage = { ...recoveryNotice(1), content: EXPECTED_RECOVERY_PRESENTATION };
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), malformed, activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       await expect(compactOnce(root, 'preventive', [])).rejects.toThrow(/does not carry the exact canonical recovery warning/);
     } finally { rmSync(root, { recursive: true, force: true }); }

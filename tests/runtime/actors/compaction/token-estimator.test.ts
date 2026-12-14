@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { agentMessageSchema, type AgentMessage } from '../../../../src/schemas/index.js';
+import { agentMessageSchema, MODEL_RECOVERY_NOTICE_TEXT, STRUCTURAL_ROW_POLICY, type AgentMessage } from '../../../../src/schemas/index.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../../../helpers/recovery-presentation.js';
 import { shouldCompact } from '../../../../src/runtime/actors/compaction/compactor.js';
 import { estimateMessageTokens } from '../../../../src/runtime/actors/compaction/round-classifier.js';
 import { estimateUtf8Tokens } from '../../../../src/runtime/actors/compaction/token-estimator.js';
@@ -11,6 +12,14 @@ const SESSION = 'agent:planner:project' as const;
 const ROUND_ID = `r-user-${'0'.repeat(32)}`;
 
 describe('UTF-8 compaction token estimation', () => {
+  it('weighs the projected recovery bytes with the source structural fields', () => {
+    const message = agentMessageSchema.parse({
+      ...textMessage(MODEL_RECOVERY_NOTICE_TEXT), id: '11111111-1111-4111-8111-111111111111:model-recovered',
+      kind: 'model_recovered', role: 'system', context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice,
+    });
+    const bytes = Buffer.byteLength(`${EXPECTED_RECOVERY_PRESENTATION}system model_recovered ${message.round_id}`);
+    expect(estimateMessageTokens(message)).toBe(Math.ceil(bytes / 4));
+  });
   it('uses aggregate four-byte rounding for ASCII text', () => {
     expect(estimateUtf8Tokens('')).toBe(0);
     expect(estimateUtf8Tokens('abcd')).toBe(1);

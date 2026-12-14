@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
+import { MODEL_RECOVERY_NOTICE_TEXT } from '../../src/schemas/index.js';
 import { notificationLabel, notificationTextFor } from '../helpers/notification-presentation.js';
 import { spawnSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -123,7 +125,10 @@ function expectSessionSummary(body: ChatRequest, rows: SourceRows, ids: readonly
     const row = rows.find(row => row.id === part.source);
     if (!row) throw new Error('Summary source did not belong to the expected session.');
     expect(part.kind).toBe(row.kind === 'model_recovered' ? 'message:recovery_notice' : 'message:direct');
-    expect(part.body === row.content).toBe(true);
+    if (row.kind === 'model_recovered') {
+      expect(row.content).toBe(MODEL_RECOVERY_NOTICE_TEXT);
+      expect(part.body).toBe(EXPECTED_RECOVERY_PRESENTATION);
+    } else expect(part.body === row.content).toBe(true);
   }
   return { sources, pairs };
 }
@@ -1504,6 +1509,7 @@ describe('disposable production-composition smoke', () => {
       'Refreshed history: the status write and A/B reads succeeded. Constraint: do not duplicate settled tool effects. Decision: emit verification next. Exact identifier: card-a. Next action: call emit_result.';
     const recoverySummary = 'The project plan recovered; the status write and child card-a activation succeeded. The child is done and independent review approved. Reconcile the current accepted evidence into the closed project status.';
     let recoverySummaries = 0;
+    let interruptedPlannerInput: string;
     const executorEffects: string[] = [];
     const analystTools: Array<{ name: string; args: object }> = [
       {
@@ -1556,6 +1562,9 @@ describe('disposable production-composition smoke', () => {
           expect(summaryCalls).toBe(3);
           const rows = readConversation(root, 'agent:planner:project').sourceRows;
           const { sources, pairs } = expectSessionSummary(body, rows, ['call-100', 'call-200', 'call-201', 'call-202']);
+          expect(sources.filter(part => part.kind === 'message:recovery_notice')).toEqual([
+            { source: `${interruptedPlannerInput}:model-recovered`, kind: 'message:recovery_notice', body: EXPECTED_RECOVERY_PRESENTATION },
+          ]);
           for (const pair of pairs) expect(JSON.parse(pair.result.content).success).toBe(true);
           expect(pairs[2]!.result.content === activationToolResult).toBe(true);
           expect(pairs[3]!.name).toBe('emit_result');
@@ -1649,7 +1658,14 @@ describe('disposable production-composition smoke', () => {
 
       if (isPlanner && body.model === 'executor-model') {
         recoveryPlannerCalls += 1;
+        expect(body.messages.filter(message => message.role === 'system' && message.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
         if (recoveryPlannerCalls === 1) {
+          const rows = readConversation(root, 'agent:planner:project').sourceRows;
+          const marker = rows.find(row => row.kind === 'activity' && JSON.parse(row.content).event === 'activation_open')!;
+          interruptedPlannerInput = JSON.parse(marker.content).input_id;
+          expect(rows.filter(row => row.kind === 'model_recovered')).toEqual([
+            expect.objectContaining({ id: `${interruptedPlannerInput}:model-recovered`, content: MODEL_RECOVERY_NOTICE_TEXT }),
+          ]);
           toolCall(response, 200, 'write', {
             path: 'record:///status.md?card=project',
             content: 'Recovered plan with closed child evidence.',
@@ -1672,7 +1688,11 @@ describe('disposable production-composition smoke', () => {
         } else if (recoveryPlannerCalls === 4) {
           expect(recoverySummaries).toBe(1);
           expectSummaryMarker(body, recoverySummary);
-          expect(readConversation(root, 'agent:planner:project').effectiveCompactedHistory?.summaryText).toBe(recoverySummary);
+          const history = readConversation(root, 'agent:planner:project').effectiveCompactedHistory!;
+          expect(history.summaryText).toBe(recoverySummary);
+          expect(history.requiredModelFacts.latestRecovery).toEqual({
+            activationInputId: interruptedPlannerInput, sourceMessageId: `${interruptedPlannerInput}:model-recovered`,
+          });
           toolCall(response, 203, 'write', { path: 'record:///status.md?card=project', content: 'Finite parent objective fulfilled by closed child evidence and applicable current independent review; no continuing obligation remains. Review record:///review.md?card=project&v=1 remains independent evidence.' });
         } else if (recoveryPlannerCalls === 5) {
           toolCall(response, 204, 'emit_result', { outcome: 'complete_reviewed', summary: 'Finite parent objective reconciled with independent acceptance.' });

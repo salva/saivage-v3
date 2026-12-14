@@ -6,7 +6,9 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { validateConversation } from '../../../../src/contracts/conversation-validation.js';
 import { agentMessageSchema, type AgentMessage, type ConversationSessionId } from '../../../../src/schemas/index.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
-import { STRUCTURAL_ROW_POLICY } from '../../../../src/schemas/index.js';
+import { compactedHistorySchema, MODEL_RECOVERY_NOTICE_TEXT, STRUCTURAL_ROW_POLICY } from '../../../../src/schemas/index.js';
+import { deterministicRoundId } from '../../../../src/schemas/round-id-server.js';
+import { EXPECTED_RECOVERY_PRESENTATION } from '../../../helpers/recovery-presentation.js';
 import {
   createSequentialRefineAccumulator as createAccumulatorWithoutProgress,
   EMPTY_COVERAGE_SUMMARY,
@@ -51,6 +53,78 @@ function parseSummaryMessages(input: SummaryInput): ParsedSummaryMessage[] {
 }
 
 describe('sequential contextual refine accumulator', () => {
+  it.each([false, true])('folds recovery once, carrying unchanged slots and attributing superseded history (split=%s)', async split => {
+    const first = '11111111-1111-4111-8111-111111111111';
+    const next = '22222222-2222-4222-8222-222222222222';
+    const recovery = (inputId: string) => agentMessageSchema.parse({
+      ...activation(), id: `${inputId}:model-recovered`, kind: 'model_recovered',
+      context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, content: MODEL_RECOVERY_NOTICE_TEXT,
+      round_id: deterministicRoundId('pre', inputId), block_index: 1,
+    });
+    const a = recovery(first);
+    const b = recovery(next);
+    const sends: SummaryInput[] = [];
+    const options = {
+      preparedBlocks: [], budget: BUDGET, signal: new AbortController().signal,
+      summarizerProvider: recordingProvider({
+        contextWindowTokens: split ? 10_000 : 1_000_000,
+        serialize: input => split
+          ? serialization(input, sourceByteCount(input) > 160 ? 10_000 : 1)
+          : realSerialization(input, 'openai-chat-completions'),
+        complete: async input => {
+          sends.push(input);
+          return 'Recorded history.';
+        },
+      }),
+    };
+    function expectFold(source: string, sourceKind: string, body: string, parts: ParsedSourceRange[]) {
+      if (split) expect(parts.length).toBeGreaterThan(1);
+      else expect(parts).toHaveLength(1);
+      let start = 0;
+      for (const part of parts) {
+        const end = start + Buffer.byteLength(part.content);
+        expect(part).toMatchObject({ source, sourceKind, role: 'system', start, end, totalBytes: Buffer.byteLength(body) });
+        start = end;
+      }
+      expect(parts.map(part => part.content).join('')).toBe(body);
+    }
+    const initial = createSequentialRefineAccumulator({
+      ...options, conversation: validateConversation(SESSION, [activation(), a]), inheritedHistory: null,
+    });
+    await initial.materializeThrough(2);
+    expectFold(a.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, sends.flatMap(sourceRanges));
+    const last = sends.at(-1)!;
+    const summaryText = await initial.correctLatestFold();
+    expect(sends.at(-1)!.systemPrompt).not.toBe(last.systemPrompt);
+    expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(last));
+    sends.length = 0;
+
+    const inheritedHistory = compactedHistorySchema.parse({
+      summaryText, protectedPrompts: [],
+      requiredModelFacts: { latestRecovery: { sourceMessageId: a.id, activationInputId: first }, latestContentPolicyRefusal: null, latestRecordObservations: [] },
+    });
+    const ordinary = text('later', 'Later ordinary work.');
+    const conversation = validateConversation(SESSION, [activation(next), ordinary, b], undefined, {
+      id: next, sourceVersion: 1, timestamp: a.timestamp, coveredThroughMessageId: a.id, history: inheritedHistory,
+    });
+    const subsequent = createSequentialRefineAccumulator({ ...options, conversation, inheritedHistory });
+    await subsequent.materializeThrough(2);
+    expect(sends).toHaveLength(1);
+    expect(sends.flatMap(sourceRanges)).toEqual([expect.objectContaining({ source: ordinary.id, content: ordinary.content })]);
+    sends.length = 0;
+    await subsequent.materializeThrough(3);
+    const parts = sends.flatMap(sourceRanges);
+    const boundary = parts.findIndex(part => part.source === b.id);
+    expectFold(a.id, 'superseded_recovery_notice',
+      `Runtime activation ${first} was interrupted. External or domain effects were uncertain. Only independently permitted, unaffected current card, record and tool facts could inform authorized work. The notice granted no inspection, probe, readback, retry or replay of uncertain effects. Uncertain Saivage publication barred all follow-up, including inspection, reporting or cleanup.`,
+      parts.slice(0, boundary));
+    expectFold(b.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, parts.slice(boundary));
+    const previous = sends.at(-1)!;
+    await subsequent.correctLatestFold();
+    expect(sends.at(-1)!.systemPrompt).not.toBe(previous.systemPrompt);
+    expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(previous));
+  });
+
   it('keeps observation bookkeeping internal through structural coverage, actual folds and correction while retaining requested inspection data', async () => {
     const inputId = '11111111-1111-4111-8111-111111111111';
     const descriptor = agentMessageSchema.parse({
@@ -1031,8 +1105,7 @@ function onlySourceRange(input: SummaryInput): string {
   return `${ranges[0]!.start}:${ranges[0]!.end}`;
 }
 
-function activation(): AgentMessage {
-  const inputId = '11111111-1111-4111-8111-111111111111';
+function activation(inputId = '11111111-1111-4111-8111-111111111111'): AgentMessage {
   const timestamp = '2026-09-08T00:00:00.000Z';
   return agentMessageSchema.parse({ id: 'activation', session_id: SESSION, role: 'system', kind: 'activity', context_policy: ACTIVITY_ROW_POLICY, content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'planner', card_id: 'project', input_id: inputId, timestamp }), round_id: `r-pre-${'0'.repeat(32)}`, message_index: 0, block_index: 0, timestamp });
 }

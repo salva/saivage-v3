@@ -1779,6 +1779,16 @@ access; it is not synthesized into primary or summarizer requests. Ordinary refr
 reads do not change preceding retained history. Actual tool/prompt content, including
 requested inspection data, retains its normal projection. Structural preparation
 snapshots never reenter context.
+
+`composeContextProjection` checks the uncovered `model_recovered` text or the
+inherited `latestRecovery` identity and emits the same historical system warning
+and source ID for primary and summarizer context. Only the projected copy changes:
+the slot retains the source and activation IDs, and `currentCoveredRequiredFactRows`
+reconstructs the canonical notice for session inspection. `estimateMessageTokens`
+uses the projected warning via `projectedCanonicalRowContent`. Refine range offsets
+and lengths likewise measure projected UTF-8 bytes, not stored notice bytes.
+This can change what fits near a budget limit without changing request admission rules.
+
 Summary source is validated then projected one-way; transformed range text is not a
 durable row. [Prompt handling](./prompts.md#composition-compaction-and-evidence)
 explains retention and prepared/current/historical distinction.
