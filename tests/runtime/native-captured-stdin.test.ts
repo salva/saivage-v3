@@ -21,11 +21,11 @@ function fixture() {
 test('one captured stdin carries binary and NUL bytes without argv encoding', async () => {
   const { runner, scope } = fixture();
   const bytes = Buffer.from(Array.from({ length: 262144 }, (_, i) => i % 256));
-  const record = runner.spawnCaptured({ file: process.execPath,
+  const launch = runner.spawnCaptured({ file: process.execPath,
     args: ['-e', 'process.stdin.pipe(process.stdout)'], stdin: bytes,
     directScope: scope, category: 'runtime_card', ownerId: 'binary', ownerKind: 'runtime', onSpawn() {} });
-  const settled = await runner.waitForSettlement(record.id);
-  expect(settled.record.status).toBe('exited');
+  const { record } = await runner.waitForSettlement(launch.id);
+  expect(record.status).toBe('exited');
   expect(readFileSync(record.stdout_path)).toEqual(bytes);
   expect(record.command).not.toContain(bytes.toString('base64'));
 });

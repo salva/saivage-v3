@@ -729,6 +729,13 @@ does not fabricate a card log or activation. Invalid
 post-effect results are engine failures, not retry/no-effect outcomes. Actions
 have no fake agent/session/tool call. Ordinary continue/exists uses accepted records.
 
+The finite executor saves `waitForSettlement` for the launch ID and uses the
+same ID for termination on timeout or interruption. Only a fulfilled join
+permits command routing or stdout consumption. After direct cleanup, one
+detached launch snapshot supplies capture paths, output checks, provenance
+and finish facts. If capture alone rejects, the executor records `unavailable`
+without accepting output and rethrows the original error.
+
 Only a compiled output-declaring action node's `output_record` grants direct acceptance into its
 one declared nonbootstrap continue/updated record. Entry rejects drafts/captures
 head baseline; after direct cleanup, command-stdout requires absent group+EOF+no
@@ -736,7 +743,7 @@ stdout error before one exact host-selected capture read (at most 1 MiB + 1 byte
 Returned-text uses separately validated copied bytes, never a plugin-selected
 capture path or invented process. Strict UTF-8 preserves BOM/CRLF/trailing bytes;
 NUL, empty/whitespace, oversized/nonregular capture fails. Cancellation/currentness
-is checked before synchronous ordinary `acceptRecord`. Accepted format 4 embeds independent
+is checked before synchronous ordinary `acceptRecord`. Accepted format 6 embeds independent
 content and exact action/output provenance; equal text may advance version. Shell nonzero,
 signalled or timed-out complete captures can publish factual reports; later gate
 failure does not undo them or turn them into workflow approval. Current/history/VFS
@@ -1630,7 +1637,7 @@ or rewriting survivors.
 | `conversation-file.ts` | Exact cumulative index selects self-contained ordinary/compacted segments; shared loader distinguishes growing current from immutable historical. |
 | `app-log.ts` | Complete strict event/control/external-receipt union and duplicate-ID validation before query filtering. |
 | `provider-exchange-log.ts` | One strict stream per canonical session across segments; validates primary/internal-summary IDs, then latest primary by time/attempt, earlier physical tie. |
-| `card-execution-log.ts` | Lazy execution format 2 entry/spawn/known finish/output associations and exact declared captures/artifacts; incomplete not live/replay state, no startup scan. |
+| `card-execution-log.ts` | Lazy execution format 3 entry/spawn/known finish/output associations and exact declared captures/artifacts; incomplete not live/replay state, no startup scan. |
 | `config-file.ts`, `auth-profile-file.ts`, `project-identity.ts` | Exact configuration/credentials/identity files under their owning contracts. |
 | `runtime/lock.ts` | Exceptional process exclusion, not durable application state coordination. |
 
@@ -1778,6 +1785,11 @@ Terminal wait/kill/cleanup captures records before await, forms call-local resul
 and retires only eligible exact presentations; entered overlapping consumers keep
 their captures. Scope cleanup joins only report-stopped groups/drains, retains failed
 and unavailable scopes and propagates ordinary failure after selected joins.
+`spawnCaptured` returns only the launch ID and `snapshot()`. Each call copies
+that launch's current runner record, not its initial state. Direct or tree
+cleanup can retire the ID from lookup and control without losing the caller's
+observation, even when the join rejects. The snapshot grants no process control.
+
 Process logs append synchronously per callback, no retained WriteStream lifecycle;
 uncertain output writes are fatal before retirement/evidence/cleanup.
 

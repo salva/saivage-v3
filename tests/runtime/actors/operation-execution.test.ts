@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest } from '@jest/globals';
+import { closeSync, constants, fstatSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,11 +18,20 @@ import { resolveAgentReadPath } from '../../../src/workspace/index.js';
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
-function fixture(script: string, extra: Record<string, unknown> = {}) {
+function fixture(script: string, extra: Record<string, unknown> = {}, failStdout?: () => never) {
   const projectRoot = mkdtempSync(join(tmpdir(), 'operation-execution-'));
   mkdirSync(join(projectRoot, '.saivage/cards/project/records'), { recursive: true });
   const registry = new ManagedProcessGroupRegistry();
-  const runner = new ProcessRunner(projectRoot, registry, testApplicationFatalPort);
+  const runner = new ProcessRunner(projectRoot, registry, testApplicationFatalPort, {
+    output: failStdout && {
+      open(path, flags, mode) {
+        if (String(path).endsWith('/stdout.log') && typeof flags === 'number' && (flags & constants.O_APPEND))
+          failStdout();
+        return openSync(path, flags, mode);
+      },
+      stat: fstatSync, write: writeSync, fsync: fsyncSync, close: closeSync,
+    },
+  });
   const execution = compileActionExecution({ action: 'shell.run', contract_version: 1,
     config: { script, timeout_ms: 3000, terminate_grace_ms: 50, ...extra }, inputs: { args: { literal: [] } } }, compileOperations([shellRunOperation]), 'node');
   const controller = new AbortController();
@@ -85,6 +95,76 @@ it.each([0, 7])('runs real shell argv without interpolation, retaining actual ca
     else process.env.R03_22_FIXTURE_TOKEN = previousToken;
   }
 });
+function checkCaptureFailure(f: ReturnType<typeof fixture>, error: Error, signal: string | null) {
+  expect(f.args.retainSettlementFailure.mock.calls.some(([failure]) => failure === error)).toBe(true);
+  expect(f.runner.list()).toEqual([]);
+  const rows = readCardExecutions(f.projectRoot, 'project');
+  expect(rows.map(({ kind }) => kind)).toEqual(['invocation_started', 'process_started', 'invocation_finished']);
+  const [entry, spawn, finish] = rows;
+  if (entry?.kind !== 'invocation_started' || spawn?.kind !== 'process_started' || finish?.kind !== 'invocation_finished')
+    throw new Error('Expected complete invocation evidence.');
+  expect(f.runner.get(spawn.process_id)).toBeNull();
+  expect(spawn.invocation_id).toBe(entry.invocation_id);
+  expect(spawn.files).toHaveLength(2);
+  expect(finish.files).toEqual(spawn.files);
+  expect(finish).toMatchObject({
+    invocation_id: entry.invocation_id, disposition: 'unavailable', external_effects: 'unknown',
+    outcome: null, output: null, values: [], leader_error: null,
+    leader_exit: { exit_code: signal ? null : 7, signal, observed_at: expect.any(String) },
+    process: { id: spawn.process_id, group: 'absent', group_diagnostic: null,
+      stdout: expect.stringMatching(/^(closed|eof)$/), stderr: 'eof', stderr_error: null },
+  });
+  return finish.process!.stdout_error;
+}
+
+it.each(['ordinary', 'oversized'])('retains %s stdout append failure after direct retirement', async (size) => {
+  const message = size === 'ordinary' ? 'stdout open failed' : 'open: ' + '🛑'.repeat(1500);
+  const error = new Error(message);
+  const f = fixture('printf chunk; exit 7', {}, () => { throw error; });
+  await expect(invokeOperation({ ...f.args, collectOutput: true })).rejects.toBe(error);
+  const diagnostic = checkCaptureFailure(f, error, null);
+  expect(error.message).toBe(message);
+  if (size === 'ordinary') expect(diagnostic).toBe(message);
+  else {
+    expect(diagnostic).toMatch(/^open: 🛑+ \[truncated\]$/u);
+    expect(Buffer.byteLength(diagnostic!)).toBeLessThanOrEqual(4096);
+  }
+});
+
+it('retains stdout append failure and observed signal when tree retirement wins', async () => {
+  const error = new Error('stdout open failed');
+  let failed!: () => void;
+  const opened = new Promise<void>((resolve) => { failed = resolve; });
+  const f = fixture('printf chunk; exec sleep 30', {}, () => { failed(); throw error; });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const close = f.runner.closeAndTerminateDirectScope.bind(f.runner);
+  jest.spyOn(f.runner, 'closeAndTerminateDirectScope').mockImplementation(async (args) => {
+    await gate;
+    return close(args);
+  });
+  const invocation = expect(invokeOperation({ ...f.args, collectOutput: true })).rejects.toBe(error);
+  let timer!: NodeJS.Timeout;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Tree retirement deadline')), 2000);
+  });
+  try {
+    await Promise.race([opened, deadline]);
+    const [running] = f.runner.list();
+    expect(running).toMatchObject({ status: 'running', evidence: { stdout_error: error.message } });
+    const tree = f.runner.terminateScopeTree({ rootScope: f.args.runtimeProcessRootScope,
+      categories: ['runtime_card'], reason: 'tree stop', graceMs: 200 });
+    await Promise.race([expect(tree).rejects.toBe(error), deadline]);
+    expect(f.runner.get(running!.id)).toBeNull();
+    expect(f.runner.list()).toEqual([]);
+  } finally {
+    clearTimeout(timer);
+    release();
+    await invocation;
+  }
+  expect(checkCaptureFailure(f, error, 'SIGTERM')).toBe(error.message);
+});
+
 it('routes an observed leader signal separately from nonzero', async () => {
   const f = fixture('kill -TERM $$');
   await expect(invokeOperation(f.args)).resolves.toMatchObject({ result: { outcome: 'signalled', values: { signal: 'SIGTERM' } } });

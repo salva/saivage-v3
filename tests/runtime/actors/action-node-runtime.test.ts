@@ -304,7 +304,7 @@ it.each(['missing', 'directory'] as const)('rejects a %s completed capture witho
   let capture = '';
   const spawn = f.processes.processRunner.spawnCaptured.bind(f.processes.processRunner);
   jest.spyOn(f.processes.processRunner, 'spawnCaptured').mockImplementation((args) => {
-    const record = spawn(args); capture = record.stdout_path; return record;
+    const launch = spawn(args); capture = launch.snapshot().stdout_path; return launch;
   });
   const close = f.processes.processRunner.closeAndTerminateDirectScope.bind(f.processes.processRunner);
   jest.spyOn(f.processes.processRunner, 'closeAndTerminateDirectScope').mockImplementation(async (args) => {

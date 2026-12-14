@@ -74,6 +74,11 @@ interface InteractiveProcessLaunch {
   process: ChildProcess;
 }
 
+interface CapturedProcessLaunch {
+  readonly id: string;
+  snapshot(): ProcessRecord;
+}
+
 export interface ProcessWaitResult {
   id: string;
   status: ProcessObservationStatus;
@@ -191,17 +196,25 @@ export class ProcessRunner {
   }
 
   spawn(spec: ProcessSpawnSpec): ProcessRecord {
-    return this.launch(spec, 'bash', ['-c', spec.command], ['ignore', 'pipe', 'pipe'], true, {
-      ...sanitizedCommandEnv(),
-      PROJECT_ROOT: this.projectRoot,
-      SAIVAGE_ROOT: this.projectRoot,
-      ...spec.env,
-    }).record;
+    const { presentation } = this.launch(
+      spec,
+      'bash',
+      ['-c', spec.command],
+      ['ignore', 'pipe', 'pipe'],
+      true,
+      {
+        ...sanitizedCommandEnv(),
+        PROJECT_ROOT: this.projectRoot,
+        SAIVAGE_ROOT: this.projectRoot,
+        ...spec.env,
+      },
+    );
+    return snapshot(presentation.record);
   }
 
   /** Captured argv launch shares the ordinary launch/capture and group owner. */
-  spawnCaptured(spec: CapturedProcessSpawnSpec): ProcessRecord {
-    return this.launch(
+  spawnCaptured(spec: CapturedProcessSpawnSpec): CapturedProcessLaunch {
+    const { presentation } = this.launch(
       { ...spec, command: JSON.stringify([spec.file, ...spec.args]) },
       spec.file,
       spec.args,
@@ -214,12 +227,13 @@ export class ProcessRunner {
         ...spec.env,
       },
       { onSpawn: spec.onSpawn, settlementDeadlineMs: 5000, stdin: spec.stdin },
-    ).record;
+    );
+    return { id: presentation.record.id, snapshot: () => snapshot(presentation.record) };
   }
 
   spawnInteractive(spec: InteractiveProcessSpawnSpec): InteractiveProcessLaunch {
     const command = [spec.file, ...spec.args].join(' ');
-    return this.launch(
+    const { presentation, process } = this.launch(
       { ...spec, command, env: undefined },
       spec.file,
       spec.args,
@@ -227,6 +241,7 @@ export class ProcessRunner {
       false,
       spec.env,
     );
+    return { record: snapshot(presentation.record), process };
   }
 
   async wait(procId: string, timeoutMs = 0): Promise<ProcessWaitResult> {
@@ -462,7 +477,7 @@ export class ProcessRunner {
       settlementDeadlineMs: number;
       stdin?: Uint8Array;
     },
-  ): InteractiveProcessLaunch {
+  ): { presentation: ProcessPresentation; process: ChildProcess } {
     if (!spec.command) throw new Error('command must not be empty');
     if (!spec.ownerId || !spec.ownerKind)
       throw new Error('process spawn requires explicit ownerId and ownerKind.');
@@ -679,7 +694,7 @@ export class ProcessRunner {
       record.evidence.leader_error ??= { diagnostic: error.message, observed_at: now() };
       presentation.leaderOutcome ??= { status: 'failed', exit_code: null, signal: null };
     });
-    return { record: snapshot(record), process: child };
+    return { presentation, process: child };
   }
 
   private finalize(

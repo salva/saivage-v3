@@ -161,7 +161,9 @@ export async function executeFiniteOperation(
     `operation:${invocationId}`,
     attribution.category,
   );
-  let record: ProcessRecord | null = null;
+  type Launch = ReturnType<ProcessRunner['spawnCaptured']>;
+  let launch: Launch | null = null;
+  let completedCommand: ProcessRecord | null = null;
   let timeoutReason: string | null = null;
   let result: OperationReturn | null = null;
   let returnedOutput: Uint8Array | null = null;
@@ -181,7 +183,7 @@ export async function executeFiniteOperation(
         selectedConfigPath: args.selectedConfigPath,
         resolveReadablePath: args.resolveReadablePath,
         readCommandStdout: () => {
-          const completed = record as ProcessRecord | null;
+          const completed = completedCommand;
           if (
             !completed ||
             completed.evidence.group !== 'absent' ||
@@ -195,7 +197,8 @@ export async function executeFiniteOperation(
         command: async (command, commandSignal): Promise<OperationReturn> => {
           try {
             commandSignal.throwIfAborted();
-            record = runner.spawnCaptured({
+            completedCommand = null;
+            const commandLaunch = runner.spawnCaptured({
               file: 'bash',
               args: [
                 '--noprofile',
@@ -226,6 +229,7 @@ export async function executeFiniteOperation(
                 }
               },
             });
+            launch = commandLaunch;
             let timer: ReturnType<typeof setTimeout>;
             let abort!: () => void;
             const interrupted = new Promise<'aborted'>((resolveAbort) => {
@@ -234,7 +238,7 @@ export async function executeFiniteOperation(
               if (commandSignal.aborted) abort();
             });
             let winner: 'settled' | 'timeout' | 'aborted';
-            const settlement = runner.waitForSettlement(record.id).catch((error) => {
+            const settlement = runner.waitForSettlement(commandLaunch.id).catch((error) => {
               if (error instanceof PublicationOutcomeUnknownError) throw error;
               retain(error);
               throw error;
@@ -254,7 +258,7 @@ export async function executeFiniteOperation(
             if (winner !== 'settled') {
               if (winner === 'timeout') timeoutReason = `Command exceeded ${command.timeoutMs}ms.`;
               try {
-                await runner.kill(record.id, {
+                await runner.kill(commandLaunch.id, {
                   directScope: scope,
                   category: attribution.category,
                   graceMs: command.terminateGraceMs,
@@ -266,9 +270,9 @@ export async function executeFiniteOperation(
                 throw error;
               }
             }
-            // The runtime root may retire the presentation concurrently with this join.
-            // Its existing settlement still owns the actual final evidence, not a reread.
-            record = (await settlement).record;
+            // Only a fulfilled join permits command routing and stdout reads.
+            const { record } = await settlement;
+            completedCommand = record;
             commandSignal.throwIfAborted();
             if (record.evidence.leader_error)
               throw new Error(`Command spawn failed: ${record.evidence.leader_error.diagnostic}`);
@@ -312,8 +316,6 @@ export async function executeFiniteOperation(
     if (error instanceof ProcessEvidenceUnavailableError) retain(error);
     failure = { error };
   }
-  // Keep the live record reference through cleanup, which retires its presentation.
-  const processId = (record as ProcessRecord | null)?.id;
   try {
     const report = await runner.closeAndTerminateDirectScope({
       directScope: scope,
@@ -330,7 +332,7 @@ export async function executeFiniteOperation(
     failure = { error };
   }
   if (logFailure) throw (logFailure as { error: unknown }).error;
-  const observed = (processId ? runner.get(processId) : null) ?? (record as ProcessRecord | null);
+  const observed = (launch as Launch | null)?.snapshot() ?? null;
   const files: CardExecutionFile[] = observed ? captures(observed) : [];
   const absent: string[] = [];
   try {
@@ -420,18 +422,23 @@ export async function executeFiniteOperation(
         ? 'Operation interrupted; external effects unknown.'
         : 'Operation failed; external effects unknown.'),
     leader_exit: observed?.evidence.leader_exit ?? null,
-    leader_error: observed?.evidence.leader_error ?? null,
+    leader_error: observed?.evidence.leader_error
+      ? {
+          ...observed.evidence.leader_error,
+          diagnostic: finishDiagnostic(observed.evidence.leader_error.diagnostic),
+        }
+      : null,
     interruption: cancelled ? String(signal.reason).slice(0, 4096) : null,
     timeout_reason: timeoutReason,
     process: observed
       ? {
           id: observed.id,
           group: observed.evidence.group,
-          group_diagnostic: observed.evidence.group_diagnostic,
+          group_diagnostic: finishDiagnostic(observed.evidence.group_diagnostic),
           stdout: observed.evidence.stdout,
           stderr: observed.evidence.stderr,
-          stdout_error: observed.evidence.stdout_error,
-          stderr_error: observed.evidence.stderr_error,
+          stdout_error: finishDiagnostic(observed.evidence.stdout_error),
+          stderr_error: finishDiagnostic(observed.evidence.stderr_error),
         }
       : null,
     outcome: accepted?.outcome ?? null,
@@ -458,6 +465,21 @@ export async function executeFiniteOperation(
     completedOutput,
     evidence: finish,
   };
+}
+
+function finishDiagnostic(value: string): string;
+function finishDiagnostic(value: string | null): string | null;
+function finishDiagnostic(value: string | null): string | null {
+  if (value === null || Buffer.byteLength(value) <= 4096) return value;
+  const marker = ' [truncated]';
+  let remaining = 4096 - Buffer.byteLength(marker);
+  let end = 0;
+  for (const scalar of value) {
+    remaining -= Buffer.byteLength(scalar);
+    if (remaining < 0) break;
+    end += scalar.length;
+  }
+  return value.slice(0, end) + marker;
 }
 
 const exactArtifactPaths = z

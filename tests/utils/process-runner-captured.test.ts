@@ -38,7 +38,7 @@ describe('captured argv process ownership', () => {
       const { runner, scope } = fixture();
       const observed: ProcessRecord[] = [];
       const value = '$(not-executed); whitespace " quote';
-      const record = runner.spawnCaptured({
+      const launch = runner.spawnCaptured({
         file: process.execPath,
         args: [
           '-e',
@@ -54,19 +54,25 @@ describe('captured argv process ownership', () => {
         onSpawn: (process) => observed.push(process),
       });
       expect(observed).toHaveLength(0);
-      const settled = await runner.waitForSettlement(record.id);
+      const { record } = await runner.waitForSettlement(launch.id);
       expect(observed).toHaveLength(1);
       expect(observed[0]).toMatchObject({
         id: record.id,
         owner_kind: 'runtime',
         agent_session_id: null,
       });
-      expect(settled.record.evidence).toMatchObject({
+      expect(record.evidence).toMatchObject({
         leader_exit: { exit_code: code, signal: null },
         group: 'absent',
         stdout: 'eof',
         stderr: 'eof',
       });
+      const copy = launch.snapshot();
+      expect(copy).toEqual(record);
+      copy.status = 'running';
+      copy.evidence.group = 'tracked';
+      copy.evidence.leader_exit!.exit_code = 42;
+      expect(launch.snapshot()).toEqual(record);
       expect(readFileSync(record.stdout_path, 'utf8')).toBe(value);
       expect(readFileSync(record.stderr_path, 'utf8')).toBe('error output');
     },

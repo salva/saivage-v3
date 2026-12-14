@@ -580,7 +580,7 @@ engine's routing and terminal gates, with the exact declared action-output publi
 
 ### Action contract and cancellation
 
-Workflow input format4 selects `execution.kind:agent` or `action` per node.
+Workflow input format 7 selects `execution.kind:agent` or `action` per node.
 Actions name an exact qualified ID with two or more dot-separated components and
 a contract version; each component matches `[a-z][a-z0-9-]{0,47}`. The first
 component is the namespace; a plugin's relative key may contain multiple
@@ -641,8 +641,9 @@ alone grants exact action write authority; agent tools, writer globs and later
 assessment permissions are unchanged. See the [configuration example](../guides/configuration.md#add-an-action-before-acceptance).
 
 Node entry rejects any open destination draft before launch and captures the
-ordinary head identity/revision baseline. Command-stdout requires actual completion, known group
-absence, stdout EOF without capture error and settled cleanup, the node consumes
+ordinary head identity/revision baseline. Command-stdout requires a fulfilled
+command join, known group absence, stdout EOF without capture error and settled
+cleanup. The node consumes
 the exact runner-selected stdout file once, closes it, then calls the normal
 record acceptance owner. Returned-text instead uses separately validated copied
 UTF-8 bytes from the operation's private result after cleanup, with actual nullable
@@ -761,6 +762,18 @@ Public named inputs and retained values use their original names for secret-name
 neutralization while preserving declared types and list cardinality. Raw operation
 values and retained evidence remain unchanged. Private configuration and environment
 are omitted from execution detail, not published as placeholders.
+
+An ordinary capture failure alone gives an action or hook an `unavailable`
+finish, not a returned `failed` outcome. Even if only stderr capture failed,
+`outcome` and `output` are null, `values` is empty, no report is accepted and
+external effects remain unknown. The executor rethrows the original error.
+
+The finish retains observed leader exit or error and timestamps, group state
+and diagnostic, and each stream's state and first error even after the process
+leaves the runner's list. An exit is not guaranteed: group absence does not
+establish one, nor does a termination request establish a signal. Each process
+diagnostic in the finish is preserved up to 4096 UTF-8 bytes. Longer diagnostics
+are shortened at a Unicode scalar boundary to fit ` [truncated]` within that limit.
 
 Native Git evidence uses logical start/finish and sequential command start/finish rows, not action/provider
 impersonation. It records the actual step, invocation/card/parent/activation,

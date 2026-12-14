@@ -237,7 +237,13 @@ destination qualifies, never agents/other actions/hooks. An open draft blocks la
 or later publication. Completed stdout alone must be valid substantive UTF-8 <=1MiB.
 Nonregular/missing/unreadable/invalid/NUL/empty/whitespace/oversize output fails without
 truncation, stderr fallback or placeholder. BOM/CRLF/Unicode/trailing newline survive.
-Failed/signalled/timed_out captures retain factual disposition, not success.
+Complete stdout from a `failed`, `signalled` or `timed_out` shell outcome can
+still produce a factual report, not a success verdict. For an `unavailable`
+finish, check both stream errors before interpreting a known leader exit.
+Even exit zero with intact stdout cannot produce a report if stderr capture
+failed. External effects remain unknown. Retirement from the process list
+neither erases retained observations nor authorizes replay.
+
 Cancellation before publication writes no report; later gate failure may leave a
 report without node acceptance. Equal text from a new shell invocation can become a
 new accepted version with different provenance/empty diff. Accepted text no longer
