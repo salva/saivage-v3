@@ -229,8 +229,12 @@ describe('configured summary utilization through production composition', () => 
       expect(verdict.plan.request.serializedBody).toBe(packed.serializedRequest);
       expect(verdict.plan.request.estimatedWireInputTokens).toBe(packed.estimatedInputTokens);
     }
-    expect(JSON.parse(sent[1]!).messages[0].content).toContain('6000');
+    const retry = JSON.parse(sent[1]!).messages[0].content;
+    expect(retry).toContain('Retry: Output hit the limit.');
+    expect(retry).toContain('not a continuation.');
+    expect(retry).toContain('6000 UTF-8 bytes');
     expect(JSON.parse(sent[1]!).messages.slice(1)).toEqual(JSON.parse(sent[0]!).messages.slice(1));
+    expect(JSON.parse(sent[2]!).messages[0].content).toBe(JSON.parse(sent[0]!).messages[0].content);
     expect(packedRequests[0]!.estimatedInputTokens).toBe(ceiling);
     if (u > .8) {
       for (const packed of packedRequests.slice(0, 2))

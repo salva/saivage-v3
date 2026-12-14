@@ -394,7 +394,10 @@ describe('compaction fallback, successor identity, and internal summary identity
     } finally { rmSync(rootFurthest, { recursive: true, force: true }); }
   });
 
-  it('uses local omission only after both ordinary endpoints and correction fail qualification', async () => {
+  it.each([
+    [11_900, 'The conversation did not shrink.'],
+    [40_000, 'The conversation is still over budget.'],
+  ] satisfies Array<[number, string]>)('uses local omission only after both ordinary endpoints and correction fail qualification (%i bytes)', async (bytes, cue) => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-selected-endpoints-'));
     initProjectTree(root);
     try {
@@ -417,8 +420,11 @@ describe('compaction fallback, successor identity, and internal summary identity
       const calls: SummaryCall[] = [];
       await expect(compact({ summaryRefusal: null,
         strategy: 'preventive', conversations: { projectRoot: root }, input,
-        summarizerProvider: summarizer({ calls, summaryOf: constantSummary('S'.repeat(11_900)) }), signal: new AbortController().signal,
+        summarizerProvider: summarizer({ calls, summaryOf: constantSummary('S'.repeat(bytes)) }), signal: new AbortController().signal,
       })).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: null });
+      expect(calls).toHaveLength(3);
+      expect(calls[2]!.systemPrompt).toContain(`Retry: ${cue}`);
+      expect(calls[2]!.contents).toEqual(calls[1]!.contents);
       expect(readConversation(root, SESSION).effectiveCompactedHistory!.summaryText).toBe(LOCAL_OMISSION_SUMMARY);
       expect(readCurrentConversationSegment(root, SESSION)!.entry.genesis).toMatchObject({ covered_through_message_id: 't2' });
       const leafInputs = calls.flatMap((call) => call.contents);
@@ -433,6 +439,9 @@ describe('compaction fallback, successor identity, and internal summary identity
         summarizerProvider: summarizer({ calls: exactCalls, summaryOf: constantSummary('S'.repeat(11_900)) }), signal: new AbortController().signal,
       });
       expect(noSmaller.kind).toBe('compacted');
+      expect(exactCalls).toHaveLength(2);
+      expect(exactCalls[1]!.systemPrompt).toContain('Retry: The conversation did not shrink.');
+      expect(exactCalls[1]!.contents).toEqual(exactCalls[0]!.contents);
       expect(readConversation(root, SESSION).effectiveCompactedHistory!.summaryText).toBe(LOCAL_OMISSION_SUMMARY);
       expect(readConversationCatalog(root, SESSION).versions).toHaveLength(3);
     } finally { rmSync(root, { recursive: true, force: true }); }

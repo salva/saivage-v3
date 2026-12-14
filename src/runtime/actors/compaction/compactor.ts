@@ -395,24 +395,21 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
     completed.length > 0 &&
     summaries?.canCorrectLatestFold
   ) {
-    const obstruction = finalObstruction(completed.at(-1)!);
-    if (obstruction) {
-      try {
-        const correctedSummary = await summaries.correctLatestFold();
-        const corrected = candidateFromSummary(summaries.materializedThrough, correctedSummary);
-        completed.push(corrected);
-        candidate = selectQualifying([corrected]);
-        if (!candidate && args.strategy === 'preventive')
-          expectedFailure = obstructionFor(corrected);
-      } catch (error) {
-        throwIfPublicationOutcomeUnknown(error);
-        if (args.signal.aborted && error === args.signal.reason) throw error;
-        if (!isExpectedRecoveryFailure(error)) throw error;
-        expectedFailure = error;
-        if (error instanceof SummaryPolicyRefusalError)
-          summaryRefusal = { summaryInputId: error.summaryInputId };
-        candidate = selectQualifying(completed);
-      }
+    const reason = obstructionReason(completed.at(-1)!);
+    try {
+      const correctedSummary = await summaries.correctLatestFold(reason);
+      const corrected = candidateFromSummary(summaries.materializedThrough, correctedSummary);
+      completed.push(corrected);
+      candidate = selectQualifying([corrected]);
+      if (!candidate && args.strategy === 'preventive') expectedFailure = obstructionFor(corrected);
+    } catch (error) {
+      throwIfPublicationOutcomeUnknown(error);
+      if (args.signal.aborted && error === args.signal.reason) throw error;
+      if (!isExpectedRecoveryFailure(error)) throw error;
+      expectedFailure = error;
+      if (error instanceof SummaryPolicyRefusalError)
+        summaryRefusal = { summaryInputId: error.summaryInputId };
+      candidate = selectQualifying(completed);
     }
   }
 
@@ -534,28 +531,24 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
     }, null);
   }
 
-  function finalObstruction(value: Candidate): ProjectionObstruction | null {
-    return selectQualifying([value]) ? null : obstructionFor(value);
+  function obstructionReason(value: Candidate): 'no_reduction' | 'residual_capacity' {
+    return args.strategy === 'preventive' &&
+      value.estimatedProviderMessageTokens > budget.canonicalMessageHardCeiling
+      ? 'residual_capacity'
+      : 'no_reduction';
   }
 
   function obstructionFor(value: Candidate): ProjectionObstruction {
-    if (
-      args.strategy === 'preventive' &&
-      value.estimatedProviderMessageTokens > budget.canonicalMessageHardCeiling
-    )
+    const reason = obstructionReason(value);
+    if (reason === 'residual_capacity')
       return new ProjectionObstruction(
-        'residual_capacity',
+        reason,
         value.estimatedProviderMessageTokens,
         budget.canonicalMessageHardCeiling,
       );
-    if (
-      args.strategy === 'local_exact_admission' &&
-      value.composedProviderConversationAccountingBytes >=
-        rejectedComposedProviderConversationAccountingBytes
-    )
-      return new ProjectionObstruction('no_reduction');
+    if (args.strategy === 'local_exact_admission') return new ProjectionObstruction(reason);
     return new ProjectionObstruction(
-      'no_reduction',
+      reason,
       value.estimatedProviderMessageTokens,
       rejectedEstimatedProviderMessageTokens - 1,
     );

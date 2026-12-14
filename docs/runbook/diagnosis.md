@@ -306,13 +306,27 @@ or omitted detail does not fall back to a serialized body. A later ordinarily
 authorized tool/plaintext continuation is a fresh logical input with the
 original ordinary chain, not another pin.
 
-Summary work is <=16 logical calls and one correction, not64 wire attempts. Confirmed
-overload repeats packed bytes/summary UUID inside one call, not a completed fold or
-omission eligibility. Empty/tool/Chat-length output permits one correction; complete
-nonempty prose above12000-byte normal/6000 stronger target is still valid. First typed
-policy refusal/prompt flag/content filter stops summary attempts, never regenerates
-refusal text. Already fully completed qualifying candidates remain preferred; partial
-advance grants no coverage. Unknown/inconsistent Chat completion metadata is terminal.
+Each compaction allows at most 16 logical summary calls, including **one correction
+shared across both endpoints and all reasons**. This is not a wire-attempt limit.
+Confirmed overload repeats the packed bytes and summary UUID inside one call;
+it neither completes a fold nor permits omission.
+
+The corrective request explains why the same source is being summarized again:
+
+- Empty text, tool calls or Chat `length` indicate a missing, wrong-form or
+  incomplete answer. A typed provider `output_token_limit_exceeded` can also
+  trigger correction, even without partial text.
+- The next minimum source range did not fit alongside the previous summary.
+  This is a local packing decision. Provider **input** exhaustion does not
+  trigger correction.
+- The resulting conversation did not shrink by the strategy's measure,
+  or preventive compaction still exceeded the hard ceiling (not just the trigger).
+
+Complete nonempty prose can be valid above the normal 12,000 or corrective 6,000
+UTF-8 byte target. A correction does not guarantee fit. The first typed policy
+refusal, prompt flag or content filter stops summary attempts without regenerating
+refusal text. Fully completed qualifying candidates remain preferred; a partial
+advance grants no coverage. Unknown or inconsistent Chat completion metadata is terminal.
 
 Eligible exhausted construction/capacity/refusal can select declared **local omission**
 at preferred then furthest safe endpoint, without provider call or fold. It may lose

@@ -1,4 +1,4 @@
-import type { ProviderTurnCompletion } from '../../../../src/contracts/index.js';
+import { LlmRequestError, ProviderTurnFailure, type ProviderTurnCompletion } from '../../../../src/contracts/index.js';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -16,7 +16,7 @@ import {
   SUMMARY_REFINE_INSTRUCTION,
   SummaryConstructionLimitError,
 } from '../../../../src/runtime/actors/compaction/refine-accumulator.js';
-import { SUMMARY_OUTPUT_TARGET_BYTES, type SummarizerProviderPort, type SummaryRequestSerialization, type AdmittedSummaryRequest } from '../../../../src/runtime/actors/compaction/summarizer.js';
+import type { SummarizerProviderPort, SummaryRequestSerialization, AdmittedSummaryRequest } from '../../../../src/runtime/actors/compaction/summarizer.js';
 import { noCompactionProgress } from '../../../helpers/executing-llm-snapshot.js';
 import { buildCandidateRequest } from '../../../../src/agents/candidate-request.js';
 import { selectLlmProtocolAdapter } from '../../../../src/agents/llm-protocol-adapter.js';
@@ -50,6 +50,31 @@ function parseSummaryMessages(input: SummaryInput): ParsedSummaryMessage[] {
     expect(Number(match[2])).toBe(messages.length);
     return { label: match[3]!, body: match[4]! };
   });
+}
+
+function expectCorrection(ordinary: SummaryInput, correction: SummaryInput, cue: string) {
+  expect(ordinary.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
+  expect(correction.inputId).not.toBe(ordinary.inputId);
+  expect(correction).toEqual({ ...ordinary, inputId: correction.inputId, systemPrompt: correction.systemPrompt });
+  const [opening, ...body] = ordinary.systemPrompt.split('\n\n');
+  const [retry, ...retryBody] = correction.systemPrompt.split('\n\n');
+  expect(opening).toContain('12000 UTF-8 bytes');
+  expect(retry).toContain(`Retry: ${cue}`);
+  expect(retry).toContain('replacement historical summary');
+  expect(retry).toContain('Aim for at most 6000 UTF-8 bytes.');
+  expect(retryBody).toEqual(body);
+  expect(body.join('\n\n')).toContain('consequential prior omission');
+  expect(body.join('\n\n')).toContain('prove neither loss nor completeness');
+  const escapedBytes = (text: string) => Buffer.byteLength(JSON.stringify(text));
+  expect(escapedBytes(retry!)).toBeLessThanOrEqual(escapedBytes(opening!));
+  expect(escapedBytes(correction.systemPrompt)).toBeLessThanOrEqual(escapedBytes(ordinary.systemPrompt));
+  for (const protocol of ['openai-chat-completions', 'openai-responses', 'openai-codex-backend'] as const) {
+    const before = realSerialization(ordinary, protocol);
+    const after = realSerialization(correction, protocol);
+    expect(Buffer.byteLength(after.serializedRequest)).toBeLessThanOrEqual(Buffer.byteLength(before.serializedRequest));
+    expect(after.estimatedInputTokens).toBeLessThanOrEqual(before.estimatedInputTokens);
+    expect(after.serializedRequest).not.toContain('REJECTED_SENTINEL');
+  }
 }
 
 describe('sequential contextual refine accumulator', () => {
@@ -94,8 +119,8 @@ describe('sequential contextual refine accumulator', () => {
     await initial.materializeThrough(2);
     expectFold(a.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, sends.flatMap(sourceRanges));
     const last = sends.at(-1)!;
-    const summaryText = await initial.correctLatestFold();
-    expect(sends.at(-1)!.systemPrompt).not.toBe(last.systemPrompt);
+    const summaryText = await initial.correctLatestFold('no_reduction');
+    expectCorrection(last, sends.at(-1)!, 'The conversation did not shrink.');
     expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(last));
     sends.length = 0;
 
@@ -120,8 +145,8 @@ describe('sequential contextual refine accumulator', () => {
       parts.slice(0, boundary));
     expectFold(b.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, parts.slice(boundary));
     const previous = sends.at(-1)!;
-    await subsequent.correctLatestFold();
-    expect(sends.at(-1)!.systemPrompt).not.toBe(previous.systemPrompt);
+    await subsequent.correctLatestFold('residual_capacity');
+    expectCorrection(previous, sends.at(-1)!, 'The conversation is still over budget.');
     expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(previous));
   });
 
@@ -712,24 +737,65 @@ describe('sequential contextual refine accumulator', () => {
     expect(completeTurn).toHaveBeenCalledTimes(MAX_REFINE_INVOCATIONS);
   });
 
-  it('regenerates one invalid fold from identical source and pre-fold inheritance with a fresh stronger request', async () => {
+  it.each([
+    ['empty', 'No nonblank summary was returned.'],
+    ['tools', 'Tool calls instead of prose.'],
+    ['length', 'Output hit the limit.'],
+    ['length with tools', 'Output hit the limit.'],
+  ] satisfies Array<[string, string]>)('regenerates one invalid fold (%s) from identical source and pre-fold inheritance', async (kind, cue) => {
     const inputs: SummaryInput[] = [];
     const provider = recordingProvider({
       contextWindowTokens: 10_000,
-      completeTurn: async (input) => {
+      completeTurn: async (input): Promise<ProviderTurnCompletion> => {
         inputs.push(input);
-        return { result: { kind: 'message' as const, content: inputs.length === 1 ? '   ' : 'corrected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+        if (inputs.length > 1)
+          return { result: { kind: 'message', content: 'corrected' }, chatFinishControl: 'absent', provider_exchanges: [] };
+        return {
+          result: kind === 'tools' || kind === 'length with tools'
+            ? { kind: 'tool_calls', tool_calls: [{ id: 'REJECTED_SENTINEL', type: 'function', function: { name: 'REJECTED_SENTINEL', arguments: '{"value":"REJECTED_SENTINEL"}' } }] }
+            : { kind: 'message', content: kind === 'empty' ? '   ' : 'REJECTED_SENTINEL partial text' },
+          chatFinishControl: kind === 'tools' ? 'tool_stop' : kind === 'empty' ? 'absent' : 'output_limit',
+          provider_exchanges: [],
+        };
       },
     });
     const rows = [activation(), text('source', 'exact source')];
-    const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
+    const inheritedHistory = compactedHistorySchema.parse({
+      summaryText: 'The result of the earlier check was omitted; its effects remain unknown.',
+      protectedPrompts: [],
+      requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] },
+    });
+    const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
 
     await expect(accumulator.materializeThrough(rows.length)).resolves.toBe('corrected');
     expect(accumulator.invocationCount).toBe(2);
     expect(accumulator.correctionCount).toBe(1);
-    expect(inputs[1]!.inputId).not.toBe(inputs[0]!.inputId);
-    expect(inputs[1]!.systemPrompt).toContain('6000 UTF-8 bytes');
-    expect(inputs[1]!.providerConversation.messages).toEqual(inputs[0]!.providerConversation.messages);
+    expectCorrection(inputs[0]!, inputs[1]!, cue);
+    expect(parseSummaryMessages(inputs[1]!)).toContainEqual({ label: '[kind=inherited_history]', body: inheritedHistory.summaryText });
+  });
+
+  it('regenerates once on typed provider output pressure and propagates the second failure unchanged', async () => {
+    const inputs: SummaryInput[] = [];
+    const failure = () => new ProviderTurnFailure({
+      failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [],
+      originalFailure: new LlmRequestError({
+        kind: 'output_token_limit_exceeded', provider: 'test', status: 400, message: 'REJECTED_SENTINEL provider detail',
+      }),
+    });
+    const second = failure();
+    const provider = recordingProvider({
+      contextWindowTokens: 10_000,
+      completeTurn: async input => {
+        inputs.push(input);
+        throw inputs.length === 1 ? failure() : second;
+      },
+    });
+    const rows = [activation(), text('source', 'exact source')];
+    const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
+    await expect(accumulator.materializeThrough(rows.length)).rejects.toBe(second);
+    expect(inputs).toHaveLength(2);
+    expect(accumulator.correctionCount).toBe(1);
+    expectCorrection(inputs[0]!, inputs[1]!, 'Provider output token limit exceeded.');
   });
 
   it('gives normal and corrective refinement the same evidence and state distinctions without copying prepared context', async () => {
@@ -756,8 +822,7 @@ describe('sequential contextual refine accumulator', () => {
     for (const input of inputs) {
       expect(parseSummaryMessages(input).filter(({ label }) => label === '[kind=prepared_context source=node]').map(({ body }) => body)).toEqual(['CURRENT NODE']);
     }
-    expect(inputs[0]!.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
-    expect(inputs[1]!.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION.replace(String(SUMMARY_OUTPUT_TARGET_BYTES), '6000'));
+    expectCorrection(inputs[0]!, inputs[1]!, 'No nonblank summary was returned.');
   });
 
   it('orients normal and corrective folds with protected instructions while folding a released instruction exactly once', async () => {
@@ -814,7 +879,10 @@ describe('sequential contextual refine accumulator', () => {
     await expect(accumulator.materializeThrough(rows.length)).resolves.toBe('X'.repeat(100));
     expect(accumulator.correctionCount).toBe(1);
     expect(sent.map(onlySourceRange)).toEqual(['0:1', '0:1', '1:2']);
-    expect(sent[1]!.providerConversation.messages).toEqual(sent[0]!.providerConversation.messages);
+    expectCorrection(sent[0]!, sent[1]!, 'Next source chunk did not fit with the summary.');
+    expect(sent[1]!.systemPrompt).not.toContain('X'.repeat(100));
+    expect(sent[2]!.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
+    expect(parseSummaryMessages(sent[2]!)).toContainEqual({ label: '[kind=inherited_history]', body: 'short' });
   });
 
   it('counts fifteen normal folds plus one incomplete fold and blocks its correction before a seventeenth send', async () => {

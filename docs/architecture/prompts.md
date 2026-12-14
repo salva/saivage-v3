@@ -472,8 +472,16 @@ stay clear even in paraphrase. For example, a later passing check establishes
 its own result, not what happened or was authorized in the missing account.
 A replacement can still pass validation without mentioning the gap.
 
-Normal/corrective 12000/6000-byte targets are
-guidance, not prose-validity ceilings. Exact protections/facts/continuation survive;
+The one optional correction changes only the opening paragraph of the refine
+instruction. It explains why the fold needs a complete replacement, not an event
+to include in the history. For example, a missing answer calls for nonblank
+prose, whereas a blocked next source range calls for more room. The shared body,
+prepared orientation, inherited history from before the fold and labeled ranges
+stay the same. Neither the rejected answer nor provider error details become
+source material. Later ordinary folds use the ordinary opening again.
+
+The normal and corrective targets of 12,000 and 6,000 UTF-8 bytes respectively
+are guidance, not prose-validity ceilings. Exact protections/facts/continuation survive;
 eligible declared omission can lose inherited prose and days of narrative. No fit,
 semantic fidelity, recall or model-compliance guarantee follows. See
 [provider context](./system-architecture.md#provider-context-and-compaction) and

@@ -1822,10 +1822,28 @@ Preventive strategy seeks strict estimated-token reduction within hard budget,
 choosing smallest qualifying candidate; trigger is a target. Local-exact uses strict
 image-aware accounting-byte reduction, tie furthest; authoritative accepts first
 token reduction. Only complete prospective-valid candidates qualify. No-smaller
-publishes nothing. Soft summary targets 12000/6000 bytes do not reject complete long
-prose. Empty/tool/Chat length output may receive one source-faithful correction;
-protocol/infrastructure/invariant/cancellation/evidence failures do not become size
-rejection. Ordinary completed candidate precedes eligible declared omission.
+publishes nothing. The normal and corrective targets of 12,000 and 6,000 UTF-8
+bytes do not reject complete long prose.
+
+Both endpoints share one correction within the 16 calls. Three paths supply its reason:
+
+- `summarizer.ts` distinguishes empty text, tool calls and Chat `length` (incomplete
+  output). `refine-accumulator.ts` also recognizes a direct provider-attempt
+  `LlmRequestError` of kind `output_token_limit_exceeded`, not provider input exhaustion.
+- If the packer cannot fit the next minimum range alongside a completed summary,
+  the accumulator can regenerate that prior fold for `request_context_capacity`
+  and resume packing at the same cursor.
+- If no completed candidate qualifies and construction otherwise succeeded,
+  `compactor.ts` checks the latest projection. Preventive excess over the hard
+  ceiling (`residual_capacity`) takes precedence over failure to shrink by the
+  strategy's measure (`no_reduction`).
+
+The accumulator selects a fixed opening within the ordinary opening's JSON-escaped
+UTF-8 byte budget. It reuses the pre-fold history, orientation and exact ranges
+without repacking, then serializes the fresh request and checks exact admission
+again. Rejection consumes the correction without a send. Protocol, infrastructure,
+invariant, cancellation and evidence failures do not become size rejections.
+A qualifying completed candidate precedes eligible declared omission.
 
 First real summary policy refusal publishes source-session exchange evidence once,
 then forbids more summary calls for that invocation. Without ordinary candidate,
