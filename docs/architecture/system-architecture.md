@@ -1838,6 +1838,13 @@ and summary ownership. `SummaryEvidencePublicationError` cannot authorize fallba
 unknown publication remains fatal. Last-chance summary-unavailable marker carries
 no route/attempts and prevents duplicate/reidentified primary/summary evidence.
 
+The omission successor stores `LOCAL_OMISSION_SUMMARY` as `summaryText`, not
+as a protected instruction or required fact. On the next ordinary content fold,
+the accumulator supplies that text as `inherited_history` alongside new source
+ranges, without replaying covered rows. The fold replaces the prose in full.
+Even a valid replacement can drop the notice; the cutoff records coverage,
+not which conclusions or warnings survived.
+
 ### Request plans and exact admission
 
 Actor weights and provider wire admission are separate. Candidate builder maps

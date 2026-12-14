@@ -318,9 +318,11 @@ Eligible exhausted construction/capacity/refusal can select declared **local omi
 at preferred then furthest safe endpoint, without provider call or fold. It may lose
 all inherited summary and compactable narration—potentially days of decisions,
 hypotheses/tools/next steps—while preserving selected protected instructions, newest
-facts, frozen prepared context and exact continuation/suffix. The summary discloses
-loss, not semantic preservation; history remains explicitly readable, not automatic
-recall. Auth/transport/protocol/cancellation/source/image/invariant/evidence failures
+facts, frozen prepared context and exact continuation/suffix. The summary in the
+omission successor discloses the loss. A later summary can drop that warning.
+Its absence neither proves the history complete nor restores omitted material
+to the active context. Segment history remains available for explicit reading,
+not automatic recall. Auth/transport/protocol/cancellation/source/image/invariant/evidence failures
 authorize no omission. Evidence-publication failure supersedes fallback/settlement.
 
 Successful maintenance returns already-authorized work to ordinary admission/existing

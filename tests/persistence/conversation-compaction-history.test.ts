@@ -54,7 +54,7 @@ function parseSummaryContents(call: SummaryCall): ParsedSummaryContent[] {
   });
 }
 
-function recordingSummarizer(calls: SummaryCall[]) {
+function recordingSummarizer(calls: SummaryCall[], scriptedResult?: string) {
   return {
     candidate: CANDIDATE,
     contextWindowTokens: 100_000,
@@ -64,9 +64,9 @@ function recordingSummarizer(calls: SummaryCall[]) {
     completeTurn: async (input: Parameters<SummarizerProviderPort['completeTurn']>[0]) => {
       const previews = input.providerConversation.messages.map((row) => row.content.split('\n').slice(1).join('\n').slice(0, 120)).join('|');
       const markers = [...new Set(input.providerConversation.messages.flatMap((row) => row.content.match(/OPERATIONAL-FINDINGS|BUNDLE-(?:TWO|FIVE)/g) ?? []))];
-      const result = input.systemPrompt === SUMMARY_REFINE_INSTRUCTION
+      const result = scriptedResult ?? (input.systemPrompt === SUMMARY_REFINE_INSTRUCTION
         ? `merge[${markers.join('|') || previews.slice(0, 40)}]`
-        : `round[${markers.join('|') || previews.slice(0, 40)}]`;
+        : `round[${markers.join('|') || previews.slice(0, 40)}]`);
       calls.push({ systemPrompt: input.systemPrompt, contents: input.providerConversation.messages.map((row) => row.content), result });
       return { result: { kind: 'message' as const, content: result }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
@@ -78,9 +78,9 @@ function refineCalls(calls: readonly SummaryCall[]): SummaryCall[] {
   return calls.filter((call) => call.systemPrompt === SUMMARY_REFINE_INSTRUCTION);
 }
 
-function invocation(conversation: ValidatedConversation): PreparedLlmInvocationInput {
+function invocation(conversation: ValidatedConversation, policy = POLICY): PreparedLlmInvocationInput {
   const providerConversation = providerConversationProjection(conversation, []);
-  const preparedCompaction = prepareCompaction(POLICY, 'system', [], 8_000, 2_000);
+  const preparedCompaction = prepareCompaction(policy, 'system', [], 8_000, 2_000);
   return {
     inputId: '00000000-0000-4000-8000-000000000001',
     agentId: SESSION,
@@ -384,29 +384,54 @@ describe('accumulated compaction history generations', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('publishes local omission after exact accumulator capacity failure without a provider call', async () => {
+  it.each(['capacity omission', 'ordinary compression'])('inherits then replaces selected prose after %s', async mode => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-history-materializer-invariant-'));
     initProjectTree(root);
     try {
-      appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
-      const conversation = readConversation(root, SESSION);
-      const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
-      const operation = compact({ summaryRefusal: null,
-        strategy: 'local_exact_admission', conversations: { projectRoot: root }, input: invocation(conversation),
-        summarizerProvider: {
-          candidate: CANDIDATE,
-          contextWindowTokens: 100_000,
-          maxOutputTokens: 10_000,
-          materializeImage: async () => { throw new Error('Unexpected image.'); },
-          serializeSummaryRequest: () => ({ imageCount: 0, serializedRequest: 'oversized-summary-request', requestSha256: createHash('sha256').update('oversized-summary-request').digest('hex'), estimatedInputTokens: 100_000 }),
-          completeTurn,
-          projectProviderExchanges: jest.fn(),
-        }, signal: new AbortController().signal,
+      const publish = (summarizerProvider: SummarizerProviderPort) => compact({
+        summaryRefusal: null, strategy: 'local_exact_admission', conversations: { projectRoot: root },
+        input: invocation(readConversation(root, SESSION), { ...POLICY, tail_fraction: 0 }),
+        summarizerProvider, signal: new AbortController().signal,
       });
-      await expect(operation).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: null });
-      expect(readConversation(root, SESSION).effectiveCompactedHistory!.summaryText).toContain('omitted from active memory without semantic preservation');
-      expect(completeTurn).not.toHaveBeenCalled();
+      const padding = 'Routine progress. '.repeat(80);
+      const old = text('draft-review', `Owner reviewed draft A but withheld release approval. ${padding}`);
+      appendConversationBatch({ projectRoot: root }, [activation(1), old]);
+      const ordinary = 'Owner reviewed draft A; release approval withheld.';
+      const firstCalls: SummaryCall[] = [];
+      const firstProvider = recordingSummarizer(firstCalls, ordinary);
+      const omitted = mode === 'capacity omission';
+      if (omitted) firstProvider.serializeSummaryRequest = input => ({
+        ...deterministicSummarySerialization(input), estimatedInputTokens: 100_000,
+      });
+      await expect(publish(firstProvider)).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: null });
+      expect(firstCalls).toHaveLength(omitted ? 0 : 1);
+      if (!omitted) expect(parseSummaryContents(firstCalls[0]!).map(item => item.body)).toEqual([old.content]);
       expect(readConversationCatalog(root, SESSION).versions.map(({ version }) => version)).toEqual([1, 2]);
+      const first = readConversation(root, SESSION);
+      expect(first.compactedGenesis).toMatchObject({ sourceVersion: 1, coveredThroughMessageId: old.id });
+      const inherited = first.effectiveCompactedHistory!.summaryText;
+      expect(inherited).toBe(omitted ? LOCAL_OMISSION_SUMMARY : ordinary);
+
+      const later = text('parser-check', `QA reported parser unit tests passed on build B (report Q7). ${padding}`);
+      appendConversationBatch({ projectRoot: root }, [activation(2), later]);
+      // Form validation accepts even a replacement that drops the inherited gap.
+      const replacement = 'QA reported passing parser unit tests on build B (Q7).';
+      const calls: SummaryCall[] = [];
+      await expect(publish(recordingSummarizer(calls, replacement))).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: null });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
+      const bytes = Buffer.byteLength(later.content);
+      expect(parseSummaryContents(calls[0]!)).toEqual([
+        { label: '[kind=inherited_history]', body: inherited },
+        { label: `[kind=new_source source=${later.id} source_kind=message:direct range=0:${bytes} total_bytes=${bytes} omitted_source_bytes=0]`, body: later.content },
+      ]);
+      const second = readCurrentConversationSegment(root, SESSION)!;
+      expect(second.entry.version).toBe(3);
+      expect(second.conversation.compactedGenesis).toMatchObject({ sourceVersion: 2, coveredThroughMessageId: later.id });
+      expect(second.conversation.effectiveCompactedHistory!.summaryText).toBe(replacement);
+      const projected = providerConversationProjection(second.conversation, []).messages;
+      expect(projected.filter(row => row.kind === 'synthetic_context' && row.origin === 'history_summary')
+        .map(row => row.content.split('\n').slice(1).join('\n'))).toEqual([replacement]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

@@ -425,10 +425,10 @@ system provenance boundary when non-dynamic context exists, accumulated-summary
 context with exact source segment/cutoff, newest recovery/refusal facts, retained
 instructions and uncovered suffix. Latest record observations remain internal
 bookkeeping, not a generated ledger in primary composition, summarizer orientation
-or covered source. Useful conclusions survive through normal summarization; needed
-detail/current evidence can be explicitly reread with existing tools, without a
-per-record prose inventory or mandatory reread ceremony. Existing historical summary
-text remains unchanged. Actual tool results and record-prompt selection/body text remain,
+or covered source. Normal summarization aims to carry useful conclusions forward,
+but each replacement can lose detail without changing earlier segments. Needed
+detail or current evidence can be explicitly reread with existing tools, without a
+per-record prose inventory or mandatory reread ceremony. Actual tool results and record-prompt selection/body text remain,
 including explicitly requested observation-inspection data. Internal facts remain
 strict and available for preparation and operator audit; they do not reconstruct
 omitted bodies or grant freshness, acceptance or write authority. Summary coordinates
@@ -463,7 +463,16 @@ Summary requests receive the full frozen prepared blocks, protected instructions
 labeled new source ranges. Guidance prioritizes final applicable decisions, known
 effects, uncertainty, ownership and useful anchors; it distinguishes proposals,
 drafts and accepted work. A successful last newline-separated command does not
-establish earlier command success. Normal/corrective 12000/6000-byte targets are
+establish earlier command success.
+
+Ordinary condensation, a cutoff or a split range alone establishes neither a gap
+nor a complete account. When the history identifies a consequential omission,
+normal and corrective requests ask for its scope and remaining uncertainty to
+stay clear even in paraphrase. For example, a later passing check establishes
+its own result, not what happened or was authorized in the missing account.
+A replacement can still pass validation without mentioning the gap.
+
+Normal/corrective 12000/6000-byte targets are
 guidance, not prose-validity ceilings. Exact protections/facts/continuation survive;
 eligible declared omission can lose inherited prose and days of narrative. No fit,
 semantic fidelity, recall or model-compliance guarantee follows. See
