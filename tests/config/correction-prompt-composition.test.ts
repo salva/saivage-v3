@@ -15,7 +15,7 @@ import { NodeExecution } from '../../src/runtime/actors/node-execution.js';
 import type { CardActivationInput } from '../../src/runtime/actors/card-activation-owner.js';
 import { buildUserContextMessage, type ProviderVisibleUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
 import { buildModelRepairMessage } from '../../src/runtime/actors/llm-delivery-log.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import { bootstrapContextSupplier } from '../../src/runtime/records/bootstrap-context.js';
 import { validateConversation } from '../../src/contracts/conversation-validation.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
@@ -172,9 +172,9 @@ describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop
       });
       const prepared = [blocks.card, blocks.node, blocks.parent!, ...bootstrap.recordBlocks];
       const allRows = [...rows, ...bootstrap.rows];
-      const primary = providerConversationFromComposedContext(composeContextProjection({
+      const primary = composeContextProjection({
         sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: prepared, uncoveredRows: allRows,
-      }));
+      });
       expect(primary.messages.filter(m => m.kind === 'synthetic_context' && m.origin === 'dynamic'))
         .toEqual(prepared.map(block => expect.objectContaining({ block_identity: block.id, content: block.content })));
       expect(primary.messages.filter(m => m.content === blocks.node.content)).toHaveLength(1);

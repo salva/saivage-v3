@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { responsesInputFromProviderConversation } from '../../src/agents/llm-openai-responses-mapper.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import type { AgentMessage } from '../../src/schemas/index.js';
 import { TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { RESPONSES_A, RESPONSES_B, responsesBundle } from '../helpers/responses-producer-fixture.js';
@@ -25,7 +25,7 @@ describe('OpenAI Responses provider conversation mapper', () => {
     rows[1] = { ...rows[1]!, tool: native.name, content: JSON.stringify(visible) };
     rows[2] = { ...rows[2]!, tool: native.name };
     const composed = composeContextProjection({ sourceSessionId: base.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
-    const output = responsesInputFromProviderConversation(providerConversationFromComposedContext(composed), responsesProducerAccountId(RESPONSES_A));
+    const output = responsesInputFromProviderConversation(composed, responsesProducerAccountId(RESPONSES_A));
     expect(output.slice(-2)).toEqual([native, { type: 'function_call_output', call_id: native.call_id, output: result }]);
   });
 
@@ -44,7 +44,7 @@ describe('OpenAI Responses provider conversation mapper', () => {
       ...responsesBundle(base.session_id, '22222222-2222-4222-8222-222222222222', RESPONSES_B, '{"success":true,"data":"ok"}'),
     ];
     const original = JSON.stringify(rows);
-    const projection = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: base.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows }));
+    const projection = composeContextProjection({ sourceSessionId: base.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
     const projectionBefore = JSON.stringify(projection);
     for (const candidate of [RESPONSES_A, RESPONSES_B]) {
       const expected = [0, 3].flatMap((offset) => {
@@ -64,7 +64,7 @@ describe('OpenAI Responses provider conversation mapper', () => {
     const result: AgentMessage = { ...base, context_policy: toolRowPolicies({ content: failedContent, settlementOrigin: 'execution_failed' }).result, id: `${SOURCE}:tool-result:call-1`, role: 'tool', kind: 'tool_result', content: failedContent, tool: 'read_file', tool_call_id: 'call-1' };
 
     const composed = composeContextProjection({ sourceSessionId: base.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [privateRow, visible, result] });
-    const input = responsesInputFromProviderConversation(providerConversationFromComposedContext(composed), PRODUCER);
+    const input = responsesInputFromProviderConversation(composed, PRODUCER);
     expect(input.slice(-3)).toEqual([...output, { type: 'function_call_output', call_id: 'call-1', output: failedContent }]);
   });
 

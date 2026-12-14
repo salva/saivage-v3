@@ -16,10 +16,7 @@ import {
 } from '../../schemas/index.js';
 import type { ValidatedConversation } from '../../contracts/index.js';
 import type { ProviderConversationProjection } from '../../contracts/index.js';
-import {
-  composeContextProjection,
-  providerConversationFromComposedContext,
-} from './context/composition-projector.js';
+import { composeContextProjection } from './context/composition-projector.js';
 import { classifyConversationRowPolicy } from './context/row-policy.js';
 import type { ContextBlock } from '../../contracts/index.js';
 import {
@@ -221,24 +218,22 @@ export function providerConversationProjection(
 ): ProviderConversationProjection {
   const genesis = conversation.compactedGenesis;
   const history = conversation.effectiveCompactedHistory;
-  return providerConversationFromComposedContext(
-    composeContextProjection({
-      sourceSessionId: conversation.sourceSessionId,
-      effectiveHistory:
-        genesis && history
-          ? {
-              summaryText: history.summaryText,
-              historyMessageId: `${genesis.id}:compacted-history`,
-              sourceVersion: genesis.sourceVersion,
-              coveredThroughMessageId: genesis.coveredThroughMessageId,
-              requiredModelFacts: history.requiredModelFacts,
-              protectedPrompts: history.protectedPrompts,
-            }
-          : null,
-      dynamicBlocks: preparedDynamicBlocks,
-      uncoveredRows: conversation.sourceRows,
-    }),
-  );
+  return composeContextProjection({
+    sourceSessionId: conversation.sourceSessionId,
+    effectiveHistory:
+      genesis && history
+        ? {
+            summaryText: history.summaryText,
+            historyMessageId: `${genesis.id}:compacted-history`,
+            sourceVersion: genesis.sourceVersion,
+            coveredThroughMessageId: genesis.coveredThroughMessageId,
+            requiredModelFacts: history.requiredModelFacts,
+            protectedPrompts: history.protectedPrompts,
+          }
+        : null,
+    dynamicBlocks: preparedDynamicBlocks,
+    uncoveredRows: conversation.sourceRows,
+  });
 }
 
 export function isConversationBudgetVisible(message: AgentMessage): boolean {

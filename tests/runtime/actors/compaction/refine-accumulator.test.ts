@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { validateConversation } from '../../../../src/contracts/conversation-validation.js';
-import { agentMessageSchema, type AgentMessage, type ConversationSessionId } from '../../../../src/schemas/index.js';
+import { agentMessageSchema, canonicalJson, type AgentMessage, type ConversationSessionId } from '../../../../src/schemas/index.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
 import { compactedHistorySchema, MODEL_RECOVERY_NOTICE_TEXT, STRUCTURAL_ROW_POLICY } from '../../../../src/schemas/index.js';
 import { deterministicRoundId } from '../../../../src/schemas/round-id-server.js';
@@ -22,7 +22,7 @@ import { buildCandidateRequest } from '../../../../src/agents/candidate-request.
 import { selectLlmProtocolAdapter } from '../../../../src/agents/llm-protocol-adapter.js';
 import { buildAnalystOrientationSnapshot } from '../../../../src/application/read-models/analyst-orientation.js';
 import type { ContextBlock } from '../../../../src/contracts/index.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../../../src/runtime/actors/context/composition-projector.js';
 
 const createSequentialRefineAccumulator = (args: Omit<Parameters<typeof createAccumulatorWithoutProgress>[0], 'progress'>) => createAccumulatorWithoutProgress({ ...args, progress: noCompactionProgress });
 
@@ -202,7 +202,7 @@ describe('sequential contextual refine accumulator', () => {
         ['tool_result:read_agent_session', inspection],
       ]);
     }
-    const primary = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [prepared], uncoveredRows: rows }));
+    const primary = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [prepared], uncoveredRows: rows });
     expect(primary.messages.map(message => message.content)).toEqual([prepared.content, expect.any(String), retained.content, pair[0]!.content, inspection]);
     if (process.env.SAIVAGE_TEST_RECORD_PREFIX_DIR) writeFileSync(`${process.env.SAIVAGE_TEST_RECORD_PREFIX_DIR}/actual-primary-refine-correction.json`, JSON.stringify({ primary, sends, admittedRequests, facts: conversation.effectiveRequiredModelFacts }, null, 2));
   });
@@ -323,7 +323,7 @@ describe('sequential contextual refine accumulator', () => {
       { id: 'project', parent: null, type: 'project', status: 'backlog', title, version_seq: 1, children: [] },
     ], { status: 'stopped', currentCardId: null });
     const prepared = Object.freeze<ContextBlock>({ id: 'analyst.project_tree', role: 'system', content: snapshot.content, storage: 'activation_local', replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: snapshot.contentSha256 }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } });
-    const primary = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [prepared], uncoveredRows: [] }));
+    const primary = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [prepared], uncoveredRows: [] });
     expect(primary.messages[0]).toMatchObject({ kind: 'synthetic_context', block_identity: prepared.id, content: snapshot.content });
     expect(JSON.parse(snapshot.content).root.title).toBe(title);
     const source = `before\u0000${'🙂'.repeat(4_000)}after`;
@@ -389,6 +389,75 @@ describe('sequential contextual refine accumulator', () => {
     expect(ranges.at(-1)!.end).toBe(Buffer.byteLength(source, 'utf8'));
     expect(ranges.every((entry, index) => index === 0 || entry.start === ranges[index - 1]!.end)).toBe(true);
     expect(ranges.map((entry) => entry.content).join('')).toBe(source);
+  });
+
+  it('discards the entire increment before serialization or coverage when later source selection fails', async () => {
+    const rows = [activation(), text('early', 'first source'), ...settledToolRows('late', 2, '{}', '{"success":true}')];
+    const validated = validateConversation(SESSION, rows);
+    const malformed = [...rows.slice(0, -1), { ...rows.at(-1)!, content: '{"success":true,"content":[]}' }];
+    const provider = recordingProvider({ contextWindowTokens: 100_000 });
+    const serialize = jest.spyOn(provider, 'serializeSummaryRequest');
+    const complete = jest.spyOn(provider, 'completeTurn');
+    const accumulator = createSequentialRefineAccumulator({
+      conversation: { ...validated, sourceRows: malformed }, inheritedHistory: null, preparedBlocks: [],
+      summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal,
+    });
+    await expect(accumulator.materializeThrough(rows.length)).rejects.toThrow();
+    expect(serialize).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(accumulator.materializedThrough).toBe(0);
+    expect(accumulator.invocationCount).toBe(0);
+    expect(accumulator.canCorrectLatestFold).toBe(false);
+  });
+
+  it('sends original process bytes, bounded resolver arguments and typed evidence without private prose', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const privateId = `${id}:provider-private:openai-responses`;
+    const processBytes = '  ' + JSON.stringify({ success: true, data: {
+      process_id: 'proc-0123456789ab', exit_code: 0, status: 'exited', stdout: 'done', stderr: '',
+      stdout_complete: true, stderr_complete: true, stdout_bytes: 4, stderr_bytes: 0,
+      stdout_url: 'work:///processes/proc-0123456789ab/stdout.log', stderr_url: 'work:///processes/proc-0123456789ab/stderr.log',
+    } });
+    const [call, result] = settledToolRows('run', 1, '{}', processBytes, 'run_command');
+    const privateRow = agentMessageSchema.parse({
+      ...activation(), id: privateId, kind: 'provider_private', context_policy: STRUCTURAL_ROW_POLICY.responses_private,
+      content: JSON.stringify({ transport: 'openai-responses', producer_account_id: 'a'.repeat(64), source_input_id: id,
+        projection_message_id: call!.id, provider: 'openai', model: 'gpt-5.6', output: [
+          { type: 'reasoning', encrypted_content: 'private-prose' },
+          { type: 'function_call', call_id: 'run', name: 'run_command', arguments: '{}' },
+        ] }),
+    });
+    const failure = '{"success":false,"error":"Workspace URL rejected."}';
+    const evidence = { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) } as const;
+    const body = '{"success":true,"data":"evidence-body"}';
+    const policies = toolRowPolicies({ content: body, evidence, template: {
+      storage: 'durable', replacement: { kind: 'retain' }, settledAudience: 'evidence_only', evidenceMode: 'canonical_locator',
+    } });
+    const rows = [
+      activation(), privateRow,
+      agentMessageSchema.parse({ ...call, provider_projection: { kind: 'openai_responses', source_input_id: id, private_message_id: privateId, projection_kind: 'assistant_tool_call' } }),
+      result!,
+      ...settledToolRows('resolve', 3, '{"invalid":"unsafe-value"}', failure, 'resolve_workspace_url'),
+      ...settledToolRows('inspect', 5, '{}', body, 'get_card_version', policies),
+    ];
+    const sent: SummaryInput[] = [];
+    const provider = recordingProvider({
+      contextWindowTokens: 100_000, serialize: input => realSerialization(input, 'openai-responses'),
+      complete: async input => { sent.push(input); return 'summary'; },
+    });
+    const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
+    await accumulator.materializeThrough(rows.length);
+    expect(sent).toHaveLength(1);
+    expect(sourceRanges(sent[0]!)).toEqual([
+      ['run:arguments', 'tool_arguments:run_command', 'assistant', '{}'],
+      ['run:result', 'tool_result:run_command', 'user', processBytes],
+      ['resolve:arguments', 'tool_arguments:resolve_workspace_url', 'assistant', '{"url":"[OMITTED_WORKSPACE_URL]"}'],
+      ['resolve:result', 'tool_result:resolve_workspace_url', 'user', failure],
+      ['tool-call:inspect', 'evidence:canonical_locator', 'user', canonicalJson(evidence)],
+    ].map(([suffix, sourceKind, role, content]) => ({
+      source: `${id}:${suffix}`, sourceKind, role, content, start: 0, end: Buffer.byteLength(content!), totalBytes: Buffer.byteLength(content!),
+    })));
+    expect(realSerialization(sent[0]!, 'openai-responses').serializedRequest).not.toMatch(/private-prose|unsafe-value|evidence-body/);
   });
 
   it('preserves exact projected source semantics for mixed Unicode and legitimate empty tool components', async () => {
@@ -1186,20 +1255,19 @@ function protectedText(id: string, content: string, compactionKey?: string): Age
   return agentMessageSchema.parse({ id, session_id: SESSION, role: 'user', kind: 'text', context_policy: { ...TEXT_ROW_POLICY, compactable: false, ...(compactionKey === undefined ? {} : { compaction_key: compactionKey }) }, content, round_id: `r-user-${'1'.repeat(32)}`, message_index: 1, block_index: 0, timestamp: '2026-09-08T00:00:01.000Z' });
 }
 
-function settledToolRows(callId: string, firstMessageIndex: number, argumentsJson: string, resultContent: string): AgentMessage[] {
+function settledToolRows(callId: string, firstMessageIndex: number, argumentsJson: string, resultContent: string, tool = 'empty_tool', policies = toolRowPolicies({ content: resultContent })): AgentMessage[] {
   const sourceInputId = '11111111-1111-4111-8111-111111111111';
   const roundId = `r-user-${'1'.repeat(32)}`;
-  const policies = toolRowPolicies({ content: resultContent });
   return [
     agentMessageSchema.parse({
       id: `${sourceInputId}:tool-call:${callId}`,
       session_id: SESSION,
       role: 'assistant',
       kind: 'tool_call',
-      tool: 'empty_tool',
+      tool,
       tool_call_id: callId,
       context_policy: policies.call,
-      content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: callId, type: 'function', function: { name: 'empty_tool', arguments: argumentsJson } }] }),
+      content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: callId, type: 'function', function: { name: tool, arguments: argumentsJson } }] }),
       round_id: roundId,
       message_index: firstMessageIndex,
       block_index: 0,
@@ -1210,7 +1278,7 @@ function settledToolRows(callId: string, firstMessageIndex: number, argumentsJso
       session_id: SESSION,
       role: 'tool',
       kind: 'tool_result',
-      tool: 'empty_tool',
+      tool,
       tool_call_id: callId,
       context_policy: policies.result,
       content: resultContent,

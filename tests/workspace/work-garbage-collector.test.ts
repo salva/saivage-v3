@@ -42,7 +42,7 @@ const { appendCardExecutions } = await import('../../src/persistence/card-execut
 const { collectWorkGarbage, inventoryWorkGarbage, WorkGcReferenceScopeError } = await import('../../src/workspace/work-garbage-collector.js');
 const { OPERATIONAL_RESULT_POLICY_TEMPLATE } = await import('../../src/tools/invocation.js');
 const { toolRowPolicies } = await import('../helpers/row-policy-fixtures.js');
-const { composeContextProjection, providerConversationFromComposedContext } = await import('../../src/runtime/actors/context/composition-projector.js');
+const { composeContextProjection } = await import('../../src/runtime/actors/context/composition-projector.js');
 const { inspectWorkGcCanonicalState } = await import('../../src/persistence/current-generated-graph.js');
 const { cardAgentSessionId } = await import('../../src/schemas/index.js');
 const { compactWorkGcCard } = await import('../helpers/work-gc-compaction.js');
@@ -2895,8 +2895,7 @@ describe('work GC two-phase selection', () => {
       content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: callId, type: 'function', function: { name: 'run_command', arguments: '{}' } }] }) });
     const result = agentMessageSchema.parse({ ...message(content), id: `${inputId}:tool-result:${callId}`, role: 'tool', kind: 'tool_result',
       tool: 'run_command', tool_call_id: callId, context_policy: policy.result });
-    const projection = composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [call, result] });
-    const primary = providerConversationFromComposedContext(projection);
+    const primary = composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [call, result] });
     expect(JSON.stringify(primary)).not.toContain('stdout_url');
     expect(JSON.stringify(primary)).not.toContain('stderr_url');
     appendConversationBatch({ projectRoot: root }, [call, result]);
@@ -2966,7 +2965,7 @@ describe('work GC two-phase selection', () => {
       ...toolExchange('run_command', content, '{}', session),
     ];
     appendConversationBatch({ projectRoot: root }, rows);
-    const primary = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: session, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows }));
+    const primary = composeContextProjection({ sourceSessionId: session, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
     const visible = JSON.stringify(primary);
     const projected = [status === 'running' || !stdout_complete, status === 'running' || !stderr_complete];
     expect(urls.map(url => visible.includes(url))).toEqual(projected);

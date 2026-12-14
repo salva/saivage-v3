@@ -212,7 +212,7 @@ function audienceOf(message: AgentMessage): ContextAudience {
   return message.context_policy.audience;
 }
 
-export type SettledToolBundlePolicy = Readonly<{
+type SettledToolBundlePolicy = Readonly<{
   storage: 'durable';
   replacement: Readonly<
     { kind: 'retain' } | { kind: 'latest_snapshot'; key: string; contentSha256: string }

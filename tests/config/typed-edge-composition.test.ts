@@ -15,7 +15,7 @@ import type { NodeTransition, AcceptedNodeResult } from '../../src/runtime/actor
 import type { CardActivationInput } from '../../src/runtime/actors/card-activation-owner.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
 import { buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import { agentMessageSchema, DURABLE_PRIMARY_CONTENT_POLICY, STRUCTURAL_ROW_POLICY, sha256Hex, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
 import { validateConversation } from '../../src/contracts/conversation-validation.js';
 import { createSequentialRefineAccumulator } from '../../src/runtime/actors/compaction/refine-accumulator.js';
@@ -239,18 +239,16 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       caller: { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project', sourceInputId: INPUT, toolCallId: 'synthetic', toolName: 'activate_card', instructions: 'Synthetic unresolved parent obligation O-1.' } } as unknown as CardActivationInput;
     const blocks = renderer.nodeStableBlocks(input, current, process.processPrompts.get(agentExecution(current).prompt.promptId)!.text);
     const prepared = [blocks.card, blocks.node, blocks.parent!];
-    const composed = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: prepared, uncoveredRows: rows });
-    const primary = providerConversationFromComposedContext(composed);
+    const primary = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: prepared, uncoveredRows: rows });
     expect(primary.messages.filter(message => message.kind === 'synthetic_context' && message.origin === 'dynamic'))
       .toEqual(prepared.map(block => expect.objectContaining({ block_identity: block.id, content: block.content })));
-    expect(composed.summarizer.filter(item => item.kind === 'message').map(item => item.content))
-      .toEqual(rows.slice(1).map(row => row.content));
     const summary = await summaryRequest(rows, prepared);
     expect(summary.providerConversation.messages.slice(0, prepared.length).map(message => message.content))
       .toEqual(prepared.map((block, index) => `[order ${index + 1}/${summary.providerConversation.messages.length}] [kind=prepared_context source=${block.id}]\n${block.content}`));
     const primarySource = primary.messages.filter(message => message.kind !== 'synthetic_context').map(message => message.content);
     expect(primarySource).toEqual(rows.slice(1).map(row => row.content));
     const summarySource = summary.providerConversation.messages.slice(prepared.length).map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''));
+    expect(summarySource).toEqual(rows.slice(1).map(directSummarySource));
     const preludes = primary.messages.filter(isTransitionRow);
     expect(preludes.map(row => decodeTransition(row.content))).toEqual(transitions.map(({ acceptedResult }) => ({
       node: acceptedResult!.nodeId, outcome: acceptedResult!.outcome,

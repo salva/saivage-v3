@@ -51,7 +51,6 @@ import { createPromptTemplateRegistry } from '../../../src/utils/prompt-api.js';
 import { formatVocabularySnippet } from '../../../src/tools/prompt-api.js';
 import {
   composeContextProjection,
-  providerConversationFromComposedContext,
 } from '../../../src/runtime/actors/context/composition-projector.js';
 
 const roots: string[] = [];
@@ -204,28 +203,26 @@ describe('OversightSession owned check settlement', () => {
             ),
           );
           if (calls === 3) {
-            const projection = providerConversationFromComposedContext(
-              composeContextProjection({
-                sourceSessionId: parseConversationSessionId(input.sessionId),
-                effectiveHistory: {
-                  summaryText:
-                    'The previous scripted Oversight check returned "No action needed."',
-                  historyMessageId: 'synthetic-history-summary',
-                  sourceVersion: 1,
-                  coveredThroughMessageId: 'synthetic-previous-check-end',
-                  requiredModelFacts: {
-                    latestRecovery: null,
-                    latestContentPolicyRefusal: null,
-                    latestRecordObservations: [],
-                  },
-                  protectedPrompts: [],
+            const projection = composeContextProjection({
+              sourceSessionId: parseConversationSessionId(input.sessionId),
+              effectiveHistory: {
+                summaryText:
+                  'The previous scripted Oversight check returned "No action needed."',
+                historyMessageId: 'synthetic-history-summary',
+                sourceVersion: 1,
+                coveredThroughMessageId: 'synthetic-previous-check-end',
+                requiredModelFacts: {
+                  latestRecovery: null,
+                  latestContentPolicyRefusal: null,
+                  latestRecordObservations: [],
                 },
-                dynamicBlocks: [],
-                uncoveredRows: readConversation(root, 'agent:oversight:global').sourceRows
-                  .filter((row) => row.role === 'user' && row.kind === 'text')
-                  .slice(-1),
-              }),
-            );
+                protectedPrompts: [],
+              },
+              dynamicBlocks: [],
+              uncoveredRows: readConversation(root, 'agent:oversight:global').sourceRows
+                .filter((row) => row.role === 'user' && row.kind === 'text')
+                .slice(-1),
+            });
             writeFileSync(
               join(directory, `oversight-${profile}-synthetic-summary-projection.json`),
               JSON.stringify(

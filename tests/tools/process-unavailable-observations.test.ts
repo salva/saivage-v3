@@ -10,7 +10,7 @@ import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { buildProcessView } from '../../src/application/read-models/process-view.js';
 import { appendConversationBatch, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { cardConversationVersionFile } from '../../src/persistence/layout.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import { agentMessageSchema, canonicalJson, sha256Hex } from '../../src/schemas/index.js';
 import { ProcessToolResultSchema } from '../../src/contracts/index.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
@@ -140,8 +140,7 @@ describe('actual command and retained process observation owners', () => {
       const path = cardConversationVersionFile(f.root, 'project', 'planner', segment.entry.filename);
       const bytes = readFileSync(path);
       const projection = composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: segment.conversation.sourceRows });
-      expect(projection.primary.filter(entry => entry.origin === 'canonical').map(entry => entry.origin === 'canonical' ? entry.row : null)).toContainEqual(rows[1]);
-      expect(providerConversationFromComposedContext(projection).messages).toContainEqual(rows[1]);
+      expect(projection.messages).toContainEqual(rows[1]);
       expect(readCurrentConversationSegment(f.root, 'agent:planner:project')!.rows).toContainEqual(rows[1]);
       expect(readFileSync(path)).toEqual(bytes);
       if (index === 0) expect(rows[1]!.content).not.toContain('evidence');
@@ -154,7 +153,7 @@ describe('actual command and retained process observation owners', () => {
     const common = { session_id: 'agent:planner:project', timestamp: '2026-10-09T00:00:00.000Z', round_id: `r-pre-${'3'.padStart(32, '0')}`, message_index: 0, block_index: 0, tool: 'run_command', tool_call_id: 'command' };
     const call = agentMessageSchema.parse({ ...common, id: '00000000-0000-4000-8000-000000000003:tool-call:command', role: 'assistant', kind: 'tool_call', content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'command', type: 'function', function: { name: 'run_command', arguments: '{}' } }] }), context_policy: policies.call });
     const result = agentMessageSchema.parse({ ...common, id: '00000000-0000-4000-8000-000000000003:tool-result:command', role: 'tool', kind: 'tool_result', content, context_policy: policies.result });
-    const compose = (rows: typeof call[]) => providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows }));
+    const compose = (rows: typeof call[]) => composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
     expect(() => compose([call, result])).toThrow();
     const validContent = canonicalJson({ success: true, data: successfulCommand });
     const validResult = { ...result, content: validContent, context_policy: toolRowPolicies({ content: validContent, template: OPERATIONAL_RESULT_POLICY_TEMPLATE }).result };

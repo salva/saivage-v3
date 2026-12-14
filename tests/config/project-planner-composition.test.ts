@@ -22,7 +22,7 @@ import {
 import { canonicalJson } from '../../src/schemas/index.js';
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import { buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
 import type { AgentMessage, ConversationSessionId } from '../../src/schemas/index.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
@@ -543,10 +543,10 @@ describe('shipped project Planner semantic composition', () => {
       // A role's first visit has only its received handoff, not the other role's session.
       const nodePromptId = agentExecution(node).prompt.promptId;
       const blocks = transitionRenderer.nodeStableBlocks(input, node, requirePrompt(process, nodePromptId));
-      const projected = providerConversationFromComposedContext(composeContextProjection({
+      const projected = composeContextProjection({
         sourceSessionId: sessionId, effectiveHistory: null,
         dynamicBlocks: [blocks.card, blocks.node, ...(blocks.parent ? [blocks.parent] : [])], uncoveredRows: history,
-      }));
+      });
       expect(projected.messages.filter(message => message.kind === 'synthetic_context' && message.origin === 'dynamic'))
         .toEqual([
           expect.objectContaining({ block_identity: `card-activation:${cardId}`, content: blocks.card.content }),

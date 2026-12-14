@@ -7,7 +7,7 @@ import { MemoryCandidateAvailability } from '../../src/agents/candidate-availabi
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import { LocalExactAdmissionError, localAdmissionFailureReason, projectAdmissionDiagnostics } from '../../src/contracts/index.js';
 import { prepareCompaction } from '../../src/runtime/actors/compaction/compactor.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
 import { agentMessageSchema, canonicalJson } from '../../src/schemas/index.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
@@ -188,7 +188,7 @@ describe('ordinary primary-request local admission', () => {
   it('admits the exact production serialization with one full prepared block and retains those bytes', () => {
     const full = 'FULL-PREPARED-CARD-BRIEF-'.repeat(40);
     const block = Object.freeze({ id: 'card-activation:project', role: 'system', content: full, storage: 'activation_local', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } } satisfies ContextBlock);
-    const providerConversation = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [block], uncoveredRows: [] }));
+    const providerConversation = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [block], uncoveredRows: [] });
     const base = request([A]);
     const invocation: InvocationRequest = { ...base, providerConversation };
 
@@ -211,7 +211,7 @@ describe('ordinary primary-request local admission', () => {
   it('classifies an oversized full prepared node block as capacity failure without shortening it', () => {
     const full = `Current workflow node 'work':\n\nBEGIN-FULL-NODE:${'x'.repeat(20_000)}:END-FULL-NODE`;
     const block = Object.freeze({ id: 'node-activation:project:work', role: 'system', content: full, storage: 'activation_local', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } } satisfies ContextBlock);
-    const providerConversation = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [block], uncoveredRows: [] }));
+    const providerConversation = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [block], uncoveredRows: [] });
     expect(providerConversation.messages).toEqual([expect.objectContaining({ kind: 'synthetic_context', content: full })]);
     const base = request([A]);
     const admission = service([A], { 'cand-a': { contextWindowTokens: 3000 } }).preparePrimaryRequestAdmission({ ...base, providerConversation });

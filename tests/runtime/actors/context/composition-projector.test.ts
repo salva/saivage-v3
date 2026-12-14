@@ -25,8 +25,8 @@ import { EXPECTED_RECOVERY_PRESENTATION } from '../../../helpers/recovery-presen
 import {
   composeContextProjection,
   currentCoveredRequiredFactRows,
-  providerConversationFromComposedContext,
-  type ComposedContextProjection,
+  appendRefineSources,
+  type RefineSourceComponent,
   type EffectiveCompactedHistoryFacts,
 } from '../../../../src/runtime/actors/context/composition-projector.js';
 import { sha256Hex } from '../../../../src/schemas/index.js';
@@ -96,11 +96,19 @@ function dynamicBlock(id: string, overrides: Partial<Omit<ContextBlock, 'id'>> =
 const historyFacts = (partial: Omit<EffectiveCompactedHistoryFacts, 'historyMessageId' | 'sourceVersion' | 'coveredThroughMessageId' | 'protectedPrompts'>): EffectiveCompactedHistoryFacts =>
   ({ historyMessageId: 'genesis-1:compacted-history', sourceVersion: 1, coveredThroughMessageId: 'covered-prefix-end', protectedPrompts: [], ...partial });
 
-const compose = (uncoveredRows: readonly AgentMessage[], args: { effectiveHistory?: EffectiveCompactedHistoryFacts | null; dynamicBlocks?: readonly ContextBlock[] } = {}): ComposedContextProjection =>
+const compose = (uncoveredRows: readonly AgentMessage[], args: { effectiveHistory?: EffectiveCompactedHistoryFacts | null; dynamicBlocks?: readonly ContextBlock[] } = {}) =>
   composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: args.effectiveHistory ?? null, dynamicBlocks: args.dynamicBlocks ?? [], uncoveredRows });
 
-const canonicalRows = (composed: ComposedContextProjection): readonly AgentMessage[] =>
-  composed.primary.flatMap((entry) => (entry.origin === 'canonical' ? [entry.row] : []));
+function refine(rows: readonly AgentMessage[], session: ConversationSessionId = SESSION) {
+  const components: RefineSourceComponent[] = [];
+  appendRefineSources(session, rows, components);
+  return components;
+}
+
+function rejectBoth(rows: readonly AgentMessage[], reason?: RegExp) {
+  expect(() => compose(rows)).toThrow(reason);
+  expect(() => refine(rows)).toThrow(reason);
+}
 
 const recoveryRow = (inputId: string): AgentMessage =>
   row({ id: `${inputId}:model-recovered`, role: 'system', kind: 'model_recovered', content: MODEL_RECOVERY_NOTICE_TEXT, context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, round_id: deterministicRoundId('pre', inputId), block_index: 1 });
@@ -167,8 +175,7 @@ describe('composition projector selection pass', () => {
       if (selected.kind !== 'tool_result') throw new Error('Expected selected activation result.');
       expect(selected.content).toBe(content);
       expect(selected.context_policy).toEqual(settled.context_policy);
-      const summarizer = compose(rows).summarizer.find(entry => entry.kind === 'settled_tool_bundle');
-      expect(summarizer).toMatchObject({ resultContent: content });
+      expect(refine(rows).at(-1)).toMatchObject({ kind: 'tool_result:activate_card', content });
       const outbound = projectCanonicalConversationRow(settled, projectToolInvocation);
       expect(JSON.parse(outbound.content)).toEqual(JSON.parse(content));
       expect(JSON.parse(outbound.content).data.result).toEqual(result);
@@ -177,7 +184,7 @@ describe('composition projector selection pass', () => {
     }
   });
 
-  it('derives both projections from one selection with dynamic blocks before canonical rows', () => {
+  it('places prepared blocks before canonical rows and folds only the increment', () => {
     const resultContent = JSON.stringify({ success: true, data: { card: 'a' } });
     const observed = createHash('sha256').update(resultContent, 'utf8').digest('hex');
     const rows = [
@@ -186,23 +193,31 @@ describe('composition projector selection pass', () => {
       resultRow(INPUT_A, 'call-1', 'get_card', resultContent, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, { kind: 'observational_query', observedSha256: observed }),
     ];
     const composed = compose(rows, { dynamicBlocks: [dynamicBlock('tree')] });
-    expect(composed.primary.map((entry) => entry.origin)).toEqual(['dynamic', 'canonical', 'canonical', 'canonical']);
-    expect(composed.primary[0]).toMatchObject({ origin: 'dynamic', block: { id: 'tree' } });
-    expect(composed.summarizer).toEqual([
-      { kind: 'message', sourceId: 'u1', role: 'user', content: 'question', semantic: 'direct', responsesPrivateMessageId: null },
-      { kind: 'settled_tool_bundle', identity: { session_id: SESSION, source_input_id: INPUT_A, tool_call_id: 'call-1' }, toolName: 'get_card', callArguments: '{"id":"card-a"}', resultContent, policy: { storage: 'durable', replacement: { kind: 'retain' }, settledAudience: 'summarizer_only', evidence: { kind: 'observational_query', tool: 'get_card', arguments: { id: 'card-a' }, observed_sha256: observed } }, responsesPrivateMessageId: null },
+    expect(composed.messages).toEqual([
+      expect.objectContaining({ origin: 'dynamic', block_identity: 'tree' }),
+      expect.objectContaining({ origin: 'context_boundary' }), ...rows,
     ]);
-    expect(providerConversationFromComposedContext(compose(rows)).messages.map((row) => row.kind === 'synthetic_context' ? row.origin : row.id)).toEqual(['context_boundary', 'u1', `${INPUT_A}:tool-call:call-1`, `${INPUT_A}:tool-result:call-1`]);
+    expect(refine(rows)).toEqual([
+      { kind: 'message:direct', identity: 'u1', role: 'user', content: 'question' },
+      { kind: 'tool_arguments:get_card', identity: `${INPUT_A}:call-1:arguments`, role: 'assistant', content: '{"id":"card-a"}' },
+      { kind: 'tool_result:get_card', identity: `${INPUT_A}:call-1:result`, role: 'user', content: resultContent },
+    ]);
+    expect(compose(rows).messages.map((row) => row.kind === 'synthetic_context' ? row.origin : row.id)).toEqual(['context_boundary', 'u1', `${INPUT_A}:tool-call:call-1`, `${INPUT_A}:tool-result:call-1`]);
   });
 
   it('drops superseded snapshots after verifying every represented-content hash', () => {
     const stale = dynamicBlock('tree-1', { content: 'tree-v1', replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: sha256Hex('tree-v1') } });
     const latest = dynamicBlock('tree-2', { content: 'tree-v2', replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: sha256Hex('tree-v2') } });
     const composed = compose([], { dynamicBlocks: [stale, latest] });
-    expect(composed.primary).toHaveLength(1);
-    expect(composed.primary[0]).toMatchObject({ origin: 'dynamic', block: { id: 'tree-2' } });
+    expect(composed.messages).toHaveLength(1);
+    expect(composed.messages[0]).toMatchObject({ origin: 'dynamic', block_identity: 'tree-2' });
     const mismatch = dynamicBlock('tree-3', { content: 'tree-v3', replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: sha256Hex('other') } });
-    expect(() => compose([], { dynamicBlocks: [mismatch] })).toThrow(/replacement hash does not commit/);
+    expect(() => compose([], { dynamicBlocks: [mismatch, latest] })).toThrow(/replacement hash does not commit/);
+    expect(() => compose([], { dynamicBlocks: [dynamicBlock('bad', { role: 'tool' })] })).toThrow(/tool role/);
+    expect(() => compose([], { effectiveHistory: {
+      ...historyFacts({ summaryText: 'prior', requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] } }),
+      protectedPrompts: [{ source: { segmentVersion: 1, rowIndex: 2 }, message: row({ id: 'bad', role: 'tool', kind: 'text', content: 'bad' }) }],
+    } })).toThrow(/tool role/);
   });
 
   it('reuses the exact frozen prepared block after its source state changes', () => {
@@ -210,8 +225,8 @@ describe('composition projector selection pass', () => {
     const prepared = Object.freeze(dynamicBlock('card-activation:project', { role: 'system', content: currentBrief }));
     currentBrief = 'new card state that must wait for the next activation';
 
-    const first = providerConversationFromComposedContext(compose([], { dynamicBlocks: [prepared] }));
-    const continuation = providerConversationFromComposedContext(compose([row({ id: 'u2', role: 'user', kind: 'text', content: 'continue' })], { dynamicBlocks: [prepared] }));
+    const first = compose([], { dynamicBlocks: [prepared] });
+    const continuation = compose([row({ id: 'u2', role: 'user', kind: 'text', content: 'continue' })], { dynamicBlocks: [prepared] });
 
     expect(first.messages[0]).toMatchObject({ kind: 'synthetic_context', block_identity: prepared.id, content: 'brief prepared at activation' });
     expect(continuation.messages[0]).toEqual(first.messages[0]);
@@ -226,7 +241,7 @@ describe('composition projector selection pass', () => {
     const ownerRequirement = row({ id: 'owner-requirement', role: 'user', kind: 'text', content: 'Still-applicable owner requirement' });
     const effectiveHistory = historyFacts({ summaryText: 'Draft proposal, not approval', requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] } });
 
-    const provider = providerConversationFromComposedContext(compose([oldNode, ownerRequirement], { effectiveHistory, dynamicBlocks: [card, node] }));
+    const provider = compose([oldNode, ownerRequirement], { effectiveHistory, dynamicBlocks: [card, node] });
     expect(provider.messages.map((item) => item.kind === 'synthetic_context' ? item.origin : item.id)).toEqual([
       'dynamic', 'dynamic', 'context_boundary', 'history_summary', 'old-node-looking-row', 'owner-requirement',
     ]);
@@ -236,8 +251,8 @@ describe('composition projector selection pass', () => {
     expect(provider.messages[4]).toMatchObject({ kind: 'text', content: 'CURRENT-NODE' });
     expect(provider.messages[5]).toMatchObject({ kind: 'text', content: 'Still-applicable owner requirement' });
     expect(effectiveHistory.summaryText).toBe('Draft proposal, not approval');
-    expect(compose([], { dynamicBlocks: [card, node] }).primary).toHaveLength(2);
-    expect(providerConversationFromComposedContext(compose([], { dynamicBlocks: [card, node] })).messages.every((item) => item.kind !== 'synthetic_context' || item.origin !== 'context_boundary')).toBe(true);
+    expect(compose([], { dynamicBlocks: [card, node] }).messages).toHaveLength(2);
+    expect(compose([], { dynamicBlocks: [card, node] }).messages.every((item) => item.kind !== 'synthetic_context' || item.origin !== 'context_boundary')).toBe(true);
   });
 
   it('gives Analyst conditional historical framing without fabricating a workflow node', () => {
@@ -245,9 +260,9 @@ describe('composition projector selection pass', () => {
       { id: 'project', parent: null, type: 'project', status: 'backlog', title: 'Project token=synthetic-orientation-secret', version_seq: 1, children: [] },
     ], { status: 'stopped', currentCardId: null });
     const orientation = Object.freeze(dynamicBlock('analyst-submission:one', { role: 'system', content: snapshot.content, replacement: { kind: 'latest_snapshot', key: 'analyst.project_tree', contentSha256: snapshot.contentSha256 } }));
-    const provider = providerConversationFromComposedContext(compose([
+    const provider = compose([
       row({ id: 'analyst-question', role: 'user', kind: 'text', content: 'Investigate this' }),
-    ], { dynamicBlocks: [orientation] }));
+    ], { dynamicBlocks: [orientation] });
 
     expect(provider.messages.map((item) => item.kind === 'synthetic_context' ? item.origin : item.id)).toEqual(['dynamic', 'context_boundary', 'analyst-question']);
     expect(provider.messages[1]).toMatchObject({ kind: 'synthetic_context', role: 'system', origin: 'context_boundary' });
@@ -258,26 +273,28 @@ describe('composition projector selection pass', () => {
   });
 
   it('omits activation boundaries and provider failures from both projections', () => {
-    const composed = compose([
+    const rows = [
       agentMessageSchema.parse(row({ id: 'act', role: 'system', kind: 'activity', content: JSON.stringify({event:'activation_open',agent_name:'planner',card_id:'project',input_id:INPUT_A,timestamp:TS,instructions:{kind:'prepared',activation_id:INPUT_A,caller:{kind:'root'},card:{cardId:'project',cardType:'project',title:'Synthetic project'},parent_direction:null,role_text:'ROLE-EVIDENCE-NOT-CONTEXT',node:{node_id:'plan',text:'NODE-EVIDENCE-NOT-CONTEXT'}}}), context_policy: STRUCTURAL_ROW_POLICY.activation_boundary })),
       row({ id: 'issue', role: 'assistant', kind: 'model_issue', content: 'provider blew up', context_policy: STRUCTURAL_ROW_POLICY.provider_failure }),
       row({ id: 't1', role: 'user', kind: 'text', content: 'hello' }),
-    ]);
-    expect(canonicalRows(composed).map((row) => row.id)).toEqual(['t1']);
-    expect(composed.summarizer).toEqual([{ kind: 'message', sourceId: 't1', role: 'user', content: 'hello', semantic: 'direct', responsesPrivateMessageId: null }]);
+    ];
+    expect(compose([]).messages).toEqual([]);
+    expect(compose(rows.slice(0, 2)).messages).toEqual([]);
+    expect(compose(rows).messages).toEqual([expect.objectContaining({ origin: 'context_boundary' }), rows[2]]);
+    expect(refine(rows)).toEqual([{ kind: 'message:direct', identity: 't1', role: 'user', content: 'hello' }]);
   });
 
   it('routes summarizer-only and evidence-only content rows by audience', () => {
     const summarizerOnly = { kind: 'content' as const, storage: 'durable' as const, replacement: { kind: 'retain' as const }, audience: 'summarizer_only' as const, evidence: { kind: 'none' as const }, compactable: true };
     const evidenceOnly = { kind: 'content' as const, storage: 'durable' as const, replacement: { kind: 'retain' as const }, audience: 'evidence_only' as const, evidence: { kind: 'canonical_locator' as const, locator: 'card://project/version/1', sha256: 'b'.repeat(64) }, compactable: true };
-    const composed = compose([
+    const rows = [
       row({ id: 'so', role: 'user', kind: 'text', content: 'hidden from primary? no', context_policy: summarizerOnly }),
       row({ id: 'eo', role: 'user', kind: 'text', content: 'body never summarized', context_policy: evidenceOnly }),
-    ]);
-    expect(canonicalRows(composed).map((row) => row.id)).toEqual(['so', 'eo']);
-    expect(composed.summarizer).toEqual([
-      { kind: 'message', sourceId: 'so', role: 'user', content: 'hidden from primary? no', semantic: 'direct', responsesPrivateMessageId: null },
-      { kind: 'evidence', sourceId: 'eo', evidence: { kind: 'canonical_locator', locator: 'card://project/version/1', sha256: 'b'.repeat(64) } },
+    ];
+    expect(compose(rows).messages.slice(1)).toEqual(rows);
+    expect(refine(rows)).toEqual([
+      { kind: 'message:direct', identity: 'so', role: 'user', content: 'hidden from primary? no' },
+      { kind: 'evidence:canonical_locator', identity: 'eo', role: 'user', content: canonicalJson(evidenceOnly.evidence) },
     ]);
   });
 });
@@ -336,22 +353,18 @@ describe('latest record observation source order', () => {
     ]);
     expect(facts.slice(0, 2)).toEqual(history.requiredModelFacts.latestRecordObservations.slice(1));
     expect(facts[2]).toEqual({ source: { segmentVersion: compacted ? 2 : 1, rowIndex: compacted ? 0 : 3, messageId: 'A2', timestamp: TS }, observation: a2.record_observations![0] });
-    const composed = compose(conversation.sourceRows, {
-      effectiveHistory: compacted ? { ...history, historyMessageId: `${INPUT_B}:compacted-history`, sourceVersion: 1, coveredThroughMessageId: prefix.at(-1)!.id } : null,
-      dynamicBlocks: [dynamicBlock('current-node', { role: 'system', content: 'Current task: verify the actual source before deciding.' })],
-    });
     const primary = providerConversationProjection(conversation, [dynamicBlock('current-node', { role: 'system', content: 'Current task: verify the actual source before deciding.' })]);
     expect(primary.messages.some((item) => item.kind === 'synthetic_context' && item.block_identity === 'latest-record-observations')).toBe(false);
-    expect(composed.summarizer.map(item => item.kind === 'message' ? item.sourceId : item.kind)).toEqual(
-      compacted ? ['inherited_summary', 'settled_tool_bundle'] : [instruction.id, 'settled_tool_bundle'],
-    );
+    expect(refine(conversation.sourceRows.filter(item => item.id !== instruction.id))).toEqual([
+      { kind: 'tool_arguments:read', identity: `${INPUT_A}:historical:arguments`, role: 'assistant', content: '{"id":"card-a"}' },
+      { kind: 'tool_result:read', identity: `${INPUT_A}:historical:result`, role: 'user', content: historicalContent },
+    ]);
     expect(primary.messages.at(-1)).toEqual(result);
-    expect(composed.summarizer.at(-1)).toMatchObject({ kind: 'settled_tool_bundle', callArguments: '{"id":"card-a"}', resultContent: historicalContent });
     expect(primary.messages.some((item) => item.content === instruction.content)).toBe(true);
     // Re-entry with only genuinely derived compacted facts: no body reconstruction,
     // and recovery/refusal/protected instructions remain without a descriptor snapshot.
     const inheritedRefusal = refusalRow(INPUT_A);
-    const inherited = compose([], { effectiveHistory: {
+    const inheritedProvider = compose([], { effectiveHistory: {
       ...history, historyMessageId: 'reentry-history', sourceVersion: 1,
       coveredThroughMessageId: prefix.at(-1)!.id,
       requiredModelFacts: { ...history.requiredModelFacts,
@@ -359,14 +372,10 @@ describe('latest record observation source order', () => {
         latestContentPolicyRefusal: { markerId: inheritedRefusal.id, activationInputId: INPUT_A },
       },
     }, dynamicBlocks: [dynamicBlock('reentry-node', { role: 'system', content: 'Current task: inspect, not approve.' })] });
-    const inheritedProvider = providerConversationFromComposedContext(inherited);
     expect(inheritedProvider.messages.map(item => item.kind === 'synthetic_context' ? item.origin : item.kind)).toEqual([
       'dynamic', 'context_boundary', 'history_summary', 'recovery_notice', 'refusal_notice', 'retained_instruction',
     ]);
     expect(inheritedProvider.messages.at(-1)).toMatchObject({ role: 'user', content: instruction.content });
-    expect(inherited.summarizer.map(item => item.kind === 'message' ? item.sourceId : item.kind)).toEqual([
-      'inherited_summary', `${INPUT_A}:model-recovered`, inheritedRefusal.id,
-    ]);
     expect({ prefix, suffix, history }).toEqual(original);
   });
 });
@@ -402,24 +411,25 @@ describe('bounded repeated-event rule', () => {
     const originalHistory = structuredClone(history);
     const immediate = validateConversation(SESSION, [a, notice, b]);
     const warning = expect.objectContaining({ kind: 'synthetic_context', origin: 'recovery_notice', block_identity: notice.id, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION });
-    const summaryWarning = { kind: 'message', semantic: 'recovery_notice', sourceId: notice.id, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION, responsesPrivateMessageId: null };
+    const summaryWarning = { kind: 'message:recovery_notice', identity: notice.id, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION };
     for (const conversation of [immediate, source, successor]) {
       const composed = compose(conversation.sourceRows, { effectiveHistory: conversation === successor ? {
         ...history, historyMessageId: `${INPUT_B}:compacted-history`, sourceVersion: 1, coveredThroughMessageId: result.id,
       } : null });
-      expect(composed.recoveryNoticeMessageId).toBe(notice.id);
       const projection = providerConversationProjection(conversation, []);
-      expect(projection).toEqual(providerConversationFromComposedContext(composed));
+      expect(projection).toEqual(composed);
       expect(projection.messages).toEqual([
         expect.objectContaining({ origin: 'context_boundary' }),
         ...(conversation === successor ? [expect.objectContaining({ origin: 'history_summary', content: expect.stringContaining(history.summaryText) })] : []),
         warning,
         ...(conversation === source ? [call, result] : []),
       ]);
-      expect(composed.summarizer).toEqual([
-        ...(conversation === successor ? [{ kind: 'inherited_summary', content: history.summaryText }] : []),
-        summaryWarning,
-        ...(conversation === source ? [expect.objectContaining({ kind: 'settled_tool_bundle', toolName: 'emit_result', resultContent: result.content })] : []),
+      expect(refine(conversation.sourceRows)).toEqual([
+        ...(conversation === successor ? [] : [summaryWarning]),
+        ...(conversation === source ? [
+          expect.objectContaining({ kind: 'tool_arguments:emit_result', identity: `${INPUT_B}:finish:arguments` }),
+          expect.objectContaining({ kind: 'tool_result:emit_result', content: result.content }),
+        ] : []),
       ]);
     }
     expect(currentCoveredRequiredFactRows({ sourceSessionId: SESSION, requiredModelFacts: history.requiredModelFacts, uncoveredRows: [c] })).toEqual([
@@ -427,8 +437,8 @@ describe('bounded repeated-event rule', () => {
     ]);
     expect(coveredRows).toEqual(original);
     expect(history).toEqual(originalHistory);
-    expect(compose([b, call, result, c]).recoveryNoticeMessageId).toBeNull();
-    expect(() => compose([{ ...notice, content: EXPECTED_RECOVERY_PRESENTATION }])).toThrow(/exact canonical recovery warning/);
+    expect(compose([b, call, result, c]).messages.slice(1)).toEqual([call, result]);
+    rejectBoth([{ ...notice, content: EXPECTED_RECOVERY_PRESENTATION }], /exact canonical recovery warning/);
   });
 
   it('projects only the newest uncovered recovery and refusal, each exactly once, without mutating genesis', () => {
@@ -442,20 +452,23 @@ describe('bounded repeated-event rule', () => {
         latestContentPolicyRefusal: { markerId: refusalA.id, activationInputId: INPUT_A },
       },
     });
-    const composed = compose([recoveryRow(INPUT_A), recoveryRow(INPUT_B), refusalA, refusalB], { effectiveHistory });
-    const rows = canonicalRows(composed);
+    const increment = [recoveryRow(INPUT_A), recoveryRow(INPUT_B), refusalA, refusalB];
+    const composed = compose(increment, { effectiveHistory });
+    const rows = composed.messages.slice(2);
     expect(rows.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
-    expect(canonicalRows(compose([recoveryRow(INPUT_B)], { effectiveHistory })).map(row => row.id)).toEqual([refusalA.id, `${INPUT_B}:model-recovered`]);
-    expect(canonicalRows(compose([refusalB], { effectiveHistory })).map(row => row.id)).toEqual([`${INPUT_A}:model-recovered`, refusalB.id]);
-    expect(composed.recoveryNoticeMessageId).toBe(`${INPUT_B}:model-recovered`);
-    expect(composed.refusalNoticeMessageId).toBe(refusalB.id);
+    const notices = (rows: AgentMessage[]) => compose(rows, { effectiveHistory }).messages.slice(2)
+      .map(item => item.kind === 'synthetic_context' ? item.block_identity : item.id);
+    expect(notices([recoveryRow(INPUT_B)])).toEqual([refusalA.id, `${INPUT_B}:model-recovered`]);
+    expect(notices([refusalB])).toEqual([`${INPUT_A}:model-recovered`, refusalB.id]);
+    expect(notices(increment)).toEqual([`${INPUT_B}:model-recovered`, refusalB.id]);
     expect(rows.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusalB.id))).toHaveLength(1);
     expect(JSON.stringify(composed)).not.toContain('RAW-REFUSAL');
     expect(effectiveHistory.requiredModelFacts.latestRecovery!.sourceMessageId).toBe(`${INPUT_A}:model-recovered`);
-    expect(composed.summarizer.filter((item) => item.kind === 'message' && item.semantic === 'recovery_notice')).toHaveLength(1);
-    expect(composed.summarizer.filter((item) => item.kind === 'message' && item.semantic === 'refusal_notice')).toHaveLength(1);
-    expect(composed.summarizer[0]).toEqual({ kind: 'inherited_summary', content: 'prior prose' });
-    expect(composed.primary[0]).toMatchObject({ origin: 'history_summary', content: 'prior prose', messageId: 'genesis-1:compacted-history' });
+    expect(refine(increment)).toEqual([
+      { kind: 'message:recovery_notice', identity: `${INPUT_B}:model-recovered`, role: 'system', content: EXPECTED_RECOVERY_PRESENTATION },
+      { kind: 'message:refusal_notice', identity: refusalB.id, role: 'user', content: contentPolicyRefusalProjectionText(SESSION, refusalB.id) },
+    ]);
+    expect(composed.messages[1]).toMatchObject({ origin: 'history_summary', content: expect.stringContaining('\nprior prose'), block_identity: 'genesis-1:compacted-history' });
   });
 
   it('synthesizes the exact notices from inherited slots when no newer uncovered occurrence exists', () => {
@@ -466,12 +479,10 @@ describe('bounded repeated-event rule', () => {
       requiredModelFacts: { latestRecovery: recovery, latestContentPolicyRefusal: { markerId, activationInputId: INPUT_A }, latestRecordObservations: [] },
     });
     const composed = compose([], { effectiveHistory });
-    const rows = canonicalRows(composed);
+    const rows = composed.messages.slice(2);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ id: recovery.sourceMessageId, role: 'system', kind: 'text', content: EXPECTED_RECOVERY_PRESENTATION });
-    expect(rows[1]).toMatchObject({ id: markerId, role: 'user', kind: 'text', content: contentPolicyRefusalProjectionText(SESSION, markerId) });
-    expect(composed.recoveryNoticeMessageId).toBe(recovery.sourceMessageId);
-    expect(composed.refusalNoticeMessageId).toBe(markerId);
+    expect(rows[0]).toMatchObject({ block_identity: recovery.sourceMessageId, role: 'system', origin: 'recovery_notice', content: EXPECTED_RECOVERY_PRESENTATION });
+    expect(rows[1]).toMatchObject({ block_identity: markerId, role: 'user', origin: 'refusal_notice', content: contentPolicyRefusalProjectionText(SESSION, markerId) });
   });
 
   it('rejects an inherited recovery slot that does not match its activation identity', () => {
@@ -483,14 +494,14 @@ describe('bounded repeated-event rule', () => {
     const retry = row({ id: `${INPUT_A}:content-policy-retry`, role: 'user', kind: 'content_policy_retry', content: CONTENT_POLICY_RETRY_TEXT });
     const refusal = refusalRow(INPUT_A);
     const composed = compose([retry, refusal]);
-    const rows = canonicalRows(composed);
+    const rows = composed.messages;
     expect(rows.filter((row) => row.content === CONTENT_POLICY_RETRY_TEXT)).toHaveLength(1);
-    expect(rows.find((row) => row.id === retry.id)).toMatchObject({ role: 'user', kind: 'text' });
+    expect(rows.at(-1)).toMatchObject({ block_identity: retry.id, role: 'user', origin: 'retry_notice' });
     expect(JSON.stringify(composed)).not.toContain('RAW-REFUSAL');
-    expect(composed.summarizer).toEqual(expect.arrayContaining([
-      { kind: 'message', sourceId: retry.id, role: 'user', content: CONTENT_POLICY_RETRY_TEXT, semantic: 'retry_notice', responsesPrivateMessageId: null },
-      { kind: 'message', sourceId: refusal.id, role: 'user', content: contentPolicyRefusalProjectionText(SESSION, refusal.id), semantic: 'refusal_notice', responsesPrivateMessageId: null },
-    ]));
+    expect(refine([retry, refusal])).toEqual([
+      { kind: 'message:refusal_notice', identity: refusal.id, role: 'user', content: contentPolicyRefusalProjectionText(SESSION, refusal.id) },
+      { kind: 'message:retry_notice', identity: retry.id, role: 'user', content: CONTENT_POLICY_RETRY_TEXT },
+    ]);
   });
 });
 
@@ -516,16 +527,16 @@ describe('tool bundle indivisibility', () => {
         result === success ? { kind: 'observational_query', observedSha256: sha256Hex(result) } : undefined);
       const original = JSON.stringify([call, settled]);
       const composed = compose([call, settled]);
-      const primary = providerConversationFromComposedContext(composed).messages.slice(-2);
+      const primary = composed.messages.slice(-2);
       expect(primary[0]).toMatchObject({ id: call.id, tool_call_id: 'resolver-call' });
       expect(JSON.parse(primary[0]!.content).tool_calls[0].function).toEqual({ name: tool, arguments: expected });
       expect(primary[1]).toEqual(settled);
-      expect(composed.summarizer).toMatchObject([{
-        kind: 'settled_tool_bundle',
-        identity: { session_id: SESSION, source_input_id: INPUT_A, tool_call_id: 'resolver-call' },
-        toolName: tool, callArguments: expected, resultContent: result,
-      }]);
-      expect(JSON.stringify([primary, composed.summarizer])).not.toContain(sentinel);
+      const components = refine([call, settled]);
+      expect(components).toEqual([
+        { identity: `${INPUT_A}:resolver-call:arguments`, kind: `tool_arguments:${tool}`, role: 'assistant', content: expected },
+        { identity: `${INPUT_A}:resolver-call:result`, kind: `tool_result:${tool}`, role: 'user', content: result },
+      ]);
+      expect(JSON.stringify([primary, components])).not.toContain(sentinel);
       expect(JSON.stringify([call, settled])).toBe(original);
     }
   });
@@ -539,17 +550,10 @@ describe('tool bundle indivisibility', () => {
       callRow(INPUT_A, 'call-2'),
     ];
     const composed = compose(rows);
-    expect(canonicalRows(composed).map((row) => row.kind)).toEqual(['tool_call', 'tool_result', 'tool_call']);
-    expect(composed.summarizer).toEqual([
-      {
-        kind: 'settled_tool_bundle',
-        identity: { session_id: SESSION, source_input_id: INPUT_A, tool_call_id: 'call-1' },
-        toolName: 'get_card',
-        callArguments: '{"id":"card-a"}',
-        resultContent,
-        policy: { storage: 'durable', replacement: { kind: 'retain' }, settledAudience: 'summarizer_only', evidence: { kind: 'observational_query', tool: 'get_card', arguments: { id: 'card-a' }, observed_sha256: observed } },
-        responsesPrivateMessageId: null,
-      },
+    expect(composed.messages.slice(1)).toEqual(rows);
+    expect(refine(rows)).toEqual([
+      { kind: 'tool_arguments:get_card', identity: `${INPUT_A}:call-1:arguments`, role: 'assistant', content: '{"id":"card-a"}' },
+      { kind: 'tool_result:get_card', identity: `${INPUT_A}:call-1:result`, role: 'user', content: resultContent },
     ]);
   });
 
@@ -558,16 +562,59 @@ describe('tool bundle indivisibility', () => {
     const call = callRow(INPUT_A, 'call-9', 'get_card_version', EVIDENCE_ONLY_LOCATOR_TEMPLATE);
     const result = resultRow(INPUT_A, 'call-9', 'get_card_version', resultContent, EVIDENCE_ONLY_LOCATOR_TEMPLATE, { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) });
     const composed = compose([call, result]);
-    expect(canonicalRows(composed)).toHaveLength(2);
-    expect(composed.summarizer).toEqual([{ kind: 'evidence', sourceId: call.id, evidence: { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) } }]);
+    expect(composed.messages.slice(1)).toEqual([call, result]);
+    expect(refine([call, result])).toEqual([{ kind: 'evidence:canonical_locator', identity: call.id, role: 'user', content: canonicalJson({ kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) }) }]);
+  });
+
+  it('does not impose primary process validation or ordinary bundle parsing on evidence-only sources', () => {
+    const evidence = { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) } as const;
+    for (const tool of ['read', 'run_command']) {
+      const call = callRow(INPUT_A, 'evidence', tool, EVIDENCE_ONLY_LOCATOR_TEMPLATE);
+      const result = resultRow(INPUT_A, 'evidence', tool, '{"success":true,"extra":1}', EVIDENCE_ONLY_LOCATOR_TEMPLATE, evidence);
+      expect(refine([call, result])).toEqual([
+        { identity: call.id, kind: 'evidence:canonical_locator', role: 'user', content: canonicalJson(evidence) },
+      ]);
+      if (tool === 'run_command') expect(() => compose([call, result])).toThrow();
+      else expect(compose([call, result]).messages.slice(1)).toEqual([call, result]);
+    }
   });
 
   it('fails fast on results without their call and on repeated composite identities', () => {
     const resultContent = JSON.stringify({ success: true });
     const orphan = resultRow(INPUT_A, 'call-x', 'get_card', resultContent, OPERATIONAL_RESULT_POLICY_TEMPLATE);
-    expect(() => compose([orphan])).toThrow(/settles no prior unmatched tool call/);
+    rejectBoth([orphan], /settles no prior unmatched tool call/);
     const call = callRow(INPUT_A, 'call-1', 'get_card', OPERATIONAL_RESULT_POLICY_TEMPLATE);
-    expect(() => compose([call, call])).toThrow(/repeats the composite identity/);
+    const result = resultRow(INPUT_A, 'call-1', 'get_card', resultContent, OPERATIONAL_RESULT_POLICY_TEMPLATE);
+    rejectBoth([call, call], /repeats the composite identity/);
+    rejectBoth([call, result, call], /repeats the composite identity/);
+    rejectBoth([call, result, result], /settles no prior unmatched tool call/);
+    rejectBoth([{ ...call, tool_call_id: undefined }], /missing its composite identity/);
+    rejectBoth([call, { ...result, tool_call_id: undefined }], /missing its composite identity/);
+    rejectBoth([{ ...call, id: 'bad' }], /Malformed tool_call/);
+    rejectBoth([call, { ...result, id: 'bad' }], /Malformed tool_result/);
+    rejectBoth([call, { ...result, tool: 'other' }], /does not name/);
+    rejectBoth([callRow(INPUT_A, 'call-1'), result], /policy template hash/);
+    rejectBoth([callRow(INPUT_A, 'call-1'), resultRow(INPUT_A, 'call-1', 'get_card', resultContent, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE)], /observational settled evidence/);
+    rejectBoth([{ ...call, content: '{}' }, result]);
+    rejectBoth([{ ...call, tool: 'resolve_workspace_url', content: '{}' }]);
+    for (const content of ['{"success":true,"extra":1}', '{"success":true,"content":[{"type":"text","text":1}]}'])
+      rejectBoth([call, resultRow(INPUT_A, 'call-1', 'get_card', content, OPERATIONAL_RESULT_POLICY_TEMPLATE)]);
+    rejectBoth([row({ id: 'invalid', role: 'tool', kind: 'text', content: 'bad' })], /tool role/);
+    rejectBoth([{ ...call, session_id: 'agent:analyst:global' }], /belongs to session/);
+  });
+
+  it('keeps ordered text-only blocks separate from canonical bundle metadata', () => {
+    const blocks = [{ type: 'text', text: '' }, { type: 'text', text: 'next' }];
+    const content = JSON.stringify({ success: true, data: 1, content: blocks });
+    const rows = [
+      callRow(INPUT_A, 'blocks', 'read', OPERATIONAL_RESULT_POLICY_TEMPLATE, ''),
+      resultRow(INPUT_A, 'blocks', 'read', content, OPERATIONAL_RESULT_POLICY_TEMPLATE),
+    ];
+    expect(compose(rows).messages.slice(1)).toEqual(rows);
+    expect(refine(rows)).toEqual([{
+      kind: 'tool_bundle:read', identity: `${INPUT_A}:blocks`, role: 'user', contentBlocks: blocks,
+      content: canonicalJson({ tool: 'read', arguments: '', result: { success: true, data: 1 } }),
+    }]);
   });
 });
 
@@ -620,10 +667,10 @@ it('reopens two-count Webfetch history for primary and summarizer composition', 
       dynamicBlocks: [],
       uncoveredRows: reopened.conversation.sourceRows,
     });
-    const primary = providerConversationFromComposedContext(composed).messages.filter(row => row.kind === 'tool_result');
+    const primary = composed.messages.filter(row => row.kind === 'tool_result');
     expect(primary.map(row => row.content)).toEqual([resultContent]);
-    expect(composed.summarizer.filter(entry => entry.kind === 'settled_tool_bundle')).toMatchObject([
-      { toolName, resultContent },
+    expect(refine(reopened.conversation.sourceRows, sessionId).filter(entry => entry.kind === `tool_result:${toolName}`)).toMatchObject([
+      { content: resultContent },
     ]);
   } finally {
     rmSync(projectRoot, { recursive: true, force: true });
@@ -696,8 +743,7 @@ describe('primary process-result projection', () => {
     const sourceContent = ` { "data" : ${equivalentDataJson}, "success" : true } `;
     const rows = processRows(tool, data, sourceContent);
     const original = structuredClone(rows[1]);
-    const composed = compose(rows);
-    const provider = providerConversationFromComposedContext(composed);
+    const provider = compose(rows);
     const copied = provider.messages.find((message) => message.kind === 'tool_result');
     if (!copied || copied.kind === 'synthetic_context') throw new Error('Missing projected process result.');
     const parsed = JSON.parse(copied.content) as { success: true; data: Record<string, unknown> };
@@ -708,7 +754,7 @@ describe('primary process-result projection', () => {
     expect(copied.context_policy).toEqual({ ...rows[1].context_policy, result_content_sha256: sha256Hex(copied.content) });
     expect(agentMessageSchema.parse(copied)).toEqual(copied);
     expect(rows[1]).toEqual(original);
-    expect(composed.summarizer).toContainEqual(expect.objectContaining({ kind: 'settled_tool_bundle', resultContent: sourceContent }));
+    expect(refine(rows).at(-1)).toMatchObject({ kind: `tool_result:${tool}`, content: sourceContent });
   });
 
   it('retains both URLs for a running result and still canonicalizes the provider copy', () => {
@@ -716,19 +762,19 @@ describe('primary process-result projection', () => {
     const sourceContent = `${' '.repeat(33_000)}${JSON.stringify({ data, success: true })}`;
     const rows = processRows('wait_process', data, sourceContent);
     const composed = compose(rows);
-    const copied = providerConversationFromComposedContext(composed).messages.find((message): message is AgentMessage => message.kind === 'tool_result')!;
+    const copied = composed.messages.find((message): message is AgentMessage => message.kind === 'tool_result')!;
 
     expect(copied.content).toBe(settledSuccessBytes(data));
     expect(Buffer.byteLength(copied.content, 'utf8')).toBeLessThan(32_768);
     expect(JSON.parse(copied.content).data).toEqual(data);
     expect(rows[1].content).toBe(sourceContent);
-    expect(composed.summarizer).toContainEqual(expect.objectContaining({ resultContent: sourceContent }));
+    expect(refine(rows).at(-1)).toMatchObject({ content: sourceContent });
   });
 
   it.each(['failed', 'killed'] as const)('treats %s as done for independently complete stream omission', (status) => {
     const data = processData({ status, stderr_complete: true });
     const rows = processRows('wait_process', data);
-    const copied = providerConversationFromComposedContext(compose(rows)).messages.find((message) => message.kind === 'tool_result')!;
+    const copied = compose(rows).messages.find((message) => message.kind === 'tool_result')!;
     const projected = (JSON.parse(copied.content) as { data: Record<string, unknown> }).data;
     expect(projected).not.toHaveProperty('stdout_url');
     expect(projected).not.toHaveProperty('stderr_url');
@@ -744,8 +790,7 @@ describe('primary process-result projection', () => {
       ...historyFacts({ summaryText: 'prior', requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] } }),
       protectedPrompts: [{ source: { segmentVersion: 2, rowIndex: 7 }, message: retained }],
     };
-    const composed = compose(rows, { effectiveHistory, dynamicBlocks: [prepared] });
-    const provider = providerConversationFromComposedContext(composed);
+    const provider = compose(rows, { effectiveHistory, dynamicBlocks: [prepared] });
     const copied = provider.messages.find((message): message is AgentMessage => message.kind === 'tool_result')!;
     const copiedData = (JSON.parse(copied.content) as { data: Record<string, unknown> }).data;
     const expectedData: Record<string, unknown> = { ...data };
@@ -765,7 +810,7 @@ describe('primary process-result projection', () => {
       rows[1].id,
     ]);
     expect(rows[1].content).toBe(sourceContent);
-    expect(composed.summarizer).toContainEqual(expect.objectContaining({ resultContent: sourceContent }));
+    expect(refine(rows).at(-1)).toMatchObject({ content: sourceContent });
     const invalidSourceHash = { ...rows[1], context_policy: { ...rows[1].context_policy, result_content_sha256: '0'.repeat(64) } };
     expect(agentMessageSchema.safeParse(invalidSourceHash).success).toBe(false);
   });
@@ -779,7 +824,7 @@ describe('primary process-result projection', () => {
       resultRow(INPUT_B, 'call-other', 'get_card', otherContent, OPERATIONAL_RESULT_POLICY_TEMPLATE),
     ] as const;
     const rows = [...process, ...other];
-    const projected = providerConversationFromComposedContext(compose(rows));
+    const projected = compose(rows);
     expect(projected.messages.filter((message): message is AgentMessage => message.kind === 'tool_result')).toEqual([rows[1], rows[3]]);
   });
 
@@ -797,21 +842,21 @@ describe('primary process-result projection', () => {
   ])('rejects %s at direct primary use without mutating the canonical row', (_label, makeData) => {
     const rows = processRows('run_command', makeData());
     const original = structuredClone(rows[1]);
-    const composed = compose(rows);
-    expect(() => providerConversationFromComposedContext(composed)).toThrow();
+    expect(() => compose(rows)).toThrow();
+    expect(refine(rows).at(-1)).toMatchObject({ content: original.content });
     expect(rows[1]).toEqual(original);
   });
 
   it('rejects malformed process ToolResult JSON at direct use', () => {
     const call = callRow(INPUT_A, 'call-malformed', 'run_command', OPERATIONAL_RESULT_POLICY_TEMPLATE, '{}');
     const malformed = resultRow(INPUT_A, 'call-malformed', 'run_command', '{not-json', OPERATIONAL_RESULT_POLICY_TEMPLATE);
-    expect(() => providerConversationFromComposedContext(compose([call, malformed]))).toThrow(SyntaxError);
+    expect(() => compose([call, malformed])).toThrow(SyntaxError);
   });
 
   it('strictly rejects extra successful ToolResult envelope members', () => {
     const data = processData();
     const content = canonicalJson({ success: true, data, extra: true });
-    expect(() => providerConversationFromComposedContext(compose(processRows('run_command', data, content)))).toThrow();
+    expect(() => compose(processRows('run_command', data, content))).toThrow();
   });
 });
 
@@ -827,7 +872,13 @@ describe('responses private pairs', () => {
     });
     const visible = { ...callRow(INPUT_A, 'call-1', 'read', UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE, '{}'), provider_projection: { kind: 'openai_responses' as const, source_input_id: INPUT_A, private_message_id: privateRow.id, projection_kind: 'assistant_tool_call' as const } };
     const composed = compose([privateRow, visible]);
-    expect(canonicalRows(composed).map((row) => row.id)).toEqual([privateRow.id, visible.id]);
-    expect(composed.summarizer).toEqual([]);
+    expect(composed.messages.slice(1)).toEqual([privateRow, visible]);
+    expect(refine([privateRow, visible])).toEqual([]);
+    rejectBoth([privateRow]);
+    rejectBoth([visible], /missing private row/);
+    rejectBoth([privateRow, privateRow, visible], /duplicated/);
+    rejectBoth([privateRow, visible, visible], /duplicated/);
+    rejectBoth([privateRow, { ...visible, provider_projection: { ...visible.provider_projection, source_input_id: INPUT_B } }], /mismatched/);
+    rejectBoth([privateRow, { ...visible, id: 'wrong' }], /not referenced/);
   });
 });

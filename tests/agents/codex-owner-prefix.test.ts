@@ -3,7 +3,7 @@ import { InvocationService, type InvocationRequest } from '../../src/agents/invo
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { NO_FRESHNESS_EFFECTS, type ContextBlock, type ToolDefinition } from '../../src/contracts/index.js';
 import { agentMessageSchema, canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, sha256Hex, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
-import { composeContextProjection, providerConversationFromComposedContext, type EffectiveCompactedHistoryFacts } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection, type EffectiveCompactedHistoryFacts } from '../../src/runtime/actors/context/composition-projector.js';
 import { OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
 import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
@@ -52,7 +52,7 @@ function processPair(turn: number, status: 'running' | 'exited'): AgentMessage[]
 }
 
 function request(rows: readonly AgentMessage[], turn = 0, blocks: readonly ContextBlock[] = [BLOCK], history: EffectiveCompactedHistoryFacts | null = null): InvocationRequest {
-  return { inputId: INPUTS[turn]!, agentName: 'executor', sessionId: SESSION, systemPrompt: SYSTEM, providerConversation: providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: history, dynamicBlocks: blocks, uncoveredRows: rows })), tools: TOOLS, terminalToolNames: [], modelParams: { temperature: 0, maxTokens: 2000 }, capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true }, routePass: { kind: 'ordinary', candidateChain: [CANDIDATE] } };
+  return { inputId: INPUTS[turn]!, agentName: 'executor', sessionId: SESSION, systemPrompt: SYSTEM, providerConversation: composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: history, dynamicBlocks: blocks, uncoveredRows: rows }), tools: TOOLS, terminalToolNames: [], modelParams: { temperature: 0, maxTokens: 2000 }, capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true }, routePass: { kind: 'ordinary', candidateChain: [CANDIDATE] } };
 }
 
 function admitted(svc: InvocationService, invocation: InvocationRequest) {
@@ -107,7 +107,7 @@ describe('record observation continuation prefixes', () => {
     const svc = service();
     const oldAdmission = admitted(svc, first);
     const newAdmission = admitted(svc, next);
-    const artifacts: Record<string, unknown> = { label, composed: composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [BLOCK], uncoveredRows: continuation }), providerConversation: next.providerConversation };
+    const artifacts: Record<string, unknown> = { label, providerConversation: next.providerConversation };
     for (const protocol of ['openai-codex-backend', 'openai-chat-completions', 'openai-responses'] as const) {
       const adapter = selectLlmProtocolAdapter(protocol);
       const options = oldAdmission.admission.execution.options;
@@ -295,7 +295,7 @@ describe('actual composed Codex ordinary-turn requests', () => {
     };
     const old = orientation(1, 'Old project observation');
     const latest = orientation(2, 'New project observation');
-    const invocation = (blocks: ContextBlock[]): InvocationRequest => ({ ...request([]), agentName: 'analyst', sessionId: analyst, providerConversation: providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: analyst, effectiveHistory: null, dynamicBlocks: blocks, uncoveredRows: [] })) });
+    const invocation = (blocks: ContextBlock[]): InvocationRequest => ({ ...request([]), agentName: 'analyst', sessionId: analyst, providerConversation: composeContextProjection({ sourceSessionId: analyst, effectiveHistory: null, dynamicBlocks: blocks, uncoveredRows: [] }) });
     const svc = service();
     const first = admitted(svc, invocation([old])).built.body;
     const second = admitted(svc, invocation([old, latest])).built.body;

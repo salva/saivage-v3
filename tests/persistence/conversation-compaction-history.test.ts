@@ -10,7 +10,7 @@ import { appendConversationBatch, readConversation, readConversationCatalog, rea
 import { foldConversation } from '../../src/application/read-models/agent-conversation-read-model.js';
 import { LOCAL_OMISSION_SUMMARY, compact as compactWithoutProgress, prepareCompaction, shouldCompact, type AutonomousCompactionPolicy, type CompactArgs, type CompactionResult } from '../../src/runtime/actors/compaction/compactor.js';
 import { providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
-import { composeContextProjection, providerConversationFromComposedContext, type ComposedContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import { buildPreparedInvocationContext } from '../../src/runtime/actors/context/context-blocks.js';
 import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
@@ -41,7 +41,7 @@ const CANDIDATE = { provider: 'test', account: null, model: 'test' } as const;
 const POLICY: AutonomousCompactionPolicy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' };
 const BIG = 'x'.repeat(12_000);
 
-type SummaryCall = { systemPrompt: string; contents: string[]; result: string };
+type SummaryCall = { systemPrompt: string; contents: string[]; roles: string[]; result: string };
 type ParsedSummaryContent = Readonly<{ label: string; body: string }>;
 
 function parseSummaryContents(call: SummaryCall): ParsedSummaryContent[] {
@@ -67,7 +67,7 @@ function recordingSummarizer(calls: SummaryCall[], scriptedResult?: string) {
       const result = scriptedResult ?? (input.systemPrompt === SUMMARY_REFINE_INSTRUCTION
         ? `merge[${markers.join('|') || previews.slice(0, 40)}]`
         : `round[${markers.join('|') || previews.slice(0, 40)}]`);
-      calls.push({ systemPrompt: input.systemPrompt, contents: input.providerConversation.messages.map((row) => row.content), result });
+      calls.push({ systemPrompt: input.systemPrompt, roles: input.providerConversation.messages.map(row => row.role), contents: input.providerConversation.messages.map((row) => row.content), result });
       return { result: { kind: 'message' as const, content: result }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
     projectProviderExchanges: jest.fn(),
@@ -97,19 +97,6 @@ function invocation(conversation: ValidatedConversation, policy = POLICY): Prepa
     capabilityRequest: {},
     routePass: { kind: 'ordinary', candidateChain: [CANDIDATE] },
   };
-}
-
-function composedOf(conversation: ValidatedConversation): ComposedContextProjection {
-  const genesis = conversation.compactedGenesis;
-  const history = conversation.effectiveCompactedHistory;
-  return composeContextProjection({
-    sourceSessionId: conversation.sourceSessionId,
-    effectiveHistory: genesis && history
-      ? { summaryText: history.summaryText, historyMessageId: `${genesis.id}:compacted-history`, sourceVersion: genesis.sourceVersion, coveredThroughMessageId: genesis.coveredThroughMessageId, requiredModelFacts: history.requiredModelFacts, protectedPrompts: history.protectedPrompts }
-      : null,
-    dynamicBlocks: [],
-    uncoveredRows: conversation.sourceRows,
-  });
 }
 
 function activation(ordinal: number): AgentMessage {
@@ -440,7 +427,8 @@ describe('accumulated compaction history generations', () => {
     initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), recoveryNotice(1)]);
-      appendConversationBatch({ projectRoot: root }, [activation(2), ...summarizerOnlyBundle('00000000-0000-4000-8000-000000000002', 'call-2', 'BUNDLE-TWO'.concat('-two'.repeat(4000))), refusalMarker(2)]);
+      const bundleTwoBody = 'BUNDLE-TWO'.concat('-two'.repeat(4000));
+      appendConversationBatch({ projectRoot: root }, [activation(2), ...summarizerOnlyBundle('00000000-0000-4000-8000-000000000002', 'call-2', bundleTwoBody), refusalMarker(2)]);
       appendConversationBatch({ projectRoot: root }, [activation(3), text('t3', BIG)]);
 
       const generationCalls: SummaryCall[][] = [];
@@ -457,11 +445,6 @@ describe('accumulated compaction history generations', () => {
       const primary1 = providerConversationProjection(gen1.conversation, []).messages;
       expect(primary1.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(primary1.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
-      const summarizer1 = composedOf(gen1.conversation).summarizer;
-      expect(summarizer1.filter((item) => item.kind === 'message' && item.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
-      expect(summarizer1.filter((item) => item.kind === 'message' && item.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
-      expect(summarizer1[0]).toMatchObject({ kind: 'inherited_summary', content: history1.summaryText });
-      expect(JSON.stringify(summarizer1)).not.toContain('RAW-REFUSAL');
 
       const bundleFiveBody = 'BUNDLE-FIVE'.concat('-five'.repeat(4000));
       appendConversationBatch({ projectRoot: root }, [activation(4), text('t4', BIG), text('eo-4', 'EVIDENCE-ROW-FOUR', 'evidence_only'), activation(5), ...summarizerOnlyBundle('00000000-0000-4000-8000-000000000005', 'call-5', bundleFiveBody), activation(6), text('t6', BIG)]);
@@ -477,10 +460,6 @@ describe('accumulated compaction history generations', () => {
       expect(gen2.genesis.source.version).toBe(gen1.entry.version);
       expect(gen2.genesis.source.filename).toBe(gen1.entry.filename);
       expect(history2.requiredModelFacts).toEqual(history1.requiredModelFacts);
-      const mergeInputs2 = refineCalls(generationCalls[1]!);
-      expect(mergeInputs2.length).toBeGreaterThan(0);
-      expect(mergeInputs2.some((call) => call.contents.some((content) => content.includes(history1.summaryText)))).toBe(true);
-      expect(mergeInputs2.some((call) => call.contents.some((content) => content.includes('superseded_')))).toBe(false);
       expect(gen2.rows.map((row) => row.id)).toEqual(['t6']);
       const projected2 = providerConversationProjection(gen2.conversation, []).messages;
       expect(projected2.some((row) => row.content.includes(bundleFiveBody))).toBe(false);
@@ -493,22 +472,48 @@ describe('accumulated compaction history generations', () => {
       expect(third.kind).toBe('compacted');
       const gen3 = readCurrentConversationSegment(root, SESSION)!;
       const history3 = gen3.conversation.effectiveCompactedHistory!;
+      expect(gen3.rows.map(row => row.id)).toEqual(['t8']);
       expect(history3.requiredModelFacts).toEqual(history1.requiredModelFacts);
-      const mergeInputs3 = refineCalls(generationCalls[2]!);
-      expect(mergeInputs3.some((call) => call.contents.some((content) => content.includes(history2.summaryText)))).toBe(true);
-      expect(mergeInputs3.some((call) => call.contents.some((content) => content.includes('superseded_')))).toBe(false);
       const projected3 = providerConversationProjection(gen3.conversation, []).messages;
       expect(projected3.some((row) => row.content.includes(bundleFiveBody))).toBe(false);
       expect(projected3.filter((row) => row.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
       expect(projected3.filter((row) => row.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
       const reread = readConversation(root, SESSION);
       expect(reread.effectiveRequiredModelFacts).toEqual(history1.requiredModelFacts);
-      const summarizer3 = composedOf(reread).summarizer;
-      expect(summarizer3.filter((item) => item.kind === 'message' && item.content === EXPECTED_RECOVERY_PRESENTATION)).toHaveLength(1);
-      for (const calls of [mergeInputs2, mergeInputs3]) {
-        expect(calls.flatMap(parseSummaryContents).filter(part => part.label.includes('source_kind=message:recovery_notice'))).toEqual([]);
+      function source(id: string, kind: string, role: string, body: string) {
+        const n = Buffer.byteLength(body);
+        return { role, body, label: `[kind=new_source source=${id} source_kind=${kind} range=0:${n} total_bytes=${n} omitted_source_bytes=0]` };
       }
-      expect(summarizer3.filter((item) => item.kind === 'message' && item.content === contentPolicyRefusalProjectionText(SESSION, refusal2))).toHaveLength(1);
+      function bundle(n: number, body: string) {
+        const key = `00000000-0000-4000-8000-00000000000${n}:call-${n}`;
+        return [
+          source(`${key}:arguments`, 'tool_arguments:read', 'assistant', '{}'),
+          source(`${key}:result`, 'tool_result:read', 'user', JSON.stringify({ success: true, data: { content: body } })),
+        ];
+      }
+      const direct = (id: string) => source(id, 'message:direct', 'user', BIG);
+      const increments = [
+        [source(recoveryNotice(1).id, 'message:recovery_notice', 'system', EXPECTED_RECOVERY_PRESENTATION),
+          source(refusal2, 'message:refusal_notice', 'user', contentPolicyRefusalProjectionText(SESSION, refusal2)),
+          direct('t1'), ...bundle(2, bundleTwoBody)],
+        [direct('t3'), direct('t4'), source('eo-4', 'evidence:none', 'user', '{"kind":"none"}'), ...bundle(5, bundleFiveBody)],
+        [direct('t6'), direct('t7')],
+      ];
+      let inherited: string | undefined;
+      for (const [i, history] of [history1, history2, history3].entries()) {
+        const calls = refineCalls(generationCalls[i]!);
+        expect(calls).toHaveLength(1);
+        const call = calls[0]!;
+        expect(parseSummaryContents(call).map((part, j) => ({ ...part, role: call.roles[j] }))).toEqual([
+          ...(inherited ? [{ role: 'system', label: '[kind=inherited_history]', body: inherited }] : []),
+          ...increments[i]!,
+        ]);
+        expect(history.summaryText).toBe(call.result);
+        inherited = history.summaryText;
+        const primary = [primary1, projected2, projected3][i]!;
+        expect(primary.filter(row => row.kind === 'synthetic_context' && row.origin === 'history_summary').map(row => row.content)).toEqual([expect.stringContaining(`\n${inherited}`)]);
+        expect(primary.at(-1)).toMatchObject({ id: ['t3', 't6', 't8'][i], content: BIG });
+      }
       expect(readConversationCatalog(root, SESSION).versions.map(({ version }) => version)).toEqual([1, 2, 3, 4]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
@@ -535,11 +540,10 @@ describe('accumulated compaction history generations', () => {
       const supersededRefusalBody = `An earlier activation 00000000-0000-4000-8000-000000000001 ended after repeated provider content-policy refusal; its replanning notice read exactly: ${contentPolicyRefusalProjectionText(SESSION, marker1)}`;
       const supersededRefusalBytes = Buffer.byteLength(supersededRefusalBody, 'utf8');
       const supersededRefusalLabel = `[kind=new_source source=${marker1} source_kind=superseded_refusal_notice range=0:${supersededRefusalBytes} total_bytes=${supersededRefusalBytes} omitted_source_bytes=0]`;
-      const supersededRefusalInputs = mergeInputs2
-        .flatMap(parseSummaryContents)
-        .filter(({ label }) => label === supersededRefusalLabel);
-      expect(supersededRefusalInputs).toHaveLength(1);
-      expect(supersededRefusalInputs[0]!.body).toBe(supersededRefusalBody);
+      expect(mergeInputs2.flatMap(parseSummaryContents).filter(({ label }) => label.includes('refusal_notice'))).toEqual([
+        { label: supersededRefusalLabel, body: supersededRefusalBody },
+        { label: expect.stringContaining(`source=${marker2} source_kind=message:refusal_notice `), body: contentPolicyRefusalProjectionText(SESSION, marker2) },
+      ]);
       expect(mergeInputs2.flatMap(parseSummaryContents).reduce(
         (count, { body }) => count + body.split(supersededRefusalBody).length - 1,
         0,
@@ -711,7 +715,6 @@ describe('accumulated compaction history generations', () => {
       expect(conversation.calls).toHaveLength(1);
       expect(conversation.calls[0]).toMatchObject({ sourceIndex: 1, resultSourceIndex: 2 });
 
-      const fullComposition = composedOf(conversation);
       const omittedStructuralComposition = composeContextProjection({
         sourceSessionId: conversation.sourceSessionId,
         effectiveHistory: {
@@ -725,8 +728,7 @@ describe('accumulated compaction history generations', () => {
         dynamicBlocks: [],
         uncoveredRows: conversation.sourceRows.slice(1),
       });
-      expect(fullComposition.summarizer).toEqual(omittedStructuralComposition.summarizer);
-      expect(providerConversationFromComposedContext(fullComposition)).toEqual(providerConversationFromComposedContext(omittedStructuralComposition));
+      expect(preparedInvocation.providerConversation).toEqual(omittedStructuralComposition);
       const rejectedTokens = preparedInvocation.providerConversation.messages.reduce((sum, row) => sum + (row.kind === 'synthetic_context' ? Math.max(1, Math.ceil(Buffer.byteLength(`${row.role} ${row.kind} ${row.origin} ${row.block_identity} ${row.content}`, 'utf8') / 4)) : estimateMessageTokens(row)), 0);
       expect(rejectedTokens).toBeGreaterThan(preparedInvocation.preparedCompaction.triggerMessageThreshold);
       expect(readConversationCatalog(root, SESSION).versions).toEqual(predecessorCatalog.versions);
@@ -751,6 +753,9 @@ describe('accumulated compaction history generations', () => {
       expect(JSON.stringify(repeatCalls[0])).not.toContain('llm_turn_started');
       const repeatRefineCalls = refineCalls(repeatCalls);
       expect(repeatRefineCalls.length).toBeGreaterThan(0);
+      expect(repeatRefineCalls.flatMap(parseSummaryContents)
+        .filter(part => part.label.startsWith('[kind=new_source '))
+        .map(part => part.body)).toEqual(['{}', resultContent]);
       const inheritedHistoryInputs = repeatRefineCalls.map((call) => {
         const inheritedInputs = parseSummaryContents(call).filter(({ label }) => label === '[kind=inherited_history]');
         expect(inheritedInputs).toHaveLength(1);

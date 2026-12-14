@@ -13,7 +13,7 @@ import { responsesProducerAccountId } from '../../src/agents/llm-openai-response
 import type { MaterializedImage, ProviderConversationItem } from '../../src/contracts/index.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
 import { responsesBundle } from '../helpers/responses-producer-fixture.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 
 const tools: ToolDefinition[] = [
   { type: 'function', function: { name: 'read_file', description: 'Read a file.', parameters: { type: 'object' } } },
@@ -144,8 +144,7 @@ describe('candidate request admission artifact', () => {
     rows[1] = { ...rows[1]!, tool, content: JSON.stringify(mateContent) };
     rows[2] = { ...rows[2]!, tool };
     const original = JSON.stringify(rows);
-    const composed = composeContextProjection({ sourceSessionId: rowBase.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
-    const providerConversation = providerConversationFromComposedContext(composed);
+    const providerConversation = composeContextProjection({ sourceSessionId: rowBase.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows });
     const providerBefore = JSON.stringify(providerConversation);
     for (const account of [null, 'alternate']) {
       const { request } = buildCandidateRequest({

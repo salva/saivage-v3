@@ -36,7 +36,6 @@ import { buildCandidateRequest } from '../../src/agents/candidate-request.js';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import {
   composeContextProjection,
-  providerConversationFromComposedContext,
 } from '../../src/runtime/actors/context/composition-projector.js';
 import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 import { formatVocabularySnippet } from '../../src/tools/prompt-api.js';
@@ -57,14 +56,12 @@ function expectRecordReaderPreparedDelivery(surface: Parameters<typeof surfaceTo
       version: { description: readRecordVersionInputSchema.shape.version.description },
     },
   });
-  const providerConversation = providerConversationFromComposedContext(
-    composeContextProjection({
-      sourceSessionId: 'agent:reviewer:project',
-      effectiveHistory: null,
-      dynamicBlocks: [],
-      uncoveredRows: [],
-    }),
-  );
+  const providerConversation = composeContextProjection({
+    sourceSessionId: 'agent:reviewer:project',
+    effectiveHistory: null,
+    dynamicBlocks: [],
+    uncoveredRows: [],
+  });
   for (const transportProtocol of [
     'openai-chat-completions',
     'openai-responses',
@@ -298,10 +295,10 @@ describe('named-agent inventories and composition', () => {
     const policies = toolRowPolicies({ content });
     const inputId = '11111111-1111-4111-8111-111111111111';
     const common = { session_id: sessionId, timestamp, round_id: 'r-assistant-11111111111141118111111111111111', message_index: 1, block_index: 0, tool: 'read_agent_session', tool_call_id: 'diagnostic-read' };
-    const providerConversation = providerConversationFromComposedContext(composeContextProjection({ sourceSessionId: sessionId, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [
+    const providerConversation = composeContextProjection({ sourceSessionId: sessionId, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [
       { ...common, id: `${inputId}:tool-call:diagnostic-read`, role: 'assistant', kind: 'tool_call', context_policy: policies.call, content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'diagnostic-read', type: 'function', function: { name: 'read_agent_session', arguments: JSON.stringify(args) } }] }) },
       { ...common, id: `${inputId}:tool-result:diagnostic-read`, role: 'tool', kind: 'tool_result', context_policy: policies.result, content },
-    ] }));
+    ] });
     for (const transportProtocol of ['openai-chat-completions', 'openai-responses', 'openai-codex-backend'] as const) {
       const plan = buildCandidateRequest({ candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, adapter: selectLlmProtocolAdapter(transportProtocol), capabilities: { transportProtocol, imageInput: false, toolsMode: 'native', exclusiveToolChoiceSupport: 'native', quirks: [] }, systemPrompt, providerConversation, options: { providerSessionId: 'offline-session-navigation', inputId, temperature: 0, max_tokens: 512, contract_id: 'session-navigation', contractName: 'session-navigation', terminalToolOffered: [], tools, tool_choice: 'auto' } });
       const prepared = JSON.parse(plan.request.serializedBody);

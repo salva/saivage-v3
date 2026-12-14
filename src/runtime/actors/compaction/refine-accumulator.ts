@@ -1,7 +1,6 @@
 import { Buffer } from 'node:buffer';
 
 import {
-  canonicalJson,
   contentPolicyRefusalProjectionText,
   type AgentMessage,
   type CompactedHistory,
@@ -10,8 +9,8 @@ import {
 } from '../../../schemas/index.js';
 import { materializedToolContent, type ValidatedConversation } from '../../../contracts/index.js';
 import {
-  composeContextProjection,
-  type SummarizerContextItem,
+  appendRefineSources,
+  type RefineSourceComponent,
 } from '../context/composition-projector.js';
 import { selectLatestContextBlocks } from '../context/context-blocks.js';
 import type { ContextBlock, ObserveProviderWait } from '../../../contracts/index.js';
@@ -78,14 +77,6 @@ export const SUMMARY_REFINE_INSTRUCTION = summaryInstruction(
 export const EMPTY_COVERAGE_SUMMARY =
   'These rounds contained no provider-visible conversation content.';
 export const MAX_REFINE_INVOCATIONS = 16;
-
-type RefineSourceComponent = Readonly<{
-  identity: string;
-  kind: string;
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-  contentBlocks?: readonly import('../../../contracts/index.js').ToolResultContentBlock[];
-}>;
 
 type PreparedRefineSourceComponent = Readonly<
   Omit<RefineSourceComponent, 'contentBlocks'> & {
@@ -219,14 +210,12 @@ export function createSequentialRefineAccumulator(args: {
               content: message.content,
             }),
           );
-      const components = [
-        ...released,
-        ...superseded.components,
-        ...projectSourceComponents(
-          args.conversation,
-          incrementRows.filter((row) => !protectedIds.has(row.id)),
-        ),
-      ];
+      const components = [...released, ...superseded.components];
+      appendRefineSources(
+        args.conversation.sourceSessionId,
+        incrementRows.filter((row) => !protectedIds.has(row.id)),
+        components,
+      );
       let nextSummary = accumulatedSummary;
       let localLatestFold = latestFold;
       const preparedComponents: PreparedRefineSourceComponent[] = [];
@@ -598,78 +587,6 @@ function advanceCodePoints(
     codePoints++;
   }
   return { utf16, byte, codePoints };
-}
-
-function projectSourceComponents(
-  conversation: ValidatedConversation,
-  coveredRows: readonly AgentMessage[],
-): readonly RefineSourceComponent[] {
-  const composed = composeContextProjection({
-    sourceSessionId: conversation.sourceSessionId,
-    effectiveHistory: null,
-    dynamicBlocks: [],
-    uncoveredRows: coveredRows,
-  });
-  return composed.summarizer.flatMap(convertSummarizerItem);
-}
-
-function convertSummarizerItem(item: SummarizerContextItem): readonly RefineSourceComponent[] {
-  switch (item.kind) {
-    case 'inherited_summary':
-      throw new Error('Covered source projection cannot contain inherited history.');
-    case 'message':
-      return [
-        {
-          identity: item.sourceId,
-          kind: `message:${item.semantic}`,
-          role: item.role,
-          content: item.content,
-        },
-      ];
-    case 'settled_tool_bundle': {
-      const identity = `${item.identity.source_input_id}:${item.identity.tool_call_id}`;
-      if (item.contentBlocks) {
-        const resultMetadata = JSON.parse(item.resultContent);
-        delete resultMetadata.content;
-        return [
-          {
-            identity,
-            kind: `tool_bundle:${item.toolName}`,
-            role: 'user',
-            content: canonicalJson({
-              tool: item.toolName,
-              arguments: item.callArguments,
-              result: resultMetadata,
-            }),
-            contentBlocks: item.contentBlocks,
-          },
-        ];
-      }
-      return [
-        {
-          identity: `${identity}:arguments`,
-          kind: `tool_arguments:${item.toolName}`,
-          role: 'assistant',
-          content: item.callArguments,
-        },
-        {
-          identity: `${identity}:result`,
-          kind: `tool_result:${item.toolName}`,
-          role: 'user',
-          content: item.resultContent,
-        },
-      ];
-    }
-    case 'evidence':
-      return [
-        {
-          identity: item.sourceId,
-          kind: `evidence:${item.evidence.kind}`,
-          role: 'user',
-          content: canonicalJson(item.evidence),
-        },
-      ];
-  }
 }
 
 function supersededSlotComponents(args: {

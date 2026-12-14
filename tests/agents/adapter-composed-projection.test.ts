@@ -3,10 +3,10 @@ import { describe, expect, it } from '@jest/globals';
 
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
-import { composeContextProjection, providerConversationFromComposedContext } from '../../src/runtime/actors/context/composition-projector.js';
+import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
 import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
-import { canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, MODEL_RECOVERY_NOTICE_TEXT, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
+import { canonicalJson, CONTENT_POLICY_RETRY_TEXT, contentPolicyRefusalProjectionText, DURABLE_PRIMARY_CONTENT_POLICY, MODEL_RECOVERY_NOTICE_TEXT, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { LlmCompleteOptions } from '../../src/contracts/index.js';
 import type { ProviderConversationProjection } from '../../src/contracts/index.js';
@@ -34,6 +34,14 @@ function userRow(id: string, content: string): AgentMessage {
   return { id, session_id: SESSION, role: 'user', kind: 'text', content, context_policy: DURABLE_PRIMARY_CONTENT_POLICY, round_id: `r-user-${'2'.repeat(32)}`, message_index: 1, block_index: 0, timestamp: TS };
 }
 
+function pinnedRequest(protocol: Parameters<typeof capabilities>[0], providerConversation: ProviderConversationProjection, expected: [string, number]) {
+  const { request } = buildCandidateRequest({ candidate: CANDIDATE, capabilities: capabilities(protocol), adapter: selectLlmProtocolAdapter(protocol), systemPrompt: 'prefix-instructions', providerConversation, options: OPTS });
+  expect(request.serializedBody).toBe(canonicalJson(request.body));
+  expect([createHash('sha256').update(request.serializedBody).digest('hex'), request.estimatedWireInputTokens]).toEqual(expected);
+  expect(request.requestHash).toBe(expected[0]);
+  return request;
+}
+
 describe('protocol adapters consume the composed projection', () => {
   it.each(['openai-chat-completions', 'openai-responses', 'openai-codex-backend'] as const)('preserves sequential exchanges with repeated provider IDs and private reasoning in %s', (protocol) => {
     const callId = 'repeated-provider-id';
@@ -53,8 +61,13 @@ describe('protocol adapters consume the composed projection', () => {
     }
     const conversation = validateConversation(SESSION, rows);
     const projected = providerConversationProjection(conversation, [{ id: 'current-context', role: 'system', content: 'synthetic context', storage: 'activation_local', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } }]);
-    expect(projected.messages.some((row) => row.kind === 'synthetic_context')).toBe(true);
-    const body = requestBody(protocol, projected);
+    expect(projected.messages.slice(2)).toEqual(rows);
+    const pins: Record<typeof protocol, [string, number]> = {
+      'openai-chat-completions': ['52c6a078f96481fe2d7d988312721f01f5350786f69833cd44d537b9e129be41', 276],
+      'openai-responses': ['8ab7ff7ed2bc30abf7ff1cb24366480cc79c6a0b131eede03ce8b7c4872fdd74', 294],
+      'openai-codex-backend': ['89d649a04f1cbd4539510aaf1ae10a512c1a7d90a261b9d1b4701969bb5d89a8', 258],
+    };
+    const { body } = pinnedRequest(protocol, projected, pins[protocol]);
     if (protocol === 'openai-chat-completions') {
       const messages = body.messages as Array<{ role: string; tool_calls?: Array<{ id: string }>; tool_call_id?: string; content: string }>;
       const exchanges = messages.filter((row) => row.tool_calls || row.role === 'tool');
@@ -75,7 +88,7 @@ describe('protocol adapters consume the composed projection', () => {
 
   const refusalA = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_A, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-A' });
   const refusalB = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_B, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-B' });
-  const composed = composeContextProjection({
+  const providerConversation = composeContextProjection({
     sourceSessionId: SESSION,
     effectiveHistory: { summaryText: 'prior summary', historyMessageId: 'history-block', sourceVersion: 3, coveredThroughMessageId: 'prefix-final-message', requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] }, protectedPrompts: [] },
     dynamicBlocks: [
@@ -84,7 +97,6 @@ describe('protocol adapters consume the composed projection', () => {
     ],
     uncoveredRows: [recoveryRow(INPUT_A), recoveryRow(INPUT_B), userRow('u1', 'first question'), refusalA, refusalB],
   });
-  const providerConversation = providerConversationFromComposedContext(composed);
   const identities = providerConversation.messages.map((item) => item.kind === 'synthetic_context' ? item.block_identity : item.id);
   const boundary = providerConversation.messages.find((item) => item.kind === 'synthetic_context' && item.origin === 'context_boundary');
   const summary = providerConversation.messages.find((item) => item.kind === 'synthetic_context' && item.origin === 'history_summary');
@@ -178,22 +190,62 @@ describe('protocol adapters consume the composed projection', () => {
       content: sourceContent,
       context_policy: policies.result,
     };
-    const composedProcess = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: [call, result] });
-    const projected = providerConversationFromComposedContext(composedProcess);
+    const retained = { ...userRow('retained', 'keep this'), context_policy: { ...DURABLE_PRIMARY_CONTENT_POLICY, compactable: false } } as AgentMessage;
+    const marker = { ...refusalB, id: '33333333-3333-4333-8333-333333333333', timestamp: TS };
+    const retry: AgentMessage = { ...userRow('retry', CONTENT_POLICY_RETRY_TEXT), kind: 'content_policy_retry' };
+    const resolver = 'resolve_workspace_url';
+    const resolveArgs = (args: string) => JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'resolve', type: 'function', function: { name: resolver, arguments: args } }] });
+    const failure = '{"success":false,"error":"Workspace URL rejected."}';
+    const resolvePolicies = toolRowPolicies({ content: failure });
+    const resolveCall = { ...call, id: `${INPUT_B}:tool-call:resolve`, tool: resolver, tool_call_id: 'resolve', context_policy: resolvePolicies.call, content: resolveArgs('{"bad":"omit-me"}') };
+    const resolveResult = { ...result, id: `${INPUT_B}:tool-result:resolve`, tool: resolver, tool_call_id: 'resolve', context_policy: resolvePolicies.result, content: failure };
+    const projected = composeContextProjection({
+      sourceSessionId: SESSION,
+      effectiveHistory: {
+        summaryText: 'prior summary', historyMessageId: 'history-block', sourceVersion: 3, coveredThroughMessageId: 'prefix-final-message',
+        requiredModelFacts: {
+          latestRecovery: { sourceMessageId: recoveryRow(INPUT_A).id, activationInputId: INPUT_A },
+          latestContentPolicyRefusal: { markerId: '44444444-4444-4444-8444-444444444444', activationInputId: INPUT_A },
+          latestRecordObservations: [],
+        },
+        protectedPrompts: [{ source: { segmentVersion: 2, rowIndex: 7 }, message: retained }],
+      },
+      dynamicBlocks: [{ id: 'prepared', role: 'system', content: 'current', storage: 'activation_local', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' } }],
+      uncoveredRows: [call, result, marker, retry, resolveCall, resolveResult],
+    });
+    const { stdout_url, ...visible } = data;
+    expect(projected.messages.map(item => [
+      item.role, item.kind === 'synthetic_context' ? item.origin : item.kind,
+      item.kind === 'synthetic_context' ? item.block_identity : item.id, item.content,
+    ])).toEqual([
+      ['system', 'dynamic', 'prepared', 'current'],
+      ['system', 'context_boundary', `${SESSION}:context-boundary`, boundary.content],
+      ['system', 'history_summary', 'history-block', summary.content],
+      ['system', 'recovery_notice', recoveryRow(INPUT_A).id, EXPECTED_RECOVERY_PRESENTATION],
+      ['user', 'refusal_notice', marker.id, contentPolicyRefusalProjectionText(SESSION, marker.id)],
+      ['user', 'retained_instruction', '2:7:retained', retained.content],
+      ['assistant', 'tool_call', call.id, call.content],
+      ['tool', 'tool_result', result.id, canonicalJson({ data: visible, success: true })],
+      ['user', 'retry_notice', retry.id, CONTENT_POLICY_RETRY_TEXT],
+      ['assistant', 'tool_call', resolveCall.id, resolveArgs('{"url":"[OMITTED_WORKSPACE_URL]"}')],
+      ['tool', 'tool_result', resolveResult.id, failure],
+    ]);
     const projectedResult = projected.messages.find((message) => message.kind === 'tool_result');
     if (!projectedResult) throw new Error('Missing projected process result.');
     const projectedData = (JSON.parse(projectedResult.content) as { data: Record<string, unknown> }).data;
     expect(projectedData).not.toHaveProperty('stdout_url');
     expect(projectedData.stderr_url).toBe(data.stderr_url);
 
-    const adapter = selectLlmProtocolAdapter(transportProtocol);
-    const plan = buildCandidateRequest({ candidate: CANDIDATE, capabilities: capabilities(transportProtocol), adapter, systemPrompt: 'prefix-instructions', providerConversation: projected, options: OPTS });
-    expect(plan.request.serializedBody).toBe(canonicalJson(plan.request.body));
-    expect(plan.request.requestHash).toBe(createHash('sha256').update(plan.request.serializedBody, 'utf8').digest('hex'));
-    expect(plan.request.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(plan.request.serializedBody, 'utf8') / 4));
-    expect(plan.request.serializedBody).toContain(data.stderr_url);
-    expect(plan.request.serializedBody).not.toContain(data.stdout_url);
-    expect(plan.request.serializedBody).not.toContain(' '.repeat(1_000));
+    const pins: Record<typeof transportProtocol, [string, number]> = {
+      'openai-chat-completions': ['8ca6480f530a5b0eec18fd97ff5c88a5c3046eb14d47a6cd2711f948bb602291', 719],
+      'openai-responses': ['c27aae2886224d97676ec69a0790b813708c2a6bc39053b22f363f50b879dfbb', 760],
+      'openai-codex-backend': ['2918b6a6ff5c3987cc312450558eaccf4bd3faf87bc234d0892b7f7c8e4cbe84', 725],
+    };
+    const request = pinnedRequest(transportProtocol, projected, pins[transportProtocol]);
+    expect(request.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(request.serializedBody, 'utf8') / 4));
+    expect(request.serializedBody).toContain(data.stderr_url);
+    expect(request.serializedBody).not.toContain(stdout_url);
+    expect(request.serializedBody).not.toContain(' '.repeat(1_000));
     expect(result.content).toBe(sourceContent);
   });
 });

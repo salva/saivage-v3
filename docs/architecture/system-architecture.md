@@ -1865,7 +1865,13 @@ does not acquire tmp authority. URLs redact userinfo/query/fragment before outpu
 
 Contracts own pure provider/context/request/failure/validation declarations; runtime
 owns source selection and context; agents own actual request/admission/attempts;
-persistence owns successor publication. `composeContextProjection` orders stable and
+persistence owns successor publication. The runtime projector shares one row selection
+policy between two entry points. Each writes only to its own destination:
+`composeContextProjection` returns a `ProviderConversationProjection` directly;
+`appendRefineSources` appends source components from newly covered rows to the
+refine accumulator's current increment.
+
+Primary composition orders stable and
 fresh record blocks, one provenance boundary when non-dynamic context exists,
 accumulated history, newest recovery/refusal facts, retained instructions and uncovered
 suffix. Record-observation bookkeeping remains internal to preparation and strict
@@ -1875,14 +1881,21 @@ reads do not change preceding retained history. Actual tool/prompt content, incl
 requested inspection data, retains its normal projection. Structural preparation
 snapshots never reenter context.
 
-`composeContextProjection` checks the uncovered `model_recovered` text or the
-inherited `latestRecovery` identity and emits the same historical system warning
-and source ID for primary and summarizer context. Only the projected copy changes:
+Primary composition checks the selected uncovered `model_recovered` text or the
+inherited `latestRecovery` identity. Refine selection checks only newly covered
+rows and renders the same historical system warning with the same source ID
+for a selected recovery. Only the projected copy changes:
 the slot retains the source and activation IDs, and `currentCoveredRequiredFactRows`
 reconstructs the canonical notice for session inspection. `estimateMessageTokens`
 uses the projected warning via `projectedCanonicalRowContent`. Refine range offsets
 and lengths likewise measure projected UTF-8 bytes, not stored notice bytes.
 This can change what fits near a budget limit without changing request admission rules.
+
+Only the refine accumulator supplies inherited history to a fold: the selected
+genesis summary initially, if present, then the previous successful replacement.
+An unchanged inherited recovery or refusal slot is not new source. When a new
+notice supersedes an inherited slot, the accumulator adds the old meaning once
+as historical source before the new notice.
 
 Summary source is validated then projected one-way; transformed range text is not a
 durable row. [Prompt handling](./prompts.md#composition-compaction-and-evidence)

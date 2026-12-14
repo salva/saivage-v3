@@ -420,7 +420,8 @@ and the [configuration guide](../guides/configuration.md) own examples and use.
 
 ## Composition, compaction and evidence
 
-The primary composition projector places prepared dynamic blocks first, then one
+The projector shares row selection between primary requests and refine increments.
+`composeContextProjection` emits primary messages directly: prepared dynamic blocks first, then one
 system provenance boundary when non-dynamic context exists, accumulated-summary
 context with exact source segment/cutoff, newest recovery/refusal facts, retained
 instructions and uncovered suffix. Latest record observations remain internal
@@ -451,6 +452,9 @@ can inform separately authorized work. The notice grants no inspection, probe,
 readback, retry or replay of uncertain effects. Uncertain Saivage publication
 is fatal before any follow-up, including inspection, reporting or cleanup.
 
+The projector uses request-only copies for primary `resolve_workspace_url` calls
+and projects resolver arguments separately for refine. Both paths check settled
+tool policy against the original call and result.
 Primary copies of successful current process results may omit only done+complete
 stream URLs after strict acceptance and update the copied serialization/hash.
 Summarizer source keeps canonical URL-bearing rows. Responses private/visible pairs
@@ -459,8 +463,12 @@ prose. Images materialize descriptor-selected source-session PNGs, never today's
 workspace file. Chat, Responses and Codex map the same ordered composition; adapters
 add no context-selection or authority rule.
 
-Summary requests receive the full frozen prepared blocks, protected instructions, genuine accumulator and
-labeled new source ranges. Guidance prioritizes final applicable decisions, known
+`appendRefineSources` adds only newly covered row content or evidence to the
+current increment. The refine accumulator alone supplies inherited history
+when available and adds a superseded inherited recovery or refusal notice once
+as historical source before its replacement. Summary requests keep the full
+frozen prepared blocks and protected instructions separate from inherited
+history and labeled new source ranges. Guidance prioritizes final applicable decisions, known
 effects, uncertainty, ownership and useful anchors; it distinguishes proposals,
 drafts and accepted work. A successful last newline-separated command does not
 establish earlier command success.
@@ -1416,7 +1424,7 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/actors/node-execution.ts` | Shared record entry/acceptance, typed inputs and action/agent split. |
 | `src/runtime/records/bootstrap-context.ts` | Same-read bootstrap/conditional record supplier. |
 | `src/runtime/records/record-prompt-content.ts` | Encoded excerpt construction and disclosure. |
-| `src/runtime/actors/context/composition-projector.ts` | Ordered primary/summary projection and provenance boundary. |
+| `src/runtime/actors/context/composition-projector.ts` | Shared row selection; direct primary messages and provenance boundary, or newly covered refine source components. |
 | `src/contracts/conversation-validation.ts` | Actual source facts, protection, pairing and coverage. |
 | `src/runtime/actors/compaction/refine-accumulator.ts` | Refine instructions, projected source ranges and historical descriptions of superseded facts. |
 | `src/runtime/actors/compaction/summarizer.ts` | Summary request assembly from supplied instructions and ordered items, invocation and source-owned attempt evidence. |
