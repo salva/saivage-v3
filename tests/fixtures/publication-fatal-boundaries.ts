@@ -56,9 +56,9 @@ import { ExternalAnalystOperations } from '../../src/application/external-analys
 const mode = process.argv[2];
 const path = process.argv[3];
 const fatalPort = createApplicationFatalPort();
-if (mode === 'native-source-head' || mode === 'native-parent-delivery-head' || mode === 'native-parent-delivery-ordinary') {
+if (mode === 'native-entry-blocked-head' || mode === 'native-source-head' || mode === 'native-parent-delivery-head' || mode === 'native-parent-delivery-ordinary') {
   if (!path) throw new Error('marker path required');
-  const { publicNativeProject, publicNativeCli, nativeOptions, nativeIdentity } = await import('../helpers/public-native-project.js');
+  const { publicNativeProject, publicNativeCli, nativeOptions, nativeIdentity, fixtureGit } = await import('../helpers/public-native-project.js');
   const { parse } = await import('yaml');
   const { createPromptTemplateRegistry } = await import('../../src/utils/prompt-api.js');
   const { createObservedCollections } = await import('../../src/retrieval/index.js');
@@ -102,11 +102,29 @@ if (mode === 'native-source-head' || mode === 'native-parent-delivery-head' || m
       }
     },
   });
+  if (mode === 'native-entry-blocked-head') {
+    const branch = cards.read('project')!.git!.branch_ref;
+    fixtureGit(root, 'switch', branch.slice('refs/heads/'.length));
+    fs.writeFileSync(join(root, 'unattributed.txt'), 'unattributed branch movement\n');
+    fixtureGit(root, 'add', '--all');
+    fixtureGit(root, 'commit', '-m', 'unattributed');
+    fixtureGit(root, 'switch', 'main');
+    assert.equal(fixtureGit(root, 'status', '--porcelain'), '');
+    const commit = cards.commitActivationOutcome.bind(cards);
+    cards.commitActivationOutcome = (id, outcome, settledAt) => {
+      forbid('commit');
+      assert.equal(id, 'project');
+      assert(outcome.status === 'blocked' && outcome.result.kind === 'git-workflow-blocked' && outcome.result.step === 'enter');
+      mark('entry-blocked:project');
+      selectedFault = true;
+      return commit(id, outcome, settledAt);
+    };
+  }
   const publish = cards.publishGitFacts.bind(cards);
   cards.publishGitFacts = (id, facts) => {
     forbid(`publish:${id}`);
     const previous = cards.read(id)!.git;
-    selectedFault = childHasRun && (mode === 'native-source-head'
+    selectedFault = mode !== 'native-entry-blocked-head' && childHasRun && (mode === 'native-source-head'
       ? id !== 'project' && facts.observed_tip !== previous!.observed_tip && facts.candidate === null
       : id === 'project' && facts.observed_tip !== previous!.observed_tip);
     if (selectedFault) mark(`source-selection:${id}`);
@@ -151,8 +169,13 @@ if (mode === 'native-source-head' || mode === 'native-parent-delivery-head' || m
     processRunner: processes.processRunner, runtimeProcessRootScope: processes.runtimeProcessRootScope,
     processIdentity: { pid: process.pid, startedAt: new Date().toISOString() },
     promptTemplates: createPromptTemplateRegistry(workflows), fatalPort, freshness: NO_FRESHNESS_EFFECTS,
-    runtimeStatusChanged: status => { forbid('status-report'); if (status === 'stopped' && ordinaryFailed) stopped(); },
+    runtimeStatusChanged: status => {
+      forbid('status-report');
+      if (mode === 'native-entry-blocked-head' && status === 'closing') mark('FORBIDDEN:halt');
+      if (status === 'stopped' && ordinaryFailed) stopped();
+    },
     provider: scriptedAdmissionProvider(async input => {
+      if (mode === 'native-entry-blocked-head') mark('FORBIDDEN:provider');
       forbid('provider');
       if (input.sessionId === 'agent:planner:project') {
         parentTurns++;
@@ -170,6 +193,7 @@ if (mode === 'native-source-head' || mode === 'native-parent-delivery-head' || m
   });
   mark(`root:${root}`);
   await supervisor.startProject();
+  if (mode === 'native-entry-blocked-head') mark('FORBIDDEN:start-result');
   if (mode === 'native-parent-delivery-ordinary') {
     await settled;
     const { readCardExecutions } = await import('../../src/persistence/card-execution-log.js');

@@ -36,7 +36,7 @@ function expectFatalOwner(mode: string, expectedDiagnostic = diagnostic): void {
 }
 
 describe('publication fatal owner boundaries', () => {
-  it.each(['native-source-head', 'native-parent-delivery-head', 'native-parent-delivery-ordinary'])('halts actual Supervisor %s without follow-up or parent continuation', mode => {
+  it.each(['native-entry-blocked-head', 'native-source-head', 'native-parent-delivery-head', 'native-parent-delivery-ordinary'])('halts actual Supervisor %s without follow-up or parent continuation', mode => {
     // Deliberately preserved, including failed receipts; not part of roots cleanup.
     const root = mkdtempSync(join(tmpdir(), 'native-source-frontier-'));
     const marker = join(root, 'marker'); writeFileSync(marker, '');
@@ -52,7 +52,10 @@ describe('publication fatal owner boundaries', () => {
       return;
     }
     expect(result.status).toBe(1); expect(result.stderr).toContain('Fatal: PublicationOutcomeUnknownError');
-    expect(events).toContain(`source-selection:${mode === 'native-source-head' ? 'card-a' : 'project'}\n`);
+    if (mode === 'native-entry-blocked-head') {
+      expect(result.stderr).toBe(diagnosticWithCause('Injected after actual native source head rename'));
+      expect(events).toMatch(/^root:.*\nentry-blocked:project\nrenamed:.*\/card-head.json\n$/);
+    } else expect(events).toContain(`source-selection:${mode === 'native-source-head' ? 'card-a' : 'project'}\n`);
     expect(events).toMatch(/renamed:.*\/card-head.json\n$/);
     expect(events).not.toContain('FORBIDDEN');
   }, 245000);

@@ -479,12 +479,22 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     this.assertWorkGcIngressAllowed();
     const prepared = await this.beginStartProject();
     if (!prepared.accepted) return prepared.result;
-    const runtime = this.launchStartedProject(prepared.launch);
-    if (prepared.launch.owner.entryRefusal)
-      return this.startRejected(
-        `${prepared.launch.owner.entryRefusal.summary} Inspect get_status and current runtime/session diagnostics before deciding the next action.`,
-        { reason: 'entry_refused' },
-      );
+    this.launchStartedProject(prepared.launch);
+    const { owner } = prepared.launch;
+    if (owner.entryRefusal) {
+      const outcome = await owner.settlement.promise;
+      if (outcome.status !== 'blocked' || outcome.result !== owner.entryRefusal)
+        throw new Error('Native entry refusal did not settle with its BLOCKED result.');
+      return {
+        started: false,
+        stopped: true,
+        status: 'stopped',
+        runtime: null,
+        error: `${outcome.summary} Inspect get_status and current runtime/session diagnostics before deciding the next action.`,
+        refusal: { reason: 'entry_refused' },
+      };
+    }
+    const runtime = this.runtimeState();
     if (!runtime) throw new Error('Admitted project launch has no runtime state.');
     return { runtime, status: runtime.status, started: true, stopped: false };
   }
@@ -588,7 +598,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     return { accepted: true, launch };
   }
 
-  private launchStartedProject(launch: SupervisorLaunchPlan): RuntimeState | null {
+  private launchStartedProject(launch: SupervisorLaunchPlan): void {
     this.assertWorkGcIngressAllowed();
     if (launch !== this.preparedLaunch)
       throw new Error('Runtime launch plan is foreign, stale, or already consumed.');
@@ -620,7 +630,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         void this.beginHalt('runtime_failure', owner, error as Error).catch(() => undefined);
       throw error;
     }
-    return this.runtimeState();
   }
 
   hasWorkGcMaintenanceHold(): boolean {
@@ -1286,7 +1295,13 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         owner,
         { status: 'blocked', summary: result.summary, result },
         true,
-      ).catch((error) => this.haltOnSettlementFailure(owner, error));
+      ).catch((error) => {
+        if (error instanceof PublicationOutcomeUnknownError)
+          this.behavior.fatalPort.publicationOutcomeUnknown(error);
+        if (owner.cardId === PROJECT_CARD_ID && this.activationOwners.get(owner.cardId) !== owner)
+          owner.settlement.reject(error);
+        this.haltOnSettlementFailure(owner, error);
+      });
       return;
     }
     const caller =
@@ -2497,7 +2512,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       this.status = 'closing';
       this.runtimeGate.close();
       this.preparedLaunch = null;
-    });
+    }, retainFirst);
 
     for (const owner of owners) {
       const lease = owner.parentRelationship?.invocation;
@@ -2576,6 +2591,8 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
             this.status = 'error';
           });
         } catch (error) {
+          if (error instanceof PublicationOutcomeUnknownError)
+            this.behavior.fatalPort.publicationOutcomeUnknown(error);
           if (this.halt === halt) {
             this.status = 'error';
           }
@@ -2712,7 +2729,11 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     return this.status;
   }
 
-  private ownershipTransition(invalidate: boolean, mutate: () => void): void {
+  private ownershipTransition(
+    invalidate: boolean,
+    mutate: () => void,
+    retainNotificationError?: (error: unknown) => void,
+  ): void {
     if (this.inOwnershipTransition) throw new Error('Nested ownership transition is forbidden.');
     const previousStatus = this.status;
     this.inOwnershipTransition = true;
@@ -2722,9 +2743,26 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     } finally {
       this.inOwnershipTransition = false;
     }
-    if (previousStatus !== this.status && this.status !== 'uninitialized')
-      this.behavior.runtimeStatusChanged?.(this.status);
-    if (invalidate) this.ownershipInvalidated();
+    if (previousStatus !== this.status && this.status !== 'uninitialized') {
+      try {
+        this.behavior.runtimeStatusChanged?.(this.status);
+      } catch (error) {
+        if (!retainNotificationError) throw error;
+        if (error instanceof PublicationOutcomeUnknownError)
+          this.behavior.fatalPort.publicationOutcomeUnknown(error);
+        retainNotificationError(error);
+      }
+    }
+    if (invalidate) {
+      try {
+        this.ownershipInvalidated();
+      } catch (error) {
+        if (!retainNotificationError) throw error;
+        if (error instanceof PublicationOutcomeUnknownError)
+          this.behavior.fatalPort.publicationOutcomeUnknown(error);
+        retainNotificationError(error);
+      }
+    }
   }
 
   private assertOwnershipInvariants(): void {

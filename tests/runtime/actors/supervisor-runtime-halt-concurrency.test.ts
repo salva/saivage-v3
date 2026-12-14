@@ -1385,6 +1385,43 @@ describe('Supervisor singular runtime halt concurrency', () => {
     expect(h.terminateScopeTree).not.toHaveBeenCalled();
   });
 
+  it('delivers closing interruption despite failed invalidation and retains it ahead of join failure', async () => {
+    const h = harness(true);
+    const notification = new Error('closing invalidation');
+    h.runtimeChanged.mockImplementationOnce(() => { throw notification; });
+    const stop = h.supervisor.stopProject();
+    const rejected = expect(within(stop)).rejects.toBe(notification);
+    const halt = h.internals.halt!;
+    expect(halt.failure).toBeUndefined();
+    for (const promise of [h.lease!.activation, h.root.settlement.promise, h.child!.settlement.promise])
+      await expect(within(promise)).rejects.toBe(halt.interruption);
+    expect(h.rootProcessor.actor.joinActivation).toHaveBeenCalledTimes(1);
+    expect(h.childProcessor!.actor.joinActivation).toHaveBeenCalledTimes(1);
+    expect(h.terminateScopeTree).toHaveBeenCalledTimes(1);
+    h.rootProcessor.join.reject(new Error('later join'));
+    h.processTermination.resolve(processReport);
+    await nextTurn();
+    expect(h.internals.status).toBe('closing');
+    h.childProcessor!.join.resolve([]);
+    await rejected;
+    expect(h.internals.status).toBe('error');
+    expect(h.internals.halt).toBe(halt);
+  });
+
+  it('delivers closing invalidation uncertainty fatally before joins or termination', () => {
+    const failure = new PublicationOutcomeUnknownError();
+    const publicationOutcomeUnknown = jest.fn((error: PublicationOutcomeUnknownError): never => { throw error; });
+    const h = harness(true, { publicationOutcomeUnknown });
+    h.runtimeChanged.mockImplementationOnce(() => { throw failure; });
+    expect(() => h.supervisor.stopProject()).toThrow(failure);
+    expect(publicationOutcomeUnknown).toHaveBeenCalledTimes(1);
+    expect(publicationOutcomeUnknown.mock.calls[0]![0]).toBe(failure);
+    expect(h.lease!.phase()).toBe('admitted');
+    expect(h.rootProcessor.actor.joinActivation).not.toHaveBeenCalled();
+    expect(h.childProcessor!.actor.joinActivation).not.toHaveBeenCalled();
+    expect(h.terminateScopeTree).not.toHaveBeenCalled();
+  });
+
   it('shares one freeze, interruption, joins, and process termination across Stop and application close', async () => {
     const h = harness(true);
     const first = h.supervisor.stopProject();

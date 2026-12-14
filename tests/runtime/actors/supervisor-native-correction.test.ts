@@ -18,6 +18,9 @@ import {
 import { ProviderRegistry } from '../../../src/agents/provider.js';
 import { ModelRouter } from '../../../src/agents/model-router.js';
 import { createSupervisorRuntimeApi } from '../../../src/runtime/actors/supervisor-runtime-api.js';
+import type { CardActivationOwner } from '../../../src/runtime/actors/card-activation-owner.js';
+import { RuntimeStoppedInterruption } from '../../../src/runtime/actors/runtime-stopped-interruption.js';
+import { start_project } from '../../../src/tools/analyst-runtime-tools.js';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
 import { RuntimeGate } from '../../../src/runtime/runtime-gate.js';
 import { NO_FRESHNESS_EFFECTS } from '../../../src/contracts/index.js';
@@ -535,7 +538,7 @@ test('actual urgent correction reentry prepares the surviving source task before
   } finally {await supervisor.cleanupForApplicationStop();writeFileSync(join(f.root,'..',`${basename(f.root)}-urgent-contexts.json`),JSON.stringify(renders,null,2));}
 },300000);
 
-test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fabricated correction/provider turn', async () => {
+async function untouchedParent() {
   const f = fixture();
   git(f.root, 'switch', f.branch.slice('refs/heads/'.length));
   writeFileSync(join(f.root, 'unattributed.txt'), 'unattributed branch movement\n');
@@ -543,11 +546,11 @@ test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fab
   git(f.root, 'commit', '-m', 'unattributed');
   const moved = git(f.root, 'rev-parse', 'HEAD');
   git(f.root, 'switch', 'main');
-  let calls = 0,
-    finish!: () => void;
-  const stopped = new Promise<void>((resolve) => {
-    finish = resolve;
+  const provider = jest.fn(async (): Promise<never> => {
+    throw new Error('No provider admission expected.');
   });
+  const runtimeChanged = jest.fn<() => void>();
+  const runtimeStatusChanged = jest.fn<(status: string) => void>();
   const supervisor = createSupervisorRuntimeApi({
     ...testAutonomousCompaction,
     workflows: f.workflows,
@@ -561,15 +564,48 @@ test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fab
     processIdentity: { pid: 1, startedAt: '2026-10-26T00:00:00.000Z' },
     promptTemplates: createPromptTemplateRegistry(f.workflows),
     fatalPort: testApplicationFatalPort,
-    freshness: NO_FRESHNESS_EFFECTS,
-    runtimeStatusChanged: (status) => {
-      if (status === 'stopped' && f.store.read('project')!.lifecycle.status === 'blocked') finish();
-    },
-    provider: scriptedAdmissionProvider(async () => {
-      calls++;
-      throw new Error('No provider admission expected.');
-    }),
+    freshness: { ...NO_FRESHNESS_EFFECTS, runtimeChanged },
+    runtimeStatusChanged,
+    provider: scriptedAdmissionProvider(provider),
   });
+  await supervisor.start();
+  const internals = supervisor as unknown as {
+    status: string;
+    activationOwners: Map<string, CardActivationOwner>;
+    halt: {
+      trigger: string;
+      interruption: RuntimeStoppedInterruption;
+      owners: readonly CardActivationOwner[];
+      failure?: Error;
+      promise: Promise<void>;
+    } | null;
+  };
+  const running = jest.fn<(owner: CardActivationOwner) => void>();
+  runtimeChanged.mockImplementation(() => {
+    if (internals.status === 'running' && !running.mock.calls.length) {
+      const owner = internals.activationOwners.get('project')!;
+      jest.spyOn(owner.processor, 'activate');
+      jest.spyOn(owner.processor, 'joinActivation');
+      running(owner);
+    }
+  });
+  return { f, moved, supervisor, provider, running, internals, runtimeChanged, runtimeStatusChanged };
+}
+
+async function bounded<T>(promise: Promise<T>): Promise<T> {
+  let timer!: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Native entry settlement timed out.')), 15_000);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fabricated correction/provider turn', async () => {
+  const { f, moved, supervisor, provider, running } = await untouchedParent();
   try {
     const start = await supervisor.startProject();
     expect(start).toMatchObject({
@@ -579,9 +615,12 @@ test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fab
       stopped: true,
       refusal: { reason: 'entry_refused' },
     });
-    await stopped;
-    expect(calls).toBe(0);
+    expect(supervisor.getStatus()).toMatchObject({ status: 'stopped', currentCardId: null });
+    expect(supervisor.getRuntimeState()).toBeNull();
+    expect(provider).not.toHaveBeenCalled();
+    expect(running.mock.calls[0]![0].processor.activate).not.toHaveBeenCalled();
     const card = f.store.read('project')!;
+    expect(card.lifecycle.status).toBe('blocked');
     expect(card.lifecycle.result).toMatchObject({ kind: 'git-workflow-blocked', step: 'enter' });
     if (start.started) throw new Error('Expected native entry refusal.');
     expect(start.error).toContain(card.lifecycle.result!.summary);
@@ -594,6 +633,134 @@ test('untouched-parent entry refusal publishes runtime Git BLOCKED without a fab
         .map((row) => row.outcome),
     ).toEqual(['refused']);
     expect(f.processes.processRunner.list()).toEqual([]);
+  } finally {
+    await supervisor.cleanupForApplicationStop();
+  }
+}, 120000);
+
+test.each([
+  ['chain', null],
+  ['commit', null],
+  ['stop', null],
+  ['stop', 'status'],
+  ['chain', 'freshness'],
+] as const)('native entry refusal loses to %s with closing fault %s', async (fault, closingFault) => {
+  const { f, supervisor, provider, running, internals, runtimeChanged, runtimeStatusChanged } =
+    await untouchedParent();
+  const failure = new Error(`entry ${fault}`);
+  const notification = new Error(`closing ${closingFault}`);
+  let release!: () => void;
+  const barrier = new Promise<void>(resolve => { release = resolve; });
+  const terminate = jest.spyOn(f.processes.processRunner, 'terminateScopeTree')
+    .mockImplementationOnce(async () => {
+      await barrier;
+      return { selected: [], stopped: [], failed: [] };
+    });
+  const write = jest.spyOn(f.store, 'setStatus');
+  const stopRunning = jest.spyOn(f.store, 'stopRunning');
+  const commit = f.store.commitActivationOutcome.bind(f.store);
+  const terminal = jest.spyOn(f.store, 'commitActivationOutcome');
+  let stop: ReturnType<typeof supervisor.stopProject> | undefined;
+  running.mockImplementationOnce(() => {
+    if (closingFault === 'status')
+      runtimeStatusChanged.mockImplementationOnce(status => {
+        expect(status).toBe('closing');
+        throw notification;
+      });
+    if (closingFault === 'freshness')
+      runtimeChanged.mockImplementationOnce(() => {
+        expect(internals.status).toBe('closing');
+        throw notification;
+      });
+    if (fault === 'chain') {
+      jest.spyOn(f.store, 'listChildren').mockImplementationOnce(id => {
+        expect(id).toBe('project');
+        throw failure;
+      });
+    } else {
+      terminal.mockImplementationOnce((...args) => {
+        expect(args[0]).toBe('project');
+        expect(args[1]).toMatchObject({ status: 'blocked', result: { kind: 'git-workflow-blocked', step: 'enter' } });
+        if (fault === 'commit') throw failure;
+        const published = commit(...args);
+        stop = supervisor.stopProject();
+        void stop.catch(() => undefined);
+        return published;
+      });
+    }
+  });
+  try {
+    const rejection = await bounded(start_project({ runtime: supervisor } as never).catch(error => error));
+    const owner = running.mock.calls[0]![0];
+    const halt = internals.halt!;
+    expect(internals.status).toBe('closing');
+    expect(halt.trigger).toBe(fault === 'chain' ? 'runtime_failure' : fault === 'commit' ? 'publication_failure' : 'stop');
+    expect(halt.failure).toBe(fault === 'stop' ? undefined : failure);
+    expect(halt.owners).toHaveLength(1);
+    expect(halt.owners[0]).toBe(owner);
+    expect(halt.interruption).toBeInstanceOf(RuntimeStoppedInterruption);
+    const winner = fault === 'stop' ? halt.interruption : failure;
+    expect(rejection).toBe(winner);
+    await expect(bounded(owner.settlement.promise)).rejects.toBe(winner);
+    if (fault === 'stop') expect(stop).toBeDefined();
+    if (closingFault) {
+      const joining = stop ?? supervisor.stopProject();
+      const observed = Promise.allSettled([halt.promise, joining]);
+      release();
+      for (const result of await bounded(observed)) {
+        if (result.status !== 'rejected') throw new Error('Expected retained halt failure.');
+        expect(result.reason).toBe(notification);
+      }
+      expect(internals.status).toBe('error');
+      expect(internals.halt).toBe(halt);
+      expect(internals.activationOwners.get('project')).toBe(owner);
+      await expect(bounded(supervisor.stopProject())).rejects.toBe(notification);
+    } else {
+      release();
+      await bounded(halt.promise);
+      if (stop) await expect(bounded(stop)).resolves.toMatchObject({ contained: true });
+      expect(supervisor.getStatus()).toMatchObject({ status: 'stopped', currentCardId: null });
+      expect(supervisor.getRuntimeState()).toBeNull();
+    }
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(owner.processor.joinActivation).toHaveBeenCalledTimes(1);
+    expect(owner.processor.activate).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+    expect(write.mock.calls).toEqual([['project', 'running']]);
+    expect(stopRunning).not.toHaveBeenCalled();
+    expect(terminal).toHaveBeenCalledTimes(fault === 'chain' ? 0 : 1);
+    expect(f.store.read('project')!.lifecycle.status).toBe(fault === 'stop' ? 'blocked' : 'running');
+  } finally {
+    release();
+    const cleanup = bounded(supervisor.cleanupForApplicationStop());
+    if (closingFault) {
+      const error = await cleanup.catch(cause => cause);
+      expect(error.cause).toBe(notification);
+    } else await cleanup;
+  }
+}, 120000);
+
+test('native entry release notification rejects the detached root without undoing BLOCKED', async () => {
+  const { f, supervisor, provider, running, internals, runtimeStatusChanged } = await untouchedParent();
+  const failure = new Error('stopped notification');
+  running.mockImplementationOnce(() => {
+    runtimeStatusChanged.mockImplementationOnce(status => {
+      expect(status).toBe('stopped');
+      throw failure;
+    });
+  });
+  try {
+    await expect(bounded(start_project({ runtime: supervisor } as never))).rejects.toBe(failure);
+    const owner = running.mock.calls[0]![0];
+    await expect(bounded(owner.settlement.promise)).rejects.toBe(failure);
+    expect(internals.activationOwners.size).toBe(0);
+    expect(internals.halt).toBeNull();
+    expect(supervisor.getRuntimeState()).toBeNull();
+    expect(f.store.read('project')!.lifecycle).toMatchObject({
+      status: 'blocked', result: { kind: 'git-workflow-blocked', step: 'enter' },
+    });
+    expect(owner.processor.activate).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
   } finally {
     await supervisor.cleanupForApplicationStop();
   }
