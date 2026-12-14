@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import type { AgentConversationResponse, AgentConversationVersionListResponse, AgentConversationVersionResponse, AgentDetailResponse, AgentSession } from '../api/types';
 import {
   OperatorApiError,
@@ -25,13 +25,14 @@ type LlmExchangeSelectionToken = object & { readonly [exchangeBrand]: true };
 export const useAgentStore = defineStore('agents', () => {
   const sessions = ref<AgentSession[]>([]);
   const sessionsLoaded = ref(false);
-  const sessionsLoading = ref(false);
-  const sessionsRefreshing = ref(false);
-  const sessionsError = ref<string | null>(null);
-  const sessionsRefreshError = ref<string | null>(null);
-  const sessionsUnauthorized = ref(false);
+  const sessionsController = shallowRef<AbortController | null>(null);
+  const sessionsFailure = shallowRef<{ message: string; unauthorized: boolean } | null>(null);
+  const sessionsLoading = computed(() => sessionsController.value !== null && !sessionsLoaded.value);
+  const sessionsRefreshing = computed(() => sessionsController.value !== null && sessionsLoaded.value);
+  const sessionsError = computed(() => sessionsLoaded.value ? null : sessionsFailure.value?.message ?? null);
+  const sessionsRefreshError = computed(() => sessionsLoaded.value ? sessionsFailure.value?.message ?? null : null);
+  const sessionsUnauthorized = computed(() => sessionsFailure.value?.unauthorized ?? false);
   const partitions = new Map<string, AgentSession[]>();
-  let sessionsController: AbortController | null = null;
   let sessionsGeneration = 0;
   const membershipControllers = new Map<string, AbortController>();
   const membershipGenerations = new Map<string, number>();
@@ -146,33 +147,27 @@ export const useAgentStore = defineStore('agents', () => {
   }
   async function fetchSessions(): Promise<boolean> {
     const generation = ++sessionsGeneration;
-    sessionsController?.abort();
+    sessionsController.value?.abort();
     abortMembershipRequests();
     const controller = new AbortController();
-    sessionsController = controller;
-    sessionsLoaded.value ? (sessionsRefreshing.value = true) : (sessionsLoading.value = true);
+    sessionsController.value = controller;
     try {
       const response = await listAgentSessions(controller.signal);
       if (generation !== sessionsGeneration) return false;
       abortMembershipRequests();
       acceptBaseline(response.sessions);
       sessionsLoaded.value = true;
-      sessionsError.value = null;
-      sessionsRefreshError.value = null;
+      sessionsFailure.value = null;
       return true;
     } catch (error) {
       if (generation !== sessionsGeneration || abortError(error)) return false;
-      const message = error instanceof Error ? error.message : 'Failed to fetch agent sessions';
-      sessionsLoaded.value
-        ? (sessionsRefreshError.value = message)
-        : (sessionsError.value = message);
-      sessionsUnauthorized.value = error instanceof OperatorApiError && error.isUnauthorized;
+      sessionsFailure.value = {
+        message: error instanceof Error ? error.message : 'Failed to fetch agent sessions',
+        unauthorized: error instanceof OperatorApiError && error.isUnauthorized,
+      };
       throw error;
     } finally {
-      if (generation === sessionsGeneration) {
-        sessionsLoading.value = false;
-        sessionsRefreshing.value = false;
-      }
+      if (generation === sessionsGeneration) sessionsController.value = null;
     }
   }
   async function reconcileMembership(frame: LeaseInvalidation): Promise<void> {
@@ -241,9 +236,10 @@ export const useAgentStore = defineStore('agents', () => {
   }
   function releaseSessions() {
     ++sessionsGeneration;
-    sessionsController?.abort();
-    sessionsController = null;
+    sessionsController.value?.abort();
+    sessionsController.value = null;
     abortMembershipRequests();
+    sessionsFailure.value = null;
     sessionsLoaded.value = false;
     partitions.clear();
     sessions.value = [];

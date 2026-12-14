@@ -124,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import type { ConversationSessionId } from '../api/contracts';
@@ -320,23 +320,18 @@ watch(
   },
   { immediate: true },
 );
-let unregisterAgents: (() => void) | null = null;
 watch(
   activeSection,
-  (section) => {
-    if (section === 'participants' && !unregisterAgents)
-      unregisterAgents = liveSyncStore.openAgents((frame) => agentStore.reconcileMembership(frame));
-    else if (section !== 'participants' && unregisterAgents) {
+  (section, _previous, onCleanup) => {
+    if (section !== 'participants') return;
+    const unregisterAgents = liveSyncStore.openAgents((frame) => agentStore.reconcileMembership(frame));
+    onCleanup(() => {
       unregisterAgents();
-      unregisterAgents = null;
       agentStore.releaseSessions();
-    }
+    });
   },
   { immediate: true },
 );
-onUnmounted(() => {
-  unregisterAgents?.();
-});
 </script>
 
 <style scoped>

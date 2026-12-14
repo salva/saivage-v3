@@ -1554,6 +1554,16 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 - **Agent sessions** lists global and cross-card sessions. The selection uses
   the exact session ID, not the agent display name. The detail is keyed by
   that ID and the selected reader: **Conversation** or **Provider exchange metadata**.
+  **Refresh** is disabled only while a full session list read is pending.
+  Before the first accepted list, an ordinary failure shows a load error.
+  An ordinary refresh failure shows a warning and keeps the last inventory
+  visible. An authorization denial hides both the inventory and inline reader.
+  Each new full-list failure replaces the previous one. An accepted full list
+  clears errors and denial, even when it yields **No agent sessions**.
+  Leaving the section or System cancels inventory reads and clears the list,
+  pending state and feedback. On return, without a live-sync acknowledgement,
+  no automatic read is guaranteed. **Refresh** is available and the unread
+  list is not shown as an empty result.
 - Provider states are process-local (`process_local_reset_on_restart`);
   expiry eligibility differs from recorded cooling; no durable health
   history, base URL, or inferred cost is shown. Saved effective

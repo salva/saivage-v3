@@ -66,6 +66,7 @@ const entry = {
   timestamp: '2026-01-01T00:00:01.000Z',
 } as const;
 const exchange = { provider: 'provider-one' } as any;
+const listDenied = () => new OperatorApiError('agents.list', 401, { error: 'Unauthorized', statusCode: 401 });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -174,21 +175,93 @@ describe('useAgentStore singular agent resource ownership', () => {
     expect(store.sessions.map(({ id }) => id)).toEqual([S2]);
   });
 
-  it('release aborts inventory ownership and clears accepted partitions', async () => {
-    const pending = deferred<{ sessions: AgentSession[] }>();
-    let signal: AbortSignal | undefined;
-    vi.mocked(listAgentSessions).mockImplementation((requestSignal) => {
-      signal = requestSignal;
-      return pending.promise;
-    });
+  it('ignores a superseded 401 and its finalizer while the new inventory is pending', async () => {
+    const old = deferred<{ sessions: AgentSession[] }>();
+    const next = deferred<{ sessions: AgentSession[] }>();
+    vi.mocked(listAgentSessions).mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
     const store = useAgentStore();
+    const obsolete = store.fetchSessions();
+    const current = store.fetchSessions();
+    expect(vi.mocked(listAgentSessions).mock.calls[0][0]?.aborted).toBe(true);
+    old.reject(listDenied());
+    await expect(obsolete).resolves.toBe(false);
+    expect(store.sessionsLoading).toBe(true);
+    expect(store.sessionsUnauthorized).toBe(false);
+    expect(store.sessionsError).toBeNull();
+    next.resolve({ sessions: [reviewerSession] });
+    await expect(current).resolves.toBe(true);
+    expect(store.sessionsLoading).toBe(false);
+    expect(store.sessions).toEqual([reviewerSession]);
+  });
+
+  it('replaces denial with ordinary list failure even when its text suggests denial', async () => {
+    const denied = listDenied();
+    const ordinary = new Error('Unauthorized');
+    vi.mocked(listAgentSessions).mockRejectedValueOnce(denied).mockRejectedValueOnce(ordinary);
+    const store = useAgentStore();
+    await expect(store.fetchSessions()).rejects.toBe(denied);
+    const retry = store.fetchSessions();
+    expect(store.sessionsUnauthorized).toBe(true);
+    await expect(retry).rejects.toBe(ordinary);
+    expect(store.sessionsUnauthorized).toBe(false);
+    expect(store.sessionsError).toBe(ordinary.message);
+    expect(store.sessionsRefreshError).toBeNull();
+  });
+
+  it('allows scoped updates after denial but only a full baseline, even empty, clears it', async () => {
+    const denied = listDenied();
+    vi.mocked(listAgentSessions).mockRejectedValueOnce(denied).mockResolvedValueOnce({ sessions: [] });
+    vi.mocked(getCardAgentSessions).mockResolvedValueOnce({ card_id: 'project', sessions: [session] });
+    const store = useAgentStore();
+    await expect(store.fetchSessions()).rejects.toBe(denied);
+    await store.reconcileMembership({ t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'project' });
+    expect(store.sessions).toEqual([session]);
+    expect(store.sessionsLoaded).toBe(false);
+    expect(store.sessionsUnauthorized).toBe(true);
+    expect(store.sessionsError).toBe(denied.message);
+    const baseline = store.reconcileMembership(null);
+    expect(store.sessionsLoading).toBe(true);
+    expect(store.sessionsRefreshing).toBe(false);
+    await baseline;
+    expect(store.sessions).toEqual([]);
+    expect(store.sessionsLoaded).toBe(true);
+    expect(store.sessionsUnauthorized).toBe(false);
+    expect(store.sessionsError).toBeNull();
+    expect(store.sessionsRefreshError).toBeNull();
+  });
+
+  it.each([false, true])('release immediately clears ownership and feedback (loaded: %s)', async (loaded) => {
+    const pending = deferred<{ sessions: AgentSession[] }>();
+    const store = useAgentStore();
+    if (loaded) {
+      vi.mocked(listAgentSessions).mockResolvedValueOnce({ sessions: [session] });
+      await store.fetchSessions();
+    }
+    const denied = listDenied();
+    vi.mocked(listAgentSessions).mockRejectedValueOnce(denied).mockReturnValueOnce(pending.promise);
+    await expect(store.fetchSessions()).rejects.toBe(denied);
     const request = store.fetchSessions();
+    expect(store.sessionsUnauthorized).toBe(true);
+    expect(store.sessionsRefreshing).toBe(loaded);
+    expect(store.sessionsLoading).toBe(!loaded);
     store.releaseSessions();
-    expect(signal?.aborted).toBe(true);
-    pending.resolve({ sessions: [session] });
-    await expect(request).resolves.toBe(false);
+    expect(vi.mocked(listAgentSessions).mock.lastCall?.[0]?.aborted).toBe(true);
+    expect(store.sessionsLoading).toBe(false);
+    expect(store.sessionsRefreshing).toBe(false);
     expect(store.sessionsLoaded).toBe(false);
     expect(store.sessions).toEqual([]);
+    expect(store.sessionsError).toBeNull();
+    expect(store.sessionsRefreshError).toBeNull();
+    expect(store.sessionsUnauthorized).toBe(false);
+    if (loaded) pending.reject(denied);
+    else pending.resolve({ sessions: [session] });
+    await expect(request).resolves.toBe(false);
+    expect(store.sessionsUnauthorized).toBe(false);
+    expect(store.sessionsLoaded).toBe(false);
+    expect(store.sessions).toEqual([]);
+    vi.mocked(getAgentSession).mockResolvedValueOnce({ session: analystSession, provider_wait: null });
+    await store.reconcileMembership({ t: 'invalidate', resource: 'agent-membership', scope: 'global-session', session_id: 'agent:analyst:global' });
+    expect(store.sessions).toEqual([analystSession]);
   });
 
   it('replaces only the affected card partition and removes it on authoritative 404', async () => {

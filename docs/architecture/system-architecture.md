@@ -2418,8 +2418,17 @@ only accepted mounted scopes, skipping failed-stale until Retry; no fanout/prelo
 Deep reveal traverses accepted nonstale slices with ephemeral action token, bounded
 by card depth. Display paths derive loaded sibling order, never identity normalization.
 
-Agent inventories partition exact global/card keys and independent targeted requests;
-the inventory baseline aborts/fences inventory hints. `useSelectedConversation` owns
+In `stores/agents.ts`, the current full-list controller determines whether an
+inventory read is pending. `sessionsLoaded` distinguishes initial loading and
+errors from refreshes and warnings. Each current full-list failure replaces
+the previous message and authorization status together. An accepted full list,
+even an empty one, establishes the baseline and clears the failure. Only the
+current generation can settle the read or clear its controller.
+
+Starting and accepting a full list both cancel outstanding membership requests.
+Targeted hints update only the named card partition or global session; they
+neither establish a full baseline nor clear list feedback.
+`useSelectedConversation` owns
 an `agents` registration for selected detail independently of its transcript lease.
 An acknowledged baseline or relevant membership hint triggers `agents.detail`; the
 selection token, acknowledged lease nonce and request flight fence acceptance in
@@ -2443,8 +2452,13 @@ uses local direct promises; **not every facet** inherits owned-fetch fencing.
 `createOwnedFetch` handles its consumers' instance-local current request only;
 Cards, graph, directory, inventory and conversation owners keep separate contracts.
 Current-card orientation is an independent last-known detail plus runtime-admission
-observation, no atomic synchronization/polling. SystemView owns sections/requests/
-membership lease; panels present typed events, hidden sections own no automatic work.
+observation, no atomic synchronization/polling. `SystemView` owns section
+lifetimes; panels emit typed events and hidden sections own no automatic work.
+The `activeSection` watcher registers the inventory consumer with `openAgents`
+only for `participants`. On section exit or unmount, watcher cleanup unregisters
+that consumer and calls `releaseSessions()` to invalidate and abort inventory
+requests and immediately clear partitions, rows, baseline, pending state and
+failure. Re-entry registers a consumer, not an unconditional list read.
 Errors selection/re-entry and explicit Refresh use the same store request owner
 and `GET /api/debug/errors`; the store stamps browser receipt time only on accepted
 success, including an empty response. Doctor manual, MCP no polling, Events
