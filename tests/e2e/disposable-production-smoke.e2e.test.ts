@@ -116,13 +116,28 @@ function expectSummaryMarker(body: ChatRequest, summary: string) {
     message.content.startsWith('Historical summary (') && message.content.endsWith(`\n${summary}`))).toHaveLength(1);
 }
 
+const configured = new Map([
+  ['text', 'workflow:text'], ['model_repair', 'workflow:repair'], ['record_prompt', 'workflow:record'],
+]);
+
+function expectedDirectKind(row: SourceRows[number]) {
+  return row.instruction_origin === 'workflow_prompt' ? configured.get(row.kind) : 'message:direct';
+}
+
+function expectAnalystIngress(rows: SourceRows, parts: ReturnType<typeof newSummarySource>, texts: string[], count: number) {
+  expect(texts).toHaveLength(count);
+  const ingress = rows.filter(row => row.kind === 'text' && row.role === 'user');
+  expect(ingress.map(row => row.content)).toEqual(texts);
+  for (const row of ingress) expect(row.instruction_origin).toBeUndefined();
+  expect(parts.filter(part => ingress.some(row => row.id === part.source))).toEqual(
+    ingress.map(row => ({ source: row.id, kind: 'message:direct', body: row.content })),
+  );
+}
+
 function expectSessionSummary(body: ChatRequest, rows: SourceRows, ids: readonly string[]) {
   const sources = newSummarySource(body);
   expect(inheritedHistory(body)).toEqual([]);
   const pairs = ids.map(id => canonicalPair(rows, id));
-  const configured = new Map([
-    ['text', 'workflow:text'], ['model_repair', 'workflow:repair'], ['record_prompt', 'workflow:record'],
-  ]);
   expect(sources.filter(part => part.kind.startsWith('tool_'))).toEqual(pairs.flatMap(sourceComponents));
   for (const part of sources.filter(part => !part.kind.startsWith('tool_'))) {
     const row = rows.find(row => row.id === part.source);
@@ -132,7 +147,7 @@ function expectSessionSummary(body: ChatRequest, rows: SourceRows, ids: readonly
       expect(row.content).toBe(MODEL_RECOVERY_NOTICE_TEXT);
       expect(part.body).toBe(EXPECTED_RECOVERY_PRESENTATION);
     } else {
-      expect(part.kind).toBe(row.instruction_origin === 'workflow_prompt' ? configured.get(row.kind) : 'message:direct');
+      expect(part.kind).toBe(expectedDirectKind(row));
       expect(part.body === row.content).toBe(true);
     }
   }
@@ -817,8 +832,10 @@ describe('disposable production-composition smoke', () => {
       } | null = null;
       let summaryCalls = 0;
       let postSummaryFinalWithoutToolTail = false;
+      const ingress: string[] = [];
       const analystChat = async (app: App, content: string, actionIndex: number) => {
         expect(activeTurn).toBeNull();
+        ingress.push(content);
         const turn = {
           action: analystTools[actionIndex]!,
           id: actionIndex + 1,
@@ -843,7 +860,9 @@ describe('disposable production-composition smoke', () => {
         if (isSummaryRequest(body)) {
           // Transport scaffolding only, not a claim of historical fidelity.
           expect(activeTurn).toMatchObject({ id: 2, phase: 'final' });
-          expectSessionSummary(body, readConversation(root, 'agent:analyst:global').sourceRows, ['call-1', 'call-2']);
+          const rows = readConversation(root, 'agent:analyst:global').sourceRows;
+          const { sources } = expectSessionSummary(body, rows, ['call-1', 'call-2']);
+          expectAnalystIngress(rows, sources, ingress, 2);
           expect(++summaryCalls).toBe(1);
           finalMessage(response, 'Synthetic fixture summary.');
           return;
@@ -910,10 +929,10 @@ describe('disposable production-composition smoke', () => {
       const providerPort = await listen(provider.server);
       try {
         runCli(root, 'init');
-        // Keep both parent decisions ordinary without changing the Analyst fold.
+        // Cross only after the second create settles; keep both parent decisions ordinary.
         writeFileSync(
           join(root, '.saivage', 'saivage.yaml'),
-          stringify(testConfig(providerPort, appPort, 28_000, 27_000)),
+          stringify(testConfig(providerPort, appPort, 26_505, 27_000)),
         );
         writeCustomPrompts(root);
         app = await start(root);
@@ -1061,6 +1080,8 @@ describe('disposable production-composition smoke', () => {
       for (const { source: identity, kind } of parts) {
         const owners = current.flatMap((rows, index) => {
           const owns = rows.some((row) => {
+            if (row.instruction_origin === 'workflow_prompt' || kind === 'message:direct' || kind.startsWith('workflow:'))
+              return row.id === identity && kind === expectedDirectKind(row);
             if (kind.startsWith('message:') || kind.startsWith('evidence:'))
               return row.id === identity;
             const result = loggedToolResultIdentity(row);
@@ -1083,8 +1104,10 @@ describe('disposable production-composition smoke', () => {
       const index = [...matched][0]!;
       return { session: sessions[index], rows: current[index]!, parts };
     }
+    const ingress: string[] = [];
     const analystChat = async (app: App, content: string, actionIndex: number) => {
       expect(activeTurn).toBeNull();
+      ingress.push(content);
       const turn = {
         action: analystTools[actionIndex]!,
         id: actionIndex + 1,
@@ -1116,12 +1139,23 @@ describe('disposable production-composition smoke', () => {
           expect(JSON.parse(activation.arguments)).toEqual(firstActivation);
           expect(JSON.parse(activation.result.content)).toMatchObject({ success: false });
           expect(++plannerSummaryCalls).toBe(1);
+          expect(source.parts.filter(part => part.kind.startsWith('tool_'))).toEqual(sourceComponents(activation));
+          const briefs = source.rows.filter(row => row.kind === 'record_prompt' &&
+            row.record_prompt?.reason === 'initial' &&
+            row.record_observations?.[0]?.observed.record_name === 'brief.md');
+          expect(briefs).toHaveLength(1);
+          const brief = briefs[0]!;
+          expect(brief.instruction_origin).toBe('workflow_prompt');
+          expect(source.parts.filter(part => part.source === brief.id)).toEqual([
+            { source: brief.id, kind: 'workflow:record', body: brief.content },
+          ]);
           const directions = source.rows.filter(row =>
             row.role === 'user' &&
             row.content.startsWith(`{"${notificationLabel}":`) &&
             JSON.parse(row.content)[notificationLabel].startsWith('Urgent notification '),
           );
           expect(directions).toHaveLength(1);
+          expect(directions[0]!.instruction_origin).toBeUndefined();
           const { id, content } = directions[0]!;
           const original = JSON.parse(content)[notificationLabel];
           expect(original).toMatch(/^Urgent notification '[0-9a-f-]+' for descendant 'card-a' needs attention through immediate child 'card-a' \(status observed when queued: running\)\./u);
@@ -1134,6 +1168,7 @@ describe('disposable production-composition smoke', () => {
           return;
         }
         expect(activeTurn).toMatchObject({ id: 1, phase: 'final' });
+        expectAnalystIngress(source.rows, source.parts, ingress, 1);
         const create = analystTools[0]!;
         const pair = canonicalPair(source.rows, 'call-1');
         expect(pair.name).toBe(create.name);
@@ -1222,7 +1257,7 @@ describe('disposable production-composition smoke', () => {
       }
       // Fold the settled create and interrupted election, not either ingress.
       // Reserve enough output for the padded tool arguments on both routes.
-      const config = testConfig(providerPort, appPort, 29_945, 29_090);
+      const config = testConfig(providerPort, appPort, 28_130, 29_090);
       config.models.routes.analyst!.max_tokens = 2_048;
       config.models.routes.planner!.max_tokens = 2_048;
       writeFileSync(
@@ -1307,8 +1342,10 @@ describe('disposable production-composition smoke', () => {
     } | null = null;
     let summaryCalls = 0;
     let postSummaryFinalWithoutToolTail = false;
+    const ingress: string[] = [];
     const analystChat = async (app: App, content: string, actionIndex: number) => {
       expect(activeTurn).toBeNull();
+      ingress.push(content);
       const turn = {
         action: analystTools[actionIndex]!,
         id: actionIndex + 1,
@@ -1334,7 +1371,9 @@ describe('disposable production-composition smoke', () => {
       if (isSummaryRequest(body)) {
         // Transport scaffolding only, not a claim of historical fidelity.
         expect(activeTurn).toMatchObject({ id: 3, phase: 'final' });
-        expectSessionSummary(body, readConversation(root, 'agent:analyst:global').sourceRows, ['call-1', 'call-2', 'call-3']);
+        const rows = readConversation(root, 'agent:analyst:global').sourceRows;
+        const { sources } = expectSessionSummary(body, rows, ['call-1', 'call-2', 'call-3']);
+        expectAnalystIngress(rows, sources, ingress, 3);
         summaryRequests.push(body);
         if (++summaryCalls === 1) {
           response.writeHead(503, { 'content-type': 'application/json' });
@@ -1384,7 +1423,7 @@ describe('disposable production-composition smoke', () => {
       expect(runCli(root, 'init')).toContain('Configuration materialized from template classic');
       // Only the settled urgent action crosses the Analyst trigger. Leave room for
       // its padded tool output and for the replacement Planner to see both notices.
-      const config = testConfig(providerPort, appPort, 30_850, 100_000);
+      const config = testConfig(providerPort, appPort, 28_700, 100_000);
       config.models.routes.analyst!.max_tokens = 2_048;
       writeFileSync(
         join(root, '.saivage', 'saivage.yaml'),
