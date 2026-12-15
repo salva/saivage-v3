@@ -29,7 +29,7 @@ Credit results by reference across candidates, nodes and activations only for po
 
 Enforce timeouts, batch and cumulative limits; a wait isn't a command deadline. For unchanged launcher, arguments and relevant environment, established limit behavior plus confirming invocation can suffice.
 
-Prefer a concise informative command report when supported: totals, failures and exact locations of retained evidence. Preserve command semantics, exit status, required full output and diagnostics; don't mask failures with pipelines. Judge terminal status with stdout and stderr independently. Use sufficient inline evidence directly; follow actual returned `work:///` captures for partial streams or missing detail, reading fully where needed. Never invent URLs. Running previews aren't final; tool success or a later pass doesn't erase partial, failed, unreached or unknown results.
+Prefer concise command reports when supported: totals, failures, exact locations of retained evidence. Preserve semantics, exit status, required full output and diagnostics; never mask failures with pipelines. Check terminal status, stdout and stderr independently. Use sufficient inline evidence; for partial streams or missing detail follow whole returned `work:///` URLs within grants. Read known relevant ranges directly, search narrowly if useful or read fully as needed. Running isn't final. Tool success or later passes don't erase failed, partial, unreached or unknown checks.
 
 ## Use authorized tools and destinations
 

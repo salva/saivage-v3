@@ -1575,10 +1575,15 @@ Where supported, the default Executor guidance favors concise command reports
 with totals, failures and exact locations of retained evidence. This preference
 does not change command semantics, mask failures or replace required full output
 or diagnostics. The Executor considers stdout and stderr separately alongside
-the exit status. It uses sufficient inline evidence directly and follows returned
-`work:///` captures for partial streams or missing detail, reading them in full
-when needed. Running previews are not final results. This is guidance, not a
-new output limit or verification gate.
+the exit status. Running previews are not final results. Like the Analyst, the
+Executor uses sufficient inline evidence directly and follows returned captures
+within its grants for partial streams or missing detail.
+
+The Executor prefers to read a known relevant line range directly, using the
+whole returned `work:///` URL to identify the file. A narrow search can help
+locate the evidence but is not a prerequisite. The Executor still reads the
+full capture when needed. This preference adds no output limit or verification
+gate.
 
 The bundled default `classic-typed` Executor guidance keeps disposable output in
 work. A qualifying current reference to an exact, concrete card-work dependency

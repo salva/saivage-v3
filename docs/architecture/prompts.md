@@ -1185,6 +1185,14 @@ status with both stdout and stderr. Sufficient inline evidence needs no second
 read; partial streams or missing detail call for following actual returned
 captures, in full when necessary. A running preview is not a final result.
 
+The Executor role adds a preference for reading known relevant ranges directly.
+For example, if a report identifies the diagnostic at lines 90–92, `read` can
+take the whole returned `work:///` URL as the file address and those lines as
+the range. The whole URL does not imply a whole-file read. A narrow search is
+optional when it helps locate the evidence. This is Executor guidance, not an
+Analyst requirement or a runtime restriction. Access still depends on grants
+and capture availability.
+
 Shared Executor guidance prefers ordinary high-level operations for authorized Git
 work: preserve unrelated files and staged work, avoid destructive cleanup or history
 rewriting without authorization, and avoid ad-hoc advancement of a checked-out branch
