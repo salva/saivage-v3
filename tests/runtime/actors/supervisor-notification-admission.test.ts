@@ -137,6 +137,47 @@ function harness(
   return { projectRoot, cards, supervisor };
 }
 
+function traceUrgentSubmission(h: ReturnType<typeof harness>) {
+  const read = jest.spyOn(h.cards, 'read');
+  const notify = jest.spyOn(h.supervisor, 'notifyCard');
+  const enqueue = jest.spyOn(h.cards, 'enqueueNotification');
+  return () => {
+    const reads = read.mock.calls.map(([id], i) => ({ id, order: read.mock.invocationCallOrder[i]! }));
+    const between = (start: number, end: number) =>
+      reads.filter(({ order }) => start < order && order < end).map(({ id }) => id);
+    const selection = between(0, notify.mock.invocationCallOrder[0]!);
+    return {
+      selection,
+      admissions: notify.mock.calls.map(([id], i) => ({
+        id,
+        reads: between(notify.mock.invocationCallOrder[i]!, enqueue.mock.invocationCallOrder[i]!),
+      })),
+      publications: enqueue.mock.calls.map(([id], i) => ({
+        id,
+        reads: between(enqueue.mock.invocationCallOrder[i]!, notify.mock.invocationCallOrder[i + 1] ?? Infinity),
+      })),
+    };
+  };
+}
+
+function urgentRouteHarness(depth: number) {
+  const h = harness(scriptedAdmissionProvider(async () => {
+    throw new Error('Queue-only urgency must not launch a provider.');
+  }));
+  const path = ['project'];
+  for (let i = 1; i <= depth; i++) {
+    path.push(h.cards.create({
+      type: i === depth ? 'code' : 'goal',
+      parent: path.at(-1)!,
+      title: `Route depth ${i}`,
+      bootstrap_content: 'Brief',
+      created_by: 'planner',
+      bootstrap_author: { kind: 'agent', agent: 'planner' },
+    }).id);
+  }
+  return { h, path };
+}
+
 function owner(supervisor: ReturnType<typeof createSupervisorRuntimeApi>): CardActivationOwner {
   const current = (
     supervisor as unknown as { activationOwners: Map<string, CardActivationOwner> }
@@ -1950,6 +1991,83 @@ describe('Supervisor notification admission at terminal ownership', () => {
     expect(h.cards.read(parent.id)?.lifecycle.status).toBe('backlog');
     await h.supervisor.stopProject();
   }, 15000);
+  it('selects the full urgent route through skipped goals and freshly admits and publishes each recipient', async () => {
+    const { h, path } = urgentRouteHarness(12);
+    const skipped = new Map([[path[4]!, 'blocked'], [path[8]!, 'failed']] as const);
+    for (const [id, status] of skipped) {
+      h.cards.setStatus(id, 'running');
+      h.cards.commitActivationOutcome(id, {
+        status,
+        summary: 'prior outcome',
+        result: workflowResult(status === 'blocked' ? 'BLOCKED' : 'FAILED', 'prior outcome'),
+      }, '2026-09-09T00:00:00.000Z');
+    }
+    const before = path.map(id => h.cards.read(id)!);
+    const target = path.at(-1)!;
+    const note = { ...notification(), content: 'urgent leaf' };
+    const snapshot = traceUrgentSubmission(h);
+    const receipt = await h.supervisor.submitNotification(testNotificationAuthority(), target, note, 'urgent');
+    const trace = snapshot();
+
+    expect(receipt).toEqual({
+      queued: true,
+      cardId: target,
+      notificationId: note.id,
+      interruption: { status: 'not_applicable' },
+    });
+    const bottomUp = [...path].reverse();
+    expect(trace.selection).toEqual(bottomUp);
+    const recipients = bottomUp.filter(id => !skipped.has(id)).map(id => ({ id, reads: [id] }));
+    expect(trace.admissions).toEqual(recipients);
+    expect(trace.publications).toEqual(recipients);
+    for (const [i, prior] of before.entries()) {
+      const current = h.cards.read(prior.id)!;
+      expect(current.lifecycle).toEqual(prior.lifecycle);
+      if (skipped.has(prior.id)) {
+        expect(current.pending_notifications).toEqual(prior.pending_notifications);
+        continue;
+      }
+      const pending = h.cards.readPendingNotifications(prior.id);
+      const added = pending.at(-1)!;
+      expect(current.pending_notifications).toEqual([...prior.pending_notifications, added.id]);
+      if (prior.id === target) {
+        expect(added).toEqual(note);
+      } else {
+        const child = before[i + 1]!;
+        expect(added.source).toBe('supervisor');
+        expect(added.content).toContain(
+          `descendant '${target}' needs attention through immediate child '${child.id}' (status observed when queued: ${child.lifecycle.status})`,
+        );
+      }
+    }
+    expect(h.supervisor.getActorRuntimeReadModel().cards).toEqual([]);
+  });
+
+  it.each(['missing parent', 'missing membership'])(
+    'rejects an uncommitted urgent route before notification: %s',
+    async fault => {
+      const { h, path } = urgentRouteHarness(2);
+      const parent = path[1]!;
+      const target = path[2]!;
+      const read = h.cards.read.bind(h.cards);
+      const observation = jest.spyOn(h.cards, 'read').mockImplementation(id => {
+        const card = read(id);
+        if (id !== parent) return card;
+        return fault === 'missing parent' ? null : { ...card!, child_membership: [] };
+      });
+      const notify = jest.spyOn(h.supervisor, 'notifyCard');
+      const enqueue = jest.spyOn(h.cards, 'enqueueNotification');
+      await expect(
+        h.supervisor.submitNotification(testNotificationAuthority(), target, notification(), 'urgent'),
+      ).rejects.toThrow(new Error(`Urgent notification path '${parent}' -> '${target}' is not committed.`));
+      const selection = observation.mock.calls.map(([id]) => id);
+      expect(selection).toEqual([target, parent]);
+      expect(observation.mock.results[0]?.value).toMatchObject({ id: target });
+      expect(notify).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
   it('stops at the nearest real active eligible ancestor without notifying a higher owner', async () => {
     const competingEntered = deferred();
     const goalRecovered = deferred();
@@ -2043,6 +2161,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     expect((await h.supervisor.startProject()).started).toBe(true);
     await competingEntered.promise;
     const rootBefore = h.cards.read('project')!;
+    const snapshot = traceUrgentSubmission(h);
     await expect(
       h.supervisor.submitNotification(
         testNotificationAuthority(),
@@ -2060,6 +2179,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       notificationId: '00000000-0000-4000-8000-00000000000c',
       interruption: { status: 'interrupted', stopped_card_ids: [competitorId] },
     });
+    expect(snapshot().selection).toEqual([target.id, goalId]);
     await goalRecovered.promise;
     expect(
       recipientInput.includes(

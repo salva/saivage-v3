@@ -717,7 +717,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       kind: 'card',
       cardId: targetCard.id,
     });
-    const selection = urgency === 'urgent' ? this.selectUrgentRoute(cardId) : null;
+    const selection = urgency === 'urgent' ? this.selectUrgentRoute(targetCard) : null;
     let queued: NotifyCardResult;
     try {
       queued = this.notifyCard(cardId, notification);
@@ -2250,7 +2250,8 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     return { card_id: cardId, status: 'cancelled', cancelled_card_ids: cancelled };
   }
 
-  private selectUrgentRoute(cardId: string): UrgentSelection {
+  private selectUrgentRoute(target: CardRecord): UrgentSelection {
+    const cardId = target.id;
     const notices: { cardId: string; childId: string; childStatus: string }[] = [];
     let boundary: CardActivationOwner | null = null;
     let conflictedOwner = false;
@@ -2261,15 +2262,15 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         return { capture: null, notices, conflictedOwner: true };
       boundary = root;
     }
-    let childId = cardId;
+    let child = target;
     for (
-      let parentId = cardParentId(childId);
+      let parentId = cardParentId(child.id);
       parentId !== null;
-      parentId = cardParentId(childId)
+      parentId = cardParentId(child.id)
     ) {
-      const child = this.behavior.actorStore.read(childId);
+      const childId = child.id;
       const parent = this.behavior.actorStore.read(parentId);
-      if (!child || !parent || !parent.child_membership.includes(childId))
+      if (!parent || !parent.child_membership.includes(childId))
         throw new Error(`Urgent notification path '${parentId}' -> '${childId}' is not committed.`);
       const owner = this.activationOwners.get(parentId);
       if (owner && (owner.phase !== 'active' || owner.terminalWinner !== 'open'))
@@ -2285,7 +2286,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
           break;
         }
       }
-      childId = parentId;
+      child = parent;
     }
     if (!boundary) return { capture: null, notices, conflictedOwner };
     const suffix: CardActivationOwner[] = [];

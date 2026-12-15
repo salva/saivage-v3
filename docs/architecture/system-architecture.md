@@ -1508,11 +1508,25 @@ normal acceptance before testing presence, without exposing the queue. BLOCKED,
 cancel/refusal/failure may clear undelivered context. Ordinary queries expose no
 queue count/IDs/membership; generic version changes may still reveal activity.
 
-Urgent selection enqueues target first, then eligible ancestor notes bottom-up to
-nearest eligible live owner, skipping terminal/blocked ancestors only for synthesized
-notes. Each note describes original descendant/immediate child **as observed when
-queued**. No eligible owner means no interruption, activation or Run. Claim captures
-exact suffix, node ordinal, winners, leases and one settlement before abort.
+Before any enqueue, the Supervisor selects the urgent route synchronously.
+It starts with the target already read for authorization. At each step it
+reads the parent and checks that `child_membership` includes the current child.
+If the walk continues, that parent becomes the next child even when skipped
+as a recipient. Each synthesized notice therefore names the original descendant
+and the recipient's immediate child, with that child's status as observed
+during selection, not at delivery.
+
+The Supervisor enqueues the target first, then eligible ancestor notices
+bottom-up through the nearest eligible running owner or, if none, up to project.
+It skips terminal and BLOCKED ancestors for synthesized notices. For each
+recipient, `notifyCard` reads the card afresh and checks lifecycle and activation
+winner. On admission, `CardService.enqueueNotification` reads the card again
+for publication.
+
+Without an eligible owner, urgency creates no interruption, activation or Run.
+After known enqueues, the Supervisor checks cancellation and runtime admission
+and revalidates the captured owner, node ordinal, suffix and leases before
+claiming the interruption. It installs the winners and one settlement before abort.
 
 | Join edge | Purpose |
 | --- | --- |
