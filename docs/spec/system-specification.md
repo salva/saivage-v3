@@ -912,7 +912,9 @@ The current URL must resolve to a canonically linked card; scope and name must m
 within each required tool's same clause. Self writes draft; authorized inactive
 nonself and Analyst writes directly accept without adopting another owner's draft.
 Runtime/lifecycle admission, native ownership and GC exclusion remain independent.
-Content-specific checks then reject absent edit content, missing or multiple old strings, empty results, and unchanged content.
+Record edits require existing content and at least one literal match. Multiple
+matches require `replace_all: true`. Record mutations reject empty, whitespace-only
+or unchanged results.
 
 Deletion is not cancellation, reopening is not activation, and creation authority is not dispatch authority.
 
@@ -1091,7 +1093,11 @@ The mutation owner publishes targets only after successful canonical publication
 
 No-op and reported write failure emit nothing.
 Creation's pre-link bootstrap record emits no record target; the successful parent link emits its parent-version targets.
-Authored open, edit, and discard publish durable record versions but emit no Cards target; close emits only its exact record name and never card-version history.
+Opening, editing or discarding a draft changes the mutable record head and advances
+its revision without adding accepted history or emitting a Cards target. Opening
+an already open draft is a no-op. Closing a draft or directly accepting a nonself
+or Analyst mutation adds an accepted version and emits only the exact record
+target, never card-version history.
 Subtree deletion emits each successfully committed tombstone's targets from its preflight-known parent before attempting the next append.
 Targets do not cascade above the containing parent.
 
@@ -1234,7 +1240,11 @@ disposition. There is no implicit activation, notification acknowledgement or re
 An admitted first mutation publishes the exact record head only after its owner
 establishes absence. An existing path object is never absence.
 Analyst mutations reject an existing workflow draft and directly publish one accepted document, then one head selecting it and clearing draft, advancing revision once. Successful acceptance invokes existing record-specific changed propagation. Successive corrections while CHANGED remain admitted without activation; each success can produce fresh target/ancestor notices, without repeated changed transitions or cross-edit deduplication. Webfetch retains read-only pre-network preflight and fresh final admission.
-Invalid-target, denial, absent-content, open-conflict, unchanged, old-string missing/multiple, empty-result, and current-state-unavailable outcomes are strict structured failures; there is no recoverable stale result. Existing non-publication card/classification read failures return `current_state_unavailable` with restart required, not invalid-target. Unexpected mutation errors and publication uncertainty retain their escaping boundaries; no failed result is fabricated after an uncertain effect.
+The input schema rejects an empty `old_string` before execution. During execution,
+no match returns `record_edit_old_string_not_found`; multiple matches without
+`replace_all: true` return `record_edit_old_string_multiple_matches` with the
+actual `occurrences` and `replace_all_required: true`.
+These and invalid-target, denial, absent-content, open-conflict, unchanged, empty-result, and current-state-unavailable outcomes are strict structured failures; there is no recoverable stale result. Existing non-publication card/classification read failures return `current_state_unavailable` with restart required, not invalid-target. Unexpected mutation errors and publication uncertainty retain their escaping boundaries; no failed result is fabricated after an uncertain effect.
 
 ### Record entry preparation and acceptance gates
 
@@ -3947,6 +3957,27 @@ normal containment and alias checks apply, and selected config and reserved
 resolved targets are refused before loading or decoding. Authorized config
 views remain `config.get`, `show_config` and the Files effective projection.
 
+### Literal text edits
+
+For both UTF-8 files and authored records, `edit` requires a nonempty literal
+`old_string`. Whitespace counts. The tool finds non-overlapping matches from
+left to right in the original text. With `replace_all` omitted or false, exactly
+one match is required. With `replace_all: true`, at least one match is required
+and all matches are replaced. For example, `aa` matches twice in `aaaaa`,
+leaving the final `a` untouched.
+
+`new_string` is inserted literally and never searched again during the edit.
+Replacing `B` in `ABC` with `x$&y` gives `Ax$&yC`, not `AxByC`. Other dollar
+sequences such as `$$` and `$1` also stay literal. An empty `new_string`
+deletes the matched text.
+
+For files, a failed match requirement is an input error. A successful edit
+writes the file even if the result is empty or unchanged. The receipt reports
+`replacements` as the match count and `bytes` as the resulting UTF-8 byte count.
+For records, the tool edits the current effective content and rejects an empty
+or whitespace-only result (`record_result_content_empty`) or unchanged text
+(`record_content_unchanged`) before opening a draft or publishing a change.
+
 ### Managed card workspace addresses
 
 `cardwork:///<cardId>/public/<path>` and `cardwork:///<cardId>/repos/<checkout>/<path>` address ordinary files in the caller's project, including another card's files. Read, search, write, edit and Webfetch save require an active named card-bound caller whose own card matches the selected authority anchor, and the selected tool's workspace direct-object grant. The parsed card ID selects the target, not the caller; a URL, cwd or target record cannot supply a caller binding. Access to an ordinary physical work tree does not establish that its ID denotes a linked or active card.
@@ -5397,7 +5428,7 @@ Planner creation remains separate: its current parent is inferred from the activ
 ### Record and edge acceptance
 
 Records are arbitrary configured safe Markdown names, not three code-owned slots.
-Each record owns a strict format-3 `record-head` and immutable format-4 `accepted-record` predecessor documents with exact card/name/format/schema identity and discriminated author. Current-only baseline0 cannot coexist with draft/acceptance. Drafts have explicit document/target versions; draft0 and empty drafts cannot be accepted. Bootstrap first-publishes factual accepted1 then head. Open/edit/close/discard advance mutation revision independently of consecutive accepted document versions; already-open open is a strict-read no-op. Baseline/draft history is not retained. Historical accepted projections have null head/revision, never an inferred mutation number. Each mutation freshly reads exact current authority; no carried write token exists.
+Each record owns a strict format-3 `record-head` and immutable format-6 `accepted-record` predecessor documents with exact card/name/format/schema identity and discriminated author. Current-only baseline0 cannot coexist with draft/acceptance. Drafts have explicit document/target versions; draft0 and empty drafts cannot be accepted. Bootstrap first-publishes factual accepted1 then head. Open/edit/close/discard advance mutation revision independently of consecutive accepted document versions; already-open open is a strict-read no-op. Baseline/draft history is not retained. Historical accepted projections have null head/revision, never an inferred mutation number. Each mutation freshly reads exact current authority; no carried write token exists.
 Every successful acceptance freshly proves its exact active card and stores observed `accepted.card_version_seq` plus the selected immutable ordinary reference, exposed as `card_history_version` and `card_history_entry_id`. Observed current 3/history 1 stays (3,1), not a fabricated card artifact 3.
 Global Analyst mutations resolve explicit card/definition, require configured writer glob and operation-required tools (`write` for whole writes, `edit` for edits), reject an existing workflow draft, and synchronously first-publish acceptance then replace the head before existing lifecycle effect/record-specific propagation. Subsequent admitted corrections remain possible while CHANGED without Run/activation; unchanged content rejects and each success can emit distinct notices without repeating changed transitions. Record Webfetch requires both `webfetch` and `write`, sharing read-only preflight and fresh final admission, not an exemption or carried write authority.
 Card detail, Files, REST, live sync, and Cards UI all use the selected card type's ordered descriptors and exact dynamic record names.

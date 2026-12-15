@@ -220,8 +220,8 @@ export function mutateRecord(
           current_head: currentHead,
         },
       });
-    const oldString = request.oldString;
-    const occurrences = effective.content.split(oldString).length - 1;
+    const parts = effective.content.split(request.oldString);
+    const occurrences = parts.length - 1;
     if (occurrences === 0)
       return failure({
         kind: 'rejected',
@@ -246,9 +246,7 @@ export function mutateRecord(
           replace_all_required: true,
         },
       });
-    nextContent = request.replaceAll
-      ? effective.content.split(oldString).join(request.newString)
-      : effective.content.replace(oldString, request.newString);
+    nextContent = parts.join(request.newString);
   } else nextContent = request.content;
   if (isEmptyRecordContent(nextContent))
     return failure({

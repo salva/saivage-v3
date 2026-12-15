@@ -900,7 +900,7 @@ separate. Whole result locators use the exact admitted components, independently
 of relative match paths. Raw content admission remains separate from discovery.
 VFS also routes lexical image resolution to the tmp caller and target-ID checks
 without admitting `cardwork:///` as an image form. `tools/project-file-tools.ts`
-owns write/edit effects and preserves the admitted target in their receipts.
+owns file write/edit effects and preserves the admitted target in their receipts.
 When a write has a required existing prefix, the writer creates missing parents
 one at a time strictly below it. A removed prefix is not recreated, but this
 does not protect against general external path races. If an admitted write or
@@ -912,7 +912,17 @@ the explicit target independently of the caller anchor, not for VFS grant or
 content admission. Existing selection, protection and unreached-work rules
 still apply.
 
-Card record tools carry those exact references through a bound activation-local
+Both `edit` bindings in `tools/workspace-provider.ts` use
+`editWorkspaceInputSchema` to reject an empty `old_string` before execution.
+The target owner computes the edit after admission: `editProject` reads the
+UTF-8 file, while `mutateRecord` in `application/record-mutation-service.ts`
+uses the current effective record content. Each splits once on the literal
+search text, checks the match count against `replace_all`, then joins the
+parts with the literal replacement. The file writer writes even unchanged
+text. The record service rejects blank or unchanged results before opening
+or editing a draft or calling `acceptRecord`.
+
+Card record tools pass mutation requests through a bound activation-local
 record-mutation port. Supervisor consumes the actual live node ordinal, agent and
 activation anchor before the record effect; the service then consumes fresh linked
 target state and scope/name clauses together. Self writes remain drafts (including
@@ -925,6 +935,11 @@ publication uncertainty permits no follow-up. Accepted-record6 records factual
 card-agent origin; the current conversation contract carries strict `card_acceptance` results. Record
 head3, global OperationAuthor, app/provider evidence and action/internal publishers
 remain distinct and unchanged.
+
+Analyst edits reach `mutateRecord` through `AnalystRecordMutationImplementation.edit`
+and use direct acceptance. Unlike draft edits, which update only the record
+head, both Analyst and nonself card edits publish the immutable accepted
+document, then the head selecting it, before propagation.
 
 `invokeToolForLlm` is the required complete LLM-context boundary; only
 `ConversationLLMActor.toolInvocationContext` constructs that context. External

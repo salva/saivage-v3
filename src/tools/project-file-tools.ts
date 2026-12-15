@@ -1070,20 +1070,18 @@ export async function editProject(
   )
     throw rawContentUnavailable();
   const content = readFileSync(absolutePath, 'utf8');
-  const occurrences = content.split(params.old_string).length - 1;
+  const parts = content.split(params.old_string);
+  const occurrences = parts.length - 1;
   if (occurrences === 0) throw toolInputError('old_string was not found.');
   if (occurrences > 1 && params.replace_all !== true)
     throw toolInputError('old_string appears multiple times; set replace_all to true.');
-  const next =
-    params.replace_all === true
-      ? content.split(params.old_string).join(params.new_string)
-      : content.replace(params.old_string, params.new_string);
+  const next = parts.join(params.new_string);
   writeFileSync(absolutePath, next, 'utf8');
   return {
     kind: 'applied',
     data: {
       path: resolved.kind === 'cardwork' ? resolved.locator : relativePath,
-      replacements: params.replace_all === true ? occurrences : 1,
+      replacements: occurrences,
       bytes: Buffer.byteLength(next, 'utf8'),
       edited: true,
     },

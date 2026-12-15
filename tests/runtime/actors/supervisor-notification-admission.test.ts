@@ -188,7 +188,7 @@ describe('bound runtime record acceptance',()=>{
     const settled=deferred();let childId='';let calls=0;
     const h=harness(scriptedAdmissionProvider(async(_input,signal)=>{
       calls+=1;
-      if(calls<=2)return {result:{kind:'tool_calls',tool_calls:[{id:`amend-${calls}`,type:'function',function:{name:calls===1?'write':'edit',arguments:JSON.stringify(calls===1?{path:`record:///brief.md?card=${childId}`,content:'Updated requirements'}:{path:`record:///brief.md?card=${childId}`,old_string:'Updated',new_string:'Final'})}}]},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;
+      if(calls<=2)return {result:{kind:'tool_calls',tool_calls:[{id:`amend-${calls}`,type:'function',function:{name:calls===1?'write':'edit',arguments:JSON.stringify(calls===1?{path:`record:///brief.md?card=${childId}`,content:'Updated requirements'}:{path:`record:///brief.md?card=${childId}`,old_string:'Updated',new_string:'Final $&'})}}]},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;
       settled.resolve();return await new Promise<never>((_resolve,reject)=>{
         if(signal.aborted)reject(signal.reason);else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
       });
@@ -202,7 +202,7 @@ describe('bound runtime record acceptance',()=>{
       expect(results).toHaveLength(2);
       for(const result of results)expect(JSON.parse(result.content)).toMatchObject({success:true,data:{surface:'card_acceptance',card_id:childId,state:'closed',propagation:{ok:true}}});
       const current=h.cards.readRecordCurrent(childId,'brief.md');
-      expect(current.kind==='found'&&current.value.projection?.accepted).toMatchObject({content:'Final requirements',author:{kind:'card-agent',agent:'planner',card_id:'project'}});
+      expect(current.kind==='found'&&current.value.projection?.accepted).toMatchObject({content:'Final $& requirements',author:{kind:'card-agent',agent:'planner',card_id:'project'}});
       expect(h.cards.read(childId)!.lifecycle.status).toBe('changed');expect(calls).toBe(3);
     } finally {await h.supervisor.stopProject();}
   });

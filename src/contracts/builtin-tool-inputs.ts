@@ -330,7 +330,7 @@ export const grepWorkspaceInputSchema = z
 export const editWorkspaceInputSchema = z
   .object({
     path: z.string(),
-    old_string: z.string(),
+    old_string: z.string().min(1),
     new_string: z.string(),
     replace_all: z.boolean().optional(),
   })

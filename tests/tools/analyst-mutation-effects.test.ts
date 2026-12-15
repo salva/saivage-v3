@@ -68,6 +68,87 @@ function harness(notify = jest.fn((_id: string, notice: CardNotification) => ({ 
   return { projectRoot, cards, readiness, notify, surface, invoke, audits: () => readAppLogEntries(projectRoot, 'control_action').map((entry) => entry.data) };
 }
 
+describe('Analyst literal edits', () => {
+  const path = 'record:///brief.md?card=project';
+  const literal = "é[$&][$$][$`][$'][$1]";
+  function seeded(content: string) {
+    const h = harness();
+    const seed = h.cards.acceptRecord('project', 'brief.md', content, { kind: 'agent', agent: 'analyst' });
+    completeProject(h.cards);
+    return { ...h, seed };
+  }
+
+  it.each([
+    { initial: 'AneedleC', flag: {}, expected: `A${literal}C` },
+    { initial: 'AneedleCneedleE', flag: { replace_all: true }, expected: `A${literal}C${literal}E` },
+  ])('accepts and propagates literal replacements in $initial', async ({ initial, flag, expected }) => {
+    const h = seeded(initial);
+    const result = await h.invoke('edit', { path, old_string: 'needle', new_string: literal, ...flag });
+    const after = h.cards.readRecordCurrent('project', 'brief.md');
+    if (after.kind !== 'found' || !after.value.projection) throw new Error('Missing edited brief');
+    const current = after.value.projection;
+    const version = h.seed.accepted!.source_version + 1;
+    const bytes = Buffer.byteLength(expected);
+    expect(current).toMatchObject({
+      state: 'closed', draft: null, revision: h.seed.revision + 1,
+      accepted: { content: expected, author: { kind: 'agent', agent: 'analyst' }, source_version: version, size_bytes: bytes },
+    });
+    expect(current.headId).not.toBe(h.seed.headId);
+    expect(result).toMatchObject({ success: true, data: {
+      state: 'closed', surface: 'analyst', written: true, version, revision: current.revision,
+      head_id: current.headId, bytes, propagation: { ok: true },
+    } });
+    expect(h.readiness).toHaveBeenCalledTimes(1);
+    expect(h.cards.read('project')!.lifecycle.status).toBe('changed');
+    expect(h.notify).toHaveBeenCalledTimes(1);
+    expect(h.notify).toHaveBeenCalledWith('project', expect.anything());
+    const audits = h.audits();
+    expect(audits).toMatchObject([{ action: 'record.edit', outcome: 'ok', target_id: path, params_summary: JSON.stringify({ path, ...flag }) }]);
+    expect(JSON.stringify(audits)).not.toContain('needle');
+    expect(JSON.stringify(audits)).not.toContain(literal);
+  });
+
+  it.each([
+    { initial: 'AneedleCneedleE', old_string: 'needle', new_string: literal, code: 'record_edit_old_string_multiple_matches' },
+    { initial: 'A$&C', old_string: '$&', new_string: '$&', code: 'record_content_unchanged' },
+    { initial: 'AB', old_string: '', new_string: literal, code: null },
+  ])('preserves the closed selection on refusal for $initial', async ({ initial, old_string, new_string, code }) => {
+    const h = seeded(initial);
+    const before = h.cards.readRecordCurrent('project', 'brief.md');
+    const result = await h.invoke('edit', { path, old_string, new_string });
+    if (code === null) {
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('old_string') });
+      expect(h.readiness).not.toHaveBeenCalled();
+      expect(h.audits()).toEqual([]);
+    } else {
+      expect(result).toMatchObject({ success: false, data: { code } });
+      expect(h.readiness).toHaveBeenCalledTimes(1);
+      expect(h.audits()).toMatchObject([{ action: 'record.edit', outcome: 'error' }]);
+    }
+    expect(h.cards.readRecordCurrent('project', 'brief.md')).toEqual(before);
+    expect(h.cards.read('project')!.lifecycle.status).toBe('done');
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it('writes matched equal file text once but never executes an empty needle', async () => {
+    const h = harness();
+    const path = 'equal.txt';
+    fs.writeFileSync(join(h.projectRoot, path), '$&');
+    const before = fileWrites;
+    expect(await h.invoke('edit', { path, old_string: '$&', new_string: '$&' })).toMatchObject({
+      success: true, data: { edited: true, replacements: 1, bytes: 2 },
+    });
+    expect(fileWrites - before).toBe(1);
+    expect(await h.invoke('edit', { path, old_string: '', new_string: 'x', replace_all: true })).toMatchObject({
+      success: false, error: expect.stringContaining('old_string'),
+    });
+    expect(fileWrites - before).toBe(1);
+    expect(fs.readFileSync(join(h.projectRoot, path), 'utf8')).toBe('$&');
+    expect(h.audits()).toMatchObject([{ action: 'workspace.edit', outcome: 'ok' }]);
+    expect(h.readiness).not.toHaveBeenCalled();
+  });
+});
+
 describe('Analyst non-record editor audit', () => {
   it.each(['unexpected', 'publication_unknown'] as const)('preserves %s record publication failure and its audit boundary', async (kind) => {
     const h = harness();

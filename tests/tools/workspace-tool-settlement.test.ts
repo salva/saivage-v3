@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,11 +34,16 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('workspace tool settlement', () => {
+  const statusPath = 'record:///status.md?card=project';
   const sentinel = 'ghp_SYNTHETIC_WORKSPACE_EXTRA_KEY_SENTINEL';
   it.each([
     ['resolve_workspace_url', { url: 'project:///', [sentinel]: true }],
     ['write', { 'extra  "雪"\nkey': true }],
     ['read', { path: 'big0', position: { kind: 'lines', start_line: 0, end_line: 'abc' } }],
+    ['edit', { path: 'sample.txt', old_string: '', new_string: 'x' }],
+    ['edit', { path: 'sample.txt', old_string: '', new_string: 'x', replace_all: true }],
+    ['edit', { path: statusPath, old_string: '', new_string: 'x' }],
+    ['edit', { path: statusPath, old_string: '', new_string: 'x', replace_all: true }],
   ] as const)('settles a rejected %s before execution and preserves its public diagnostic', async (name, args) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'workspace-url-settlement-'));
     roots.push(projectRoot);
@@ -50,6 +55,13 @@ describe('workspace tool settlement', () => {
     });
     const surface = buildInvocationSurfaceFixture('planner', [provider]);
     const definition = surface.tools.get(name)!;
+    const sample = join(projectRoot, 'sample.txt');
+    if (name === 'edit') {
+      writeFileSync(sample, 'AB');
+      store.openRecord('project', 'status.md');
+      store.editRecord('project', 'status.md', 'AB');
+    }
+    const before = name === 'edit' ? store.readRecordCurrent('project', 'status.md') : undefined;
     const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
     const execute = jest.spyOn(definition, 'executor');
     const fetch = jest.spyOn(globalThis, 'fetch');
@@ -70,6 +82,17 @@ describe('workspace tool settlement', () => {
       const parsed = definition.inputSchema.safeParse(args);
       if (parsed.success || facts.providerResult.success) throw new Error('Expected schema refusal.');
       const issues = JSON.parse(parsed.error.message);
+      if (name === 'edit') {
+        expect(issues).toMatchObject([{ path: ['old_string'], code: 'too_small', minimum: 1 }]);
+        expect(llmToolDefinition(definition).function.parameters).toMatchObject({
+          properties: {
+            old_string: { type: 'string', minLength: 1 },
+            new_string: expect.not.objectContaining({ minLength: expect.any(Number) }),
+          },
+        });
+        expect(readFileSync(sample, 'utf8')).toBe('AB');
+        expect(store.readRecordCurrent('project', 'status.md')).toEqual(before);
+      }
       expect(JSON.parse(facts.providerResult.error)).toEqual(issues);
       error = JSON.stringify(issues);
     }
@@ -312,6 +335,98 @@ describe('workspace tool settlement', () => {
     expect(facts.providerResult.data).not.toHaveProperty('success');
     expect(facts.evidence).toEqual({ kind: 'none' });
     expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
+  });
+
+  function editFixture() {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'workspace-edit-')); roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const store = new CardService(projectRoot);
+    const written = jest.fn();
+    const surface = buildInvocationSurfaceFixture('planner', [bindToolProvider('workspace', workspaceToolBinders, {
+      ...recordBinding(store), projectRoot, cardId: 'project', agentName: 'planner', store, onRecordWritten: written,
+    })]);
+    async function invoke(name: 'write' | 'edit', args: unknown) {
+      const definition = surface.tools.get(name)!;
+      const settlement = await invokeToolForLlm(surface, name, args, testLlmToolInvocationContext({ toolName: name }));
+      const facts = settleToolResultForConversation(name, compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate), settlement);
+      expect(facts.settlementOrigin).toBe('executed');
+      return facts.providerResult;
+    }
+    return { projectRoot, store, written, invoke };
+  }
+
+  const literal = "é[$&][$$][$`][$'][$1]";
+  const edits: Array<{
+    initial: string;
+    args: { old_string: string; new_string: string; replace_all?: boolean };
+    expected?: string;
+    count?: number;
+    refusal?: string;
+  }> = [
+    ...[{}, { replace_all: false }, { replace_all: true }].map(flag => ({
+      initial: 'ABC', args: { old_string: 'B', new_string: literal, ...flag }, expected: `A${literal}C`, count: 1,
+    })),
+    { initial: 'ABC', args: { old_string: 'B', new_string: '$&' }, expected: 'A$&C', count: 1 },
+    { initial: 'A$&C', args: { old_string: '$&', new_string: '$&' }, expected: 'A$&C', count: 1, refusal: 'record_content_unchanged' },
+    { initial: 'A C', args: { old_string: ' ', new_string: '' }, expected: 'AC', count: 1 },
+    { initial: 'B', args: { old_string: 'B', new_string: '' }, expected: '', count: 1, refusal: 'record_result_content_empty' },
+    { initial: 'B', args: { old_string: 'B', new_string: '  ' }, expected: '  ', count: 1, refusal: 'record_result_content_empty' },
+    { initial: 'aaaaa', args: { old_string: 'aa', new_string: '$&', replace_all: true }, expected: '$&$&a', count: 2 },
+    { initial: 'aaaaa', args: { old_string: 'aa', new_string: 'x' }, refusal: 'record_edit_old_string_multiple_matches' },
+    { initial: 'aaaaa', args: { old_string: 'aa', new_string: 'x', replace_all: false }, refusal: 'record_edit_old_string_multiple_matches' },
+    { initial: 'ABC', args: { old_string: 'X', new_string: 'x', replace_all: true }, refusal: 'record_edit_old_string_not_found' },
+  ];
+
+  it.each([...edits, { initial: '', args: { old_string: 'X', new_string: 'x' } }])(
+    'settles literal file edit $initial with $args', async test => {
+      const { projectRoot, invoke, written } = editFixture();
+      const path = 'sample.txt';
+      const file = join(projectRoot, path);
+      writeFileSync(file, test.initial);
+      const result = await invoke('edit', { path, ...test.args });
+      if ('expected' in test && test.expected !== undefined) {
+        expect(result).toMatchObject({ success: true, data: {
+          path, edited: true, replacements: test.count, bytes: Buffer.byteLength(test.expected),
+        } });
+        expect(readFileSync(file)).toEqual(Buffer.from(test.expected));
+      } else {
+        const error = 'refusal' in test && test.refusal === 'record_edit_old_string_multiple_matches'
+          ? 'old_string appears multiple times; set replace_all to true.' : 'old_string was not found.';
+        expect(result).toEqual({ success: false, error });
+        expect(readFileSync(file)).toEqual(Buffer.from(test.initial));
+      }
+      expect(written).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(edits)('settles literal self draft edit $initial with $args', async test => {
+    const { store, invoke, written } = editFixture();
+    expect(await invoke('write', { path: statusPath, content: test.initial })).toMatchObject({ success: true });
+    written.mockClear();
+    const before = store.readRecordCurrent('project', 'status.md');
+    if (before.kind !== 'found' || !before.value.projection) throw new Error('Missing seeded draft');
+    const seed = before.value.projection;
+    const result = await invoke('edit', { path: statusPath, ...test.args });
+    const after = store.readRecordCurrent('project', 'status.md');
+    if (test.refusal) {
+      expect(result).toMatchObject({ success: false, data: {
+        code: test.refusal, current_head: seed.revision,
+        ...(test.refusal === 'record_edit_old_string_multiple_matches' ? { occurrences: 2, replace_all_required: true } : {}),
+      } });
+      expect(after).toEqual(before);
+      expect(written).not.toHaveBeenCalled();
+      return;
+    }
+    if (after.kind !== 'found' || !after.value.projection || test.expected === undefined) throw new Error('Missing edited draft');
+    const current = after.value.projection;
+    expect(current).toMatchObject({ state: 'open', draft: { content: test.expected }, revision: seed.revision + 1 });
+    expect(current.accepted).toEqual(seed.accepted);
+    expect(current.headId).not.toBe(seed.headId);
+    expect(result).toMatchObject({ success: true, data: {
+      surface: 'card_agent', state: 'open', current_url: statusPath, written: true,
+      revision: current.revision, head_id: current.headId, bytes: Buffer.byteLength(test.expected),
+    } });
+    expect(written.mock.calls).toEqual([['status.md']]);
   });
 
   it('settles filesystem write and edit as singular successes', async () => {
