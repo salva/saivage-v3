@@ -3,9 +3,7 @@ import {
   sameRecordSelection, sha256Hex, type AgentMessage, type ConversationSessionId,
   type LatestRecordObservation, type RecordSelectionObservation,
 } from '../../../schemas/index.js';
-import {
-  parseToolCallMessageForModel, writeWorkspaceInputSchema, type PreparedRecordProjection,
-} from '../../../contracts/index.js';
+import { writeWorkspaceInputSchema, type PreparedRecordProjection } from '../../../contracts/index.js';
 import {
   ordinaryRecordField, renderRecordPrompt, RECORD_PROMPT_BODY_LIMIT_BYTES,
 } from '../../records/record-prompt-content.js';
@@ -50,16 +48,15 @@ export function primaryRecordProjection(
   }
   for (const { observation } of inherited) observe(observation.observed);
 
-  function begin(row: AgentMessage) {
-    if (row.kind === 'provider_private' || row.provider_projection) {
-      pending = proven = undefined;
-    } else if (row.kind === 'tool_call') {
-      const call = parseToolCallMessageForModel(JSON.parse(row.content));
-      if (row.tool !== 'write' && call.name !== 'write') return;
-      proven = undefined;
-      pending = row.tool === 'write' && call.name === 'write' && call.id === row.tool_call_id
-        ? row : undefined;
-    }
+  function clearWriteEvidence() {
+    pending = proven = undefined;
+  }
+
+  function beginCall(row: AgentMessage, call: { id: string; name: string }) {
+    if (row.tool !== 'write' && call.name !== 'write') return;
+    clearWriteEvidence();
+    if (row.tool === 'write' && call.name === 'write' && call.id === row.tool_call_id)
+      pending = row;
   }
 
   function settled(call: AgentMessage, row: AgentMessage, raw: string) {
@@ -140,7 +137,7 @@ export function primaryRecordProjection(
     }
     return blocks;
   }
-  return { begin, settled, prompt, observe, supplements };
+  return { clearWriteEvidence, beginCall, settled, prompt, observe, supplements };
 }
 
 function sameHead(visible: Feed['visibleHead'], selected: RecordSelectionObservation['head']) {

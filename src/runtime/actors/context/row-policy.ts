@@ -2,11 +2,9 @@ import type {
   AgentMessage,
   ContextAudience,
   ContextEvidence,
-  ContextReplacement,
   SettledToolEvidence,
   ToolResultPolicyTemplate,
 } from '../../../schemas/index.js';
-import { parseToolCallMessageForModel } from '../../../contracts/index.js';
 
 function assertNever(value: never): never {
   throw new Error(`Unhandled exhaustive conversation row kind '${String(value)}'.`);
@@ -212,19 +210,11 @@ function audienceOf(message: AgentMessage): ContextAudience {
   return message.context_policy.audience;
 }
 
-type SettledToolBundlePolicy = Readonly<{
-  storage: 'durable';
-  replacement: Readonly<
-    { kind: 'retain' } | { kind: 'latest_snapshot'; key: string; contentSha256: string }
-  >;
-  settledAudience: ContextAudience;
-  evidence: ContextEvidence;
-}>;
-
-export function settledToolBundlePolicy(
+export function settleToolBundle(
   call: AgentMessage,
   result: AgentMessage,
-): SettledToolBundlePolicy {
+  rawArguments: string,
+) {
   if (call.kind !== 'tool_call' || call.context_policy.kind !== 'tool_call')
     throw new Error(`Tool call '${call.id}' is missing its tool_call context policy.`);
   if (result.kind !== 'tool_result' || result.context_policy.kind !== 'tool_result')
@@ -235,25 +225,12 @@ export function settledToolBundlePolicy(
     throw new Error(
       `Tool result '${result.id}' does not commit to its call's policy template hash.`,
     );
-  const template: ToolResultPolicyTemplate = call.context_policy.template;
-  const replacement: ContextReplacement =
-    template.replacement.kind === 'retain'
-      ? { kind: 'retain' }
-      : {
-          kind: 'latest_snapshot',
-          key: template.replacement.key,
-          contentSha256: result.context_policy.result_content_sha256,
-        };
-  const settled = result.context_policy.evidence;
-  const evidence: ContextEvidence = resultSettledSuccessfully(result)
-    ? deriveSuccessfulBundleEvidence(template, settled, result, call)
+  const template = call.context_policy.template;
+  const metadata = JSON.parse(result.content) as Record<string, unknown>;
+  const evidence: ContextEvidence = metadata.success === true
+    ? deriveSuccessfulBundleEvidence(template, result.context_policy.evidence, result, call, rawArguments)
     : { kind: 'none' };
-  return Object.freeze({
-    storage: 'durable',
-    replacement,
-    settledAudience: template.settledAudience,
-    evidence,
-  });
+  return Object.freeze({ metadata, settledAudience: template.settledAudience, evidence });
 }
 
 function deriveSuccessfulBundleEvidence(
@@ -261,6 +238,7 @@ function deriveSuccessfulBundleEvidence(
   settled: SettledToolEvidence,
   result: AgentMessage,
   call: AgentMessage,
+  rawArguments: string,
 ): ContextEvidence {
   switch (template.evidenceMode) {
     case 'none':
@@ -271,7 +249,7 @@ function deriveSuccessfulBundleEvidence(
       return {
         kind: 'observational_query',
         tool: call.tool!,
-        arguments: toolCallRowArguments(call),
+        arguments: observationalArguments(call.id, rawArguments),
         observed_sha256: settled.observedSha256,
       };
     case 'canonical_locator':
@@ -281,16 +259,10 @@ function deriveSuccessfulBundleEvidence(
   }
 }
 
-function resultSettledSuccessfully(result: AgentMessage): boolean {
-  return (JSON.parse(result.content) as { success?: unknown }).success === true;
-}
-
-function toolCallRowArguments(call: AgentMessage): unknown {
-  if (call.kind !== 'tool_call') throw new Error(`Row '${call.id}' is not a tool call.`);
-  const embedded = parseToolCallMessageForModel(JSON.parse(call.content));
+function observationalArguments(callId: string, rawArguments: string): unknown {
   try {
-    return JSON.parse(embedded.arguments) as unknown;
+    return JSON.parse(rawArguments) as unknown;
   } catch {
-    throw new Error(`Tool call '${call.id}' has malformed JSON arguments.`);
+    throw new Error(`Tool call '${callId}' has malformed JSON arguments.`);
   }
 }

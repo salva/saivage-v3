@@ -194,6 +194,39 @@ describe('ordinary primary-request local admission', () => {
       context_policy: policies.result, content: failed,
     });
     check([...before, call, settlement, failedCall, failedResult, acceptance], false, false);
+
+    // Direct projection also consumes rows whose embedded identity would fail canonical admission.
+    function checkProof(exchange: AgentMessage[], hit: boolean) {
+      const projection = composeContextProjection({
+        sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: first.recordBlocks,
+        recordProjections: first.recordProjections, uncoveredRows: [...before, ...exchange, acceptance],
+      });
+      const prompt = projection.messages.find(m => m.kind === 'record_prompt' && m.id === acceptance.id)!;
+      expect(prompt.content.includes('nearest `write`')).toBe(hit);
+      expect(prompt.content === acceptance.content).toBe(!hit);
+    }
+    function later(tool: string, embeddedName: string): AgentMessage[] {
+      const wrapper = JSON.parse(failedCall.content);
+      wrapper.tool_calls[0].function.name = embeddedName;
+      return [{ ...failedCall, tool, content: JSON.stringify(wrapper) }, { ...failedResult, tool }];
+    }
+    checkProof([call, settlement], true);
+    checkProof([call, settlement, ...later('write', 'read')], false);
+    checkProof([call, settlement, ...later('read', 'write')], false);
+    const wrongId = JSON.parse(call.content);
+    wrongId.tool_calls[0].id = 'not-the-logged-id';
+    checkProof([{ ...call, content: JSON.stringify(wrongId) }, settlement], false);
+    for (const tool of ['read', 'run_command']) {
+      checkProof([call, settlement, ...later(tool, tool)], true);
+      checkProof([call, ...later(tool, tool), settlement], true);
+    }
+    checkProof([call, failedCall, settlement, failedResult], false);
+    checkProof([call, failedCall, failedResult, settlement], false);
+    expect(() => composeContextProjection({
+      sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: first.recordBlocks,
+      recordProjections: first.recordProjections, uncoveredRows: [{ ...call, content: '{}' }],
+    })).toThrow(/must have exactly one entry in tool_calls/);
+
     const altered = JSON.parse(call.content);
     const fn = altered.tool_calls[0].function;
     const raw = fn.arguments;

@@ -31,7 +31,7 @@ import {
 } from '../../../contracts/index.js';
 import { selectLatestContextBlocks, type ContextEvidence } from './context-blocks.js';
 import { projectWorkspaceUrlArgumentsForModel } from '../../../redaction/index.js';
-import { classifyConversationRowPolicy, settledToolBundlePolicy } from './row-policy.js';
+import { classifyConversationRowPolicy, settleToolBundle } from './row-policy.js';
 import { primaryRecordProjection } from './record-projection.js';
 import { ShowOnceWalk } from './show-once.js';
 
@@ -230,10 +230,16 @@ function selectRows(
       );
     }
 
-  const calls = new Map<string, AgentMessage | null>();
+  const calls = new Map<string, PendingCall | null>();
   const records = destination.kind === 'primary' ? destination.records : undefined;
   for (const row of rows) {
-    records?.begin(row);
+    let decoded: ReturnType<typeof decodeCall> | undefined;
+    if (row.kind === 'provider_private' || row.provider_projection) {
+      records?.clearWriteEvidence();
+    } else if (records && row.kind === 'tool_call') {
+      decoded = decodeCall(row);
+      records.beginCall(row, decoded.embedded);
+    }
     const policy = classifyConversationRowPolicy(row);
     if (policy.kind === 'structural') {
       if (policy.projection.behavior === 'responses_private' && destination.kind === 'primary')
@@ -245,8 +251,17 @@ function selectRows(
           throw new Error(
             `Tool call '${row.id}' repeats the composite identity of an earlier call.`,
           );
-        calls.set(key, row);
-        emitCall(destination, row);
+        if (row.tool === 'resolve_workspace_url') {
+          decoded ??= decodeCall(row);
+          if (destination.kind === 'primary') {
+            const { wrapper, embedded } = decoded;
+            wrapper.tool_calls[0].function.arguments = projectWorkspaceUrlArgumentsForModel(
+              embedded.arguments,
+            );
+            destination.emit({ ...row, content: JSON.stringify(wrapper) });
+          }
+        } else if (destination.kind === 'primary') destination.emit(row);
+        calls.set(key, { row, embedded: decoded?.embedded });
       } else {
         const identity = requireToolResultIdentity(row);
         const key = loggedToolCallKey(identity);
@@ -294,19 +309,14 @@ function directRefineKind(row: AgentMessage): string {
   }
 }
 
-function emitCall(destination: Destination, row: AgentMessage): void {
-  if (row.tool !== 'resolve_workspace_url') {
-    if (destination.kind === 'primary') destination.emit(row);
-    return;
-  }
-  const content = JSON.parse(row.content);
-  const embedded = parseToolCallMessageForModel(content);
-  if (destination.kind === 'primary') {
-    content.tool_calls[0].function.arguments = projectWorkspaceUrlArgumentsForModel(
-      embedded.arguments,
-    );
-    destination.emit({ ...row, content: JSON.stringify(content) });
-  }
+type PendingCall = {
+  row: AgentMessage;
+  embedded?: ReturnType<typeof parseToolCallMessageForModel>;
+};
+
+function decodeCall(row: AgentMessage) {
+  const wrapper = JSON.parse(row.content);
+  return { wrapper, embedded: parseToolCallMessageForModel(wrapper) };
 }
 
 function evidenceComponent(identity: string, evidence: ContextEvidence): RefineSourceComponent {
@@ -321,26 +331,26 @@ function evidenceComponent(identity: string, evidence: ContextEvidence): RefineS
 function emitSettlement(
   destination: Destination,
   identity: LoggedToolMessageIdentity,
-  call: AgentMessage,
+  pending: PendingCall,
   row: AgentMessage,
 ): void {
-  const embedded = parseToolCallMessageForModel(JSON.parse(call.content));
-  const policy = settledToolBundlePolicy(call, row);
+  const call = pending.row;
+  const embedded = pending.embedded ?? decodeCall(call).embedded;
+  const { settledAudience, evidence, metadata } = settleToolBundle(call, row, embedded.arguments);
   const tool = call.tool!;
   const isProcess = PROCESS_TOOLS.has(tool);
   const show_once = row.context_policy.kind === 'tool_result' ? row.context_policy.show_once : undefined;
-  if (policy.settledAudience === 'evidence_only' && destination.kind === 'refine') {
-    destination.components.push(evidenceComponent(call.id, policy.evidence));
+  if (settledAudience === 'evidence_only' && destination.kind === 'refine') {
+    destination.components.push(evidenceComponent(call.id, evidence));
     return;
   }
-  if (policy.settledAudience === 'evidence_only' && destination.kind === 'primary' && !isProcess && !show_once) {
+  if (settledAudience === 'evidence_only' && destination.kind === 'primary' && !isProcess && !show_once) {
     destination.emit(row);
     return;
   }
-  const metadata = JSON.parse(row.content);
   const result = ToolResultSchema.parse(metadata);
   if (destination.kind === 'primary') {
-    if (result.success && !isProcess && policy.settledAudience !== 'evidence_only')
+    if (result.success && !isProcess && settledAudience !== 'evidence_only')
       destination.records?.settled(call, row, embedded.arguments);
     destination.emit(projectPrimaryResult(destination.walk, row, result, isProcess));
     return;

@@ -277,6 +277,42 @@ describe('composition projector selection pass', () => {
     } })).toThrow(/tool role/);
   });
 
+  it('selects only the last prepared snapshot but keeps both same-key tool occurrences', () => {
+    const replacement = { kind: 'latest_snapshot', key: 'current' } as const;
+    const dynamicBlocks = ['old', 'new'].map(content => dynamicBlock(content, {
+      content, replacement: { ...replacement, contentSha256: sha256Hex(content) },
+    }));
+    const guidance = 'shared guidance';
+    const show_once = [{ start: 0, end: guidance.length }];
+    const evidence = { kind: 'canonical_locator', locator: 'card://project/version/1', sha256: 'a'.repeat(64) } as const;
+    const pair = (id: string, template: ToolResultPolicyTemplate, settled?: SettledToolEvidence) => {
+      const content = canonicalJson({ success: true, data: id, guidance });
+      const result = resultRow(INPUT_A, id, 'read', content, template, settled);
+      return [
+        callRow(INPUT_A, id, 'read', template, JSON.stringify({ path: id })),
+        agentMessageSchema.parse({ ...result, context_policy: { ...result.context_policy, show_once } }),
+      ] as const;
+    };
+    const first = pair('first', { ...OPERATIONAL_RESULT_POLICY_TEMPLATE, replacement });
+    const second = pair('second', { ...EVIDENCE_ONLY_LOCATOR_TEMPLATE, replacement }, evidence);
+    const rows = [...first, ...second];
+    const original = JSON.stringify(rows);
+    const repeated = canonicalJson({ success: true, data: 'second' });
+    expect(compose(rows, { dynamicBlocks }).messages).toMatchObject([
+      { origin: 'dynamic', block_identity: 'new', content: 'new' },
+      { origin: 'context_boundary' },
+      first[0], { id: first[1].id, content: first[1].content },
+      second[0], { id: second[1].id, content: repeated, context_policy: { result_content_sha256: sha256Hex(repeated) } },
+    ]);
+    expect(refine(rows)).toEqual([
+      { identity: `${INPUT_A}:first:arguments`, kind: 'tool_arguments:read', role: 'assistant', content: '{"path":"first"}' },
+      { identity: `${INPUT_A}:first:result`, kind: 'tool_result:read', role: 'user',
+        content: canonicalJson({ success: true, data: 'first' }), marks: { scope: 'tool:read', show_once, guidance } },
+      { identity: second[0].id, kind: 'evidence:canonical_locator', role: 'user', content: canonicalJson(evidence) },
+    ]);
+    expect(JSON.stringify(rows)).toBe(original);
+  });
+
   it('reuses the exact frozen prepared block after its source state changes', () => {
     let currentBrief = 'brief prepared at activation';
     const prepared = Object.freeze(dynamicBlock('card-activation:project', { role: 'system', content: currentBrief }));
@@ -700,6 +736,44 @@ describe('tool bundle indivisibility', () => {
     ]);
   });
 
+  it('pairs interleaved calls by source when the provider repeats an ID and results arrive in reverse', () => {
+    const template = OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE;
+    const pair = (source: string, path: string) => {
+      const content = canonicalJson({ success: true, data: path });
+      return [
+        callRow(source, 'same', 'read', template, JSON.stringify({ path })),
+        resultRow(source, 'same', 'read', content, template, { kind: 'observational_query', observedSha256: sha256Hex(content) }),
+      ] as const;
+    };
+    const a = pair(INPUT_A, 'one');
+    const b = pair(INPUT_B, 'two');
+    const rows = [a[0], b[0], b[1], a[1]];
+    expect(compose(rows).messages.slice(1)).toEqual(rows);
+    expect(refine(rows).map(({ identity, content }) => [identity, content])).toEqual([
+      [`${INPUT_B}:same:arguments`, '{"path":"two"}'], [`${INPUT_B}:same:result`, b[1].content],
+      [`${INPUT_A}:same:arguments`, '{"path":"one"}'], [`${INPUT_A}:same:result`, a[1].content],
+    ]);
+  });
+
+  it('requires observational argument JSON only after success and the evidence-kind check', () => {
+    const template = OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE;
+    const call = callRow(INPUT_A, 'bad-args', 'read', template, '{');
+    const content = canonicalJson({ success: false, error: 'invalid' });
+    for (const settlementOrigin of ['execution_failed', 'rejected_before_execution'] as const) {
+      const result = {
+        ...resultRow(INPUT_A, 'bad-args', 'read', content, template),
+        context_policy: toolRowPolicies({ content, template, settlementOrigin }).result,
+      };
+      expect(compose([call, result]).messages.slice(1)).toEqual([call, result]);
+      expect(refine([call, result]).map(item => item.content)).toEqual(['{', content]);
+    }
+    const success = '{"success":true}';
+    rejectBoth([call, resultRow(INPUT_A, 'bad-args', 'read', success, template)], /requires observational settled evidence/);
+    const observed = resultRow(INPUT_A, 'bad-args', 'read', success, template,
+      { kind: 'observational_query', observedSha256: sha256Hex(success) });
+    rejectBoth([call, observed], new RegExp(`Tool call '${call.id}' has malformed JSON arguments`));
+  });
+
   it('emits only the bounded typed evidence representation for evidence-only bundles', () => {
     const resultContent = JSON.stringify({ success: true, data: {} });
     const call = callRow(INPUT_A, 'call-9', 'get_card_version', EVIDENCE_ONLY_LOCATOR_TEMPLATE);
@@ -737,9 +811,13 @@ describe('tool bundle indivisibility', () => {
     rejectBoth([call, { ...result, id: 'bad' }], /Malformed tool_result/);
     rejectBoth([call, { ...result, tool: 'other' }], /does not name/);
     rejectBoth([callRow(INPUT_A, 'call-1'), result], /policy template hash/);
+    rejectBoth([callRow(INPUT_A, 'call-1'), { ...result, content: '{' }], /policy template hash/);
     rejectBoth([callRow(INPUT_A, 'call-1'), resultRow(INPUT_A, 'call-1', 'get_card', resultContent, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE)], /observational settled evidence/);
-    rejectBoth([{ ...call, content: '{}' }, result]);
-    rejectBoth([{ ...call, tool: 'resolve_workspace_url', content: '{}' }]);
+    const invalid = { ...call, content: '{}' };
+    expect(compose([invalid]).messages.slice(1)).toEqual([invalid]);
+    expect(refine([invalid])).toEqual([]);
+    rejectBoth([invalid, result], /must have exactly one entry in tool_calls/);
+    rejectBoth([{ ...invalid, tool: 'resolve_workspace_url' }], /must have exactly one entry in tool_calls/);
     for (const content of ['{"success":true,"extra":1}', '{"success":true,"content":[{"type":"text","text":1}]}'])
       rejectBoth([call, resultRow(INPUT_A, 'call-1', 'get_card', content, OPERATIONAL_RESULT_POLICY_TEMPLATE)]);
     rejectBoth([row({ id: 'invalid', role: 'tool', kind: 'text', content: 'bad' })], /tool role/);

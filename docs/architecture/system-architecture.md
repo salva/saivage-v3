@@ -2015,8 +2015,29 @@ before transient hashing. Each changed coverage gets a fresh walk before
 estimation, fingerprinting and exact adapter admission, not a remembered
 decision from a previous candidate.
 
-For refine, `emitSettlement` in `composition-projector.ts` handles evidence-only
-exchanges separately. Otherwise it attaches `contentBlocks` only when a successful
+Each `selectRows` walk in `context/composition-projector.ts` pairs calls and
+results by `session_id`, `source_input_id` and `tool_call_id`, not by adjacency. If a call
+needs decoding before settlement, the pending entry keeps the original row
+and reuses the embedded `id`, `name` and original `arguments` string. Otherwise
+the projector decodes the call at settlement. Settlement replaces the map
+value with `null`, retaining the key to detect duplicates. No projection
+shares this map with another.
+
+Pairing alone does not prove a record write. For primary record projection,
+`context/record-projection.ts` requires the exact pending call row, a successful
+executed write and a matching draft mutation. A later write displaces earlier
+proof; a private row or its marked mate clears both pending and proven writes.
+
+`settleToolBundle` in `context/row-policy.ts` checks the row and policy kinds,
+tool name and template hash before decoding the result once. It returns the
+settled audience and evidence alongside raw metadata. For `evidence_only`,
+`emitSettlement` emits one evidence component keyed by the call row ID for
+refine, or passes the original result through for primary when the tool is
+not a process tool and the result has no `show_once` spans. All other paths
+validate the metadata with `ToolResultSchema` before presentation. These
+shortcuts do not change canonical conversation validation.
+
+For other refine exchanges, `emitSettlement` attaches `contentBlocks` only when a successful
 result's top-level `content` includes an image. Without an image it emits assistant
 `tool_arguments:<tool>` with the projected arguments, then user `tool_result:<tool>`
 with exact `row.content` for unmarked results, including ordered text-only blocks. In `refine-accumulator.ts`,

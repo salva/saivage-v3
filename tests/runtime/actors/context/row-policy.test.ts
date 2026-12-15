@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
 
 import { agentMessageSchema, canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, joinRenderedText, parseShowOnce, STRUCTURAL_ROW_POLICY, type AgentMessage, type ConversationSessionId, type RowContextPolicy, type ToolResultPolicyTemplate } from '../../../../src/schemas/index.js';
-import { classifyConversationRowPolicy, settledToolBundlePolicy } from '../../../../src/runtime/actors/context/row-policy.js';
+import { parseToolCallMessageForModel } from '../../../../src/contracts/index.js';
+import { classifyConversationRowPolicy, settleToolBundle } from '../../../../src/runtime/actors/context/row-policy.js';
 import { ShowOnceWalk, splitRenderedText } from '../../../../src/runtime/actors/context/show-once.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
 
@@ -106,6 +107,7 @@ describe('conversation row policy classification', () => {
 
 describe('settled tool bundle policy derivation', () => {
   const observedSha = createHash('sha256').update(canonicalJson({ success: true, data: { card: 'a' } }), 'utf8').digest('hex');
+  const rawArguments = (call: AgentMessage) => parseToolCallMessageForModel(JSON.parse(call.content)).arguments;
 
   it('derives an observational bundle from the exact call/result pair', () => {
     const call = callRow(OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE);
@@ -116,9 +118,8 @@ describe('settled tool bundle policy derivation', () => {
       call_policy_sha256: call.context_policy.kind === 'tool_call' ? call.context_policy.template_sha256 : '',
       evidence: { kind: 'observational_query', observedSha256: observedSha },
     });
-    expect(settledToolBundlePolicy(call, result)).toEqual({
-      storage: 'durable',
-      replacement: { kind: 'retain' },
+    expect(settleToolBundle(call, result, rawArguments(call))).toEqual({
+      metadata: { success: true, data: { card: 'a' } },
       settledAudience: 'summarizer_only',
       evidence: { kind: 'observational_query', tool: 'get_card', arguments: { id: 'card-a' }, observed_sha256: observedSha },
     });
@@ -136,7 +137,11 @@ describe('settled tool bundle policy derivation', () => {
       call_policy_sha256: malformedCall.context_policy.kind === 'tool_call' ? malformedCall.context_policy.template_sha256 : '',
       evidence: { kind: 'none' },
     });
-    expect(settledToolBundlePolicy(malformedCall, failed)).toMatchObject({ evidence: { kind: 'none' } });
+    expect(settleToolBundle(malformedCall, failed, rawArguments(malformedCall))).toEqual({
+      metadata: { success: false, error: 'agent protocol violation' },
+      settledAudience: 'summarizer_only',
+      evidence: { kind: 'none' },
+    });
   });
 
   it('keeps mutation bundles primary-visible with none evidence', () => {
@@ -148,7 +153,8 @@ describe('settled tool bundle policy derivation', () => {
       call_policy_sha256: call.context_policy.kind === 'tool_call' ? call.context_policy.template_sha256 : '',
       evidence: { kind: 'none' },
     });
-    const policy = settledToolBundlePolicy({ ...call, tool: 'write' }, { ...result, tool: 'write' });
+    const policy = settleToolBundle(call, { ...result, tool: 'write' }, rawArguments(call));
+    expect(policy.metadata).toEqual({ success: true });
     expect(policy.settledAudience).toBe('primary_and_summarizer');
     expect(policy.evidence).toEqual({ kind: 'none' });
   });
@@ -156,8 +162,9 @@ describe('settled tool bundle policy derivation', () => {
   it('rejects result/call commitment mismatches and evidence-kind disagreements', () => {
     const call = callRow(OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE);
     const baseEvidence: RowContextPolicy = { kind: 'tool_result', settlement_origin: 'executed', result_content_sha256: observedSha, call_policy_sha256: call.context_policy.kind === 'tool_call' ? call.context_policy.template_sha256 : '', evidence: { kind: 'observational_query', observedSha256: observedSha } };
-    expect(() => settledToolBundlePolicy(call, resultRow({ success: true }, { ...baseEvidence, call_policy_sha256: '0'.repeat(64) }))).toThrow(/does not commit to its call's policy template hash/);
-    expect(() => settledToolBundlePolicy(call, resultRow({ success: true }, { ...baseEvidence, evidence: { kind: 'none' } }))).toThrow(/requires observational settled evidence/);
-    expect(() => settledToolBundlePolicy(call, { ...resultRow({ success: true }, { ...baseEvidence, evidence: { kind: 'observational_query', observedSha256: observedSha } }), tool: 'read' })).toThrow(/does not name its call's tool/);
+    const args = rawArguments(call);
+    expect(() => settleToolBundle(call, resultRow({ success: true }, { ...baseEvidence, call_policy_sha256: '0'.repeat(64) }), args)).toThrow(/does not commit to its call's policy template hash/);
+    expect(() => settleToolBundle(call, resultRow({ success: true }, { ...baseEvidence, evidence: { kind: 'none' } }), args)).toThrow(/requires observational settled evidence/);
+    expect(() => settleToolBundle(call, { ...resultRow({ success: true }, baseEvidence), tool: 'read' }, args)).toThrow(/does not name its call's tool/);
   });
 });

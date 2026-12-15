@@ -3546,10 +3546,17 @@ Provider definitions never carry internal policy, and adapters never receive or 
 One fixed result/evidence template is declared per tool surface before execution and is never argument-dependent.
 Exact admission accounting measures the adapter-built canonical serialization of the complete provider request—projected static instruction, dynamic blocks and messages, synthetic historical context, provider tool definitions, wrappers, and requested completion—excluding internal policy bytes that are never sent; admitted bytes and their hash are retained unchanged for send and ordinary transport retries. Oversized prepared context after projection fails capacity admission; no further preview, truncation, reread or omission forces a fit.
 
-All non-prefix LLM context is one typed `ContextBlock` with four orthogonal axes: storage (`durable` canonical conversation state versus one `activation_local` prepared value), replacement (`retain` or `latest_snapshot` keyed by `contentSha256`, the generic recomputable represented-content revision), audience (`primary_and_summarizer`, `summarizer_only`, or `evidence_only`), and evidence (`none`, `canonical_locator` with locator plus SHA-256, or `observational_query` with tool, arguments, and observed SHA-256).
+Prepared dynamic context uses `ContextBlock` values. Canonical conversation rows carry their own `context_policy`. The four policy axes are storage (`durable` canonical conversation state versus one `activation_local` prepared value), replacement (`retain` or `latest_snapshot`), audience (`primary_and_summarizer`, `summarizer_only`, or `evidence_only`), and evidence (`none`, `canonical_locator` with locator plus SHA-256, or `observational_query` with tool, arguments, and observed SHA-256).
 The axes never encode one another. Optional `show_once` spans describe text,
 not visibility history or a different audience.
-Latest-snapshot selection is by last composition order per key.
+
+For prepared `latest_snapshot` blocks, the last block in composition order
+for each `replacement.key` wins. `replacement.contentSha256` verifies the
+exact content each snapshot represents, including superseded snapshots;
+it is not the selection key. This selection never collapses canonical tool
+exchanges. Each call and its matching result remain in conversation order
+even when successive exchanges share a replacement key.
+
 The Analyst project orientation is exactly one `activation_local` `latest_snapshot` block keyed `analyst.project_tree`: a deterministic bounded compact tree rendered under the orientation and title-preview byte limits in the [exact context and compaction limits](#exact-context-and-compaction-limits) as compact JSON serialization with UTF-8-safe title previews, running-branch expansion, the exact active path, deterministic wide-parent aggregates, an explicit fresh-observation query marker, and a mandatory root/active-path skeleton whose overflow rejects preparation with `AnalystOrientationBudgetError`; its constants are sized so the mandatory skeleton of the maximal structural running chain — the project root plus the full depth in the [exact card identity contract](#exact-card-identity-contract) — fits at allocation-derived identifiers, schema-bounded type-name length, and ordinary config-defined type cardinality. Valid wide type aggregates may still exceed that budget. This typed overflow permits a later explicit fresh submission, not more omission or truncation; topology/current-card inconsistencies and a final rendered-budget invariant failure remain strict poisoning failures.
 The UTF-8-safe title preview uses ordinary title text. `title_bytes` counts
 the displayed prefix bytes and `title_truncated` compares that prefix with
