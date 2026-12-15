@@ -175,7 +175,9 @@ export function inspectAuthoredRecordSelection(
   data: Buffer,
   instrumentation?: CanonicalReadInstrumentation,
 ): { readonly head: RecordHead; readonly projection: CurrentRecordProjection } {
-  const head = inspectDocument({ kind: 'invalid-head' }, () => decodeHead(cardId, definition, data));
+  const head = inspectDocument({ kind: 'invalid-head' }, () =>
+    decodeHead(cardId, definition, data),
+  );
   const accepted = head.accepted
     ? readAccepted(projectRoot, cardId, definition, head.accepted, instrumentation, true).accepted
     : null;

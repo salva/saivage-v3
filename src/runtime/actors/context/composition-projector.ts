@@ -131,13 +131,19 @@ function selectRows(
   const facts = history?.requiredModelFacts;
   const { recovery, refusal } = selectRepeatedEventOccurrences(rows, facts ?? null);
 
-  function notice(row: AgentMessage, origin: 'recovery_notice' | 'refusal_notice' | 'retry_notice') {
+  function notice(
+    row: AgentMessage,
+    origin: 'recovery_notice' | 'refusal_notice' | 'retry_notice',
+  ) {
     const role = messageRoleOf(row);
     if (destination.kind === 'primary')
       destination.emit(syntheticProviderContext(role, row.content, origin, row.id));
     else
       destination.components.push({
-        identity: row.id, kind: `message:${origin}`, role, content: row.content,
+        identity: row.id,
+        kind: `message:${origin}`,
+        role,
+        content: row.content,
       });
   }
   function emitRecovery(row: AgentMessage) {
@@ -188,7 +194,9 @@ function selectRows(
       if (row.kind === 'tool_call') {
         const key = loggedToolCallKey(requireToolCallIdentity(row));
         if (calls.has(key))
-          throw new Error(`Tool call '${row.id}' repeats the composite identity of an earlier call.`);
+          throw new Error(
+            `Tool call '${row.id}' repeats the composite identity of an earlier call.`,
+          );
         calls.set(key, row);
         emitCall(destination, row);
       } else {
@@ -212,7 +220,10 @@ function selectRows(
         if (destination.kind === 'primary') destination.emit(row);
         else
           destination.components.push({
-            identity: row.id, kind: 'message:direct', role, content: row.content,
+            identity: row.id,
+            kind: 'message:direct',
+            role,
+            content: row.content,
           });
       }
     }
@@ -227,13 +238,20 @@ function emitCall(destination: Destination, row: AgentMessage): void {
   const content = JSON.parse(row.content);
   const embedded = parseToolCallMessageForModel(content);
   if (destination.kind === 'primary') {
-    content.tool_calls[0].function.arguments = projectWorkspaceUrlArgumentsForModel(embedded.arguments);
+    content.tool_calls[0].function.arguments = projectWorkspaceUrlArgumentsForModel(
+      embedded.arguments,
+    );
     destination.emit({ ...row, content: JSON.stringify(content) });
   }
 }
 
 function evidenceComponent(identity: string, evidence: ContextEvidence): RefineSourceComponent {
-  return { identity, kind: `evidence:${evidence.kind}`, role: 'user', content: canonicalJson(evidence) };
+  return {
+    identity,
+    kind: `evidence:${evidence.kind}`,
+    role: 'user',
+    content: canonicalJson(evidence),
+  };
 }
 
 function emitSettlement(
@@ -261,9 +279,10 @@ function emitSettlement(
   }
   const id = `${identity.source_input_id}:${identity.tool_call_id}`;
   const tool = call.tool!;
-  const args = embedded.name === 'resolve_workspace_url'
-    ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
-    : embedded.arguments;
+  const args =
+    embedded.name === 'resolve_workspace_url'
+      ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
+      : embedded.arguments;
   if (result.success && result.content) {
     delete metadata.content;
     destination.components.push({
@@ -275,7 +294,12 @@ function emitSettlement(
     });
   } else {
     destination.components.push(
-      { identity: `${id}:arguments`, kind: `tool_arguments:${tool}`, role: 'assistant', content: args },
+      {
+        identity: `${id}:arguments`,
+        kind: `tool_arguments:${tool}`,
+        role: 'assistant',
+        content: args,
+      },
       { identity: `${id}:result`, kind: `tool_result:${tool}`, role: 'user', content: row.content },
     );
   }

@@ -2508,13 +2508,17 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       }
     };
 
-    this.ownershipTransition(true, () => {
-      if (trigger === 'application_close') this.applicationAdmissionOpen = false;
-      this.halt = halt;
-      this.status = 'closing';
-      this.runtimeGate.close();
-      this.preparedLaunch = null;
-    }, retainFirst);
+    this.ownershipTransition(
+      true,
+      () => {
+        if (trigger === 'application_close') this.applicationAdmissionOpen = false;
+        this.halt = halt;
+        this.status = 'closing';
+        this.runtimeGate.close();
+        this.preparedLaunch = null;
+      },
+      retainFirst,
+    );
 
     for (const owner of owners) {
       const lease = owner.parentRelationship?.invocation;

@@ -1,8 +1,6 @@
 import { ZodError } from 'zod';
 
-type DocumentFailure =
-  | { kind: 'invalid-head' }
-  | { kind: 'malformed-body'; path: string };
+type DocumentFailure = { kind: 'invalid-head' } | { kind: 'malformed-body'; path: string };
 
 export class SelectionInspectionError extends Error {
   constructor(

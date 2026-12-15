@@ -1626,7 +1626,8 @@ export async function runGitWorkflow(input: {
           directScope: scope,
           category: 'runtime_card',
           graceMs: 1000,
-          reason: winner === 'timeout' ? 'Native Git deadline expired.' : 'Native Git owner interrupted.',
+          reason:
+            winner === 'timeout' ? 'Native Git deadline expired.' : 'Native Git owner interrupted.',
         });
       }
       const finished = (await settlement).record;

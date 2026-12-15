@@ -187,7 +187,10 @@ export function inspectRepairTarget(
           inspectCardSelection(root, target.cardId, previous, instrumentation);
           previousUsable = true;
         } catch (error) {
-          if (!(error instanceof SelectionInspectionError) && !(error instanceof CardSelectionInvalidError))
+          if (
+            !(error instanceof SelectionInspectionError) &&
+            !(error instanceof CardSelectionInvalidError)
+          )
             throw error;
         }
       }
@@ -351,11 +354,11 @@ export function inspectRepairTarget(
       readCurrentAuthoredRecord(root, card, definition);
     };
   } else {
-    function corruption(error: unknown): void {
+    const corruption = (error: unknown): void => {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== undefined && code !== 'ENOENT' && code !== 'ERR_ENCODING_INVALID_ENCODED_DATA')
         throw error;
-    }
+    };
     const identity = conversationSessionIdentity(target.sessionId);
     if (identity.cardId === null) {
       if (!workflows.selectedGlobalParticipants.has(identity.agentName))
