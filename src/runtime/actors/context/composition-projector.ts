@@ -283,7 +283,7 @@ function emitSettlement(
     embedded.name === 'resolve_workspace_url'
       ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
       : embedded.arguments;
-  if (result.success && result.content) {
+  if (result.success && result.content?.some(block => block.type === 'image')) {
     delete metadata.content;
     destination.components.push({
       identity: id,

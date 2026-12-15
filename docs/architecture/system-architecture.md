@@ -1918,6 +1918,14 @@ policy between two entry points. Each writes only to its own destination:
 `appendRefineSources` appends source components from newly covered rows to the
 refine accumulator's current increment.
 
+For refine, `emitSettlement` in `composition-projector.ts` handles evidence-only
+exchanges separately. Otherwise it attaches `contentBlocks` only when a successful
+result's top-level `content` includes an image. Without an image it emits assistant
+`tool_arguments:<tool>` with the projected arguments, then user `tool_result:<tool>`
+with exact `row.content`, including ordered text-only blocks. In `refine-accumulator.ts`,
+`packNextActualRanges` can split either string across folds; `rangeItem` labels
+each range for serialization. Fold boundaries never split canonical pair coverage.
+
 Primary composition orders stable and
 fresh record blocks, one provenance boundary when non-dynamic context exists,
 accumulated history, newest recovery/refusal facts, retained instructions and uncovered
@@ -2303,9 +2311,15 @@ excludes this subtree. Source/session ownership and repeated occurrence order su
 
 `conversation-image-materialization.ts` follows selected original-source descriptors,
 validates bytes/hash/decode/dimensions and binds request-local content. Provider
-adapters are pure serializers; shared OpenAI serializer emits metadata then all
-ordered parts under the original call-linked function output, not a new user image.
-Synthetic summary images keep their distinct user-source path and atomic bundles.
+adapters are pure serializers. For primary successes with content, Responses and
+Codex use `openAIToolResultOutput` to emit metadata then all ordered parts in
+one call-linked `function_call_output`, even for text-only blocks. Chat keeps
+the text-only tool result as a string linked by `tool_call_id`.
+
+For image-bearing refine source, the projector removes `content` only from its
+local metadata copy. One indivisible user `tool_bundle:<tool>` carries the
+projected arguments and metadata followed by all ordered text and image parts.
+Responses and Codex serialize those parts with `openAIContentParts`.
 Each actual emission adds wire bytes/4 plus `2*ceil(width/32)*ceil(height/32)` raster
 reservation under 32 MiB image-bearing request cap; this is approximate accounting,
 not billing. Covered images leave active pixels; later folds inherit prose/tail.

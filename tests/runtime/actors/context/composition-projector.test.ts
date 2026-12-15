@@ -603,7 +603,7 @@ describe('tool bundle indivisibility', () => {
     rejectBoth([{ ...call, session_id: 'agent:analyst:global' }], /belongs to session/);
   });
 
-  it('keeps ordered text-only blocks separate from canonical bundle metadata', () => {
+  it('keeps text-only settlements as exact argument and full result strings without attachments', () => {
     const blocks = [{ type: 'text', text: '' }, { type: 'text', text: 'next' }];
     const content = JSON.stringify({ success: true, data: 1, content: blocks });
     const rows = [
@@ -611,10 +611,10 @@ describe('tool bundle indivisibility', () => {
       resultRow(INPUT_A, 'blocks', 'read', content, OPERATIONAL_RESULT_POLICY_TEMPLATE),
     ];
     expect(compose(rows).messages.slice(1)).toEqual(rows);
-    expect(refine(rows)).toEqual([{
-      kind: 'tool_bundle:read', identity: `${INPUT_A}:blocks`, role: 'user', contentBlocks: blocks,
-      content: canonicalJson({ tool: 'read', arguments: '', result: { success: true, data: 1 } }),
-    }]);
+    expect(refine(rows)).toStrictEqual([
+      { kind: 'tool_arguments:read', identity: `${INPUT_A}:blocks:arguments`, role: 'assistant', content: '' },
+      { kind: 'tool_result:read', identity: `${INPUT_A}:blocks:result`, role: 'user', content },
+    ]);
   });
 });
 

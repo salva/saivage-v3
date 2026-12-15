@@ -2344,9 +2344,10 @@ admission, with no independent maximum-input capability field. Configure budgets
 conservatively for the actual transport and service; passing local admission does
 not guarantee remote fit.
 
-Call/result/all content blocks form one atomic summary source component. Synthetic
-summary/refine material keeps its distinct ordered multimodal user-message path.
-Summary folds consume
+For ordinary refine source, only a successful result with an image block in
+top-level `content` binds the projected arguments, result metadata and all
+ordered blocks into one indivisible synthetic user message. Text-only blocks
+stay in the settled result text, which can span folds. Summary folds consume
 actual source-session snapshots, never the internal summary session's paths, and
 cannot split/duplicate an image to fit. Covered images become lossy summary prose;
 later compactions consume inherited summary/current tail, never predecessor images.
@@ -3601,7 +3602,14 @@ settlement or model delivery. Later failures do not revise it or replay the call
 
 Native static PNG/JPEG/WebP require canonical base64 and declared MIME matching decoded format. Each source is at most 32 MiB/40 million pixels; aggregate source images are at most 32 MiB. Orientation and aspect-preserving reduction precede sRGB PNG selection, at most 16 MiB per image. Local optional `max_dimension` uses the same 1..16384 or `original` schema as `view_image`, default 1600, and is not forwarded to the server. Captures preserve actual source/oriented/sent dimensions, applied orientation, resize/scale and requested bound at their content index; no source path is invented. Workspace `view_image` independently remains PNG/JPEG-only with its actual path.
 
-Stdio JSON frames and HTTP JSON/SSE assembly are bounded at 48 MiB UTF-8 wire bytes. Complete projected non-image text/JSON is bounded at 1 MiB, never truncated or paged. Effects may have occurred before oversize failure. All asynchronous conversion and validation finish before the exact invoking signal's immediate fence ahead of synchronous exact-session image publication. Cancellation during normalization publishes no image and propagates the identical reason, including recognized conversion failures; unrelated errors/publication uncertainty propagate unchanged without later effects. Ordinary projected transport/input error fields remain at most 512 UTF-8 bytes. MCP remains outside response paging and participates normally in compaction/admission, through the shared single originating-call Responses/Codex output and distinct atomic multimodal summary/refine user path.
+Stdio JSON frames and HTTP JSON/SSE assembly are bounded at 48 MiB UTF-8 wire bytes. Complete projected non-image text/JSON is bounded at 1 MiB, never truncated or paged. Effects may have occurred before oversize failure. All asynchronous conversion and validation finish before the exact invoking signal's immediate fence ahead of synchronous exact-session image publication. Cancellation during normalization publishes no image and propagates the identical reason, including recognized conversion failures; unrelated errors/publication uncertainty propagate unchanged without later effects. Ordinary projected transport/input error fields remain at most 512 UTF-8 bytes.
+
+MCP remains outside response paging. In primary requests, Responses and Codex
+send success metadata and ordered content blocks in one `function_call_output`
+linked to the originating call. Chat sends the full text-only result string
+with `tool_call_id`. Refine instead packs projected arguments followed by the
+complete settled result as text ranges unless the success contains an image
+block. Then the entire exchange must fit as one synthetic user component.
 
 ### Deadlines and cancellation
 
@@ -3949,7 +3957,15 @@ The shared instruction for normal and corrective folds asks the summarizer to pr
 
 When the supplied history establishes a consequential prior omission, both passes call for the replacement to describe its known scope and remaining uncertainty alongside independently supported later results. The gap supplies no evidence of missing events, effects or authority. Condensation, silence, a cutoff, a split source range or structural coverage alone proves neither loss nor completeness. This guidance adds no completion-validity condition or fidelity guarantee.
 
-Tool arguments and results are separate ordered source components; evidence-only content uses its existing evidence projection, and private result bytes never enter summary source.
+Compaction selects and covers a tool call and its result together. Splitting
+projected text across folds never establishes partial coverage. Evidence-only
+content uses its evidence projection, and private result bytes never enter
+summary source. For other exchanges, refine uses two ordered text components:
+projected arguments followed by the exact settled result string, including any
+ordered text-only `content`. Either component can span folds. The exception is
+a successful result with an image block in `content`: the projected arguments,
+result metadata and all ordered blocks travel together in one indivisible component.
+
 The actual-use packer labels each immutable projected component with identity/kind, exact UTF-8 byte ranges at code-point boundaries, total bytes, and `omitted_source_bytes=0`, without a source-component checksum; empty components carry an explicit empty range. It exact-admits whole-component prefixes at geometrically growing widths, clamped to the remaining count, until EOF fits or an endpoint rejects, then bisects component widths to the greatest fitting whole prefix. A cursor already inside text starts with that component's remainder. Only the next rejected nonempty text component is refined: test its next code point appended to the fitting prefix, then double and bisect code-point endpoints to the greatest admitted range, reusing the known rejected whole endpoint. A rejected minimum, empty component, or indivisible image-bearing component flushes the fitting prefix; without one, it fails capacity. Images and their accompanying ordered text/metadata are never split or skipped. Sent ranges reconstruct every projected component exactly once without gaps or overlaps. The exact winning input and admitted serialized body/hash are retained, without accumulator-side regeneration; existing service re-admission verifies the hash before send.
 Every probe includes actual wrappers, escaping, range-label digits, prepared orientation, genuine accumulator, and requested output through the real serializer. The fixed summarizer independently uses `I_s = floor(U * C_s) - 2000`; the primary route ceiling never constrains it. The successful packed admission carries that same configured U with its serialization/hash through normal, split, and corrective folds, production composition, and service admission. Send checks the one candidate's retained request hash against that admission and uses unchanged bytes, without another margin or repacking. Prepared orientation and inherited summary are never split, trimmed, or hypothetically reserved. A representative production-composition test covers the 1,050,000-token Astra preparation and 120,000-token Sol summarizer case at `U=.80`, including full-window source, both endpoints, correction, strict coverage, and the unchanged 16-call ceiling; this is mechanical feasibility evidence, not a universal compactability, provider-token, quality, or latency guarantee.
 

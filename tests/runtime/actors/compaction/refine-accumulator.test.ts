@@ -1,4 +1,8 @@
-import { LlmRequestError, ProviderTurnFailure, type ProviderTurnCompletion } from '../../../../src/contracts/index.js';
+import { LlmRequestError, ProviderTurnFailure, settleToolActionOutcome, type ProviderTurnCompletion } from '../../../../src/contracts/index.js';
+import { MCP_RESULT_POLICY_TEMPLATE, settleToolExecutionForLlm } from '../../../../src/tools/invocation.js';
+import { projectNativeMcpResult } from '../../../../src/tools/mcp-native-result.js';
+import type { NativeMcpResult } from '../../../../src/mcp/tool-api.js';
+import { testLlmToolInvocationContext } from '../../../helpers/llm-test-helpers.js';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -78,6 +82,168 @@ function expectCorrection(ordinary: SummaryInput, correction: SummaryInput, cue:
 }
 
 describe('sequential contextual refine accumulator', () => {
+  it.each(['openai-chat-completions', 'openai-responses', 'openai-codex-backend'] as const)(
+    'preserves native text on admitted %s folds and the original primary tool exchange',
+    async protocol => {
+      const sourceInputId = '11111111-1111-4111-8111-111111111111';
+      const toolName = 'mcp_tool_call';
+      const toolCallId = 'native-text';
+      const argumentsJson = JSON.stringify({
+        serverName: 'server', bindingId: sourceInputId, catalogId: '22222222-2222-4222-8222-222222222222', toolName: 'fixture',
+      });
+      const context = testLlmToolInvocationContext({ sessionId: SESSION, sourceInputId, toolName, toolCallId });
+      const large: NativeMcpResult = {
+        _meta: { origin: 'ENVELOPE_ONLY' }, structuredContent: { type: 'image', data: 'not pixels' },
+        content: [
+          { type: 'text', text: 'BEGIN_ONLY', _meta: { origin: 'BLOCK_ONLY' } },
+          { type: 'resource', resource: { uri: 'fixture://note', text: 'RESOURCE_ONLY' } },
+          { type: 'text', text: `MIDDLE_ONLY${'é漢🙂"\\\n'.repeat(1200)}` },
+          { type: 'text', text: 'END_ONLY' },
+        ],
+      };
+      const fixtures: NativeMcpResult[] = [
+        { content: [{ type: 'text', text: 'FIRST_ONLY' }, { type: 'text', text: 'LAST_ONLY' }] },
+        { content: [] },
+        { content: [{ type: 'text', text: 'ERROR_ONLY' }], isError: true },
+        large,
+      ];
+      for (const native of fixtures) {
+        const signal = new AbortController().signal;
+        const execution = settleToolExecutionForLlm(await projectNativeMcpResult(native, '/unused', signal), context);
+        const { settledResultBytes } = settleToolActionOutcome(execution.providerOutcome);
+        const policies = toolRowPolicies({ content: settledResultBytes, template: MCP_RESULT_POLICY_TEMPLATE });
+        const rows = [activation(sourceInputId), ...settledToolRows(toolCallId, 1, argumentsJson, settledResultBytes, toolName, policies)];
+        const conversation = validateConversation(SESSION, rows);
+        const { content, ...envelope } = native;
+        const texts = content.map(block => block.type === 'text' ? block.text : canonicalJson(block));
+        const metadata = content.flatMap((block, content_index) => {
+          if (block.type !== 'text') return [];
+          const { text: _text, ...rest } = block;
+          return [{ content_index, ...rest }];
+        });
+        const blocks = texts.map(text => ({ type: 'text', text }));
+        const data = { result: envelope, ...(metadata.length ? { native_content: metadata } : {}) };
+        const expected = native.isError
+          ? { success: false, error: 'MCP tool reported an error; effects may have occurred.', data: { ...data, content: blocks } }
+          : { success: true, data, ...(blocks.length ? { content: blocks } : {}) };
+
+        const providerConversation = composeContextProjection({
+          sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows,
+        });
+        const primary = realSerialization({ providerConversation, inputId: sourceInputId, systemPrompt: 'Primary' }, protocol);
+        expect(primary.imageCount).toBe(0);
+        const body = JSON.parse(primary.serializedRequest);
+        const boundary = providerConversation.messages[0]!.content;
+        if (protocol === 'openai-chat-completions') {
+          expect(body.messages).toStrictEqual([
+            { role: 'system', content: 'Primary' },
+            { role: 'system', content: boundary },
+            { role: 'assistant', content: '', tool_calls: [{ id: toolCallId, type: 'function', function: { name: toolName, arguments: argumentsJson } }] },
+            { role: 'tool', tool_call_id: toolCallId, content: settledResultBytes },
+          ]);
+        } else {
+          const output = native.isError || !blocks.length ? settledResultBytes : [
+            { type: 'input_text', text: canonicalJson({ success: true, data }) },
+            ...texts.map(text => ({ type: 'input_text', text })),
+          ];
+          expect(body.input).toStrictEqual([
+            { role: 'system', content: protocol === 'openai-responses' ? [{ type: 'input_text', text: boundary }] : boundary },
+            { type: 'function_call', call_id: toolCallId, name: toolName, arguments: argumentsJson },
+            { type: 'function_call_output', call_id: toolCallId, output },
+          ]);
+        }
+
+        for (const split of native === large ? [false, true] : [false]) {
+          const contextWindowTokens = split ? 5_000 : 100_000;
+          const usableInputTokens = Math.floor(BUDGET.contextUtilizationFraction * contextWindowTokens) - 2_000;
+          const probes = new Map<SummaryInput, SummaryRequestSerialization>();
+          const sent: ParsedSourceRange[][] = [];
+          const provider = recordingProvider({
+            contextWindowTokens,
+            serialize: input => {
+              const wire = realSerialization(input, protocol);
+              probes.set(input, wire);
+              return wire;
+            },
+            completeTurn: async (input, admitted) => {
+              expect(input.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
+              expect(input.capabilityRequest.requiresImages).toBe(false);
+              expect(probes.has(input)).toBe(true);
+              expect(admitted).toStrictEqual({
+                ...probes.get(input), kind: 'admitted', ...BUDGET, usableInputTokens,
+              });
+              probes.clear();
+              expect(admitted.imageCount).toBe(0);
+              expect(admitted.requestSha256).toBe(createHash('sha256').update(admitted.serializedRequest).digest('hex'));
+              expect(admitted.estimatedInputTokens).toBe(Math.ceil(Buffer.byteLength(admitted.serializedRequest) / 4));
+              expect(admitted.estimatedInputTokens).toBeLessThanOrEqual(usableInputTokens);
+              const wire = JSON.parse(admitted.serializedRequest);
+              const chat = protocol === 'openai-chat-completions';
+              if (chat) expect(wire.messages[0]).toStrictEqual({ role: 'system', content: SUMMARY_REFINE_INSTRUCTION });
+              else expect(wire.instructions).toBe(SUMMARY_REFINE_INSTRUCTION);
+              const items = chat ? wire.messages.slice(1) : wire.input;
+              const messages = input.providerConversation.messages.map(({ role, content }) => ({
+                role,
+                content: chat || (protocol === 'openai-codex-backend' && role === 'system')
+                  ? content : [{ type: role === 'assistant' ? 'output_text' : 'input_text', text: content }],
+              }));
+              expect(items).toStrictEqual(messages);
+              const decoded = (items as typeof messages).map(({ role, content }) => ({
+                role, content: typeof content === 'string' ? content : content[0].text,
+              }));
+              const ranges = messageRanges(decoded);
+              expect(ranges.length).toBeGreaterThan(0);
+              expect(parseSummaryMessages(input)).toEqual([
+                ...(sent.length ? [{ label: '[kind=inherited_history]', body: 'Short history.' }] : []),
+                ...ranges.map(r => ({
+                  label: `[kind=new_source source=${r.source} source_kind=${r.sourceKind} range=${r.start}:${r.end} total_bytes=${r.totalBytes} omitted_source_bytes=0]`,
+                  body: r.content,
+                })),
+              ]);
+              sent.push(ranges);
+              return { result: { kind: 'message', content: 'Short history.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+            },
+          });
+          const accumulator = createSequentialRefineAccumulator({
+            conversation, inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal,
+          });
+          await expect(accumulator.materializeThrough(rows.length)).resolves.toBe('Short history.');
+          expect(accumulator.materializedThrough).toBe(rows.length);
+          expect(accumulator.correctionCount).toBe(0);
+          expect(sent.length).toBeLessThanOrEqual(MAX_REFINE_INVOCATIONS);
+          const [args, ...results] = sent.flat();
+          const id = `${sourceInputId}:${toolCallId}`;
+          expect(args).toStrictEqual({
+            source: `${id}:arguments`, sourceKind: `tool_arguments:${toolName}`, role: 'assistant',
+            start: 0, end: Buffer.byteLength(argumentsJson), totalBytes: Buffer.byteLength(argumentsJson), content: argumentsJson,
+          });
+          if (split) {
+            expect(sent.length).toBeGreaterThan(1);
+            expect(results.length).toBeGreaterThan(1);
+          } else {
+            expect(sent).toHaveLength(1);
+            expect(results).toHaveLength(1);
+          }
+          const bytes = Buffer.from(settledResultBytes);
+          let start = 0;
+          for (const range of results) {
+            const end = start + Buffer.byteLength(range.content);
+            expect(end).toBeGreaterThan(start);
+            expect(range).toStrictEqual({
+              source: `${id}:result`, sourceKind: `tool_result:${toolName}`, role: 'user',
+              start, end, totalBytes: bytes.length, content: new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start, end)),
+            });
+            start = end;
+          }
+          expect(start).toBe(bytes.length);
+          const reconstructed = results.map(range => range.content).join('');
+          expect(reconstructed).toBe(settledResultBytes);
+          expect(JSON.parse(reconstructed)).toStrictEqual(expected);
+        }
+      }
+    },
+  );
+
   it.each([false, true])('folds recovery once, carrying unchanged slots and attributing superseded history (split=%s)', async split => {
     const first = '11111111-1111-4111-8111-111111111111';
     const next = '22222222-2222-4222-8222-222222222222';
@@ -1170,7 +1336,7 @@ function recordingProvider(args: {
 }
 
 function realSerialization(
-  input: SummaryInput,
+  input: Pick<SummaryInput, 'systemPrompt' | 'providerConversation' | 'inputId'>,
   protocol: 'openai-chat-completions' | 'openai-responses' | 'openai-codex-backend',
 ): SummaryRequestSerialization {
   const capabilities = {
@@ -1218,7 +1384,11 @@ function sourceByteCount(input: Parameters<SummarizerProviderPort['serializeSumm
 }
 
 function sourceRanges(input: SummaryInput): ParsedSourceRange[] {
-  return input.providerConversation.messages.flatMap((message) => {
+  return messageRanges(input.providerConversation.messages);
+}
+
+function messageRanges(messages: readonly { role: string; content: string }[]): ParsedSourceRange[] {
+  return messages.flatMap((message) => {
     const wrapper = /^\[order \d+\/\d+\] ([^\n]+)\n([\s\S]*)$/u.exec(message.content);
     if (!wrapper?.[1].startsWith('[kind=new_source ')) return [];
     const label = /^\[kind=new_source source=(\S+) source_kind=(\S+) range=(\d+):(\d+) total_bytes=(\d+) omitted_source_bytes=0\]$/u.exec(wrapper[1]);
