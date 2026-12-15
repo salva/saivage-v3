@@ -230,79 +230,29 @@ function harness(args: {
 }
 
 const correctionWithRemaining = (correction: string, remaining: number) => `${correction}\nCorrective attempts remaining before this node fails: ${remaining}.`;
-const runtimeViolation = (correction: string) => correction.replace(/^correction: /u, '').replace(/\nCorrective attempts remaining before this node fails: \d+\.$/u, '');
 const objectGuardCorrection = correctionWithRemaining("correction: Terminal tool 'emit_result' arguments must be a JSON object.", 15);
-const missingSummaryCorrection = `correction: [
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "summary"
-    ],
-    "message": "Required"
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
-const extraFieldCorrection = `correction: [
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "extra"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'extra'"
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
-const unknownOutcomeCorrection = `correction: [
-  {
-    "received": "unknown",
-    "code": "invalid_enum_value",
-    "options": [
-      "complete"
-    ],
-    "path": [
-      "outcome"
-    ],
-    "message": "Invalid enum value. Expected 'complete', received 'unknown'"
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
-const nonStringSummaryCorrection = `correction: [
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "summary"
-    ],
-    "message": "Expected string, received number"
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
-const whitespaceSummaryCorrection = `correction: [
-  {
-    "code": "too_small",
-    "minimum": 1,
-    "type": "string",
-    "inclusive": true,
-    "exact": false,
-    "message": "Provide a summary that is not empty after trimming leading and trailing whitespace.",
-    "path": [
-      "summary"
-    ]
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
-const overLimitSummaryCorrection = `correction: [
-  {
-    "code": "too_big",
-    "maximum": 2000,
-    "type": "string",
-    "inclusive": true,
-    "exact": false,
-    "message": "Shorten the summary. After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.",
-    "path": [
-      "summary"
-    ]
-  }
-]\nCorrective attempts remaining before this node fails: 15.`;
+const missingSummaryCorrection = JSON.stringify([{
+  code: 'invalid_type', expected: 'string', received: 'undefined', path: ['summary'], message: 'Required',
+}]);
+const extraFieldCorrection = JSON.stringify([{
+  code: 'unrecognized_keys', keys: ['extra'], path: [], message: "Unrecognized key(s) in object: 'extra'",
+}]);
+const unknownOutcomeCorrection = JSON.stringify([{
+  received: 'unknown', code: 'invalid_enum_value', options: ['complete'], path: ['outcome'],
+  message: "Invalid enum value. Expected 'complete', received 'unknown'",
+}]);
+const nonStringSummaryCorrection = JSON.stringify([{
+  code: 'invalid_type', expected: 'string', received: 'number', path: ['summary'], message: 'Expected string, received number',
+}]);
+const whitespaceSummaryCorrection = JSON.stringify([{
+  code: 'too_small', minimum: 1, type: 'string', inclusive: true, exact: false,
+  message: 'Provide a summary that is not empty after trimming leading and trailing whitespace.', path: ['summary'],
+}]);
+const overLimitSummaryCorrection = JSON.stringify([{
+  code: 'too_big', maximum: 2000, type: 'string', inclusive: true, exact: false,
+  message: 'Shorten the summary. After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.',
+  path: ['summary'],
+}]);
 
 describe('AgentNodeExecution contract repair behavior', () => {
   it.each([
@@ -329,11 +279,14 @@ describe('AgentNodeExecution contract repair behavior', () => {
     ['whitespace-only summary', { outcome: 'complete', summary: '   ' }, whitespaceSummaryCorrection],
     ['over-limit summary', { outcome: 'complete', summary: 'x'.repeat(2001) }, overLimitSummaryCorrection],
   ])('preserves the exact strict-schema correction for an object with %s', async (_label, args, expected) => {
-    const test = harness({ initial: terminal('invalid', args), continuations: [terminal('accepted')] });
+    const test = harness({ initial: terminal('invalid', args), continuations: [terminal('accepted')], useRealCorrection: true });
 
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete' });
-    expect(test.appendedToolResults[0]).toEqual({ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(runtimeViolation(expected))) });
-    expect(expected).not.toContain("Terminal tool 'emit_result' arguments must be a JSON object.");
+    expect(test.appendedToolResults).toEqual([{ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(expected)) }]);
+    expect(test.continuationMessages[0]!.map(({ content }) => content).join('')).toBe(
+      `correct the result\n\nValidation errors:\n- ${expected}\n\nCorrective attempts remaining before this node fails: 15.`,
+    );
+    expect(test.settledToolResults).toEqual([{ toolCallId: 'accepted', result: executedNoneSettlement(toolSucceeded({ accepted: true })) }]);
   });
 
   it('reports supplementary-character overflow in the failed result and real continuation before accepting a replacement', async () => {
@@ -344,7 +297,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
     });
 
     await expect(test.run()).resolves.toMatchObject({ outcome: 'complete', summary: 'corrected' });
-    const violation = runtimeViolation(overLimitSummaryCorrection);
+    const violation = overLimitSummaryCorrection;
     expect(test.appendedToolResults).toEqual([{ toolCallId: 'invalid', result: executedNoneSettlement(toolFailed(violation)) }]);
     expect(test.continuationMessages[0]!.map(({ content }) => content).join('')).toBe(
       `correct the result\n\nValidation errors:\n- ${violation}\n\nCorrective attempts remaining before this node fails: 15.`,
@@ -363,7 +316,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
     expect(test.events.filter((event) => event.startsWith('append:'))).toHaveLength(15);
     expect(test.appendedToolResults).toEqual(Array.from({ length: 15 }, (_, index) => ({
       toolCallId: `invalid-${index}`,
-      result: executedNoneSettlement(toolFailed(runtimeViolation(missingSummaryCorrection))),
+      result: executedNoneSettlement(toolFailed(missingSummaryCorrection)),
     })));
   });
 

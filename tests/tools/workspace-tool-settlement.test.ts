@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
@@ -34,13 +34,17 @@ const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('workspace tool settlement', () => {
-  it('settles a selected resolver schema refusal without reflecting a credential-shaped extra key', async () => {
+  const sentinel = 'ghp_SYNTHETIC_WORKSPACE_EXTRA_KEY_SENTINEL';
+  it.each([
+    ['resolve_workspace_url', { url: 'project:///', [sentinel]: true }],
+    ['write', { 'extra  "雪"\nkey': true }],
+    ['read', { path: 'big0', position: { kind: 'lines', start_line: 0, end_line: 'abc' } }],
+  ] as const)('settles a rejected %s before execution and preserves its public diagnostic', async (name, args) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'workspace-url-settlement-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const store = new CardService(projectRoot);
     const sessionId = 'agent:planner:project' as const;
-    const name = 'resolve_workspace_url';
     const provider = bindToolProvider('workspace', workspaceToolBinders, {
       ...recordBinding(store), projectRoot, cardId: 'project', agentName: 'planner', store,
     });
@@ -51,8 +55,6 @@ describe('workspace tool settlement', () => {
     const fetch = jest.spyOn(globalThis, 'fetch');
     const inputId = randomUUID();
     const toolCallId = randomUUID();
-    const sentinel = 'ghp_SYNTHETIC_WORKSPACE_EXTRA_KEY_SENTINEL';
-    const args = { url: 'project:///', [sentinel]: true };
     const rawArguments = JSON.stringify(args);
     const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
     appendLlmTurnToolCallBatch({ projectRoot }, input,
@@ -63,7 +65,17 @@ describe('workspace tool settlement', () => {
       session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
       tool_name: name, resultPolicy, settlement,
     });
-    const result = { success: false, error: 'Tool arguments do not match the selected tool schema.' };
+    let error = 'Tool arguments do not match the selected tool schema.';
+    if (name !== 'resolve_workspace_url') {
+      const parsed = definition.inputSchema.safeParse(args);
+      if (parsed.success || facts.providerResult.success) throw new Error('Expected schema refusal.');
+      const issues = JSON.parse(parsed.error.message);
+      expect(JSON.parse(facts.providerResult.error)).toEqual(issues);
+      error = JSON.stringify(issues);
+    }
+    const result = { success: false, error };
+    const content = canonicalJson(result);
+    expect(facts.evidence).toEqual({ kind: 'none' });
     expect(facts.settlementOrigin).toBe('rejected_before_execution');
     expect(facts.providerResult).toEqual(result);
     expect(execute).not.toHaveBeenCalled();
@@ -72,9 +84,14 @@ describe('workspace tool settlement', () => {
     expect(reopened.unmatchedCall).toBeNull();
     const [call, settled] = reopened.physicalRows.slice(-2);
     expect(JSON.parse(call!.content).tool_calls[0].function.arguments).toBe(rawArguments);
-    expect(settled!.context_policy).toMatchObject({ settlement_origin: 'rejected_before_execution' });
+    expect(settled!.content).toBe(content);
+    expect(settled!.context_policy).toMatchObject({
+      settlement_origin: 'rejected_before_execution',
+      result_content_sha256: createHash('sha256').update(content).digest('hex'),
+    });
     const outward = [call!, settled!].map(row => projectCanonicalConversationRow(row, projectToolInvocation));
-    expect(JSON.parse(outward[0]!.content).tool_calls[0].function.arguments).toBe('[Invalid workspace URL input suppressed]');
+    if (name === 'resolve_workspace_url')
+      expect(JSON.parse(outward[0]!.content).tool_calls[0].function.arguments).toBe('[Invalid workspace URL input suppressed]');
     expect(JSON.parse(outward[1]!.content)).toEqual(result);
     expect(JSON.stringify(outward)).not.toContain(sentinel);
   });

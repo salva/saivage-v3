@@ -271,6 +271,10 @@ export function defineToolBinder<
   });
 }
 
+export function toolSchemaDiagnostic(error: z.ZodError): string {
+  return JSON.stringify(error.issues, z.util.jsonStringifyReplacer);
+}
+
 export async function invokeTool(
   surface: InvocationSurface,
   name: string,
@@ -295,7 +299,7 @@ export async function invokeTool(
         'rejected_before_execution',
         context.kind === 'external' || name === 'resolve_workspace_url'
           ? 'Tool arguments do not match the selected tool schema.'
-          : parsed.error.message,
+          : toolSchemaDiagnostic(parsed.error),
       );
     if (signal?.aborted)
       return syntheticToolSettlement(

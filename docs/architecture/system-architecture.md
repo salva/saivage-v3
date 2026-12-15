@@ -792,7 +792,10 @@ JSON Schema projects only a string with `minLength: 1`, not `maxLength`.
 `nodeResultSchema` trims leading and trailing whitespace before checking that
 the summary is nonempty and at most 2,000 UTF-16 code units long. A failed
 check, like any other result schema rejection, enters the shared correction
-loop on the same node. The executor constructs an accepted, error or
+loop on the same node. After the separate object check, `AgentExecutor` uses
+`toolSchemaDiagnostic` from `tools/tool-api.ts` for schema failures. On re-arm
+it passes the same string to `toolFailed` and `correctiveContinuationContext`.
+The executor constructs an accepted, error or
 pending-notification result.
 
 Card direct-object authority comes from the selected compiled tool clauses and a
@@ -1369,6 +1372,12 @@ RuntimeGate. Its deferred raw callback checks captured lease **at entry** before
 supplier/compaction, not only when scheduled. Provider completion, canonical writer,
 tool parking/result, child lease and terminal handoff each retain exact owning
 input/currentness; no mutable latest-input registry exists.
+
+`tools/invocation.ts` defines `toolSchemaDiagnostic`, shared by `invokeTool`
+and `AgentExecutor`. Before settlement it serializes `error.issues` with
+`z.util.jsonStringifyReplacer` and no indentation. For external calls and
+`resolve_workspace_url`, `invokeTool` returns fixed text on schema rejection
+without rendering the issues. Replay does not reformat stored errors.
 
 Privately tokened nominal tool outcomes cross one settlement owner.
 `settleToolActionOutcome` projects opaque data that can contain transient JavaScript

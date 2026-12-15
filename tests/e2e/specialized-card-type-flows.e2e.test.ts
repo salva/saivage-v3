@@ -25,6 +25,7 @@ import {
   bindRuntimeWorkflows,
   compileProjectWorkflows,
   describeNodeResultContract,
+  nodeResultSchema,
 } from '../../src/runtime/card-process/card-process-config.js';
 import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-runtime-api.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
@@ -3515,7 +3516,29 @@ else throw new Error('Unknown fixture mode');
     expect(afterCorrections.length).toBeGreaterThan(1);
     const failures = rows.filter(row => row.kind === 'text' && row.content.includes('attempts remaining'));
     expect(failures).toHaveLength(2);
+    const pair = rows.filter(row => row.tool_call_id === 'invalid-result');
+    expect(pair.map(row => row.kind)).toEqual(['tool_call', 'tool_result']);
+    const [call, result] = pair;
+    const invalid = { outcome: 'not_a_declared_outcome', summary: 'Reject this invalid outcome.' };
+    expect(JSON.parse(call!.content).tool_calls).toEqual([
+      { id: 'invalid-result', type: 'function', function: { name: 'emit_result', arguments: JSON.stringify(invalid) } },
+    ]);
+    expect(result!.id).toBe(call!.id.replace(':tool-call:', ':tool-result:'));
+    expect(result!.context_policy).toMatchObject({ settlement_origin: 'executed' });
+    const parsed = nodeResultSchema(run.workflows.cardTypes.get('code')!, 'node:red').safeParse(invalid);
+    if (parsed.success) throw new Error('Expected invalid red outcome.');
+    const issues = JSON.parse(parsed.error.message);
+    expect(issues).toMatchObject([{ code: 'invalid_enum_value', received: invalid.outcome, path: ['outcome'] }]);
+    const error = JSON.stringify(issues);
+    expect(JSON.parse(result!.content)).toEqual({ success: false, error });
+    expect(failures.map(row => row.content)).toEqual([
+      '\n\nValidation errors:\n- emit_result is required.\n\nCorrective attempts remaining before this node fails: 15.',
+      `\n\nValidation errors:\n- ${error}\n\nCorrective attempts remaining before this node fails: 14.`,
+    ]);
     for (const { providerConversation } of afterCorrections) {
+      expect(providerConversation.messages.filter(item =>
+        item.kind !== 'synthetic_context' && item.tool_call_id === 'invalid-result',
+      ).map(item => item.content)).toEqual(pair.map(row => row.content));
       const contents = providerConversation.messages.map(item => item.content);
       expect(contents.filter(text => text === correction)).toHaveLength(marked ? 1 : 2);
       for (const failure of failures) expect(contents).toContain(failure.content);

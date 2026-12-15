@@ -39,6 +39,7 @@ import {
   EMIT_RESULT_POLICY_TEMPLATE,
   executedNoneSettlement,
   invokeToolForLlm,
+  toolSchemaDiagnostic,
   syntheticToolSettlement,
   surfaceToolDefinitions,
   type InvocationSurface,
@@ -252,7 +253,7 @@ export class AgentExecutor {
               );
             }
             const parsed = resultSchema.safeParse(outcome.args);
-            if (!parsed.success) throw new Error(parsed.error.message);
+            if (!parsed.success) throw new Error(toolSchemaDiagnostic(parsed.error));
             nodeResult = parsed.data;
           } catch (error) {
             throwIfPublicationOutcomeUnknown(error);

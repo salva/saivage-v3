@@ -1651,6 +1651,12 @@ constant.node-corrective-rearm-limit = {"unit":"logical invocations","value":16}
 ```
 <!-- saivage:value-contract:node-corrective-rearm-limit:end -->
 
+When an `emit_result` argument object fails `nodeResultSchema` and a re-arm
+is available, the executed failure’s `error` string contains the complete
+schema issue array as compact JSON. The corrective continuation repeats that
+same diagnostic alongside the remaining attempt count. A non-object argument
+or an array fails the earlier object check with a plain-text diagnostic.
+
 One node task permits at most 16 corrective re-arms counted jointly across plain-text results and every rejected `emit_result`: malformed object or schema, pending notifications, record violations, stale reviewer context, and completion-gate rejection. Each corrective notice states the attempts remaining after that re-arm. Exhaustion costs no additional provider exchange. If `emit_result` is pending, the owner first settles it definitively with the ordinary nonempty-error failure `emit_result was not accepted: the node corrective budget is exhausted.` and no data; plain-text exhaustion has no pending call to settle and retains the complete assistant text row. The resulting `NodeCorrectiveBudgetExceededError` follows the ordinary code-owned `execution:failed` path to the FAILED terminal lifecycle and the waiting parent's failed activation result. Exhaustion can also occur without model fault through repeated externally timed notification arrivals at `emit_result` boundaries. Each admitted interception drains—delivers and removes—the entire selected pending notification batch for one re-arm. From a fresh budget, the first 16 such interceptions can re-arm; the next `emit_result` request exhausts the budget before delivering or removing its selected batch. Notification-only exhaustion therefore requires about 17 separate arrivals, each interleaved between recipient correction turns—for example, sustained paced arrivals from a looping configured global producer—not a burst or 17 notifications accumulated in one pending batch. The counter belongs only to one live node task, is never persisted, and starts fresh for each later node task or card re-activation.
 
 After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, an eligible entry and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
@@ -2091,6 +2097,13 @@ inspection, logging or cleanup.
 
 Ordinary tool dispatch through `invokeTool` records unsupported names as `unsupported_tool` and malformed/schema-invalid or already-cancelled calls as `rejected_before_execution` without executor entry. A typed argument-validation or response-packing failure thrown after executor entry is instead an executed failed result with no evidence. A returned execution result remains executed even if cancellation arrived meanwhile; only an entered throw identical to the signal's exact cancellation reason becomes synthetic `execution_failed`. Publication uncertainty, missing MCP installation, unrelated I/O, canonical corruption, and every other unclassified rejection propagate unchanged.
 `AgentExecutor` handles `emit_result` directly: even an argument rejection has origin `executed`. Cancellation before entry and recovery of an unmatched call are not direct decisions.
+
+For an internal input schema rejection, `invokeTool` puts the complete ordered
+array of schema issues in the `error` string as compact JSON, preserving nested
+details and whitespace inside strings. For privacy, external calls and all
+`resolve_workspace_url` calls instead receive the fixed schema rejection
+`Tool arguments do not match the selected tool schema.` Other errors need not
+be JSON, and a bounded preview need not contain the whole diagnostic.
 
 When the internal Analyst selects a failure result, an unregistered tool name takes precedence over malformed arguments. For a name absent from the current submission’s tool surface, it records one paired `unsupported_tool` failure: `The requested tool is not registered on this Analyst surface.` The result neither lists tools nor rules out the underlying goal. After the result is recorded, the model may continue normally.
 

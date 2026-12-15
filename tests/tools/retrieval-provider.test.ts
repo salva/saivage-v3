@@ -101,6 +101,7 @@ describe('configured observed source tool surfaces', () => {
     expect(error).not.toContain('private-');
     expect(error).not.toContain('é');
     const issues = JSON.parse(error);
+    expect(error).toBe(JSON.stringify(issues));
     expect(issues).toMatchObject([{ code: 'custom', path: [field], message: expect.any(String) }]);
     expect(issues[0].message.toLowerCase()).toContain(detail);
     if (field === 'query') {

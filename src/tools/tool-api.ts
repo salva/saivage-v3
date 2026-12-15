@@ -4,6 +4,7 @@ export {
   executedNoneSettlement,
   invokeToolForLlm,
   invokeTool,
+  toolSchemaDiagnostic,
   surfaceToolDefinitions,
   syntheticToolSettlement,
   ToolArgumentValidationError,

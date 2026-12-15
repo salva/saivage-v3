@@ -12,6 +12,9 @@ import { cardConversationVersionFile } from '../../src/persistence/layout.js';
 import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { globalObservationToolBinders, type GlobalObservationToolContext } from '../../src/tools/global-observation-tools.js';
+import { invokeTool } from '../../src/tools/invocation.js';
+import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
+import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { executingLlmSnapshots } from '../helpers/executing-llm-snapshot.js';
 import { initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
@@ -142,6 +145,27 @@ function resultRow(session: ConversationSessionId, tool: string, callId: string,
 }
 
 describe('global agent-session observation tools', () => {
+  it('preserves complete nested union errors in compact read_agent_session refusals', async () => {
+    const name = 'read_agent_session';
+    const bound = globalObservationToolBinders.find(binder => binder.name === name)!
+      .bind(context(setup()) as unknown as GlobalObservationToolContext);
+    const surface = buildInvocationSurfaceFixture('analyst', [{ providerName: 'observations', tools: [bound] }]);
+    const args = { session_id: 'agent:planner:project', section: 'invalid  "雪"\nsection' };
+    const parsed = bound.inputSchema.safeParse(args);
+    if (parsed.success) throw new Error('Expected invalid section.');
+    const issues = JSON.parse(parsed.error.message);
+    expect(issues[0].code).toBe('invalid_union');
+    expect(issues[0].unionErrors.length).toBeGreaterThan(1);
+    const execute = jest.spyOn(bound, 'executor');
+    const settlement = await invokeTool(surface, name, args, testLlmToolInvocationContext({ toolName: name }));
+    expect(execute).not.toHaveBeenCalled();
+    expect(settlement.kind).toBe('rejected_before_execution');
+    if (settlement.kind !== 'rejected_before_execution' || settlement.providerOutcome.kind !== 'failed')
+      throw new Error('Expected failed schema settlement.');
+    expect(JSON.parse(settlement.providerOutcome.error)).toEqual(issues);
+    expect(settlement.providerOutcome.error).toBe(JSON.stringify(issues));
+  });
+
   it('pins the UI public fixtures to production bound execution, including failure locators', async () => {
     const root = setup();
     const invoke = async (args: Record<string, unknown>) => {

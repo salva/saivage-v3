@@ -24,7 +24,7 @@ import { workspaceToolBinders } from '../../src/tools/workspace-provider.js';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
-import { invokeToolForLlm, llmToolDefinition } from '../../src/tools/invocation.js';
+import { invokeToolForLlm, llmToolDefinition, syntheticToolSettlement } from '../../src/tools/invocation.js';
 import { appendLlmTurnToolCallBatch, appendToolResult } from '../../src/runtime/actors/llm-delivery-log.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import { noCompactionProgress } from '../helpers/executing-llm-snapshot.js';
@@ -69,15 +69,39 @@ describe('Stage-I versioned compaction', () => {
       ]);
       appendRound(root, 1);
       const results: string[] = [];
-      for (const [index, [name, args]] of ([['get_card', {id:child.id, section:'summary'}], ['read', {path:`record:///brief.md?card=${child.id}`}]] as const).entries()) {
+      const historicalError = 'Earlier failure:\n  preserve  this indentation.\n    "雪"';
+      const invalid = { path: 'big0', position: { kind: 'lines', start_line: 0, end_line: 'abc' } };
+      const earlier = { ...invalid, path: 'earlier-position' };
+      const prior = surface.tools.get('read')!.inputSchema.safeParse(earlier);
+      if (prior.success) throw new Error('Expected historical position refusal.');
+      for (const [index, [name, args, expected]] of ([
+        ['get_card', {id:child.id, section:'summary'}, 'success'],
+        ['read', {path:`record:///brief.md?card=${child.id}`}, 'success'],
+        ['read', { path: 'earlier' }, 'historical'],
+        ['read', earlier, 'indented'],
+        ['read', invalid, 'rejected'],
+      ] as const).entries()) {
         const input = {...invocationFor(SESSION, []), inputId:`00000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`};
         const definition = surface.tools.get(name)!;
         const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
         const toolCall = {id:`external-observation-${index}`,type:'function' as const,function:{name,arguments:JSON.stringify(args)}};
         appendLlmTurnToolCallBatch({projectRoot:root}, input, toolCall, resultPolicy);
-        const settlement = await invokeToolForLlm(surface, name, args, testLlmToolInvocationContext({toolName:name}));
+        const settlement = expected === 'historical'
+          ? syntheticToolSettlement('execution_failed', historicalError)
+          : expected === 'indented'
+          ? syntheticToolSettlement('rejected_before_execution', prior.error.message)
+          : await invokeToolForLlm(surface, name, args, testLlmToolInvocationContext({
+              sessionId: SESSION, sourceInputId: input.inputId, toolCallId: toolCall.id, toolName: name,
+            }));
         const facts = appendToolResult({projectRoot:root}, {session_id:SESSION,source_input_id:input.inputId,tool_call_id:toolCall.id,tool_name:name,resultPolicy,settlement});
-        expect(facts.providerResult.success).toBe(true);
+        if (expected === 'rejected') {
+          const parsed = definition.inputSchema.safeParse(args);
+          if (parsed.success) throw new Error('Expected invalid position.');
+          expect(facts.settlementOrigin).toBe('rejected_before_execution');
+          expect(facts.providerResult).toEqual({ success: false, error: JSON.stringify(JSON.parse(parsed.error.message)) });
+        } else if (expected === 'historical' || expected === 'indented') {
+          expect(facts.providerResult).toEqual({ success: false, error: expected === 'historical' ? historicalError : prior.error.message });
+        } else expect(facts.providerResult.success).toBe(true);
         results.push(facts.settledResultBytes);
       }
       const before = readCurrentConversationSegment(root, SESSION)!;
@@ -86,7 +110,9 @@ describe('Stage-I versioned compaction', () => {
       expect(recordResult.record_observations?.length).toBeGreaterThan(0);
       expect(recordResult.record_observations?.every(({observed})=>!('author' in observed))).toBe(true);
       const materialized = providerConversationProjection(before.conversation, []);
-      for (const content of results) expect(materialized.messages.some(row=>row.content===content)).toBe(true);
+      const pairs = before.rows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
+      expect(materialized.messages.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result')
+        .map(row => row.content)).toEqual(pairs.map(row => row.content));
       for (let ordinal=2; ordinal<=7; ordinal++) appendRound(root, ordinal, 4000);
       const source = readConversation(root, SESSION);
       const summaryInputs: string[] = [];
@@ -95,9 +121,22 @@ describe('Stage-I versioned compaction', () => {
           serializeSummaryRequest:deterministicSummarySerialization,completeTurn:async(input)=>{summaryInputs.push(...input.providerConversation.messages.map(row=>row.content));return {result:{kind:'message',content:'Summary of externally commissioned work.'},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;},projectProviderExchanges:jest.fn()},
         signal:new AbortController().signal,progress:noCompactionProgress});
       expect(result.kind).toBe('compacted');
-      for (const content of results) expect(summaryInputs.some(text=>text.includes(content))).toBe(true);
-      expect(readHistoricalConversationSegment(root,SESSION,1).rows.filter(row=>row.kind==='tool_result').map(row=>row.content)).toEqual(results);
-      expect(readCurrentConversationSegment(root,SESSION)!.genesis.format_version).toBe(15);
+      for (const row of pairs) {
+        const content = row.kind === 'tool_call' ? JSON.parse(row.content).tool_calls[0].function.arguments : row.content;
+        expect(summaryInputs.filter(text => text.endsWith(`\n${content}`))).toHaveLength(1);
+      }
+      const historical = readHistoricalConversationSegment(root, SESSION, 1);
+      expect(historical.rows.filter(row => row.kind === 'tool_result').map(row => row.content)).toEqual(results);
+      expect(historical.rows).toEqual(source.sourceRows);
+      const current = readCurrentConversationSegment(root, SESSION)!;
+      expect(current.genesis.format_version).toBe(15);
+      if (current.genesis.kind !== 'compacted_segment_genesis') throw new Error('Expected compacted genesis.');
+      const cutoffId = current.genesis.source.covered_through_message_id;
+      const covered = source.sourceRows.slice(0, source.sourceRows.findIndex(row => row.id === cutoffId) + 1);
+      expect(covered).toEqual(expect.arrayContaining(pairs));
+      validateCompactedHistorySuccessor({
+        source, sourceVersion: before.entry.version, successor: current.genesis.compaction, coveredRows: covered,
+      });
     } finally {rmSync(root,{recursive:true,force:true});}
   });
 
