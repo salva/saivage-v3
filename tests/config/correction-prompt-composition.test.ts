@@ -81,13 +81,33 @@ async function captureSummary(rows: AgentMessage[], preparedBlocks: ContextBlock
   return captured!;
 }
 
+function expectSummarySource(
+  summary: Awaited<ReturnType<typeof captureSummary>>,
+  offset: number,
+  expected: readonly [id: string, role: string, kind: string, content: string, part?: 'whole' | number][],
+) {
+  const messages = summary.providerConversation.messages;
+  expect(messages.slice(offset).map(({ role, content }) => ({ role, content }))).toEqual(
+    expected.map(([id, role, kind, body, part], i) => {
+      const bytes = Buffer.byteLength(body);
+      const repeat = typeof part === 'number';
+      const detail = repeat ? `repeat_of_order=${part} total_bytes=${bytes}`
+        : `range=0:${bytes} total_bytes=${bytes} omitted_source_bytes=0`;
+      return {
+        role,
+        content: `[order ${offset + i + 1}/${messages.length}] [kind=new_source source=${id} source_kind=${kind} ${part ? 'part=1/1 ' : ''}${detail}]\n${repeat ? '' : body}`,
+      };
+    }),
+  );
+}
+
 it('retains both marked correction hosts but delivers one per primary and refine request across row kinds', async () => {
   const projectRoot = mkdtempSync(resolve(tmpdir(), 'marked-correction-'));
   try {
     const template = resolveSystemTemplate('classic-typed');
     const dir = resolve(projectRoot, '.saivage/config/prompts/process/code');
     mkdirSync(dir, { recursive: true });
-    const body = '😀 correction-override\n';
+    const body = '😀 Q-17\n';
     writeFileSync(resolve(dir, 'correct-execution-result.md'), `{{show_once}}${body}`);
     const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(materializeSystemTemplate(template)), {
       defaultPromptRoot: template.promptRoot, projectRoot,
@@ -99,7 +119,10 @@ it('retains both marked correction hosts but delivers one per primary and refine
     const show_once = [{ start: 0, end: body.length }];
     expect(host).toMatchObject({ source: 'override-card', text: body, show_once });
     const rows = [boundary(INPUT)];
-    const failures: string[] = [];
+    const failures = [
+      '\n\nValidation errors:\n- violation-0\n\nCorrective attempts remaining before this node fails: 15.',
+      '\n\nValidation errors:\n- violation-1\n\nCorrective attempts remaining before this node fails: 14.',
+    ];
     for (const [visit, inputId] of [INPUT, REENTRY].entries()) {
       const [directive, failure] = renderer.correctionContext(workflow, node, [`violation-${visit}`], 15 - visit);
       const correction = visit === 0
@@ -108,14 +131,21 @@ it('retains both marked correction hosts but delivers one per primary and refine
       const diagnostic = buildUserContextMessage(SESSION, inputId, 'continuation_hook', 1, failure!);
       expect(correction).toMatchObject({ content: body, context_policy: { compactable: true, show_once } });
       expect(diagnostic.context_policy).toEqual(DURABLE_PRIMARY_CONTENT_POLICY);
-      expect(diagnostic.content).toContain(`violation-${visit}`);
-      failures.push(diagnostic.content);
+      expect(diagnostic.content).toBe(failures[visit]);
       rows.push(text(`attempt-${visit}`, 'assistant', attempts[visit]!), correction, diagnostic);
     }
     const primary = composeContextProjection({
       sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows,
     });
     const summary = await captureSummary(rows, []);
+    expectSummarySource(summary, 0, [
+      ['attempt-0', 'assistant', 'message:direct', attempts[0]!],
+      [rows[2]!.id, 'user', 'workflow:repair', body, 'whole'],
+      [rows[3]!.id, 'user', 'message:direct', failures[0]!],
+      ['attempt-1', 'assistant', 'message:direct', attempts[1]!],
+      [rows[5]!.id, 'user', 'workflow:text', body, 2],
+      [rows[6]!.id, 'user', 'message:direct', failures[1]!],
+    ]);
     for (const messages of [primary.messages, summary.providerConversation.messages]) {
       const delivered = messages.map(m => m.content).join('\n');
       expect(delivered.split(body)).toHaveLength(2);
@@ -236,8 +266,17 @@ describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop
       expect(summary.systemPrompt).not.toBe(role);
       expect(summary.providerConversation.messages.slice(0, prepared.length).map(m => m.content))
         .toEqual(prepared.map((block, index) => `[order ${index + 1}/${summary.providerConversation.messages.length}] [kind=prepared_context source=${block.id}]\n${block.content}`));
-      const summarySource = summary.providerConversation.messages.slice(prepared.length).map(m => m.content);
-      for (const [index, content] of expectedSource.entries()) expect(summarySource[index]!.endsWith(`\n${content}`)).toBe(true);
+      expectSummarySource(summary, prepared.length, [
+        ['prior-facts', 'user', 'message:direct', facts],
+        ['attempt-1', 'assistant', 'message:direct', attempts[0]!],
+        [correctionRows[0]![0]!.id, 'user', 'workflow:repair', host.text],
+        [correctionRows[0]![1]!.id, 'user', 'message:direct', corrections[0]![1]!.content],
+        ['attempt-2', 'assistant', 'message:direct', attempts[1]!],
+        [correctionRows[1]![0]!.id, 'user', 'workflow:repair', host.text],
+        [correctionRows[1]![1]!.id, 'user', 'message:direct', corrections[1]![1]!.content],
+        ...bootstrap.rows.filter(row => row.kind === 'record_prompt')
+          .map((row): [string, string, string, string] => [row.id, 'user', 'workflow:record', row.content]),
+      ]);
       expect(summary.providerConversation.messages.some(m => m.content === role || m.content === contract)).toBe(false);
     }
   });

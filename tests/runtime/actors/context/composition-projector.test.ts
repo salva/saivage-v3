@@ -192,6 +192,27 @@ describe('composition projector selection pass', () => {
     expect(compose([], { dynamicBlocks }).messages).toEqual(messages.slice(0, 2));
     expect(compose(rows.slice(-1)).messages.at(-1)?.content).toBe(word);
     expect(refine(rows).slice(-2).map(item => item.marks)).toEqual(Array(2).fill({ scope: 'workflow:user', show_once }));
+    const controls = [
+      ...rows,
+      row({ id: 'answer', role: 'assistant', content: word, kind: 'text' }),
+      row({ id: 'repair-only', role: 'user', content: word, kind: 'model_repair' }),
+      { ...marked('span-only', 'user'), kind: 'model_repair' as const },
+      row({ id: 'direction', role: 'user', content: word, kind: 'text', instruction_origin: 'workflow_prompt' }),
+      row({ id: 'configured', role: 'user', content: word, kind: 'model_repair', instruction_origin: 'workflow_prompt' }),
+    ].map(item => agentMessageSchema.parse(item));
+    const original = canonicalJson(controls);
+    const kinds = [
+      'message:direct', 'message:direct', 'message:direct', 'message:direct', 'message:direct',
+      'workflow:text', 'workflow:repair', 'message:direct', 'message:direct', 'message:direct',
+      'workflow:text', 'workflow:repair',
+    ];
+    expect(refine(controls)).toEqual(controls.map(({ id, role, content, context_policy }, i) => ({
+      identity: id, role, content, kind: kinds[i],
+      ...(context_policy.kind === 'content' && context_policy.show_once && {
+        marks: { scope: kinds[i] === 'message:direct' ? `runtime:${role}` : 'workflow:user', show_once },
+      }),
+    })));
+    expect(canonicalJson(controls)).toBe(original);
   });
 
   it('selects factual retained opaque activation bytes and new settled bytes without normalizing either', () => {
@@ -367,6 +388,10 @@ describe('latest record observation source order', () => {
     }).messages;
     expect(project([prose])[0]).toMatchObject({ kind: 'synthetic_context', origin: 'dynamic', role: 'user' });
     expect(project([prose, prompt])[0]).toMatchObject({ origin: 'context_boundary' });
+    expect(refine([prose, prompt])).toEqual([
+      { identity: 'other', kind: 'message:direct', role: 'user', content },
+      { identity: 'occurrence', kind: 'workflow:record', role: 'user', content },
+    ]);
     expect(project([prose, { ...prompt, content: `${content} ` }])[0]).toMatchObject({ origin: 'dynamic' });
     const whole = (message: AgentMessage, id: string) => agentMessageSchema.parse({
       ...message, id, context_policy: { ...message.context_policy, show_once: [{ start: 0, end: content.length }] },
@@ -374,12 +399,20 @@ describe('latest record observation source order', () => {
     const refresh = { ...prompt, record_observations: [{
       ...prompt.record_observations![0]!, observed: { ...observed, head: { head_id: INPUT_B, revision: 4 } },
     }] };
-    const marked = project([
+    const occurrences = [
       whole({ ...prose, instruction_origin: 'workflow_prompt' }, 'workflow'),
       whole(prompt, 'original'), whole(prompt, 'duplicate'), whole(refresh, 'refresh'),
-    ]);
+    ];
+    const marked = project(occurrences);
     expect(marked[0]).toMatchObject({ origin: 'context_boundary' });
     expect(marked.flatMap(item => item.kind === 'record_prompt' ? [item.id] : [])).toEqual(['original', 'refresh']);
+    expect(refine(occurrences)).toEqual(occurrences.map((item, index) => ({
+      identity: item.id, role: 'user', content, kind: index ? 'workflow:record' : 'workflow:text',
+      marks: {
+        scope: index ? `record:${canonicalJson([prompt.record_prompt, [item.record_observations![0]!.observed]])}` : 'workflow:user',
+        show_once: [{ start: 0, end: content.length }],
+      },
+    })));
   });
 
   it.each([false, true])('preserves surviving newest occurrences in production primary and summarizer (compacted=%s)', (compacted) => {

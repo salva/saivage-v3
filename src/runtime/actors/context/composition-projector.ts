@@ -272,7 +272,7 @@ function selectRows(
           const marks = directMarks(row);
           destination.components.push({
             identity: row.id,
-            kind: 'message:direct',
+            kind: directRefineKind(row),
             role,
             content: row.content,
             ...(marks && { marks }),
@@ -281,6 +281,16 @@ function selectRows(
       }
     }
     if (records) for (const { observed } of row.record_observations ?? []) records.observe(observed);
+  }
+}
+
+function directRefineKind(row: AgentMessage): string {
+  if (row.instruction_origin !== 'workflow_prompt') return 'message:direct';
+  switch (row.kind) {
+    case 'text': return 'workflow:text';
+    case 'model_repair': return 'workflow:repair';
+    case 'record_prompt': return 'workflow:record';
+    default: throw new Error(`Unexpected workflow prompt kind '${row.kind}'.`);
   }
 }
 

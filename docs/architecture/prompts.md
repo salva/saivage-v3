@@ -575,6 +575,20 @@ effects, uncertainty, ownership and useful anchors; it distinguishes proposals,
 drafts and accepted work. A successful last newline-separated command does not
 establish earlier command success.
 
+A workflow correction can produce two user messages with different origins.
+The configured direction appears in ordinary refine source as `workflow:repair`
+when delivered as `model_repair`, or `workflow:text` when delivered as `text`.
+The latter label alone does not identify a correction. The separate validation
+report and remaining count stay `message:direct`, even next to the direction.
+Likewise, `workflow:record` identifies the configured prompt surrounding record
+data, not who wrote the data, whether it was accepted or what it authorizes.
+
+On both ordinary and corrective folds, each split range retains its own source
+label without supplying unseen text. A `workflow:text` `show_once` part can refer to an
+equal, complete `show_once` part from an earlier `workflow:repair` in the same
+request. Only the wording is shared; the later occurrence keeps its own ID,
+role and kind. A previous request cannot supply the reference.
+
 Ordinary condensation, a cutoff or a split range alone establishes neither a gap
 nor a complete account. When the history identifies a consequential omission,
 normal and corrective requests ask for its scope and remaining uncertainty to

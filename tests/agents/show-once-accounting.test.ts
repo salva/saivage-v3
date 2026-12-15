@@ -5,10 +5,12 @@ import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.
 import { validateConversation } from '../../src/contracts/conversation-validation.js';
 import {
   requestExceedsSizeLimits, usableInputTokens,
-  type MaterializedImage, type ProviderConversationProjection,
+  type ContextBlock, type MaterializedImage, type ProviderConversationProjection,
 } from '../../src/contracts/index.js';
 import { agentMessageSchema, canonicalJson, sha256Hex, type AgentMessage } from '../../src/schemas/index.js';
 import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
+import { buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
+import { buildModelRepairMessage } from '../../src/runtime/actors/llm-delivery-log.js';
 import { createSequentialRefineAccumulator } from '../../src/runtime/actors/compaction/refine-accumulator.js';
 import type { SummarizerProviderPort, SummaryRequestSerialization } from '../../src/runtime/actors/compaction/summarizer.js';
 import { noCompactionProgress } from '../helpers/executing-llm-snapshot.js';
@@ -41,20 +43,24 @@ const image: MaterializedImage = {
   dataUrl: 'data:image/png;base64,QQ==',
 };
 
+function activation(): AgentMessage {
+  return agentMessageSchema.parse({
+    session_id: session, timestamp, message_index: 0, block_index: 0,
+    id: 'activation', role: 'system', kind: 'activity', context_policy: ACTIVITY_ROW_POLICY,
+    round_id: `r-pre-${'0'.repeat(32)}`,
+    content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' },
+      agent_name: 'planner', card_id: 'project', input_id: inputId, timestamp }),
+  });
+}
+
 function source(script: Script, mode: Mode): AgentMessage[] {
-  const rows: AgentMessage[] = [];
+  const rows = [activation()];
   function add(fields: Record<string, unknown>) {
     rows.push(agentMessageSchema.parse({
       session_id: session, timestamp, round_id: `r-user-${'1'.repeat(32)}`,
       message_index: rows.length, block_index: 0, ...fields,
     }));
   }
-  add({
-    id: 'activation', role: 'system', kind: 'activity', context_policy: ACTIVITY_ROW_POLICY,
-    round_id: `r-pre-${'0'.repeat(32)}`,
-    content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' },
-      agent_name: 'planner', card_id: 'project', input_id: inputId, timestamp }),
-  });
   scripts[script].forEach((piece, index) => {
     add({
       id: `event-${index}`, kind: 'text', role: 'user', instruction_origin: 'workflow_prompt',
@@ -197,14 +203,28 @@ function primary(protocol: Protocol, script: Script, mode: Mode, rows: AgentMess
   return meter.finish();
 }
 
-function decodedEvents(protocol: Protocol, input: Input, wire: SummaryRequestSerialization, mode: Mode) {
+type Piece = {
+  id: string; kind: string; role: string; content: string; part?: string; scope?: string;
+};
+
+function decodedEvents(protocol: Protocol, input: Input, wire: SummaryRequestSerialization,
+  pieces: Piece[], cursor: { piece: number; byte: number }, prepared: ContextBlock[], prior: string | null) {
   const body = JSON.parse(wire.serializedRequest);
   const chat = protocol === 'openai-chat-completions';
   expect((chat ? body.messages[0].content : body.instructions) === input.systemPrompt).toBe(true);
   const items = chat ? body.messages.slice(1) : body.input;
   expect(items.length).toBe(input.providerConversation.messages.length);
   const witnesses = new Map<string, number>();
-  const events: string[] = [];
+  const { messages } = input.providerConversation;
+  const orientation = prepared.map(block => ({
+    role: block.role, text: `[kind=prepared_context source=${block.id}]\n${block.content}`,
+  }));
+  if (prior !== null) orientation.push({ role: 'system', text: `[kind=inherited_history]\n${prior}` });
+  expect(messages.length).toBeGreaterThan(orientation.length);
+  let { piece, byte } = cursor;
+  let reconstructed = '';
+  let repeats = 0;
+  const splits: string[] = [];
   input.providerConversation.messages.forEach((message, index) => {
     const item = items[index];
     const text: string = typeof item.content === 'string' ? item.content : item.content[0].text;
@@ -215,39 +235,59 @@ function decodedEvents(protocol: Protocol, input: Input, wire: SummaryRequestSer
         { type: 'input_image', image_url: image.dataUrl },
         { type: 'input_text', text: 'RIGHT' },
       ])).toBe(true);
+    } else if (Array.isArray(item.content)) expect(item.content).toHaveLength(1);
+    const order = `[order ${index + 1}/${messages.length}] `;
+    const fixed = orientation[index];
+    if (fixed) {
+      expect(item.role).toBe(fixed.role);
+      expect(text).toBe(order + fixed.text);
+      return;
     }
-    const label = text.slice(0, text.indexOf('\n'));
-    if (!label.includes(' source=event-')) return;
-    expect(label.includes(' part=')).toBe(mode === 'marked');
-    const content = text.slice(label.length + 1);
-    const reference = /repeat_of_order=(\d+) total_bytes=(\d+)/u.exec(label);
-    if (reference) {
-      expect(content.length).toBe(0);
-      expect(label.includes(' part=1/2 ')).toBe(true);
-      const first = [...witnesses].find(([, order]) => order === Number(reference[1]));
-      if (!first) throw new Error('Missing complete same-request witness.');
-      expect(Buffer.byteLength(first[0])).toBe(Number(reference[2]));
-      events.push(first[0]);
+    const expected = pieces[piece]!;
+    expect(item.role).toBe(expected.role);
+    const { id, kind, part, scope, content } = expected;
+    const bytes = Buffer.from(content);
+    const key = scope && canonicalJson([scope, content]);
+    const first = key && byte === 0 ? witnesses.get(key) : undefined;
+    const label = `${order}[kind=new_source source=${id} source_kind=${kind}${part ? ` part=${part}` : ''} `;
+    const bodyText = text.slice(text.indexOf('\n') + 1);
+    if (first !== undefined) {
+      expect(text).toBe(`${label}repeat_of_order=${first} total_bytes=${bytes.length}]\n`);
+      reconstructed += content;
+      repeats++;
+      byte = bytes.length;
     } else {
-      const range = /range=(\d+):(\d+) total_bytes=(\d+)/u.exec(label);
-      if (!range) throw new Error('Missing event range.');
-      expect(Buffer.byteLength(content)).toBe(Number(range[2]) - Number(range[1]));
-      if (label.includes(' part=1/2 ') && range[1] === '0' && range[2] === range[3]) {
-        expect(witnesses.has(content)).toBe(false);
-        witnesses.set(content, index + 1);
-      }
-      events.push(content);
+      const end = byte + Buffer.byteLength(bodyText);
+      expect(end).toBeGreaterThan(byte);
+      expect(end).toBeLessThanOrEqual(bytes.length);
+      expect(Buffer.from(bodyText).equals(bytes.subarray(byte, end))).toBe(true);
+      expect(text.slice(0, text.indexOf('\n'))).toBe(
+        `${label}range=${byte}:${end} total_bytes=${bytes.length} omitted_source_bytes=0]`);
+      if (key && byte === 0 && end === bytes.length) witnesses.set(key, index + 1);
+      reconstructed += bodyText;
+      byte = end;
+    }
+    if (byte === bytes.length) {
+      piece++;
+      byte = 0;
+    } else {
+      expect(index).toBe(messages.length - 1);
+      splits.push(id);
     }
   });
-  return events.join('');
+  return { cursor: { piece, byte }, reconstructed, repeats, splits };
 }
 
-async function refine(protocol: Protocol, script: Script, mode: Mode, rows: AgentMessage[]) {
-  const contextWindowTokens = script === 'cut' ? 5_000 : 100_000;
+async function runRefine(protocol: Protocol, rows: AgentMessage[], pieces: Piece[], contextWindowTokens: number,
+  preparedBlocks: ContextBlock[], advance?: number, blankCall = 1) {
   const meter = accounting();
   const probes = new WeakMap<Input, SummaryRequestSerialization>();
   let calls = 0;
-  let first = '';
+  let rejected: Input | undefined;
+  let cursor = { piece: 0, byte: 0 };
+  let repeats = 0;
+  const splits: string[] = [];
+  let prior: string | null = null;
   let reconstructed = '';
   const provider: SummarizerProviderPort = {
     candidate, contextWindowTokens, maxOutputTokens: 2_000,
@@ -262,36 +302,126 @@ async function refine(protocol: Protocol, script: Script, mode: Mode, rows: Agen
       const probe = probes.get(input);
       expect(probe?.serializedRequest === admitted.serializedRequest).toBe(true);
       expect(probe?.requestSha256 === admitted.requestSha256).toBe(true);
-      expect(serialize(protocol, input, contextWindowTokens).serializedRequest === admitted.serializedRequest).toBe(true);
+      const sent = serialize(protocol, input, contextWindowTokens);
+      expect(sent.serializedRequest === admitted.serializedRequest).toBe(true);
+      expect(sent.requestSha256).toBe(admitted.requestSha256);
+      expect(admitted.usableInputTokens).toBe(usableInputTokens(contextWindowTokens, 2_000, budget.contextUtilizationFraction));
+      expect(requestExceedsSizeLimits({ ...admitted, serializedBytes: Buffer.byteLength(sent.serializedRequest) })).toBe(false);
       expect(admitted.estimatedInputTokens).toBeLessThanOrEqual(admitted.usableInputTokens);
       meter.count(admitted);
-      const events = decodedEvents(protocol, input, admitted, mode);
-      if (calls > 0) reconstructed += events; // The first reply forces a correction.
-      const material = canonicalJson(input.providerConversation.messages);
-      if (!calls) first = material;
-      if (calls === 1) expect(material === first).toBe(true);
+      const events = decodedEvents(protocol, input, admitted, pieces, cursor, preparedBlocks, prior);
       calls++;
+      if (calls === blankCall + 1) {
+        expect(input.inputId).not.toBe(rejected!.inputId);
+        expect(input.systemPrompt).toMatch(/^Retry: No nonblank summary was returned\./u);
+        expect(input.providerConversation).toEqual(rejected!.providerConversation);
+      } else expect(input.systemPrompt).toMatch(/^Produce a complete replacement historical summary/u);
+      if (calls === blankCall) rejected = input;
+      else {
+        reconstructed += events.reconstructed;
+        cursor = events.cursor;
+        repeats += events.repeats;
+        splits.push(...events.splits);
+        prior = 'SUMMARY_1';
+      }
       return {
-        result: { kind: 'message', content: calls === 1 ? ' ' : 'SUMMARY_1' },
+        result: { kind: 'message', content: calls === blankCall ? ' ' : 'SUMMARY_1' },
         chatFinishControl: 'absent', provider_exchanges: [],
       };
     },
   };
   const accumulator = createSequentialRefineAccumulator({
-    conversation: validateConversation(session, rows), inheritedHistory: null, preparedBlocks: [],
+    conversation: validateConversation(session, rows), inheritedHistory: null, preparedBlocks,
     summarizerProvider: provider, budget, signal: new AbortController().signal, progress: noCompactionProgress,
   });
-  if (script === 'reentry') await accumulator.materializeThrough(2);
+  if (advance) await accumulator.materializeThrough(advance);
   expect(await accumulator.materializeThrough(rows.length) === 'SUMMARY_1').toBe(true);
   expect(accumulator.correctionCount).toBe(1);
   expect(accumulator.invocationCount).toBe(calls);
   const folds = calls - accumulator.correctionCount;
-  expect(reconstructed === rows.slice(1, -3).map(row => row.content).join('')).toBe(true);
-  if ((script === 'cut' && mode === 'unmarked') || script === 'reentry') expect(folds).toBeGreaterThan(1);
-  const totals = meter.finish();
-  expect(totals.imageTokens).toBe(script === 'mixed' ? 8 : 0);
-  return { ...totals, folds, calls, corrections: accumulator.correctionCount };
+  expect(cursor).toEqual({ piece: pieces.length, byte: 0 });
+  expect(reconstructed === pieces.map(piece => piece.content).join('')).toBe(true);
+  return { totals: meter.finish(), folds, calls, corrections: accumulator.correctionCount, repeats, splits };
 }
+
+async function refine(protocol: Protocol, script: Script, mode: Mode, rows: AgentMessage[]) {
+  const pieces: Piece[] = [];
+  scripts[script].forEach((piece, index) => {
+    const event = { id: `event-${index}`, kind: 'workflow:text', role: 'user' };
+    if (mode === 'marked') pieces.push(
+      { ...event, part: '1/2', scope: 'workflow:user', content: piece },
+      { ...event, part: '2/2', content: `\nEVENT_${index}` },
+    );
+    else pieces.push({ ...event, content: rows[index + 1]!.content });
+  });
+  pieces.push({ id: 'record', kind: 'workflow:record', role: 'user', content: record });
+  const id = `${inputId}:inspect-1`;
+  const args = '{"key":"ARG_1"}';
+  if (script === 'mixed') pieces.push({
+    id, kind: 'tool_bundle:inspect', role: 'user',
+    content: canonicalJson({ tool: 'inspect', arguments: args, result: { success: true, data: { label: 'RESULT_é' } } }),
+  });
+  else pieces.push(
+    { id: `${id}:arguments`, kind: 'tool_arguments:inspect', role: 'assistant', content: args },
+    { id: `${id}:result`, kind: 'tool_result:inspect', role: 'user', content: rows.at(-1)!.content },
+  );
+  const { totals, folds, calls, corrections } = await runRefine(protocol, rows, pieces,
+    script === 'cut' ? 5_000 : 100_000, [], script === 'reentry' ? 2 : undefined);
+  if ((script === 'cut' && mode === 'unmarked') || script === 'reentry') expect(folds).toBeGreaterThan(1);
+  expect(totals.imageTokens).toBe(script === 'mixed' ? 8 : 0);
+  return { ...totals, folds, calls, corrections };
+}
+
+it.each(protocols)('preserves each correction and its own report across admitted folds on %s', async protocol => {
+  const prepared: ContextBlock = {
+    id: 'current', role: 'system', content: 'CURRENT_漢', storage: 'activation_local',
+    replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' },
+  };
+  for (const scenario of ['plain', 'repeat', 'advance', 'pressure'] as const) {
+    const marked = scenario !== 'plain';
+    const unit = 'é🙂漢Q'.repeat(scenario === 'pressure' ? 1000 : 8);
+    const prefix = 'α:';
+    const suffix = ':ω';
+    const directive = {
+      role: 'user', instruction_origin: 'workflow_prompt', content: prefix + unit + suffix,
+      ...(marked && { show_once: [{ start: prefix.length, end: prefix.length + unit.length }] }),
+    } as const;
+    const next = '22222222-2222-4222-8222-222222222222';
+    const repair = buildModelRepairMessage({ inputId, sessionId: session } as never, directive);
+    const continuation = buildUserContextMessage(session, next, 'continuation_hook', 0, directive);
+    const first = buildUserContextMessage(session, inputId, 'continuation_hook', 0, {
+      role: 'user', content: '\n\nValidation errors:\n- emit_result is required.\n\nCorrective attempts remaining before this node fails: 15.',
+    });
+    const second = buildUserContextMessage(session, next, 'continuation_hook', 1, {
+      role: 'user', content: '\n\nValidation errors:\n- status.md is missing.\n\nCorrective attempts remaining before this node fails: 14.',
+    });
+    const rows = [activation(), repair, first, continuation, second];
+    const original = canonicalJson(rows);
+    const pieces: Piece[] = [];
+    for (const [direction, kind, report] of [
+      [repair, 'workflow:repair', first], [continuation, 'workflow:text', second],
+    ] as const) {
+      const event = { id: direction.id, role: 'user', kind };
+      if (marked) pieces.push(
+        { ...event, part: '1/3', content: prefix },
+        { ...event, part: '2/3', content: unit, scope: 'workflow:user' },
+        { ...event, part: '3/3', content: suffix },
+      );
+      else pieces.push({ ...event, content: directive.content });
+      pieces.push({ id: report.id, role: 'user', kind: 'message:direct', content: report.content });
+    }
+    const advance = scenario === 'advance';
+    const result = await runRefine(protocol, rows, pieces, scenario === 'pressure' ? 5_000 : 100_000,
+      [prepared], advance ? 3 : undefined, advance ? 2 : 1);
+    expect(canonicalJson(rows)).toBe(original);
+    expect(pieces.map(piece => piece.content).join('')).toBe(rows.slice(1).map(row => row.content).join(''));
+    expect(result.repeats).toBe(Number(scenario === 'repeat'));
+    if (scenario === 'pressure') {
+      expect(result.folds).toBeGreaterThan(1);
+      expect(result.splits).toEqual(expect.arrayContaining([repair.id, continuation.id]));
+    } else expect(result.folds).toBe(advance ? 2 : 1);
+  }
+});
 
 async function measure(protocol: Protocol, mode: Mode) {
   const results = [];

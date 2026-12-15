@@ -1912,9 +1912,10 @@ The bootstrap context supplier sets this marker on every card-session user
 `record_prompt`, where it is required. Structural `record_observation` rows
 cannot carry it. Unknown marker values and other roles/kinds/scopes fail.
 Provenance survives protection/public projection without changing row content,
-identity/order, append counts, delivery or policy. Unmarked context is not inferred
-human-authored; summaries gain no invented provenance. No category parsing or
-template matching is permitted.
+identity/order, append counts, primary delivery or policy. Refine derives ordinary
+direct source labels from recorded provenance and row kind, not from category parsing, template matching,
+role, protection or `show_once` spans. The labels confer no new authority and
+do not assign provenance to the resulting summary.
 
 Current/incremental/tail/exact-history share positive public projection and separate
 selection of role/node text. UI distinguishes projected recorded instructions,
@@ -4138,6 +4139,13 @@ Every ordinary refine request contains, in order, the dedicated replacement-summ
 The shared instruction for normal and corrective folds asks the summarizer to preserve attribution, actual work and decisions, unresolved uncertainty, evidence references, important unrecorded information, and still-applicable requirements. It distinguishes proposed from executed and draft from accepted or approved, and states that a final success from sequential newline-separated commands does not prove earlier commands passed (`pipefail` concerns pipelines). Preservation-first condensation prioritizes final applicable decisions, settled effects, uncertainty, original ownership and useful evidence anchors: superseded operational chronology may collapse only if the next authorized action remains unchanged, retaining distinct failure classes, failed-check qualifications and immutable release/source identities where needed.
 
 When the supplied history establishes a consequential prior omission, both passes call for the replacement to describe its known scope and remaining uncertainty alongside independently supported later results. The gap supplies no evidence of missing events, effects or authority. Condensation, silence, a cutoff, a split source range or structural coverage alone proves neither loss nor completeness. This guidance adds no completion-validity condition or fidelity guarantee.
+
+For ordinary direct refine source with `instruction_origin:'workflow_prompt'`,
+`source_kind` is `workflow:text` for `text`, `workflow:repair` for `model_repair`
+and `workflow:record` for `record_prompt`. Without that origin, even a direct
+`model_repair` gets `message:direct`, which identifies neither a human nor a
+runtime author. Every range and repeat retains the occurrence's own source ID,
+kind and role. Label bytes count toward admission and can shift range boundaries.
 
 Compaction selects and covers a tool call and its result together. Splitting
 projected text across folds never establishes partial coverage. Evidence-only

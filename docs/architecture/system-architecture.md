@@ -1982,6 +1982,16 @@ policy between two entry points. Each writes only to its own destination:
 `appendRefineSources` appends source components from newly covered rows to the
 refine accumulator's current increment.
 
+For ordinary direct refine source, `directRefineKind` in
+`context/composition-projector.ts` selects the label from `instruction_origin`
+and row kind, independently of `directMarks`. `refine-accumulator.ts` carries
+the component's kind into `source_kind` on whole and split ranges and on
+empty repeat references. Comparison uses the marked part's scope and text,
+not the label: `workflow:repair` and `workflow:text` can share wording in
+`workflow:user`, while record prompts retain their record-specific scope.
+Prepared and protected orientation and `released_protected_instruction` keep
+their separate labels.
+
 `prompt-api.ts` renders full text with optional spans. The card and global
 callers keep complete role text for the prefix and activation evidence but
 project the static role within itself before compaction preparation. Node

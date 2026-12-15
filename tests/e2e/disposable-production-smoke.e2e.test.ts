@@ -120,15 +120,21 @@ function expectSessionSummary(body: ChatRequest, rows: SourceRows, ids: readonly
   const sources = newSummarySource(body);
   expect(inheritedHistory(body)).toEqual([]);
   const pairs = ids.map(id => canonicalPair(rows, id));
+  const configured = new Map([
+    ['text', 'workflow:text'], ['model_repair', 'workflow:repair'], ['record_prompt', 'workflow:record'],
+  ]);
   expect(sources.filter(part => part.kind.startsWith('tool_'))).toEqual(pairs.flatMap(sourceComponents));
   for (const part of sources.filter(part => !part.kind.startsWith('tool_'))) {
     const row = rows.find(row => row.id === part.source);
     if (!row) throw new Error('Summary source did not belong to the expected session.');
-    expect(part.kind).toBe(row.kind === 'model_recovered' ? 'message:recovery_notice' : 'message:direct');
     if (row.kind === 'model_recovered') {
+      expect(part.kind).toBe('message:recovery_notice');
       expect(row.content).toBe(MODEL_RECOVERY_NOTICE_TEXT);
       expect(part.body).toBe(EXPECTED_RECOVERY_PRESENTATION);
-    } else expect(part.body === row.content).toBe(true);
+    } else {
+      expect(part.kind).toBe(row.instruction_origin === 'workflow_prompt' ? configured.get(row.kind) : 'message:direct');
+      expect(part.body === row.content).toBe(true);
+    }
   }
   return { sources, pairs };
 }
@@ -1578,7 +1584,9 @@ describe('disposable production-composition smoke', () => {
           expect(pairs[2]!.result.content === activationToolResult).toBe(true);
           expect(pairs[3]!.name).toBe('emit_result');
           expect(JSON.parse(pairs[3]!.arguments).outcome).toBe('admit_review');
-          expect(sources.at(-1)?.source).toBe(rows.filter(row => row.kind === 'record_prompt').at(-1)?.id);
+          expect(sources.at(-1)).toMatchObject({
+            source: rows.filter(row => row.kind === 'record_prompt').at(-1)!.id, kind: 'workflow:record',
+          });
           recoverySummaries++;
           finalMessage(response, recoverySummary);
           return;
