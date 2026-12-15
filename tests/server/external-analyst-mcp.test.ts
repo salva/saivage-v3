@@ -1,3 +1,4 @@
+import { expectWorkspaceOffer } from '../helpers/workspace-offers.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -26,7 +27,7 @@ import type { CollectionPosition } from '../../src/tools/response-packer.js';
 const apps:App[]=[]; const roots:string[]=[]; const clients:Client[]=[];
 afterEach(async()=>{for(const client of clients.splice(0))await client.close();for(const app of apps.splice(0))await app.stop();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 
-async function fixture(mode:'external'|'both'='external',providerPort=1, customize?: Parameters<typeof productionTestConfig>[1],mainHost='127.0.0.1',analystMcpHost?:string,analystMcpPort?:number,selectedTools?:readonly string[]) {
+async function fixture(mode:'external'|'both'='external',providerPort=1, customize?: Parameters<typeof productionTestConfig>[1],mainHost='127.0.0.1',analystMcpHost?:string,analystMcpPort?:number,selectedTools?:readonly string[] | 'all') {
   const root=mkdtempSync(join(tmpdir(),'external-mcp-'));roots.push(root);
   let port=analystMcpPort;
   if(port===undefined) {
@@ -42,8 +43,10 @@ async function fixture(mode:'external'|'both'='external',providerPort=1, customi
   writeProductionConfig(root,config);initializeProject(root);
   const index=globalAgentConversationVersionIndexFile(root,config.analyst_agent);
   const before=readFileSync(index);
+  const selection = selectedTools === 'all'
+    ? config.agents[config.analyst_agent]!.capabilities.grants.flatMap(grant => grant.tools) : selectedTools;
   const app=await startApp({projectRoot:root,createRuntime:false,analystMode:mode,analystMcpHost,analystMcpPort:String(port),
-    analystMcpPrincipal:'test-operator',analystMcpTools:selectedTools?.join(',') ?? ('read,get_card,get_tree,get_status,write,webfetch,queue_notification,start_project,pause_runtime,resume_runtime,stop_project,restart_server,run_command,wait_process,kill_process,mcp_tools,mcp_tool_call,list_observed_collections,query_observed_collections'+(mode==='external'?',view_image,mcp_catalog_refresh':'')),
+    analystMcpPrincipal:'test-operator',analystMcpTools:selection?.join(',') ?? ('read,get_card,get_tree,get_status,write,webfetch,queue_notification,start_project,pause_runtime,resume_runtime,stop_project,restart_server,run_command,wait_process,kill_process,mcp_tools,mcp_tool_call,list_observed_collections,query_observed_collections'+(mode==='external'?',view_image,mcp_catalog_refresh':'')),
     env:{NODE_ENV:'test',LOG_LEVEL:'silent',SAIVAGE_HOST:mainHost,SAIVAGE_PORT:'0',SAIVAGE_API_TOKEN:'rest-synthetic-secret',SAIVAGE_ANALYST_MCP_TOKEN:'mcp-synthetic-secret'}});
   apps.push(app);
   const endpoint=app.server.analystMcpEndpoint!;
@@ -204,27 +207,29 @@ it('serves the real SDK client without an internal Analyst route, preserving his
   expect(await f.client.callTool({name:'restart_server',arguments:{}})).toMatchObject({structuredContent:{result:{data:{restart:'confirmation_required'}}}});
 },60_000);
 
+it('advertises standalone workspace offers in full and reduced SDK lists', async () => {
+  const full = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, 'all');
+  const { tools } = await full.client.listTools();
+  expect(tools.map(tool => tool.name)).toEqual(full.app.server.runtimeApplication.cardStore.workflows.analyst.tools.map(tool => tool.name));
+  expect(tools).toEqual(surfaceToolDefinitions(full.app.server.runtimeApplication.externalAnalystOperations!.surface)
+    .map(({ function: { name, description, parameters } }) => ({ name, description, inputSchema: { ...parameters, type: 'object' } })));
+  for (const name of ['read', 'glob', 'grep']) {
+    const tool = tools.find(tool => tool.name === name)!;
+    expectWorkspaceOffer('global', { name, description: tool.description!, parameters: tool.inputSchema });
+  }
+  const reduced = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, ['grep']);
+  expect((await reduced.client.listTools()).tools).toEqual(tools.filter(tool => tool.name === 'grep'));
+}, 60_000);
+
 it('advertises line ranges and returns matching bounded text and structured pages to the authenticated SDK', async () => {
-  const f = await fixture();
+  const f = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, ['read']);
   const path = 'range.txt';
   const line = 'α'.repeat(250);
   writeFileSync(join(f.root, path), `omit\nbefore\n${line}\nafter\nomit`);
   const { tools } = await f.client.listTools();
   const advertisedRead = tools.find(tool => tool.name === 'read');
-  const readHelp = advertisedRead?.description;
-  expect(readHelp).toContain('reuse the hit\'s whole path as path and use its line number to choose position {kind:"lines",start_line,end_line}');
-  expect(readHelp).toContain('Both endpoints are required, inclusive, 1-based positive safe integers; end_line must be at least start_line.');
-  expect(readHelp).toContain('Whole items are {line,text} with absolute source line numbers.');
-  expect(readHelp).toContain('Its item_index is zero-based within the selected interval, not a source line number.');
-  expect(readHelp).toContain('Omit position.page on the first call.');
-  expect(readHelp).toContain('For a non-null lines.next, copy it unchanged into position.page and keep the same path and endpoints.');
-  expect(readHelp).toContain('item_byte_offset addresses UTF-8 bytes in the complete outbound-projected canonical JSON item, not raw file bytes, line text alone, or hex characters.');
-  expect(readHelp).toContain('hex-decode content_hex, concatenate decoded bytes by item and offset');
-  expect(readHelp).toContain('each call observes current input, not a snapshot. If the input changes, request a fresh selection');
-  expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
-  expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
-  expect(readHelp).toContain('Protected source and namespace restrictions apply to direct paths and to resolved targets where links are allowed.');
-  expect(readHelp).toContain('Raw file content is refused for the selected configuration and reserved publication-shaped file names, including through admitted aliases.');
+  expect(tools.map(tool => tool.name)).toEqual(['read']);
+  expectWorkspaceOffer('global', { name: 'read', description: advertisedRead!.description!, parameters: advertisedRead!.inputSchema });
   expect(advertisedRead?.inputSchema).toMatchObject({
     additionalProperties: false,
     properties: { position: { anyOf: expect.arrayContaining([expect.objectContaining({

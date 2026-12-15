@@ -40,7 +40,7 @@ function fixture() {
   fixtures.push(f); return f;
 }
 async function command(f: ReturnType<typeof fixture>, name: string, args: unknown, ctx = f.ctx) {
-  return (await processToolBinders.find(b => b.name === name)!.bind(ctx).executor(args, new AbortController().signal)).providerOutcome;
+  return (await processToolBinders('card').find(b => b.name === name)!.bind(ctx).executor(args, new AbortController().signal)).providerOutcome;
 }
 async function observe(f: ReturnType<typeof fixture>, name: string, args: unknown) {
   const ctx = { projectRoot: f.root, processRunner: f.runner, runtime: { getStatus: () => ({ status: 'stopped', currentCardId: null }) }, store: { list: () => [] } } as unknown as GlobalObservationToolContext;

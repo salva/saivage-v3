@@ -36,7 +36,7 @@ export async function withWebsearchDestinations(
     await jest.isolateModulesAsync(async () => {
       const { webToolBinders } = await import('../../src/tools/web-tools.js');
       const surface = buildInvocationSurfaceFixture('analyst', [
-        bindToolProvider('web', webToolBinders, { projectRoot, agentName: 'analyst', authority: testWorkspaceAuthority() }),
+        bindToolProvider('web', webToolBinders('global'), { projectRoot, agentName: 'analyst', authority: testWorkspaceAuthority() }),
       ]);
       await run(surface);
       expect(lookup).toHaveBeenCalledTimes(1);

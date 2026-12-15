@@ -592,115 +592,126 @@ async function fetchAnalystRecord(
   return { content: Buffer.from(fetched.body).toString('utf8'), metadata };
 }
 
-export const webToolBinders: readonly ToolBinder<WebProviderContext, any>[] = Object.freeze([
-  defineToolBinder({
-    name: 'websearch',
-    description:
-      'Search the public web for documentation and data sources. Results omit destinations whose URLs contain a username or password.',
-    resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-    inputSchema: () => websearchSchema,
-    executor: (ctx, args, signal, invocation) =>
-      executeToolAction('none', () =>
-        websearchCore(
-          args,
-          signal,
-          invocation?.kind === 'llm' ? invocation.waits.waitExternal : undefined,
-          {
+const fetchHelp =
+  'Fetch a public HTTP(S) URL without credentials; private-network protections apply. Returned URL metadata hides userinfo and query values and drops the fragment. Without save_as no destination grant is needed. Use metadata_only without save_as. max_bytes defaults to 500000 (maximum 1000000). Binary results report size, not a body or save receipt.';
+const fetchTextHelp =
+  'Successful no-save text includes head. fetched_text_utf8_bytes counts all retained normalized text; head_utf8_bytes counts the inline head. head_complete means all retained text fits inline; fetch_truncated separately flags a shortened fetch. If the head is incomplete, content_url names the full retained text, not the remote remainder; use it with admitted read access if available. The settled text result is capped at 1000000 UTF-8 bytes.';
+const fetchSaveHelp =
+  'Use save_as only when both webfetch and write grant the destination, checked before HTTP and freshly at save. A successful text save returns a write receipt instead of a head. Use admitted project-relative, project:/// or system:/// files with both workspace grants; work:/// is read-only evidence. For records both grants must match scope and name: current record:///<name>?card=<cardId> only, never &v=N.';
+const cardFetchHelp =
+  'With both workspace grants and an active named caller bound to its own card, use canonical cardwork:///<cardId>/public/<path>, cardwork:///<cardId>/repos/<checkout>/<path> or tmp:///<cardId>/<path> for a valid own or peer card here. Encode cardwork segments with uppercase UTF-8 percent escapes outside URI unreserved characters; no queries, fragments or symlinks. Own public or tmp saves can establish the work root; peers require an existing ordinary work root, below which missing area and nested parents can be created. repos always requires an existing ordinary named checkout. Reuse the whole cardwork saved_as or write.data.target URL, never a preview or slice.';
+const globalFetchHelp =
+  'Global saves cannot target tmp:/// or cardwork:///.';
+
+export const webToolBinders = (scope: 'card' | 'global'): readonly ToolBinder<WebProviderContext, any>[] =>
+  Object.freeze([
+    defineToolBinder({
+      name: 'websearch',
+      description:
+        'Search the public web for documentation and data sources. Results omit destinations whose URLs contain a username or password.',
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => websearchSchema,
+      executor: (ctx, args, signal, invocation) =>
+        executeToolAction('none', () =>
+          websearchCore(
+            args,
+            signal,
+            invocation?.kind === 'llm' ? invocation.waits.waitExternal : undefined,
+            {
+              emitter: ctx.outboundHttp,
+              source:
+                invocation?.kind === 'llm'
+                  ? projectOutboundSource(invocation.sessionId, invocation.sourceInputId)
+                  : undefined,
+              purpose: 'websearch',
+            },
+          ),
+        ),
+    }),
+    defineToolBinder({
+      name: 'webfetch',
+      description: [fetchHelp, fetchTextHelp, fetchSaveHelp, scope === 'card' ? cardFetchHelp : globalFetchHelp].join('\n\n'),
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => webfetchSchema,
+      executor: (ctx, args, signal, invocation) =>
+        executeToolAction('none', async () => {
+          const observation: WebHttpObservation = {
             emitter: ctx.outboundHttp,
             source:
               invocation?.kind === 'llm'
                 ? projectOutboundSource(invocation.sessionId, invocation.sourceInputId)
                 : undefined,
-            purpose: 'websearch',
-          },
-        ),
-      ),
-  }),
-  defineToolBinder({
-    name: 'webfetch',
-    description:
-      'Fetch a public HTTP(S) URL with bounded size and private-network protections. Returned URL metadata hides userinfo and query values and drops the fragment. No-save fetch needs no destination grant. Use metadata_only without save_as. A successful no-save text result always includes head. fetched_text_utf8_bytes counts UTF-8 bytes in the full retained normalized text; head_utf8_bytes counts UTF-8 bytes in the returned inline head. head_complete means the whole retained text fits inline; fetch_truncated separately means the fetch was cut short. When head_complete is false, read content_url for the full retained text, not the remote remainder. The complete settled text result is capped at 1,000,000 UTF-8 bytes. A binary result reports size, not a body or save receipt. Using save_as requires both selected Webfetch and write grants before the HTTP request and again at save time, with fresh destination admission. A successful text save returns a write receipt, not an inline head. Record saves require record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. For card work use an exact canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> URL, or tmp:///<cardId>/<path> with a valid target card ID. These destinations require an active named caller bound to its own card and workspace grants for both tools; the target can be that card or another card in the same project. An own-card public or tmp save can establish the work root. A peer public or tmp save requires an existing ordinary target work root and can create missing area and nested parents below it. A repos save requires an existing ordinary named checkout, even on the calling card. Reuse the whole saved_as or write.data.target URL from a successful cardwork save, not a preview or slice. work:/// is read-only evidence, not a save destination.',
-    resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-    inputSchema: () => webfetchSchema,
-    executor: (ctx, args, signal, invocation) =>
-      executeToolAction('none', async () => {
-        const observation: WebHttpObservation = {
-          emitter: ctx.outboundHttp,
-          source:
-            invocation?.kind === 'llm'
-              ? projectOutboundSource(invocation.sessionId, invocation.sourceInputId)
-              : undefined,
-          purpose: 'webfetch',
-        };
-        const analyst = ctx.analystToolContext;
-        if (!analyst || !args.save_as?.startsWith('record:///'))
-          return webfetchCore(
-            ctx,
-            args,
-            signal,
-            invocation?.kind === 'llm' ? invocation.waits.waitExternal : undefined,
-            observation,
-          );
-        const preparedContext: ToolContext = {
-          ...analyst,
-          analystPreparation: {
-            records: analyst.analystMutations!.recordMutations,
-            web: {
-              fetchText: (input) => {
-                const pending = fetchAnalystRecord(input, signal, observation);
-                return invocation?.kind === 'llm'
-                  ? invocation.waits.waitExternal(pending)
-                  : pending;
+            purpose: 'webfetch',
+          };
+          const analyst = ctx.analystToolContext;
+          if (!analyst || !args.save_as?.startsWith('record:///'))
+            return webfetchCore(
+              ctx,
+              args,
+              signal,
+              invocation?.kind === 'llm' ? invocation.waits.waitExternal : undefined,
+              observation,
+            );
+          const preparedContext: ToolContext = {
+            ...analyst,
+            analystPreparation: {
+              records: analyst.analystMutations!.recordMutations,
+              web: {
+                fetchText: (input) => {
+                  const pending = fetchAnalystRecord(input, signal, observation);
+                  return invocation?.kind === 'llm'
+                    ? invocation.waits.waitExternal(pending)
+                    : pending;
+                },
               },
             },
-          },
-        };
-        return runAuditedAnalystTool(
-          preparedContext,
-          {
-            url: args.url,
-            read_mode: args.read_mode,
-            max_bytes: args.max_bytes,
-            save_as: args.save_as,
-          },
-          {
-            action: 'record.write',
-            safety_class: 'low',
-            target_kind: 'card',
-            getTargetId: (input) => input.save_as,
-            lifecycle: {
-              kind: 'intervention_ready',
-              timing: 'before_pre_network_admission_and_immediate_before_mutation',
+          };
+          return runAuditedAnalystTool(
+            preparedContext,
+            {
+              url: args.url,
+              read_mode: args.read_mode,
+              max_bytes: args.max_bytes,
+              save_as: args.save_as,
             },
-            admitBeforePrepare: admitAnalystRecordWebfetch,
-            prepare: prepareAnalystRecordWebfetch,
-            mutate: (prepared, input, mutation) => {
-              const outcome = mutation.services.recordMutations.write(
-                input.save_as,
-                prepared.content,
-                ['write', 'webfetch'],
-              );
-              if (outcome.kind === 'denied' || !outcome.success) return outcome;
-              const result = RecordMutationSuccessSchema.parse({
-                kind: 'applied',
-                data: outcome.data,
-              });
-              return {
-                kind: 'returned',
-                success: true,
-                record_observations: outcome.record_observations,
-                data: WebfetchDataSchema.parse({
-                  ...prepared.metadata,
-                  saved_as: result.data.current_url,
-                  write: { kind: 'record', data: result.data },
-                  bytes: Buffer.byteLength(prepared.content, 'utf8'),
-                }),
-              };
+            {
+              action: 'record.write',
+              safety_class: 'low',
+              target_kind: 'card',
+              getTargetId: (input) => input.save_as,
+              lifecycle: {
+                kind: 'intervention_ready',
+                timing: 'before_pre_network_admission_and_immediate_before_mutation',
+              },
+              admitBeforePrepare: admitAnalystRecordWebfetch,
+              prepare: prepareAnalystRecordWebfetch,
+              mutate: (prepared, input, mutation) => {
+                const outcome = mutation.services.recordMutations.write(
+                  input.save_as,
+                  prepared.content,
+                  ['write', 'webfetch'],
+                );
+                if (outcome.kind === 'denied' || !outcome.success) return outcome;
+                const result = RecordMutationSuccessSchema.parse({
+                  kind: 'applied',
+                  data: outcome.data,
+                });
+                return {
+                  kind: 'returned',
+                  success: true,
+                  record_observations: outcome.record_observations,
+                  data: WebfetchDataSchema.parse({
+                    ...prepared.metadata,
+                    saved_as: result.data.current_url,
+                    write: { kind: 'record', data: result.data },
+                    bytes: Buffer.byteLength(prepared.content, 'utf8'),
+                  }),
+                };
+              },
             },
-          },
-          signal,
-        ).then((executed) => executed.providerOutcome);
-      }),
-  }),
-]);
+            signal,
+          ).then((executed) => executed.providerOutcome);
+        }),
+    }),
+  ]);
 import { toolRecordSucceeded } from '../contracts/index.js';

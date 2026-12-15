@@ -676,7 +676,7 @@ it('reopens two-count Webfetch history for primary and summarizer composition', 
   try {
     initProjectTree(projectRoot);
     const surface = buildInvocationSurfaceFixture('analyst', [
-      bindToolProvider('web', webToolBinders, { projectRoot, agentName: 'analyst' }),
+      bindToolProvider('web', webToolBinders('global'), { projectRoot, agentName: 'analyst' }),
     ]);
     const tool = surface.tools.get(toolName)!;
     const resultPolicy = compileInvocationToolContract(llmToolDefinition(tool), tool.resultPolicyTemplate);
@@ -729,7 +729,7 @@ describe('primary process-result projection', () => {
       initProjectTree(projectRoot);
       const processes = createTestProcessRunner(projectRoot);
       const surface = buildInvocationSurfaceFixture('analyst', [
-        bindToolProvider('process', processToolBinders, {
+        bindToolProvider('process', processToolBinders('global'), {
           projectRoot, processRunner: processes.processRunner,
           directScope: createTestDirectProcessScope(processes, 'operator_session'),
           category: 'operator_session', ownerId: sessionId, ownerKind: 'operator',

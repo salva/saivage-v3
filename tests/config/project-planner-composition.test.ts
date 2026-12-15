@@ -1,3 +1,4 @@
+import { searchOffers } from '../helpers/workspace-offers.js';
 import type { ProviderTurnCompletion, ToolDefinition } from '../../src/contracts/index.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { decodeTransition, isTransitionRow, transitionText } from '../helpers/transition-presentation.js';
@@ -214,6 +215,7 @@ describe('shipped project Planner semantic composition', () => {
     let phase = 'initial';
     let selectedNodeId = 'plan';
     let entryMutations: ToolDefinition[];
+    let initialSearch: ToolDefinition[];
     const direction = 'Plan the bounded goal.';
     const stoppedGoal = profile === 'classic-typed' && cardType === 'goal' ? {
       brief: [
@@ -249,6 +251,9 @@ describe('shipped project Planner semantic composition', () => {
         expect(input.tools.find(tool => tool.function.name === 'emit_result'))
           .toEqual(nodeResultToolDefinition(process, `node:${selectedNodeId}`));
         const messages = input.providerConversation.messages;
+        const offers = searchOffers('card', input.tools, messages);
+        if (calls === 1) initialSearch = structuredClone(offers);
+        else expect(offers).toEqual(initialSearch);
         if (phase === 'stopped-reentry')
           expect(messages.some(message => message.content === routePrompt(process, 'entry:STOPPED', 'entry:route'))).toBe(true);
         if (cardType === 'goal') {

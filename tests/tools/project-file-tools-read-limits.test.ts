@@ -510,6 +510,36 @@ describe('project file tool read limits', () => {
     });
   }));
 
+  it.each(['global', 'card'] as const)('continues %s tmp searches and ranges with known URLs, not private displays', async scope => withTempProject(async projectRoot => {
+    const caller = scope === 'card' ? ctx(projectRoot) : {
+      projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+      authority: testWorkspaceAuthority(null), agentName: 'analyst' as const,
+    };
+    const directory = 'tmp:///card-a/search';
+    const path = `${directory}/known%3F%23.txt`;
+    const display = '.saivage/work/cards/card-a/tmp/search/known?#.txt';
+    mkdirSync(join(projectRoot, '.saivage/work/cards/card-a/tmp/search'), { recursive: true });
+    const text = `needle ${'λ'.repeat(250)}`;
+    writeFileSync(join(projectRoot, display), `before\n${text}\nafter`);
+    expect(await globProject(caller, { directory, pattern: '*.txt' }))
+      .toMatchObject({ matches: { items: [display] } });
+    const grep = (path: string) => grepProject(caller, { path, pattern: 'needle' }) as Promise<{ matches: { items: GrepMatch[] } }>;
+    const walked = await grep(directory);
+    expect(walked.matches.items).toEqual([{ path: display, line: 2, preview: text }]);
+    expect(await grep(path)).toEqual(walked);
+    const hit = walked.matches.items[0]!;
+    const position = range(hit.line - 1, hit.line + 1);
+    await expect(readProject(caller, { path: hit.path, position })).rejects.toThrow(/blocked/);
+    const first = await readProject(caller, { path, position, response_bytes: 512 }) as ReadLines;
+    expect(first).toMatchObject({ path: display, lines: {
+      total: 3, items: [{ line: 1, text: 'before' }], next: { item_index: 1, item_byte_offset: 0 },
+    } });
+    expect(await readProject(caller, { path, position: { ...position, page: first.lines.next! }, response_bytes: 1024 }))
+      .toMatchObject({ path: display, lines: {
+        position: first.lines.next, next: null, items: [{ line: 2, text }, { line: 3, text: 'after' }],
+      } });
+  }));
+
   it('searches project, tmp, work, system, and effective declared-record scopes through the same page contract', async () => withTempProject(async (projectRoot) => {
     initProjectTree(projectRoot);
     const cardId = 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa';

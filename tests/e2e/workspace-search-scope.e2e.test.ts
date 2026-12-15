@@ -1,8 +1,10 @@
+import { searchOffers } from '../helpers/workspace-offers.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { ToolDefinition } from '../../src/contracts/index.js';
 import type { App } from '../../src/boot/app.js';
 import { parseToolCallMessageForModel } from '../../src/contracts/index.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
@@ -40,12 +42,16 @@ describe('workspace search scope production composition', () => {
     let request: { path: string; position: { kind: 'lines'; start_line: number; end_line: number } } | undefined;
     let next: { item_index: number; item_byte_offset: number } | undefined;
     const readEvidence: string[] = [];
+    let initialSearch: ToolDefinition[];
     let calls = 0;
     let fixtureFailure: Error | null = null;
     const provider = createServer(async (incoming, response) => {
       try {
         const body = await readJsonRequest(incoming) as ChatCompletionRequest;
         calls += 1;
+        const offers = searchOffers('global', body.tools as ToolDefinition[], body.messages);
+        if (calls === 1) initialSearch = offers;
+        else expect(offers).toEqual(initialSearch);
         if (calls === 1) {
           sendToolCall(response, 'grep-for-range', 'grep', { path: `project:///${directory}`, pattern: 'range-hit-marker' });
           return;

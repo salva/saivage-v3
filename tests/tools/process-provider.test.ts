@@ -17,11 +17,11 @@ import { buildScopedPathUrl, PublicationOutcomeUnknownError } from '../../src/co
 import { invokeToolForLlm } from '../../src/tools/invocation.js';
 
 function executorProvider(root: string, processes: TestProcessRunnerComposition, ownerId = 'activation-1') {
-  return bindToolProvider('process', processToolBinders, { projectRoot: root, processRunner: processes.processRunner, directScope: processes.processRunner.createDirectScope(processes.runtimeProcessRootScope, `test:${ownerId}`, 'runtime_card'), category: 'runtime_card', ownerId, cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', ownerKind: 'agent' });
+  return bindToolProvider('process', processToolBinders('card'), { projectRoot: root, processRunner: processes.processRunner, directScope: processes.processRunner.createDirectScope(processes.runtimeProcessRootScope, `test:${ownerId}`, 'runtime_card'), category: 'runtime_card', ownerId, cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', ownerKind: 'agent' });
 }
 
 function analystProvider(root: string, processes: TestProcessRunnerComposition) {
-  return bindToolProvider('process', processToolBinders, { projectRoot: root, processRunner: processes.processRunner, directScope: processes.processRunner.createDirectScope(processes.analystProcessRootScope, 'test:analyst', 'operator_session'), category: 'operator_session', ownerId: 'agent:analyst:global', ownerKind: 'operator' });
+  return bindToolProvider('process', processToolBinders('global'), { projectRoot: root, processRunner: processes.processRunner, directScope: processes.processRunner.createDirectScope(processes.analystProcessRootScope, 'test:analyst', 'operator_session'), category: 'operator_session', ownerId: 'agent:analyst:global', ownerKind: 'operator' });
 }
 
 function expectUnifiedProcessResult(data: unknown, processId?: string): void {
@@ -601,7 +601,7 @@ describe('process provider', () => {
     const processRunner = createTestProcessRunner(root);
     const spawn = jest.spyOn(processRunner.processRunner, 'spawn');
     const directScope = processRunner.processRunner.createDirectScope(processRunner.runtimeProcessRootScope, 'test:cwd', 'runtime_card');
-    const surface = buildInvocationSurfaceFixture('executor', [bindToolProvider('process', processToolBinders, { projectRoot: root, processRunner: processRunner.processRunner, directScope, category: 'runtime_card', ownerId: 'activation-1', cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', ownerKind: 'agent' })]);
+    const surface = buildInvocationSurfaceFixture('executor', [bindToolProvider('process', processToolBinders('card'), { projectRoot: root, processRunner: processRunner.processRunner, directScope, category: 'runtime_card', ownerId: 'activation-1', cardId: 'card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', ownerKind: 'agent' })]);
     const cases = [
       [undefined, root],
       ['', root],

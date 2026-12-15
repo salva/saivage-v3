@@ -15,7 +15,11 @@ import {
   BoundAgentToolSet,
   buildRuntimeToolCatalog,
   resolveRuntimeTool,
+  surfaceToolContracts,
+  type RuntimeToolBindingContext,
 } from '../../src/tools/runtime-tool-catalog.js';
+import { serializeToolsForChat, serializeToolsForCodex } from '../../src/agents/tool-definition-serializer.js';
+import { expectWorkspaceOffer } from '../helpers/workspace-offers.js';
 import {
   cleanupInvocationSurface,
   executeToolAction,
@@ -266,6 +270,72 @@ const withWorkspaceResolver = (tools: readonly string[]) =>
   tools.flatMap(tool => tool === 'read' ? [tool, 'resolve_workspace_url'] : [tool]);
 
 describe('named-agent inventories and composition', () => {
+  it.each(['card', 'global'] as const)('keeps %s offers independent of sibling selection and binds only the selected grants', scope => {
+    const common = {
+      projectRoot: '/synthetic', selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+      store: {} as never, processRunner: {} as never, processScope: {} as never,
+      processOwnerId: 'offline', mcpToolInvocation: unusedMcpToolInvocation, cardTypeVocabulary: [],
+    };
+    const runtime: RuntimeToolBindingContext = scope === 'card' ? {
+      ...common, scope, agentName: 'executor', cardId: 'project', sessionId: 'agent:executor:project',
+      parentControl: unusedParentControl, recordMutations: UNUSED_CARD_RECORD_MUTATIONS,
+      childCreationTypes: new Set<string>(), childActivationTypes: new Set<string>(),
+      notifyCard: () => { throw new Error('unexpected notification'); },
+    } : {
+      ...common, scope, agentName: 'analyst', analystToolContext: {} as ToolContext,
+    };
+    const bind = (references: ReturnType<typeof resolveRuntimeTool>[]) =>
+      new BoundAgentToolSet(references).bind(runtime);
+    const workspace = { kind: 'workspace' } as const;
+    const records = { kind: 'record' as const, scopes: ['all' as const], patterns: ['brief.md'] };
+    const trio = ['read', 'glob', 'grep'];
+    const refs = [
+      ...trio.map(name => resolveRuntimeTool(scope, name, [workspace, records])),
+      resolveRuntimeTool(scope, 'run_command'),
+      resolveRuntimeTool(scope, 'webfetch', [workspace]),
+      resolveRuntimeTool(scope, 'view_image', [workspace]),
+      ...['write', 'edit'].map(name => resolveRuntimeTool(scope, name, [workspace, records])),
+    ];
+    const combined = bind(refs);
+    const tools = surfaceToolDefinitions(combined);
+    const contracts = surfaceToolContracts(combined);
+    expect(contracts.map(contract => contract.providerDefinition)).toEqual(tools);
+    expect(contracts.map(contract => contract.resultPolicyTemplate)).toEqual(refs.map(ref => ref.resultPolicyTemplate));
+    expect(serializeToolsForChat(tools)).toEqual(tools);
+    expect(serializeToolsForCodex(tools)).toEqual(tools.map(tool => ({ type: 'function', ...tool.function })));
+    for (const [index, ref] of refs.entries()) {
+      const single = bind([ref]);
+      expect(surfaceToolDefinitions(single)).toEqual([tools[index]]);
+      expect(surfaceToolContracts(single)).toEqual([contracts[index]]);
+      if (!trio.includes(ref.name)) continue;
+      const offer = tools[index]!.function;
+      expectWorkspaceOffer(scope, offer);
+      expect(offer.description).toBe(`${ref.description} Direct objects: workspace; records all brief.md.`);
+      for (const [grant, suffix] of [[workspace, 'workspace'], [records, 'records all brief.md']] as const) {
+        const restricted = bind([resolveRuntimeTool(scope, ref.name, [grant])]);
+        expect(surfaceToolDefinitions(restricted)[0]!.function).toEqual({
+          ...offer, description: `${ref.description} Direct objects: ${suffix}.`,
+        });
+      }
+    }
+    const help = (name: string) => combined.tools.get(name)!.description;
+    expect(help('run_command')).toContain('not command lifetime');
+    expect(help('run_command')).toContain(scope === 'card' ? 'SAIVAGE_CARD_SHELL_ROOT exactly equals SAIVAGE_CARD_PUBLIC_ROOT' : 'no card workspace variables');
+    expect(help('webfetch')).toContain('both webfetch and write grant the destination');
+    expect(help('webfetch')).toContain(scope === 'card' ? 'existing ordinary named checkout' : 'cannot target tmp:/// or cardwork:///');
+    const fetch = resolveRuntimeTool(scope, 'webfetch');
+    const noSave = bind([fetch]);
+    expect(noSave.tools.get('webfetch')!.description).toBe(`${fetch.description} Direct objects: no save destination.`);
+    if (scope === 'global') {
+      expect(help('view_image')).toContain('neither tmp:/// nor cardwork:///');
+      for (const name of ['write', 'edit']) {
+        expect(help(name)).toContain('not tmp:///, cardwork:/// or read-only work:///');
+        expect(help(name)).toContain('an open workflow draft conflicts');
+      }
+    }
+    expect(surfaceToolDefinitions(bind(refs))).toEqual(tools);
+  });
+
   it.each(['analyst', 'oversight'] as const)('delivers the actual bound %s session navigation and result through offline provider requests with its selected role', async (agentName) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-diagnostic-composition-'));
     roots.push(projectRoot);

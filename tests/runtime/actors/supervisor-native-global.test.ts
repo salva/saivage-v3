@@ -153,7 +153,7 @@ test.each([true, false])('starting/paused/held final destinations and deferred w
   const f = fixture(on); await f.supervisor.start();
   const fetched = deferred<Response>(), fetchEntered = deferred<void>();
   jest.spyOn(globalThis, 'fetch').mockImplementation(() => { fetchEntered.resolve(); return fetched.promise; });
-  const surface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('web', webToolBinders, f.context)]);
+  const surface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('web', webToolBinders('global'), f.context)]);
   const pending = invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', save_as: 'newdir/fetched.txt' });
   await fetchEntered.promise;
   const launched = f.supervisor.startProject();

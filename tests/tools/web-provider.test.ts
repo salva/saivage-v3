@@ -34,7 +34,7 @@ function recordBindings(cards: CardService, cardId:string) {
   }};
 }
 
-const bindWeb = (context: WebProviderContext) => bindToolProvider('web', webToolBinders, { authority: testWorkspaceAuthority(context.cardId ?? null), ...context });
+const bindWeb = (context: WebProviderContext) => bindToolProvider('web', webToolBinders(context.cardId ? 'card' : 'global'), { authority: testWorkspaceAuthority(context.cardId ?? null), ...context });
 const bindWorkspace = (context: WorkspaceProviderContext) => bindToolProvider('workspace', workspaceToolBinders, { authority: testWorkspaceAuthority(context.cardId ?? null), ...context, selectedConfigPath: TEST_SELECTED_CONFIG_PATH });
 
 describe('WebProvider', () => {

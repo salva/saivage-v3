@@ -121,12 +121,15 @@ describe('workspace direct-object consumption and effects', () => {
     expect(readdirSync(cardPublicWorkRoot(root, author.id))).toEqual(['change?.patch']);
     expect(existsSync(cardWorkRoot(root, verifier.id))).toBe(false);
 
-    const position = { kind: 'lines', start_line: 5, end_line: 5 };
-    expect(await verify('read', { path: target, position })).toMatchObject({ success: true, data: { path: target, lines: { items: [{ line: 5, text: '+after' }] } } });
+    const grep = await verify('grep', { path: area, pattern: 'after' });
+    if (!grep.success) throw new Error(grep.error);
+    const hit = (grep.data as { matches: { items: { path: string; line: number }[] } }).matches.items[0]!;
+    expect(hit).toEqual({ path: target, line: 5, preview: '+after' });
+    const position = { kind: 'lines', start_line: hit.line, end_line: hit.line };
+    expect(await verify('read', { path: hit.path, position })).toMatchObject({ success: true, data: { path: target, lines: { items: [{ line: 5, text: '+after' }] } } });
     expect(await verify('read', { path: target, metadata_only: true })).toMatchObject({ success: true, data: { path: { content: target }, is_directory: false, size: Buffer.byteLength(patch) } });
     expect(await verify('read', { path: area })).toMatchObject({ success: true, data: { path: area, entries: { items: [{ name: 'change?.patch', type: 'file' }] } } });
     expect(await verify('glob', { directory: area, pattern: '*.patch' })).toMatchObject({ success: true, data: { matches: { items: [target] } } });
-    expect(await verify('grep', { path: area, pattern: 'after' })).toMatchObject({ success: true, data: { matches: { items: [{ path: target, preview: '+after' }] } } });
     await expect(readProject(cardWorkspace(root, verifier.id), { path: target })).resolves.toMatchObject({ record_observations: [] });
 
     const other = fixture();
@@ -393,7 +396,7 @@ describe('workspace direct-object consumption and effects', () => {
       ...(write ? [resolveRuntimeTool('global', 'write', [{ kind: 'workspace' }])] : []),
     ] });
     const invoke = (bound: DirectObjectAuthority, save_as?: string) => {
-      const surface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('web', webToolBinders, { projectRoot: root, agentName: 'analyst', authority: bound })]);
+      const surface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('web', webToolBinders('global'), { projectRoot: root, agentName: 'analyst', authority: bound })]);
       return invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34/', ...(save_as ? { save_as } : {}) });
     };
     for (const [web, write] of [[false, true], [true, false]]) {

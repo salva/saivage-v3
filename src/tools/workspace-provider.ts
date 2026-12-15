@@ -124,26 +124,40 @@ async function runWorkspaceMutation(
 }
 
 const collectionHelp =
-  'Collection pages are {total,position,returned,next,items}. Copy a non-null page next exactly into position with the same query and stable input; offsets are decoded UTF-8 byte boundaries in the complete outbound-projected canonical JSON item. An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes} with lowercase-hex content_hex: hex-decode it, concatenate decoded bytes by item/offset, UTF-8 decode, then JSON-parse. Do not use a final slice end as a position independently.';
-const readAddressHelp =
-  "Native relative paths default to the project root; native absolute paths may name admitted files outside it. Protected source and namespace restrictions apply to direct paths and to resolved targets where links are allowed. project:/// stays contained. Use record:///, tmp:///, read-only work:/// evidence or system:/// according to its resource contract, rather than generic .saivage paths. For text reads and searches, tmp:/// requires a named agent and the selected workspace grant, not a card binding. To use cardwork, you must be an active named agent bound to your own card with this tool's selected workspace grant. Use canonical cardwork:///<cardId>/public/<path> or cardwork:///<cardId>/repos/<checkout>/<path> for your own or another card's work in the same project. For an area root use cardwork:///<cardId>/public or cardwork:///<cardId>/repos without a trailing slash. Cardwork rejects symlinks in every component, including the named root. Encode each segment as UTF-8 with uppercase percent escapes outside the URI unreserved set (for example, ? as %3F and * as %2A), with no query or fragment. Reuse whole addresses, not entry names or result fragments.";
-const readDescription = `Read a file or directory with a byte-bounded response. ${readAddressHelp}
-
-To read around a grep hit in an admitted ordinary text file, reuse the hit's whole path as path and use its line number to choose position {kind:"lines",start_line,end_line}. Both endpoints are required, inclusive, 1-based positive safe integers; end_line must be at least start_line. Use auto or text mode. Line ranges do not apply to records, directory listings, or metadata_only.
-
-Omit position.page on the first call. The result is {path,lines}; lines.total counts existing lines in the selected interval, not the whole file. Whole items are {line,text} with absolute source line numbers. A range starting past EOF returns an empty terminal page. For a non-null lines.next, copy it unchanged into position.page and keep the same path and endpoints. Its item_index is zero-based within the selected interval, not a source line number. Stop when lines.next is null.
-
-File and record text outside line-range mode, and metadata_only path slices even for directories, use plaintext UTF-8 TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes}. To continue a text slice, use position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes. Directory and record:/// listings return collection pages {total,position,returned,next,items}, as does lines. To continue a listing, copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection".
-
-For either collection, item_byte_offset addresses UTF-8 bytes in the complete outbound-projected canonical JSON item, not raw file bytes, line text alone, or hex characters. An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}: hex-decode content_hex, concatenate decoded bytes by item and offset, then UTF-8 decode and JSON-parse the complete item. A terminal page can contain the last fragment of an item. Use the page's next, not a slice endpoint, to continue. Continue over stable input: each call observes current input, not a snapshot. If the input changes, request a fresh selection rather than joining old and new slices.
-
-Raw file content is refused for the selected configuration and reserved publication-shaped file names, including through admitted aliases. This content rule does not itself bar metadata_only or directory listings. metadata_only returns bounded scalars and sliced path text; for an ordinary cardwork read reuse the complete path field, not the metadata slice. Files above 10 MiB do not return inline content even for a narrow line range; try metadata_only or grep on admitted text. Direct reads and directory listings do not load the project search policy. Read .saivage-search-ignore at its exact path if admitted. Explicit ordinary build/dependency files are readable; directory listings omit traversal-excluded entries.`;
+  'Pages are {total,position,returned,next,items}. An oversized item can span pages, including the terminal page, as JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}. Decode lowercase hex, join bytes per item in offset order, then UTF-8 decode and JSON-parse. Continue by page next, never a fragment endpoint; null ends the collection. Keep the query and input stable; calls are fresh, not snapshots. Restart on change.';
+const addressHelp =
+  'Within this tool’s grants, use logical records by scope and name, or workspace paths. Native names are literal: relative to the project (no parent segments) or absolute, even outside it. project:/// stays contained; system:/// starts at filesystem root. Escape filesystem URL segments once; no query or fragment. Protected sources and generic .saivage paths are blocked by name and resolved identity. work:/// is read-only evidence.';
+const tmpHelp =
+  'Named agents with workspace access can use tmp:///<cardId>/<path> for text without a card binding. Even complete .saivage/work/cards/<id>/tmp/… displays are not reusable paths. Continue with the original tmp URL. For a file use its known URL or append independently known exact child segments, encoded once, to the scoped directory; never reconstruct from displays or guess.';
+const cardAddressHelp =
+  'Cardwork requires an active named agent bound to its own card and workspace access. For your card or a peer here use cardwork:///<cardId>/public or cardwork:///<cardId>/repos, no trailing slash; append /<path> under public or /<checkout> and optional /<path> under repos. Use uppercase UTF-8 percent escapes outside URI unreserved characters per segment. No symlinks in any component, including the root.';
+const globalAddressHelp =
+  'No cardwork:/// access: focus or a target ID supplies no caller card.';
+const addressReuseHelp =
+  'Reuse only whole admitted addresses, not entry names, previews or fragments.';
+const readHelp =
+  'Read text, list a directory or inspect metadata. For effective current content use record:///<name>?card=<cardId>; append &v=N for accepted version N. List declared records at record:///<cardId>.\n\n' +
+  'Ordinary file content excludes binary files and files over 10 MiB, even for ranges. Selected configuration and reserved publication-shaped files refuse raw reads through aliases too; that rule alone permits metadata_only and listings. Explicit ordinary build/dependency files are readable; listings skip dependency/build/cache and .git entries. No .saivage-search-ignore policy applies.\n\n' +
+  'Start without position for file or record content, metadata_only (scalars and sliced path, even for directories), or listings. Continue plaintext TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes} with position {kind:"text",byte_offset:next_offset_bytes}. Stop content at next_offset_bytes == total_bytes. Metadata paths have no path total: ignore size and total_bytes; stop at an empty slice if the budget could fit another character. On zero progress never repeat unchanged: if completion is uncertain, increase response_bytes within limits or report it unresolved.\n\n' +
+  'For entries or records pages copy next into position adding kind:"collection". Listing item_index is zero-based; item_byte_offset is a UTF-8 boundary in the complete outbound-projected canonical JSON item.\n\n' +
+  'For an ordinary auto/text file only, not metadata, select position {kind:"lines",start_line,end_line} around a grep hit’s line using the complete admitted file address. Endpoints are inclusive 1-based positive safe integers, end_line >= start_line. Omit position.page initially. In {path,lines}, lines.total counts existing lines in the interval; item_index starts at zero there, but {line,text} uses absolute line numbers. Starting past EOF gives an empty terminal page. Copy non-null lines.next unchanged into position.page with the same input path and endpoints.';
+const searchHelp =
+  'Each call scans all eligible candidates afresh, depth-first in string order, counts exact matches and packs a contiguous max_results window within response_bytes (default 32768), without a result artifact. Copy matches.next unchanged into position. record:///<cardId> searches effective current declared records only, returning record URLs. work:/// covers supported process, stash and work paths. Native results are project-relative inside the project, absolute outside.\n\n' +
+  'Recursion skips dependency/build/cache and .git directories and never follows encountered directory links. Explicit link roots resolve where allowed. Only project:/// and native directory searches resolving inside the project apply .saivage-search-ignore: literal project-root-relative exclusions, no Git inference. Invalid or refused policy sources fail the search, including selected configuration or reserved publication-shaped file aliases. Explicit files, external native and system:/// searches bypass that policy. Never hide required source, evidence or failed checks.';
+const globHelp =
+  'Find file names, not content. Match pattern against names relative to directory or displayed paths. Raw-content restrictions alone do not exclude names.';
+const cardGlobHelp =
+  'For cardwork put the exact URL in directory and wildcards only in the relative pattern. Discovery skips all symlinks.';
+const grepHelp =
+  'Search text, including large files, with a JavaScript regex in pattern. Use an exact file or directory path (default project root); include is a filename glob. After include filtering, a direct file match refuses protected raw content (selected configuration or reserved publication-shaped files, including aliases). Recursion omits those files without reading them, not directories.\n\n' +
+  'Hits are {path,line,preview}. Only the first 2000 characters per line are searched; content_truncated flags unsearched suffixes, not preview clipping (500 characters) or page completion. With read access, use a whole admitted ordinary text file address and the hit line for a lines range.';
+const cardGrepHelp =
+  'For cardwork use the exact URL in path and a relative glob in include. Discovery skips all symlinks. A complete canonical cardwork hit path can be reused subject to read admission.';
 const recordMutationHelp =
-  "Record writes require record:///<name>?card=<card-id>, e.g. record:///status.md?card=project; &v=N is read-only. Selected scope and name grants apply together. Card-agent self writes leave drafts; eligible inactive nonself writes and Analyst writes directly accept. Another card's open draft conflicts.";
-const projectSearchScopeHelp =
-  'Recursive discovery skips dependency/build/cache and .git directories. Cardwork discovery skips all symlinks. Other discovery does not follow encountered directory symlinks; an explicit symlink root resolves where the scheme permits it. Native directory searches resolving inside the project and project:/// directory searches apply .saivage-search-ignore literal project-root-relative exclusions. External native and system:/// searches do not load it. A search that needs this policy fails if its source is refused, including when it is the selected configuration or resolves to a reserved publication-shaped file. Explicit file searches do not load that policy. No Git state is inferred. Do not exclude required source or evidence merely to shorten a search or conceal a failed check. External native results are absolute paths; project-native results are project-relative.';
-const globDescription = `Find file names in deterministic depth-first string-comparison order; glob matches names, not file contents. ${readAddressHelp} Patterns match relative to the selected root or the displayed path. For cardwork put the exact directory URL in directory and wildcards only in the separate relative pattern. Reuse a whole cardwork match as an address. Each call scans its full eligible name domain afresh, counts the exact total, retains the contiguous max_results window (default 200; 1..1000), and packs within response_bytes (default/maximum 32768; minimum 512) without writing a result artifact. ${projectSearchScopeHelp} record:///<cardId> searches only effective current declared records without namespace scans. work:/// traverses supported process, stash, and work paths read-only. ${collectionHelp}`;
-const grepDescription = `Stream-search text with a JavaScript regular expression in pattern, including files too large for inline read. For cardwork put the exact file or directory URL in path, and any relative filename glob in include. Reuse the whole cardwork path field of a match. ${readAddressHelp} After normal path and type dispatch and any include test, grep refuses a directly matched file whose raw content is unavailable (such as the selected configuration or a reserved publication-shaped file, including through admitted aliases). Recursive grep skips such file candidates and continues without scanning their bytes; a directory is not excluded by that file-content rule. Each call searches its full eligible domain afresh in deterministic depth-first string-comparison order, counts the exact total, retains the contiguous max_results window (default 200; 1..1000), and packs within response_bytes (default/maximum 32768; minimum 512) without writing a result artifact. ${projectSearchScopeHelp} ${collectionHelp} Search retains at most 2000 characters per line; content_truncated reports only that an eligible overlong suffix was not searched, not collection incompleteness. grep record:///<cardId> searches effective current declared records without namespace scans and returns record URLs as path. work:/// traverses supported process, stash, and work paths read-only.`;
+  'For records use record:///<name>?card=<cardId> within the same granted scope and name pattern; &v=N is read-only. Self writes leave drafts; eligible inactive nonself writes directly accept and conflict with an open draft.';
+const analystMutationHelp =
+  'Use admitted project-relative, project:/// or system:/// files with workspace access, not tmp:///, cardwork:/// or read-only work:///. For records match granted scope and name together and use current record:///<name>?card=<cardId>, never &v=N. Analyst changes directly accept; an open workflow draft conflicts.';
+
 type GlobalWorkspaceContext =
   | AnalystWorkspaceContext
   | Readonly<{
@@ -176,8 +190,14 @@ const observational = (action: () => Promise<ToolActionOutcome>) =>
   executeToolAction('observational_query', action);
 const operational = (action: () => Promise<ToolActionOutcome>) => executeToolAction('none', action);
 
-const imageDescription =
-  'With the selected workspace grant, inspect one explicitly named non-secret PNG/JPEG at a contained project path, project:/// URL or work:/// URL. For tmp:///<cardId>/<path>, you must also be an active named agent bound to your own card; use a valid target card ID, which need not be your own. cardwork:/// is not an image address. After address and grant checks, a reserved publication-shaped name is refused before filesystem access to the candidate, even if missing or a directory. Resolved reserved file names, selected configuration and other protected sources are refused before loading pixels. Use only images safe to send; do not submit credential or configuration screens. Returns a normalized PNG: internal LLM calls retain an immutable conversation selection; external calls receive PNG bytes without an internal transcript. Default longest side 1600; max_dimension integer 1..16384 or original overrides local resizing only. Orientation precedes aspect-preserving reduction; no upscaling or source edits. Provider detail is omitted (auto); local original does not force provider-original pixels. Source <=32 MiB/40 million pixels, single frame; selected PNG <=16 MiB. For illegible text, use a larger override or an admitted focused screenshot; do not infer unreadable text.';
+const imageHelp =
+  'With workspace access, inspect one explicitly named non-secret PNG/JPEG at a contained project path, project:/// or work:/// URL.';
+const cardImageHelp =
+  'For tmp:///<cardId>/<path> you must also be an active named agent bound to your own card; the valid target card ID may be another card’s. cardwork:/// is not an image address.';
+const globalImageHelp =
+  'Global image inspection accepts neither tmp:/// nor cardwork:///.';
+const imageResultHelp =
+  'After address and grant checks, a reserved publication-shaped name is refused before filesystem access, even if missing or a directory. Resolved reserved file names, selected configuration and other protected sources are refused before loading pixels. Send only safe images, never credential or configuration screens. Returns normalized PNG: internal calls retain an immutable conversation selection; external calls receive PNG bytes without an internal transcript. Default longest side 1600; max_dimension integer 1..16384 or original overrides local resizing only. Orientation precedes aspect-preserving reduction; no upscaling or source edits. Provider detail is omitted (auto); original does not force provider-original pixels. Source <=32 MiB/40 million pixels, single frame; selected PNG <=16 MiB. For illegible text use a larger override or admitted focused screenshot; do not infer unreadable text.';
 const primaryObservationPolicy = Object.freeze({
   ...OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   settledAudience: 'primary_and_summarizer' as const,
@@ -268,14 +288,14 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'view_image',
-      description: imageDescription,
+      description: [imageHelp, cardImageHelp, imageResultHelp].join(' '),
       resultPolicyTemplate: primaryObservationPolicy,
       inputSchema: () => viewImageInputSchema,
       executor: (ctx, args, signal) => viewImage(ctx, args, signal),
     }),
     defineToolBinder({
       name: 'read',
-      description: readDescription,
+      description: [readHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, collectionHelp].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => readWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceRead(ctx, args)),
@@ -298,14 +318,14 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'glob',
-      description: globDescription,
+      description: [globHelp, cardGlobHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => globWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceTool(() => globProject(ctx, args))),
     }),
     defineToolBinder({
       name: 'grep',
-      description: grepDescription,
+      description: [grepHelp, cardGrepHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => grepWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceTool(() => grepProject(ctx, args))),
@@ -326,21 +346,21 @@ export const patchToolBinders: readonly ToolBinder<WorkspaceProviderContext, any
 );
 const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'read',
-  description: readDescription,
+  description: [readHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, collectionHelp].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => readWorkspaceInputSchema,
   executor: (ctx, args) => observational(() => runWorkspaceRead(analystWorkspace(ctx), args)),
 });
 const globalImageBinder = defineToolBinder<typeof viewImageInputSchema, GlobalWorkspaceContext>({
   name: 'view_image',
-  description: imageDescription,
+  description: [imageHelp, globalImageHelp, imageResultHelp].join(' '),
   resultPolicyTemplate: primaryObservationPolicy,
   inputSchema: () => viewImageInputSchema,
   executor: (ctx, args, signal) => viewImage(analystWorkspace(ctx), args, signal),
 });
 const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'glob',
-  description: globDescription,
+  description: [globHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => globWorkspaceInputSchema,
   executor: (ctx, args) =>
@@ -348,7 +368,7 @@ const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, Globa
 });
 const globalGrepBinder = defineToolBinder<typeof grepWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'grep',
-  description: grepDescription,
+  description: [grepHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => grepWorkspaceInputSchema,
   executor: (ctx, args) =>
@@ -362,7 +382,7 @@ const analystWorkspaceMutationToolBinders: readonly ToolBinder<AnalystWorkspaceC
   Object.freeze([
     defineToolBinder({
       name: 'write',
-      description: `Create or replace a project, record, tmp, or system file within selected direct-object grants. ${recordMutationHelp}`,
+      description: `Create or replace a file or record. ${analystMutationHelp}`,
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => writeWorkspaceInputSchema,
       executor: (ctx, args, signal) =>
@@ -391,7 +411,7 @@ const analystWorkspaceMutationToolBinders: readonly ToolBinder<AnalystWorkspaceC
     }),
     defineToolBinder({
       name: 'edit',
-      description: `Replace exact text in a project, record, tmp, or system file within selected direct-object grants. Editing an existing file requires reading its content; selected configuration and reserved publication-shaped files are refused before that read, including through admitted aliases. ${recordMutationHelp}`,
+      description: `Replace exact text in an existing file or record. Editing reads existing content; selected configuration and reserved publication-shaped files are refused before that read, including through admitted aliases. ${analystMutationHelp}`,
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => editWorkspaceInputSchema,
       executor: (ctx, args, signal) =>

@@ -1,3 +1,4 @@
+import { searchOffers } from '../helpers/workspace-offers.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../src/retrieval/index.js';
@@ -119,6 +120,7 @@ describe('Analyst project context', () => {
       currentProcessPosition: () => null,
     });
     let calls = 0;
+    let initialSearch: ReturnType<typeof searchOffers>;
     let compactions = 0;
     const captureCompaction = profile === 'classic' && !restartAvailable;
     const provider = scriptedAdmissionProvider(async (input) => {
@@ -128,6 +130,9 @@ describe('Analyst project context', () => {
       });
       expect(input.systemPrompt).toBe(expectedRole);
       expect(input.tools).toEqual(surfaceToolDefinitions(surface));
+      const offers = searchOffers('global', input.tools, input.providerConversation.messages);
+      if (calls === 1) initialSearch = structuredClone(offers);
+      else expect(offers).toEqual(initialSearch);
       expect(input.tools.map((tool) => tool.function.name)).toEqual(
         workflows.analyst.tools.map((tool) => tool.name),
       );

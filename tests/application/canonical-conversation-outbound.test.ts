@@ -234,7 +234,7 @@ describe('canonical conversation outbound row projection', () => {
       initProjectTree(projectRoot);
       const sessionId = 'agent:analyst:global' as const;
       const toolName = 'webfetch';
-      const tool = webToolBinders.find(binder => binder.name === toolName)!.bind({
+      const tool = webToolBinders('global').find(binder => binder.name === toolName)!.bind({
         projectRoot, agentName: 'analyst', authority: testWorkspaceAuthority(),
       });
       const surface = { agentName: 'analyst' as const, tools: new Map([[toolName, tool]]), providers: [{ providerName: 'web', tools: [tool] }] };

@@ -779,6 +779,14 @@ selection removes create only when no permitted child creation remains. The boun
 surface supplies actual definitions/capabilities; generated strict `emit_result`
 is appended separately.
 
+At catalog construction, `runtimeToolGroups()` selects the workspace binders
+for each scope and passes that same `card` or `global` scope to
+`processToolBinders(scope)` and `webToolBinders(scope)`. This fixes the
+workspace, `run_command` and `webfetch` guidance for that scope. `AgentExecutor`
+still prepares tools together with the role and node. Each selected definition
+includes its own parameter help; it depends on neither a sibling offer nor
+the caller having seen a previous request.
+
 The generated `summary` field description states the runtime limit, but the
 JSON Schema projects only a string with `minLength: 1`, not `maxLength`.
 `nodeResultSchema` trims leading and trailing whitespace before checking that
@@ -1316,7 +1324,9 @@ Webfetch effects and is not every filesystem change.
 Workflow compilation supplies configured Analyst tool references. External startup
 selects exact configured names; composition passes that selection to the shared
 surface, which binds the selected references and their global grants without a card
-anchor. The listener lists those bound definitions and routes calls through the
+anchor. For equal grants, internal and external Analyst callers receive the
+same bound help, even when the external selection contains just one tool.
+The listener lists those bound definitions and routes calls through the
 external operation owner; invocation validates the bound schema before execution.
 The external subset is selected grants, not six registered tools. Optional tools
 still require their configured grants and binding prerequisites, and native-Git

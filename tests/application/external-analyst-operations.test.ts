@@ -15,7 +15,7 @@ import { createAnalystOperationSurface, recordExternalToolCall, projectCardArtif
 import { createAnalystMutationServices } from '../../src/application/analyst-mutation-services.js';
 import { externalToolCallSchema } from '../../src/contracts/index.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
-import { allowsReachedObject, BoundAgentToolSet, invokeTool, projectExternalToolResult, surfaceToolDefinitions, type InvocationSurface } from '../../src/tools/tool-api.js';
+import { allowsReachedObject, BoundAgentToolSet, invokeTool, projectExternalToolResult, surfaceToolContracts, surfaceToolDefinitions, type InvocationSurface } from '../../src/tools/tool-api.js';
 import { initProjectTree, testConfigAuthority } from '../helpers/canonical-project.js';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { CardService } from '../../src/cards/card-service.js';
@@ -223,6 +223,7 @@ it.each(['default', 'reduced', 'optional'] as const)('binds the exact compiled %
     surfaces.push(surface);
   }
   expect(surfaceToolDefinitions(surfaces[0]!)).toEqual(surfaceToolDefinitions(surfaces[1]!));
+  expect(surfaceToolContracts(surfaces[0]!)).toEqual(surfaceToolContracts(surfaces[1]!));
   for (const surface of surfaces) {
     if (selection === 'default')
       expect(surface.tools.get('read')!.description).toContain('Direct objects: workspace; records all *.');

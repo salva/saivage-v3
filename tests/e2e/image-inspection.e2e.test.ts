@@ -158,7 +158,7 @@ await sharp(pixels,{raw:{width:2048,height:1024,channels:3}}).png().toFile('scre
       return { provider, summaryProvider };
     };
     const scope = processes.processRunner.createDirectScope(processes.analystProcessRootScope, 'image-e2e', 'operator_session');
-    const command = processToolBinders.find(tool => tool.name === 'run_command')!.bind({ projectRoot, processRunner: processes.processRunner, directScope: scope, category: 'operator_session', ownerId: SESSION, ownerKind: 'operator' });
+    const command = processToolBinders('global').find(tool => tool.name === 'run_command')!.bind({ projectRoot, processRunner: processes.processRunner, directScope: scope, category: 'operator_session', ownerId: SESSION, ownerKind: 'operator' });
     const image = globalWorkspaceObservationToolBinders.find(tool => tool.name === 'view_image')!.bind({ projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst', store: new CardService(projectRoot), authority: { anchorCardId: null, tools: [resolveRuntimeTool('global', 'view_image', [{ kind: 'workspace' }])] } });
     const surface: InvocationSurface = { agentName: 'analyst', tools: new Map([[command.name, command], [image.name, image]]), providers: [{ providerName: 'process', tools: [command] }, { providerName: 'workspace', tools: [image] }] };
     const createSession = () => {

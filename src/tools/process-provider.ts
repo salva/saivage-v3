@@ -247,203 +247,215 @@ function cleanupReasonLabel(reason: ToolProviderCleanupReason): string {
   }
 }
 
-export const processToolBinders: readonly ToolBinder<ProcessProviderContext, any>[] = Object.freeze(
-  [
-    defineToolBinder({
-      name: 'run_command',
-      description:
-        'cwd defaults to the project root; plain relative paths and project:/// URLs stay project-contained, while native absolute paths and system:/// URLs select system destinations. Scoped URLs are parsed first and reject queries/fragments; native filenames are not URL-decoded. When only completion is needed, choose a long appropriate supported timeout_ms (default 120000 ms, maximum 600000 ms); waiting returns early on completion, and the ceiling limits waiting, not command lifetime. Use wait=false for purposeful live-output inspection or genuinely independent permitted work within existing file/resource ownership while the command runs, then collect its terminal result. ' +
-        'Run a Bash command. Normally keep source edits, builds, and tests in the project workspace. For a card-bound launch, after cwd admission the tool ensures both ordinary directories exist without clearing their contents. It sets absolute SAIVAGE_CARD_WORK_ROOT (.saivage/work/cards/<card-id>), SAIVAGE_CARD_PUBLIC_ROOT (its public child), and SAIVAGE_CARD_REPOS_ROOT (its repos child). SAIVAGE_CARD_SHELL_ROOT is the same absolute string as SAIVAGE_CARD_PUBLIC_ROOT, not a second path. Put disposable copies, extraction, caches, and intermediate work in purpose-named children of public. Put private checkouts in named children of repos; private means no shared checkout or automatic handoff, not secret storage. Keep command scratch out of the card work root itself and its reserved processes/ and tmp/ children, and keep .saivage state project-local rather than inventing a sibling workspace. These paths are reusable across commands and activations; they do not change cwd, HOME, TMPDIR, or caches or grant permissions. No automatic completion or startup cleanup occurs. Explicit work GC keeps directories but can reclaim eligible old, unprotected files, including checkout files. Use current concrete references to needed files or purpose subtrees rather than an entire work area; do not rely on shell syntax, historical mentions, or the existence of a card for retention. A checkout is not a backup. For task-justified external work, use a purpose-named directory outside the checkout within existing task and deployment authority, such as for a clean install, relocation, or dependency isolation. Preserve unrelated files, manage only task-owned resources, and identify needed evidence and its location before disposing of owned artifacts. External work gains no work:/// locator or automatic GC; this option authorizes no unrelated machine changes, global installs, or destructive cleanup. Global run_command launches get none of the four card variables and create no card directories. These locators are specific to run_command, not the separate compiled shell.run action. Cwd choice changes neither process scope, project-owned capture destination, nor workspace-tool write permissions. This organization provides no sandbox or exclusive ownership. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. A terminal result is consumed after this tool forms it and its process ID is no longer available for wait, kill, or current-process listing; returned output URLs remain independently readable while their files remain available. Set wait=false to start a background process that remains available for later wait_process or kill_process until one consumes its terminal result or the owning scope closes.',
-      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      inputSchema: () => runCommandInputSchema,
-      executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
-        let processId: string | undefined;
-        try {
-          throwIfAborted(signal);
-          const cwd = scopedCwd(ctx.projectRoot, args.cwd);
-          const env = ctx.cardId ? prepareCardCommandEnv(ctx.projectRoot, ctx.cardId) : undefined;
-          const record = ctx.processRunner.spawn({
-            command: args.command,
-            directScope: ctx.directScope,
-            category: ctx.category,
-            cardId: ctx.cardId ?? null,
-            ownerId: ctx.ownerId,
-            agentSessionId: invocation?.kind === 'external' ? undefined : ctx.ownerId,
-            cwd,
-            ...(env ? { env } : {}),
-            ownerKind: ctx.ownerKind,
-          });
-          processId = record.id;
-          if (args.wait === false)
-            return executedToolOutcome('none', toolSucceeded(processResult(record)));
-          let knownTerminal = false;
-          let waitFailure: unknown;
-          let waitFailed = false;
+const commandHelp =
+  'Run Bash only within role, task and deployment authority. Normally keep permitted source work, builds and tests in the project. cwd defaults to its root. Relative paths and project:/// stay contained; absolute paths and system:/// select system locations. Scoped URLs parse first and reject queries/fragments; native names are literal. cwd changes neither process scope, project-owned captures nor workspace-tool write permissions. No sandbox or exclusive ownership.';
+const cardCommandHelp =
+  'After cwd admission, run_command ensures ordinary public and repos directories without clearing them. It sets absolute SAIVAGE_CARD_WORK_ROOT (.saivage/work/cards/<card-id>), SAIVAGE_CARD_PUBLIC_ROOT (its public child) and SAIVAGE_CARD_REPOS_ROOT (its repos child). SAIVAGE_CARD_SHELL_ROOT exactly equals SAIVAGE_CARD_PUBLIC_ROOT. These are run_command locators, not compiled shell.run setup; they change neither cwd, HOME, TMPDIR, caches nor permissions.\n\n' +
+  'Use purpose-named public children for disposable copies, extraction, caches and intermediates; named repos children for private checkouts (no shared checkout or automatic handoff, not secret storage). Keep scratch out of the work root itself and reserved processes/ and tmp/ children. Keep .saivage state project-local. Reuse across commands and activations; no automatic completion or startup cleanup. Explicit work GC keeps directories but can reclaim eligible old unprotected files, including checkout files. Give current concrete references to needed files or purpose subtrees; whole work areas, shell syntax, history and card existence are not reliable protection. A checkout is not a backup.';
+const globalCommandHelp =
+  'Global launches supply no card workspace variables and create no card directories.';
+const commandOwnershipHelp =
+  'For justified external work such as clean installs, relocation or dependency isolation, use a purpose-named directory outside the checkout within existing authority. No work:/// address or automatic GC there. Preserve unrelated files, manage only task-owned resources and identify needed evidence and its location before disposing of owned artifacts. No authority for unrelated machine changes, global installs or destructive cleanup.';
+const commandResultHelp =
+  'For completion prefer a long appropriate timeout_ms (default 120000, maximum 600000); waiting ends early on completion and limits waiting, not command lifetime. Use wait=false only for purposeful live inspection or independent permitted work within existing ownership. For a still-running process collect its terminal result within the owning scope using wait_process if available, or kill_process if available and authorized to stop it. A timeout does not consume the process.\n\n' +
+  'stdout and stderr have independently bounded text heads, completeness flags, raw byte counts and work:/// stdout_url/stderr_url references. Use complete heads directly; for partial streams or more context use the whole URL with admitted read or grep if available. Forming a terminal result consumes it and retires the ID from wait, kill and current listings. Scope closure also ends process access; output URLs remain independently readable while available and admitted.';
+
+export const processToolBinders = (scope: 'card' | 'global'): readonly ToolBinder<ProcessProviderContext, any>[] =>
+  Object.freeze(
+    [
+      defineToolBinder({
+        name: 'run_command',
+        description: [commandHelp, scope === 'card' ? cardCommandHelp : globalCommandHelp, commandOwnershipHelp, commandResultHelp].join('\n\n'),
+        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+        inputSchema: () => runCommandInputSchema,
+        executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
+          let processId: string | undefined;
           try {
-            const pending = waitForProcess(
-              ctx,
-              record.id,
-              timeoutMs(args.timeout_ms),
-              signal,
-            ).catch((error) => {
-              waitFailure = error;
-              waitFailed = true;
-              throw error;
+            throwIfAborted(signal);
+            const cwd = scopedCwd(ctx.projectRoot, args.cwd);
+            const env = ctx.cardId ? prepareCardCommandEnv(ctx.projectRoot, ctx.cardId) : undefined;
+            const record = ctx.processRunner.spawn({
+              command: args.command,
+              directScope: ctx.directScope,
+              category: ctx.category,
+              cardId: ctx.cardId ?? null,
+              ownerId: ctx.ownerId,
+              agentSessionId: invocation?.kind === 'external' ? undefined : ctx.ownerId,
+              cwd,
+              ...(env ? { env } : {}),
+              ownerKind: ctx.ownerKind,
             });
-            const result = await (invocation?.kind === 'llm'
-              ? invocation.waits.waitProcess(record.id, pending)
-              : pending);
-            if (result.timedOut || result.record.status === 'running') {
-              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-            }
-            knownTerminal = true;
+            processId = record.id;
+            if (args.wait === false)
+              return executedToolOutcome('none', toolSucceeded(processResult(record)));
+            let knownTerminal = false;
+            let waitFailure: unknown;
+            let waitFailed = false;
             try {
-              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-            } finally {
-              ctx.processRunner.retireSettled(record.id, ctx.directScope);
-            }
-          } catch (err) {
-            throwIfPublicationOutcomeUnknown(err);
-            if (knownTerminal) throw err;
-            if (ctx.processRunner.get(record.id)?.status === 'unavailable') throw err;
-            if (!isAbortError(err, signal) && waitFailed && err === waitFailure) {
-              const terminal = ctx.processRunner.get(record.id);
-              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable') {
-                ctx.processRunner.retireSettled(record.id, ctx.directScope);
-                throw err;
-              }
-            }
-            let finalRecord: ProcessRecord | null;
-            try {
-              finalRecord = await ctx.processRunner.kill(record.id, {
-                directScope: ctx.directScope,
-                category: ctx.category,
-                reason: 'tool invocation interrupted',
+              const pending = waitForProcess(
+                ctx,
+                record.id,
+                timeoutMs(args.timeout_ms),
+                signal,
+              ).catch((error) => {
+                waitFailure = error;
+                waitFailed = true;
+                throw error;
               });
-            } catch (killError) {
-              throwIfPublicationOutcomeUnknown(killError);
-              const terminal = ctx.processRunner.get(record.id);
-              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
-                ctx.processRunner.retireSettled(record.id, ctx.directScope);
-              throw killError;
-            }
-            if (!finalRecord) throw new Error(`Unknown process '${record.id}'.`);
-            if (isAbortError(err, signal)) {
+              const result = await (invocation?.kind === 'llm'
+                ? invocation.waits.waitProcess(record.id, pending)
+                : pending);
+              if (result.timedOut || result.record.status === 'running') {
+                return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+              }
+              knownTerminal = true;
               try {
-                return executedToolOutcome('none', toolSucceeded(processResult(finalRecord)));
+                return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
               } finally {
                 ctx.processRunner.retireSettled(record.id, ctx.directScope);
               }
+            } catch (err) {
+              throwIfPublicationOutcomeUnknown(err);
+              if (knownTerminal) throw err;
+              if (ctx.processRunner.get(record.id)?.status === 'unavailable') throw err;
+              if (!isAbortError(err, signal) && waitFailed && err === waitFailure) {
+                const terminal = ctx.processRunner.get(record.id);
+                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable') {
+                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
+                  throw err;
+                }
+              }
+              let finalRecord: ProcessRecord | null;
+              try {
+                finalRecord = await ctx.processRunner.kill(record.id, {
+                  directScope: ctx.directScope,
+                  category: ctx.category,
+                  reason: 'tool invocation interrupted',
+                });
+              } catch (killError) {
+                throwIfPublicationOutcomeUnknown(killError);
+                const terminal = ctx.processRunner.get(record.id);
+                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
+                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
+                throw killError;
+              }
+              if (!finalRecord) throw new Error(`Unknown process '${record.id}'.`);
+              if (isAbortError(err, signal)) {
+                try {
+                  return executedToolOutcome('none', toolSucceeded(processResult(finalRecord)));
+                } finally {
+                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
+                }
+              }
+              ctx.processRunner.retireSettled(record.id, ctx.directScope);
+              throw err;
             }
-            ctx.processRunner.retireSettled(record.id, ctx.directScope);
-            throw err;
+          } catch (err) {
+            throwIfPublicationOutcomeUnknown(err);
+            if (isAbortError(err, signal)) throw err;
+            return executedToolOutcome(
+              'none',
+              failureFromError(err, processId ? ctx.processRunner.get(processId) : null),
+            );
           }
-        } catch (err) {
-          throwIfPublicationOutcomeUnknown(err);
-          if (isAbortError(err, signal)) throw err;
-          return executedToolOutcome(
-            'none',
-            failureFromError(err, processId ? ctx.processRunner.get(processId) : null),
-          );
-        }
-      },
-    }),
-    defineToolBinder({
-      name: 'wait_process',
-      description:
-        'Wait for a process owned by this activation or session. When only completion is actionable, prefer a long appropriate supported timeout_ms (default 120000 ms, maximum 600000 ms); it returns early on completion and limits waiting, not command lifetime. Choose a shorter or zero wait for a concrete progress/safety decision, live-output inspection, or genuinely independent permitted work within existing file/resource ownership—not repeated unchanged checks or shell sleeps. Collect the actual terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. A terminal result or terminal capture error is consumed by this call and retires the process ID after result formation; returned output URLs remain independently readable while available. Use timeout_ms=0 for non-blocking inspection; a running inspection or timed-out wait does not consume or retire the process.',
-      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      inputSchema: () => waitProcessInputSchema,
-      executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
-        let owned = false;
-        try {
-          throwIfAborted(signal);
-          const current = assertOwned(ctx, args.process_id);
-          owned = true;
-          if (args.timeout_ms === 0 && current.status === 'running') {
-            return executedToolOutcome('none', toolSucceeded(processResult(current)));
-          }
-          let terminalFailure: unknown;
-          let terminalFailed = false;
-          const pending = waitForProcess(
-            ctx,
-            args.process_id,
-            timeoutMs(args.timeout_ms),
-            signal,
-          ).catch((error) => {
-            terminalFailure = error;
-            terminalFailed = true;
-            throw error;
-          });
-          let result: ProcessWaitResult;
-          try {
-            result = await (invocation?.kind === 'llm'
-              ? invocation.waits.waitProcess(args.process_id, pending)
-              : pending);
-          } catch (error) {
-            throwIfPublicationOutcomeUnknown(error);
-            if (terminalFailed && error === terminalFailure)
-              ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
-            throw error;
-          }
-          if (result.timedOut || result.record.status === 'running') {
-            return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-          }
-          try {
-            return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-          } finally {
-            ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
-          }
-        } catch (err) {
-          throwIfPublicationOutcomeUnknown(err);
-          if (isAbortError(err, signal)) throw err;
-          return executedToolOutcome(
-            'none',
-            failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null),
-          );
-        }
-      },
-    }),
-    defineToolBinder({
-      name: 'kill_process',
-      description:
-        'Signal a process owned by this activation or session and consume its confirmed terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. After result formation the process ID is retired from wait, kill, and current-process listing, while returned output URLs remain independently readable while available.',
-      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      inputSchema: () => killProcessInputSchema,
-      executor: (ctx, args) =>
-        executeToolAction('none', async () => {
+        },
+      }),
+      defineToolBinder({
+        name: 'wait_process',
+        description:
+          'Wait for a process owned by this activation or session. When only completion is actionable, prefer a long appropriate supported timeout_ms (default 120000 ms, maximum 600000 ms); it returns early on completion and limits waiting, not command lifetime. Choose a shorter or zero wait for a concrete progress/safety decision, live-output inspection, or genuinely independent permitted work within existing file/resource ownership—not repeated unchanged checks or shell sleeps. Collect the actual terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. A terminal result or terminal capture error is consumed by this call and retires the process ID after result formation; returned output URLs remain independently readable while available. Use timeout_ms=0 for non-blocking inspection; a running inspection or timed-out wait does not consume or retire the process.',
+        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+        inputSchema: () => waitProcessInputSchema,
+        executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
           let owned = false;
           try {
-            assertOwned(ctx, args.process_id);
+            throwIfAborted(signal);
+            const current = assertOwned(ctx, args.process_id);
             owned = true;
-            let record: ProcessRecord | null;
+            if (args.timeout_ms === 0 && current.status === 'running') {
+              return executedToolOutcome('none', toolSucceeded(processResult(current)));
+            }
+            let terminalFailure: unknown;
+            let terminalFailed = false;
+            const pending = waitForProcess(
+              ctx,
+              args.process_id,
+              timeoutMs(args.timeout_ms),
+              signal,
+            ).catch((error) => {
+              terminalFailure = error;
+              terminalFailed = true;
+              throw error;
+            });
+            let result: ProcessWaitResult;
             try {
-              record = await ctx.processRunner.kill(args.process_id, {
-                directScope: ctx.directScope,
-                category: ctx.category,
-                reason: 'tool kill_process',
-              });
+              result = await (invocation?.kind === 'llm'
+                ? invocation.waits.waitProcess(args.process_id, pending)
+                : pending);
             } catch (error) {
               throwIfPublicationOutcomeUnknown(error);
-              const terminal = ctx.processRunner.get(args.process_id);
-              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
+              if (terminalFailed && error === terminalFailure)
                 ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
               throw error;
             }
-            if (!record) throw new Error(`Unknown process '${args.process_id}'.`);
+            if (result.timedOut || result.record.status === 'running') {
+              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+            }
             try {
-              return toolSucceeded(processResult(record));
+              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
             } finally {
               ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
             }
           } catch (err) {
             throwIfPublicationOutcomeUnknown(err);
-            return failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null);
+            if (isAbortError(err, signal)) throw err;
+            return executedToolOutcome(
+              'none',
+              failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null),
+            );
           }
-        }),
-    }),
-  ],
-);
+        },
+      }),
+      defineToolBinder({
+        name: 'kill_process',
+        description:
+          'Signal a process owned by this activation or session and consume its confirmed terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. After result formation the process ID is retired from wait, kill, and current-process listing, while returned output URLs remain independently readable while available.',
+        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+        inputSchema: () => killProcessInputSchema,
+        executor: (ctx, args) =>
+          executeToolAction('none', async () => {
+            let owned = false;
+            try {
+              assertOwned(ctx, args.process_id);
+              owned = true;
+              let record: ProcessRecord | null;
+              try {
+                record = await ctx.processRunner.kill(args.process_id, {
+                  directScope: ctx.directScope,
+                  category: ctx.category,
+                  reason: 'tool kill_process',
+                });
+              } catch (error) {
+                throwIfPublicationOutcomeUnknown(error);
+                const terminal = ctx.processRunner.get(args.process_id);
+                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
+                  ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
+                throw error;
+              }
+              if (!record) throw new Error(`Unknown process '${args.process_id}'.`);
+              try {
+                return toolSucceeded(processResult(record));
+              } finally {
+                ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
+              }
+            } catch (err) {
+              throwIfPublicationOutcomeUnknown(err);
+              return failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null);
+            }
+          }),
+      }),
+    ],
+  );
 
 export async function cleanupProcessProvider(
   ctx: ProcessProviderContext,

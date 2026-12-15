@@ -1,3 +1,4 @@
+import { expectWorkspaceOffer } from '../helpers/workspace-offers.js';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { MCP_OPERATOR_CALLER as mcpCaller } from '../../src/mcp/manager-api.js';
 import { broadInspectionAuthority } from '../helpers/capability-grants.js';
@@ -324,36 +325,14 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
     }
     const workspaceContext = { authority: testWorkspaceAuthority(), projectRoot: root, cardId: 'project', actor: 'analyst', policyAgentName: 'analyst', store: new CardService(root), runtime: { notifyCard: (_id: string, notification: { id: string }) => ({ ok: true, notificationId: notification.id }) } } as unknown as ToolContext;
     const workspaceSurface = buildInvocationSurfaceFixture('analyst', [bindToolProvider('workspace', analystWorkspaceToolBinders, workspaceContext)]);
-    for (const name of ['glob', 'grep']) {
-      const binder = analystWorkspaceToolBinders.find((candidate) => candidate.name === name)!;
-      expect(binder).toBeDefined();
-      const description = llmToolDefinition(workspaceSurface.tools.get(name)!).function.description;
-      expect(description).toContain('lowercase-hex content_hex');
-      expect(description).toContain('complete outbound-projected canonical JSON');
-      expect(description).toContain('Copy a non-null page next exactly into position');
-      expect(description).not.toContain('kind:"collection"');
-    }
     const cardSurface = buildInvocationSurfaceFixture('planner', [bindToolProvider('workspace', workspaceToolBinders, {
       authority: testWorkspaceAuthority('project'), projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
       cardId: 'project', agentName: 'planner', store: workspaceContext.store,
     })]);
-    for (const readSurface of [workspaceSurface, cardSurface]) {
-      const readHelp = llmToolDefinition(readSurface.tools.get('read')!).function.description;
-      expect(readHelp).toContain('plaintext UTF-8 TextSlice {content,utf8_bytes,offset_bytes,next_offset_bytes}');
-      expect(readHelp).toContain('position {kind:"text",byte_offset} with byte_offset set to next_offset_bytes');
-      expect(readHelp).toContain('copy item_index and item_byte_offset from non-null next unchanged into the request position and add kind:"collection"');
-      expect(readHelp).toContain('Protected source and namespace restrictions apply to direct paths and to resolved targets where links are allowed.');
-      expect(readHelp).toContain('Cardwork rejects symlinks in every component, including the named root.');
-      expect(readHelp).toContain('reuse the hit\'s whole path as path and use its line number to choose position {kind:"lines",start_line,end_line}');
-      expect(readHelp).toContain('Both endpoints are required, inclusive, 1-based positive safe integers; end_line must be at least start_line.');
-      expect(readHelp).toContain('Whole items are {line,text} with absolute source line numbers.');
-      expect(readHelp).toContain('Its item_index is zero-based within the selected interval, not a source line number.');
-      expect(readHelp).toContain('Omit position.page on the first call.');
-      expect(readHelp).toContain('For a non-null lines.next, copy it unchanged into position.page and keep the same path and endpoints.');
-      expect(readHelp).toContain('item_byte_offset addresses UTF-8 bytes in the complete outbound-projected canonical JSON item, not raw file bytes, line text alone, or hex characters.');
-      expect(readHelp).toContain('An oversized item is a JsonSlice {content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}: hex-decode content_hex, concatenate decoded bytes by item and offset');
-      expect(readHelp).toContain('each call observes current input, not a snapshot. If the input changes, request a fresh selection');
-      expect(readHelp).toContain('Raw file content is refused for the selected configuration and reserved publication-shaped file names, including through admitted aliases.');
+    for (const [scope, bound] of [['global', workspaceSurface], ['card', cardSurface]] as const) {
+      for (const name of ['read', 'glob', 'grep']) {
+        expectWorkspaceOffer(scope, llmToolDefinition(bound.tools.get(name)!).function);
+      }
     }
   });
 

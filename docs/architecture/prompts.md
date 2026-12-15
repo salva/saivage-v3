@@ -1,10 +1,12 @@
 # Prompt handling
 
-The bound tool definitions deliver help only for selected tools. For WORK-01,
-`process-provider.ts` owns `run_command` help for the card workspace layout and
-locator values, while `workspace-provider.ts` and `web-tools.ts` own managed
-address, search and receipt help for their selected tools. This is ordinary tool
-selection, not a new prompt lifetime.
+Each primary model request includes the selected tools' bound definitions,
+separate from conversation history. Each offer stands on its own: the caller
+gets the description, parameter help and applicable grants together, even
+when no other tool is selected. Card or global scope determines which workspace
+guidance applies. `process-provider.ts` owns `run_command` setup and locator
+help; `workspace-provider.ts` and `web-tools.ts` own address, search and
+receipt help. This selection changes neither role templates nor prompt lifetimes.
 
 All six shipped shared Executor hosts describe disposable command work in
 purpose-named children of `$SAIVAGE_CARD_PUBLIC_ROOT`. Card-bound `run_command`
@@ -1124,12 +1126,16 @@ delivery, and routes it through the responsible owner or an existing node
 outcome. Missing optional scratch does not by itself block or reopen settled work.
 
 The bundled tool descriptions explain admission independently of the role
-handback. `workspace-provider.ts` composes common address help into `read`,
-`glob` and `grep`: it distinguishes card-bound `cardwork:///` from admitted
-named global tmp text access. Its card-bound `write` help distinguishes own
+handback. `workspace-provider.ts` explains in each of `read`, `glob` and `grep`
+that named callers with workspace access, including globals, can use `tmp:///`
+for admitted text reads and searches. The returned tmp display path cannot
+replace the original URL for continuation. `cardwork:///` requires a card
+binding. Card-bound `write` help distinguishes own
 first use, peer writes below existing work roots, and writes below existing
-named checkouts. The `edit` help requires existing content. Image help admits
-`tmp:///` subject to its checks and excludes `cardwork:///`. `web-tools.ts`
+named checkouts. The `edit` help requires existing content. Only card-bound
+image inspection admits `tmp:///`, subject to its checks; neither scope admits
+`cardwork:///` images. Global `write`, `edit` and `webfetch` saves cannot
+target either scheme. `web-tools.ts`
 describes the two selected grants and the initial and fresh destination
 admissions required for Webfetch saves. The separate `resolve_workspace_url`
 binder carries its own help about accepted URLs, complete native results, refusal

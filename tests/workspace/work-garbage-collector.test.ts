@@ -178,7 +178,7 @@ function boundWorkspace(root: string) {
     } };
   const surface = buildInvocationSurfaceFixture(agentName, [
     bindToolProvider('workspace', workspaceToolBinders, context),
-    bindToolProvider('web', webToolBinders, context),
+    bindToolProvider('web', webToolBinders('card'), context),
   ]);
   return async (tool: string, args: object, keep?: 'call' | 'receipt' | 'both') => {
     const sessionId = 'agent:planner:project' as const, inputId = randomUUID(), toolCallId = randomUUID();
