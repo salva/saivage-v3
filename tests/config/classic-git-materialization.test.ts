@@ -43,7 +43,7 @@ describe('provisioned native classic bundle', () => {
         if (state.kind !== 'node' || state.execution.kind !== 'agent') continue;
         const contract = describeNodeResultContract(workflow, stateId);
         const role = renderCompiledPrompt({kind:'workflow-agent', cardType}, state.execution.agent.name,
-          state.execution.selectedAgentPrompt.compiled, {contractDescription: contract});
+          state.execution.selectedAgentPrompt.compiled, {contractDescription: contract}).text;
         const task = workflow.processPrompts.get(state.execution.prompt.promptId)!.text;
         const feedback = workflow.processPrompts.get(state.execution.correctionPrompt.promptId)!.text;
         renders[`${cardType}/${state.nodeId}`] = `${role}\n\n${task}\n\n[Rejected-result feedback, when applicable]\n${feedback}`;
@@ -53,7 +53,7 @@ describe('provisioned native classic bundle', () => {
     }
     for (const [name, participant] of compiled.selectedGlobalParticipants) {
       renders[`global/${name}`] = renderCompiledPrompt({kind:'global-agent'}, name,
-        participant.prompt.compiled, {vocabularySnippet:'Synthetic card vocabulary: project, goal, code.'});
+        participant.prompt.compiled, {vocabularySnippet:'Synthetic card vocabulary: project, goal, code.'}).text;
     }
     const output = mkdtempSync(join(tmpdir(), 'native-bundle-renders-'));
     writeFileSync(join(output, 'compiled-renders.json'), JSON.stringify(renders, null, 2));
@@ -73,7 +73,7 @@ describe('provisioned native classic bundle', () => {
     const compiled = compileProjectWorkflows(config, {projectRoot:root});
     const execution = compiled.cardTypes.get('project')!.states.get('node:git-rebase-correction')!;
     if (execution.kind !== 'node' || execution.execution.kind !== 'agent') throw new Error('Missing correction');
-    const rendered = renderCompiledPrompt({kind:'workflow-agent',cardType:'project'}, 'executor', execution.execution.selectedAgentPrompt.compiled, {contractDescription:'Synthetic contract'});
+    const rendered = renderCompiledPrompt({kind:'workflow-agent',cardType:'project'}, 'executor', execution.execution.selectedAgentPrompt.compiled, {contractDescription:'Synthetic contract'}).text;
     expect(rendered).toContain('preserve the documented test oracle');
     const host = readFileSync(join(template.promptRoot,'agents/_shared/executor.md'),'utf8');
     writeFileSync(join(agents,'executor.md'), host.replace('{{>native-source}}',''));
@@ -84,7 +84,7 @@ describe('provisioned native classic bundle', () => {
     if (selected.kind !== 'node' || selected.execution.kind !== 'agent') throw new Error('Missing correction');
     const selectedExecution = selected.execution;
     const contract = describeNodeResultContract(frozen.cardTypes.get('project')!, 'node:git-rebase-correction');
-    const render = () => renderCompiledPrompt({kind:'workflow-agent',cardType:'project'}, 'executor', selectedExecution.selectedAgentPrompt.compiled, {contractDescription:contract});
+    const render = () => renderCompiledPrompt({kind:'workflow-agent',cardType:'project'}, 'executor', selectedExecution.selectedAgentPrompt.compiled, {contractDescription:contract}).text;
     const before = render();
     writeFileSync(join(agents,'executor.md'), 'Later invalid host without native capability.\n{{contractDescription}}');
     expect(render()).toBe(before); // Loaded compilation is not hot adoption.

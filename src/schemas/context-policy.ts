@@ -1,5 +1,57 @@
 import { z } from 'zod';
 
+export const toolGuidanceSchema = z.string().min(1);
+
+const offset = z.number().int().safe().nonnegative();
+const showOnceSchema = z
+  .array(z.object({ start: offset, end: offset }).strict().readonly())
+  .min(1)
+  .readonly();
+
+export type ShowOnceSpans = z.infer<typeof showOnceSchema>;
+export type RenderedText = Readonly<{ text: string; show_once?: ShowOnceSpans }>;
+
+/** The Unicode regexp matches only isolated surrogates. In a well-formed string
+ * an offset on a low surrogate is necessarily inside a pair. */
+export function validShowOnceText(text: unknown, spans: ShowOnceSpans): boolean {
+  if (typeof text !== 'string' || !text.length || /[\uD800-\uDFFF]/u.test(text)) return false;
+  const splitsPair = (index: number) => /[\uDC00-\uDFFF]/.test(text.charAt(index));
+  let previousEnd = 0;
+  for (const { start, end } of spans) {
+    if (
+      start < previousEnd ||
+      start >= end ||
+      end > text.length ||
+      splitsPair(start) ||
+      splitsPair(end)
+    )
+      return false;
+    previousEnd = end;
+  }
+  return true;
+}
+
+export function parseShowOnce(text: unknown, spans: unknown): ShowOnceSpans | undefined {
+  if (spans === undefined) return undefined;
+  const parsed = showOnceSchema.safeParse(spans);
+  if (!parsed.success || !validShowOnceText(text, parsed.data))
+    throw new Error('Invalid show_once spans for rendered text.');
+  return parsed.data;
+}
+
+export function joinRenderedText(
+  parts: readonly Readonly<{ text: string; show_once?: boolean }>[],
+): RenderedText {
+  let text = '';
+  const spans = [];
+  for (const part of parts) {
+    const start = text.length;
+    text += part.text;
+    if (part.show_once) spans.push({ start, end: text.length });
+  }
+  return spans.length ? { text, show_once: parseShowOnce(text, spans) } : { text };
+}
+
 const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 const contextReplacementSchema = z.discriminatedUnion('kind', [
@@ -78,6 +130,7 @@ export const rowContextPolicySchema = z
         evidence: contextEvidenceSchema,
         compactable: z.boolean(),
         compaction_key: z.string().min(1).optional(),
+        show_once: showOnceSchema.optional(),
       })
       .strict(),
     z
@@ -95,6 +148,7 @@ export const rowContextPolicySchema = z
         result_content_sha256: sha256HexSchema,
         call_policy_sha256: sha256HexSchema,
         evidence: settledToolEvidenceSchema,
+        show_once: showOnceSchema.optional(),
       })
       .strict(),
     z

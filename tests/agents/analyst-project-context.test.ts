@@ -45,7 +45,7 @@ function buildSession(
   projectRoot: string,
   cardStore: CardServiceType,
   completeTurn: ReturnType<typeof jest.fn>,
-  render: ReturnType<typeof jest.fn>,
+  render: () => import('../../src/schemas/index.js').RenderedText,
   surface: InvocationSurface = { agentName: 'analyst', tools: new Map(), providers: [] },
 ): AnalystSession {
   return new AnalystSession({
@@ -127,7 +127,7 @@ describe('Analyst project context', () => {
       calls++;
       const expectedRole = prompts.render({ kind: 'global-agent' }, workflows.analyst.name, {
         vocabularySnippet: formatVocabularySnippet(cardTypeVocabulary),
-      });
+      }).text;
       expect(input.systemPrompt).toBe(expectedRole);
       expect(input.tools).toEqual(surfaceToolDefinitions(surface));
       const offers = searchOffers('global', input.tools, input.providerConversation.messages);
@@ -269,7 +269,7 @@ describe('Analyst project context', () => {
       providerInputs.push(input);
       return { result: { kind: 'message' as const, content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     });
-    const render = jest.fn(() => 'rendered prompt');
+    const render = jest.fn(() => ({ text: 'rendered prompt' }));
 
     await expect(
       buildSession(projectRoot, cardStore, completeTurn, render).submit({
@@ -325,7 +325,7 @@ describe('Analyst project context', () => {
       bootstrap_content: 'brief',
       created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
     });
-    const render = jest.fn(() => 'rendered prompt');
+    const render = jest.fn(() => ({ text: 'rendered prompt' }));
     const providerInputs: unknown[] = [];
     const completeTurn = jest.fn(async (input: unknown) => {
       providerInputs.push(input);
@@ -410,7 +410,7 @@ describe('Analyst project context', () => {
       projectRoot,
       { list } as unknown as CardServiceType,
       completeTurn,
-      jest.fn(() => 'prompt'),
+      jest.fn(() => ({ text: 'prompt' })),
     );
     await session.submit({
       userContent: 'this card',

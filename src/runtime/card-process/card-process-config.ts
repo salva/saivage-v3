@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from '../../config/index.js';
-import type { AgentName } from '../../schemas/index.js';
+import type { AgentName, RenderedText } from '../../schemas/index.js';
 import { genericRecordDefinition, parseRecordName, type RecordName } from '../../schemas/index.js';
 import type {
   CardTypeSource,
@@ -85,11 +85,10 @@ type CompiledAgentPrompt = Readonly<{
   path: string;
   compiled: CompiledPromptTemplate;
 }>;
-type CompiledProcessPrompt = Readonly<{
+type CompiledProcessPrompt = RenderedText & Readonly<{
   reference: ProcessPromptId;
   source: PromptArtifactSource;
   path: string;
-  text: string;
 }>;
 export interface WorkflowCompileOptions {
   readonly operationPlugins?: readonly OperationPlugin[];
@@ -509,7 +508,7 @@ function selectProcessPrompt(
     reference: id,
     source: selected.source,
     path: selected.path,
-    text: renderCompiledPrompt(host, id, compiled, { cardType }),
+    ...renderCompiledPrompt(host, id, compiled, { cardType }),
   });
 }
 function identifier(value: string, location: string): string {

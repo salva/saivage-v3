@@ -360,7 +360,7 @@ describe('named-agent inventories and composition', () => {
     const query = tools.find(tool => tool.function.name === 'query_observed_collections');
     expect(query !== undefined).toBe(agentName === 'analyst');
     expect(definition.function.description).toBe(reader.description);
-    const systemPrompt = createPromptTemplateRegistry(workflows).render({ kind: 'global-agent' }, agentName, { vocabularySnippet: formatVocabularySnippet(vocabulary) });
+    const systemPrompt = createPromptTemplateRegistry(workflows).render({ kind: 'global-agent' }, agentName, { vocabularySnippet: formatVocabularySnippet(vocabulary) }).text;
     const content = JSON.stringify({ success: true, data: execution.providerOutcome.data });
     const policies = toolRowPolicies({ content });
     const inputId = '11111111-1111-4111-8111-111111111111';

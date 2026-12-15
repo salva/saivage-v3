@@ -251,7 +251,7 @@ describe('reviewer rework completion E2E', () => {
         freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
         processRunner: new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort),
         runtimeProcessRootScope: processRegistry.createContainerScope(processRegistry.rootScope, 'runtime-cards'),
-        promptTemplates: { render: () => 'test prompt' },
+        promptTemplates: { render: () => ({ text: 'test prompt' }) },
       });
       try {
         expect((await runtime.startProject()).started).toBe(true);
@@ -493,7 +493,7 @@ describe('reviewer rework completion E2E', () => {
       },
       processRunner: new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort),
       runtimeProcessRootScope,
-      promptTemplates: { render: () => 'test prompt' },
+      promptTemplates: { render: () => ({ text: 'test prompt' }) },
     });
 
     const started = await runtime.startProject();
@@ -850,7 +850,7 @@ describe('reviewer rework completion E2E', () => {
       freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
       processRunner: new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort),
       runtimeProcessRootScope,
-      promptTemplates: { render: () => 'test prompt' },
+      promptTemplates: { render: () => ({ text: 'test prompt' }) },
     });
 
     const started = await runtime.startProject();
@@ -1038,7 +1038,7 @@ describe('reviewer rework completion E2E', () => {
         processRegistry.rootScope,
         'runtime-cards',
       ),
-      promptTemplates: { render: () => 'test prompt' },
+      promptTemplates: { render: () => ({ text: 'test prompt' }) },
     });
     try {
       const started = await runtime.startProject();

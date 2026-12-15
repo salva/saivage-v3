@@ -200,7 +200,7 @@ export function createAnalystMcpServer(input: {
             structuredContent: { result: projected.result },
           };
         }
-        const settled = settleToolActionOutcome(settlement.providerOutcome);
+        const settled = settleToolActionOutcome(settlement.providerOutcome, settlement.guidance);
         return {
           content: [{ type: 'text' as const, text: settled.settledResultBytes }],
           isError: true,

@@ -92,7 +92,7 @@ describe('real node preparation and document lifecycle', () => {
     const roles = [...f.workflows.cardTypes].flatMap(([cardType, workflow]) => [...workflow.states].flatMap(([stateId, node]) => {
       if (node.kind !== 'node') return [];
       const contract = describeNodeResultContract(workflow, stateId);
-      const role = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: contract });
+      const role = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
       expect(role.split(contract)).toHaveLength(2);
       return [{ cardType, stateId, agent: agentExecution(node).agent.name, role, contract, tools: agentExecution(node).agent.tools,
         node: workflow.processPrompts.get(agentExecution(node).prompt.promptId)!.text,
@@ -176,7 +176,7 @@ describe('real node preparation and document lifecycle', () => {
     if (evidence) { mkdirSync(evidence, { recursive: true }); writeFileSync(join(evidence, `record-review-${profile}.json`), JSON.stringify({ kind: 'offline-final-source-compiled-composition-not-provider-wire', profile, cardType, initial, initialComposition, accepted, reentry,
       composition: providerConversationProjection(readConversation(f.root, session), reentry.recordBlocks),
       nodes: [first, next].map(node => ({ nodeId: node.nodeId,
-        role: renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: describeNodeResultContract(workflow, `node:${node.nodeId}`) }),
+        role: renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: describeNodeResultContract(workflow, `node:${node.nodeId}`) }).text,
         node: workflow.processPrompts.get(agentExecution(node).prompt.promptId)!.text,
         handoffs: [...node.on.values()].flatMap(route => 'prompt' in route.semantic && route.semantic.prompt ? [workflow.processPrompts.get(route.semantic.prompt.promptId)!.text] : []),
       })),

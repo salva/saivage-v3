@@ -184,6 +184,10 @@ describe('source-derived publication owner inventory', () => {
       // Call-local synchronous stderr sink, not a detached consumer or a publication
       // owner. Ordinary stderr failure disables progress, never collection.
       'src/cli-work-gc.ts': 1,
+      // CE-REC-2 synchronously tracks inherited and suffix observations in
+      // call-local record feeds. No detached work or publication.
+      'src/runtime/actors/context/composition-projector.ts': 1,
+      'src/runtime/actors/context/record-projection.ts': 2,
       'src/runtime/actors/llm-actor.ts': 9,
       // Synchronous entry/spawn/finish callbacks to the card evidence wrapper,
       // not detached tasks. Their shared owner sends publication uncertainty to

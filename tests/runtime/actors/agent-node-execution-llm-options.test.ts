@@ -11,7 +11,7 @@ import type { ToolDefinition as LlmToolDefinition } from '../../../src/contracts
 import { appendConversationBatch, initializeConversation, readConversation } from '../../../src/persistence/conversation-file.js';
 
 type LlmInputBuilder = {
-  prepareNodeInvocation(node: unknown, input: unknown, sessionId: string, contractDescription: string, surface: unknown, terminalToolDefinition: LlmToolDefinition, binding: unknown, nodePromptText: string): Omit<PreparedLlmInvocationInput, 'providerConversation'> & { recordContextSupplier: import('../../../src/runtime/actors/llm-invocation.js').RecordContextSupplier };
+  prepareNodeInvocation(node: unknown, input: unknown, sessionId: string, contractDescription: string, surface: unknown, terminalToolDefinition: LlmToolDefinition, binding: unknown, nodePrompt: import('../../../src/schemas/index.js').RenderedText): Omit<PreparedLlmInvocationInput, 'providerConversation'> & { recordContextSupplier: import('../../../src/runtime/actors/llm-invocation.js').RecordContextSupplier };
 };
 
 const roots: string[] = [];
@@ -42,7 +42,7 @@ describe('AgentNodeExecution LLM options', () => {
       cardId: 'project',
       store,
       conversations: { projectRoot },
-      promptTemplates: { render: (_cardType: string, _agentName: string, variables: Record<string, unknown>) => { renderedVariables = variables; return 'system'; } },
+      promptTemplates: { render: (_cardType: string, _agentName: string, variables: Record<string, unknown>) => { renderedVariables = variables; return { text: 'system' }; } },
       compactionConfig: {
         context_utilization_fraction: 0.8,
         trigger_fraction: 0.7,
@@ -62,7 +62,7 @@ describe('AgentNodeExecution LLM options', () => {
       { agentName: 'planner', tools: new Map([['lookup', operationalTool]]), providers: [] },
       terminalToolDefinition,
       { contract: { model: { temperature: 0.2, maxTokens: 73 } }, candidateChain: [{ provider: 'test', account: null, model: 'planner-model' }], routeUsableInputTokens: 8_000, capabilityRequest: retainedCapabilityRequest },
-      'selected node prompt body',
+      { text: 'selected node prompt body' },
     );
 
     expect(prepared.preparedCompaction).toMatchObject({

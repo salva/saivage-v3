@@ -943,7 +943,10 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   all public text in those disclosures. Raw activation details contain only
   projected public provenance and JSON, with no separate Copy action. Admission,
   cancellation, routing failure, turn-start or successful exchange never upgrades
-  preparation to Delivered.
+   preparation to Delivered.
+   Prepared, recorded and retained instructions show their full public text,
+   including repeats. Currently configured text likewise shows the full loaded
+   render. None reproduces per-request suppression or exposes `show_once` spans.
 - Explicit absence reads **Historical instructions unavailable — not recorded**;
   non-model ingress reads **No model invocation for this ingress**. Never substitute
   current templates. Marked user text is **Recorded workflow instruction** at its
@@ -1143,6 +1146,12 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   to this public projection, not a guarantee that ordinary values are safe to
   share. Strict valid record selections and exact evidence/source identities
   remain usable.
+- **Returned guidance** shows the complete public top-level `guidance` as plain
+  text on each success or failure that supplies it, including a guidance-only
+  success and when the named data presentation is unavailable. It is not status,
+  markup, a link or an action. Keep errors and ordered result blocks distinct.
+  **Safe original result** includes the guidance as received, not a shortened
+  model copy or internal span metadata.
 - **Resolve workspace URL** shows the projected URL under **Requested workspace URL**,
   separately from the result. On success, the chip shows **Resolution recorded**.
   **Recorded workspace resolution** presents **Kind**, **Path** and, for a file

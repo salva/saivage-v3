@@ -104,7 +104,7 @@ describe('conversation compaction file persistence', () => {
           nodeStableBlocks(
             input: unknown,
             node: unknown,
-            text: string,
+            prompt: import('../../src/schemas/index.js').RenderedText,
           ): { card: ContextBlock; node: ContextBlock; parent: ContextBlock };
         };
         const blocks = execution.nodeStableBlocks(
@@ -122,7 +122,7 @@ describe('conversation compaction file persistence', () => {
             },
           },
           { nodeId: 'plan' },
-          'Actual current node',
+          { text: 'Actual current node' },
         );
         const stable = [blocks.card, blocks.node, blocks.parent];
         const history = readConversation(root, session);

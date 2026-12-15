@@ -1,13 +1,36 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
 
-import { agentMessageSchema, canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, STRUCTURAL_ROW_POLICY, type AgentMessage, type ConversationSessionId, type RowContextPolicy, type ToolResultPolicyTemplate } from '../../../../src/schemas/index.js';
+import { agentMessageSchema, canonicalJson, DURABLE_PRIMARY_CONTENT_POLICY, joinRenderedText, parseShowOnce, STRUCTURAL_ROW_POLICY, type AgentMessage, type ConversationSessionId, type RowContextPolicy, type ToolResultPolicyTemplate } from '../../../../src/schemas/index.js';
 import { classifyConversationRowPolicy, settledToolBundlePolicy } from '../../../../src/runtime/actors/context/row-policy.js';
+import { ShowOnceWalk, splitRenderedText } from '../../../../src/runtime/actors/context/show-once.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
 
 const SESSION: ConversationSessionId = 'agent:planner:project';
 const SOURCE = '11111111-1111-4111-8111-111111111111';
 const TS = '2026-08-17T00:00:00.000Z';
+
+it('positions trusted parts as joined and witnesses only exact complete marked pieces in order', () => {
+  const marked = (text: string) => ({ text, show_once: true });
+  const plain = joinRenderedText([{ text: '😀' }]);
+  expect(plain).toStrictEqual({ text: '😀' });
+  const mixed = joinRenderedText([marked('😀'), marked('é'), { text: ' \n' }, marked('😀')]);
+  expect(mixed).toStrictEqual({ text: '😀é \n😀', show_once: [{ start: 0, end: 2 }, { start: 2, end: 3 }, { start: 5, end: 7 }] });
+  expect(splitRenderedText(mixed).map(piece => piece.text)).toEqual(['😀', 'é', ' \n', '😀']);
+  const walk = new ShowOnceWalk();
+  expect(walk.project('user', plain)).toBe('😀');
+  expect(walk.project('user', mixed, 0)).toBe('😀é \n');
+  expect(walk.visit('user', '😀', 5)).toBe(0);
+  expect(walk.visit('user', 'e\u0301', 6)).toBeUndefined();
+  expect(walk.visit('user', 'e\u0301', 7)).toBe(6);
+  expect(walk.project('user', joinRenderedText([marked('😀')]))).toBe('');
+  expect(walk.project('system', mixed)).toBe('😀é \n');
+  expect(new ShowOnceWalk().project('user', mixed)).toBe('😀é \n');
+  expect(() => joinRenderedText([marked('\ud83d'), { text: '\ude00' }])).toThrow(/show_once/);
+  expect(() => joinRenderedText([marked('')])).toThrow(/show_once/);
+  expect(() => parseShowOnce(undefined, mixed.show_once)).toThrow(/show_once/);
+  expect(() => parseShowOnce('😀', [{ start: 0, end: 1 }])).toThrow(/show_once/);
+});
 
 function row(partial: Omit<AgentMessage, 'session_id' | 'context_policy' | 'round_id' | 'message_index' | 'block_index' | 'timestamp'> & Partial<Pick<AgentMessage, 'context_policy' | 'round_id'>>): AgentMessage {
   return { session_id: SESSION, round_id: `r-pre-${'0'.repeat(32)}`, message_index: 0, block_index: 0, timestamp: TS, context_policy: DURABLE_PRIMARY_CONTENT_POLICY, ...partial } as AgentMessage;

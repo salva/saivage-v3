@@ -198,9 +198,11 @@ function runtimeHarness(
   provider: (input: LlmInvocationInput, signal: AbortSignal) => Promise<ProviderTurnCompletion>,
   summary?: { calls: LlmInvocationInput[]; content: string },
   profile = 'classic-typed',
+  markedCorrection = false,
 ) {
   const structural = compileProjectWorkflows(config, {
     defaultPromptRoot: resolveSystemTemplate(profile).promptRoot,
+    ...(markedCorrection && { projectRoot: root }),
   });
   initializeAndValidateCurrentGeneratedState(root, structural);
   const providerRegistry = new ProviderRegistry(config);
@@ -258,7 +260,7 @@ function runtimeHarness(
         const node = [...process.states.values()].find(state => state.kind === 'node' && input.preparedContext!.stableBlocks[1]!.content.startsWith(`Current workflow node '${state.nodeId}':`));
         if (!node || node.kind !== 'node') throw new Error(`Missing prepared ${profile} node`);
         const contract = describeNodeResultContract(process, `node:${node.nodeId}`);
-        const role = renderCompiledPrompt({kind:'workflow-agent', cardType: cards.read(cardId)!.type}, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, {contractDescription: contract});
+        const role = renderCompiledPrompt({kind:'workflow-agent', cardType: cards.read(cardId)!.type}, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, {contractDescription: contract}).text;
         expect(input.systemPrompt).toContain(role);
         expect(input.systemPrompt.split(contract)).toHaveLength(2);
         expect(input.tools.map(tool => tool.function.name).sort()).toEqual([...agentExecution(node).agent.tools.map(tool => tool.name), 'emit_result'].sort());
@@ -282,10 +284,18 @@ function harness(
   summary?: { calls: LlmInvocationInput[]; content: string },
   brief = `Exercise ${type}.`,
   profile = 'classic-typed',
+  markedCorrection = false,
 ) {
   const root = mkdtempSync(join(tmpdir(), `specialized-${type}-flow-`));
   roots.push(root);
   createProjectIdentity(root, `Specialized ${type}`);
+  if (markedCorrection) {
+    const dir = join(root, '.saivage/config/prompts/process/code');
+    const name = 'correct-execution-result.md';
+    const original = readFileSync(join(resolveSystemTemplate(profile).promptRoot, 'process/_shared', name), 'utf8');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), `{{show_once}}${original}`);
+  }
   const config = testConfig();
   const selected = effectiveSaivageConfigSchema.parse(templateConfig(resolveSystemTemplate(profile)));
   config.card_types = selected.card_types;
@@ -308,6 +318,7 @@ function harness(
   }
   const structural = compileProjectWorkflows(config, {
     defaultPromptRoot: resolveSystemTemplate(profile).promptRoot,
+    ...(markedCorrection && { projectRoot: root }),
   });
   publishInitialProjectRuntime(root, structural);
   const child = new CardService(root, structural).create({
@@ -317,7 +328,7 @@ function harness(
     bootstrap_content: brief,
     created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' },
   });
-  return { ...runtimeHarness(root, config, provider, summary, profile), child };
+  return { ...runtimeHarness(root, config, provider, summary, profile, markedCorrection), child };
 }
 
 function transitionRows(input: LlmInvocationInput) {
@@ -3393,7 +3404,7 @@ else throw new Error('Unknown fixture mode');
     },
   );
 
-  it('re-enters code green with increasing ordinals and versioned status evidence before refactor completion', async () => {
+  it.each([false, true])('re-enters code green with increasing ordinals and versioned status evidence before refactor completion (marked correction=%s)', async marked => {
     let plannerCalls = 0;
     let executorCalls = 0;
     const ordinals: number[] = [];
@@ -3401,6 +3412,7 @@ else throw new Error('Unknown fixture mode');
     let supervisor!: ReturnType<typeof createSupervisorRuntimeApi>;
     let childId = '';
     const starts: Array<{ node: string; input: LlmInvocationInput }> = [];
+    const afterCorrections: LlmInvocationInput[] = [];
     const run = harness('code', async (input) => {
       if (input.agentName === 'planner') {
         plannerCalls += 1;
@@ -3430,6 +3442,7 @@ else throw new Error('Unknown fixture mode');
         throw new Error(`Unexpected planner call ${plannerCalls}`);
       }
       executorCalls += 1;
+      if (executorCalls >= 3) afterCorrections.push(input);
       const position = supervisor
         .getActorRuntimeReadModel()
         .cards.find(({ cardId }) => cardId === childId)?.processState;
@@ -3480,7 +3493,7 @@ else throw new Error('Unknown fixture mode');
         tool('refactor-result', 'emit_result', { outcome: 'done', summary: 'Repair complete.' }),
       ];
       return complete(actions[executorCalls - 1]!);
-    });
+    }, undefined, undefined, 'classic-typed', marked);
     supervisor = run.supervisor;
     childId = run.child.id;
     expect((await supervisor.startProject()).started).toBe(true);
@@ -3495,6 +3508,18 @@ else throw new Error('Unknown fixture mode');
       .get('code')!
       .processPrompts.get(agentExecution(red).correctionPrompt.promptId)!.text;
     const configuredCorrections = rows.filter((row) => row.content === correction);
+    for (const row of configuredCorrections) {
+      if (marked) expect(row.context_policy).toMatchObject({ show_once: [{ start: 0, end: correction.length }] });
+      else expect(row.context_policy).not.toHaveProperty('show_once');
+    }
+    expect(afterCorrections.length).toBeGreaterThan(1);
+    const failures = rows.filter(row => row.kind === 'text' && row.content.includes('attempts remaining'));
+    expect(failures).toHaveLength(2);
+    for (const { providerConversation } of afterCorrections) {
+      const contents = providerConversation.messages.map(item => item.content);
+      expect(contents.filter(text => text === correction)).toHaveLength(marked ? 1 : 2);
+      for (const failure of failures) expect(contents).toContain(failure.content);
+    }
     expect(
       configuredCorrections.map((row) => ({ kind: row.kind, origin: row.instruction_origin })),
     ).toEqual([

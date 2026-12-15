@@ -48,7 +48,7 @@ function supervisor(projectRoot: string, cards: CardService, provider: import('.
     freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
     processRunner: new ProcessRunner(projectRoot, registry, testApplicationFatalPort),
     runtimeProcessRootScope,
-    promptTemplates: { render: () => 'test prompt' },
+    promptTemplates: { render: () => ({ text: 'test prompt' }) },
     runtimeStatusChanged,
   });
 }

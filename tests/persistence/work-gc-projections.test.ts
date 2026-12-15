@@ -163,6 +163,15 @@ it('omits owned shell arguments but preserves arbitrary command fields and ignor
     .toEqual([{ kind: 'content', value: '{"command":"keep.txt"}' }]);
   expect(() => [...rowWorkReferences({ kind: 'unknown' })]).toThrow();
 });
+it.each([true, false])('selects full guidance once before result dispatch, ignoring span policy (success=%s)', success => {
+  const project = (guidance: unknown) => [...rowWorkReferences({
+    kind: 'tool_result', tool: 'demo', context_policy: { show_once: false },
+    content: JSON.stringify({ success, guidance, ...(success ? {} : { error: 'failed' }) }),
+  })];
+  const path = 'tmp:///project/only-guidance.txt';
+  expect(project(path).filter(ref => ref.kind === 'content' && ref.value === path)).toHaveLength(1);
+  for (const invalid of ['', null, 2]) expect(() => project(invalid)).toThrow();
+});
 it.each(['inline', 'running', 'incomplete'] as const)('keeps all reference-bearing process result fields (%s)', kind => {
   const data = {
     process_id: 'proc-0123456789ab', exit_code: 0, status: kind === 'running' ? 'running' : 'exited',
@@ -173,7 +182,8 @@ it.each(['inline', 'running', 'incomplete'] as const)('keeps all reference-beari
     stdout_bytes: 20, stderr_bytes: 20,
   };
   expect([...rowWorkReferences({ kind: 'tool_result', tool: 'run_command',
-    content: JSON.stringify({ success: true, data }) })]).toEqual([
+    content: JSON.stringify({ success: true, data, guidance: 'tmp:///project/report' }) })]).toEqual([
+    { kind: 'content', value: 'tmp:///project/report' },
     { kind: 'content', value: ['stdout-reference.txt', 'stderr-reference.log'] },
     ...(kind === 'inline' ? [] : [{ kind: 'address', syntax: 'locator', value: data.stdout_url }]),
     ...(kind === 'running' ? [{ kind: 'address', syntax: 'locator', value: data.stderr_url }] : []),

@@ -7,6 +7,7 @@ import type {
   RecordSelectionObservation,
   ContextEvidence,
   ContextReplacement,
+  ShowOnceSpans,
   ToolResultPolicyTemplate,
 } from '../schemas/index.js';
 
@@ -33,6 +34,7 @@ export type ContextBlock = Readonly<{
   id: string;
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  show_once?: ShowOnceSpans;
   storage: ContextStorage;
   replacement: ContextReplacement;
   audience: ContextAudience;

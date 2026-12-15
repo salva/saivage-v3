@@ -32,12 +32,12 @@ import {
   type RefineSourceComponent,
   type EffectiveCompactedHistoryFacts,
 } from '../../../../src/runtime/actors/context/composition-projector.js';
-import { sha256Hex } from '../../../../src/schemas/index.js';
+import { joinRenderedText, sha256Hex } from '../../../../src/schemas/index.js';
 import { type ContextBlock } from '../../../../src/contracts/index.js';
 import { buildContentPolicyRefusalMessage } from '../../../../src/runtime/actors/content-policy-messages.js';
 import { invokeToolForLlm, llmToolDefinition, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, OPERATIONAL_RESULT_POLICY_TEMPLATE, UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE } from '../../../../src/tools/invocation.js';
 import { toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
-import { settledSuccessBytes, toolSucceeded, WebfetchTextDataSchema } from '../../../../src/contracts/index.js';
+import { DISCOVERY_RESPONSE_MAX_BYTES, settledSuccessBytes, toolSucceeded, WebfetchTextDataSchema } from '../../../../src/contracts/index.js';
 import { buildAnalystOrientationSnapshot } from '../../../../src/application/read-models/analyst-orientation.js';
 import { deriveRequiredModelFacts, selectConversationProtection, validateConversation, validateCompactedHistorySuccessor } from '../../../../src/contracts/conversation-validation.js';
 import { buildGlobalAgentIngressRows, providerConversationProjection } from '../../../../src/runtime/actors/conversation-session.js';
@@ -161,6 +161,39 @@ function processRows(tool: 'run_command' | 'wait_process' | 'kill_process', data
 }
 
 describe('composition projector selection pass', () => {
+  it('walks only live prepared snapshots and eligible rows, isolating authority, role and requests', () => {
+    const word = '😀é';
+    const show_once = [{ start: 0, end: word.length }];
+    const snapshot = (id: string, content: string) => dynamicBlock(id, {
+      content, show_once,
+      replacement: { kind: 'latest_snapshot', key: 'current', contentSha256: sha256Hex(content) },
+    });
+    const dynamicBlocks = [
+      snapshot('dead', word), dynamicBlock('first', { content: word, show_once }),
+      dynamicBlock('duplicate', { content: word, show_once }), snapshot('current', '😀e'),
+    ];
+    const marked = (id: string, role: 'user' | 'system', content = word) => agentMessageSchema.parse(row({
+      id, role, content, kind: 'text', context_policy: { ...DURABLE_PRIMARY_CONTENT_POLICY, show_once },
+    }));
+    const rows = [
+      row({ id: 'plain', role: 'user', content: word, kind: 'text' }),
+      marked('runtime', 'user'), marked('different', 'user', '😀e'),
+      marked('other-role', 'system'), marked('again', 'user', `${word} \t\n`),
+      { ...marked('workflow', 'user'), instruction_origin: 'workflow_prompt' as const },
+      { ...marked('repair', 'user'), kind: 'model_repair' as const, instruction_origin: 'workflow_prompt' as const },
+    ];
+    const messages = compose(rows, { dynamicBlocks }).messages;
+    expect(messages.slice(0, 3)).toMatchObject([
+      { block_identity: 'first', content: word }, { block_identity: 'current', content: '😀e' },
+      { origin: 'context_boundary' },
+    ]);
+    expect(messages.slice(3).map(item => item.content)).toEqual([word, word, '😀e', word, ' \t\n', word]);
+    expect(JSON.stringify(messages)).not.toContain('show_once');
+    expect(compose([], { dynamicBlocks }).messages).toEqual(messages.slice(0, 2));
+    expect(compose(rows.slice(-1)).messages.at(-1)?.content).toBe(word);
+    expect(refine(rows).slice(-2).map(item => item.marks)).toEqual(Array(2).fill({ scope: 'workflow:user', show_once }));
+  });
+
   it('selects factual retained opaque activation bytes and new settled bytes without normalizing either', () => {
     const result = workflowResult('FAILED', 'Partial changes remain; verification failed and resource release is unconfirmed.', {
       records: [{ name: 'status.md', url: 'record:///status.md?card=card-a&v=3', version: 3 }],
@@ -319,7 +352,7 @@ describe('latest record observation source order', () => {
     });
     const feed = { key: recordObservationKey(observed), cardType: 'project', reference, compiled,
       accepted: { observed, preparedValue: canonicalJson(body) } };
-    const content = renderRecordPrompt(feed, observed, undefined, feed.accepted.preparedValue);
+    const content = renderRecordPrompt(feed, observed, undefined, feed.accepted.preparedValue).text;
     const prose = agentMessageSchema.parse(row({ id: 'other', kind: 'text', role: 'user', content }));
     const prompt = agentMessageSchema.parse(row({
       id: 'occurrence', kind: 'record_prompt', role: 'user', instruction_origin: 'workflow_prompt', content,
@@ -335,6 +368,18 @@ describe('latest record observation source order', () => {
     expect(project([prose])[0]).toMatchObject({ kind: 'synthetic_context', origin: 'dynamic', role: 'user' });
     expect(project([prose, prompt])[0]).toMatchObject({ origin: 'context_boundary' });
     expect(project([prose, { ...prompt, content: `${content} ` }])[0]).toMatchObject({ origin: 'dynamic' });
+    const whole = (message: AgentMessage, id: string) => agentMessageSchema.parse({
+      ...message, id, context_policy: { ...message.context_policy, show_once: [{ start: 0, end: content.length }] },
+    });
+    const refresh = { ...prompt, record_observations: [{
+      ...prompt.record_observations![0]!, observed: { ...observed, head: { head_id: INPUT_B, revision: 4 } },
+    }] };
+    const marked = project([
+      whole({ ...prose, instruction_origin: 'workflow_prompt' }, 'workflow'),
+      whole(prompt, 'original'), whole(prompt, 'duplicate'), whole(refresh, 'refresh'),
+    ]);
+    expect(marked[0]).toMatchObject({ origin: 'context_boundary' });
+    expect(marked.flatMap(item => item.kind === 'record_prompt' ? [item.id] : [])).toEqual(['original', 'refresh']);
   });
 
   it.each([false, true])('preserves surviving newest occurrences in production primary and summarizer (compacted=%s)', (compacted) => {
@@ -543,6 +588,34 @@ describe('bounded repeated-event rule', () => {
 });
 
 describe('tool bundle indivisibility', () => {
+  it('scopes decoded guidance by tool across audiences and failures without losing data or evidence', () => {
+    const guidance = '😀\n"\\';
+    const show_once = [{ start: 0, end: guidance.length }];
+    const evidence = { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) } as const;
+    const pair = (id: string, tool: string, success: boolean, locator = false) => {
+      const template = locator ? EVIDENCE_ONLY_LOCATOR_TEMPLATE : OPERATIONAL_RESULT_POLICY_TEMPLATE;
+      const content = canonicalJson({ success, guidance, data: { guidance }, ...(!success && { error: id }) });
+      const result = resultRow(INPUT_A, id, tool, content, template, locator ? evidence : undefined);
+      return [callRow(INPUT_A, id, tool, template), agentMessageSchema.parse({
+        ...result, context_policy: { ...result.context_policy, show_once },
+      })];
+    };
+    const rows = [...pair('one', 'read', true, true), ...pair('two', 'read', false), ...pair('three', 'other', true)];
+    const projected = compose(rows).messages.slice(1);
+    expect(projected.filter(item => item.kind === 'tool_call')).toEqual(rows.filter(item => item.kind === 'tool_call'));
+    expect(projected.filter(item => item.kind === 'tool_result').map(item => JSON.parse(item.content))).toEqual([
+      { success: true, guidance, data: { guidance } },
+      { success: false, error: 'two', data: { guidance } },
+      { success: true, guidance, data: { guidance } },
+    ]);
+    expect(projected[1]).toMatchObject({ context_policy: { evidence } });
+    expect(refine(rows)).toMatchObject([
+      { kind: 'evidence:canonical_locator' }, { kind: 'tool_arguments:read' },
+      { content: canonicalJson({ success: false, error: 'two', data: { guidance } }), marks: { guidance, show_once, scope: 'tool:read' } },
+      { kind: 'tool_arguments:other' }, { marks: { guidance, show_once, scope: 'tool:other' } },
+    ]);
+  });
+
   it('projects resolver arguments into both model audiences after pairing the original rows', () => {
     const tool = 'resolve_workspace_url';
     const sentinel = 'synthetic-composition-workspace-private';
@@ -715,6 +788,36 @@ it('reopens two-count Webfetch history for primary and summarizer composition', 
 });
 
 describe('primary process-result projection', () => {
+  it('fits the complete escaped guidance at the byte cap before URL or repeat suppression', () => {
+    const data = processData();
+    const prefix = '😀\n"\\';
+    const spare = DISCOVERY_RESPONSE_MAX_BYTES - Buffer.byteLength(settledSuccessBytes(data, { text: prefix }));
+    const guidance = joinRenderedText([{ text: prefix + 'x'.repeat(spare), show_once: true }]);
+    const fit = (value: ProcessToolResult) => {
+      const bytes = settledSuccessBytes(value, guidance);
+      if (Buffer.byteLength(bytes) > DISCOVERY_RESPONSE_MAX_BYTES) throw new Error('Over cap');
+      return bytes;
+    };
+    const exact = fit(data);
+    expect(Buffer.byteLength(exact)).toBe(DISCOVERY_RESPONSE_MAX_BYTES);
+    const larger = processData({ stdout: 'output!', stdout_bytes: 7 });
+    expect(() => fit(larger)).toThrow('Over cap');
+    const pair = (id: string, content: string) => {
+      const template = OPERATIONAL_RESULT_POLICY_TEMPLATE;
+      const result = resultRow(id, 'process', 'run_command', content, template);
+      return [
+        callRow(id, 'process', 'run_command', template, '{}'),
+        agentMessageSchema.parse({ ...result, context_policy: { ...result.context_policy, show_once: guidance.show_once } }),
+      ];
+    };
+    const first = pair(INPUT_A, exact);
+    const projected = compose([...first, ...pair(INPUT_B, exact)]).messages
+      .filter(message => message.kind === 'tool_result').map(message => JSON.parse(message.content));
+    const { stdout_url: _removed, ...inline } = data;
+    expect(projected).toEqual([{ success: true, data: inline, guidance: guidance.text }, { success: true, data: inline }]);
+    expect(() => compose([...first, ...pair(INPUT_B, settledSuccessBytes(larger, guidance))])).toThrow(/provider-envelope byte limit/);
+  });
+
   it('composes the exact bounded stdout from a bound producer after settlement and reopening', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'primary-process-result-'));
     const sessionId = 'agent:analyst:global';

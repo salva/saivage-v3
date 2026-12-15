@@ -12,7 +12,10 @@ import { queryObservedCollectionsInputSchema } from '../../src/contracts/index.j
 import { startApp, type App } from '../../src/boot/app.js';
 import { AnalystDisabledError } from '../../src/runtime/runtime-api.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
-import { surfaceToolDefinitions } from '../../src/tools/tool-api.js';
+import { surfaceToolDefinitions, syntheticToolSettlement } from '../../src/tools/tool-api.js';
+import { executedToolOutcome } from '../../src/tools/invocation.js';
+import { toolSucceeded } from '../../src/contracts/tool-result.js';
+import { canonicalJson, joinRenderedText } from '../../src/schemas/index.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
@@ -137,6 +140,24 @@ it.each(['external','both'] as const)('serves a real SDK at an explicitly select
     await denied.text();expect(denied.status).toBe(401);
   } finally {invoke.mockRestore();}
 },60_000);
+
+it('returns complete executed and synthetic guidance through the SDK without visibility policy', async () => {
+  const f = await fixture();
+  const guidance = joinRenderedText([{ text: 'safe', show_once: true }, { text: 'safe', show_once: true }]);
+  const invoke = jest.spyOn(f.app.server.runtimeApplication.externalAnalystOperations!, 'invoke');
+  try {
+    invoke.mockResolvedValueOnce({ kind: 'executed', execution: { ...executedToolOutcome('none', toolSucceeded()), guidance } })
+      .mockResolvedValueOnce(syntheticToolSettlement('execution_failed', 'failed', undefined, guidance))
+      .mockResolvedValueOnce(syntheticToolSettlement('rejected_before_execution', 'invalid', undefined, guidance));
+    for (const result of [{ success: true, guidance: 'safesafe' }, { success: false, error: 'failed', guidance: 'safesafe' }]) {
+      const reply = await f.client.callTool({ name: 'get_status', arguments: {} });
+      expect(reply.structuredContent).toEqual({ result });
+      expect(reply.content).toEqual([{ type: 'text', text: canonicalJson(result) }]);
+      expect(reply.isError).toBe(!result.success);
+    }
+    await expect(f.client.callTool({ name: 'get_status', arguments: {} })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  } finally { invoke.mockRestore(); }
+});
 
 it('serves native IPv6 over real TCP with bracketed URL authority and exact Host',async()=>{
   let reserved:Awaited<ReturnType<typeof reserveAddress>>;

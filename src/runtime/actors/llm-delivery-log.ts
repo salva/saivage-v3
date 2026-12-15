@@ -6,6 +6,7 @@ import {
   type AgentMessage,
   type ConversationSessionId,
   type SettledToolEvidence,
+  type ShowOnceSpans,
   type ToolResultPolicyTemplate,
   type ToolSettlementOrigin,
 } from '../../schemas/index.js';
@@ -70,6 +71,7 @@ export type SettledToolResultFacts = Readonly<{
   >['record_observations'];
   providerResult: ToolResult;
   settledResultBytes: string;
+  show_once?: ShowOnceSpans;
   resultContentSha256: string;
   settlementOrigin: ToolSettlementOrigin;
   evidence: SettledToolEvidence;
@@ -82,11 +84,9 @@ export function settleToolResultForConversation(
   settlement: ToolSettlementInput,
 ): SettledToolResultFacts {
   assertResultPolicyConsistency(resultPolicy, toolName);
-  const outcome =
-    settlement.kind === 'executed'
-      ? settlement.execution.providerOutcome
-      : settlement.providerOutcome;
-  const { providerResult, settledResultBytes } = settleToolActionOutcome(outcome);
+  const { providerOutcome: outcome, guidance } =
+    settlement.kind === 'executed' ? settlement.execution : settlement;
+  const { providerResult, settledResultBytes, show_once } = settleToolActionOutcome(outcome, guidance);
   const resultContentSha256 = sha256Hex(settledResultBytes);
   const settlementOrigin: ToolSettlementOrigin =
     settlement.kind === 'executed' ? 'executed' : settlement.kind;
@@ -95,6 +95,7 @@ export function settleToolResultForConversation(
     recordObservations: outcome.kind === 'succeeded' ? outcome.record_observations : undefined,
     providerResult,
     settledResultBytes,
+    ...(show_once === undefined ? {} : { show_once }),
     resultContentSha256,
     settlementOrigin,
     evidence,
@@ -362,6 +363,7 @@ function buildToolResultMessage(
       result_content_sha256: facts.resultContentSha256,
       call_policy_sha256: facts.callPolicySha256,
       evidence: facts.evidence,
+      ...(facts.show_once === undefined ? {} : { show_once: facts.show_once }),
     },
     tool: record.tool_name,
     tool_call_id: record.tool_call_id,
@@ -471,9 +473,11 @@ export function buildModelRepairMessage(
     ...(directive.instruction_origin === undefined
       ? {}
       : { instruction_origin: directive.instruction_origin }),
-    context_policy: directive.protection
-      ? { ...DURABLE_PRIMARY_CONTENT_POLICY, ...directive.protection }
-      : DURABLE_PRIMARY_CONTENT_POLICY,
+    context_policy: {
+      ...DURABLE_PRIMARY_CONTENT_POLICY,
+      ...directive.protection,
+      ...(directive.show_once === undefined ? {} : { show_once: directive.show_once }),
+    },
     round_id: deterministicRoundId('user', input.inputId),
     message_index: 3,
     block_index: 0,

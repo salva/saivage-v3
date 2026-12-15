@@ -100,13 +100,28 @@ export function primaryRecordProjection(
       && current.exposure.kind === 'full_body' && draft.target_version === selection.version
       && draft.content_sha256 === selection.content_sha256 ? proven.value : undefined;
     const value = selected ? snapshot.preparedValue : write;
-    if (value === undefined || renderRecordPrompt(host, current, prior, value) !== row.content) return row;
+    if (value === undefined) return row;
+    const ordinary = renderRecordPrompt(host, current, prior, value);
+    if (ordinary.text !== row.content) return row;
     if (selected && !sameHead(feed.visibleHead, snapshot.observed.head))
       feed.visibleHead = current.head;
     if (write !== value) return row;
-    const content = renderRecordPrompt(host, current, prior, value, true);
-    return Buffer.byteLength(JSON.stringify(content)) < Buffer.byteLength(JSON.stringify(row.content))
-      ? { ...row, content } : row;
+    const stored = row.context_policy.show_once;
+    if (stored) {
+      if (stored.length === 1 && stored[0]!.start === 0 && stored[0]!.end === row.content.length)
+        return row;
+      if (!ordinary.show_once || canonicalJson(ordinary.show_once) !== canonicalJson(stored)) return row;
+    }
+    const alternate = renderRecordPrompt(host, current, prior, value, true);
+    const content = alternate.text;
+    if (Buffer.byteLength(JSON.stringify(content)) >= Buffer.byteLength(JSON.stringify(row.content))) return row;
+    if (!stored) return { ...row, content };
+    const spans = alternate.show_once;
+    if (!spans || spans.length !== stored.length || stored.some(({ start, end }, index) => {
+      const next = spans[index]!;
+      return row.content.slice(start, end) !== content.slice(next.start, next.end);
+    })) return row;
+    return { ...row, content, context_policy: { ...row.context_policy, show_once: spans } };
   }
 
   function supplements() {

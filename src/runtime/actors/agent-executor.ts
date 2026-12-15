@@ -1,4 +1,5 @@
 import { TERMINAL_RESULT_TOOL_NAME } from '../../contracts/index.js';
+import { ShowOnceWalk } from './context/show-once.js';
 import { bindQualityToolExecution } from '../quality-tool-execution.js';
 import type { ToolDefinition as LlmToolDefinition } from '../../contracts/index.js';
 import {
@@ -7,6 +8,7 @@ import {
   type CardConversationSessionId,
   type CardRecord,
   type ConversationSessionId,
+  type RenderedText,
 } from '../../schemas/index.js';
 import type { CardActivationInput } from './card-activation-owner.js';
 import type { CardService } from '../../cards/store-api.js';
@@ -133,7 +135,7 @@ export class AgentExecutor {
     const resultSchema = nodeResultSchema(process, stateId);
     const terminalToolDefinition = nodeResultToolDefinition(process, stateId);
     const contractDescription = describeNodeResultContract(process, stateId);
-    const nodePromptText = this.prepareNodePromptText(process, node);
+    const nodePrompt = processPrompt(process, requireAgentExecution(node).prompt.promptId);
     const execution = node.execution;
     if (execution.kind !== 'agent') throw new Error('AgentExecutor requires agent execution.');
     const sessionId = cardAgentSessionId(execution.agent.name, this.deps.cardId);
@@ -171,7 +173,7 @@ export class AgentExecutor {
         surface,
         terminalToolDefinition,
         binding,
-        nodePromptText,
+        nodePrompt,
       );
       nodeContext.prepareRecords();
       this.prepareNodeEntry(
@@ -616,13 +618,6 @@ export class AgentExecutor {
     return prompt ? [prelude, renderedDurablePrompt(process, prompt)] : [prelude];
   }
 
-  private prepareNodePromptText(
-    process: CompiledCardTypeWorkflow,
-    node: CompiledNodeContract,
-  ): string {
-    return promptText(process, requireAgentExecution(node).prompt.promptId);
-  }
-
   private prepareNodeInvocation(
     node: CompiledNodeContract,
     input: CardActivationInput,
@@ -631,16 +626,17 @@ export class AgentExecutor {
     surface: InvocationSurface,
     terminalToolDefinition: LlmToolDefinition,
     binding: import('../card-process/card-process-config.js').BoundAgentContract,
-    nodePromptText: string,
+    nodePrompt: RenderedText,
   ): Omit<PreparedLlmInvocationInput, 'providerConversation'> & {
     activationInstructions: import('../../schemas/index.js').ActivationInstructions;
     recordContextSupplier: RecordContextSupplier;
   } {
-    const systemPrompt = this.deps.promptTemplates.render(
+    const role = this.deps.promptTemplates.render(
       { kind: 'workflow-agent', cardType: input.card.type },
       requireAgentExecution(node).agent.name,
       { contractDescription },
     );
+    const systemPrompt = new ShowOnceWalk().project('role', role);
     const tools = [...surfaceToolDefinitions(surface), terminalToolDefinition];
     const compiledToolContracts = [
       ...surfaceToolContracts(surface),
@@ -653,9 +649,9 @@ export class AgentExecutor {
       binding.routeUsableInputTokens,
       binding.contract.model.maxTokens,
     );
-    const blocks = this.nodeStableBlocks(input, node, nodePromptText);
+    const blocks = this.nodeStableBlocks(input, node, nodePrompt);
     const preparedContext = buildPreparedInvocationContext({
-      instructionText: systemPrompt,
+      instructionText: role.text,
       terminalToolNames: [TERMINAL_RESULT_TOOL_NAME],
       compiledTools: compiledToolContracts,
       stableBlocks: [blocks.card, blocks.node, ...(blocks.parent ? [blocks.parent] : [])],
@@ -664,7 +660,7 @@ export class AgentExecutor {
     return {
       activationInstructions: {
         kind: 'prepared',
-        role_text: systemPrompt,
+        role_text: role.text,
         node: { node_id: node.nodeId, text: blocks.node.content },
         activation_id: input.activationId,
         caller:
@@ -704,7 +700,7 @@ export class AgentExecutor {
   private nodeStableBlocks(
     input: CardActivationInput,
     node: CompiledNodeContract,
-    nodePromptText: string,
+    nodePrompt: RenderedText,
   ): Readonly<{ card: ContextBlock; node: ContextBlock; parent: ContextBlock | null }> {
     const cardBlock: ContextBlock = {
       id: `card-activation:${input.card.id}`,
@@ -719,14 +715,20 @@ export class AgentExecutor {
       audience: 'primary_and_summarizer',
       evidence: { kind: 'none' },
     };
+    const heading = `Current workflow node '${node.nodeId}':\n\n`;
     const nodeBlock: ContextBlock = {
       id: `node-activation:${input.card.id}:${node.nodeId}`,
       role: 'system',
       content:
-        `Current workflow node '${node.nodeId}':\n\n${nodePromptText}` +
+        heading + nodePrompt.text +
         (node.purpose === 'git-correction'
           ? `\n\nCurrent native source facts (data, not product acceptance):\n${canonicalJson(this.deps.store.read(input.card.id)!.git)}`
           : ''),
+      ...(nodePrompt.show_once ? {
+        show_once: nodePrompt.show_once.map(({ start, end }) => ({
+          start: heading.length + start, end: heading.length + end,
+        })),
+      } : {}),
       storage: 'activation_local',
       replacement: { kind: 'retain' },
       audience: 'primary_and_summarizer',
@@ -1027,11 +1029,11 @@ function acceptedRecordVersion(
     headId: record?.headId ?? null,
   };
 }
-function promptText(process: CompiledCardTypeWorkflow, promptId: ProcessPromptId): string {
+function processPrompt(process: CompiledCardTypeWorkflow, promptId: ProcessPromptId): RenderedText {
   const prompt = process.processPrompts.get(promptId);
   if (!prompt)
     throw new Error(`Compiled workflow '${process.cardType}' has no process prompt '${promptId}'.`);
-  return prompt.text;
+  return prompt;
 }
 function notificationMessage({ content }: { content: string }): ProviderVisibleUserContextMessage {
   return {
@@ -1046,9 +1048,11 @@ function renderedDurablePrompt(
   process: CompiledCardTypeWorkflow,
   declaration: CompiledPromptDeclaration,
 ): ProviderVisibleUserContextMessage {
+  const prompt = processPrompt(process, declaration.promptId);
   return {
     role: 'user',
-    content: promptText(process, declaration.promptId),
+    content: prompt.text,
+    ...(prompt.show_once ? { show_once: prompt.show_once } : {}),
     instruction_origin: 'workflow_prompt',
     protection: {
       compactable: declaration.compactable,

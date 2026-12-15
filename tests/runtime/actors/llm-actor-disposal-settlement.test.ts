@@ -11,14 +11,35 @@ import {buildPreparedInvocationContext} from '../../../src/runtime/actors/contex
 import {initProjectTree} from '../../helpers/canonical-project.js';
 import {testApplicationFatalPort} from '../../helpers/test-application-fatal-port.js';
 import {scriptedAdmissionProvider,testCompactor,unusedSummarizerProvider} from '../../helpers/llm-test-helpers.js';
-import {executedNoneSettlement,type ExecutedToolSettlement} from '../../../src/tools/invocation.js';
-import {toolSucceeded} from '../../../src/contracts/tool-result.js';
+import {executedNoneSettlement,syntheticToolSettlement,type ExecutedToolSettlement} from '../../../src/tools/invocation.js';
+import {toolFailed,toolSucceeded} from '../../../src/contracts/tool-result.js';
 import {settleToolActionOutcome} from '../../../src/contracts/index.js';
 
 const roots:string[]=[];
 afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true});});
 
 describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
+  it.each(['executed','synthetic'] as const)('rejects malformed %s failure guidance before a result or continuation hook and releases the parked owner',async origin=>{
+    const fixture=await toolCallFixture('demo');
+    const {actor,conversations,input,outcome,observer}=fixture;
+    const before=readConversation(conversations.projectRoot,input.sessionId).physicalRows;
+    const guidance={text:'😀',show_once:[{start:0,end:1}]};
+    const hook=jest.fn((_id:string)=>undefined);
+    observer.conversationChanged.mockClear();
+    const pending=origin==='executed'
+      ? actor.appendToolResult(outcome.toolCallId,{kind:'executed',execution:{...executedNoneSettlement(toolFailed('failed')).execution,guidance}},undefined,hook)
+      : actor.settleToolResultWithoutContinuation(outcome.toolCallId,syntheticToolSettlement('execution_failed','failed',undefined,guidance));
+    await expect(pending).rejects.toThrow(/show_once/);
+    await expect(actor.appendToolResult(outcome.toolCallId,executedNoneSettlement(toolSucceeded()))).rejects.toThrow('not waiting for a tool result');
+    actor.requestGracefulCancellation(new Error('Close admission after failed settlement'));
+    await expect(actor.join()).resolves.toEqual({status:'joined'});
+    expect(observer.conversationChanged).not.toHaveBeenCalled();
+    expect(hook).not.toHaveBeenCalled();
+    expect(fixture.completeTurn).toHaveBeenCalledTimes(1);
+    const history=readConversation(conversations.projectRoot,input.sessionId);
+    expect(history.physicalRows).toEqual(before);
+    expect(history.unmatchedCall?.toolCallId).toBe(outcome.toolCallId);
+  });
   it.each(['graceful cancellation','disposal'] as const)('honors global %s during turn-start publication before provider entry',async(boundary)=>{
     const projectRoot=mkdtempSync(join(tmpdir(),'llm-graceful-provider-cancel-'));roots.push(projectRoot);initProjectTree(projectRoot);
     const sessionId='agent:analyst:global' as const;

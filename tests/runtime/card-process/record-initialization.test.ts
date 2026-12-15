@@ -22,7 +22,7 @@ describe('selected node-entry record templates', () => {
     const initializer = workflows.cardTypes.get('project')!.records.get('status.md')!.initialization!;
     expect(Object.isFrozen(initializer)).toBe(true);
     expect(renderCompiledPrompt({ kind: 'record-initializer', cardType: 'project' }, 'status.md', initializer.compiled,
-      { cardType: 'project', cardId: 'project', cardTitle: '{{recordContent}}', nodeId: 'plan', recordName: 'status.md' }))
+      { cardType: 'project', cardId: 'project', cardTitle: '{{recordContent}}', nodeId: 'plan', recordName: 'status.md' }).text)
       .toBe('# project project {{recordContent}} plan status.md ${SECRET}\n');
   });
 
@@ -36,7 +36,7 @@ describe('selected node-entry record templates', () => {
       const compiled = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), { projectRoot: root, artifactObserver: item => paths.push(item.path) });
       expect(paths).toContain(path);
       const initialization = compiled.cardTypes.get('project')!.records.get('status.md')!.initialization!;
-      expect(renderCompiledPrompt({ kind: 'record-initializer', cardType: 'project' }, 'status.md', initialization.compiled, { cardTitle: 'Title' })).toBe('Title ${SECRET}');
+      expect(renderCompiledPrompt({ kind: 'record-initializer', cardType: 'project' }, 'status.md', initialization.compiled, { cardTitle: 'Title' }).text).toBe('Title ${SECRET}');
       writeFileSync(path, '{{> another}}');
       expect(() => compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), { projectRoot: root })).toThrow(/contains a fragment include/);
     } finally { rmSync(root, { recursive: true, force: true }); }

@@ -26,7 +26,7 @@ const runtime = createSupervisorRuntimeApi({
   freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
   processRunner: new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort),
   runtimeProcessRootScope,
-  promptTemplates: { render: () => 'test prompt' },
+  promptTemplates: { render: () => ({ text: 'test prompt' }) },
 });
 await runtime.start();
 const beforeRun = { cards: cards.list().map(({ id, lifecycle }) => ({ id, status: lifecycle.status })), status: runtime.getStatus(), noticeCount: readConversation(projectRoot, 'agent:planner:project').sourceRows.filter((row) => row.kind === 'model_recovered').length };

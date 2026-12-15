@@ -322,6 +322,15 @@ describe('compaction fallback, successor identity, and internal summary identity
 
       const changedMessage = [{ ...history.protectedPrompts[0]!, message: { ...history.protectedPrompts[0]!.message, content: 'MUTATED INSTRUCTION' } }];
       expect(() => validate({ ...history, protectedPrompts: changedMessage })).toThrow(/do not exactly derive/);
+      const original = history.protectedPrompts[0]!;
+      const policy = original.message.context_policy;
+      if (policy.kind !== 'content') throw new Error('Expected protected content');
+      expect(policy).not.toHaveProperty('show_once');
+      const marked = { ...original, message: { ...original.message, context_policy: { ...policy, show_once: [{ start: 0, end: 5 }] } } };
+      expect(() => validate({ ...history, protectedPrompts: [marked] })).toThrow(/do not exactly derive/);
+      const malformed = structuredClone(envelope);
+      malformed.rows[0].compaction.protectedPrompts[0].message.context_policy.show_once = [{ start: 0, end: 100 }];
+      expect(conversationSegmentEnvelopeSchema.safeParse(malformed).success).toBe(false);
       const changedCoordinate = [{ ...history.protectedPrompts[0]!, source: { ...history.protectedPrompts[0]!.source, rowIndex: history.protectedPrompts[0]!.source.rowIndex + 1 } }];
       expect(() => validate({ ...history, protectedPrompts: changedCoordinate })).toThrow(/do not exactly derive/);
       expect(() => validate({ ...history, protectedPrompts: [] })).toThrow(/do not exactly derive/);

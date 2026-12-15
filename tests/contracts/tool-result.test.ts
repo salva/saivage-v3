@@ -4,6 +4,21 @@ import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { canonicalJson } from '../../src/schemas/index.js';
 
 describe('ToolResult authority', () => {
+  it('accepts optional plain guidance independently of data and success-only blocks', () => {
+    for (const result of [{ success: true }, { success: false, error: 'failed' }]) {
+      const guided = { ...result, guidance: ' \n😀', data: { guidance: null, show_once: [] } };
+      expect(ToolResultSchema.parse(guided)).toStrictEqual(guided);
+      for (const guidance of [null, '', 1, { text: 'not plain' }])
+        expect(ToolResultSchema.safeParse({ ...result, guidance }).success).toBe(false);
+      expect(ToolResultSchema.safeParse({ ...guided, show_once: [] }).success).toBe(false);
+    }
+    expect(ToolResultSchema.parse({ success: true, guidance: 'only' })).toStrictEqual({ success: true, guidance: 'only' });
+    expect(ToolResultSchema.safeParse({ success: false, guidance: 'only' }).success).toBe(false);
+    const blocks = { guidance: 'also', content: [{ type: 'text', text: 'body' }] };
+    expect(ToolResultSchema.safeParse({ success: true, ...blocks }).success).toBe(true);
+    expect(ToolResultSchema.safeParse({ success: false, error: 'failed', ...blocks }).success).toBe(false);
+  });
+
   it('parses only the strict wire variants', () => {
     expect(ToolResultSchema.parse({ success: true })).toEqual({ success: true });
     expect(ToolResultSchema.parse({ success: false, error: 'failed' })).toEqual({ success: false, error: 'failed' });

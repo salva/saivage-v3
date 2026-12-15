@@ -82,7 +82,7 @@ function session(
       projectRoot: root,
       changes: { conversationChanged() {}, agentMembershipChanged: runtimeProjectionChanged },
     },
-    promptTemplates: { render: () => 'Perform proportionate project oversight.' },
+    promptTemplates: { render: () => ({ text: 'Perform proportionate project oversight.' }) },
     modelParams: { temperature: 0.2, maxTokens: 1000 },
     capabilityRequest: { requiresTools: false, requiresExclusiveToolChoice: true },
     candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
@@ -166,7 +166,7 @@ describe('OversightSession owned check settlement', () => {
         calls++;
         const expectedRole = prompts.render({ kind: 'global-agent' }, workflows.oversight.name, {
           vocabularySnippet: formatVocabularySnippet([...workflows.cardTypes.keys()]),
-        });
+        }).text;
         expect(input.systemPrompt).toBe(expectedRole);
         expect(input.tools).toEqual(surfaceToolDefinitions(surface));
         expect(input.tools.map((tool) => tool.function.name)).toEqual(
@@ -406,7 +406,7 @@ describe('OversightSession owned check settlement', () => {
   it('renders the compiled global vocabulary values for every check', async () => {
     const root = projectRoot();
     const render = jest.fn(
-      (_purpose, _agent, values: Record<string, string>) => values.vocabularySnippet,
+      (_purpose, _agent, values: Record<string, string>) => ({ text: values.vocabularySnippet! }),
     );
     const check = new OversightSession({
       sessionId: 'agent:oversight:global',

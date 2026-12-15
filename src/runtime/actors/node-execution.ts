@@ -665,7 +665,7 @@ export class NodeExecution {
             nodeId: node.nodeId,
             recordName: definition.name,
           },
-        );
+        ).text;
       });
     }
     for (const requirement of node.requirements) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { noCompactionProgress } from '../helpers/executing-llm-snapshot.js';
@@ -31,7 +32,7 @@ const REENTRY = '22222222-2222-4222-8222-222222222222';
 const SESSION: ConversationSessionId = 'agent:executor:card-a';
 const renderer = new AgentExecutor({} as never, {} as never) as unknown as {
   correctionContext(process: CompiledCardTypeWorkflow, node: CompiledNodeContract, violations: readonly string[], remaining: number): readonly ProviderVisibleUserContextMessage[];
-  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, text: string): { card: ContextBlock; node: ContextBlock; parent: ContextBlock | null };
+  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, prompt: import('../../src/schemas/index.js').RenderedText): { card: ContextBlock; node: ContextBlock; parent: ContextBlock | null };
 };
 const facts = 'Check F-1 failed. Local change P-1 is partial and unaccepted. External effect U-1 is unknown. Refusal R-1: scope expansion was not authorized. Obligation O-1 is unresolved.';
 const attempts = [
@@ -79,6 +80,52 @@ async function captureSummary(rows: AgentMessage[], preparedBlocks: ContextBlock
   expect(captured).toBeDefined();
   return captured!;
 }
+
+it('retains both marked correction hosts but delivers one per primary and refine request across row kinds', async () => {
+  const projectRoot = mkdtempSync(resolve(tmpdir(), 'marked-correction-'));
+  try {
+    const template = resolveSystemTemplate('classic-typed');
+    const dir = resolve(projectRoot, '.saivage/config/prompts/process/code');
+    mkdirSync(dir, { recursive: true });
+    const body = '😀 correction-override\n';
+    writeFileSync(resolve(dir, 'correct-execution-result.md'), `{{show_once}}${body}`);
+    const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(materializeSystemTemplate(template)), {
+      defaultPromptRoot: template.promptRoot, projectRoot,
+    });
+    const workflow = workflows.cardTypes.get('code')!;
+    const node = workflow.states.get('node:green');
+    if (node?.kind !== 'node') throw new Error('Missing green node');
+    const host = workflow.processPrompts.get(agentExecution(node).correctionPrompt.promptId)!;
+    const show_once = [{ start: 0, end: body.length }];
+    expect(host).toMatchObject({ source: 'override-card', text: body, show_once });
+    const rows = [boundary(INPUT)];
+    const failures: string[] = [];
+    for (const [visit, inputId] of [INPUT, REENTRY].entries()) {
+      const [directive, failure] = renderer.correctionContext(workflow, node, [`violation-${visit}`], 15 - visit);
+      const correction = visit === 0
+        ? buildModelRepairMessage({ inputId, sessionId: SESSION } as never, directive!)
+        : buildUserContextMessage(SESSION, inputId, 'continuation_hook', 0, directive!);
+      const diagnostic = buildUserContextMessage(SESSION, inputId, 'continuation_hook', 1, failure!);
+      expect(correction).toMatchObject({ content: body, context_policy: { compactable: true, show_once } });
+      expect(diagnostic.context_policy).toEqual(DURABLE_PRIMARY_CONTENT_POLICY);
+      expect(diagnostic.content).toContain(`violation-${visit}`);
+      failures.push(diagnostic.content);
+      rows.push(text(`attempt-${visit}`, 'assistant', attempts[visit]!), correction, diagnostic);
+    }
+    const primary = composeContextProjection({
+      sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: [], uncoveredRows: rows,
+    });
+    const summary = await captureSummary(rows, []);
+    for (const messages of [primary.messages, summary.providerConversation.messages]) {
+      const delivered = messages.map(m => m.content).join('\n');
+      expect(delivered.split(body)).toHaveLength(2);
+      for (const failure of failures) expect(delivered).toContain(failure);
+    }
+    expect(rows.filter(r => r.content === body).map(r => r.kind)).toEqual(['model_repair', 'text']);
+  } finally {
+    rmSync(projectRoot, { recursive: true, force: true });
+  }
+});
 
 describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'] as const)('%s ordinary Executor correction composition', profile => {
   it('keeps distinct failures and correction policy across continuation, fresh entry and reentry, with separate summary orientation', async () => {
@@ -164,9 +211,9 @@ describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop
       const contract = describeNodeResultContract(process, `node:${nodeId}`);
       expect(contract).toContain(outcomes.join(' | '));
       expect(contract).toContain('status.md (continue + updated)');
-      const role = registry.render({ kind: 'workflow-agent', cardType: 'code' }, execution.agent.name, { contractDescription: contract });
+      const role = registry.render({ kind: 'workflow-agent', cardType: 'code' }, execution.agent.name, { contractDescription: contract }).text;
       expect(role.split(contract)).toHaveLength(2);
-      const blocks = renderer.nodeStableBlocks(currentInput, node, process.processPrompts.get(execution.prompt.promptId)!.text);
+      const blocks = renderer.nodeStableBlocks(currentInput, node, process.processPrompts.get(execution.prompt.promptId)!);
       const bootstrap = bootstrapContextSupplier(store as never, input.card, node)({
         inputId: currentInput.activationId, conversation: validateConversation(SESSION, rows),
       });

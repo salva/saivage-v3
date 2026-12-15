@@ -9,7 +9,7 @@ import {
   type ToolActionOutcome,
   type ToolResultContentBlock,
 } from '../contracts/index.js';
-import type { AgentName, ToolResultPolicyTemplate } from '../schemas/index.js';
+import type { AgentName, RenderedText, ToolResultPolicyTemplate } from '../schemas/index.js';
 import type { LlmToolInvocationContext } from '../runtime/runtime-api.js';
 import { publishConversationImage } from '../persistence/session-api.js';
 import { McpToolInvocationNotInstalledError } from '../mcp/tool-api.js';
@@ -52,6 +52,8 @@ export type ToolExecutionResult<M extends ToolEvidenceMode> = (
     }>
 ) &
   Readonly<{
+    /** Producer-owned outbound-safe prose, separate from returned data and native blocks. */
+    guidance?: RenderedText;
     producedContent?: {
       readonly projectRoot: string;
       readonly blocks: readonly ProducedToolContent[];
@@ -69,6 +71,7 @@ type SyntheticToolSettlementOrigin =
 type SyntheticToolSettlement = Readonly<{
   kind: SyntheticToolSettlementOrigin;
   providerOutcome: ToolActionOutcome;
+  guidance?: RenderedText;
 }>;
 export type ToolSettlementInput = ExecutedToolSettlement | SyntheticToolSettlement;
 
@@ -76,8 +79,13 @@ export function syntheticToolSettlement(
   kind: SyntheticToolSettlementOrigin,
   error: string,
   data?: unknown,
+  guidance?: RenderedText,
 ): SyntheticToolSettlement {
-  return Object.freeze({ kind, providerOutcome: toolFailed(error, data) });
+  return Object.freeze({
+    kind,
+    providerOutcome: toolFailed(error, data),
+    ...(guidance === undefined ? {} : { guidance }),
+  });
 }
 
 export function executedNoneSettlement(providerOutcome: ToolActionOutcome): ExecutedToolSettlement {

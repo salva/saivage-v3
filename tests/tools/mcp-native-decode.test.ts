@@ -6,11 +6,43 @@ import { join } from 'node:path';
 import { normalizeImage, normalizeWorkspaceImage } from '../../src/tools/image-decode.js';
 import { projectNativeMcpResult } from '../../src/tools/mcp-native-result.js';
 import { settleToolExecutionForLlm } from '../../src/tools/invocation.js';
+import { projectExternalToolResult } from '../../src/tools/tool-result-settlement.js';
+import { joinRenderedText } from '../../src/schemas/index.js';
+import { settleToolActionOutcome } from '../../src/contracts/index.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import type { NativeMcpResult } from '../../src/mcp/tool-api.js';
 import { materializeConversationImage } from '../../src/persistence/session-api.js';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+it('keeps producer guidance through immutable image selection and as a separate external block', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcp-guidance-')); roots.push(root);
+  const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#abc' } }).png().toBuffer();
+  const native = await projectNativeMcpResult({
+    content: [
+      { type: 'text', text: '{{show_once}}' },
+      { type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' },
+      { type: 'text', text: 'after' },
+    ],
+    structuredContent: { guidance: 'opaque' },
+  }, root, new AbortController().signal);
+  const guidance = joinRenderedText([{ text: 'plain', show_once: true }, { text: 'plain', show_once: true }]);
+  const execution = { ...native, guidance };
+  const external = projectExternalToolResult(execution);
+  expect(external.content).toEqual([
+    { type: 'text', text: '{{show_once}}' },
+    { type: 'image', mimeType: 'image/png', data: expect.any(String) },
+    { type: 'text', text: 'after' },
+    { type: 'text', text: 'plainplain' },
+  ]);
+  expect(external.result).toMatchObject({ success: true, guidance: 'plainplain', data: { result: { structuredContent: { guidance: 'opaque' } } } });
+  expect(external.result).not.toHaveProperty('show_once');
+  const selected = settleToolExecutionForLlm(execution, testLlmToolInvocationContext({ sessionId: 'agent:analyst:global' }));
+  const settled = settleToolActionOutcome(selected.providerOutcome, selected.guidance);
+  expect(settled.show_once).toEqual(guidance.show_once);
+  expect(settled.providerResult).toMatchObject({
+    success: true, guidance: 'plainplain', content: [{ type: 'text' }, { type: 'image' }, { type: 'text' }],
+  });
+});
 it.each(['png', 'jpeg', 'webp'] as const)('normalizes native %s with honest source/oriented/sent metadata and no fabricated path', async format => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-native-decode-')); roots.push(root);
   const bytes = await sharp({ create: { width: 20, height: 10, channels: 3, background: '#abc' } }).toFormat(format).toBuffer();

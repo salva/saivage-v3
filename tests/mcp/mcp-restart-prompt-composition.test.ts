@@ -63,7 +63,7 @@ it.each(SYSTEM_TEMPLATES)('renders the complete standalone $name role/generated-
         for (const [stateId, state] of process.states) {
           if (state.kind !== 'node') continue;
           const contract = describeNodeResultContract(process, stateId);
-          const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract });
+          const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
           const nodeText = process.processPrompts.get(agentExecution(state).prompt.promptId)!.text;
           const refs = effectiveCardNodeToolReferences(agentExecution(state).agent.tools, state.childCreationTypes);
           const tools = [...definitions(refs, 'card', agentExecution(state).agent.name, { childCreationTypes: state.childCreationTypes, childActivationTypes: state.childActivationTypes }), nodeResultToolDefinition(process, stateId)];
@@ -77,7 +77,7 @@ it.each(SYSTEM_TEMPLATES)('renders the complete standalone $name role/generated-
         evidence.push({ configuredReviewer, cardType, processPrompts: [...process.processPrompts] });
       }
       for (const [agent, prompt] of [[compiled.analyst, compiled.analystPrompt], [compiled.oversight, compiled.oversightPrompt]] as const) {
-        const roleText = renderCompiledPrompt({ kind: 'global-agent' }, agent.name, prompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' });
+        const roleText = renderCompiledPrompt({ kind: 'global-agent' }, agent.name, prompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' }).text;
         const tools = definitions(agent.tools, 'global', agent.name);
         inspectControl(tools, agent.name === 'analyst');
         evidence.push({ configuredReviewer, role: agent.name, roleText, tools });

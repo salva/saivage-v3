@@ -629,7 +629,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const currentContract = describeNodeResultContract(f.compiled.cardTypes.get('project')!, reentryState);
     expect(actualAfterCompaction[0]!.systemPrompt).toBe(createPromptTemplateRegistry(f.compiled).render(
       { kind: 'workflow-agent', cardType: 'project' }, 'planner', { contractDescription: currentContract },
-    ));
+    ).text);
     capture(`${profile}-strict-compaction`, {
       kind: 'actual Planner compact() with scripted summary, projected successor and subsequent actual Supervisor reentry provider inputs',
       input, summaryRequests, successor, successorRequest, actualAfterCompaction,

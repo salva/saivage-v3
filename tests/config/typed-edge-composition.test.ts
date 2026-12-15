@@ -25,7 +25,7 @@ const INPUT = '11111111-1111-4111-8111-111111111111';
 const SESSION: ConversationSessionId = 'agent:executor:card-a';
 const renderer = new AgentExecutor({} as never, {} as never) as unknown as {
   transitionContext(process: CompiledCardTypeWorkflow, transition: NodeTransition): readonly { role: 'user'; content: string }[];
-  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, text: string): { card: ContextBlock; node: ContextBlock; parent: ContextBlock | null };
+  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, prompt: import('../../src/schemas/index.js').RenderedText): { card: ContextBlock; node: ContextBlock; parent: ContextBlock | null };
 };
 const routes = [
   ['code', 'green', 'still_red', 'green', null],
@@ -103,7 +103,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       expect(selected.requirements.map(({ definition, mode, gate }) => [definition.name, mode, gate]))
         .toEqual([['status.md', 'continue', 'updated']]);
       const contract = describeNodeResultContract(process, `node:${selected.nodeId}`);
-      const role = registry.render({ kind: 'workflow-agent', cardType: type }, agentExecution(selected).agent.name, { contractDescription: contract });
+      const role = registry.render({ kind: 'workflow-agent', cardType: type }, agentExecution(selected).agent.name, { contractDescription: contract }).text;
       expect(role.split(contract)).toHaveLength(2);
       expect(processNodeOutcomes(process, `node:${selected.nodeId}`)).toEqual([...selected.on.values()]
         .flatMap(edge => edge.semantic.kind === 'configured-outcome' ? [edge.semantic.outcome] : []));
@@ -171,7 +171,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
         const records = selected.requirements.map(({ definition, mode, gate }) => [definition.name, mode, gate]);
         expect(records).toEqual([['status.md', 'continue', 'updated']]);
         const contract = describeNodeResultContract(process, `node:${selected.nodeId}`);
-        const role = registry.render({ kind: 'workflow-agent', cardType: 'code' }, execution.agent.name, { contractDescription: contract });
+        const role = registry.render({ kind: 'workflow-agent', cardType: 'code' }, execution.agent.name, { contractDescription: contract }).text;
         expect(role.split(contract)).toHaveLength(2);
         return { node: selected.nodeId, task: process.processPrompts.get(execution.prompt.promptId)!.text, contract, role, records };
       });
@@ -237,7 +237,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
     const current = node(process, destination);
     const input = { activationId: INPUT, card: { id: 'card-a', type: process.cardType, title: 'Synthetic assignment' },
       caller: { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project', sourceInputId: INPUT, toolCallId: 'synthetic', toolName: 'activate_card', instructions: 'Synthetic unresolved parent obligation O-1.' } } as unknown as CardActivationInput;
-    const blocks = renderer.nodeStableBlocks(input, current, process.processPrompts.get(agentExecution(current).prompt.promptId)!.text);
+    const blocks = renderer.nodeStableBlocks(input, current, process.processPrompts.get(agentExecution(current).prompt.promptId)!);
     const prepared = [blocks.card, blocks.node, blocks.parent!];
     const primary = composeContextProjection({ sourceSessionId: SESSION, effectiveHistory: null, dynamicBlocks: prepared, uncoveredRows: rows });
     expect(primary.messages.filter(message => message.kind === 'synthetic_context' && message.origin === 'dynamic'))

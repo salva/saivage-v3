@@ -19,10 +19,14 @@ export function presentToolResult(rawContent: string, opts: { tool?: string } = 
     return { name, status: 'error', outcome: 'Presentation unavailable', headline: textPart('Unexpected public result shape'), sections: [] };
   }
   const descriptor = getToolPresenter(name);
-  const rendered = descriptor?.result({ name, envelope, data: envelope.data, dataRecord: asRecord(envelope.data) });
+  const guidance = parsed.data.guidance;
+  const returned = guidance === undefined ? [] : [
+    { title: 'Returned guidance', content: guidance, language: 'text' as const },
+  ];
   if (descriptor && envelope.success === true && name !== 'emit_result' && !asRecord(envelope.data)) {
-    return { name, status: 'error', outcome: 'Presentation unavailable', headline: textPart('Expected named public result data'), sections: [] };
+    return { name, status: 'error', outcome: 'Presentation unavailable', headline: textPart('Expected named public result data'), sections: returned };
   }
+  const rendered = descriptor?.result({ name, envelope, data: envelope.data, dataRecord: asRecord(envelope.data) });
   const uncertain = asRecord(envelope.data)?.outcome_unknown === true;
   const failed = envelope.success === false;
   const failureData = asRecord(envelope.data);
@@ -35,6 +39,7 @@ export function presentToolResult(rawContent: string, opts: { tool?: string } = 
   const sections = rendered?.sections ?? (Object.hasOwn(envelope, 'data') ? [{ title: 'Safe result (opaque tool)', content: JSON.stringify(envelope.data, null, 2), language: 'json' as const }] : []);
   if (failed) sections.unshift({ title: uncertain ? 'Uncertainty' : 'Error', content: String(envelope.error) });
   if (refusalFields.length) sections.push({ title: 'Recorded refusal / error context', fields: refusalFields });
+  sections.push(...returned);
   if (parsed.data.success) parsed.data.content?.forEach((block, index) => {
     sections.push(block.type === 'text'
       ? { title: `Returned text · content ${index + 1}`, content: block.text, language: 'text' }

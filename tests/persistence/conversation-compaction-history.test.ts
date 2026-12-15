@@ -1,7 +1,7 @@
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { cardConversationVersionFile } from '../../src/persistence/layout.js';
+import { cardConversationVersionFile, cardConversationVersionIndexFile, conversationPreviousIndexFile } from '../../src/persistence/layout.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -33,6 +33,7 @@ import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../helper
 import { classifyConversationRounds, estimateMessageTokens } from '../../src/runtime/actors/compaction/round-classifier.js';
 import { deterministicRoundId } from '../../src/schemas/round-id-server.js';
 import { noCompactionProgress } from '../helpers/executing-llm-snapshot.js';
+import { RESPONSES_A, responsesBundle } from '../helpers/responses-producer-fixture.js';
 
 const compact = (args: Omit<CompactArgs, 'progress'>): Promise<CompactionResult> => compactWithoutProgress({ ...args, progress: noCompactionProgress });
 
@@ -173,6 +174,86 @@ async function compactOnce(root: string, strategy: 'preventive' | 'authoritative
 }
 
 describe('accumulated compaction history generations', () => {
+  it.each([false, true])('restores marked suffix witnesses after real coverage and key release (local omission=%s)', async omitted => {
+    const root = mkdtempSync(join(tmpdir(), 'compaction-show-once-'));
+    initProjectTree(root);
+    try {
+      const index = cardConversationVersionIndexFile(root, 'project', 'planner');
+      const mark = (id: string, value: string, protection?: string): AgentMessage => ({
+        ...text(id, value), instruction_origin: 'workflow_prompt',
+        context_policy: {
+          ...TEXT_ROW_POLICY, compactable: protection === undefined,
+          ...(protection && { compaction_key: protection }),
+          show_once: [{ start: 0, end: value.length }],
+        },
+      });
+      const bundle = (id: number) => {
+        const source = `10000000-0000-4000-8000-${String(id).padStart(12, '0')}`;
+        const rows = responsesBundle(SESSION, source, RESPONSES_A, '{"guidance":"once","success":true}');
+        const result = rows[2]!;
+        if (result.context_policy.kind !== 'tool_result') throw new Error('Missing result');
+        rows[2] = { ...result, context_policy: { ...result.context_policy, show_once: [{ start: 0, end: 4 }] } };
+        return rows;
+      };
+      const original = protectedText('legacy', 'unmarked');
+      const keyed = mark('key', 'keyed', 'rule');
+      const anonymous = mark('anonymous', 'permanent', '');
+      appendConversationBatch({ projectRoot: root }, [activation(1), original, text('old', BIG)]);
+      const old = readCurrentConversationSegment(root, SESSION)!;
+      const path = cardConversationVersionFile(root, 'project', 'planner', old.entry.filename);
+      const prefix = readFileSync(path, 'utf8');
+      const suffix = (n: number) => [
+        activation(n), text(`big-${n}`, BIG), mark(`tail-${n}`, 'covered'),
+        mark(`duplicate-${n}`, 'permanent'), mark(`released-${n}`, 'keyed'), ...bundle(n),
+      ];
+      appendConversationBatch({ projectRoot: root }, [
+        keyed, anonymous, mark('first', 'covered'), ...bundle(1),
+        activation(2), text('second', BIG), ...suffix(3),
+      ]);
+      const bytes = readFileSync(path, 'utf8');
+      expect(bytes.startsWith(prefix)).toBe(true);
+      const before = invocation(readConversation(root, SESSION));
+      expect(shouldCompact(before)).toBe(true);
+      expect(before.providerConversation.messages.filter(item => item.kind === 'tool_result').map(item => item.content))
+        .toEqual(['{"guidance":"once","success":true}', '{"success":true}']);
+      const publish = async () => {
+        const prior = readFileSync(index, 'utf8');
+        const input = invocation(readConversation(root, SESSION));
+        const result = await compact({
+          input, conversations: { projectRoot: root }, strategy: 'preventive',
+          summaryRefusal: omitted ? { summaryInputId: '00000000-0000-4000-8000-000000000099' } : null,
+          summarizerProvider: recordingSummarizer([], 'summary'), signal: new AbortController().signal,
+        });
+        if (result.kind !== 'compacted') throw new Error('Expected smaller successor');
+        const next = readCurrentConversationSegment(root, SESSION)!;
+        expect(readFileSync(conversationPreviousIndexFile(index), 'utf8')).toBe(prior);
+        expect(result.providerConversation).toEqual(providerConversationProjection(next.conversation, []));
+        expect(shouldCompact(invocation(next.conversation))).toBe(false);
+        expect(next.conversation.effectiveCompactedHistory!.summaryText).toBe(omitted ? LOCAL_OMISSION_SUMMARY : 'summary');
+        expect(result.providerConversation.messages.filter(item => item.kind === 'tool_result').map(item => item.content))
+          .toEqual(['{"guidance":"once","success":true}']);
+        expect(readFileSync(path, 'utf8')).toBe(bytes);
+        expect(readHistoricalConversationSegment(root, SESSION, 1).rows).toEqual(oldSource);
+        return next;
+      };
+      const oldSource = readConversation(root, SESSION).physicalRows;
+      const first = await publish();
+      expect(first.conversation.effectiveCompactedHistory!.protectedPrompts.map(entry => entry.message))
+        .toEqual([original, keyed, anonymous]);
+      const visible = (source: ValidatedConversation) => providerConversationProjection(source, []).messages
+        .flatMap(item => item.kind === 'text' ? [item.id] : []);
+      expect(visible(first.conversation)).toEqual(['big-3', 'tail-3']);
+      const replacement = mark('replacement', 'new', 'rule');
+      appendConversationBatch({ projectRoot: root }, [
+        activation(4), replacement, text('fourth', BIG), activation(5), text('fifth', BIG), ...suffix(6),
+      ]);
+      const second = await publish();
+      expect(second.conversation.effectiveCompactedHistory!.protectedPrompts.map(entry => entry.message))
+        .toEqual([original, anonymous, replacement]);
+      expect(visible(second.conversation)).toEqual(['big-6', 'tail-6', 'released-6']);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('drops inherited prose but preserves exact protected coordinates, newest canonical facts, repair continuation and unmatched suffix', async () => {
     const root = mkdtempSync(join(tmpdir(), 'compaction-omission-generations-')); initProjectTree(root);
     try {

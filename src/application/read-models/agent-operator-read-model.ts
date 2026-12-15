@@ -171,7 +171,7 @@ export class AgentOperatorReadModelService {
               kind: 'global' as const,
               instructions: templates.render({ kind: 'global-agent' }, agentName, {
                 vocabularySnippet: formatVocabularySnippet(this.workflows.cardTypeVocabulary),
-              }),
+              }).text,
             },
           ]
         : [...resolved.workflow.states].flatMap(([nodeId, state]) =>
@@ -189,7 +189,7 @@ export class AgentOperatorReadModelService {
                       {
                         contractDescription: describeNodeResultContract(resolved.workflow, nodeId),
                       },
-                    ),
+                    ).text,
                   },
                 ]
               : [],

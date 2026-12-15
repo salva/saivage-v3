@@ -38,10 +38,10 @@ it('keeps every shipped profile unchanged and composes opted-in Analyst/card rep
     const selected = [...compiled.cardTypes].flatMap(([cardType, process]) => [...process.states].flatMap(([stateId, state]) => state.kind === 'node' && agentExecution(state).agent.name === 'reviewer' ? [{ cardType, process, stateId, state }] : []))[0]!;
     const { cardType, process: workflow, stateId, state } = selected;
     const contract = describeNodeResultContract(workflow, stateId);
-    const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract });
+    const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
     const nodeText = workflow.processPrompts.get(agentExecution(state).prompt.promptId)!.text;
     const tools = [...definitions(effectiveCardNodeToolReferences(agentExecution(state).agent.tools, state.childCreationTypes), 'card', agentExecution(state).agent.name, { childCreationTypes: state.childCreationTypes, childActivationTypes: state.childActivationTypes }), nodeResultToolDefinition(workflow, stateId)];
-    const analystText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.analyst.name, compiled.analystPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' });
+    const analystText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.analyst.name, compiled.analystPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' }).text;
     const analystTools = definitions(compiled.analyst.tools, 'global', 'analyst');
     for (const selectedTools of [tools, analystTools]) {
       const replace = selectedTools.find(t => t.function.name === 'mcp_server_replace')!;

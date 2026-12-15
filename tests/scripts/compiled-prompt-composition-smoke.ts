@@ -176,16 +176,16 @@ try {
   const derivedDefaultWorkflows = compileProjectWorkflows(structuredClone(DEFAULT_SAIVAGE_CONFIG), { projectRoot, artifactObserver: observeInside('classic-typed', classicTyped.promptRoot) });
   const renderAgentPrompts = (workflows: ReturnType<typeof compileProjectWorkflows>) => [...workflows.cardTypes].flatMap(([cardType, workflow]) => [...workflow.states.values()].filter((state) => state.kind === 'node').map((state) => state.kind === 'node' ? renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: 'contract' }) : ''));
   if (JSON.stringify(renderAgentPrompts(typedWorkflows)) !== JSON.stringify(renderAgentPrompts(derivedDefaultWorkflows))) throw new Error('Derived default rendered prompt baseline changed.');
-  const analystText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.analyst.name, typedWorkflows.analystPrompt.compiled, { vocabularySnippet: 'vocabulary' });
+  const analystText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.analyst.name, typedWorkflows.analystPrompt.compiled, { vocabularySnippet: 'vocabulary' }).text;
   if (analystText.includes('{{')) throw new Error('Unresolved Analyst template syntax.');
-  const oversightText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.oversight.name, typedWorkflows.oversightPrompt.compiled, { vocabularySnippet: 'vocabulary' });
+  const oversightText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.oversight.name, typedWorkflows.oversightPrompt.compiled, { vocabularySnippet: 'vocabulary' }).text;
   if (oversightText.includes('{{')) throw new Error('Unresolved Oversight template syntax.');
   for (const [cardType, workflow] of typedWorkflows.cardTypes) for (const prompt of workflow.processPrompts.values()) {
     if (prompt.text.includes('{{')) throw new Error(`Unresolved process template syntax for ${cardType}/${prompt.reference}`);
     if ((prompt.reference === 'execute' || prompt.reference === 'plan') && !prompt.text.includes(cardType)) throw new Error(`Missing eager cardType rendering for ${cardType}/${prompt.reference}`);
   }
   for (const [cardType, workflow] of typedWorkflows.cardTypes) for (const state of workflow.states.values()) if (state.kind === 'node') {
-    const text = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: 'contract' });
+    const text = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: 'contract' }).text;
     if (text.includes('{{')) throw new Error(`Unresolved agent template syntax for ${cardType}/${agentExecution(state).agent.name}`);
   }
   const assertRoleComposition = (
@@ -198,6 +198,10 @@ try {
     const composedWorkflowRoles = new Set<ShippedRole>();
     for (const [cardType, packagedProcess] of packaged.cardTypes) {
       const sourceProcess = requireValue(source.cardTypes.get(cardType), `Missing source ${templateName}/${cardType} workflow.`);
+      const renders = (workflow: typeof sourceProcess) =>
+        [...workflow.processPrompts].map(([id, { text, show_once }]) => ({ id, text, show_once }));
+      if (JSON.stringify(renders(packagedProcess)) !== JSON.stringify(renders(sourceProcess)))
+        throw new Error(`Source/package process rendering differs for ${templateName}/${cardType}.`);
       for (const [stateId, packagedState] of packagedProcess.states) {
          if (packagedState.kind !== 'node' || packagedState.execution.kind !== 'agent') continue;
         const sourceState = requireValue(sourceProcess.states.get(stateId), `Missing source ${templateName}/${cardType}/${stateId}.`);
@@ -206,8 +210,8 @@ try {
         const sourceContract = describeNodeResultContract(sourceProcess, stateId);
         const packagedInstruction = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(packagedState).agent.name, agentExecution(packagedState).selectedAgentPrompt.compiled, { contractDescription: packagedContract });
         const sourceInstruction = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(sourceState).agent.name, agentExecution(sourceState).selectedAgentPrompt.compiled, { contractDescription: sourceContract });
-        if (agentExecution(packagedState).agent.name !== agentExecution(sourceState).agent.name || agentExecution(packagedState).selectedAgentPrompt.reference !== agentExecution(sourceState).selectedAgentPrompt.reference || packagedContract !== sourceContract || packagedInstruction !== sourceInstruction) throw new Error(`Source/package role composition differs for ${templateName}/${cardType}/${stateId}.`);
-         if (packagedInstruction.split(packagedContract).length - 1 !== 1) throw new Error(`Generated role contract is not rendered exactly once for ${templateName}/${cardType}/${stateId}.`);
+        if (agentExecution(packagedState).agent.name !== agentExecution(sourceState).agent.name || agentExecution(packagedState).selectedAgentPrompt.reference !== agentExecution(sourceState).selectedAgentPrompt.reference || packagedContract !== sourceContract || JSON.stringify(packagedInstruction) !== JSON.stringify(sourceInstruction)) throw new Error(`Source/package role composition differs for ${templateName}/${cardType}/${stateId}.`);
+         if (packagedInstruction.text.split(packagedContract).length - 1 !== 1) throw new Error(`Generated role contract is not rendered exactly once for ${templateName}/${cardType}/${stateId}.`);
          if (JSON.stringify(agentExecution(packagedState).agent.tools) !== JSON.stringify(agentExecution(sourceState).agent.tools)) throw new Error(`Source/package selected tools differ for ${templateName}/${cardType}/${stateId}.`);
          const nodeText = requireValue(packagedProcess.processPrompts.get(agentExecution(packagedState).prompt.promptId), `Missing ${templateName}/${cardType}/${stateId} process prompt.`).text;
          if (nodeText.includes('{{')) throw new Error(`Unresolved node syntax for ${templateName}/${cardType}/${stateId}.`);
@@ -217,16 +221,16 @@ try {
             roleSelection: agentExecution(packagedState).selectedAgentPrompt,
             nodeSelection: packagedProcess.processPrompts.get(agentExecution(packagedState).prompt.promptId),
             correctionSelection: correction,
-            roleText: packagedInstruction, contract: packagedContract, nodeText, correctionText: correction.text,
+            roleText: packagedInstruction.text, contract: packagedContract, nodeText, correctionText: correction.text,
             tools: agentExecution(packagedState).agent.tools,
           });
         const role = WORKFLOW_ROLES.find((candidate) => candidate === agentExecution(packagedState).selectedAgentPrompt.reference);
         if (role) {
           composedWorkflowRoles.add(role);
-          assertGuidanceComposition(packagedInstruction, packagedRoot, role, `${templateName} packaged ${cardType}/${stateId}`);
-          assertGuidanceComposition(sourceInstruction, sourceRoot, role, `${templateName} source ${cardType}/${stateId}`);
+          assertGuidanceComposition(packagedInstruction.text, packagedRoot, role, `${templateName} packaged ${cardType}/${stateId}`);
+          assertGuidanceComposition(sourceInstruction.text, sourceRoot, role, `${templateName} source ${cardType}/${stateId}`);
           if (role === 'executor') {
-            const workspaceDirection = packagedInstruction.split('\n').find((line) =>
+            const workspaceDirection = packagedInstruction.text.split('\n').find((line) =>
               line.startsWith('- ') && line.includes('disposable command work'));
             if (workspaceDirection === undefined || !/\bpublic\//.test(workspaceDirection) || !/\$SAIVAGE_CARD_PUBLIC_ROOT\b/.test(workspaceDirection) || workspaceDirection.includes('SAIVAGE_CARD_SHELL_ROOT')) {
               throw new Error(`Executor workspace direction must name public/ and $SAIVAGE_CARD_PUBLIC_ROOT together without the legacy locator for ${templateName}/${cardType}/${stateId}.`);
@@ -240,16 +244,16 @@ try {
     if (packaged.analyst.name !== source.analyst.name || packaged.analystPrompt.reference !== 'analyst' || source.analystPrompt.reference !== 'analyst') throw new Error(`Analyst source selection differs for ${templateName}.`);
     const packagedAnalyst = renderCompiledPrompt({ kind: 'global-agent' }, packaged.analyst.name, packaged.analystPrompt.compiled, { vocabularySnippet: 'vocabulary' });
     const sourceAnalyst = renderCompiledPrompt({ kind: 'global-agent' }, source.analyst.name, source.analystPrompt.compiled, { vocabularySnippet: 'vocabulary' });
-    if (packagedAnalyst !== sourceAnalyst) throw new Error(`Source/package Analyst composition differs for ${templateName}.`);
-    assertGuidanceComposition(packagedAnalyst, packagedRoot, 'analyst', `${templateName} packaged Analyst`);
-    assertGuidanceComposition(sourceAnalyst, sourceRoot, 'analyst', `${templateName} source Analyst`);
+    if (JSON.stringify(packagedAnalyst) !== JSON.stringify(sourceAnalyst)) throw new Error(`Source/package Analyst composition differs for ${templateName}.`);
+    assertGuidanceComposition(packagedAnalyst.text, packagedRoot, 'analyst', `${templateName} packaged Analyst`);
+    assertGuidanceComposition(sourceAnalyst.text, sourceRoot, 'analyst', `${templateName} source Analyst`);
     if (packaged.oversight.name !== source.oversight.name || packaged.oversightPrompt.reference !== 'oversight' || source.oversightPrompt.reference !== 'oversight') throw new Error(`Oversight source selection differs for ${templateName}.`);
     const packagedOversight = renderCompiledPrompt({ kind: 'global-agent' }, packaged.oversight.name, packaged.oversightPrompt.compiled, { vocabularySnippet: 'vocabulary' });
     const sourceOversight = renderCompiledPrompt({ kind: 'global-agent' }, source.oversight.name, source.oversightPrompt.compiled, { vocabularySnippet: 'vocabulary' });
-    if (packagedOversight !== sourceOversight) throw new Error(`Source/package Oversight composition differs for ${templateName}.`);
-    assertGuidanceComposition(packagedOversight, packagedRoot, 'oversight', `${templateName} packaged Oversight`);
-    assertGuidanceComposition(sourceOversight, sourceRoot, 'oversight', `${templateName} source Oversight`);
-    captureComposition(`compiled-${templateName}-globals`, { analyst: { roleText: packagedAnalyst, tools: packaged.analyst.tools }, oversight: { roleText: packagedOversight, tools: packaged.oversight.tools } });
+    if (JSON.stringify(packagedOversight) !== JSON.stringify(sourceOversight)) throw new Error(`Source/package Oversight composition differs for ${templateName}.`);
+    assertGuidanceComposition(packagedOversight.text, packagedRoot, 'oversight', `${templateName} packaged Oversight`);
+    assertGuidanceComposition(sourceOversight.text, sourceRoot, 'oversight', `${templateName} source Oversight`);
+    captureComposition(`compiled-${templateName}-globals`, { analyst: { roleText: packagedAnalyst.text, tools: packaged.analyst.tools }, oversight: { roleText: packagedOversight.text, tools: packaged.oversight.tools } });
   };
   assertRoleComposition('classic', classic.promptRoot, classicSourceRoot, classicWorkflows, classicSourceWorkflows);
   assertRoleComposition('classic-typed', classicTyped.promptRoot, typedSourceRoot, typedWorkflows, typedSourceWorkflows);
@@ -288,7 +292,7 @@ try {
     const selected = compileProjectWorkflows(custom, { defaultPromptRoot: template.promptRoot, projectRoot });
     const review = requireValue(selected.cardTypes.get('project')?.states.get('node:review'), 'Missing custom review.');
     if (review.kind !== 'node' || agentExecution(review).agent.name !== 'evidence-reader' || agentExecution(review).selectedAgentPrompt.reference !== 'reviewer' || JSON.stringify(agentExecution(review).agent.tools.map((tool) => tool.name)) !== JSON.stringify(['read', 'write'])) throw new Error(`Reduced renamed role selection changed for ${template.name}.`);
-    const render = (state: typeof review) => renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: describeNodeResultContract(requireValue(selected.cardTypes.get('project'), 'Missing custom project.'), 'node:review') });
+    const render = (state: typeof review) => renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: describeNodeResultContract(requireValue(selected.cardTypes.get('project'), 'Missing custom project.'), 'node:review') }).text;
     assertGuidanceComposition(render(review), template.promptRoot, 'reviewer', `${template.name} reduced renamed role`);
 
     const independentRoot = join(projectRoot, '.saivage', 'config', 'prompts', 'agents', '_shared');
@@ -301,7 +305,7 @@ try {
     const node = requireValue(process.states.get('node:review'), 'Missing independent review.');
     if (node.kind !== 'node' || agentExecution(node).selectedAgentPrompt.reference !== 'independent-review' || agentExecution(node).selectedAgentPrompt.source !== 'override-shared') throw new Error('Independent reference was not selected.');
     const contract = describeNodeResultContract(process, 'node:review');
-    const text = renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: contract });
+    const text = renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
     if (text !== independentText.replace('{{contractDescription}}', contract) || text.includes(roleMethodBlock(template.promptRoot, 'reviewer')) || text.includes('{{')) throw new Error('Independent prompt gained implied shipped-role inheritance.');
     captureComposition(`compiled-${template.name}-custom-review`, {
       roleSelection: agentExecution(node).selectedAgentPrompt, roleText: text, contract,
@@ -324,8 +328,8 @@ try {
         const packagedProcessPrompt = requireValue(packagedProcess.processPrompts.get(agentExecution(packagedNode).prompt.promptId), `Missing packaged ${templateName}/${cardType}/${nodeId} process prompt.`);
         const sourceProcessPrompt = requireValue(sourceProcess.processPrompts.get(agentExecution(sourceNode).prompt.promptId), `Missing source ${templateName}/${cardType}/${nodeId} process prompt.`);
         if (agentExecution(packagedNode).selectedAgentPrompt.source !== 'bundled-shared' || agentExecution(sourceNode).selectedAgentPrompt.source !== 'bundled-shared' || agentExecution(packagedNode).selectedAgentPrompt.reference !== 'planner' || agentExecution(sourceNode).selectedAgentPrompt.reference !== 'planner') throw new Error(`Planner source selection changed for ${templateName}/${cardType}/${nodeId}.`);
-        if (packagedContract !== sourceContract || packagedAgent !== sourceAgent || packagedProcessPrompt.reference !== sourceProcessPrompt.reference || packagedProcessPrompt.text !== sourceProcessPrompt.text) throw new Error(`Source/package Planner rendering differs for ${templateName}/${cardType}/${nodeId}.`);
-        if (packagedAgent.split(packagedContract).length - 1 !== 1) throw new Error(`Generated Planner contract is not rendered exactly once for ${templateName}/${cardType}/${nodeId}.`);
+        if (packagedContract !== sourceContract || JSON.stringify(packagedAgent) !== JSON.stringify(sourceAgent) || packagedProcessPrompt.reference !== sourceProcessPrompt.reference || packagedProcessPrompt.text !== sourceProcessPrompt.text || JSON.stringify(packagedProcessPrompt.show_once) !== JSON.stringify(sourceProcessPrompt.show_once)) throw new Error(`Source/package Planner rendering differs for ${templateName}/${cardType}/${nodeId}.`);
+        if (packagedAgent.text.split(packagedContract).length - 1 !== 1) throw new Error(`Generated Planner contract is not rendered exactly once for ${templateName}/${cardType}/${nodeId}.`);
       }
       const packagedPlan = requireValue(packagedProcess.states.get('node:plan'), `Missing packaged ${templateName}/${cardType}/plan.`);
       const packagedReview = requireValue(packagedProcess.states.get('node:review'), `Missing packaged ${templateName}/${cardType}/review.`);

@@ -273,6 +273,11 @@ distinct role/node disclosures and full safe copy. Owned workflow prompts remain
 **Recorded workflow instruction** at their original rows; repair/protected details
 retain positive provenance. Do not classify unmarked prose by resemblance.
 
+Operators need to inspect every returned occurrence, including repeated
+instructions and tool guidance alongside each distinct outcome. A model request
+can omit repeated wording; the reader must not collapse the corresponding
+events or present the full public text as proof of what that request contained.
+
 Distinguish **Historical instructions unavailable — not recorded**, **No model
 invocation for this ingress**, and an activation start outside the displayed
 segment/tail. Earlier instructions remain in explicitly selected indexed source

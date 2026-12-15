@@ -82,6 +82,223 @@ function expectCorrection(ordinary: SummaryInput, correction: SummaryInput, cue:
 }
 
 describe('sequential contextual refine accumulator', () => {
+  it('keeps orientation distinct from released history and roles on admitted ordinary and corrective requests', async () => {
+    const word = '😀é';
+    const span = [{ start: 0, end: word.length }];
+    const retained = marked(protectedText('active', word, 'rule'), span);
+    const another = marked(protectedText('other', word), span);
+    const released = marked(protectedText('released', word, 'rule'), span);
+    const prepared: ContextBlock = {
+      id: 'now', role: 'user', content: word + word, storage: 'activation_local',
+      replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' },
+      show_once: [...span, { start: word.length, end: word.length * 2 }],
+    };
+    const rows = [
+      activation(), retained, another,
+      marked(text('past', ` ${word}\n`), [{ start: 1, end: 4 }]),
+      marked({ ...text('system', word), role: 'system' }, span),
+      text('plain', word),
+    ];
+    const sent: SummaryInput[] = [];
+    const accumulator = createSequentialRefineAccumulator({
+      conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [prepared],
+      protectedPrompts: [retained, another].map((message, index) => ({
+        source: { segmentVersion: 1, rowIndex: index + 1 }, message,
+      })),
+      releasedInheritedMessages: [released],
+      summarizerProvider: recordingProvider({
+        contextWindowTokens: 100_000,
+        serialize: input => realSerialization(input, 'openai-responses'),
+        completeTurn: async (input, admitted) => {
+          expect(admitted).toMatchObject(realSerialization(input, 'openai-responses'));
+          sent.push(input);
+          return { result: { kind: 'message', content: sent.length === 1 ? ' ' : 'done' }, chatFinishControl: 'absent', provider_exchanges: [] };
+        },
+      }),
+      budget: BUDGET, signal: new AbortController().signal,
+    });
+    await expect(accumulator.materializeThrough(rows.length)).resolves.toBe('done');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.systemPrompt).toMatch(/^Retry:/u);
+    expect(sent[1]!.systemPrompt.split('\n\n').slice(1)).toEqual(sent[0]!.systemPrompt.split('\n\n').slice(1));
+    for (const input of sent) {
+      expect(input.systemPrompt.split('\n\n')[3]).toContain('repeat_of_order');
+      const items = parseSummaryMessages(input);
+      expect(items.map(item => item.body)).toEqual([word, '', word, '', word, ' ', '', '\n', word, word]);
+      expect(items[0]!.label).toBe('[kind=prepared_context source=now part=1/2 range=0:6 total_bytes=6 omitted_source_bytes=0]');
+      expect(items[1]!.label).toContain('part=2/2 repeat_of_order=1 total_bytes=6]');
+      expect(items[3]!.label).toBe('[kind=protected_instruction source=1:2:other part=1/1 repeat_of_order=3 total_bytes=6]');
+      expect(items[4]!.label).toContain('source=released source_kind=released_protected_instruction part=1/1 range=0:6');
+      expect(items[6]!.label).toContain('source=past source_kind=message:direct part=2/3 repeat_of_order=5 total_bytes=6]');
+      expect(input.providerConversation.messages[8]!.role).toBe('system');
+      expect(items[9]!.label).not.toContain('part=');
+    }
+  });
+
+  it('uses the partition paragraph even for plain gaps alone or orientation alone', async () => {
+    const sent: SummaryInput[] = [];
+    const rows = [activation(), marked(text('gap', 'plain!'), [{ start: 5, end: 6 }])];
+    for (const orientationOnly of [false, true]) {
+      const accumulator = createSequentialRefineAccumulator({
+        conversation: validateConversation(SESSION, orientationOnly ? [activation(), text('plain', '!')] : rows),
+        inheritedHistory: null,
+        preparedBlocks: orientationOnly ? [{
+          id: 'only', role: 'system', content: '!', show_once: [{ start: 0, end: 1 }],
+          storage: 'activation_local', replacement: { kind: 'retain' },
+          audience: 'primary_and_summarizer', evidence: { kind: 'none' },
+        }] : [],
+        summarizerProvider: recordingProvider({
+          contextWindowTokens: 10_000,
+          serialize: input => serialization(input, !orientationOnly && parseSummaryMessages(input).some(
+            item => item.label.includes('part=1/2') && item.body.length > 3) ? 100_000 : 100),
+          complete: async input => { sent.push(input); return 'summary'; },
+        }),
+        budget: BUDGET, signal: new AbortController().signal,
+      });
+      await accumulator.materializeThrough(2);
+    }
+    expect(sent.map(input => parseSummaryMessages(input).map(item => item.body))).toEqual([
+      ['pla'], ['summary', 'in', '!'], ['!', '!'],
+    ]);
+    for (const input of sent) expect(input.systemPrompt).toContain('repeat_of_order');
+  });
+
+  it('flushes a rejected repeat intact, then counts inherited history but never borrows its text', async () => {
+    const word = 'ééé';
+    const rows = [activation(), ...['one', 'two', 'three'].map(id =>
+      marked(text(id, word), [{ start: 0, end: word.length }]))];
+    const sent: ParsedSummaryMessage[][] = [];
+    const accumulator = createSequentialRefineAccumulator({
+      conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [],
+      summarizerProvider: recordingProvider({
+        contextWindowTokens: 10_000,
+        serialize: input => {
+          const items = parseSummaryMessages(input);
+          const reject = items.some(item => item.label.includes('source=one ')) && items.length > 1;
+          if (reject) expect(items[1]).toEqual({ label: expect.stringContaining('repeat_of_order=1'), body: '' });
+          return serialization(input, reject ? 100_000 : 100);
+        },
+        complete: async input => { sent.push(parseSummaryMessages(input)); return word; },
+      }),
+      budget: BUDGET, signal: new AbortController().signal,
+    });
+    await accumulator.materializeThrough(rows.length);
+    expect(sent.map(items => items.map(item => item.body))).toEqual([[word], [word, word, '']]);
+    expect(sent[1]![1]!.label).toContain('source=two source_kind=message:direct part=1/1 range=0:6');
+    expect(sent[1]![2]!.label).toContain('repeat_of_order=2');
+  });
+
+  it('reconstructs UTF-8 parts across cuts; a nonzero suffix never witnesses the next full copy', async () => {
+    const word = '😀éX';
+    const original = ` \n${word}${word}${word}`;
+    const rows = [activation(), marked(text('cut', original), [
+      { start: 2, end: 6 }, { start: 6, end: 10 }, { start: 10, end: 14 },
+    ]), text('later', word)];
+    const sent: SummaryInput[] = [];
+    const accumulator = createSequentialRefineAccumulator({
+      conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [],
+      summarizerProvider: recordingProvider({
+        contextWindowTokens: 10_000,
+        serialize: input => {
+          const reject = parseSummaryMessages(input).some(({ label, body }) =>
+            label.includes('part=2/4 range=0:') && Buffer.byteLength(body) > 4);
+          return serialization(input, reject ? 100_000 : 100);
+        },
+        complete: async input => { sent.push(input); return 'summary'; },
+      }),
+      budget: BUDGET, signal: new AbortController().signal,
+    });
+    await accumulator.materializeThrough(2);
+    await accumulator.materializeThrough(3);
+    const [first, second] = sent.map(parseSummaryMessages);
+    expect(first![1]!.label).toContain('part=2/4 range=0:4 total_bytes=7');
+    expect(second![1]!.label).toContain('part=2/4 range=4:7 total_bytes=7');
+    expect(second![2]!.body).toBe(word);
+    expect(second![3]!.label).toContain('part=4/4 repeat_of_order=3 total_bytes=7]');
+    const recovered = [first!, second!].flatMap(items => items.filter(item => item.label.includes('source=cut ')).map(({ label, body }) => {
+      const repeat = /repeat_of_order=(\d+)/u.exec(label);
+      return repeat ? items[Number(repeat[1]) - 1]!.body : body;
+    })).join('');
+    expect(recovered).toBe(original);
+    expect(sent[2]!.systemPrompt).toBe(SUMMARY_REFINE_INSTRUCTION);
+  });
+
+  it('retains failures and tool scope, expanding guidance after ordered native blocks atomically', async () => {
+    const word = 'é"\n';
+    const image = {
+      id: '12345678-1234-4234-8234-123456789abc', width: 1, height: 1, mime_type: 'image/png',
+      byte_length: 3, sha256: createHash('sha256').update('abc').digest('hex'),
+    };
+    const blocks = [{ type: 'text', text: 'left' }, { type: 'image', image }, { type: 'text', text: 'right' }];
+    const rows = [activation()];
+    for (const [id, tool, result] of [
+      ['a', 'fixture', { success: false, error: 'one' }],
+      ['b', 'another', { success: false, error: 'two' }],
+      ['c', 'fixture', { success: true, content: blocks }],
+    ] as const) {
+      const content = canonicalJson({ ...result, guidance: `${word} ${id}` });
+      const [call, response] = settledToolRows(id, rows.length, '{}', content, tool);
+      rows.push(call!, marked(response!, [{ start: 0, end: word.length }]));
+    }
+    const conversation = validateConversation(SESSION, rows);
+    for (const mode of ['admit', 'reject', 'cancel'] as const) {
+      const controller = new AbortController();
+      const reason = new Error('cancel image');
+      const sent: SummaryInput[] = [];
+      const provider: SummarizerProviderPort = {
+        ...recordingProvider({
+          contextWindowTokens: 100_000,
+          serialize: input => {
+            const wire = realSerialization(input, 'openai-responses');
+            if (wire.imageCount) {
+              const items = parseSummaryMessages(input);
+              expect(items.slice(-3).map(item => item.label.includes('field=guidance'))).toEqual([false, true, true]);
+              if (mode === 'reject') return { ...wire, estimatedInputTokens: 100_000 };
+            }
+            return wire;
+          },
+          completeTurn: async (input, admitted) => {
+            sent.push(input);
+            expect(admitted).toMatchObject(realSerialization(input, 'openai-responses'));
+            return { result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] };
+          },
+        }),
+        materializeImage: async (_, descriptor) => {
+          if (mode === 'cancel') controller.abort(reason);
+          return { descriptor, dataUrl: 'data:image/png;base64,YWJj' };
+        },
+      };
+      const accumulator = createSequentialRefineAccumulator({
+        conversation, inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider,
+        budget: BUDGET, signal: controller.signal,
+      });
+      const advance = accumulator.materializeThrough(rows.length);
+      if (mode === 'cancel') {
+        await expect(advance).rejects.toBe(reason);
+        expect(sent).toHaveLength(0);
+      } else if (mode === 'reject') {
+        await expect(advance).rejects.toMatchObject({ reason: 'request_context_capacity' });
+        expect(sent.length).toBeGreaterThan(0);
+        for (const input of sent) expect(input.capabilityRequest.requiresImages).toBe(false);
+      } else {
+        await expect(advance).resolves.toBe('done');
+        expect(sent).toHaveLength(1);
+        const items = parseSummaryMessages(sent[0]!);
+        expect(items.map(item => item.body)).toEqual([
+          '{}', canonicalJson({ success: false, error: 'one' }), word, ' a',
+          '{}', canonicalJson({ success: false, error: 'two' }), word, ' b',
+          canonicalJson({ tool: 'fixture', arguments: '{}', result: { success: true } }), '', ' c',
+        ]);
+        expect(items[9]!.label).toContain('source_kind=tool_bundle:fixture field=guidance part=1/2 repeat_of_order=3 total_bytes=4]');
+        const wire = JSON.parse(realSerialization(sent[0]!, 'openai-responses').serializedRequest);
+        expect(wire.input[8].content.slice(1)).toEqual([
+          { type: 'input_text', text: 'left' }, { type: 'input_image', image_url: 'data:image/png;base64,YWJj' },
+          { type: 'input_text', text: 'right' },
+        ]);
+      }
+    }
+  });
+
   it.each(['openai-chat-completions', 'openai-responses', 'openai-codex-backend'] as const)(
     'preserves native text on admitted %s folds and the original primary tool exchange',
     async protocol => {
@@ -1419,6 +1636,10 @@ function activation(inputId = '11111111-1111-4111-8111-111111111111'): AgentMess
 
 function text(id: string, content: string): AgentMessage {
   return agentMessageSchema.parse({ id, session_id: SESSION, role: 'user', kind: 'text', context_policy: TEXT_ROW_POLICY, content, round_id: `r-user-${'1'.repeat(32)}`, message_index: 1, block_index: 0, timestamp: '2026-09-08T00:00:01.000Z' });
+}
+
+function marked(row: AgentMessage, show_once: { start: number; end: number }[]): AgentMessage {
+  return agentMessageSchema.parse({ ...row, context_policy: { ...row.context_policy, show_once } });
 }
 
 function protectedText(id: string, content: string, compactionKey?: string): AgentMessage {

@@ -8,6 +8,7 @@ import {
   MODEL_RECOVERY_NOTICE_TEXT,
   STRUCTURAL_ROW_POLICY,
   type AgentMessage,
+  type ShowOnceSpans,
   type MessageRole,
   type ConversationSessionId,
   type CardConversationSessionId,
@@ -35,6 +36,7 @@ export type ProviderVisibleUserContextMessage = Readonly<{
   role: 'user';
   content: string;
   protection?: Readonly<{ compactable: boolean; compaction_key?: string }>;
+  show_once?: ShowOnceSpans;
   instruction_origin?: 'workflow_prompt';
 }>;
 
@@ -76,9 +78,12 @@ export function buildUserContextMessage(
     ...(userContextMessage.instruction_origin === undefined
       ? {}
       : { instruction_origin: userContextMessage.instruction_origin }),
-    context_policy: userContextMessage.protection
-      ? durablePrimaryContentPolicy(userContextMessage.protection)
-      : DURABLE_PRIMARY_CONTENT_POLICY,
+    context_policy: {
+      ...(userContextMessage.protection
+        ? durablePrimaryContentPolicy(userContextMessage.protection)
+        : DURABLE_PRIMARY_CONTENT_POLICY),
+      ...(userContextMessage.show_once === undefined ? {} : { show_once: userContextMessage.show_once }),
+    },
     round_id: deterministicRoundId('user', seed),
     message_index: 1,
     block_index: 0,

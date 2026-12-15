@@ -106,7 +106,7 @@ function runtime(
     freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
     processRunner,
     runtimeProcessRootScope,
-    promptTemplates: { render: () => 'test prompt' },
+    promptTemplates: { render: () => ({ text: 'test prompt' }) },
   });
 }
 

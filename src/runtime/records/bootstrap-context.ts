@@ -155,14 +155,14 @@ export function bootstrapContextSupplier(
         continue;
       }
       const reason = prior ? 'changed' : 'initial';
-      const text = renderRecordPrompt(host, current, prior?.observation.observed, preparedValue);
+      const render = renderRecordPrompt(host, current, prior?.observation.observed, preparedValue);
       rows.push(
         agentMessageSchema.parse({
           id: `${conversation.sourceSessionId}:record-prompt:${randomUUID()}`,
           session_id: conversation.sourceSessionId,
           role: 'user',
           kind: 'record_prompt',
-          content: text,
+          content: render.text,
           instruction_origin: 'workflow_prompt',
           context_policy: {
             kind: 'content',
@@ -171,6 +171,7 @@ export function bootstrapContextSupplier(
             evidence: { kind: 'none' },
             audience: 'primary_and_summarizer',
             compactable: input.prompt.compactable,
+            ...(render.show_once ? { show_once: render.show_once } : {}),
             ...(input.prompt.compactionKey === undefined
               ? {}
               : { compaction_key: input.prompt.compactionKey }),

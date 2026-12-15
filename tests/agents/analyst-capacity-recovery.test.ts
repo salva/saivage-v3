@@ -100,7 +100,7 @@ describe('retained Analyst primary-local capacity rejection', () => {
     let clearing = false;
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async () => capacityAdmission('local_compaction_required'));
     const base = scriptedAdmissionProvider(async () => { throw new Error('primary must not run'); });
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const { session } = analystCapacityFixture(projectRoot, {
       render, provider: { ...base, preparePrimaryRequestAdmission: prepare },
       compactor: { shouldCompact: () => false, compact: async () => { clearing = true; return { kind: 'no_smaller_projection', rejectedEstimatedProviderMessageTokens: 10000, smallestCandidateEstimatedProviderMessageTokens: null }; } },
@@ -118,7 +118,7 @@ describe('retained Analyst primary-local capacity rejection', () => {
     let rejecting = false;
     const base = scriptedAdmissionProvider(async () => { throw new Error('primary must not run'); });
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async () => { rejecting = true; return capacityAdmission(); });
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const { session } = analystCapacityFixture(projectRoot, {
       render, provider: { ...base, preparePrimaryRequestAdmission: prepare },
       runtimeProjectionChanged: () => { if (rejecting) { rejecting = false; throw sentinel; } },
@@ -137,7 +137,7 @@ describe('ineligible summary and configuration failures retain Analyst poison', 
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async () => ({
       ...capacityAdmission(), candidates: [{ candidate: { provider: 'test', account: null, model: 'test-model' }, capabilityRequest: {}, capabilityRequestSha256: '0'.repeat(64), kind: 'candidate_ineligible', reason: { kind: 'missing_context_window' } }],
     }));
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const { session } = analystCapacityFixture(projectRoot, { render, provider: { ...base, preparePrimaryRequestAdmission: prepare } });
     const rejected = await session.submit({ userContent: 'first' }).catch((error: unknown) => error);
     expect(rejected).toMatchObject({ source: 'primary_local', reason: 'configuration' });
@@ -153,7 +153,7 @@ describe('ineligible summary and configuration failures retain Analyst poison', 
     const base = scriptedAdmissionProvider(async () => { throw new Error('primary must not run'); });
     const execute = jest.fn(base.executeAdmittedWithRecovery);
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async (input, signal) => strategy === 'local' ? capacityAdmission('local_compaction_required') : base.preparePrimaryRequestAdmission(input, signal));
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     let original: unknown;
     const compact = jest.fn<CompactorPort['compact']>(async ({ input, signal }) => {
       const summaryInput = buildSummaryRequestInput({
@@ -187,7 +187,7 @@ describe('ineligible summary and configuration failures retain Analyst poison', 
     const base = scriptedAdmissionProvider(async () => { throw new Error('primary must not run'); });
     const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async () => capacityAdmission('local_compaction_required'));
     const compact = jest.fn<CompactorPort['compact']>(async () => { throw construction; });
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const { session } = analystCapacityFixture(projectRoot, { render, provider: { ...base, preparePrimaryRequestAdmission: prepare }, compactor: { shouldCompact: () => strategy === 'preventive', compact } });
     const rejection = await session.submit({ userContent: 'first' }).catch((error: unknown) => error);
     if (strategy === 'preventive') expect(rejection).toBe(construction);
@@ -223,7 +223,7 @@ describe('authoritative re-admission remains separate from local capacity', () =
       try { return await provider.prepareAdmittedRecovery(args); }
       catch (error) { original = error; throw error; }
     });
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const compact = jest.fn<CompactorPort['compact']>(async ({ input }) => ({ kind: 'compacted', summaryRefusal: null, providerConversation: { sourceSessionId: input.sessionId, messages: [{ kind: 'synthetic_context', origin: 'dynamic', block_identity: 'controlled-recovery', role: 'system', content: 'x'.repeat(40000) }] }, estimatedProviderMessageTokens: 10000 }));
     const { session } = analystCapacityFixture(projectRoot, { candidateChain: chain, render, provider: { ...provider, prepareAdmittedRecovery: prepareRecovery }, compactor: { shouldCompact: () => false, compact } });
     if (mode === 'mandatory') {

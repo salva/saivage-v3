@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import type { CardExecutionStart } from '../../src/persistence/card-execution-log.js';
-import { agentMessageSchema, type AgentName, type ConversationSessionId, type RecordDefinition } from '../../src/schemas/index.js';
+import { agentMessageSchema, canonicalJson, type AgentName, type ConversationSessionId, type RecordDefinition } from '../../src/schemas/index.js';
 import { cardConversationVersionFile, cardConversationVersionIndexFile, cardExecutionFile, cardRecordsRoot, cardRecordHeadFile } from '../../src/persistence/layout.js';
 import type { WorkGcCollectionContext } from '../../src/workspace/work-garbage-collector.js';
 import { WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
@@ -2877,6 +2877,35 @@ describe('work GC two-phase selection', () => {
     expect(result.deleted_count).toBe(1);
     expect([index, ...captures].every(existsSync)).toBe(true);
     expect(existsSync(garbage)).toBe(false);
+  });
+  it('protects advisory work references solely in marked guidance on success, failure and process repeats', async () => {
+    const root = fixture();
+    const kept = [];
+    for (const kind of ['success', 'failure', 'process']) {
+      const guidance = `tmp:///project/${kind}.txt`;
+      kept.push(work(root, `cards/project/tmp/${kind}.txt`));
+      const content = canonicalJson(kind === 'failure'
+        ? { success: false, error: 'failed', guidance }
+        : { success: true, guidance, data: kind === 'process' ? {
+          process_id: 'proc-0123456789ab', status: 'exited', exit_code: 0,
+          stdout_complete: true, stderr_complete: true, stdout: '', stderr: '', stdout_bytes: 0, stderr_bytes: 0,
+          stdout_url: 'work:///processes/proc-0123456789ab/stdout.log',
+          stderr_url: 'work:///processes/proc-0123456789ab/stderr.log',
+        } : {} });
+      const exchanges = [];
+      for (let i = 0; i < 2; i++) {
+        const rows = toolExchange(kind === 'process' ? 'run_command' : 'demo', content);
+        const result = rows[1]!;
+        rows[1] = agentMessageSchema.parse({ ...result, context_policy: {
+          ...result.context_policy, show_once: [{ start: 0, end: guidance.length }],
+        } });
+        appendConversationBatch({ projectRoot: root }, rows);
+        exchanges.push(...rows);
+      }
+      const primary = composeContextProjection({ sourceSessionId: 'agent:planner:project', effectiveHistory: null, dynamicBlocks: [], uncoveredRows: exchanges });
+      expect(primary.messages.filter(row => row.kind === 'tool_result').map(row => JSON.parse(row.content).guidance)).toEqual([guidance, undefined]);
+    }
+    await parity(root, [...kept, work(root, 'cards/project/tmp/unreferenced')], kept);
   });
   it('excludes global inline captures and Webfetch stash and retains in-card source and query selections', async () => {
     const root = fixture(), processId = 'proc-0123456789ab';

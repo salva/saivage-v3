@@ -8,7 +8,7 @@ describe('analyst workspace-context prompt contract', () => {
   it('renders the global Analyst with its selected vocabulary and no unresolved placeholders', () => {
     const prompt = createTestPromptTemplateRegistry().render({kind:'global-agent'}, 'analyst', {
       vocabularySnippet: formatVocabularySnippet(['project','goal','architecture','code','test','doc','data','research','ops']),
-    });
+    }).text;
     expect(prompt).toContain(formatVocabularySnippet(['project','goal','architecture','code','test','doc','data','research','ops']));
     expect(prompt).not.toMatch(/\{\{[^}]+\}\}/u);
   });

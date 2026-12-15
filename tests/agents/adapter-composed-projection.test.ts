@@ -84,6 +84,40 @@ describe('protocol adapters consume the composed projection', () => {
       expect(exchanges[3]!.output).toContain('second result');
       if (protocol === 'openai-responses') expect(input.filter((row) => row.type === 'reasoning')).toEqual([privateOutput[0]]);
     }
+
+    const guidance = 'shared-😀';
+    const blocks = [{ type: 'text', text: 'left' }, { type: 'text', text: 'right' }];
+    const marked = rows.map((row): AgentMessage => {
+      if (row.kind !== 'tool_result') return row;
+      const content = canonicalJson({ ...JSON.parse(row.content), guidance, content: blocks });
+      const policy = toolRowPolicies({ content }).result;
+      if (policy.kind !== 'tool_result') throw new Error('Expected tool result');
+      return { ...row, content, context_policy: { ...policy, show_once: [{ start: 0, end: guidance.length }] } };
+    });
+    const actual = providerConversationProjection(validateConversation(SESSION, marked), []);
+    const { request } = buildCandidateRequest({
+      candidate: CANDIDATE, capabilities: capabilities(protocol), adapter: selectLlmProtocolAdapter(protocol),
+      systemPrompt: 'prefix-instructions', providerConversation: actual, options: OPTS,
+    });
+    expect(request.serializedBody).not.toContain('show_once');
+    expect(request.requestHash).toBe(createHash('sha256').update(request.serializedBody).digest('hex'));
+    const metadata = [
+      { success: true, data: { content: 'first result' }, guidance },
+      { success: true, data: { content: 'second result' } },
+    ];
+    if (protocol === 'openai-chat-completions') {
+      const messages = request.body.messages as Array<{ role: string; content: string }>;
+      expect(messages.filter(item => item.role === 'tool').map(item => JSON.parse(item.content)))
+        .toEqual(metadata.map(item => ({ ...item, content: blocks })));
+    } else {
+      const input = request.body.input as Array<Record<string, unknown>>;
+      expect(input.filter(item => item.type === 'function_call_output').map(item => item.output))
+        .toEqual(metadata.map(item => [
+          { type: 'input_text', text: canonicalJson(item) },
+          { type: 'input_text', text: 'left' }, { type: 'input_text', text: 'right' },
+        ]));
+      if (protocol === 'openai-responses') expect(input.filter(item => item.type === 'reasoning')).toEqual([privateOutput[0]]);
+    }
   });
 
   const refusalA = buildContentPolicyRefusalMessage({ sessionId: SESSION, sourceInputId: INPUT_A, candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, providerResponse: 'RAW-A' });

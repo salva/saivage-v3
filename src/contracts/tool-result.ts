@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ImageDescriptorSchema } from './image.js';
 import {
   recordSelectionObservationSchema,
+  toolGuidanceSchema,
   type RecordSelectionObservation,
 } from '../schemas/index.js';
 
@@ -17,12 +18,18 @@ export const ToolResultSchema = z.discriminatedUnion('success', [
   z
     .object({
       success: z.literal(true),
+      guidance: toolGuidanceSchema.optional(),
       data: z.unknown().optional(),
       content: z.array(ToolResultContentBlockSchema).min(1).optional(),
     })
     .strict(),
   z
-    .object({ success: z.literal(false), error: z.string().min(1), data: z.unknown().optional() })
+    .object({
+      success: z.literal(false),
+      error: z.string().min(1),
+      data: z.unknown().optional(),
+      guidance: toolGuidanceSchema.optional(),
+    })
     .strict(),
 ]);
 

@@ -276,7 +276,7 @@ describe('system template registry',()=>{
         [...workflow.states.values()].some(node => node.kind === 'node' && node.recordPrompts.some(input =>
           input.artifact.compiled.tokens.some(token => token.kind === 'placeholder' && token.key === 'recordDataOrWrite'))));
       expect(selectsField).toBe(templateName === 'classic-typed');
-      const rendered=createPromptTemplateRegistry(workflows).render({kind:'workflow-agent',cardType:'code'},'executor',{contractDescription:'UNIQUE-OUTCOME-CONTRACT'});
+      const rendered=createPromptTemplateRegistry(workflows).render({kind:'workflow-agent',cardType:'code'},'executor',{contractDescription:'UNIQUE-OUTCOME-CONTRACT'}).text;
       expect(rendered.split('UNIQUE-OUTCOME-CONTRACT')).toHaveLength(2);
       expect(observed.some((path)=>path.endsWith('/agents/_shared/executor.md'))).toBe(true);
       expect(observed.some((path)=>path.endsWith('/fragments/_shared/project-guidance-common.md'))).toBe(true);

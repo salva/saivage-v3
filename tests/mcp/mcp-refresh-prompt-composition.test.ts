@@ -23,7 +23,7 @@ it.each(SYSTEM_TEMPLATES)('renders $name selected role/generated-contract/node c
       expect(selected).toBeDefined();
       const { cardType, process, stateId, state } = selected;
       const contract = describeNodeResultContract(process, stateId);
-      const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract });
+      const roleText = renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
       const nodeText = process.processPrompts.get(agentExecution(state).prompt.promptId)!.text;
       const refs = agentExecution(state).agent.tools.filter(tool => tool.name.startsWith('mcp_'));
       const surface = new BoundAgentToolSet(refs).bind({ scope: 'card', agentName: agentExecution(state).agent.name, projectRoot: root, mcpToolInvocation: unusedMcpToolInvocation } as never);
@@ -38,11 +38,11 @@ it.each(SYSTEM_TEMPLATES)('renders $name selected role/generated-contract/node c
       expect(nodeText.length).toBeGreaterThan(0);
       renders.push({ role, roleText, nodeText, toolNames });
     }
-    const analystText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.analyst.name, compiled.analystPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' });
+    const analystText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.analyst.name, compiled.analystPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' }).text;
     renders.push({ role: 'analyst', roleText: analystText, toolNames: compiled.analyst.tools.map(tool => tool.name) });
     expect(renders[2]!.toolNames).not.toContain('mcp_catalog_refresh');
     expect(renders.map(render => render.role)).toEqual(['executor', 'reviewer', 'analyst']);
-    const oversightText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.oversight.name, compiled.oversightPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' });
+    const oversightText = renderCompiledPrompt({ kind: 'global-agent' }, compiled.oversight.name, compiled.oversightPrompt.compiled, { vocabularySnippet: 'Offline vocabulary orientation; no project data.' }).text;
     renders.push({ role:'oversight', roleText:oversightText, toolNames:compiled.oversight.tools.map(tool=>tool.name) });
     const evidence = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
     if (evidence) { mkdirSync(evidence, {recursive:true}); writeFileSync(join(evidence, `mcp-${template.name}.json`), JSON.stringify(renders,null,2)); }

@@ -387,6 +387,10 @@ may differ.
    retained protected instruction contents and semantic source-row payloads; and
    unfinished execution artifact/capture/private-index selections. Existing retained
    process captures and operational dependencies also protect their existing scopes.
+   For each current tool result, GC considers the full top-level `guidance`
+   once as advisory text, including on failures and process results. A repeat
+   hidden from a model request still counts. Malformed guidance blocks collection;
+   visibility metadata grants no retention or deletion authority.
    Content file/directory and known alias references follow the concrete-artifact
    rule above.
    Historical content, internal observations and producer provenance

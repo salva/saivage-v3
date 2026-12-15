@@ -232,10 +232,11 @@ function projectResultRow(
   const content = JSON.stringify(projected.result);
   if (row.context_policy.kind !== 'tool_result')
     throw new Error(`Tool result '${row.id}' is missing its tool_result context policy.`);
+  const { show_once: _spans, ...policy } = row.context_policy;
   return agentMessageSchema.parse({
     ...row,
     content,
-    context_policy: { ...row.context_policy, result_content_sha256: sha256Hex(content) },
+    context_policy: { ...policy, result_content_sha256: sha256Hex(content) },
   });
 }
 

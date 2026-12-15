@@ -23,7 +23,7 @@ import { testAutonomousCompaction } from '../helpers/llm-test-helpers.js';
 import { scriptedAdmissionProvider, testCompactionPolicy, unusedMcpToolInvocation, unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
-import { canonicalJson, parseActivationOpenPayload } from '../../src/schemas/index.js';
+import { canonicalJson, joinRenderedText, parseActivationOpenPayload, sha256Hex } from '../../src/schemas/index.js';
 import { AnalystInterventionNotReadyError, PublicationOutcomeUnknownError, type ApplicationFatalPort, type RestartCapability } from '../../src/contracts/index.js';
 import type { ReconfigureParams } from '../../src/config/index.js';
 import { globalAgentConversationVersionFile } from '../../src/persistence/layout.js';
@@ -48,6 +48,7 @@ import { NO_FRESHNESS_EFFECTS, type Candidate } from '../../src/contracts/index.
 import { chatSuccess, invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
 import { foldHistoricalConversationRows } from '../../src/application/read-models/agent-conversation-read-model.js';
 import { projectLiveToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
+import { ChatToolInvocationSchema } from '../../src/contracts/operator-api-chats.js';
 
 const roots: string[] = [];
 afterEach(() => { jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
@@ -104,7 +105,7 @@ function analyst(
     agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest,
     candidateChain: [options.chat?.candidate ?? { provider: 'test', account: null, model: 'test-model' }],
     routeUsableInputTokens: 80_000,
-    promptTemplates: options.requestedToolName === 'start_project' ? createTestPromptTemplateRegistry() : { render: () => 'test analyst prompt' },
+    promptTemplates: options.requestedToolName === 'start_project' ? createTestPromptTemplateRegistry() : { render: () => ({ text: 'test analyst prompt' }) },
     restartCapability: options.restartCapability ?? { available: false },
     provider,
     conversations: options.conversationChanged ? { projectRoot, changes: { conversationChanged: options.conversationChanged, agentMembershipChanged() {} } } : { projectRoot },
@@ -123,6 +124,81 @@ function analyst(
 }
 
 describe('Analyst parsed tool invocation', () => {
+  it('settles full safe prose once per call and only shortens the continuation view', async () => {
+    const renders = [
+      joinRenderedText([{ text: '😀', show_once: true }, { text: 'é', show_once: true }, { text: '\n"\\' }]),
+      joinRenderedText([{ text: '😀', show_once: true }, { text: ' unique' }]),
+      joinRenderedText([{ text: 'changed', show_once: true }]),
+      joinRenderedText([{ text: 'changed', show_once: true }]),
+    ];
+    let index = 0;
+    const executor = jest.fn(async () => {
+      const guidance = renders[index++]!;
+      return { ...executedToolOutcome('none', index === 2 ? toolFailed('refusal') : toolSucceeded()), guidance };
+    });
+    const test = analyst('{"value":"safe"}', executor, { toolCount: renders.length });
+    const response = await test.runtime.submit({ userContent: 'demo' });
+    await test.runtime.awaitNaturalTurnCompletion();
+    const rows = readConversation(test.projectRoot, 'agent:analyst:global').sourceRows;
+    expect(rows.at(-1)).toMatchObject({ kind: 'text', content: 'done' });
+    const results = rows.filter(row => row.kind === 'tool_result');
+    const history = foldHistoricalConversationRows(rows).filter(row => row.kind === 'tool_result');
+    expect(results).toHaveLength(renders.length);
+    expect(response.toolInvocations).toHaveLength(renders.length);
+    for (const [i, row] of results.entries()) {
+      const guidance = renders[i]!;
+      const expected = i === 1 ? { success: false, error: 'refusal', guidance: guidance.text } : { success: true, guidance: guidance.text };
+      expect(row.content).toBe(canonicalJson(expected));
+      expect(row.context_policy).toMatchObject({ show_once: guidance.show_once, result_content_sha256: sha256Hex(row.content) });
+      expect(JSON.parse(history[i]!.content)).toEqual(expected);
+      expect(history[i]!.content).not.toBe(row.content);
+      expect(history[i]!.context_policy).toEqual({ kind: 'tool_result', settlement_origin: 'executed' });
+      const invocation = response.toolInvocations![i]!;
+      const live = projectLiveToolInvocation({
+        shape: 'complete',
+        identity: { sessionId: response.sessionId, sourceInputId: invocation.sourceInputId, toolCallId: invocation.toolCallId, toolName: invocation.tool },
+        arguments: invocation.params, result: invocation.result,
+      });
+      expect(live.result).toEqual(expected);
+      expect(ChatToolInvocationSchema.parse({ tool: invocation.tool, params: live.arguments, result: live.result }).result).toEqual(expected);
+    }
+    const final = test.completeTurn.mock.calls.at(-1)![0].providerConversation.messages.filter(row => row.kind === 'tool_result');
+    expect(final.map(row => JSON.parse(row.content))).toEqual([
+      { success: true, guidance: '😀é\n"\\' },
+      { success: false, error: 'refusal', guidance: ' unique' },
+      { success: true, guidance: 'changed' },
+      { success: true },
+    ]);
+    expect(JSON.stringify(final)).not.toContain('show_once');
+    expect(test.completeTurn).toHaveBeenCalledTimes(5);
+    expect(executor).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['demo', 'restart_server'])('rejects malformed %s guidance after execution without publishing or continuing', async toolName => {
+    const changed = jest.fn();
+    let before!: Buffer;
+    let path!: string;
+    const executor = jest.fn(async (): Promise<ToolExecutionResult<'none'>> => {
+      const segment = readCurrentConversationSegment(test.projectRoot, 'agent:analyst:global')!;
+      path = globalAgentConversationVersionFile(test.projectRoot, 'analyst', segment.entry.filename);
+      before = readFileSync(path);
+      changed.mockClear();
+      return { ...executedToolOutcome('none', toolSucceeded()), guidance: { text: '😀', show_once: [{ start: 0, end: 1 }] } };
+    });
+    const test = analyst('{"value":"safe"}', executor, { toolName, conversationChanged: changed });
+    await expect(test.runtime.submit({ userContent: 'demo' })).rejects.toThrow(/show_once/);
+    await expect(test.runtime.awaitNaturalTurnCompletion()).rejects.toThrow(/show_once/);
+    expect(test.runtime.executingLlmSnapshot()).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+    expect(readFileSync(path)).toEqual(before);
+    const history = readConversation(test.projectRoot, 'agent:analyst:global');
+    expect(history.unmatchedCall?.message).toBe(history.physicalRows.at(-1));
+    expect(history.unmatchedCall?.toolCallId).toBe('call-1');
+    expect(history.sourceRows.some(row => row.kind === 'tool_result')).toBe(false);
+    expect(test.completeTurn).toHaveBeenCalledTimes(1);
+    expect(executor).toHaveBeenCalledTimes(1);
+  });
+
   describe('selected configuration', () => {
     async function invoke(
       name: 'show_config' | 'reconfigure',

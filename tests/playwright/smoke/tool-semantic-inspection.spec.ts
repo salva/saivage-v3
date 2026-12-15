@@ -11,6 +11,7 @@ import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 
 const executor = `agent:executor:${smokeCardId}`;
 const analyst = 'agent:analyst:global';
+const guidance = '<button>Open</button> [note](project:///file) · 😀';
 const segment = '11111111-1111-4111-8111-111111111111';
 const timestamp = '2026-10-07T12:00:00.000Z';
 const processId = 'proc-012345abcdef';
@@ -37,7 +38,7 @@ function pair(session: string, id: string, tool: string, args: object, result: o
 function rows(session: string) {
   const output = validateProcessToolResult({ process_id: processId, status: 'exited', exit_code: 0, stdout, stderr, stdout_bytes: Buffer.byteLength(stdout) + 1000, stderr_bytes: Buffer.byteLength(stderr), stdout_complete: false, stderr_complete: true,
     stdout_url: `work:///processes/${processId}/stdout.log`, stderr_url: `work:///processes/${processId}/stderr.log` });
-  const run = pair(session, 'run', 'run_command', { command, wait: false }, { success: true, data: output });
+  const run = pair(session, 'run', 'run_command', { command, wait: false }, { success: true, data: output, guidance });
   const draft = RecordMutationSuccessSchema.parse({ kind: 'applied', data: { card_id: smokeCardId, name: 'status.md', state: 'open', surface: 'card_agent', version: 5, target_version: 5, revision: 7,
     head_id: '33333333-3333-4333-8333-333333333333', current_url: recordUrl, accepted_version_url: `${recordUrl}&v=4`, bytes: 14, written: true } }).data;
   const accepted = RecordMutationSuccessSchema.parse({ kind: 'applied', data: { ...draft, state: 'closed', surface: 'analyst', version: 5, target_version: null, revision: 8, head_id: '44444444-4444-4444-8444-444444444444', accepted_version_url: `${recordUrl}&v=5`, bytes: 17, propagation: { ok: false, partial: true, error: 'Ancestor notification refused' } } }).data;
@@ -49,7 +50,7 @@ function rows(session: string) {
     ...pair(session, 'notice', 'queue_notification', { card_id: smokeCardId, kind: 'context', urgency: 'urgent', body: 'Full notice.' }, { success: true, data: { queued: true, card_id: smokeCardId, notification_id: '55555555-5555-4555-8555-555555555555', body: 'Full notice.', interruption: { status: 'pending_tool_settlement' } } }),
     ...pair(session, 'restart', 'restart_server', {}, { success: true, data: { restart: 'confirmation_required', confirmationMessage: 'RESTART SERVER' } }),
     ...pair(session, 'uncertain', 'edit', { path: 'src/uncertain.ts', old_string: 'before', new_string: 'after' }, { success: false, data: { outcome_unknown: true }, error: 'Prior effects may or may not have occurred.' }),
-    ...pair(session, 'missing', 'read', { path: 'missing.txt' }, { success: false, error: 'File not found: missing.txt' }),
+    ...pair(session, 'missing', 'read', { path: 'missing.txt' }, { success: false, error: 'File not found: missing.txt', guidance }),
     pair(session, 'unmatched', 'wait_process', { process_id: processId }, { success: true })[0]!,
     pair(session, 'retained-result', 'wait_process', {}, { success: true, data: output })[1]!,
     ...pair(session, 'image', 'view_image', { path: 'screen.png', max_dimension: 1600 }, { success: true, content: [{ type: 'image', image: { id: segment, mime_type: 'image/png', width: 1600, height: 800, byte_length: 1000, sha256: 'a'.repeat(64) } }], data: { source_path: 'screen.png', source_dimensions: { width: 2048, height: 1024 }, oriented_dimensions: { width: 2048, height: 1024 }, sent_dimensions: { width: 1600, height: 800 }, orientation_applied: false, resized: true, scale: { x: 0.78125, y: 0.78125 }, max_dimension: 1600 } }),
@@ -290,6 +291,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await expect(run.locator('[data-entry-id]')).toHaveCount(2);
     await expect(run.getByText(command, { exact: true })).toBeVisible();
     await expect(run).toContainText('1 retained entries between request and result');
+    await expand(chip(reader, 'missing'));
+    for (const entry of [run, chip(reader, 'missing')]) {
+      const prose = entry.locator('.tool-result .semantic-section').filter({ has: page.getByRole('heading', { name: 'Returned guidance' }) });
+      await expect(prose.locator('code')).toHaveText(guidance);
+      await expect(prose.locator('code *')).toHaveCount(0);
+      await expect(entry.locator('.tool-chip-status')).not.toContainText(guidance);
+      await expect(entry).not.toContainText('show_once');
+    }
     for (const half of ['request', 'result'] as const) {
       const raw = run.locator(`.tool-${half} .safe-original`);
       await raw.locator('summary').click();

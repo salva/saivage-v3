@@ -5,6 +5,7 @@ import {
   type RuntimeStatus,
 } from '../../schemas/index.js';
 import { formatVocabularySnippet } from '../../tools/prompt-api.js';
+import { ShowOnceWalk } from './context/show-once.js';
 import {
   parseProtocolToolArgs,
   PublicationOutcomeUnknownError,
@@ -583,9 +584,10 @@ export class AnalystSession {
     const focus = buildAnalystWorkspaceFocus(workspaceContext, cards);
     if (focus.kind === 'budget_exceeded')
       throw new RecoverablePreparationError(new AnalystWorkspaceContextBudgetError());
-    const systemPrompt = this.#promptTemplates.render({ kind: 'global-agent' }, this.#agentName, {
+    const role = this.#promptTemplates.render({ kind: 'global-agent' }, this.#agentName, {
       vocabularySnippet: formatVocabularySnippet(this.#cardTypeVocabulary),
     });
+    const systemPrompt = new ShowOnceWalk().project('role', role);
     const preparedCompaction = prepareCompaction(
       this.#compactionPolicy,
       systemPrompt,
@@ -608,7 +610,7 @@ export class AnalystSession {
       },
       preparedCompaction,
       preparedContext: buildPreparedInvocationContext({
-        instructionText: systemPrompt,
+        instructionText: role.text,
         terminalToolNames: [],
         compiledTools: compiledToolContracts,
         stableBlocks: [this.projectTreeBlock(orientation), this.workspaceFocusBlock(focus)],

@@ -1,4 +1,9 @@
-import type { AgentName, CardTypeName } from '../schemas/index.js';
+import {
+  parseShowOnce,
+  type AgentName,
+  type CardTypeName,
+  type RenderedText,
+} from '../schemas/index.js';
 
 export type PromptHost =
   | Readonly<{ kind: 'global-agent' }>
@@ -12,12 +17,16 @@ interface PromptTemplateVariables {
   readonly [key: string]: string;
 }
 export interface PromptTemplateRegistry {
-  render(host: AgentPromptHost, agentName: AgentName, variables: PromptTemplateVariables): string;
+  render(host: AgentPromptHost, agentName: AgentName, variables: PromptTemplateVariables): RenderedText;
 }
 type CompiledPromptToken = Readonly<
   { kind: 'literal'; text: string } | { kind: 'placeholder'; key: string }
 >;
-export type CompiledPromptTemplate = Readonly<{ tokens: readonly CompiledPromptToken[] }>;
+type TokenInterval = Readonly<{ start: number; end: number }>;
+export type CompiledPromptTemplate = Readonly<{
+  tokens: readonly CompiledPromptToken[];
+  markedTokens?: readonly TokenInterval[];
+}>;
 type ResolvedPromptFragment = Readonly<{ path: string; text: string }>;
 type PromptFragmentResolver = (id: string) => ResolvedPromptFragment;
 
@@ -133,15 +142,27 @@ export function compilePromptTemplate(
     resolveFragment: PromptFragmentResolver;
   }>,
 ): CompiledPromptTemplate {
-  if (!options.text.trim()) fail(options.host, options.name, options.path, 'empty template');
+  const directive = '{{show_once}}';
+  function source({ text, path }: ResolvedPromptFragment) {
+    const marked = text.startsWith(directive);
+    if (marked && options.host.kind === 'record-initializer')
+      fail(options.host, options.name, path, 'show_once is not allowed in record initialization');
+    const body = marked ? text.slice(directive.length) : text;
+    if (marked && !body.trim()) fail(options.host, options.name, path, 'empty show_once template');
+    return { body, marked };
+  }
+  const host = source(options);
+  if (!host.body.trim()) fail(options.host, options.name, options.path, 'empty template');
   const effective: CompiledPromptToken[] = [];
-  for (const token of parse(options.host, options.name, options.text)) {
+  const intervals: TokenInterval[] = [];
+  for (const token of parse(options.host, options.name, host.body)) {
     if (token.kind !== 'fragment') {
       effective.push(token);
       continue;
     }
     const selected = options.resolveFragment(token.id);
-    const fragmentTokens = parse(options.host, options.name, selected.text);
+    const fragment = source(selected);
+    const fragmentTokens = parse(options.host, options.name, fragment.body);
     if (fragmentTokens.some((candidate) => candidate.kind === 'fragment'))
       fail(
         options.host,
@@ -149,7 +170,25 @@ export function compilePromptTemplate(
         options.path,
         `fragment '${token.id}' selected from '${selected.path}' contains a fragment include`,
       );
+    if (fragment.marked) {
+      if (host.marked) fail(options.host, options.name, selected.path, 'overlapping show_once');
+      if (
+        fragmentTokens.some(
+          t => t.kind === 'placeholder' &&
+            (t.key === 'contractDescription' ||
+              (options.host.kind === 'record-context' && t.key !== 'cardType')),
+        )
+      )
+        fail(options.host, options.name, selected.path, 'show_once fragment contains a protected slot');
+      intervals.push(
+        Object.freeze({ start: effective.length, end: effective.length + fragmentTokens.length }),
+      );
+    }
     effective.push(...(fragmentTokens as readonly CompiledPromptToken[]));
+  }
+  if (host.marked) {
+    if (!effective.length) fail(options.host, options.name, options.path, 'empty show_once expansion');
+    intervals.push(Object.freeze({ start: 0, end: effective.length }));
   }
   const allowed = PLACEHOLDERS[options.host.kind];
   for (const token of effective)
@@ -184,7 +223,10 @@ export function compilePromptTemplate(
         );
     }
   }
-  return Object.freeze({ tokens: Object.freeze(effective) });
+  return Object.freeze({
+    tokens: Object.freeze(effective),
+    ...(intervals.length ? { markedTokens: Object.freeze(intervals) } : {}),
+  });
 }
 
 export function renderCompiledPrompt(
@@ -192,17 +234,22 @@ export function renderCompiledPrompt(
   name: string,
   compiled: CompiledPromptTemplate,
   variables: PromptTemplateVariables,
-): string {
+): RenderedText {
   let output = '';
-  for (const token of compiled.tokens) {
+  const spans = [];
+  let start = 0;
+  for (const [index, token] of compiled.tokens.entries()) {
+    const interval = compiled.markedTokens?.[spans.length];
+    if (interval?.start === index) start = output.length;
     if (token.kind === 'literal') output += token.text;
     else {
       if (!Object.prototype.hasOwnProperty.call(variables, token.key))
         fail(host, name, token.key, 'missing variable');
       output += variables[token.key];
     }
+    if (interval?.end === index + 1) spans.push({ start, end: output.length });
   }
-  return output;
+  return spans.length ? { text: output, show_once: parseShowOnce(output, spans) } : { text: output };
 }
 
 type PromptArtifact = Readonly<{ compiled: CompiledPromptTemplate }>;
@@ -243,7 +290,7 @@ export function createPromptTemplateRegistry(workflows: RegistryWorkflows): Prom
       host: AgentPromptHost,
       agentName: AgentName,
       variables: PromptTemplateVariables,
-    ): string {
+    ): RenderedText {
       const compiled =
         host.kind === 'global-agent'
           ? workflows.selectedGlobalParticipants.get(agentName)?.prompt.compiled

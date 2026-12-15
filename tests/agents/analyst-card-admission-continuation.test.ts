@@ -85,7 +85,7 @@ async function submit(h: ReturnType<typeof harness>, name: string, args: unknown
     cardTypeVocabulary: [...h.cards.workflows.cardTypes.keys()], fatalPort: testApplicationFatalPort, sessionId: 'agent:analyst:global', agentName: 'analyst',
     modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true },
     candidateChain: [{ provider: 'test', account: null, model: 'test-model' }], routeUsableInputTokens: 80_000,
-    promptTemplates: { render: () => 'test analyst prompt' }, restartCapability: { available: false }, provider: scriptedAdmissionProvider(completeTurn),
+    promptTemplates: { render: () => ({ text: 'test analyst prompt' }) }, restartCapability: { available: false }, provider: scriptedAdmissionProvider(completeTurn),
     conversations: { projectRoot: h.projectRoot }, compactionPolicy: testCompactionPolicy,
     compactor: { shouldCompact: () => false, compact: () => Promise.reject(new Error('Unexpected compaction.')) }, summarizerProvider: unusedSummarizerProvider,
     cardStore: h.cards, runtimeCurrent: () => ({ status: 'paused', currentCardId: h.currentCardId }), runtimeProjectionChanged() {},

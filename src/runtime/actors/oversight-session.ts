@@ -43,6 +43,7 @@ import {
 import type { ExecutingLlmSnapshot } from './executing-llm-snapshot.js';
 import { settleReturnedToolCallWithoutEntry } from './returned-tool-call-settlement.js';
 import { formatVocabularySnippet } from '../../tools/prompt-api.js';
+import { ShowOnceWalk } from './context/show-once.js';
 
 export type OversightCheckOutcome = 'succeeded' | 'failed' | 'cancelled';
 
@@ -158,9 +159,10 @@ export class OversightSession {
       const inputId = randomUUID();
       const tools = surfaceToolDefinitions(this.#surface);
       const compiledToolContracts = surfaceToolContracts(this.#surface);
-      const systemPrompt = this.#promptTemplates.render({ kind: 'global-agent' }, this.#agentName, {
+      const role = this.#promptTemplates.render({ kind: 'global-agent' }, this.#agentName, {
         vocabularySnippet: formatVocabularySnippet(this.#cardTypeVocabulary),
       });
+      const systemPrompt = new ShowOnceWalk().project('role', role);
       const preparedCompaction = prepareCompaction(
         this.#compactionPolicy,
         systemPrompt,
@@ -183,7 +185,7 @@ export class OversightSession {
         },
         preparedCompaction,
         preparedContext: buildPreparedInvocationContext({
-          instructionText: systemPrompt,
+          instructionText: role.text,
           terminalToolNames: [],
           compiledTools: compiledToolContracts,
           stableBlocks: [],

@@ -65,6 +65,27 @@ const classifiedProjector: ToolInvocationProjector = (input) => {
 };
 
 describe('canonical conversation outbound row projection', () => {
+  it('keeps full marked direct text and guidance after strict source validation and public reserialization', () => {
+    const text = '😀 · 😀';
+    const show_once = [{ start: 0, end: 2 }, { start: 5, end: 7 }];
+    const direct = projectCanonicalConversationRow({
+      ...ordinary(), role: 'user', content: text, context_policy: { ...TEXT_ROW_POLICY, show_once },
+    }, identityProjector);
+    expect(direct.content).toBe(text);
+    expect(direct.context_policy).not.toHaveProperty('show_once');
+    for (const result of [{ success: true, data: {}, guidance: text }, { success: false, error: 'failed', guidance: text }]) {
+      const sourceRow = resultFor('demo', canonicalJson(result));
+      const marked = { ...sourceRow, context_policy: { ...sourceRow.context_policy, show_once } };
+      const projected = projectCanonicalConversationRow(marked, projectToolInvocation);
+      expect(projected.content).not.toBe(sourceRow.content);
+      expect(JSON.parse(projected.content)).toEqual(result);
+      expect(projected.context_policy).toEqual({ kind: 'tool_result', settlement_origin: 'executed' });
+      expect(marked.context_policy.show_once).toEqual(show_once);
+      const invalid = { ...marked, context_policy: { ...marked.context_policy, show_once: [{ start: 0, end: 1 }] } };
+      expect(() => projectCanonicalConversationRow(invalid, projectToolInvocation)).toThrow(/show_once/);
+    }
+  });
+
   it('folds resolver calls without exposing rejected URL bytes and leaves exact results intact', () => {
     const tool = 'resolve_workspace_url';
     const sentinel = 'synthetic-canonical-workspace-secret';

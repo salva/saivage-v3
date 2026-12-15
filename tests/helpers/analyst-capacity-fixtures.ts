@@ -27,7 +27,7 @@ export function capacityAdmission(kind: 'local_admission_failed' | 'local_compac
 
 export function analystCapacityFixture(projectRoot: string, overrides: {
   provider?: LLMProviderPort; compactor?: CompactorPort; cardStore?: CardServicePort;
-  render?: () => string; surface?: InvocationSurface; runtimeProjectionChanged?: () => void;
+  render?: () => import('../../src/schemas/index.js').RenderedText; surface?: InvocationSurface; runtimeProjectionChanged?: () => void;
   candidateChain?: Candidate[];
 } = {}) {
   const complete = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fresh success' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
@@ -35,7 +35,7 @@ export function analystCapacityFixture(projectRoot: string, overrides: {
   const session = new AnalystSession({
     cardTypeVocabulary: ['project'], sessionId: 'agent:analyst:global', agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: {},
     candidateChain: overrides.candidateChain ?? [{ provider: 'test', account: null, model: 'test-model' }], routeUsableInputTokens: 80000,
-    promptTemplates: { render: overrides.render ?? (() => 'Analyst') }, restartCapability: { available: false },
+    promptTemplates: { render: overrides.render ?? (() => ({ text: 'Analyst' })) }, restartCapability: { available: false },
     provider: overrides.provider ?? scriptedAdmissionProvider(complete), conversations: { projectRoot }, compactionPolicy: testCompactionPolicy,
     compactor: overrides.compactor ?? { shouldCompact: () => false, compact: async () => { throw new Error('unexpected compaction'); } }, summarizerProvider: unusedSummarizerProvider,
     cardStore: store, runtimeCurrent: () => ({ status: 'stopped', currentCardId: null }), runtimeProjectionChanged: overrides.runtimeProjectionChanged ?? (() => {}),

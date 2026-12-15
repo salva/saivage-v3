@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { classifyWorkspaceUrlSyntax } from '../contracts/index.js';
-import type { QualityToolBindings } from '../schemas/index.js';
+import { toolGuidanceSchema, type QualityToolBindings } from '../schemas/index.js';
 
 type QualityConfig = NonNullable<
   QualityToolBindings[Exclude<keyof QualityToolBindings, 'format_version'>]
@@ -219,11 +219,13 @@ export function* rowWorkReferences(value: unknown): Generator<WorkGcReference> {
       const result = z
         .object({
           success: z.boolean(),
+          guidance: toolGuidanceSchema.optional(),
           error: z.unknown(),
           data: z.unknown(),
           content: z.unknown(),
         })
         .parse(JSON.parse(z.string().parse(row.content)));
+      if (result.guidance !== undefined) yield content(result.guidance);
       if (!result.success) {
         yield content(z.string().parse(result.error));
         yield content(result.data);

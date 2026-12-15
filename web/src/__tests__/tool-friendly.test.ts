@@ -3,6 +3,20 @@ import { buildToolDisplay, inlinePartsText } from '../utils/tool-friendly';
 import { call, result, processData } from './tool-presenters/fixtures';
 import { presentToolResult } from '../utils/tool-presenters';
 describe('single row tool display', () => {
+  it('presents guidance as plain returned text even on failure or unavailable named data', () => {
+    const guidance = '<button>Open</button> [note](project:///file) · 😀';
+    const section = { title: 'Returned guidance', content: guidance, language: 'text' };
+    const success = presentToolResult(JSON.stringify({ success: true, guidance }));
+    expect(success.sections).toEqual([section]);
+    expect(success.outcome).toBe('Tool returned success');
+    const failed = presentToolResult(JSON.stringify({ success: false, error: 'failed', guidance }));
+    expect(failed.sections).toEqual([{ title: 'Error', content: 'failed' }, section]);
+    expect(failed.status).toBe('error');
+    const unavailable = presentToolResult(JSON.stringify({ success: true, guidance }), { tool: 'read' });
+    expect(unavailable.outcome).toBe('Presentation unavailable');
+    expect(unavailable.sections).toEqual([section]);
+    expect(unavailable.target).toBeUndefined();
+  });
   it('combines the observed outcome with its request, without stdout in the default', () => {
     const c = call('run_command', { command: 'npm test' });
     const r = result('run_command', { ...processData, exit_code: 1 });

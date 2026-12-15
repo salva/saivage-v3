@@ -55,7 +55,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
       const bindings = [...workflow.states].flatMap(([key, state]) => state.kind === 'node' && agentExecution(state).agent.name === agent
         ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: templates.render(
           { kind: 'workflow-agent', cardType }, agent, { contractDescription: describeNodeResultContract(workflow, key) },
-        ) }] : []);
+        ).text }] : []);
       expect(bindings.length).toBeGreaterThan(0);
       const sessionId = cardAgentSessionId(agent, cardId);
       expect(service.getCurrentInstructions(sessionId)).toEqual({
@@ -77,7 +77,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
       expect(result).toEqual({ session_id: globalAgentSessionId(agent.name), basis: 'server_loaded_configuration',
         scope: { kind: 'global' }, bindings: [{ kind: 'global', instructions: templates.render(
           { kind: 'global-agent' }, agent.name, { vocabularySnippet: formatVocabularySnippet(TEST_WORKFLOWS.cardTypeVocabulary) },
-        ) }] });
+        ).text }] });
     }
     expect(capture).not.toHaveBeenCalled();
     expect(existsSync(oversightRoot)).toBe(false);
@@ -112,7 +112,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
     const expected = [...expanded.states].flatMap(([key, value]) => value.kind === 'node' && agentExecution(value).agent.name === 'planner'
       ? [{ kind: 'workflow_node', node_id: value.nodeId, instructions: templates.render(
         { kind: 'workflow-agent', cardType: 'project' }, 'planner', { contractDescription: describeNodeResultContract(expanded, key) },
-      ) }] : []);
+      ).text }] : []);
     expect(result.bindings).toEqual(expected);
     expect(result.bindings.at(-1)!.instructions).toContain('second-outcome');
     expect(result.bindings[0]!.instructions).not.toContain('second-outcome');
@@ -143,7 +143,7 @@ describe('AgentOperatorReadModelService granular resources', () => {
     const analystBefore = readFileSync(analystPath);
     for (const { agent } of workflows.selectedGlobalParticipants.values()) {
       const raw = registry.render({ kind: 'global-agent' }, agent.name,
-        { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) });
+        { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) }).text;
       expect(raw).toContain('sk-seam-canary');
       expect(raw).toContain('sk-vocabulary-canary');
       const result = service.getCurrentInstructions(globalAgentSessionId(agent.name));

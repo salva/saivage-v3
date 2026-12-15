@@ -42,7 +42,7 @@ describe('Analyst project-context failure', () => {
       lifecycle: { status: 'backlog' as const, result: null, error: null, completed_at: null },
       child_membership: [...card.children], active_child_order: [...card.children],
     })));
-    const render = jest.fn(() => 'Analyst');
+    const render = jest.fn(() => ({ text: 'Analyst' }));
     const { session, complete } = analystCapacityFixture(root, { cardStore: store, render });
     await expect(session.submit({ userContent: 'first' })).rejects.toBeInstanceOf(AnalystOrientationBudgetError);
     await expect(session.submit({ userContent: 'still wide' })).rejects.toBeInstanceOf(AnalystOrientationBudgetError);
@@ -69,7 +69,7 @@ describe('Analyst project-context failure', () => {
     const session = new AnalystSession({
       cardTypeVocabulary: ['project'], sessionId: 'agent:analyst:global', agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: {},
       candidateChain: [{ provider: 'test', account: null, model: 'test-model' }], routeUsableInputTokens: 80_000,
-      promptTemplates: { render: () => 'Analyst' }, restartCapability: { available: false }, provider: scriptedAdmissionProvider(completeTurn), conversations: { projectRoot }, compactionPolicy: testCompactionPolicy,
+      promptTemplates: { render: () => ({ text: 'Analyst' }) }, restartCapability: { available: false }, provider: scriptedAdmissionProvider(completeTurn), conversations: { projectRoot }, compactionPolicy: testCompactionPolicy,
       compactor: { shouldCompact: () => true, compact }, summarizerProvider: unusedSummarizerProvider, cardStore: new CompiledCardService(projectRoot), runtimeCurrent: () => ({ status: 'stopped' as const, currentCardId: null }), runtimeProjectionChanged() {}, createInvocationSurface: () => surface, shutdownProcesses: async () => {}, fatalPort: testApplicationFatalPort,
     });
 
@@ -96,7 +96,7 @@ describe('Analyst project-context failure', () => {
       list,
       getParent: jest.fn(() => { throw new Error('parent lookup must not run'); }),
     } as unknown as CardService;
-    const render = jest.fn(() => 'rendered prompt');
+    const render = jest.fn(() => ({ text: 'rendered prompt' }));
     const completeTurn = jest.fn(async () => {
       throw new Error('provider must not run');
     });
@@ -160,7 +160,7 @@ describe('Analyst project-context failure', () => {
     initProjectTree(projectRoot);
 
     const cardStore = new CompiledCardService(projectRoot);
-    const render = jest.fn(() => 'x'.repeat(32_000));
+    const render = jest.fn(() => ({ text: 'x'.repeat(32_000) }));
     const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'fits now' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
     const execute = jest.fn(async () => ({ success: true as const, data: null }));
     const tool = defineTool({
@@ -209,7 +209,7 @@ describe('Analyst project-context failure', () => {
     await expect(session.submit({ userContent: 'unchanged pressure' })).rejects.toBeInstanceOf(PreparedCompactionCapacityError);
     expect(render).toHaveBeenCalledTimes(2);
     expect(readConversation(projectRoot, 'agent:analyst:global').sourceRows).toEqual([]);
-    render.mockReturnValue('Analyst');
+    render.mockReturnValue({ text: 'Analyst' });
     await expect(session.submit({ userContent: 'fresh fitting static surface' })).resolves.toMatchObject({ sessionId: 'agent:analyst:global' });
     expect(render).toHaveBeenCalledTimes(3);
     expect(completeTurn).toHaveBeenCalledTimes(1);

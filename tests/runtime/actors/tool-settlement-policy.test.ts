@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../../src/persistence/conversation-file.js';
 import { cardConversationVersionFile } from '../../../src/persistence/layout.js';
 import { validateConversation } from '../../../src/contracts/conversation-validation.js';
-import { canonicalJson, type AgentMessage, type ConversationSessionId } from '../../../src/schemas/index.js';
+import { canonicalJson, joinRenderedText, type AgentMessage, type ConversationSessionId, type RenderedText } from '../../../src/schemas/index.js';
 import { appendLlmTurnToolCallBatch, appendUncertainPriorToolResult, appendToolResult, InvocationResultPolicy, selectInvocationResultPolicy, settleToolResultForConversation } from '../../../src/runtime/actors/llm-delivery-log.js';
 import type { PreparedLlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
 import { compileInvocationToolContract, buildPreparedInvocationContext } from '../../../src/runtime/actors/context/context-blocks.js';
@@ -53,6 +53,56 @@ const call = (inputId: string, toolCallId: string, name = 'get_card', args = '{}
 const hash = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
 describe('typed tool settlement', () => {
+  it('commits full guidance, not span choices, to result and observation hashes only', () => {
+    const policy = policyOf(cardToolContract());
+    const marked = joinRenderedText([
+      { text: '😀', show_once: true }, { text: 'é', show_once: true }, { text: '\n"\\' },
+    ]);
+    const variants = [marked, { text: marked.text }, joinRenderedText([{ text: marked.text, show_once: true }]), { text: 'changed' }];
+    const observations = variants.map(guidance => settleToolResultForConversation('get_card', policy, {
+      kind: 'executed', execution: { ...executedToolOutcome('observational_query', toolSucceeded()), guidance },
+    }));
+    for (const [i, facts] of observations.entries()) {
+      expect(facts.settledResultBytes).toBe(canonicalJson({ success: true, guidance: variants[i]!.text }));
+      expect(facts.resultContentSha256).toBe(hash(facts.settledResultBytes));
+      expect(facts.evidence).toEqual({ kind: 'observational_query', observedSha256: facts.resultContentSha256 });
+      expect(facts.callPolicySha256).toBe(policy.resultPolicyTemplateSha256);
+    }
+    expect(observations[0]!.show_once).toEqual([{ start: 0, end: 2 }, { start: 2, end: 3 }]);
+    expect(observations[1]).not.toHaveProperty('show_once');
+    expect(observations[2]!.show_once).toEqual([{ start: 0, end: marked.text.length }]);
+    expect(new Set(observations.slice(0, 3).map(f => f.resultContentSha256)).size).toBe(1);
+    expect(observations[3]!.evidence).not.toEqual(observations[0]!.evidence);
+    const locatorPolicy = policyOf(compileInvocationToolContract(cardToolContract().providerDefinition,
+      { ...OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE, evidenceMode: 'canonical_locator' }));
+    const evidence = { kind: 'canonical_locator', locator: 'record:///a.md?card=project&v=1#entry=e1', sha256: hash('content') } as const;
+    for (const guidance of variants) {
+      const facts = settleToolResultForConversation('get_card', locatorPolicy, {
+        kind: 'executed', execution: { providerOutcome: toolSucceeded(), evidence, guidance },
+      });
+      expect(facts.evidence).toEqual(evidence);
+      expect(facts.callPolicySha256).toBe(locatorPolicy.resultPolicyTemplateSha256);
+    }
+  });
+
+  it('rejects invalid decoded guidance on executed success and both failure paths', () => {
+    expect(() => joinRenderedText([{ text: '\uD83D', show_once: true }, { text: '\uDE00' }])).toThrow(/show_once/);
+    const settle = settleToolResultForConversation.bind(null, 'get_card', policyOf(cardToolContract()));
+    for (const guidance of [
+      { text: '😀', show_once: [{ start: 0, end: 1 }] },
+      { text: '"\n', show_once: [{ start: 0, end: 3 }] },
+      { show_once: [{ start: 0, end: 1 }] } as unknown as RenderedText,
+      { text: '' },
+    ]) {
+      for (const outcome of [toolSucceeded(), toolFailed('failed')])
+        expect(() => settle({ kind: 'executed', execution: { ...executedToolOutcome('observational_query', outcome), guidance } })).toThrow(/guidance|show_once/);
+      expect(() => settle(syntheticToolSettlement('execution_failed', 'failed', undefined, guidance))).toThrow(/guidance|show_once/);
+    }
+    const synthetic = settle(syntheticToolSettlement('execution_failed', 'failed', undefined, joinRenderedText([{ text: 'safe', show_once: true }])));
+    expect(synthetic.providerResult).toEqual({ success: false, error: 'failed', guidance: 'safe' });
+    expect(synthetic.show_once).toEqual([{ start: 0, end: 4 }]);
+  });
+
   it('hashes observational evidence from the exact canonical settled bytes across arbitrary result shapes', () => {
     for (const data of [{ rows: [1, 2, 3] }, { nested: { deep: [{ leaf: 'x' }] } }, { unicode: 'ñá€𝄞' }, ['array', { mixed: true }], 'plain']) {
       const facts = settleToolResultForConversation('get_card', policyOf(cardToolContract()), { kind: 'executed', execution: { providerOutcome: toolSucceeded(data), evidence: { kind: 'observational_result_bytes' } } });

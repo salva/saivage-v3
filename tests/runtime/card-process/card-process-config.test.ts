@@ -31,6 +31,23 @@ function compiledDeclaration(value:{reference:string;compactable?:boolean;compac
 const roots:string[]=[];afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true});});
 
 describe('named-agent card-type workflow compilation',()=>{
+  it('uses the selected global fragment declaration and keeps loaded renders independent of later edits', () => {
+    const root = mkdtempSync(join(tmpdir(), 'marked-global-'));
+    roots.push(root);
+    const overrides = join(root, '.saivage/config/prompts');
+    for (const kind of ['agents', 'fragments']) mkdirSync(join(overrides, kind, '_shared'), { recursive: true });
+    writeFileSync(join(overrides, 'agents/_shared/analyst.md'), '{{>piece}}\n{{>piece}}');
+    const path = join(overrides, 'fragments/_shared/piece.md');
+    writeFileSync(path, '{{show_once}}{{vocabularySnippet}}');
+    const registry = () => createPromptTemplateRegistry(compileProjectWorkflows(source(), { projectRoot: root }));
+    const marked = registry();
+    writeFileSync(path, '{{vocabularySnippet}}');
+    const render = (templates: ReturnType<typeof registry>) =>
+      templates.render({ kind: 'global-agent' }, 'analyst', { vocabularySnippet: '😀' });
+    expect(render(marked)).toStrictEqual({ text: '😀\n😀', show_once: [{ start: 0, end: 2 }, { start: 3, end: 5 }] });
+    expect(render(registry())).toStrictEqual({ text: '😀\n😀' });
+  });
+
   it('freezes the selected delivery only for project review, not goal or leaf nodes', () => {
     const compiled = compileProjectWorkflows(source());
     const selections = [];
@@ -52,7 +69,7 @@ describe('named-agent card-type workflow compilation',()=>{
     const initialized=compileProjectWorkflows(value).cardTypes.get('project')!.records.get('status.md')!.initialization!;
     expect({format_version:initialized.format_version,template:initialized.template}).toEqual(value.card_types.project!.records['status.md']!.initialization);
     expect(Object.isFrozen(initialized.compiled)).toBe(true);
-    expect(renderCompiledPrompt({kind:'record-initializer',cardType:'project'},'status.md',initialized.compiled,{cardType:'project',cardId:'project',cardTitle:'Literal {{cardId}}',nodeId:'plan',recordName:'status.md'})).toBe('project/project/Literal {{cardId}}/plan/status.md ${LITERAL}');
+    expect(renderCompiledPrompt({kind:'record-initializer',cardType:'project'},'status.md',initialized.compiled,{cardType:'project',cardId:'project',cardTitle:'Literal {{cardId}}',nodeId:'plan',recordName:'status.md'}).text).toBe('project/project/Literal {{cardId}}/plan/status.md ${LITERAL}');
   });
   it('requires recipient-first STOPPED across classic, typed architecture and custom child-bearing workflows without enforcing dispatch tools',()=>{
     for (const profile of ['classic','classic-typed','paad-typed','newloop'] as const) {
@@ -157,7 +174,7 @@ describe('named-agent card-type workflow compilation',()=>{
       expect.objectContaining({source_node_id:'review',outcome:'approved',condition:'pending_notifications',prompt:{reference:'review-to-notifications',compactable:false,compaction_key:' notification key '}}),
     ]));
   });
-  it('compiles exact selected globals and capability-derived planning targets',()=>{const compiled=compileProjectWorkflows(source());expect([...compiled.selectedGlobalParticipants.keys()]).toEqual(['analyst','oversight']);expect(compiled.oversight).toMatchObject({name:'oversight',session:'global',skills:false});expect(compiled.cardTypes.get('project')?.planningNotificationTarget).toBe(true);expect(compiled.cardTypes.get('code')?.planningNotificationTarget).toBe(false);expect(createPromptTemplateRegistry(compiled).render({kind:'global-agent'},'oversight',{vocabularySnippet:formatVocabularySnippet(compiled.cardTypeVocabulary)})).toBe(renderCompiledPrompt({kind:'global-agent'},compiled.oversight.name,compiled.oversightPrompt.compiled,{vocabularySnippet:formatVocabularySnippet(compiled.cardTypeVocabulary)}));});
+  it('compiles exact selected globals and capability-derived planning targets',()=>{const compiled=compileProjectWorkflows(source());expect([...compiled.selectedGlobalParticipants.keys()]).toEqual(['analyst','oversight']);expect(compiled.oversight).toMatchObject({name:'oversight',session:'global',skills:false});expect(compiled.cardTypes.get('project')?.planningNotificationTarget).toBe(true);expect(compiled.cardTypes.get('code')?.planningNotificationTarget).toBe(false);expect(createPromptTemplateRegistry(compiled).render({kind:'global-agent'},'oversight',{vocabularySnippet:formatVocabularySnippet(compiled.cardTypeVocabulary)}).text).toBe(renderCompiledPrompt({kind:'global-agent'},compiled.oversight.name,compiled.oversightPrompt.compiled,{vocabularySnippet:formatVocabularySnippet(compiled.cardTypeVocabulary)}).text);});
   it('admits configured Oversight subsets without requiring or restoring the shipped full policy',()=>{
     for(const tools of [[], ['get_card', 'queue_notification']]){
       const config=source();config.agents.oversight!.capabilities.grants=config.agents.oversight!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((tool)=>tools.includes(tool))})).filter((grant)=>grant.tools.length>0);
@@ -285,12 +302,12 @@ describe('named-agent card-type workflow compilation',()=>{
     const compiled=compileProjectWorkflows(config,{projectRoot,defaultPromptRoot:classicPromptRoot});
     expect(compiled.cardTypeVocabulary).toEqual(['project','global']);
     const workflow=compiled.cardTypes.get('global')!;const node=workflow.states.get('node:execute')!;if(node.kind!=='node')throw new Error('missing global execute node');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'global'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toBe('GLOBAL CARD CARD FRAGMENT contract');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'global'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toBe('GLOBAL CARD CARD FRAGMENT contract');
     expect(workflow.processPrompts.get('execute' as never)?.text).toBe('GLOBAL PROCESS global');
     const registry=createPromptTemplateRegistry(compiled);
-    expect(registry.render({kind:'workflow-agent',cardType:'global'},'executor',{contractDescription:'contract'})).toBe('GLOBAL CARD CARD FRAGMENT contract');
-    expect(registry.render({kind:'global-agent'},'analyst',{vocabularySnippet:'types'})).toBe(renderCompiledPrompt({kind:'global-agent'},compiled.analyst.name,compiled.analystPrompt.compiled,{vocabularySnippet:'types'}));
-    expect(registry.render({kind:'global-agent'},'oversight',{vocabularySnippet:'custom vocabulary'})).toContain('custom vocabulary');
+    expect(registry.render({kind:'workflow-agent',cardType:'global'},'executor',{contractDescription:'contract'}).text).toBe('GLOBAL CARD CARD FRAGMENT contract');
+    expect(registry.render({kind:'global-agent'},'analyst',{vocabularySnippet:'types'}).text).toBe(renderCompiledPrompt({kind:'global-agent'},compiled.analyst.name,compiled.analystPrompt.compiled,{vocabularySnippet:'types'}).text);
+    expect(registry.render({kind:'global-agent'},'oversight',{vocabularySnippet:'custom vocabulary'}).text).toContain('custom vocabulary');
   });
   it('projects exactly configured graphs and the same effective leaf tool selection used by execution',()=>{
     const config=source();config.providers=bundledProviders();
@@ -466,7 +483,7 @@ describe('named-agent card-type workflow compilation',()=>{
     if(node.kind!=='node')throw new Error('missing execute node');
     expect(agentExecution(node).selectedAgentPrompt.source).toBe('override-card');
     const contract=describeNodeResultContract(process,stateId);
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:contract})).toBe(`${guidance}\n${contract}`);
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:contract}).text).toBe(`${guidance}\n${contract}`);
     const schema=nodeResultSchema(process,stateId);
     expect(schema.safeParse({outcome:'done',summary:'Current node work is complete.'}).success).toBe(true);
     expect(schema.safeParse({outcome:'complete_direct',summary:'Outcome from another node.'}).success).toBe(false);
@@ -489,13 +506,14 @@ describe('named-agent card-type workflow compilation',()=>{
     const node=process.states.get('node:execute')!;
     if(node.kind!=='node') throw new Error('missing execute node');
     expect(agentExecution(node).selectedAgentPrompt).toMatchObject({source:'override-card'});
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toBe('UNIQUE EXECUTOR OVERRIDE contract');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toBe('UNIQUE EXECUTOR OVERRIDE contract');
     const cardRunCommand=agentExecution(node).agent.tools.find((tool)=>tool.name==='run_command');
     const analystRunCommand=compiled.agents.get('analyst')!.tools.find((tool)=>tool.name==='run_command');
     expect(cardRunCommand).toBeDefined();
     expect(analystRunCommand).toBeDefined();
     expect(cardRunCommand!.description.length).toBeGreaterThan(0);
-    expect(cardRunCommand?.description).toBe(analystRunCommand?.description);
+    expect(cardRunCommand?.description).toContain('SAIVAGE_CARD_SHELL_ROOT exactly equals SAIVAGE_CARD_PUBLIC_ROOT');
+    expect(analystRunCommand?.description).toContain('no card workspace variables');
     expect(agentExecution(node).prompt).toEqual({promptId:'execute',compactable:true});
     expect(agentExecution(node).correctionPrompt).toEqual({promptId:'correct-execution-result',compactable:true});
     expect(process.processPrompts.get(agentExecution(node).prompt.promptId)).toMatchObject({
@@ -511,7 +529,7 @@ describe('named-agent card-type workflow compilation',()=>{
     writeFileSync(join(path,'executor.md'),'changed after compile');
     writeFileSync(join(processPath,'execute.md'),'changed node after compile');
     writeFileSync(join(processPath,'correct-execution-result.md'),'changed correction after compile');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toBe('UNIQUE EXECUTOR OVERRIDE contract');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toBe('UNIQUE EXECUTOR OVERRIDE contract');
     expect(process.processPrompts.get(agentExecution(node).prompt.promptId)!.text).toBe('Selected node prompt');
     expect(process.processPrompts.get(agentExecution(node).correctionPrompt.promptId)!.text).toBe(
       'Selected correction prompt',
@@ -536,10 +554,10 @@ describe('named-agent card-type workflow compilation',()=>{
     const value=classicSource();value.agents.executor!.prompt={reference:'executor',compactable:true};value.agents.reviewer!.prompt={reference:'executor',compactable:true};
     const observations:Array<{source:string;path:string}>=[];
     const compiled=compileProjectWorkflows(value,{defaultPromptRoot:defaults,projectRoot:root,artifactObserver:(artifact)=>observations.push(artifact)});
-    expect(renderCompiledPrompt({kind:'global-agent'},compiled.oversight.name,compiled.oversightPrompt.compiled,{vocabularySnippet:'custom types'})).toBe('oversight custom types');
+    expect(renderCompiledPrompt({kind:'global-agent'},compiled.oversight.name,compiled.oversightPrompt.compiled,{vocabularySnippet:'custom types'}).text).toBe('oversight custom types');
     const code=compiled.cardTypes.get('code')!;const node=code.states.get('node:execute')!;if(node.kind!=='node')throw new Error('missing node');
     expect(agentExecution(node).selectedAgentPrompt.source).toBe('override-shared');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toBe('override-shared override-code-fragment contract');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(node).agent.name,agentExecution(node).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toBe('override-shared override-code-fragment contract');
     expect(code.processPrompts.get('execute' as never)).toMatchObject({source:'override-shared',text:'override-shared-process code'});
     expect(observations).toEqual(expect.arrayContaining([
       expect.objectContaining({source:'override-shared',path:join(overrides,'agents','_shared','executor.md')}),
@@ -585,15 +603,15 @@ describe('named-agent card-type workflow compilation',()=>{
     rmSync(join(overrides,'fragments','code','shared-piece.md'));
     selected=compileProjectWorkflows(value,{defaultPromptRoot:defaults,projectRoot:root});
     selectedNode=selected.cardTypes.get('code')!.states.get('node:execute')!;if(selectedNode.kind!=='node')throw new Error('missing node');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toContain('bundled-code-fragment');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toContain('bundled-code-fragment');
     write(overrides,'fragments','_shared','shared-piece','override-shared-fragment');
     selected=compileProjectWorkflows(value,{defaultPromptRoot:defaults,projectRoot:root});
     selectedNode=selected.cardTypes.get('code')!.states.get('node:execute')!;if(selectedNode.kind!=='node')throw new Error('missing node');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toContain('override-shared-fragment');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toContain('override-shared-fragment');
     rmSync(join(overrides,'fragments','_shared','shared-piece.md'));rmSync(join(defaults,'fragments','code','shared-piece.md'));
     selected=compileProjectWorkflows(value,{defaultPromptRoot:defaults,projectRoot:root});
     selectedNode=selected.cardTypes.get('code')!.states.get('node:execute')!;if(selectedNode.kind!=='node')throw new Error('missing node');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'})).toContain('bundled-fragment');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'code'},agentExecution(selectedNode).agent.name,agentExecution(selectedNode).selectedAgentPrompt.compiled,{contractDescription:'contract'}).text).toContain('bundled-fragment');
   });
 
   it('renders every default process prompt eagerly and preserves corrected agent guidance',()=>{
@@ -601,7 +619,7 @@ describe('named-agent card-type workflow compilation',()=>{
     for(const[cardType,workflow]of compiled.cardTypes){
       for(const prompt of workflow.processPrompts.values())expect(prompt.text).not.toMatch(/\{\{[^}]+\}\}/u);
       for(const state of workflow.states.values())if(state.kind==='node'){
-        const rendered=renderCompiledPrompt({kind:'workflow-agent',cardType},agentExecution(state).agent.name,agentExecution(state).selectedAgentPrompt.compiled,{contractDescription:'GENERATED CONTRACT'});
+        const rendered=renderCompiledPrompt({kind:'workflow-agent',cardType},agentExecution(state).agent.name,agentExecution(state).selectedAgentPrompt.compiled,{contractDescription:'GENERATED CONTRACT'}).text;
         expect(rendered.match(/GENERATED CONTRACT/gu)).toHaveLength(1);
         expect(rendered).not.toMatch(/\{\{[^}]+\}\}/u);
       }
@@ -612,14 +630,14 @@ describe('named-agent card-type workflow compilation',()=>{
     const plan=goal.states.get('node:plan')!;const review=goal.states.get('node:review')!;
     if(plan.kind!=='node'||review.kind!=='node')throw new Error('missing goal nodes');
     const variables={contractDescription:'contract'};
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(plan).agent.name,agentExecution(plan).selectedAgentPrompt.compiled,variables)).not.toContain('canonical project card');
-    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,agentExecution(review).selectedAgentPrompt.compiled,variables)).not.toContain('project/root tree');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(plan).agent.name,agentExecution(plan).selectedAgentPrompt.compiled,variables).text).not.toContain('canonical project card');
+    expect(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,agentExecution(review).selectedAgentPrompt.compiled,variables).text).not.toContain('project/root tree');
     const executor=compiled.cardTypes.get('doc')!.states.get('node:execute')!;if(executor.kind!=='node')throw new Error('missing executor');
-    const executorText=renderCompiledPrompt({kind:'workflow-agent',cardType:'doc'},agentExecution(executor).agent.name,agentExecution(executor).selectedAgentPrompt.compiled,variables);
+    const executorText=renderCompiledPrompt({kind:'workflow-agent',cardType:'doc'},agentExecution(executor).agent.name,agentExecution(executor).selectedAgentPrompt.compiled,variables).text;
     expect(executorText).not.toContain('code card');
     const registry=createPromptTemplateRegistry(compiled);
-    expect(registry.render({kind:'workflow-agent',cardType:'doc'},agentExecution(executor).agent.name,variables)).toBe(executorText);
-    expect(registry.render({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,variables)).toBe(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,agentExecution(review).selectedAgentPrompt.compiled,variables));
+    expect(registry.render({kind:'workflow-agent',cardType:'doc'},agentExecution(executor).agent.name,variables).text).toBe(executorText);
+    expect(registry.render({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,variables).text).toBe(renderCompiledPrompt({kind:'workflow-agent',cardType:'goal'},agentExecution(review).agent.name,agentExecution(review).selectedAgentPrompt.compiled,variables).text);
   });
 
   it('fails rather than falling through when an exact prompt candidate is present but unreadable as a file',()=>{

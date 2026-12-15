@@ -712,6 +712,11 @@ retained state do not auto-convert; see [adoption](../runbook/state-adoption.md)
 | Static: agent role, agent-node task | `reference`, `compactable` | Reference required; compactable defaults true |
 | Durable: correction, entry, edge, pending-notification or record prompt | `reference`, `compactable`, optional `compaction_key` | compactable true; a nonempty key is allowed only with compactable false |
 
+The [show-once directive](../architecture/prompts.md#show-once-text) in a selected
+host or fragment controls repeated text within one model request. There is no
+YAML switch. Neither the directive nor text equality protects an occurrence or
+replaces a `compaction_key`.
+
 Under workflow7, a key remains the exact parsed YAML string, not quote delimiters or
 escape spelling. `${POLICY_KEY}`, embedded substitutions, whitespace, case and
 Unicode remain literal whether variables exist or not; no key-only missing-variable

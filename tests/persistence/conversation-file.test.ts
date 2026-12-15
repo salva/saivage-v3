@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from '@jest/globals';
 
 import { appendConversationBatch, inspectConversationIndex, inspectConversationSegment, restoreConversationIndex, initializeMissingConversation, isConversationCatalogEstablished, readConversation, readConversationCatalog, readCurrentConversationSegment, readHistoricalConversationSegment } from '../../src/persistence/conversation-file.js';
@@ -13,11 +13,160 @@ import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
 import { RESPONSES_A, responsesBundle } from '../helpers/responses-producer-fixture.js';
 import { foldHistoricalConversationRows } from '../../src/application/read-models/agent-conversation-read-model.js';
+import { providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
+import { appendRefineSources, type RefineSourceComponent } from '../../src/runtime/actors/context/composition-projector.js';
 
 const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('versioned conversation persistence', () => {
+  it('opens fixed unmarked format-15 selections without rewriting, canonicalizing or adding declarations', () => {
+    const projectRoot = root();
+    const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
+    const timestamp = '2026-09-11T00:00:00.000Z';
+    const empty = {
+      format_version: 15, kind: 'conversation-version-index', session_id: SESSION, created_at: timestamp,
+      versions: [], current_version: null, current_filename: null,
+    };
+    const emptyBytes = JSON.stringify(empty) + '\n';
+    writeFileSync(indexPath, emptyBytes);
+    expect(readCurrentConversationSegment(projectRoot, SESSION)).toBeNull();
+    expect(readFileSync(indexPath, 'utf8')).toBe(emptyBytes);
+
+    const entry_id = '00000000-0000-4000-8000-000000000001';
+    const filename = '1-00000000-0000-4000-8000-000000000002.jsonl';
+    const entry = { entry_id, filename, version: 1, created_at: timestamp, genesis: { kind: 'ordinary' } };
+    const indexBytes = JSON.stringify({ ...empty, versions: [entry], current_version: 1, current_filename: filename }) + '\n';
+    const genesis = {
+      format_version: 15, kind: 'ordinary_segment_genesis', id: '00000000-0000-4000-8000-000000000003',
+      session_id: SESSION, segment_version: 1, entry_id, timestamp,
+    };
+    const base = { session_id: SESSION, timestamp, round_id: `r-assistant-${'0'.repeat(32)}`, message_index: 1, block_index: 0 };
+    const prompt = {
+      ...base, id: 'literal', role: 'user', kind: 'text', content: '{{show_once}}',
+      context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: false },
+    };
+    const source = '00000000-0000-4000-8000-000000000004';
+    const tool = { ...base, tool: 'fixture_tool', tool_call_id: 'a' };
+    const template_bytes = '{"evidenceMode":"observational_query","replacement":{"kind":"retain"},"settledAudience":"summarizer_only","storage":"durable"}';
+    const template_sha256 = '92a7c30b9b1b63baf8e9fbdfe0a83d035b0c4cc66f8d422d9d44068b7ced2bb7';
+    const call = {
+      ...tool, id: `${source}:tool-call:a`, role: 'assistant', kind: 'tool_call',
+      content: '{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"fixture_tool","arguments":"{}"}}]}',
+      context_policy: { kind: 'tool_call', template: JSON.parse(template_bytes), template_bytes, template_sha256 },
+    };
+    const result = {
+      ...tool, id: `${source}:tool-result:a`, role: 'tool', kind: 'tool_result',
+      content: '{ "success":true, "data":{"show_once":null,"guidance":"{{show_once}}"} }',
+      context_policy: {
+        kind: 'tool_result', settlement_origin: 'executed', call_policy_sha256: template_sha256,
+        result_content_sha256: '350390fb9570061bebebeaab02529f27138767cea191aeb6b32e76570d82401a',
+        evidence: { kind: 'observational_query', observedSha256: 'b69a05fb9d1966826acda87d1463c9965699001aa9e6ff1b3441fa187d137ed4' },
+      },
+    };
+    const rows = [prompt, call, result];
+    const bytes = JSON.stringify({ version: 15, type: 'conversation-segment', rows: [genesis, ...rows] }) + '\n';
+    const path = cardConversationVersionFile(projectRoot, 'project', 'planner', filename);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+    writeFileSync(indexPath, indexBytes);
+    for (const segment of [readCurrentConversationSegment(projectRoot, SESSION)!, readHistoricalConversationSegment(projectRoot, SESSION, 1)]) {
+      expect(segment.rows).toStrictEqual(rows);
+      expect(segment.conversation.physicalRows).toStrictEqual(rows);
+    }
+    expect(readFileSync(indexPath, 'utf8')).toBe(indexBytes);
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+    expect(existsSync(conversationPreviousIndexFile(indexPath))).toBe(false);
+
+    const second = {
+      entry_id: '00000000-0000-4000-8000-000000000005',
+      filename: '2-00000000-0000-4000-8000-000000000006.jsonl', version: 2, created_at: timestamp,
+      genesis: { kind: 'compacted', source_version: 1, source_filename: filename, covered_through_message_id: prompt.id },
+    };
+    const compacted = {
+      ...genesis, kind: 'compacted_segment_genesis', segment_version: 2, entry_id: second.entry_id,
+      id: '00000000-0000-4000-8000-000000000007',
+      source: { version: 1, filename, covered_through_message_id: prompt.id },
+      continuation: { kind: 'between_rounds' },
+      compaction: {
+        summaryText: 'Covered prefix.',
+        requiredModelFacts: { latestRecordObservations: [], latestRecovery: null, latestContentPolicyRefusal: null },
+        protectedPrompts: [{ source: { segmentVersion: 1, rowIndex: 0 }, message: prompt }],
+      },
+    };
+    const nextPath = cardConversationVersionFile(projectRoot, 'project', 'planner', second.filename);
+    const nextBytes = JSON.stringify({ version: 15, type: 'conversation-segment', rows: [compacted, call, result] }) + '\n';
+    const nextIndex = JSON.stringify({ ...empty, versions: [entry, second], current_version: 2, current_filename: second.filename }) + '\n';
+    writeFileSync(nextPath, nextBytes);
+    writeFileSync(indexPath, nextIndex);
+    for (const segment of [readCurrentConversationSegment(projectRoot, SESSION)!, readHistoricalConversationSegment(projectRoot, SESSION, 2)]) {
+      expect(segment.genesis).toStrictEqual(compacted);
+      expect(segment.rows).toStrictEqual([call, result]);
+      expect(providerConversationProjection(segment.conversation, []).messages.slice(-3).map(item => item.content))
+        .toEqual([prompt.content, call.content, result.content]);
+      const components: RefineSourceComponent[] = [];
+      appendRefineSources(SESSION, segment.rows, components);
+      expect(components.map(item => item.content)).toEqual(['{}', result.content]);
+      expect(components.every(item => !item.marks)).toBe(true);
+    }
+    expect(readFileSync(indexPath, 'utf8')).toBe(nextIndex);
+    expect(readFileSync(nextPath, 'utf8')).toBe(nextBytes);
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+  });
+
+  it('rejects invalid decoded guidance before append and on complete retained rows without truncation', () => {
+    const projectRoot = root();
+    const content = JSON.stringify({ guidance: '😀é\n"\\', success: true });
+    const bundle = responsesBundle(SESSION, '00000000-0000-4000-8000-000000000001', RESPONSES_A, content);
+    const result = bundle[2]!;
+    if (result.context_policy.kind !== 'tool_result') throw new Error('Expected tool result');
+    const policy = result.context_policy;
+    appendConversationBatch({ projectRoot }, bundle.slice(0, 2));
+    const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
+    const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
+    const before = readFileSync(path, 'utf8');
+    for (const show_once of [[{ start: 0, end: 1 }], [{ start: 2, end: 7 }]]) {
+      const bad = { ...result, context_policy: { ...policy, show_once } };
+      expect(() => appendConversationBatch({ projectRoot }, [bad])).toThrow(/show_once/);
+      expect(readFileSync(path, 'utf8')).toBe(before);
+      const complete = before + JSON.stringify({ version: 15, type: 'conversation-segment', rows: [bad] }) + '\n';
+      for (const suffix of ['', '{"torn']) {
+        writeFileSync(path, complete + suffix);
+        expect(() => readCurrentConversationSegment(projectRoot, SESSION)).toThrow();
+        expect(() => readHistoricalConversationSegment(projectRoot, SESSION, 1)).toThrow();
+        expect(readFileSync(path, 'utf8')).toBe(complete + suffix);
+      }
+      writeFileSync(path, before);
+    }
+    const invalid = '{"guidance":"","success":true}';
+    expect(() => appendConversationBatch({ projectRoot }, [{ ...result, content: invalid, context_policy: toolRowPolicies({ content: invalid }).result }])).toThrow(/guidance/);
+    expect(readFileSync(path, 'utf8')).toBe(before);
+    const good = { ...result, context_policy: { ...policy, show_once: [{ start: 0, end: 2 }, { start: 2, end: 3 }] } };
+    appendConversationBatch({ projectRoot }, [good]);
+    expect(readConversation(projectRoot, SESSION).physicalRows.at(-1)).toStrictEqual(good);
+    expect(readHistoricalConversationSegment(projectRoot, SESSION, 1).rows.at(-1)).toStrictEqual(good);
+    const another = (number: number, marks?: typeof good.context_policy.show_once) => {
+      const pair = responsesBundle(SESSION, `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`, RESPONSES_A, content);
+      if (marks) pair[2] = agentMessageSchema.parse({ ...pair[2], context_policy: { ...policy, show_once: marks } });
+      return pair;
+    };
+    const unmarked = another(2);
+    const changed = another(3, [{ start: 0, end: 2 }]);
+    const repeated = another(4, good.context_policy.show_once);
+    appendConversationBatch({ projectRoot }, [...unmarked, ...changed, ...repeated]);
+    const reopened = readConversation(projectRoot, SESSION);
+    const primary = providerConversationProjection(reopened, []).messages.slice(1);
+    expect(primary.filter(item => item.kind !== 'tool_result')).toEqual(reopened.sourceRows.filter(item => item.kind !== 'tool_result'));
+    const results = primary.flatMap(item => item.kind === 'tool_result' ? [item] : []);
+    expect(results.map(item => JSON.parse(item.content).guidance)).toEqual(['😀é\n"\\', '😀é\n"\\', 'é\n"\\', '\n"\\']);
+    for (const item of results) {
+      expect(item.context_policy).not.toHaveProperty('show_once');
+      expect(agentMessageSchema.parse(item)).toEqual(item);
+    }
+    expect(reopened.sourceRows.filter(item => item.kind === 'tool_result').map(item => item.content))
+      .toEqual(Array(4).fill(content));
+  });
+
   it('consumes conversation15 opaque old card arguments/results without current-schema re-admission', () => {
     const projectRoot = root();
     const oldArguments = { type: 'code', title: 'Recorded old card', bootstrap_content: 'old brief', priority: 42, urgency: 'high' };

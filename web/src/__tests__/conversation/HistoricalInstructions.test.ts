@@ -111,7 +111,7 @@ describe('shared historical instruction presentation from source compiler/public
           return { path, text: readFileSync(path, 'utf8') };
         } });
       };
-      const role = renderCompiledPrompt({ kind: 'global-agent' }, 'analyst', compile({ kind: 'global-agent' }, 'analyst', 'agents'), { vocabularySnippet: 'Synthetic source vocabulary' });
+      const role = renderCompiledPrompt({ kind: 'global-agent' }, 'analyst', compile({ kind: 'global-agent' }, 'analyst', 'agents'), { vocabularySnippet: 'Synthetic source vocabulary' }).text;
       const session = 'agent:analyst:global';
       const fixtureIngress = (inputId: string, content: string, instructions: ActivationInstructions) => {
         const base = { ...entry(inputId, 'text', content), session_id: session };
@@ -121,7 +121,7 @@ describe('shared historical instruction presentation from source compiler/public
       const absent = fixtureIngress('22222222-2222-4222-8222-222222222222', 'Historical input', { kind: 'unavailable', reason: 'not_recorded' });
       const confirmation = fixtureIngress('33333333-3333-4333-8333-333333333333', 'Confirmation', { kind: 'not_applicable', reason: 'non_model_ingress' });
       const host = { kind: 'process', cardType: 'code' } as const;
-      const prompt = { role: 'user' as const, content: renderCompiledPrompt(host, 'execute', compile(host, 'execute', 'process'), { cardType: 'code' }), instruction_origin: 'workflow_prompt' as const };
+      const prompt = { role: 'user' as const, content: renderCompiledPrompt(host, 'execute', compile(host, 'execute', 'process'), { cardType: 'code' }).text, instruction_origin: 'workflow_prompt' as const };
       const cardSession = 'agent:executor:card-a';
       const inputId = '44444444-4444-4444-8444-444444444444';
       const marked = agentMessageSchema.parse({ ...entry('owned-prompt', 'text', prompt.content), session_id: cardSession, role: 'user', instruction_origin: prompt.instruction_origin });

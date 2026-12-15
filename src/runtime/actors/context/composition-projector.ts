@@ -12,6 +12,7 @@ import {
   type AgentMessage,
   type ConversationSessionId,
   type LoggedToolMessageIdentity,
+  type ShowOnceSpans,
 } from '../../../schemas/index.js';
 import { deterministicRoundId } from '../../../schemas/round-id-server.js';
 import {
@@ -25,12 +26,14 @@ import {
   type ProviderConversationItem,
   type ProviderConversationProjection,
   type SyntheticProviderContextItem,
+  type ToolResult,
   type ToolResultContentBlock,
 } from '../../../contracts/index.js';
 import { selectLatestContextBlocks, type ContextEvidence } from './context-blocks.js';
 import { projectWorkspaceUrlArgumentsForModel } from '../../../redaction/index.js';
 import { classifyConversationRowPolicy, settledToolBundlePolicy } from './row-policy.js';
 import { primaryRecordProjection } from './record-projection.js';
+import { ShowOnceWalk } from './show-once.js';
 
 const EPOCH_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 const RECOVERY_PRESENTATION =
@@ -59,7 +62,33 @@ export type RefineSourceComponent = Readonly<{
   role: 'system' | 'user' | 'assistant';
   content: string;
   contentBlocks?: readonly ToolResultContentBlock[];
+  // Direct offsets address content; tool offsets address decoded guidance instead.
+  marks?: Readonly<{ scope: string; show_once: ShowOnceSpans; guidance?: string }>;
 }>;
+
+export function directMarks(row: AgentMessage): RefineSourceComponent['marks'] {
+  const policy = row.context_policy;
+  if (policy.kind !== 'content' || !policy.show_once) return undefined;
+  const { show_once } = policy;
+  const first = show_once[0]!;
+  if (row.kind === 'record_prompt' && show_once.length === 1 &&
+      first.start === 0 && first.end === row.content.length) {
+    const selection = row.record_observations!.map(({ observed }) => observed);
+    return { scope: `record:${canonicalJson([row.record_prompt, selection])}`, show_once };
+  }
+  const scope = row.instruction_origin === 'workflow_prompt' ? 'workflow:user' : `runtime:${row.role}`;
+  return { scope, show_once };
+}
+
+function projectDirect(walk: ShowOnceWalk, row: AgentMessage): AgentMessage | undefined {
+  if (row.context_policy.kind !== 'content') return row;
+  const marks = directMarks(row);
+  if (!marks) return row;
+  const content = walk.project(marks.scope, { text: row.content, show_once: marks.show_once });
+  if (!content) return undefined;
+  const { show_once: _, ...context_policy } = row.context_policy;
+  return { ...row, content, context_policy };
+}
 
 type RepeatedEventSelection = Readonly<{
   recovery: Readonly<{ kind: 'row'; row: AgentMessage } | { kind: 'inherited_slot' }> | null;
@@ -75,12 +104,17 @@ export function composeContextProjection(args: {
 }): ProviderConversationProjection {
   const { sourceSessionId, effectiveHistory: history } = args;
   const messages: ProviderConversationItem[] = [];
+  const walk = new ShowOnceWalk();
   for (const block of selectVerifiedLatestDynamicBlocks(args.dynamicBlocks)) {
     if (block.role === 'tool')
       throw new Error(
         `Dynamic context block '${block.id}' cannot use the tool role in a provider request.`,
       );
-    messages.push(syntheticProviderContext(block.role, block.content, 'dynamic', block.id));
+    const content = walk.project(`prepared:${block.role}`, {
+      text: block.content, show_once: block.show_once,
+    });
+    if (content || !block.show_once)
+      messages.push(syntheticProviderContext(block.role, content, 'dynamic', block.id));
   }
   const dynamicCount = messages.length;
   function emit(item: ProviderConversationItem) {
@@ -107,7 +141,7 @@ export function composeContextProjection(args: {
   const records = args.recordProjections?.length
     ? primaryRecordProjection(sourceSessionId, args.recordProjections, history?.requiredModelFacts.latestRecordObservations ?? [])
     : undefined;
-  selectRows(sourceSessionId, args.uncoveredRows, { kind: 'primary', history, emit, records });
+  selectRows(sourceSessionId, args.uncoveredRows, { kind: 'primary', history, emit, records, walk });
   if (records) messages.splice(dynamicCount, 0, ...records.supplements().map(({ id, content }) =>
     syntheticProviderContext('user', content, 'dynamic', id)));
   return { sourceSessionId, messages };
@@ -124,6 +158,7 @@ export function appendRefineSources(
 type Destination =
   | {
       kind: 'primary';
+      walk: ShowOnceWalk;
       records: ReturnType<typeof primaryRecordProjection> | undefined;
       history: EffectiveCompactedHistoryFacts | null;
       emit: (item: ProviderConversationItem) => void;
@@ -183,10 +218,12 @@ function selectRows(
     for (const { message, source } of history.protectedPrompts) {
       if (message.role === 'tool')
         throw new Error(`Retained instruction '${message.id}' cannot use the tool role.`);
+      const projected = projectDirect(destination.walk, message);
+      if (!projected) continue;
       destination.emit(
         syntheticProviderContext(
           message.role,
-          message.content,
+          projected.content,
           'retained_instruction',
           `${source.segmentVersion}:${source.rowIndex}:${message.id}`,
         ),
@@ -228,14 +265,19 @@ function selectRows(
         else destination.components.push(evidenceComponent(row.id, row.context_policy.evidence));
       } else {
         const role = messageRoleOf(row);
-        if (destination.kind === 'primary') destination.emit(records?.prompt(row) ?? row);
-        else
+        if (destination.kind === 'primary') {
+          const projected = projectDirect(destination.walk, records?.prompt(row) ?? row);
+          if (projected) destination.emit(projected);
+        } else {
+          const marks = directMarks(row);
           destination.components.push({
             identity: row.id,
             kind: 'message:direct',
             role,
             content: row.content,
+            ...(marks && { marks }),
           });
+        }
       }
     }
     if (records) for (const { observed } of row.record_observations ?? []) records.observe(observed);
@@ -274,24 +316,30 @@ function emitSettlement(
 ): void {
   const embedded = parseToolCallMessageForModel(JSON.parse(call.content));
   const policy = settledToolBundlePolicy(call, row);
-  if (destination.kind === 'primary' && row.tool && PROCESS_TOOLS.has(row.tool)) {
-    destination.emit(projectProcessResultForPrimary(row));
+  const tool = call.tool!;
+  const isProcess = PROCESS_TOOLS.has(tool);
+  const show_once = row.context_policy.kind === 'tool_result' ? row.context_policy.show_once : undefined;
+  if (policy.settledAudience === 'evidence_only' && destination.kind === 'refine') {
+    destination.components.push(evidenceComponent(call.id, policy.evidence));
     return;
   }
-  if (policy.settledAudience === 'evidence_only') {
-    if (destination.kind === 'primary') destination.emit(row);
-    else destination.components.push(evidenceComponent(call.id, policy.evidence));
+  if (policy.settledAudience === 'evidence_only' && destination.kind === 'primary' && !isProcess && !show_once) {
+    destination.emit(row);
     return;
   }
   const metadata = JSON.parse(row.content);
   const result = ToolResultSchema.parse(metadata);
   if (destination.kind === 'primary') {
-    if (result.success) destination.records?.settled(call, row, embedded.arguments);
-    destination.emit(row);
+    if (result.success && !isProcess && policy.settledAudience !== 'evidence_only')
+      destination.records?.settled(call, row, embedded.arguments);
+    destination.emit(projectPrimaryResult(destination.walk, row, result, isProcess));
     return;
   }
   const id = `${identity.source_input_id}:${identity.tool_call_id}`;
-  const tool = call.tool!;
+  const marks = show_once
+    ? { scope: `tool:${tool}`, show_once, guidance: result.guidance! }
+    : undefined;
+  if (marks) delete metadata.guidance;
   const args =
     embedded.name === 'resolve_workspace_url'
       ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
@@ -304,6 +352,7 @@ function emitSettlement(
       role: 'user',
       content: canonicalJson({ tool, arguments: args, result: metadata }),
       contentBlocks: result.content,
+      ...(marks && { marks }),
     });
   } else {
     destination.components.push(
@@ -313,7 +362,11 @@ function emitSettlement(
         role: 'assistant',
         content: args,
       },
-      { identity: `${id}:result`, kind: `tool_result:${tool}`, role: 'user', content: row.content },
+      {
+        identity: `${id}:result`, kind: `tool_result:${tool}`, role: 'user',
+        content: marks ? canonicalJson(metadata) : row.content,
+        ...(marks && { marks }),
+      },
     );
   }
 }
@@ -323,22 +376,39 @@ type PrimaryProcessToolResult = Omit<ProcessToolResult, 'stdout_url' | 'stderr_u
 
 const PROCESS_TOOLS = new Set(['run_command', 'wait_process', 'kill_process']);
 
-function projectProcessResultForPrimary(row: AgentMessage): AgentMessage {
-  const result = ToolResultSchema.parse(JSON.parse(row.content));
-  if (!result.success) return row;
-  const data = validateProcessToolResult(result.data);
+function projectProcessResultForPrimary(result: ToolResult): ToolResult {
+  if (!result.success) return result;
+  const data = validateProcessToolResult(result.data, result.guidance);
   const projected: PrimaryProcessToolResult = { ...data };
   const done = data.status !== 'running';
   if (done && data.stdout_complete) delete projected.stdout_url;
   if (done && data.stderr_complete) delete projected.stderr_url;
-  const content = canonicalJson({ success: true, data: projected });
+  return {
+    success: true,
+    data: projected,
+    ...(result.guidance === undefined ? {} : { guidance: result.guidance }),
+  };
+}
+
+function projectPrimaryResult(
+  walk: ShowOnceWalk, row: AgentMessage, result: ToolResult, isProcess: boolean,
+): AgentMessage {
   if (row.context_policy.kind !== 'tool_result')
-    throw new Error(`Process result '${row.id}' is missing its tool-result policy.`);
+    throw new Error(`Result '${row.id}' is missing its tool-result policy.`);
+  const projected = isProcess ? projectProcessResultForPrimary(result) : result;
+  const { show_once, ...policy } = row.context_policy;
+  if (!show_once && projected === result) return row;
+  if (show_once) {
+    const guidance = walk.project(`tool:${row.tool}`, { text: result.guidance!, show_once });
+    if (guidance) projected.guidance = guidance;
+    else delete projected.guidance;
+  }
+  const content = canonicalJson(projected);
   return agentMessageSchema.parse({
     ...row,
     content,
     context_policy: {
-      ...row.context_policy,
+      ...policy,
       result_content_sha256: sha256Hex(content),
     },
   });

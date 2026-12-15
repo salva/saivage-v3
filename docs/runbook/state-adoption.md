@@ -8,6 +8,12 @@ refusal marker version **3**. Keep earlier or mixed state stopped. Startup does
 not convert it; neither repair nor work GC is a converter or fallback. Installed
 applicability is unknown. See the [format reference](../architecture/durable-format-changes.md#private-refusal-evidence-cutover).
 
+The [optional conversation extension](../architecture/durable-format-changes.md#conversation-15-retained-optional-extension)
+needs no conversion of valid format-15 state from the preceding source.
+Absent `show_once` means unmarked; absent tool `guidance` adds no text.
+New occurrences can coexist with those rows. This does not relax the 14→15
+cutover or establish that a previous format-15 build can read new writes.
+
 Format 13 with marker version 1 already retained the private response. Format 14
 with marker version 2 added an attempt-computed public override and independently
 changed retained process-result interpretation at primary composition. Format 15
@@ -250,6 +256,17 @@ automatic reset or selective restoration. Binary-only downgrade is unsupported.
 Rollback needs a separately authorized matching complete-state/release decision.
 
 ## Selected configuration and prompts
+
+The [show-once directive](../architecture/prompts.md#show-once-text) belongs to
+selected prompt files, not YAML. No shipped prompt opts in. A changed template
+affects fresh renders, not marks on recorded occurrences. Check both the selected
+files and retained state before considering a revert: an older compiler can
+reject the directive and older strict readers can reject `show_once` or
+`guidance` even at format 15. Revert source, compiled server and web assets,
+prompts and docs together only with matching inputs and acceptable retained
+state. Otherwise keep the project stopped. Never strip marks, rewrite selections
+or roll back the binary alone across such writes. Publication uncertainty is
+fatal before any follow-up, including inspection, logging or cleanup.
 
 Fresh default `classic-typed` initialization selects
 `agents.reviewer.project_descendant_delivery: on_demand`. With existing

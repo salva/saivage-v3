@@ -1372,8 +1372,8 @@ input/currentness; no mutable latest-input registry exists.
 
 Privately tokened nominal tool outcomes cross one settlement owner.
 `settleToolActionOutcome` projects opaque data that can contain transient JavaScript
-values, constructs a strict success/failure result (with optional ordered success
-content) and serializes exact canonical bytes. Native MCP conversion uses
+values, constructs a strict success/failure result (optional `guidance` on either,
+ordered `content` only on success) and serializes exact canonical bytes. Native MCP conversion uses
 mapper-validated JSON directly but does not bypass this shared settlement.
 Domain applied/rejected maps once; Webfetch write data does not nest a second
 envelope. Corrective continuation builds result plus
@@ -1382,6 +1382,21 @@ notifications or install refreshed Reviewer context. The result retains old
 parked source/call identity. Live Analyst transport receives that complete settled
 result unchanged; current/history readers use strict wire values, not nominal
 producer outcomes. Arbitrary old result data remains opaque.
+
+`ToolExecutionResult` and synthetic settlements can carry a trusted render
+of outbound-safe prose, separate from returned data. `settleToolActionOutcome`
+checks spans against the parsed result's decoded guidance before serialization.
+`llm-delivery-log.ts` puts only the spans in result policy. Full text counts
+against producer limits and enters result and observational hashes, not the
+pre-execution template or independent locator target. Invalid marks fail before
+result publication or continuation, even if execution already had effects.
+There is no replay, fallback result or cleanup of unselected images.
+
+External Analyst MCP returns full guidance without internal policy, separate
+from native blocks. `canonical-conversation-outbound.ts` validates history
+before dropping spans for transient public reserialization and hashing.
+Operator readers retain the full public text. `work-gc-protection.ts` reads
+current guidance as advisory content independently of request visibility.
 
 `conversation-file.ts` strictly validates the selected complete consumed segment
 through the single canonical reducer before any bounded suffix/cursor/public filter.
@@ -1668,6 +1683,16 @@ or whole-project compatibility.
 The [format reference](./durable-format-changes.md#current-source-baseline) owns
 complete baseline/history; equal-number historical incompatibilities stay historical.
 
+Conversation 15 stores producer choices, not what a model has seen.
+`schemas/context-policy.ts` owns optional `show_once` spans and their
+text-relative check. `agentMessageSchema` in `schemas/validators.ts` applies
+it on incoming append and strict consumption, including protected messages.
+Direct spans address content; result spans address only decoded top-level
+`guidance` and require canonical result bytes. Existing unmarked results keep
+their exact-byte commitments without a new serialization requirement.
+Protected successor equality includes the complete policy. No side index,
+previous-segment lookup or conversion is involved.
+
 The strict card payload has no `priority` or `urgency`, including initial project,
 child, synthetic repair and tombstone `final_card` bodies. Creation arguments reject
 both keys; `edit_card` retains title-only metadata editing and its existing no-op
@@ -1864,8 +1889,9 @@ Process result owner reads captures once, decodes the UTF-8 prefix and selects
 scalar-safe 2048-byte/30-line heads, raw counts/completeness and fallback URLs.
 Strict successful run/wait/kill envelope is at most 32768 canonical bytes; generic
 historical list data is not backfilled to today's ProcessView. Primary-only URL
-omission happens after strict successful result validation; durable/history/summary
-source keep original bytes. Missing output is not completion or containment.
+omission happens after strict successful result validation including full guidance;
+durable history keeps original bytes and summary source retains both URLs.
+Missing output is not completion or containment.
 
 Agent read/glob/grep use native absolute or project-relative paths via
 `workspace/agent-read-path.ts`, distinct from contained mutations/images/operator
@@ -1928,13 +1954,43 @@ policy between two entry points. Each writes only to its own destination:
 `appendRefineSources` appends source components from newly covered rows to the
 refine accumulator's current increment.
 
+`prompt-api.ts` renders full text with optional spans. The card and global
+callers keep complete role text for the prefix and activation evidence but
+project the static role within itself before compaction preparation. Node
+spans move past the heading without covering the native suffix. Prepared
+blocks retain full snapshot hashes; fired workflow and record prompts carry
+their own declarations into durable content policy.
+
+After latest-snapshot verification and row selection, `ShowOnceWalk` in
+`context/show-once.ts` compares complete marked strings in emission order.
+The primary walk separates prepared roles, configured user instructions,
+other runtime roles and each tool name. It spans protected history and the
+uncovered suffix, never a private pair. Bookkeeping uses intact rows even
+when projection drops an empty standalone copy. The actual emitted dynamic
+count locates supplements; only emitted history needs a boundary. A result
+keeps its pair and merges guidance removal with any process URL projection
+before transient hashing. Each changed coverage gets a fresh walk before
+estimation, fingerprinting and exact adapter admission, not a remembered
+decision from a previous candidate.
+
 For refine, `emitSettlement` in `composition-projector.ts` handles evidence-only
 exchanges separately. Otherwise it attaches `contentBlocks` only when a successful
 result's top-level `content` includes an image. Without an image it emits assistant
 `tool_arguments:<tool>` with the projected arguments, then user `tool_result:<tool>`
-with exact `row.content`, including ordered text-only blocks. In `refine-accumulator.ts`,
+with exact `row.content` for unmarked results, including ordered text-only blocks. In `refine-accumulator.ts`,
 `packNextActualRanges` can split either string across folds; `rangeItem` labels
 each range for serialization. Fold boundaries never split canonical pair coverage.
+
+For marked source the accumulator partitions the direct text or decoded
+guidance into numbered plain and marked parts. Result metadata excludes that
+guidance; its parts follow separately and stay atomic with an image bundle.
+Each trial prefix and correction builds a new walk. Prepared and protected
+orientation remain unsplittable and separate from historical source, including
+released instructions. Only a complete marked part in the actual request
+can supply a `repeat_of_order` reference. A rejected reference flushes the
+fitting prefix instead of splitting the duplicate. A first occurrence may
+split; its ranges do not suppress a later complete occurrence. Labels and
+any added interpretation count in the actual serializer probe.
 
 Primary composition orders stable and
 fresh record blocks, any current accepted-record supplements,
@@ -1965,6 +2021,13 @@ for the key when the changed acceptance appears. With exact argument, identity,
 version, digest and whole-render agreement, the projector can emit a smaller
 request-only prompt copy referring to that write. Refine and protected text
 retain ordinary content.
+
+For a marked fragment, `record-projection.ts` also checks the ordinary spans
+against the stored ones and compares the marked strings in order before using
+the alternate render's own offsets. Mismatch leaves the row intact. Unmarked
+history stays unmarked even under a newly marked host. Whole marked records
+skip substitution and compare within the exact `record_prompt` and observed
+selection scope; prose alone cannot stand for an acceptance.
 
 Compacted observations seed prior descriptors for rendering, never write evidence
 or visibility. After the walk the projector inserts missing current accepted data

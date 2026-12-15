@@ -134,7 +134,7 @@ it('composes shipped role, node and scaffold as observed data through edit and r
     const workflow = f.workflows.cardTypes.get('project')!;
     writeFileSync(process.env.SAIVAGE_TEST_SHIPPED_RECORD_COMPOSITION, JSON.stringify({
       kind: 'offline-shipped-render-and-real-supplier-not-provider-wire',
-      role: createPromptTemplateRegistry(f.workflows).render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(f.node()).agent.name, { contractDescription: describeNodeResultContract(workflow, 'node:plan') }),
+      role: createPromptTemplateRegistry(f.workflows).render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(f.node()).agent.name, { contractDescription: describeNodeResultContract(workflow, 'node:plan') }).text,
       node: workflow.processPrompts.get(agentExecution(f.node()).prompt.promptId)!.text,
       recoveryNode: workflow.processPrompts.get(agentExecution(f.node('recover')).prompt.promptId)!.text,
       initial, changed, reentry,
@@ -240,6 +240,9 @@ describe('closed record-context compiler and same-read supplier', () => {
     check('override-card', false, false, false);
     writeFileSync(card, field);
     check('override-card', true, true, false);
+    writeFileSync(card, `{{show_once}}${field}`);
+    check('override-card', true, true, false);
+    expect(row.context_policy).not.toHaveProperty('show_once');
     writeFileSync(card, `\n${field}`);
     check('override-card', true, false, true);
     writeFileSync(card, `${field}{{recordContent}}`);
@@ -247,6 +250,55 @@ describe('closed record-context compiler and same-read supplier', () => {
     rmSync(card);
     rmSync(shared);
     check('bundled-shared', true, true, false);
+  });
+
+  it.each(['whole', 'pieces'] as const)('uses only proven alternate offsets for a marked %s acceptance', async mode => {
+    const f = fixture([input('status.md', 'effective')]);
+    f.store.openRecord('project', 'status.md');
+    f.publish(f.prepare().rows);
+    const body = '😀 {{show_once}} \n'.repeat(120);
+    await plannerStatusWriter(f.root, f.store).write({ inputId: randomUUID(), sessionId: SESSION }, body);
+    f.store.closeRecord('project', 'status.md', 'planner');
+    const base = '{{recordSelection}}\n{{recordDataOrWrite}}\n';
+    const piece = 'tail-😀';
+    const node = f.node();
+    const original = node.recordPrompts[0]!;
+    const prepare = (text: string) => {
+      const compiled = compilePromptTemplate({
+        host: { kind: 'record-context', cardType: 'project' }, name: original.prompt.promptId,
+        path: 'fixture.md', text, resolveFragment: () => ({ path: 'piece.md', text: `{{show_once}}${piece}` }),
+      });
+      return bootstrapContextSupplier(f.store, f.card, {
+        ...node, recordPrompts: [{ ...original, artifact: { ...original.artifact, compiled } }],
+      })({ inputId: randomUUID(), conversation: readConversation(f.root, SESSION) });
+    };
+    const template = mode === 'whole' ? `{{show_once}}${base}${piece} | ${piece}` : `${base}{{>a}} | {{>a}}`;
+    const accepted = prepare(template);
+    const row = prompts(accepted.rows)[0]!;
+    expect(row.content.endsWith(`${piece} | ${piece}`)).toBe(true);
+    expect(row.content).toContain(JSON.stringify(body));
+    const last = row.content.length - piece.length;
+    const first = last - 3 - piece.length;
+    expect(row.context_policy).toMatchObject({ show_once: mode === 'whole'
+      ? [{ start: 0, end: row.content.length }]
+      : [{ start: first, end: first + piece.length }, { start: last, end: row.content.length }] });
+    f.publish(accepted.rows);
+    const conversation = readConversation(f.root, SESSION);
+    const view = (current: string) => {
+      const prepared = prepare(current);
+      expect(prepared.rows).toHaveLength(0);
+      const projected = providerConversationProjection(conversation, prepared.recordBlocks, prepared.recordProjections);
+      return projected.messages.find(message => message.kind === 'record_prompt' && message.id === row.id)!.content;
+    };
+    if (mode === 'whole') expect(view(template)).toBe(row.content);
+    else {
+      const shortened = view(template);
+      expect(shortened).toContain('nearest `write`');
+      expect(shortened.endsWith(`\n${piece} | `)).toBe(true);
+      expect(shortened).not.toContain(JSON.stringify(body));
+      expect(view(`${base}${piece} | {{>a}}`)).toBe(row.content.slice(0, last));
+    }
+    expect(conversation.sourceRows.find(r => r.id === row.id)).toEqual(row);
   });
 
   it.each(['metadata', 'slice'])('supplements accepted status known only from %s without another prompt', async kind => {
@@ -361,7 +413,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(freshProjection.messages.at(-1)).toEqual(reread);
     if (process.env.SAIVAGE_TEST_RECORD_PREFIX_DIR) writeFileSync(`${process.env.SAIVAGE_TEST_RECORD_PREFIX_DIR}/actual-compaction-and-reentry.json`, JSON.stringify({
       kind: 'synthetic-offline-real-store-supplier-and-compactor-with-scripted-summary',
-      role: createPromptTemplateRegistry(f.workflows).render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(f.node('recover')).agent.name, { contractDescription: describeNodeResultContract(f.workflows.cardTypes.get('project')!, 'node:recover') }),
+      role: createPromptTemplateRegistry(f.workflows).render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(f.node('recover')).agent.name, { contractDescription: describeNodeResultContract(f.workflows.cardTypes.get('project')!, 'node:recover') }).text,
       node: f.workflows.cardTypes.get('project')!.processPrompts.get(agentExecution(f.node('recover')).prompt.promptId)!.text,
       protectedPrompt, before: before.projected, after: after.projected,
       replaced: replaced.projected, freshBootstrap: freshProjection,
@@ -475,7 +527,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     const intact = { ...row, content: renderCompiledPrompt(
       { kind: 'record-context', cardType: 'project' }, original.prompt.promptId, compiled,
       { cardType: 'project', recordSelection: '{}', recordContent: canonicalJson(body) },
-    ) };
+    ).text };
     const projected = projectCanonicalConversationRow(row, projectToolInvocation);
     expect(projectCanonicalConversationRow(intact, projectToolInvocation).content).toBe(intact.content);
     expect(projected.content).toBe(row.content);

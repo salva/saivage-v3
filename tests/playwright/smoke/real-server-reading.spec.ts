@@ -156,7 +156,7 @@ function seedInstructionEvidence(session: ConversationSessionId, cardType: 'code
   for (const [ordinal, name] of names.entries()) {
     const sourceId = `11111111-1111-4111-8111-${String(ordinal + 1).padStart(12, '0')}`;
     if (session === analyst) {
-      const role = registry.render({ kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) });
+      const role = registry.render({ kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) }).text;
       const ingress = buildGlobalAgentIngressRows(session, sourceId, 'Synthetic operator question', { kind: 'prepared', activation_id:null,caller:{kind:'global'},card:null,parent_direction:null,role_text: role, node: null });
       appendConversationBatch({ projectRoot: root }, ingress);
       markers.push(ingress[0].id);
@@ -164,7 +164,7 @@ function seedInstructionEvidence(session: ConversationSessionId, cardType: 'code
     }
     const node = process.states.get(`node:${name}`)!;
     if (node.kind !== 'node') throw new Error('Expected fixture compiled node.');
-    const role = registry.render({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, { contractDescription: describeNodeResultContract(process, `node:${name}`) });
+    const role = registry.render({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, { contractDescription: describeNodeResultContract(process, `node:${name}`) }).text;
     const compiledPrompt = process.processPrompts.get(agentExecution(node).prompt.promptId)!;
     const nodeText = `Current workflow node '${name}':\n\n${compiledPrompt.text}`;
     const cardId = session.split(':')[2]!;
@@ -215,7 +215,7 @@ async function seedRecordEvidence() {
   const parent = 'Inspect these accepted requirements; token=parent-egress-canary\nFINAL-PARENT-DIRECTION-Z';
   const registry = createPromptTemplateRegistry(workflows);
   appendActivationMarker({ projectRoot: root }, session, { event: 'activation_open', agent_name: 'executor', card_id: card.id, input_id: inputId,
-    instructions: { kind: 'prepared', activation_id: inputId, caller: { kind: 'parent', cardId: 'project', sessionId: planner, sourceInputId: inputId, toolCallId: 'activate-record-fixture', toolName: 'activate_card' }, card: { cardId: card.id, cardType: 'code', title: card.title }, parent_direction: { text: parent }, role_text: registry.render({ kind: 'workflow-agent', cardType: 'code' }, 'executor', { contractDescription: describeNodeResultContract(workflow, 'node:execute') }), node: { node_id: node.nodeId, text: workflow.processPrompts.get(agentExecution(node).prompt.promptId)!.text } } });
+    instructions: { kind: 'prepared', activation_id: inputId, caller: { kind: 'parent', cardId: 'project', sessionId: planner, sourceInputId: inputId, toolCallId: 'activate-record-fixture', toolName: 'activate_card' }, card: { cardId: card.id, cardType: 'code', title: card.title }, parent_direction: { text: parent }, role_text: registry.render({ kind: 'workflow-agent', cardType: 'code' }, 'executor', { contractDescription: describeNodeResultContract(workflow, 'node:execute') }).text, node: { node_id: node.nodeId, text: workflow.processPrompts.get(agentExecution(node).prompt.promptId)!.text } } });
   const supplier = bootstrapContextSupplier(store, card, node);
   store.acceptRecord(card.id, 'status.md', quotedRecordBody, { kind: 'agent', agent: 'analyst' });
   const initial = supplier({ inputId, conversation: readConversation(root, session) });
@@ -573,12 +573,12 @@ test.afterAll(async () => {
 function expectedBindings(session: ConversationSessionId) {
   const registry = createPromptTemplateRegistry(workflows);
   if (session === analyst) return [{ kind: 'global', instructions: registry.render(
-    { kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) }) }];
+    { kind: 'global-agent' }, 'analyst', { vocabularySnippet: formatVocabularySnippet(workflows.cardTypeVocabulary) }).text }];
   const cardType = session === planner ? 'project' : 'code';
   const workflow = workflows.cardTypes.get(cardType)!;
   return [...workflow.states].flatMap(([id, state]) => state.kind === 'node' && agentExecution(state).agent.name === session.split(':')[1]
     ? [{ kind: 'workflow_node', node_id: state.nodeId, instructions: registry.render(
-      { kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, { contractDescription: describeNodeResultContract(workflow, id) }) }] : []);
+      { kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, { contractDescription: describeNodeResultContract(workflow, id) }).text }] : []);
 }
 
 async function instructions(page: Page, reader: Locator, session: ConversationSessionId, historical: boolean) {

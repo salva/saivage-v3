@@ -140,6 +140,7 @@ offline evidence establishes composition, not model understanding or compliance.
 | Accepted bootstrap and record inputs | Synchronous supplier at each newly armed logical primary operation | Same-read requirements snapshot, retained unchanged through that operation's maintenance/retries. |
 | Conditional record prompt | Supplier compares actual prior conversation selection knowledge | Ordinary rendered occurrence with declaration-owned retention. Eligible primary copies may refer to a visible write; current accepted data can be supplied without another occurrence. |
 | Entry, edge, correction, notification and recovery transition context | Actual producer occurrence at its existing conversation position | Attributed context or task delta; not current-node selection authority. |
+| Explicit `show_once` units | Full render at preparation or settlement; each durable occurrence keeps its own marks | Only complete marked copies in the same scope of one request share text. No delivery memory or retention guarantee. |
 | Runtime interruption notice (`model_recovered`) | Latest in the session until superseded; projected before retained instructions and ordinary suffix rows | Historical warning about uncertain effects, not a recovery assignment. |
 | Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted selected data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
 | Latest record observations | Internal source-order fold of actual observations and retained suffix | Preparation, strict successor validation and audit bookkeeping, not an automatic primary/summarizer ledger or body recall, acceptance or later write authority. |
@@ -268,6 +269,55 @@ nodes, `{{contractDescription}}` names the two required `emit_result` fields,
 the runtime trims leading and trailing whitespace, then requires a nonempty
 string of at most 2,000 UTF-16 code units. Custom prose cannot change this rule.
 
+### Show-once text
+
+No shipped prompt or tool opts in. This is a way to share **wording**, not
+events. It is suitable only when a later copy adds no new instruction by its
+position or repetition. A fresh task, authorization, failure detail or warning
+whose repetition matters needs its own text.
+
+::: v-pre
+
+The exact token `{{show_once}}` at character zero of a selected model host
+marks its entire expanded render. At character zero of a directly included
+fragment it marks each expansion separately. Only the token disappears; a
+following newline belongs to the unit. The compiler keeps token intervals
+apart from placeholder keys and computes positions during substitution.
+Misplaced or repeated directives, empty marked files, overlapping host and
+fragment marks, nested includes and marks in record initializers (including
+their fragments) fail compilation. A marked fragment cannot contain
+`contractDescription` or a record selection or body slot. A role marked
+as a whole always survives, including its generated contract. A whole record host binds
+the selection and data together.
+
+For example, with exact fragment text `{{show_once}}A; ` (including the final
+space), the process host `{{>tag}}B; {{>tag}}C` using that fragment as `tag` renders
+`A; B; A; C`. The primary copy is `A; B; C`. With the space **outside** the
+fragment, removing the second `A;` would leave both surrounding spaces.
+Check the residual text at the beginning, middle and end: separators, labels
+and grammar must still work without the unit. A value containing the literal
+`{{show_once}}` is not a directive. Neither substitutions nor stored text
+are parsed again.
+
+:::
+
+Comparison uses exact final text, not file identity, a substring or a
+normalized spelling. In one scope, marked `A`, `B`, `A` gives `A`, `B`;
+an unmarked `A` always stays and cannot stand in for a marked one. The role,
+prepared context, historical workflow instructions, other runtime prose by
+role and guidance from each tool name are separate. Thus two configured
+corrections can share a passage across repair and ordinary workflow rows,
+while both failure reports remain. A tool returning `A` cannot suppress an
+instruction. Only trusted producer text in optional `guidance` can be marked
+on a result, never required errors, process output, external blocks or data.
+
+If compaction covers the first `A`, the next surviving marked `A` appears
+in place unless another selected copy, such as a protected instruction,
+precedes it. A summary quoting `A` does not count. With no surviving copy,
+nothing restores it. Each refine request starts afresh too: read-only
+orientation cannot supply historical text, and a partial range cannot replace
+a complete part. Labels for small repeats can cost more than the text.
+
 ### Declaration-owned retention
 
 Static role/node declarations accept `compactable` (default true) but no key.
@@ -296,7 +346,7 @@ An old expanded key and a new literal key remain independent; only a later equal
 key supersedes its predecessor, while anonymous occurrences stay independent.
 See [workflow3 adoption](../runbook/state-adoption.md#workflow3-literal-protection-keys)
 before changing retained inputs. Two sites may share a file but choose different
-policies. Shared fragments are policy-free. Protection, observation facts and
+policies. Shared fragments do not set retention. Protection, observation facts and
 structural prepared evidence are independent; no feeding/retention rule changes.
 
 Declaration excerpt (other required agents, routes, records, entries and edges
@@ -391,6 +441,13 @@ covered, a request-only block supplies the still-selected acceptance. A matching
 occurrence with only an older head needs just a descriptor refresh. An intervening
 draft does not revive old accepted data, but older visible pairs can still
 qualify on their own evidence.
+
+An unmarked occurrence never inherits marks from a newly selected host.
+For marked fragments, substitution also needs the same stored spans on the
+ordinary render and identical marked pieces in order on the alternate render.
+Only the latter's own offsets apply. Otherwise the ordinary row remains.
+A whole marked record never becomes a write reference; only an identical
+marked record with the same selection and provenance can supply its text.
 
 Bodies up to 32768 raw UTF-8 bytes use ordinary exact JSON encoding. Larger bodies
 pass through complete supplier JSON encoding,
@@ -497,8 +554,9 @@ is fatal before any follow-up, including inspection, reporting or cleanup.
 The projector uses request-only copies for primary `resolve_workspace_url` calls
 and projects resolver arguments separately for refine. Both paths check settled
 tool policy against the original call and result.
-Primary copies of successful current process results may omit only done+complete
-stream URLs after strict acceptance and update the copied serialization/hash.
+Primary copies of successful current process results may omit done+complete
+stream URLs after strict acceptance. Independent guidance suppression applies
+to that same copy, with serialization and hash updated for changed bytes.
 Summarizer source keeps canonical URL-bearing rows. Responses private/visible pairs
 are validated before protocol projection; covered private bytes are not summary
 prose. Images materialize descriptor-selected source-session PNGs, never today's
@@ -510,7 +568,7 @@ current increment. Eligible record prompts contribute ordinary source text,
 never a primary write reference. Supplements are neither source nor summary
 orientation. The refine accumulator alone supplies inherited history
 when available and adds a superseded inherited recovery or refusal notice once
-as historical source before its replacement. Summary requests keep the full
+as historical source before its replacement. Summary requests keep the
 frozen prepared blocks and protected instructions separate from inherited
 history and labeled new source ranges. Guidance prioritizes final applicable decisions, known
 effects, uncertainty, ownership and useful anchors; it distinguishes proposals,
@@ -529,7 +587,9 @@ instruction. It explains why the fold needs a complete replacement, not an event
 to include in the history. For example, a missing answer calls for nonblank
 prose, whereas a blocked next source range calls for more room. The shared body,
 prepared orientation, inherited history from before the fold and labeled ranges
-stay the same. Neither the rejected answer nor provider error details become
+stay the same. On both passes, partitioned inputs include part and repeat
+interpretation; a repeat identifies earlier wording in that request, never
+the earlier event or its effects. Neither the rejected answer nor provider error details become
 source material. Later ordinary folds use the ordinary opening again.
 
 The normal and corrective targets of 12,000 and 6,000 UTF-8 bytes respectively

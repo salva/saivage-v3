@@ -619,7 +619,7 @@ if (mode === 'analyst-project-context') {
     agentName: 'analyst', modelParams: { temperature: 0, maxTokens: 1000 }, capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true },
       candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
       routeUsableInputTokens: 80_000,
-    promptTemplates: { render: () => { mark('prompt'); return 'rendered prompt'; } },
+    promptTemplates: { render: () => { mark('prompt'); return { text: 'rendered prompt' }; } },
     restartCapability: { available: false },
     provider: scriptedAdmissionProvider(async () => { mark('provider'); throw new Error('Provider must not run.'); }),
     conversations: { projectRoot: root },

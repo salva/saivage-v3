@@ -58,7 +58,7 @@ type ScriptedVisit = readonly [nodeId: string, outcome: string, summary?: string
 
 const transitionRenderer = new AgentNodeExecution({} as never, {} as never) as unknown as {
   transitionContext(process: CompiledCardTypeWorkflow, transition: NodeTransition): readonly VisibleContext[];
-  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, text: string): Readonly<{ card: ContextBlock; node: ContextBlock; parent: ContextBlock | null }>;
+  nodeStableBlocks(input: CardActivationInput, node: CompiledNodeContract, prompt: import('../../src/schemas/index.js').RenderedText): Readonly<{ card: ContextBlock; node: ContextBlock; parent: ContextBlock | null }>;
 };
 
 function requireNode(process: CompiledCardTypeWorkflow, nodeId: string): CompiledNodeContract {
@@ -157,7 +157,7 @@ function renderedNode(template: SystemTemplateDefinition, compiled: ReturnType<t
   if (!process) throw new Error(`Missing ${template.name}/${cardType}.`);
   const node = requireNode(process, nodeId);
   const contract = describeNodeResultContract(process, `node:${nodeId}`);
-  const instruction = compiled.registry.render({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, { contractDescription: contract });
+  const instruction = compiled.registry.render({ kind: 'workflow-agent', cardType }, agentExecution(node).agent.name, { contractDescription: contract }).text;
   return { process, node, contract, instruction };
 }
 
@@ -239,7 +239,7 @@ describe('shipped project Planner semantic composition', () => {
       if (phaseCalls === 1) entryMutations = structuredClone(mutations);
       else expect(mutations).toEqual(entryMutations);
       const contract = describeNodeResultContract(process, `node:${selectedNodeId}`);
-      expect(input.systemPrompt).toBe(prompts.render({ kind: 'workflow-agent', cardType }, 'planner', { contractDescription: contract }));
+      expect(input.systemPrompt).toBe(prompts.render({ kind: 'workflow-agent', cardType }, 'planner', { contractDescription: contract }).text);
       expect(input.preparedContext!.stableBlocks.map(block => block.id)).toEqual([
         `card-activation:${card.id}`, `node-activation:${card.id}:${selectedNodeId}`,
         ...(cardType === 'goal' ? [`parent-direction:${activationId}`] : []),
@@ -363,7 +363,7 @@ describe('shipped project Planner semantic composition', () => {
       expect(override).not.toMatch(/dependency admission/i);
       const vocabularySnippet = formatVocabularySnippet(workflows.cardTypeVocabulary);
       const globals = [workflows.analyst.name, workflows.oversight.name].map((agent) => ({
-        agent, role: registry.render({ kind: 'global-agent' }, agent, { vocabularySnippet }),
+        agent, role: registry.render({ kind: 'global-agent' }, agent, { vocabularySnippet }).text,
       }));
       for (const { role } of globals) expect(role).toContain(override);
       const owningRoles = new Set<string>();
@@ -375,7 +375,7 @@ describe('shipped project Planner semantic composition', () => {
           owningRoles.add(execution.selectedAgentPrompt.reference);
           const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, {
             contractDescription: describeNodeResultContract(workflow, stateId),
-          });
+          }).text;
           expect(role).toContain(override);
         }
       }
@@ -400,7 +400,7 @@ describe('shipped project Planner semantic composition', () => {
             checkpointSource: async () => { throw new Error('static binder does not execute native tools'); },
           } as never);
           const contract = describeNodeResultContract(process, stateId);
-          const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, { contractDescription: contract });
+          const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, { contractDescription: contract }).text;
           const terminalTool = nodeResultToolDefinition(process, stateId);
           const tools = [...surfaceToolDefinitions(surface), terminalTool];
           expectPlannerMutationSchemas(node, tools);
@@ -533,7 +533,7 @@ describe('shipped project Planner semantic composition', () => {
       const agent = agentExecution(node).agent.name;
       const sessionId = `agent:${agent}:${cardId}` as ConversationSessionId;
       const contract = describeNodeResultContract(process, `node:${nodeId}`);
-      const instruction = registry.render({ kind: 'workflow-agent', cardType }, agent, { contractDescription: contract });
+      const instruction = registry.render({ kind: 'workflow-agent', cardType }, agent, { contractDescription: contract }).text;
       expect(agentExecution(node).selectedAgentPrompt).toMatchObject({ source: 'bundled-shared', reference: agent });
       expect(instruction.split(contract)).toHaveLength(2);
       for (const priorContract of contracts.values())
@@ -547,7 +547,7 @@ describe('shipped project Planner semantic composition', () => {
         ));
       // A role's first visit has only its received handoff, not the other role's session.
       const nodePromptId = agentExecution(node).prompt.promptId;
-      const blocks = transitionRenderer.nodeStableBlocks(input, node, requirePrompt(process, nodePromptId));
+      const blocks = transitionRenderer.nodeStableBlocks(input, node, process.processPrompts.get(nodePromptId)!);
       const projected = composeContextProjection({
         sourceSessionId: sessionId, effectiveHistory: null,
         dynamicBlocks: [blocks.card, blocks.node, ...(blocks.parent ? [blocks.parent] : [])], uncoveredRows: history,
@@ -646,7 +646,7 @@ describe('shipped project Planner semantic composition', () => {
         ).at(0);
         if (!selected) throw new Error(`Missing ${templateName}/${role} node.`);
         const contract = describeNodeResultContract(selected.process, `node:${selected.state.nodeId}`);
-        const instruction = compiled.registry.render({ kind: 'workflow-agent', cardType: selected.cardType }, agentExecution(selected.state).agent.name, { contractDescription: contract });
+        const instruction = compiled.registry.render({ kind: 'workflow-agent', cardType: selected.cardType }, agentExecution(selected.state).agent.name, { contractDescription: contract }).text;
         expect(agentExecution(selected.state).selectedAgentPrompt).toMatchObject({ source: 'bundled-shared', reference: role });
         expect(instruction.split(contract)).toHaveLength(2);
       }
@@ -687,7 +687,7 @@ describe('shipped project Planner semantic composition', () => {
       expect(agentExecution(node).selectedAgentPrompt).toMatchObject({ source: 'bundled-shared', reference: 'planner' });
       expect(agentExecution(node).agent.tools.map(({ name }) => name)).toContain('reopen_card');
       const contract = describeNodeResultContract(project, `node:${nodeId}`);
-      const rendered = registry.render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(node).agent.name, { contractDescription: contract });
+      const rendered = registry.render({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(node).agent.name, { contractDescription: contract }).text;
       expect(rendered.split(contract)).toHaveLength(2);
     }
 

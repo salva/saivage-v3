@@ -68,6 +68,8 @@ capabilities1/workflow7 and accepted-record6/conversation13 input and state boun
 are recorded in the [historical adoption notes](docs/runbook/state-adoption.md#historical-adoption-notes);
 record-head3 was unchanged. For the separate, current conversation format 15
 requirement, see [current conversation adoption](docs/runbook/state-adoption.md#current-conversation-cutover).
+Optional `show_once` and tool `guidance` need no conversion of valid prior
+format-15 state, but older readers at 15 can reject new writes.
 For current immutable card history format 8, see
 [current card history adoption](docs/runbook/state-adoption.md#current-card-history-cutover).
 Old or mixed selections remain a stopped blocker; installed applicability is unknown.

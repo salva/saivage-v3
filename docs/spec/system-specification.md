@@ -249,6 +249,9 @@ inferred references before checking each candidate at use. Advisory sources are
 current live card content, pending notification bodies, selected record
 baseline/open draft/latest accepted content, current conversation effective summary,
 retained protected instruction contents and semantic source-row payloads.
+These include full top-level tool `guidance` once per current result, even
+on failures, process results and repeats hidden from model requests. Malformed
+guidance blocks collection; GC does not need the spans to mark advisory text.
 Unfinished execution selections, retained process-owner captures and operational
 dependencies protect work independently of content. Historical content, internal
 observations and producer provenance alone do not protect attachments. Invalid
@@ -1862,6 +1865,11 @@ plus nonblank rendered direction; identity/parent associations are validated.
 `unavailable/not_recorded` states absence, never a current-template fallback;
 global confirmation-only ingress is `not_applicable/non_model_ingress`.
 
+The role and node evidence preserves complete prepared renders, not the
+request-specific view after repeated wording is removed. No span metadata
+is added to `activation_open`. Public current and historical instruction
+views show full privacy-filtered text, not proof of delivery.
+
 One card activation may traverse several agent nodes. Each agent-node entry that
 reaches evidence publication records its prepared snapshot with that card activation
 identity; reentry is another entry and may use the same configured session. Ordinary
@@ -2061,6 +2069,26 @@ Successful `GET /api/agents/:id/llm-exchange` returns exactly `{session_id,excha
 Current providers and executors return only constructor-created nominal action outcomes; they do not construct wire ToolResults.
 One settlement authority validates the nominal token, projects the fields, creates the strict success/failure ToolResult, and returns that exact result together with its canonical JSON bytes. Producers apply explicit private-slot omissions before generic settlement; ordinary own JSON members and text are preserved. Malformed arguments without a concrete active-credential match can still take normal tool rejection and correction; provider refusal of an indivisible call with such a match is a separate pre-acceptance failure.
 All failed outcomes receive no evidence.
+
+Both strict result branches allow optional nonempty top-level `guidance`.
+Only trusted producers supply this outbound-safe plain text, after any
+required privacy transformation. It can stand alone on success or accompany
+data, success blocks or a required failure error. No argument, returned data,
+external block, process output or error supplies policy. Bounded producers
+count the full guidance in the settled envelope before any model projection.
+External Analyst MCP returns full guidance in the structured result and
+settled text (separate text alongside produced blocks), without internal policy.
+
+Executed and synthetic settlement validate any spans against actual parsed
+guidance before serialization. Invalid guidance or spans fail as an invariant
+before result append, continuation hooks or companion rows, including on
+the no-continuation path. Effects, including image publication, may already
+have occurred. There is no fabricated rejection, fallback, replay, compensation
+or inspection or cleanup of unselected images. A parked final call remains
+unmatched; only the existing authorized exact-session uncertainty settlement
+can close it. Publication uncertainty is fatal before any follow-up, including
+inspection, logging or cleanup.
+
 Ordinary tool dispatch through `invokeTool` records unsupported names as `unsupported_tool` and malformed/schema-invalid or already-cancelled calls as `rejected_before_execution` without executor entry. A typed argument-validation or response-packing failure thrown after executor entry is instead an executed failed result with no evidence. A returned execution result remains executed even if cancellation arrived meanwhile; only an entered throw identical to the signal's exact cancellation reason becomes synthetic `execution_failed`. Publication uncertainty, missing MCP installation, unrelated I/O, canonical corruption, and every other unclassified rejection propagate unchanged.
 `AgentExecutor` handles `emit_result` directly: even an argument rejection has origin `executed`. Cancellation before entry and recovery of an unmatched call are not direct decisions.
 
@@ -2131,7 +2159,7 @@ identity and coverage endpoints; even an unchanged segment UUID can grow. Change
 selection/rows require a fresh observation, not snapshot/retry machinery.
 Current card lifecycle and runtime status remain `get_card`/`get_status`
 observations; unknown effects never authorize replay.
-A failure is the one top-level `{success:false,error,data?}` ToolResult.
+A failure is the one top-level `{success:false,error,data?,guidance?}` ToolResult.
 Persisted result `data` remains opaque unknown JSON.
 
 Each Analyst submission starts one strict source round with an exact system/activity marker payload `{agent_name:<configured-analyst>,event:'activation_open',input_id,timestamp,instructions}` and no `card_id`.
@@ -2391,7 +2419,8 @@ not guarantee remote fit.
 
 For ordinary refine source, only a successful result with an image block in
 top-level `content` binds the projected arguments, result metadata and all
-ordered blocks into one indivisible synthetic user message. Text-only blocks
+ordered blocks into one indivisible synthetic user message. Any separately
+labeled guidance parts must fit in the same request with it. Text-only blocks
 stay in the settled result text, which can span folds. Summary folds consume
 actual source-session snapshots, never the internal summary session's paths, and
 cannot split/duplicate an image to fit. Covered images become lossy summary prose;
@@ -2726,7 +2755,7 @@ Every successful `run_command`, `wait_process`, and `kill_process` has data exac
 
 Each stream is read once as one buffer. Streaming UTF-8 decoding preserves an initial BOM, omits an incomplete final code point, and otherwise uses ordinary replacement decoding. The head uses the largest scalar-safe endpoint under both 2,048 UTF-8 bytes and 30 lines; newline terminates a line, a nonempty final segment is a line, the thirtieth newline is included, and CR in CRLF remains text. The two heads and flags are independent. A flag is true only when no raw suffix was buffered and the emitted prefix is the complete decoded capture. The complete settled response budget still applies.
 
-`validateProcessToolResult()` in `src/contracts/process-result-validation.ts` is the singular producer/current-primary semantic acceptance owner. It strictly parses the data, including each head's UTF-8 byte and line limits, and measures exactly one `settledSuccessBytes(data)` canonical successful provider envelope with both URLs; that complete pre-omission envelope must not exceed 32,768 UTF-8 bytes and its settled data must canonically equal the accepted data. Scalar-safe cuts are made when producing the heads; validation does not require a stable-prefix certificate. A canonical identity or URL that makes fixed metadata too large fails rather than being shortened. This measurement is not a byte claim about the originally retained row serialization: the independent tool-row result hash still binds the original content, while harmless key order, escaping, and whitespace differences remain acceptable when current semantics pass.
+`validateProcessToolResult()` in `src/contracts/process-result-validation.ts` is the singular producer/current-primary semantic acceptance owner. It strictly parses the data, including each head's UTF-8 byte and line limits, and uses `settledSuccessBytes` to measure one canonical successful provider envelope with both URLs and any full guidance; that complete pre-omission envelope must not exceed 32,768 UTF-8 bytes and its settled data must canonically equal the accepted data. Scalar-safe cuts are made when producing the heads; validation does not require a stable-prefix certificate. A canonical identity or URL that makes fixed metadata too large fails rather than being shortened. This measurement is not a byte claim about the originally retained row serialization: the independent tool-row result hash still binds the original content, while harmless key order, escaping, and whitespace differences remain acceptable on unmarked rows when current semantics pass.
 A terminal result is consumed after result formation and its ID leaves current process observation; background and timed-out running results remain outstanding for later consumption or scope closure.
 A missing or empty cwd and canonical `project:///` select the project root; plain relative cwd values are project-relative and contained; native absolute cwd values resolve directly with the same execution authority as a system URL naming that destination; `project:///...` selects a contained project descendant; and `system:///` or `system:///...` selects the system root or descendant.
 Scoped URL classification precedes native filesystem resolution. Malformed scoped URLs, scoped URL query/fragment cwd values, unknown scoped schemes, and the `record`, `tmp`, `work`, and `cardwork` schemes fail before launch. Colon, percent, query and fragment characters in native absolute filenames are filesystem characters, not URL syntax. Relative and explicit project paths retain parent-segment and escaping-symlink rejection; native absolute paths use ordinary native normalization. OS accessibility failures retain ordinary runner behavior.
@@ -3434,7 +3463,7 @@ Continuations retain the same prefix, compiled tools and stable blocks by owners
 
 The accumulated-summary header uses transiently transported genesis source version and exact covered-through message ID to delimit the accumulated prefix. Summary status and authorization claims concern that prefix, not necessarily the current head; later continuation may supersede them without blanket expiry of still-applicable requirements. Coverage is not a completeness guarantee for prose. No cutoff date is inferred from genesis creation time or message identity. The existing self-contained genesis/source contract is unchanged. The boundary states that actual prepared current-node instruction selects the present workflow step, while historical placement alone establishes no new delivery, transition, execution, or approval and does not revoke still-applicable requirements.
 
-Provider items are canonical rows, request-only copies (`resolve_workspace_url` calls with projected arguments, successful process results with projected stream references or eligible `record_prompt` rows with a write reference), or synthetic context text with role, exact content, origin, and block identity. No copy changes the canonical row. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
+Provider items are canonical rows, request-only copies (projected `resolve_workspace_url` arguments, process stream references, eligible `record_prompt` write references or projected marked text), or synthetic context text with role, exact content, origin, and block identity. No copy changes the canonical row. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
 Transport wire encoding may differ per protocol, but provider adapters place the rendered static instruction exactly once at the protocol instruction position, map the ordered provider items directly, and project tools only from the compiled contracts. Chat uses ordinary ordered messages; Responses and Codex use equivalent ordered input messages rather than concatenating dynamic or historical system context into the static instruction.
 
 For the bundled `gpt-6.3-astra` Planner parameters, public Responses encodes
@@ -3491,10 +3520,11 @@ Each Analyst submission and Oversight check prepares its selected compiled globa
 Each `CompiledInvocationToolContract` pairs the provider-neutral wire `ToolDefinition`—function type, name, description, JSON-schema parameters only—with one frozen `ToolResultPolicyTemplate` and its exact canonical bytes/hash.
 Provider definitions never carry internal policy, and adapters never receive or strip it. Tool-local policy bytes/hash validate settlement and reconstruct the policy for unmatched-call recovery.
 One fixed result/evidence template is declared per tool surface before execution and is never argument-dependent.
-Exact admission accounting measures the adapter-built canonical serialization of the complete provider request—adapted static instruction, every selected full dynamic block, synthetic historical context, canonical messages, provider tool definitions, wrappers, and requested completion—excluding internal policy bytes that are never sent; admitted bytes and their hash are retained unchanged for send and ordinary transport retries. Oversized prepared context fails capacity admission and is never previewed, truncated, reread, or omitted.
+Exact admission accounting measures the adapter-built canonical serialization of the complete provider request—projected static instruction, dynamic blocks and messages, synthetic historical context, provider tool definitions, wrappers, and requested completion—excluding internal policy bytes that are never sent; admitted bytes and their hash are retained unchanged for send and ordinary transport retries. Oversized prepared context after projection fails capacity admission; no further preview, truncation, reread or omission forces a fit.
 
 All non-prefix LLM context is one typed `ContextBlock` with four orthogonal axes: storage (`durable` canonical conversation state versus one `activation_local` prepared value), replacement (`retain` or `latest_snapshot` keyed by `contentSha256`, the generic recomputable represented-content revision), audience (`primary_and_summarizer`, `summarizer_only`, or `evidence_only`), and evidence (`none`, `canonical_locator` with locator plus SHA-256, or `observational_query` with tool, arguments, and observed SHA-256).
-The axes never encode one another and there is no visibility flag.
+The axes never encode one another. Optional `show_once` spans describe text,
+not visibility history or a different audience.
 Latest-snapshot selection is by last composition order per key.
 The Analyst project orientation is exactly one `activation_local` `latest_snapshot` block keyed `analyst.project_tree`: a deterministic bounded compact tree rendered under the orientation and title-preview byte limits in the [exact context and compaction limits](#exact-context-and-compaction-limits) as compact JSON serialization with UTF-8-safe title previews, running-branch expansion, the exact active path, deterministic wide-parent aggregates, an explicit fresh-observation query marker, and a mandatory root/active-path skeleton whose overflow rejects preparation with `AnalystOrientationBudgetError`; its constants are sized so the mandatory skeleton of the maximal structural running chain — the project root plus the full depth in the [exact card identity contract](#exact-card-identity-contract) — fits at allocation-derived identifiers, schema-bounded type-name length, and ordinary config-defined type cardinality. Valid wide type aggregates may still exceed that budget. This typed overflow permits a later explicit fresh submission, not more omission or truncation; topology/current-card inconsistencies and a final rendered-budget invariant failure remain strict poisoning failures.
 The UTF-8-safe title preview uses ordinary title text. `title_bytes` counts
@@ -3505,6 +3535,56 @@ Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{c
 
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
 `text`, `model_repair` and `record_prompt` supply primary and summarizer content. Only the primary copy of an eligible `record_prompt` can substitute a write reference. A non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
+
+**Marked text in conversation 15.** Optional `context_policy.show_once` on
+`content` addresses `message.content` only for independent user/system `text`,
+user `model_repair` and user `record_prompt`. Direct content with audience
+`evidence_only` cannot carry `show_once`. On `tool_result` the spans address
+only decoded top-level `guidance`, never JSON escapes, bytes or nested data.
+An uncovered `evidence_only` tool result can supply marked guidance to the
+primary request. Refine receives only its evidence, so that guidance cannot
+stand in for a later copy.
+
+The marked string must be nonempty and well-formed. The nonempty ordered
+list contains strict `{start,end}` safe-integer pairs in JavaScript UTF-16
+units, `0 ≤ start < end ≤ text.length`. Ranges are half-open, disjoint,
+possibly adjacent; neither endpoint may split a surrogate pair. Marked
+results alone require the stored string to equal `canonicalJson` of the
+decoded result. Incoming append and strict reads reject invalid declarations
+and malformed guidance, including complete malformed rows, without stripping
+fields or truncating those rows. Protected messages retain full text and
+policy. Absence means unmarked, not a request to consult today's template.
+
+**Primary visibility.** Each projection compares only complete marked units
+in actual presentation order after selection and full snapshot verification.
+Within a scope the first exact rendered string stays; subsequent equal units
+disappear without trimming, normalization or substring matching. Unmarked
+text, including every gap, neither suppresses nor is suppressed. A fully
+hidden standalone text item leaves no empty message. The static role is
+projected within itself before compaction preparation, separate from prepared
+blocks by role, historical configured user instructions (including both
+correction paths), other runtime text by role and guidance per tool name.
+Whole marked records additionally require identical `record_prompt` and
+observed selection evidence; they never become relative write references.
+Fragment substitution requires matching ordinary text and spans and the same
+marked pieces in order, using the alternate render's own offsets. Unmarked
+rows retain ordinary substitution rules.
+
+Neither source segment, event, file, protection key nor success/failure
+separates otherwise matching units. A selected protected instruction can
+supply the first copy. Superseded snapshots, omitted audiences, private
+pairs, summary quotations and covered predecessors cannot. The next surviving
+copy reappears when the first leaves the projection, including after key
+release, compaction, local omission or restart. Nothing recalls covered text
+when no copy survives. No request or session inherits a seen set.
+
+Tool calls, outcomes, errors, data, ordered blocks and distinct diagnostics
+remain attributable to their events. Only repeated guidance pieces disappear;
+omit the optional field when empty. Changed result copies are canonically
+encoded with a transient result hash, without spans. Original result hashes
+bind full stored bytes; observational values include full guidance. Spans
+change neither commitment nor the call template, locator or source hashes.
+Operator and live Analyst results retain full public guidance without spans.
 
 Recognizing `model_recovered` as settlement requires the exact canonical notice, including `MODEL_RECOVERY_NOTICE_TEXT`. Primary composition renders the newest notice from the uncovered rows or the inherited `latestRecovery` slot as a synthetic system warning. Refine receives the same warning and source ID when the selected notice is newly covered, not on every fold that inherits the slot. The warning describes an earlier interruption and uncertain effects, not necessarily the immediately preceding activation. A later normal completion does not clear it.
 
@@ -3920,7 +4000,7 @@ rows are not rewritten.
 
 ### Process results at actual primary use
 
-Before emitting a process result, the primary projector strictly parses the result and validates successful data with `validateProcessToolResult()` before making a request-only copy. For a done process (`status !== 'running'`), each URL is omitted independently only when its corresponding stream is complete; running and partial streams retain their references. Every successful process copy is canonically serialized even when neither URL is omitted, and only that copy's `result_content_sha256` is recomputed before `agentMessageSchema` acceptance. Failed results and other tools' results pass unchanged. Durable history, live/operator activity, and summarizer source retain both URLs and the original exact row bytes; prepared blocks, retained instructions, and protected-prompt order are untouched. Chat, Responses, and Codex build and measure their actual candidate requests only after this copy. Structurally current hash-consistent retained data can therefore fail at actual primary use for invalid identity or URL, exceeded head byte or line limits, an oversized canonical envelope, or changed data during settlement, but formatting differences alone do not fail and no startup audit or durable normalization occurs.
+Before emitting a process result, the primary projector strictly parses the result and validates successful data with `validateProcessToolResult()` before making a request-only copy. For a done process (`status !== 'running'`), each URL is omitted independently only when its corresponding stream is complete; running and partial streams retain their references. Every successful process copy is canonically serialized even when neither URL is omitted, and only that copy's `result_content_sha256` is recomputed before `agentMessageSchema` acceptance. Failed results and other tools bypass URL omission. Independent guidance suppression applies to the same primary copy on either outcome. Durable history keeps original bytes; live/operator activity and summarizer source retain both URLs. Chat, Responses, and Codex build and measure their actual candidate requests only after this copy. Structurally current hash-consistent retained data can therefore fail at actual primary use for invalid identity or URL, exceeded head byte or line limits, an oversized canonical envelope, or changed data during settlement, but formatting differences alone on unmarked rows do not fail and no startup audit or durable normalization occurs.
 
 ### Workspace search and read
 
@@ -3954,7 +4034,7 @@ Diagnostic, control-action, and agent-session tool result bodies remain arbitrar
 
 For a candidate declaring context window `C`, output limit `M`, and exact positive configured output request `O <= M`, the shared arithmetic is `I = floor(U * C) - O`. Binding excludes missing limits, unsupported output requests, and nonpositive `I`, then freezes the maximum eligible `I` for each participating route. Preparation validates positive static capacity and derives `floor(T * I) - S` as the message trigger, `I - S` as the message hard ceiling, and `floor(F * I)` as the tail budget for static estimate `S`. Requested output is exact and is never clamped.
 Prepared stable card context contains canonical `{cardId,cardType,title}` orientation, the complete selected current-node text and actual parent direction where present. It contains no node-entry bootstrap body. Each newly armed initial/tool/corrective logical operation consumes current accepted bootstrap and declared records once per distinct name, after exact deferred invocation admission. Its immutable record blocks then remain fixed through preventive/local/authoritative compaction, admission and pinned/transport retries. A subsequent logical operation may select B in place of A without changing the role/tools/node/parent. Globals retain bounded ordinary preparation without automatic card-record feeding; confirmed restart is model-free. Tool effects, canonical results and broadcasts remain outside retry seams.
-Current-node text creates no new durable row. Previously written node-looking text remains unchanged, unrecognized ordinary history and can still appear in suffix or accumulated summary; exact textual duplication does not make it current. The complete prepared node block participates in ordinary request measurement, so an oversized node fails admission rather than being truncated or compacted away.
+Current-node text creates no new durable row. Previously written node-looking text remains unchanged, unrecognized ordinary history and can still appear in suffix or accumulated summary; exact textual duplication does not make it current. Measurement uses the actual node block after marked-text projection. An oversized node fails admission rather than being truncated or compacted away.
 Tool-result and repair continuations retain the activation's exact prefix, tools and stable blocks while refreshing source input ID, canonical projection and the new logical operation's record blocks and projection inputs together.
 Compaction and pinned retries reuse the frozen inputs. Each new primary projection
 rechecks visibility against its own suffix, including prospective successors.
@@ -4000,8 +4080,8 @@ Removed raw provider-response bytes are unavailable and never reconstructed.
 
 ### Source endpoints and candidate selection
 
-Successful compaction over a validated atomic source prefix is the sole omission authority; no durable coverage attestation is required.
-A `summarizer_only` or `evidence_only` bundle below the trigger remains primary-visible even after its round closes—closure alone changes only eligibility—and a closed round stays fully visible until a later successful compaction covers it.
+Only successful compaction over a validated atomic source prefix removes that prefix from the active suffix; no durable coverage attestation is required.
+A `summarizer_only` or `evidence_only` bundle below the trigger remains selected for primary projection even after its round closes. Closure alone changes only eligibility. Sharing marked wording within a request never covers a row or changes the source groups.
 The logically open round is never treated as complete because its physical rows are all observed. Explicit open-round inheritance may publish an empty physical tail after strict structural selection of every currently safe settled row through ordinary semantic refine or declared local omission. An unmatched call cannot be covered and remains in the exact tail.
 Before construction, the preferred endpoint accounts for all canonical agent-session conversation rounds, including the newest open/inherited round, against the source-tail target `floor(I * tail_fraction)`. Rounds are defined by exact `activation_open` markers: the next marker closes its predecessor; they are not provider calls, tool continuations, or card lifecycle activations.
 When the newest round's estimate is at most the target, selection walks backward retaining wholly fitting newest rounds. At the first older straddler, `keep_straddler_verbatim` retains that round whole and `compact_straddler` covers it whole, then selection stops. No older round is partially split. The desired covered prefix includes the preamble and earlier rounds; this branch uses that exact boundary only if safe, otherwise zero.
@@ -4009,7 +4089,7 @@ Only when the newest round exceeds the target, selection walks its rows backward
 Compaction selects at most two distinct positive increasing safe endpoints: this preferred endpoint and the unchanged furthest legal closed/open atomic fallback. Empty inherited rounds contribute no artificial endpoint. Equal, absent, and zero endpoints are omitted; no endpoint ladder, all-cutoff array, intermediate-summary search, or candidate memo exists. Both endpoints advance the same accumulator over one contiguous prefix, consuming only newly covered rows with the genuine accumulated summary; repeated compaction consumes only current segment and inherited genesis. The source-tail target is a preference, not a capacity or retention guarantee: summary output can force fallback covering the whole settled tail, or construction can fail. No API, configuration, schema, or durable-format change or reset is required by this selection policy.
 Preventive compaction accepts a strictly estimated-token-shrinking hard-budget-fitting preferred candidate immediately when it reaches the trigger; otherwise it retains that complete candidate while trying furthest, then chooses the smallest qualifying estimated-token projection even above the trigger. Authoritative recovery retains its first strict estimated-token reduction. Local exact admission retains the smallest complete image-aware accounting-byte projection strictly below rejected, tying toward furthest; eligible later output/size/capacity failure does not destroy it. Measures include encoded image-part weight and raster reservation, while text-only values remain unchanged. With no qualifying complete candidate, authoritative and local successful construction return `no_smaller_projection`; expected failed construction is distinct. Infrastructure, protocol, cancellation, invariant, and evidence failures never use a retained candidate.
 
-Every ordinary refine request contains, in order, the dedicated replacement-summary instruction, every selected frozen prepared current block labeled `prepared_context`, every currently selected protected instruction labeled as full read-only orientation, the genuine accumulated history when present, and labeled new source. Static agent instruction is not duplicated. Protected rows remain in atomic source-prefix validation but are excluded from summary source. A later false occurrence of an exact key releases only the older inherited occurrence; ordinary refine admits the released exact text once on the first demanded successful positive advance, while the new occurrence remains orientation whether covered or still in the tail. Declared omission may discard the released older occurrence's compactable narration instead. Anonymous false occurrences never replace one another. Without a positive legal endpoint, release alone publishes nothing.
+Every ordinary refine request contains, in order, the dedicated replacement-summary instruction, every selected frozen prepared current block labeled `prepared_context`, every currently selected protected instruction labeled `protected_instruction` as read-only orientation, the genuine accumulated history when present, and labeled new source. Static agent instruction is not duplicated. Protected rows remain in atomic source-prefix validation but are excluded from summary source. A later false occurrence of an exact key releases only the older inherited occurrence; ordinary refine includes it as `released_protected_instruction` source once on the first demanded successful positive advance, while the new occurrence remains orientation whether covered or still in the tail. Declared omission may discard the released older occurrence's compactable narration instead. Anonymous false occurrences never replace one another. Without a positive legal endpoint, release alone publishes nothing.
 
 The shared instruction for normal and corrective folds asks the summarizer to preserve attribution, actual work and decisions, unresolved uncertainty, evidence references, important unrecorded information, and still-applicable requirements. It distinguishes proposed from executed and draft from accepted or approved, and states that a final success from sequential newline-separated commands does not prove earlier commands passed (`pipefail` concerns pipelines). Preservation-first condensation prioritizes final applicable decisions, settled effects, uncertainty, original ownership and useful evidence anchors: superseded operational chronology may collapse only if the next authorized action remains unchanged, retaining distinct failure classes, failed-check qualifications and immutable release/source identities where needed.
 
@@ -4018,13 +4098,30 @@ When the supplied history establishes a consequential prior omission, both passe
 Compaction selects and covers a tool call and its result together. Splitting
 projected text across folds never establishes partial coverage. Evidence-only
 content uses its evidence projection, and private result bytes never enter
-summary source. For other exchanges, refine uses two ordered text components:
+summary source. For other unmarked exchanges, refine uses two ordered text components:
 projected arguments followed by the exact settled result string, including any
 ordered text-only `content`. Either component can span folds. The exception is
 a successful result with an image block in `content`: the projected arguments,
 result metadata and all ordered blocks travel together in one indivisible component.
 
-The actual-use packer labels each immutable projected component with identity/kind, exact UTF-8 byte ranges at code-point boundaries, total bytes, and `omitted_source_bytes=0`, without a source-component checksum; empty components carry an explicit empty range. It exact-admits whole-component prefixes at geometrically growing widths, clamped to the remaining count, until EOF fits or an endpoint rejects, then bisects component widths to the greatest fitting whole prefix. A cursor already inside text starts with that component's remainder. Only the next rejected nonempty text component is refined: test its next code point appended to the fitting prefix, then double and bisect code-point endpoints to the greatest admitted range, reusing the known rejected whole endpoint. A rejected minimum, empty component, or indivisible image-bearing component flushes the fitting prefix; without one, it fails capacity. Images and their accompanying ordered text/metadata are never split or skipped. Sent ranges reconstruct every projected component exactly once without gaps or overlaps. The exact winning input and admitted serialized body/hash are retained, without accumulator-side regeneration; existing service re-admission verifies the hash before send.
+For marked source, `part=i/n` numbers both marked units and intervening
+plain parts from one within the original source or field. Marked tool results
+keep projected arguments and the result without guidance, followed by decoded
+`field=guidance` parts with the same result identity. With images these travel
+as one indivisible group. Prepared and protected orientation keeps its labels
+and coordinates and cannot split across requests.
+
+Each probe, fold and correction starts a fresh comparison. Prepared orientation,
+protected orientation and historical source are distinct; original role and
+per-tool scopes still apply. Only a complete marked part present in this
+request can stand for a later equal part. The latter keeps its own attribution
+and an empty body labeled `repeat_of_order=N total_bytes=B`, identifying the
+first body's request order and full UTF-8 length, not repeating its event or
+outcome. It claims no verbatim range. A partial range, including a suffix,
+an inherited summary or a previous probe cannot supply the body.
+
+For literal text the packer labels each immutable projected component with identity/kind, exact UTF-8 byte ranges at code-point boundaries local to the part when partitioned, total bytes, and `omitted_source_bytes=0`, without a source-component checksum; empty components carry an explicit empty range. It exact-admits whole-component prefixes at geometrically growing widths, clamped to the remaining count, until EOF fits or an endpoint rejects, then bisects component widths to the greatest fitting whole prefix. A cursor already inside text starts with that component's remainder. A rejected duplicate reference flushes the fitting prefix without probing a partial duplicate; the next request compares afresh. Only the next rejected splittable nonempty text component is refined: test its next code point appended to the fitting prefix, then double and bisect code-point endpoints to the greatest admitted range, reusing the known rejected whole endpoint. A rejected minimum, empty component, or indivisible image-bearing component flushes the fitting prefix; without one, it fails capacity. Images and their accompanying ordered text/metadata are never split or skipped. Resolving same-request references and joining ranges and parts in order reconstructs each projected text or guidance field without gaps or overlaps. The exact winning input and admitted serialized body/hash are retained, without accumulator-side regeneration; existing service re-admission verifies the hash before send.
+
 Every probe includes actual wrappers, escaping, range-label digits, prepared orientation, genuine accumulator, and requested output through the real serializer. The fixed summarizer independently uses `I_s = floor(U * C_s) - 2000`; the primary route ceiling never constrains it. The successful packed admission carries that same configured U with its serialization/hash through normal, split, and corrective folds, production composition, and service admission. Send checks the one candidate's retained request hash against that admission and uses unchanged bytes, without another margin or repacking. Prepared orientation and inherited summary are never split, trimmed, or hypothetically reserved. A representative production-composition test covers the 1,050,000-token Astra preparation and 120,000-token Sol summarizer case at `U=.80`, including full-window source, both endpoints, correction, strict coverage, and the unchanged 16-call ceiling; this is mechanical feasibility evidence, not a universal compactability, provider-token, quality, or latency guarantee.
 
 The [retained offline fact/action evaluation](https://github.com/salva/saivage-v3/blob/HEAD/tests/fixtures/compaction-semantic-quality.md) separately reviews one frozen summary against bounded independent source evidence. Its observed judgments, authored C01 continuation controls and mechanical regression evidence are distinct; none establishes newly generated or changed-model summary fidelity or strengthens runtime quality guarantees.
@@ -4312,7 +4409,7 @@ Orientation and prepared-static capacity rejection use the existing generic oper
 The session then rereads its canonical conversation once and constructs the sole source-identified provider projection; there is no pending-row concatenation or second projection owner.
 Preventive compaction runs before the initial provider call and before every continuation whose refreshed canonical projection reaches threshold.
 A tool continuation first settles the waiting call, appends its one canonical result, allocates a fresh continuation UUID, rereads canonical history, and retains the same prepared prefix/tool/capacity value.
-The newest Analyst round is open; a following exact marker completes the prior round, which changes only compaction eligibility—a closed round and every uncovered summary-only bundle remain fully primary-visible below the trigger until a later successful validated compaction covers them.
+The newest Analyst round is open; a following exact marker completes the prior round, which changes only compaction eligibility—a closed round and every uncovered summary-only bundle remain selected under ordinary primary projection rules below the trigger until a later successful validated compaction covers them.
 
 An accepted Analyst tool invocation and its external/domain effect occur before the continuation provider seam.
 If that continuation receives eligible authoritative context rejection, recovery retries only the same continuation UUID after one strictly reducing compaction: it does not replay or rebroadcast the tool, repeat its result, or append another marker/workspace/user batch.
@@ -4471,8 +4568,10 @@ Call rows never gain a result and result rows never gain arguments.
 A structurally valid failed call remains readable when its identity is unsupported, its argument string is malformed JSON, or a known tool's parsed arguments fail its schema. Exact invocation identities remain unchanged.
 
 Durable tool results have one strict generic union:
-`{success:true,data?:unknown,content?:[text|image,...]}` or
-`{success:false,error:string,data?:unknown}`. Optional content is the nonempty
+`{success:true,data?:unknown,content?:[text|image,...],guidance?:string}` or
+`{success:false,error:string,data?:unknown,guidance?:string}`. Optional
+`guidance` is nonempty plain text; marks belong to the separate row policy.
+Optional content is the nonempty
 ordered typed block array specified under image observations, never arbitrary data
 promoted to pixels. Failure error is nonempty and failure has no content field.
 The optional data is opaque persisted JSON and historical projection never validates it against the current named tool implementation.

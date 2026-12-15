@@ -1,7 +1,7 @@
 import { agentExecution, directEdge } from '../../helpers/workflow-execution.js';
 import { notificationTextFor } from '../../helpers/notification-presentation.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -62,6 +62,7 @@ function harness(
   cardType: 'project' | 'goal' = 'project',
   productionPlanner = false,
   staticFalse = false,
+  configurePrompts?: (root: string) => void,
 ) {
   const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-static-preparation-'));
   roots.push(projectRoot);
@@ -173,10 +174,11 @@ function harness(
   let promptTemplates = {
     render: () => {
       if (failure.kind === 'render') throw failure.error;
-      return failure.systemPrompt;
+      return { text: failure.systemPrompt };
     },
   };
   if (productionPlanner) {
+    configurePrompts?.(join(projectRoot, '.saivage/config/prompts'));
     const template = resolveSystemTemplate('classic-typed');
     const config = structuredClone(template.config);
     if (staticFalse) {
@@ -460,6 +462,36 @@ describe('AgentNodeExecution static preparation', () => {
     expect(test.cleanupReasons).toEqual([]);
   });
 
+  it('projects only the static role within itself and retains full role and node evidence', async () => {
+    const test = harness({ kind: 'capacity', systemPrompt: 'unused' }, 'project', true, false, root => {
+      for (const kind of ['agents', 'process', 'fragments'])
+        mkdirSync(join(root, kind, 'project'), { recursive: true });
+      writeFileSync(join(root, 'fragments/project/piece.md'), '{{show_once}}😀');
+      writeFileSync(join(root, 'agents/project/planner.md'), '{{>piece}} | {{contractDescription}}\n{{>piece}}');
+      writeFileSync(join(root, 'process/project/specialized-plan.md'), '{{>piece}} / {{cardType}} / {{>piece}}');
+    });
+    await expect(test.run()).rejects.toThrow('turn sentinel');
+    const contract = describeNodeResultContract(test.process as never, 'node:plan');
+    const input = (test.llm.turn.mock.calls as unknown as [[{
+      systemPrompt: string;
+      preparedContext: import('../../../src/contracts/index.js').PreparedInvocationContext;
+    }]])[0][0];
+    const fullRole = `😀 | ${contract}\n😀`;
+    expect(input.systemPrompt).toBe(`😀 | ${contract}\n`);
+    expect(input.preparedContext.prefix.instructionText).toBe(fullRole);
+    const heading = "Current workflow node 'plan':\n\n";
+    const content = `${heading}😀 / project / 😀`;
+    expect(input.preparedContext.stableBlocks[1]).toMatchObject({
+      content, show_once: [
+        { start: heading.length, end: heading.length + 2 },
+        { start: content.length - 2, end: content.length },
+      ],
+    });
+    const marker = readConversation(test.projectRoot, test.sessionId).sourceRows.find(r => r.kind === 'activity')!;
+    expect(parseActivationOpenPayload(marker.content, marker.session_id, marker.timestamp)?.instructions)
+      .toMatchObject({ role_text: fullRole, node: { node_id: 'plan', text: content } });
+  });
+
   it('delivers identical static and prepared-node bytes when their declarations explicitly disable compactability', async () => {
     const ordinary = harness({ kind: 'capacity', systemPrompt: 'unused' }, 'project', true);
     const protectedDeclaration = harness(
@@ -516,7 +548,7 @@ describe('AgentNodeExecution static preparation', () => {
         agentExecution(test.productionNode).agent.name,
         agentExecution(test.productionNode).selectedAgentPrompt.compiled,
         { contractDescription: describeNodeResultContract(test.process as never, 'node:plan') },
-      );
+      ).text;
       const cardId = cardType === 'project' ? 'project' : 'card-a';
       const expectedCard = canonicalJson({
         cardId,

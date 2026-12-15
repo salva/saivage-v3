@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { deriveRequiredModelFacts, validateAtomicCoveredSourcePrefix, validateCompactedHistorySuccessor, validateConversation } from '../../src/contracts/conversation-validation.js';
 import { RESPONSES_A, responsesBundle } from '../helpers/responses-producer-fixture.js';
-import { agentMessageSchema, compactedHistorySchema, STRUCTURAL_ROW_POLICY, type AgentMessage, type CompactedHistory, type ConversationSessionId, type LatestRecordObservation, type RecordObservation, type RequiredModelFactSlots, type ToolSettlementOrigin } from '../../src/schemas/index.js';
+import { agentMessageSchema, canonicalJson, compactedHistorySchema, CONTENT_POLICY_RETRY_TEXT, STRUCTURAL_ROW_POLICY, type AgentMessage, type CompactedHistory, type ConversationSessionId, type LatestRecordObservation, type RecordObservation, type RequiredModelFactSlots, type ToolSettlementOrigin } from '../../src/schemas/index.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { historicalOpaqueToolResults } from '../fixtures/historical-opaque-tool-results.js';
 import { providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
@@ -13,6 +13,58 @@ import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../src/tools/invoc
 
 const SESSION = 'agent:planner:project' as const;
 describe('canonical conversation validation', () => {
+  it('limits marks to independent direct text and checks UTF-16 boundaries on the whole string', () => {
+    const show_once = [{ start: 0, end: 2 }, { start: 2, end: 3 }];
+    const context_policy = { ...TEXT_ROW_POLICY, show_once };
+    const row = { ...text('marked'), content: '😀é\n', role: 'user', context_policy };
+    for (const valid of [row, { ...row, role: 'system' }, { ...row, kind: 'model_repair' }])
+      expect(agentMessageSchema.parse(valid)).toStrictEqual(valid);
+    const [call] = exchange('{"success":true}');
+    for (const invalid of [
+      { ...row, role: 'assistant' }, { ...row, role: 'tool' },
+      { ...row, role: 'system', kind: 'model_repair' },
+      { ...row, kind: 'content_policy_retry', content: CONTENT_POLICY_RETRY_TEXT },
+      { ...row, context_policy: { ...context_policy, audience: 'evidence_only' } },
+      { ...row, role: 'assistant', provider_projection: { kind: 'openai_responses', source_input_id: INPUT, private_message_id: 'p', projection_kind: 'assistant_message' } },
+      { ...call, context_policy: { ...call.context_policy, show_once } },
+      { ...activation(), context_policy: { ...ACTIVITY_ROW_POLICY, show_once } },
+      { ...row, content: '😀é\ud800' }, { ...row, content: '' },
+    ]) expect(agentMessageSchema.safeParse(invalid).success).toBe(false);
+    for (const spans of [
+      null, [], [{ start: 0, end: 2, extra: true }], [{ start: 0.5, end: 2 }],
+      [{ start: 0, end: 2 ** 53 }], [{ start: -1, end: 2 }], [{ start: 2, end: 2 }],
+      [{ start: 3, end: 2 }], [{ start: 0, end: 1 }], [{ start: 1, end: 2 }],
+      [{ start: 0, end: 5 }], [{ start: 0, end: 3 }, { start: 2, end: 4 }], [...show_once].reverse(),
+    ]) expect(agentMessageSchema.safeParse({ ...row, context_policy: { ...context_policy, show_once: spans } }).success).toBe(false);
+    const unmarked = agentMessageSchema.parse({ ...row, content: '\ud800{{show_once}}', context_policy: TEXT_ROW_POLICY });
+    expect(unmarked.context_policy).not.toHaveProperty('show_once');
+  });
+
+  it('requires canonical bytes only for results marked against decoded top-level guidance', () => {
+    const show_once = [{ start: 0, end: 2 }];
+    const marked = (content: string) => {
+      const [, result] = exchange(content);
+      return { ...result, context_policy: { ...result.context_policy, show_once } };
+    };
+    for (const value of [{ success: true }, { success: false, error: 'failure' }]) {
+      const content = canonicalJson({ ...value, guidance: '\n"', data: { show_once: false } });
+      const result = agentMessageSchema.parse(marked(content));
+      expect(validateConversation(SESSION, [activation(), exchange(content)[0], result]).sourceRows.at(-1)).toEqual(result);
+      expect(agentMessageSchema.safeParse({ ...result, role: 'assistant' }).success).toBe(false);
+    }
+    for (const content of [
+      '{"success":true,"guidance":"ok"}', '{"guidance":"ok","success":true }',
+      '{"data":1,"data":2,"guidance":"ok","success":true}',
+      '{"data":{"guidance":"ok"},"success":true}', '{"guidance":"\\n","success":true}',
+      '{"guidance":"ok\\ud800","success":true}',
+    ]) {
+      expect(() => validateConversation(SESSION, [activation(), ...exchange(content)])).not.toThrow();
+      expect(agentMessageSchema.safeParse(marked(content)).success).toBe(false);
+    }
+    for (const guidance of [null, '', 3])
+      expect(() => exchange(canonicalJson({ success: true, guidance }))).toThrow(/guidance/);
+  });
+
   it('preserves early envelope, pairing, commitment, image semantics and evidence failure precedence', () => {
     const malformed = exchange('{"success":true,"extra":1}', 'view_image');
     expect(() => validateConversation(SESSION, [activation(), malformed[1]])).toThrow(/has malformed content:/);
@@ -288,6 +340,7 @@ describe('record observation source derivation', () => {
     const last = agentMessageSchema.parse({ ...text('last'), role: 'user', kind: 'record_prompt',
       instruction_origin: 'workflow_prompt', record_prompt: { reference: 'changed-record', node_id: 'plan', reason: 'changed' },
       record_observations: [{ ...observation('status.md', 2), source: { kind: 'prompt', input_id: INPUT, node_id: 'plan', reference: 'changed-record' } }] });
+    expect(agentMessageSchema.safeParse({ ...last, context_policy: { ...TEXT_ROW_POLICY, show_once: [{ start: 0, end: 4 }] } }).success).toBe(true);
     const rows = [first, activation(), ...bundle, last];
     const source = validateConversation(SESSION, rows);
     expect(source.sourceRows.map(row => row.id)).toEqual(rows.map(row => row.id));

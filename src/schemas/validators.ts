@@ -21,7 +21,12 @@ import {
 import { parseActivationOpenPayload } from './activation-instructions.js';
 import { CONTENT_POLICY_RETRY_TEXT, parseCanonicalContentPolicyRefusal } from './content-policy.js';
 import { canonicalJson } from './canonical-json.js';
-import { rowContextPolicySchema, type StructuralRowBehavior } from './context-policy.js';
+import {
+  rowContextPolicySchema,
+  toolGuidanceSchema,
+  validShowOnceText,
+  type StructuralRowBehavior,
+} from './context-policy.js';
 import { recordObservationSchema, recordObservationKey } from './record-observation.js';
 export { nonRootCardIdSchema } from './card-id.js';
 export { cardIdSchema };
@@ -261,6 +266,24 @@ export const agentMessageSchema = z
     ): void => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [...path] });
     const structuralBehavior: StructuralRowBehavior | undefined =
       message.context_policy.kind === 'structural' ? message.context_policy.behavior : undefined;
+    const policy = message.context_policy;
+    if (policy.kind === 'content' && policy.show_once !== undefined) {
+      const direct =
+        (message.kind === 'text' && (message.role === 'user' || message.role === 'system')) ||
+        (message.role === 'user' &&
+          (message.kind === 'model_repair' || message.kind === 'record_prompt'));
+      if (
+        !direct ||
+        message.provider_projection !== undefined ||
+        policy.audience === 'evidence_only' ||
+        !validShowOnceText(message.content, policy.show_once)
+      )
+        policyIssue('Invalid show_once declaration for direct content.', [
+          'context_policy',
+          'show_once',
+        ]);
+    }
+    let resultSucceeded = false;
     if (
       message.instruction_origin !== undefined &&
       (message.role !== 'user' ||
@@ -355,22 +378,39 @@ export const agentMessageSchema = z
             'tool_result policy result hash does not commit to the exact settled content bytes.',
             ['context_policy', 'result_content_sha256'],
           );
-        let success: boolean;
+        let decoded: { success?: unknown; guidance?: unknown };
         try {
-          success = (JSON.parse(message.content) as { success?: unknown }).success === true;
+          decoded = JSON.parse(message.content);
+          resultSucceeded = decoded.success === true;
         } catch {
-          success = false;
           policyIssue('tool_result content must be the exact settled strict ToolResult bytes.', [
             'content',
           ]);
           break;
         }
-        if (!success && message.context_policy.evidence.kind !== 'none')
+        if (
+          decoded.guidance !== undefined &&
+          !toolGuidanceSchema.safeParse(decoded.guidance).success
+        )
+          policyIssue('tool_result guidance must be nonempty text.', ['content']);
+        if (message.context_policy.show_once !== undefined) {
+          if (
+            message.role !== 'tool' ||
+            !validShowOnceText(decoded.guidance, message.context_policy.show_once)
+          )
+            policyIssue('Invalid show_once declaration for tool_result guidance.', [
+              'context_policy',
+              'show_once',
+            ]);
+          if (canonicalJson(decoded) !== message.content)
+            policyIssue('Marked tool_result requires canonical JSON.', ['content']);
+        }
+        if (!resultSucceeded && message.context_policy.evidence.kind !== 'none')
           policyIssue('A failed tool_result must carry none evidence.', [
             'context_policy',
             'evidence',
           ]);
-        if (message.context_policy.settlement_origin !== 'executed' && success)
+        if (message.context_policy.settlement_origin !== 'executed' && resultSucceeded)
           policyIssue('A synthetic tool_result must be a failed provider result.', [
             'context_policy',
             'settlement_origin',
@@ -471,16 +511,10 @@ export const agentMessageSchema = z
             message.id !== `${source.input_id}:tool-result:${source.tool_call_id}`
           )
             policyIssue('Record observation provenance disagrees with exact tool result identity.');
-          let succeeded = false;
-          try {
-            succeeded = JSON.parse(message.content).success === true;
-          } catch {
-            /* Content grammar reports malformed bytes above. */
-          }
           if (
             message.context_policy.kind !== 'tool_result' ||
             message.context_policy.settlement_origin !== 'executed' ||
-            !succeeded
+            !resultSucceeded
           )
             policyIssue('Only successful executed results may carry record observations.');
         } else if (message.kind === 'record_observation' && source.kind !== 'preparation')
