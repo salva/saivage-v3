@@ -5358,11 +5358,17 @@ The shared Reviewer independently assesses relevant implementation, tests, recor
 
 ### Review and architecture handoff
 
+This subsection applies only to the bundled default `classic-typed` profile.
+
 Architecture uses the shared Reviewer prompt and one declared `review.md`.
 Both `component-review` and `system-review` start a clean updated cycle of that record.
-Accepted transition context carries immutable `record:///review.md?card=<id>&v=N` evidence with its optional edge prompt; the destination node prompt is supplied separately as the next activation's prepared compiled-node block. Component evidence therefore remains readable after system review opens a newer clean version and revision returns to `draft`.
-A revised draft synthesizes current proposal progress and outstanding review obligations in `status.md`, retaining immutable accepted-review citations rather than cumulative revision accounts.
-Final system approval promotes the latest accepted `draft` result while exporting the current system `review.md`.
+Each review transition to another node carries the immediate accepted outcome, immutable `record:///review.md?card=<id>&v=N` URL and separate authored summary, followed by any edge prompt. The destination task is prepared separately. Component approval goes to the Reviewer at `system-review`, not to the Executor. Either `revision_required` goes to the Executor at `draft` with the assessment that requested revision.
+
+In bundled `classic-typed`, the Reviewer considers the component summary when available and inspects the corresponding accepted assessment. The independent system `review.md` records the component verdict, material qualifications and exact immutable component URL. On a return from `system-review`, the framework selects the system version alone. The component citation is authored evidence in that record, even if omitted from the system summary. Reading an accepted version retrieves the assessment, not the submission summary. Missing summary wording after compaction does not by itself block review; missing required evidence cannot be assumed.
+
+Only system `approved` with pending recipient context returns an approval to `draft`. This withholds completion without reversing the verdict for the scope reviewed. Entry, a notice, readiness or an earlier approval alone establishes no current verdict. In bundled `classic-typed`, the Executor synthesizes material review feedback, dispositions, remaining work and relevant established immutable citations in `status.md`, addressing findings and delivered context or explaining why no change is warranted.
+
+Even an unchanged proposal needs fresh component then system review after a return. Only system `approved` without pending recipient context reaches DONE, promoting the latest accepted `draft` result and exporting the final accepted system `review.md`.
 
 ### Participating identities and installed inputs
 

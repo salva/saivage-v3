@@ -679,8 +679,12 @@ to `handle-notifications`; the path to completion then requires `admit_review`
 and fresh independent review. Reviewed completion can
 promote Reviewer result while exporting Planner assessment status and immutable
 review citation. It is not a natural-language objective checker. Typed architecture
-likewise uses component then system review as clean cycles of the same record,
-passing immutable accepted URLs; successful system review promotes accepted draft.
+likewise uses component then system review as clean cycles of `review.md`,
+passing immutable accepted URLs. With pending recipient context, system
+`approved` returns to `draft` without promotion. Completion then requires fresh
+component and system reviews even if the proposal is unchanged. Only system
+approval without pending context reaches DONE, promoting the latest accepted
+`draft` result and exporting the final accepted system `review.md`.
 Typed test coverage-ready routes to verify, the sole successful terminal owner.
 Other typed retries/research/data distinctions are selected instructions, not
 template-aware runtime branches or persisted phase machines.

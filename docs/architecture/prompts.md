@@ -694,6 +694,24 @@ unchanged behavior, tests, fixtures, oracle and criteria even on a new candidate
 It explains the coverage and remaining work in `status.md`. `test-add-coverage`
 and `test-repair` still require focused execution.
 
+In bundled `classic-typed`, `architecture-notifications-to-draft` explains one
+event: pending recipient context withheld completion after system approval.
+`architecture-draft` also runs on initial entry, re-entry and revision, so the
+task does not assume that event occurred. The Executor reconciles delivered
+context and findings in `status.md`, retaining relevant established citations.
+Even when nothing changes, readiness starts another component review, not a
+shortcut back to system approval.
+
+Component approval goes to the Reviewer at `system-review`. The handoff can
+be compacted, but the clean `review.md` draft still has accepted backing.
+`architecture-system-review` distinguishes the preceding summary, when
+available, from the accepted component assessment. The new system assessment
+cites that exact version and explains the component verdict and qualifications.
+A return from `system-review` selects the system version, so the Executor can follow the
+citation even if the system summary omits it. An accepted version supplies
+record content, not a transcript. Neither task calls for reconstructing lost
+submissions or guessing a version number.
+
 The default `test-verify` node owns acceptance on the stable integrated input.
 It uses the handoff or earlier applicable evidence by reference and finishes
 the affected suite, source/control/caller review, integration checks and other
