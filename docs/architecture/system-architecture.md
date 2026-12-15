@@ -1430,9 +1430,13 @@ current guidance as advisory content independently of request visibility.
 through the single canonical reducer before any bounded suffix/cursor/public filter.
 Tool results require exact earlier calls; only a sole final unmatched call is valid,
 without liveness meaning. Private/visible pairing, row policies/hashes, rounds,
-source-prefix atomic boundaries, protection and facts derive together. Incoming
-append validates schema/session/batch IDs after current consumption, not a second
-prospective replay. Bounded tails may start with a result whose call lies earlier;
+source-prefix atomic boundaries, protection and facts derive together.
+Before reading the index or current segment, `appendConversationBatch` calls
+`validateBatch` to check each incoming message’s schema, require one session
+and reject duplicate message IDs within the batch. Only after strictly reading
+the current segment, if present, does it check incoming IDs against retained
+IDs. It does not replay the combined history and batch for semantic validation.
+Bounded tails may start with a result whose call lies earlier;
 they never expand to recover a mate. Initial/global markers bind actual identity/
 timestamp/input and preparation; unmarked/mixed histories fail without inference.
 

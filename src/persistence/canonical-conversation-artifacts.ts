@@ -174,8 +174,8 @@ const conversationSegmentGenesisSchema = z.union([
   compactedConversationGenesisSchema,
 ]);
 const conversationSegmentRowSchema = z.union([
-  conversationSegmentGenesisSchema,
   agentMessageSchema,
+  conversationSegmentGenesisSchema,
 ]);
 export const conversationSegmentEnvelopeSchema = z
   .object({
