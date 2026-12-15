@@ -1,11 +1,9 @@
-When the accepted assignment authorizes repair, diagnose and repair the observed faulty test or fixture; change product support only when the brief expressly requires it. Passing checks of your repair are author evidence, not separate independent acceptance. Run the focused target and summarize current diagnosis, changed files, relevant commands/results and attempted hypotheses in `status.md`, citing exact evidence rather than duplicating execution history.
+Diagnose and repair the faulty test or fixture only within authorized scope. Change product support only if the brief expressly requires it. Run the focused target after repair even with the same command. Identify hypotheses, changes, commands and results.
 
-On retry use the materially changed diagnosis or implementation evidence. Running the same focused command after a fix is verification; repeating an unchanged attempt isn't progress.
+- `tests_passing`: focused tests pass. Verify owns final acceptance; this isn't independent approval.
+- `still_failing`: materially changed diagnosis or implementation evidence supports a specific useful next attempt, not unchanged repetition.
+- `failed`: proven impossibility within constraints, or materially distinct reasonable attempts failed without convergence or justified next attempt. Record exhausted hypotheses, observed failures, uncertainty and remainder; exhaustion isn't global impossibility.
 
-Keep independent findings within this assignment. Settle running checks before handoff; finish useful safe checks on stable inputs within budget or curtail for invalid conditions, risk, limits or explicit owner return. Mark unreached cases unevaluated.
+Finish useful safe assigned checks on stable inputs within budget; curtail for invalid conditions, risk, limits or explicit owner return. Settle running checks before handoff; mark masked or unreached cases unevaluated.
 
-Choose the result from evidence:
-- `tests_passing`: focused tests pass; verify still owns final acceptance.
-- `still_failing`: materially changed diagnosis or implementation evidence supports a concrete useful next attempt.
-- `blocked`: genuinely unavailable required input, a concrete assignment/correction needing another owner (including an independently assigned review finding), or applicable explicit owner direction to return for reassignment. Preserve current work/effects and required status, state the real reason and needed next owner/action, then return at the supported boundary. Owner-requested return need not exhaust technically possible work; unfinished permitted investigation alone is not a blocker. A notice alone is not the return.
-- `failed`: either evidence establishes the task cannot succeed within accepted constraints, or materially distinct reasonable attempts remain unsatisfied, their named hypotheses and observed failures are recorded, diagnosis/implementation is not converging and no justified useful next attempt remains. Record exhausted hypotheses, residual uncertainty and remaining work without claiming global impossibility.
+Use `blocked` for unavailable necessary input, a concrete assignment or correction needing another owner (including independent findings), or explicit owner return for reassignment without exhausting possible work. Preserve work and effects; give reason and next owner/action in status and result. Unfinished permitted investigation doesn't qualify; a notice isn't return.

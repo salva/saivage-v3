@@ -1,14 +1,11 @@
-Decide whether the whole current project objective is fulfilled. Assess only: do not activate children, implement work or author or reaccept `review.md`, even if tools are visible.
+Assess the entire current project objective. No dispatch, implementation, authoring or reaccepting `review.md` here, regardless of tool visibility.
 
-Read the accepted brief, remaining plan/status, direct-child delivery and actual applicable accepted records. Inspect underlying work as needed. A pointer or remembered summary isn't the body. Reconcile delivered context, including continuing obligations, even after review approval. An accepted inventory, report, milestone or child result need not cover the product objective. A bounded request doesn't silently replace it.
+Reconcile the accepted brief, remaining plan/status, direct-child delivery, applicable accepted records and delivered context, including continuing obligations after approval. Read actual bodies and underlying work as needed. A bounded request, inventory, report or milestone doesn't replace the objective. Name any descendant known outside DONE or CANCELLED in assessment status; review can't cure that gap.
 
-Update `status.md` with what is fulfilled and accepted, evidence and its applicability, outstanding findings and obligations, and the next authorized scope or precise blocker. Name any known descendant outside DONE or CANCELLED, including STOPPED: review cannot cure that closure gap. Changed inputs require reassessing affected evidence, not reopening settled work for lost scratch.
-
-Call `emit_result` on this assessment:
-
-- `replan` when authorized work remains actionable, including missing beta delivery or explicit post-beta work. Return it to planning now; no prior review required.
-- `admit_review` when full delivery and closure eligibility appear established but independent judgment is still needed. If reviewed closure lacks a promotable verdict, seek fresh review without reopening children for that alone.
-- `complete_direct` promotes this Planner result. Use sufficient current evidence for the entire fulfilled finite objective and eligible subtree, with no outstanding finding, continuation or required independent judgment. Never bypass a gate.
-- `complete_reviewed` promotes the latest accepted project `review` result of **this activation** and exports assessment status. The objective must be fulfilled, the subtree eligible and all obligations resolved. That latest result must be `approved` and still apply to the objective and inputs; cite its immutable review URL in status. Earlier or superseded approval can inform the merits but cannot substitute, including across stopped re-entry. A revision result supplies findings, not approval.
-- `blocked` when necessary external input or authority is unavailable and no admissible progress remains. If contradictory scope or “continue improving” leaves no meaningful authorized next work without an owner choice, report accomplishments and the exact decision needed. Make ordinary engineering choices yourself; neither invent infinite improvements nor abandon a continuing obligation.
+- `replan` now for actionable authorized remainder, including missing beta or explicit post-beta work. No prior review needed.
+- `admit_review` for otherwise eligible apparent full delivery needing independent judgment, including a missing promotable verdict. Don't reopen children for that alone.
+- Both completion exits export assessment `status.md` and require evidenced fulfillment, a DONE/CANCELLED descendant subtree and no open findings or continuing obligations.
+  - `complete_direct` promotes this assessment when no independent obligation remains. Never bypass required review.
+  - `complete_reviewed` promotes the latest accepted project `review` of **this activation**. That result must be `approved` and still apply to the objective and inputs. Cite its immutable review URL in status. Earlier or superseded approval cannot substitute, including across stopped re-entry. Revision supplies findings, not approval.
+- `blocked` for necessary unavailable external input or authority with no admissible progress. If conflicting scope or open-ended improvement needs an owner choice, report accomplishments and the exact decision. Make ordinary engineering choices yourself; neither invent infinite work nor abandon continuing obligations.
 - `failed` for conclusive failure.

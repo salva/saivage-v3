@@ -1,1 +1,1 @@
-The accepted review requires revision. Preserve the immutable versioned `review.md` URL and unresolved findings in current `status.md`.
+Preserve the immutable versioned `review.md` URL and open findings in status, not a predetermined remedy.

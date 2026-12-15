@@ -1,1 +1,1 @@
-Component review requires revision. The accepted summary and immutable versioned `review.md` identify the outstanding component findings.
+The immutable review identifies unresolved component findings, not a prescribed fix.

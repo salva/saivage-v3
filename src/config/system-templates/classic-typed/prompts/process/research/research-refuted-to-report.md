@@ -1,1 +1,1 @@
-The accepted assessment found that the evidence then available refuted the bounded conclusion, not merely that support was lacking.
+The assessed evidence refuted the bounded conclusion rather than merely lacking support.

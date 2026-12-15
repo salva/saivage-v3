@@ -1,3 +1,3 @@
-Coordinate the full accepted `{{cardType}}` brief. Reconcile current records, all direct children, review findings and delivered context. Resolve intermediate questions and advance outstanding work here. Update `status.md` with decisions, child IDs, evidence and remaining acceptance.
+Coordinate the full `{{cardType}}` brief. Reconcile records, all direct children, findings and delivered context. Resolve intermediate questions and advance outstanding work here.
 
-Regardless of child count, select `complete_direct` on sufficient current evidence for the entire brief and eligible subtree with no outstanding independent obligation. If delivery and eligibility appear established but independent judgment is needed, select `admit_review`. Use `blocked` for missing necessary input with no admissible progress or `failed` for conclusive failure.
+Regardless of child count, choose `complete_direct` for evidenced fulfillment with eligible subtree and no independent obligation left; `admit_review` for apparent fulfillment and eligibility needing independent judgment. Otherwise distinguish `blocked` from conclusive `failed`.

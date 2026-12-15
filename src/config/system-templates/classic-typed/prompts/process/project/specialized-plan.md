@@ -1,3 +1,3 @@
-Coordinate remaining authorized work against the whole project objective. Reconcile current records, all direct children, review findings and delivered context. Advance actionable work through its owners; update `status.md` with decisions, child IDs, evidence and remaining acceptance.
+Coordinate the whole project objective. Reconcile records, all direct children, findings and delivered context. Advance actionable work through its owners.
 
-Select `assess_completion` for objective reconciliation or go directly to `admit_review` if full delivery and closure eligibility appear established but independent judgment is needed. Neither closes the project here. Use `blocked` for missing necessary input with no admissible progress or `failed` for conclusive failure.
+Choose `assess_completion` for objective reconciliation or `admit_review` directly for apparent full delivery and closure eligibility needing independent judgment. Neither closes the project here. Distinguish `blocked` from conclusive `failed`.

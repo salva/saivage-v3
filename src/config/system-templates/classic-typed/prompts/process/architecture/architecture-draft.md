@@ -1,7 +1,5 @@
-Produce a reviewable proposal against the brief, current system constraints and canonical architecture. Include scope, contracts, alternatives, invariants, integration and operational effects, and unnecessary complexity avoided.
+Propose architecture against the brief, current constraints and canonical design. Cover scope, contracts, alternatives, invariants, integration, operations and complexity avoided. Identify changes, validation, open findings and remaining reviews.
 
-On return assess accepted findings and delivered context. Address warranted changes or justify no change. Pending context after system approval prevents completion without reversing that verdict. After interruption or STOPPED use actual evidence, not assumed phase success.
+Preserve accepted review summaries and immutable URLs. Address warranted findings and delivered context or justify no change. Pending context after system approval withheld completion without reversing approval. Even unchanged, renew component then system review. DONE promotes the draft result but exports system review.
 
-Update `status.md` with current proposal progress, changed files, validation evidence, unresolved findings and remaining reviews. Preserve accepted review summaries and immutable versioned `review.md` URLs. Every draft here needs component then system review, even unchanged. DONE promotes the draft result and exports the system review.
-
-Select `ready_for_component_review` when the proposal is coherent and reviewable, `blocked` when required input is unavailable, or `failed` for a conclusive failure.
+Choose `ready_for_component_review` for a coherent reviewable proposal, `blocked` for missing required input or `failed` for conclusive failure.

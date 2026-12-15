@@ -1,9 +1,6 @@
-Repair the current evidenced gap at its owning primitive, with necessary regression coverage. Use accepted results and versioned status to identify the failure. Run its focused reproducer after repair, even if the command is unchanged. If cleanup broke B while the original A still passes, fix and check B; A alone can't establish green. Preserve A with applicable evidence and run affected checks, not all historical checks by default.
+Repair the current failure identified by accepted results and versioned status. Run its focused reproducer after the fix even if the command is unchanged. If cleanup broke B while A passes, fix and check B; preserve A with applicable evidence. Identify changed files, hypotheses, commands and results for both obligations.
 
-Summarize diagnosis, attempted hypotheses, changed files, relevant commands and results in `status.md`. Cite exact evidence for the current gap and original requirement.
-
-Choose the result from evidence:
-- `green`: the current reproducer passes and required behavior remains supported.
-- `still_red`: materially changed diagnosis or implementation evidence supports a concrete useful next attempt.
-- `blocked`: a specifically identified required input, access or decision is genuinely unavailable, not merely uncertain or difficult engineering.
-- `failed`: either evidence establishes the task cannot succeed within accepted constraints, or materially distinct reasonable attempts remain unsatisfied, their named hypotheses and observed failures are recorded, diagnosis/implementation is not converging and no justified useful next attempt remains. Record exhausted hypotheses, residual uncertainty and remaining work without claiming global impossibility.
+- `green`: current reproducer passes and required behavior remains supported.
+- `still_red`: materially changed diagnosis or implementation evidence supports a specific useful next attempt, not unchanged repetition.
+- `blocked`: necessary input, access or decision unavailable, not difficult engineering.
+- `failed`: proven impossibility within constraints, or materially distinct reasonable attempts failed without convergence or justified next attempt. Record exhausted hypotheses, observed failures, uncertainty and remainder; exhaustion isn't global impossibility.

@@ -915,7 +915,7 @@ describe('disposable production-composition smoke', () => {
           success: true,
         });
         expect(
-          (await analystChat(app, `Create its leaf.\n${'X'.repeat(2_400)}`, 1)).toolInvocations[0]
+          (await analystChat(app, `Create its leaf.\n${'X'.repeat(3_338)}`, 1)).toolInvocations[0]
             .result,
         ).toMatchObject({ success: true });
         const queued = await analystChat(app, 'Urgently notify the inactive leaf.', 2);
@@ -1205,6 +1205,15 @@ describe('disposable production-composition smoke', () => {
     const providerPort = await listen(provider.server);
     try {
       runCli(root, 'init');
+      // The create brief and first election also reach the Executor. Restore
+      // pressure only on the originating roles (including the shorter plan
+      // task), counting the newline in each fixture-only blank line.
+      for (const [role, bytes] of [['planner', 5_390], ['analyst', 938]] as const) {
+        appendFileSync(
+          join(root, '.saivage', 'config', 'prompts', 'fragments', '_shared', `project-guidance-${role}.md`),
+          `${' '.repeat(bytes - 1)}\n`,
+        );
+      }
       // Fold the settled create and interrupted election, not either ingress.
       // Reserve enough output for the padded tool arguments on both routes.
       const config = testConfig(providerPort, appPort, 29_945, 29_090);
@@ -1644,7 +1653,7 @@ describe('disposable production-composition smoke', () => {
         if (oldPlannerCalls === 1) {
           toolCall(response, 100, 'write', {
             path: 'record:///status.md?card=project',
-            content: `Pre-restart open planning status.\n${' '.repeat(7_000)}X`,
+            content: `Pre-restart open planning status.\n${' '.repeat(13_789)}X`,
           });
           return;
         }

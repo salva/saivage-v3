@@ -395,10 +395,10 @@ for this result. An accepted action instead supplies a quoted observation with
 the node, operation, contract version, outcome, summary, execution detail link
 and accepted records. A receipt is never acceptance.
 
-The destination session gets the observation or agent handoff once, before
-any separate edge prompt. This first message is compactable history, not a
-prepared instruction. It can recur on continuation until covered by compaction,
-which need not preserve its exact wording or URLs.
+The runtime appends the observation or agent handoff once per transition to the
+destination session, before any separate edge prompt. That is one history entry,
+not one transmission. Later requests can include it until compaction covers it;
+the summary need not preserve its exact wording or URLs.
 
 Selected typed inputs append once as compactable quoted user data after actual
 entry/recovery/predecessor facts and optional prompt. Compiled selection governs
@@ -535,12 +535,19 @@ and baggage review. Static projection is not delivery or quality evidence.
 
 | Instruction responsibility | Effective owner |
 | --- | --- |
-| Reusable method: strategy, premise testing, progressive planning, delegation, revision, alignment and finding assessment; evidence reuse, scope and authority | Always-prepared shared role, refreshed with its generated result contract at each node entry. |
-| Today's task: scope, required products, evidence responsibility and outcome distinctions | Actual current-node process host; its node text also orients the compaction summary. |
-| Accepted findings, immutable citations, outstanding obligations | One-time edge/handoff; not a second destination task. |
-| Rejected attempt and required-record violations | Correction host, alongside separate runtime diagnostics and remaining budget. |
+| Reusable method: authority, planning and delegation, evidence assessment, revision and handback | Prepared shared role for the selected agent. Card roles include the current node's generated result contract. |
+| Current stage: what to produce, what evidence matters here and how to distinguish exits | Prepared current-node process host. The task also orients the summarizer without the primary role. |
+| What the predecessor established and what remains open | Accepted handoff and optional edge prompt, not another copy of the destination task. Framework-selected record URLs are distinct from authored citations. |
+| What to correct after rejection | Correction host alongside the runtime diagnostics and shared remaining allowance. |
 | Current selected record data | Supplier/record-context host; not indispensable init-only procedure. |
 | Parameter/output mechanics | Generated tool/result contract. |
+
+In bundled `classic-typed`, the role and node each supply their part on every
+primary request for that node, including after compaction. Edge, recovery and
+correction messages are compactable occurrences. They can recur in uncovered
+history, but the prepared procedure does not depend on recalling them verbatim.
+When a decision depends on missing evidence, the roles call for consulting the
+source through permitted tools or identifying the unresolved gap.
 
 In `classic-typed`, a correction addresses the rejected submission without
 restarting valid work. The diagnostics do not limit reassessment: new evidence
@@ -560,7 +567,7 @@ Structural activation markers are not replayed as ordinary context.
 
 The summarizer uses its own instructions. Its read-only orientation includes
 those card, node, optional direction and bootstrap blocks plus retained protected
-instructions, not the primary role or generated contract. This orientation is
+instructions, not the primary role, generated contract or bound tools. This orientation is
 separate from the inherited summary and historical source ranges being summarized.
 The node itself therefore describes the task, products, evidence and outcome
 distinctions; the primary role supplies reusable method.
@@ -572,7 +579,8 @@ In `classic-typed`, `paad-typed`, `newloop` and `newloop2`, the code
 handoff have no authored edge prompt. Both still receive the JSON handoff.
 For example, a retry summary can cite an earlier review even when the URL
 array selects only `status.md`. The prepared `code-green` or `research-assess`
-node instructions supply the destination task and method. For test
+node supplies the destination task. In `classic-typed` the Executor role
+supplies the reusable method. For test
 `diagnose / coverage_ready`, `add-coverage / coverage_passing` and
 `repair / tests_passing` transitions to `verify`, the retained `test-to-verify`
 edge carries focused test evidence, not independent approval. In `classic-typed`
@@ -857,15 +865,18 @@ historical phase. Useful history and applicable settled evidence remain relevant
 but neither partial delivery nor a historical review satisfies a current required
 acceptance gate.
 
-The bundled `classic-typed` recovery message is part of the shared recovery
-transition on both fresh STOPPED entry and urgent interruption with a preserved
-activation, not part of the `recover` node task. For a Planner with immediate-child
-authority, delivered context informs whether earlier priorities still hold. For
-work that remains a priority, the guidance calls for assessing what the responsible
-immediate child can advance under its accepted brief at its configured entry,
-including diagnosis that supplies a needed input. If the child needs an ordinary
-prerequisite, the same assignment retains the next authorized step to obtain or
-supply it and who can take that step. Decisions outside the Planner's authority go
+In bundled `classic-typed`, `process/_shared/stopped-recovery.md` covers both
+fresh STOPPED entry and urgent interruption. The runtime prelude distinguishes
+discarded graph position from interruption within a preserved activation. The
+shared message concerns current facts, delivered context and possible effects,
+not child management. It cautions against replay or assuming phase success.
+
+On either route the prepared project and goal `recover` tasks ask the Planner
+to reassess priorities. For retained work, what can the responsible immediate
+child advance under its accepted brief at its configured entry, including
+diagnosis? If a prerequisite is missing, the Planner identifies the next
+authorized step for that assignment and who can obtain or supply the input.
+Under the shared Planner method, decisions outside the Planner's authority go
 to the responsible owner; unknown ownership or an unavailable answer remains
 unresolved. Useful independent work can proceed without waiting for the input or
 discharging the assignment. This is a planning decision, not an automatic
@@ -1035,12 +1046,26 @@ remains separate.
 
 ### Current status
 
+In bundled `classic-typed`, the Planner and authorized Analyst keep the enduring
+outcome, scope, constraints, criteria and essential evidence in `brief.md`,
+without transcripts or generic procedure. The Planner's nonblank activation
+direction adds what matters for this run: changed inputs, interactions, remaining
+criteria, independent questions versus authorized repair, and checks still due.
+It supplements rather than repeats or amends the brief. Both the brief and
+direction can recur in primary requests and summary orientation.
+
 Planner/Executor status is a brief-relative current assessment, not a separate
 activity-history log. Preserve decisions, failed/partial checks, actual source and
 artifact identities, unresolved effects/resources, cumulative accounting and
 remaining work when consequential. Later success does not erase an earlier relevant
 failure or confirm release. Reviewer still owns `review.md`, not `status.md`.
 No fixed template, quota or new acceptance gate follows.
+
+The default Planner and Executor update `status.md` after preparation even on
+adverse outcomes. It stands on its own rather than describing only changes
+since an earlier handoff. It cites the immutable verdicts the decision relies
+on. The `emit_result` summary gives the outcome, decisive evidence and material
+qualifications, not a second copy of the record. An edit is not a submission.
 
 In the bundled default `classic-typed` Planner and Executor roles, a child
 handback separates findings, which can go in permitted record text, from primary
@@ -1103,6 +1128,14 @@ replacement, retaining appropriate record/write/edit use. Oversight stays read-o
 Legitimate role-authorized builds, tests, Git, generators and pipelines still use
 `run_command`. Analyst gains no delivery/source-shell/deployment/build authority.
 Failure/conflict grants no bypass of tools, paths, records or confidentiality.
+
+For authorized commands the bundled `classic-typed` Executor and Analyst prefer
+informative concise output without changing command semantics, exit status or
+required detail. For example, totals, failures and exact locations of retained
+evidence can suffice when full output is not required. The roles assess terminal
+status with both stdout and stderr. Sufficient inline evidence needs no second
+read; partial streams or missing detail call for following actual returned
+captures, in full when necessary. A running preview is not a final result.
 
 Shared Executor guidance prefers ordinary high-level operations for authorized Git
 work: preserve unrelated files and staged work, avoid destructive cleanup or history

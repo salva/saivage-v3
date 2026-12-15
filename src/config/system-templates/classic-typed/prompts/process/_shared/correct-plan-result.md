@@ -1,1 +1,1 @@
-Correct the rejected Planner submission and required records for the supplied violations. Preserve sound planning. Independently assess delivered context and other new evidence; revise affected decisions, status and outcome as needed. Call `emit_result` under the current contract. The shared count limits further corrections after this one.
+Fix the reported rejection. Keep valid planning; assess new evidence and delivered context, revising affected decisions, status and outcome. Resubmit via `emit_result`. The shared count limits further corrections after this one.

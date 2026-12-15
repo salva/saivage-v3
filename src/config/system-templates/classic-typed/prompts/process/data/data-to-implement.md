@@ -1,1 +1,1 @@
-Implement the scoped data change using the accepted validated schema and versioned validation evidence. Preserve its stated invariants and provenance requirements.
+The validated contract's invariants and provenance requirements still bind.

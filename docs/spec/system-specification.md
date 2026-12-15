@@ -1550,6 +1550,12 @@ or mandatory hashes, storage mechanisms or approvals. This authorizes no evidenc
 deletion or Git history rewrite and changes no retention or acceptance contract.
 
 The bundled `classic-typed` Executor verifies the actual work and outcome.
+Its guidance credits earlier checks across candidates, nodes and activations
+only for what they establish on matching relevant inputs and criteria. Contrary
+evidence or uncertain applicability calls for investigation. Changes to callers,
+fixtures or the oracle can require focused checks even if the implementation
+is unchanged. Mandatory checks, including explicit fresh runs, remain due.
+
 For authorized Git work, object IDs establish Git identity and the actual diff
 shows changes. Ordinary reads and transfers need no second hash. A commit alone
 does not establish a mutable checkout, untracked inputs, built artifacts or
@@ -1564,6 +1570,15 @@ behavior and confirmation of the actual invocation can suffice. Terminal
 process status and output together distinguish passes, failures, partial or
 unreached cases and unknowns. Uncertain effects permit no probe or replay;
 uncertain Saivage-owned durable publication is fatal before any follow-up.
+
+Where supported, the default Executor guidance favors concise command reports
+with totals, failures and exact locations of retained evidence. This preference
+does not change command semantics, mask failures or replace required full output
+or diagnostics. The Executor considers stdout and stderr separately alongside
+the exit status. It uses sufficient inline evidence directly and follows returned
+`work:///` captures for partial streams or missing detail, reading them in full
+when needed. Running previews are not final results. This is guidance, not a
+new output limit or verification gate.
 
 The bundled default `classic-typed` Executor guidance keeps disposable output in
 work. A qualifying current reference to an exact, concrete card-work dependency
@@ -5051,6 +5066,20 @@ Root reactivates an actionable BLOCKED goal or reopens its own DONE/FAILED goal 
 
 Planner and Executor author current `status.md` as a synthesis against the accepted brief, not a diary or prepended continuation inventory. Conversation is the work history: its timeline must not be relocated into a separate log/history record or document; actual deliverables and necessary primary evidence remain permitted work products and records. Status distinguishes actual delivery from proposals/in-progress work, acceptance from still-unaccepted work, and names remaining obligations and next scoped actions. Superseded current sections are consolidated while actionable scope, material decisions/blockers/uncertainty, partial or failed validation qualifications and evidence applicability remain explicit. In `classic-typed`, identities and provenance identify the candidate or release, relevant tests, fixtures, oracle, scope, results and limits as they bear on the decision, retaining useful accurate references without reconstructing chronology or requiring every old capture. Other profiles retain their existing identity wording. Preserve current resource ownership, unresolved effects and applicable cumulative accounting when needed for current conclusions or safe continuation; consolidation neither confirms release/cleanup nor restarts an accounting period. A passing check on another input does not resolve a prior gap. Existing work products and retained accepted record history supply detail through precise references; references must not hide outstanding work or load-bearing qualifications. This guidance imposes no fixed headings, length quota, new artifact-per-action requirement or acceptance gate, and a summary cannot replace substantive required deliverables. A genuinely complete status still states delivery/acceptance and supporting evidence. See the single [illustrative before/after example](../architecture/prompts.md#illustrative-status-consolidation). No historical content, permissions, record mechanics or retention rules change; Reviewer independently evaluates evidence and writes its own review, not status.
 
+In bundled `classic-typed`, the Planner and authorized Analyst keep the complete
+enduring assignment and essential evidence in `brief.md`, not a transcript or
+general procedure. The Planner's nonblank activation `instructions` supplement
+the brief with current inputs, interactions, remaining criteria and checks,
+distinguishing independent assessment from authorized repair. Neither direction
+nor a result summary amends the brief.
+
+The default Planner and Executor continue and update `status.md` after preparation
+even on adverse outcomes. Status describes the current result without relying on
+an earlier handoff and cites the immutable verdict URLs on which it relies.
+Once the node's work and gates are met, `emit_result` carries the outcome,
+decisive evidence and qualifications rather than repeating the record. A draft
+edit or statement of readiness is not submission or acceptance.
+
 For child handbacks in the bundled default `classic-typed` roles, permitted
 record text can carry substantive findings but cannot replace required primary
 bytes. Current `status.md` carries the exact established locator and purpose of a
@@ -5067,9 +5096,13 @@ node outcome without crediting delivery. Missing optional scratch does not by
 itself block progress or reopen settled work. This is bundled prompt
 guidance, not a new runtime gate or a claim about installed prompts.
 
-Shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome. In the other typed profiles, recover rebuilds that assessment from durable facts without reconstructing a discarded graph position. In `classic-typed`, the project and goal `recover` tasks assess the current accepted brief against durable facts, applicable evidence and delivered context, and update `status.md` before the node's own outcome choice. That task guidance is the same on fresh STOPPED entry and urgent interruption. The `AgentExecutor` transition preludes, not the tasks, distinguish the two: the fresh STOPPED prelude describes the discarded prior graph position; the urgent interruption prelude describes the interrupted node and preserved activation. Selecting `recover` on interruption does not start a new activation. The node prompts do not repeat or replace the shared child-management policy.
+Shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome. In the other typed profiles, recover rebuilds that assessment from durable facts without reconstructing a discarded graph position.
 
-On both paths, the bundled `classic-typed` shared recovery transition, not the `recover` node task, guides Planners with immediate-child authority. Delivered context informs whether earlier priorities still hold. For an assignment that remains a priority, the Planner considers what its responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis that provides a needed input. If the child needs an ordinary prerequisite, the guidance ties the next authorized step to obtain or supply it, and who can take that step, to the assignment. A decision outside the Planner's authority goes to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved. Authorized independent work can continue without waiting for that input or discharging the assignment.
+In `classic-typed`, project and goal Planners in `recover` assess the current accepted brief against durable facts, applicable evidence and delivered context. The shared role supplies the `status.md` update requirement; each task distinguishes its own outcomes. The task for a given card type is the same on fresh STOPPED entry and urgent interruption. The `AgentExecutor` transition preludes, not the tasks, distinguish the two: the fresh STOPPED prelude describes the discarded prior graph position; the urgent interruption prelude describes the interrupted node and preserved activation. Selecting `recover` on interruption does not start a new activation. The node prompts do not repeat or replace the shared child-management policy.
+
+On both paths the bundled `classic-typed` shared recovery transition calls for using current facts and delivered context, accounting for possible effects without replaying interrupted calls or assuming phase success. STOPPED alone proves neither safety to activate nor blockage.
+
+The prepared project and goal `recover` tasks own the priority decision on both paths. For work that remains a priority, the Planner considers what the responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis. If a prerequisite is missing, the Planner identifies the next authorized step to obtain or supply it and who can take that step for this assignment. Under the shared Planner guidance, a decision outside the Planner's authority goes to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved. Authorized independent work can continue without discharging the assignment.
 
 The bundled `classic-typed` shared Planner role covers ordinary follow-through even without an interruption. A failed step alone does not change the selected priority. When choosing among actionable items, the Planner favors resuming unfinished work through its existing responsible direct child over starting new work of comparable priority. Findings and artifacts that still apply carry forward as evidence, not inherited acceptance. If priorities change or other work should go first, the concrete reason is made clear in ordinary planning. These are instructions in the bundled prompts, not runtime ordering or dispatch rules or guarantees about installed prompts. Existing node and tool admission still apply.
 

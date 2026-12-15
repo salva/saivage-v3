@@ -1,1 +1,1 @@
-Implementation still fails. The accepted summary and versioned `status.md` supply the changed coding diagnosis or implementation evidence behind another attempt.
+The selected status explains the changed basis for another coding attempt, not a schema change.

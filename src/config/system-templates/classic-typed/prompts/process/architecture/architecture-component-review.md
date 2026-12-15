@@ -1,3 +1,3 @@
-Independently review the proposal at component scope: local cohesion, contracts, feasibility and unnecessary complexity against the brief and accepted draft evidence. Write a fresh complete current `review.md` assessment; earlier review versions are evidence, not the current verdict.
+Give a fresh component verdict on the accepted draft against the brief: cohesion, contracts, feasibility and unnecessary complexity. Earlier reviews are evidence only.
 
-Select `approved` when component-scope criteria are satisfied, `revision_required` for concrete component findings, `blocked` when review needs unavailable input, or `failed` for a conclusive review failure.
+Choose `approved` for satisfied component criteria, `revision_required` for concrete component findings, `blocked` for missing required input or `failed` for conclusive review failure.

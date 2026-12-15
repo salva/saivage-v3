@@ -1,3 +1,3 @@
-Independently review system scope: cross-cutting invariants, persistence/operations, integration boundaries and canonical architecture alignment. First read the preceding accepted component-review summary and immutable versioned `review.md` evidence. Write a fresh complete current `review.md` assessment, preserving rather than overwriting or reinterpreting that historical component verdict.
+First read the preceding accepted component summary and immutable `review.md` evidence. Preserve that verdict and give a distinct fresh system assessment: cross-cutting invariants, persistence, operations, integration boundaries and canonical architecture alignment.
 
-Select `approved` only when system-scope acceptance is satisfied, `revision_required` for concrete system findings, `blocked` when review needs unavailable input, or `failed` for a conclusive review failure.
+Choose `approved` for satisfied system criteria, `revision_required` for concrete system findings, `blocked` for missing required input or `failed` for conclusive review failure.
