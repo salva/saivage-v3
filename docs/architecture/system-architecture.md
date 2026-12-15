@@ -1927,7 +1927,8 @@ with exact `row.content`, including ordered text-only blocks. In `refine-accumul
 each range for serialization. Fold boundaries never split canonical pair coverage.
 
 Primary composition orders stable and
-fresh record blocks, one provenance boundary when non-dynamic context exists,
+fresh record blocks, any current accepted-record supplements,
+one provenance boundary when non-dynamic context exists,
 accumulated history, newest recovery/refusal facts, retained instructions and uncovered
 suffix. Record-observation bookkeeping remains internal to preparation and strict
 successor validation, with separate operator audit and explicit session-inspection
@@ -1935,6 +1936,35 @@ access; it is not synthesized into primary or summarizer requests. Ordinary refr
 reads do not change preceding retained history. Actual tool/prompt content, including
 requested inspection data, retains its normal projection. Structural preparation
 snapshots never reenter context.
+
+`bootstrapContextSupplier` prepares `recordProjections` separately from
+`recordBlocks` for compactable effective inputs with a nonbootstrap `continue`
+requirement and the selected `recordDataOrWrite` field. Each new logical operation
+replaces both collections together. The compiled host and any currently effective
+accepted snapshot come from the same preparation even when no prompt fires.
+Compaction and pinned retries reuse these inputs, not an earlier visibility
+decision. They are not additional refine blocks.
+
+`primaryRecordProjection` in `context/record-projection.ts` tracks one nearest
+write across all keys while walking the uncovered suffix. A later write displaces
+it. Both `provider_private` and its `provider_projection` mate clear pending and
+proven evidence on every route: native Responses replay can contain a write
+absent from the visible projection. Only a matching successful executed write
+can establish the draft mutation. It must still be the prior current observation
+for the key when the changed acceptance appears. With exact argument, identity,
+version, digest and whole-render agreement, the projector can emit a smaller
+request-only prompt copy referring to that write. Refine and protected text
+retain ordinary content.
+
+Compacted observations seed prior descriptors for rendering, never write evidence
+or visibility. After the walk the projector inserts missing current accepted data
+before the history boundary, using the frozen descriptor and value (including
+any preview), or just a head refresh when the matching prompt already supplies
+the data. Prospective and published projections make this decision independently
+for their suffixes. Trigger estimates, candidate fingerprints and reduction,
+then adapter measurement and hashing account for the actual projection.
+Restoring data can defeat reduction or admission; atomic grouping and tail
+selection still use the intact record source.
 
 Primary composition checks the selected uncovered `model_recovered` text or the
 inherited `latestRecovery` identity. Refine selection checks only newly covered

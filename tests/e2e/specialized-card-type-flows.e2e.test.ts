@@ -790,6 +790,8 @@ describe('specialized production card-type flows', () => {
 
   it('amends the inactive same code child after an assessment-only refactor handback, then delivers and independently reviews save-preference', async () => {
     const oldBrief = 'Assess the existing preference default and refactor only if justified. Implementation of saving a preference is not assigned.';
+    const redStatus = 'Current save check fails because save is not implemented; old default assessment is still historical. ' + 'red evidence '.repeat(160);
+    const greenStatus = 'Saving dark now returns dark; the same focused check passes. ' + 'green evidence '.repeat(160);
     const newBrief = 'Implement save-preference in preference.cjs: remember an explicit selection of dark within the current process. Verify that saving dark replaces the light default; no disk persistence.';
     const oldHandback = 'Refactor assessment found the current light default adequate as a default. Saving a selection is absent and outside my accepted assessment assignment; implementation acceptance is not established.';
     const direction = 'Implement in-process saving of an explicit selection under the amended brief; use the existing behavior as the baseline, not as proof of delivery.';
@@ -876,11 +878,11 @@ describe('specialized production card-type flows', () => {
         ['refactor', status(childId, 'assessment-handback', oldHandback)],
         ['refactor', result('assessment-failed', 'failed', oldHandback)],
         ['red', tool('check-missing-save', 'run_command', { command: saveCheck })],
-        ['red', status(childId, 'save-red-status', 'Current save check fails because save is not implemented; old default assessment is still historical.')],
+        ['red', status(childId, 'save-red-status', redStatus)],
         ['red', result('save-red', 'red_confirmed', 'The actual save check fails on the original candidate.')],
         ['green', tool('write-save', 'write', { path: 'preference.cjs', content: implementation })],
         ['green', tool('check-save', 'run_command', { command: saveCheck })],
-        ['green', status(childId, 'save-green-status', 'Saving dark now returns dark; the same focused check passes.')],
+        ['green', status(childId, 'save-green-status', greenStatus)],
         ['green', result('save-green', 'green', 'The same concrete requirement passes after implementation.')],
         ['refactor', result('stale-refactor-result', 'done', 'Try to close without a current refactor status.')],
         ['refactor', status(childId, 'save-refactor-status', childStatus)],
@@ -892,6 +894,14 @@ describe('specialized production card-type flows', () => {
       if (childCalls === 2 || childCalls === 11) expect(latestToolResult(input)).toMatchObject({ success: true, data: { exit_code: 0 } });
       if (childCalls === 7) expect(latestToolResult(input)).toMatchObject({ success: true, data: { exit_code: 1 } });
       if (childCalls === 14) expect(latestToolResult(input)).toMatchObject({ success: false, error: 'Record validation failed.' });
+      for (const [first, version, body, outcome] of [[9, 3, redStatus, 'red_confirmed'], [13, 4, greenStatus, 'green']] as const) {
+        if (childCalls < first) continue;
+        const messages = input.providerConversation.messages;
+        expect(messages.filter(m => m.content.includes(body)).map(m => m.kind)).toEqual(['tool_call']);
+        const link = `record:///status.md?card=${childId}&v=${version}`;
+        expect(messages.some(m => m.kind === 'record_prompt' && m.content.includes(link) && m.content.includes('nearest `write`'))).toBe(true);
+        expect(messages.some(m => m.content.includes(outcome) && m.content.includes(link))).toBe(true);
+      }
       if (childCalls === 6) {
         const blocks = input.preparedContext!.stableBlocks;
         expect(JSON.parse(blocks[2]!.content.split('\n').at(-1)!)).toEqual({ instructions: direction });

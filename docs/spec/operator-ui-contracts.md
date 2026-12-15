@@ -948,7 +948,11 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   non-model ingress reads **No model invocation for this ingress**. Never substitute
   current templates. Marked user text is **Recorded workflow instruction** at its
   existing source position, with **Recorded context — delivery not established**,
-  full safe text/copy, links, source anchors and time. Marked repair retains
+  full safe text/copy, links, source anchors and time. For a `record_prompt`,
+  the text and exposure describe the recorded occurrence, not an exact provider
+  request. A primary request may refer to a visible write or separately supply
+  current accepted data. Debug Graph details show the selected host's placeholder
+  keys, not record bodies or eligibility for substitution. Marked repair retains
   **Repair instruction recorded** in its single diagnostic disclosure plus the
   workflow-origin explanation. Protected details retain provenance, coordinates
   and policy; unmarked ordinary context stays ordinary without inferred origin.

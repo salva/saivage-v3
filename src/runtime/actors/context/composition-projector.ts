@@ -20,6 +20,7 @@ import {
   validateProcessToolResult,
   validateResponsesPairs,
   type ContextBlock,
+  type PreparedRecordProjection,
   type ProcessToolResult,
   type ProviderConversationItem,
   type ProviderConversationProjection,
@@ -29,6 +30,7 @@ import {
 import { selectLatestContextBlocks, type ContextEvidence } from './context-blocks.js';
 import { projectWorkspaceUrlArgumentsForModel } from '../../../redaction/index.js';
 import { classifyConversationRowPolicy, settledToolBundlePolicy } from './row-policy.js';
+import { primaryRecordProjection } from './record-projection.js';
 
 const EPOCH_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 const RECOVERY_PRESENTATION =
@@ -68,6 +70,7 @@ export function composeContextProjection(args: {
   sourceSessionId: ConversationSessionId;
   effectiveHistory: EffectiveCompactedHistoryFacts | null;
   dynamicBlocks: readonly ContextBlock[];
+  recordProjections?: readonly PreparedRecordProjection[];
   uncoveredRows: readonly AgentMessage[];
 }): ProviderConversationProjection {
   const { sourceSessionId, effectiveHistory: history } = args;
@@ -101,7 +104,12 @@ export function composeContextProjection(args: {
         history.historyMessageId,
       ),
     );
-  selectRows(sourceSessionId, args.uncoveredRows, { kind: 'primary', history, emit });
+  const records = args.recordProjections?.length
+    ? primaryRecordProjection(sourceSessionId, args.recordProjections, history?.requiredModelFacts.latestRecordObservations ?? [])
+    : undefined;
+  selectRows(sourceSessionId, args.uncoveredRows, { kind: 'primary', history, emit, records });
+  if (records) messages.splice(dynamicCount, 0, ...records.supplements().map(({ id, content }) =>
+    syntheticProviderContext('user', content, 'dynamic', id)));
   return { sourceSessionId, messages };
 }
 
@@ -116,6 +124,7 @@ export function appendRefineSources(
 type Destination =
   | {
       kind: 'primary';
+      records: ReturnType<typeof primaryRecordProjection> | undefined;
       history: EffectiveCompactedHistoryFacts | null;
       emit: (item: ProviderConversationItem) => void;
     }
@@ -185,7 +194,9 @@ function selectRows(
     }
 
   const calls = new Map<string, AgentMessage | null>();
+  const records = destination.kind === 'primary' ? destination.records : undefined;
   for (const row of rows) {
+    records?.begin(row);
     const policy = classifyConversationRowPolicy(row);
     if (policy.kind === 'structural') {
       if (policy.projection.behavior === 'responses_private' && destination.kind === 'primary')
@@ -217,7 +228,7 @@ function selectRows(
         else destination.components.push(evidenceComponent(row.id, row.context_policy.evidence));
       } else {
         const role = messageRoleOf(row);
-        if (destination.kind === 'primary') destination.emit(row);
+        if (destination.kind === 'primary') destination.emit(records?.prompt(row) ?? row);
         else
           destination.components.push({
             identity: row.id,
@@ -227,6 +238,7 @@ function selectRows(
           });
       }
     }
+    if (records) for (const { observed } of row.record_observations ?? []) records.observe(observed);
   }
 }
 
@@ -274,6 +286,7 @@ function emitSettlement(
   const metadata = JSON.parse(row.content);
   const result = ToolResultSchema.parse(metadata);
   if (destination.kind === 'primary') {
+    if (result.success) destination.records?.settled(call, row, embedded.arguments);
     destination.emit(row);
     return;
   }

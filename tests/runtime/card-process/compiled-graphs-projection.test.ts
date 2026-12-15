@@ -115,6 +115,16 @@ describe('compiled Debug graph projection', () => {
     const projected=projectCompiledGraphs(bound);
     const response = DebugGraphsResponseSchema.parse(projected);
     const review = response.graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'review')!;
+    const planner = response.graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'plan')!;
+    for (const [node, record] of [[planner, 'status.md'], [review, 'review.md']] as const) {
+      const declaration = node.record_prompts.find(input => input.record === record)!;
+      expect(declaration.placeholders).toEqual(['recordSelection', 'recordDataOrWrite']);
+      expect(declaration).not.toHaveProperty('continuingOwn');
+      expect(declaration).not.toHaveProperty('content');
+      Object.assign(declaration, { placeholders: ['unknown'] });
+      expect(DebugGraphsResponseSchema.safeParse(response).success).toBe(false);
+      declaration.placeholders = ['recordSelection', 'recordDataOrWrite'];
+    }
     expect(review.descendant_context?.delivery).toBe('on_demand');
     Object.assign(review.descendant_context!, { delivery: 'inventory' });
     expect(DebugGraphsResponseSchema.safeParse(response).success).toBe(false);

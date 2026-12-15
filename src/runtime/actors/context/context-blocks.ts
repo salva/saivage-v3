@@ -55,6 +55,7 @@ export function buildPreparedInvocationContext(
     compiledTools: readonly CompiledInvocationToolContract[];
     stableBlocks: readonly ContextBlock[];
     recordBlocks?: readonly ContextBlock[];
+    recordProjections?: PreparedInvocationContext['recordProjections'];
     preparedCompaction: PreparedCompaction;
   }>,
 ): PreparedInvocationContext {
@@ -63,6 +64,7 @@ export function buildPreparedInvocationContext(
     compiledTools: Object.freeze([...input.compiledTools]),
     stableBlocks: Object.freeze([...input.stableBlocks]),
     recordBlocks: Object.freeze([...(input.recordBlocks ?? [])]),
+    recordProjections: Object.freeze([...(input.recordProjections ?? [])]),
     preparedCompaction: input.preparedCompaction,
   });
 }
@@ -74,12 +76,13 @@ export function composedPreparedBlocks(
   return [...context.stableBlocks, ...context.recordBlocks];
 }
 
-export function withPreparedRecordBlocks(
+export function withPreparedRecords(
   context: PreparedInvocationContext,
-  recordBlocks: readonly ContextBlock[],
+  records: Pick<PreparedInvocationContext, 'recordBlocks' | 'recordProjections'>,
 ): PreparedInvocationContext {
   return Object.freeze({
     ...context,
-    recordBlocks: Object.freeze([...recordBlocks]),
+    recordBlocks: Object.freeze([...records.recordBlocks]),
+    recordProjections: Object.freeze([...records.recordProjections]),
   });
 }

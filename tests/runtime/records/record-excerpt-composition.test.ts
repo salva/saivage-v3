@@ -21,6 +21,68 @@ const session = 'agent:planner:project' as const;
 const candidate = { provider: 'test', account: null, model: 'test' } as const;
 
 describe('bundled record excerpt composition', () => {
+  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('uses the selected %s host after zero-tail coverage of an accepted prompt', async name => {
+    const root = mkdtempSync(join(tmpdir(), 'record-accepted-coverage-'));
+    try {
+      const template = resolveSystemTemplate(name);
+      const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
+      const workflows = compileProjectWorkflows(config, { projectRoot: root, defaultPromptRoot: template.promptRoot });
+      const files = initProjectTree(root, workflows);
+      const node = workflows.cardTypes.get('project')!.states.get('node:plan')!;
+      if (node.kind !== 'node') throw new Error('Missing plan node.');
+      const store = new CardService(root, workflows);
+      store.acceptRecord('project', 'brief.md', 'Fixed accepted requirement.', { kind: 'agent', agent: 'analyst' });
+      const body = 'accepted elsewhere '.repeat(400);
+      store.acceptRecord('project', 'status.md', body, { kind: 'agent', agent: 'analyst' });
+      const prepare = () => bootstrapContextSupplier(store, store.read('project')!, node)({
+        inputId: randomUUID(), conversation: readConversation(root, session),
+      });
+      appendActivationMarker(files, session, {
+        event: 'activation_open', agent_name: 'planner', card_id: 'project', input_id: randomUUID(),
+        instructions: { kind: 'unavailable', reason: 'not_recorded' },
+      });
+      const first = prepare();
+      const { recordBlocks, recordProjections } = first;
+      expect(recordProjections.length).toBe(name === 'classic-typed' ? 1 : 0);
+      const occurrence = first.rows.find(row => row.kind === 'record_prompt' && row.content.includes(body))!;
+      expect(occurrence.content.includes('Selected record data')).toBe(true);
+      appendConversationBatch(files, [...first.rows, buildUserContextMessage(session, randomUUID(),
+        'continuation_hook', 0, { role: 'user', content: 'Earlier progress. '.repeat(1600) })]);
+      const preparedCompaction = prepareCompaction({ context_utilization_fraction: 0.8, trigger_fraction: 0.8,
+        tail_fraction: 0, snap: 'compact_straddler' }, 'system', [], 30000, 2000);
+      const input: PreparedLlmInvocationInput = {
+        inputId: randomUUID(), agentId: session, agentName: 'planner', sessionId: session, systemPrompt: 'system',
+        providerConversation: providerConversationProjection(readConversation(root, session), recordBlocks, recordProjections),
+        tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 },
+        preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [],
+          compiledTools: [], stableBlocks: [], recordBlocks, recordProjections, preparedCompaction }),
+        capabilityRequest: {}, routePass: { kind: 'ordinary', candidateChain: [candidate] },
+      };
+      expect(input.providerConversation.messages.filter(m => m.content === occurrence.content).length).toBe(1);
+      const compacted = await compact({ strategy: 'local_exact_admission', summaryRefusal: null,
+        conversations: files, input, signal: new AbortController().signal, progress: noCompactionProgress,
+        summarizerProvider: {
+          candidate, contextWindowTokens: 100000, maxOutputTokens: 10000,
+          materializeImage: async () => { throw new Error('Unexpected image.'); },
+          serializeSummaryRequest: deterministicSummarySerialization,
+          completeTurn: async request => {
+            expect(request.providerConversation.messages.some(m => m.content.includes(occurrence.content))).toBe(true);
+            return { result: { kind: 'message' as const, content: 'Earlier progress.' }, provider_exchanges: [], chatFinishControl: 'absent' };
+          }, projectProviderExchanges: () => [],
+        },
+      });
+      if (compacted.kind !== 'compacted') throw new Error('Expected smaller successor');
+      const current = readConversation(root, session);
+      expect(current.sourceRows.length).toBe(0);
+      const next = prepare();
+      expect(next.rows.length).toBe(0);
+      for (const projection of [compacted.providerConversation, providerConversationProjection(current, next.recordBlocks, next.recordProjections)]) {
+        expect(projection.messages.some(m => m.kind === 'synthetic_context' && m.origin === 'dynamic' &&
+          m.content.includes(body) && m.content.includes('&v=1'))).toBe(name === 'classic-typed');
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('retains actual %s excerpt and draft facts through summary, zero-tail compaction and re-entry', async name => {
     const root = mkdtempSync(join(tmpdir(), 'record-excerpt-composition-'));
     try {
@@ -45,6 +107,7 @@ describe('bundled record excerpt composition', () => {
         instructions: { kind: 'unavailable', reason: 'not_recorded' },
       });
       const first = supplier({ inputId: randomUUID(), conversation: readConversation(root, session) });
+      expect(first.recordProjections).toEqual([]);
       appendConversationBatch({ projectRoot: root }, [...first.rows, buildUserContextMessage(
         session, randomUUID(), 'continuation_hook', 0, { role: 'user', content: 'Prior ordinary work detail. '.repeat(1000) },
       )]);
@@ -80,6 +143,7 @@ describe('bundled record excerpt composition', () => {
       const current = readConversation(root, session);
       expect(current.sourceRows).toEqual([]);
       const reentry = supplier({ inputId: randomUUID(), conversation: current });
+      expect(reentry.recordProjections).toEqual([]);
       expect(reentry.rows).toEqual([]);
       const projection = providerConversationProjection(current, reentry.recordBlocks);
       expect(projection.messages.some(message => message.content === excerpt.content)).toBe(true);

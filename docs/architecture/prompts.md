@@ -136,7 +136,7 @@ offline evidence establishes composition, not model understanding or compliance.
 | Card orientation and full current-node text | Actual compiled node; stable through its continuations | `{cardId,cardType,title}` and today's task, not a frozen brief. |
 | Parent direction | Exact Supervisor parent relationship; entire child activation | Advisory bytes with trusted invocation provenance; never transitive to grandchildren. |
 | Accepted bootstrap and record inputs | Synchronous supplier at each newly armed logical primary operation | Same-read requirements snapshot, retained unchanged through that operation's maintenance/retries. |
-| Conditional record prompt | Supplier compares actual prior conversation selection knowledge | Actual rendered occurrence, with declaration-owned retention; not guaranteed refresh. |
+| Conditional record prompt | Supplier compares actual prior conversation selection knowledge | Ordinary rendered occurrence with declaration-owned retention. Eligible primary copies may refer to a visible write; current accepted data can be supplied without another occurrence. |
 | Entry, edge, correction, notification and recovery transition context | Actual producer occurrence at its existing conversation position | Attributed context or task delta; not current-node selection authority. |
 | Runtime interruption notice (`model_recovered`) | Latest in the session until superseded; projected before retained instructions and ordinary suffix rows | Historical warning about uncertain effects, not a recovery assignment. |
 | Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted selected data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
@@ -228,13 +228,18 @@ arguments, arbitrary paths, recursion, conditions and inheritance are not.
 | Global agent | `vocabularySnippet` |
 | Workflow agent | Exactly one `contractDescription` |
 | Process | `cardType` |
-| Record context | `cardType`; exactly one `recordSelection`; zero or one `recordContent` |
+| Record context | `cardType`; exactly one `recordSelection`; at most one body slot total (`recordContent` or `recordDataOrWrite`) |
 | Record initializer | `cardType`, `cardId`, `cardTitle`, `nodeId`, `recordName` |
 
 Unknown/inapplicable values fail. Role/process hosts do not accept `toolList`,
 `projectContext`, `cardId`, `cardTitle` or `cardBrief`: those facts arrive through
 typed context/tools, not textual template shortcuts. Initializer card values render
 stored data only. Inserted values are opaque and never retokenized.
+
+`{{recordContent}}` supplies a JSON string or null. Use it where the surrounding
+text requires a value. `{{recordDataOrWrite}}` owns the entire labelled field,
+including the ordinary value's label, so it can instead identify a visible write
+in a primary request. It is not a JSON value slot.
 
 For example, a workflow role contains `{{contractDescription}}` exactly once,
 directly or through a fragment. A shared role can include:
@@ -365,6 +370,26 @@ change can produce metadata without repeating a body. Historical reads do not
 regress current selection knowledge. Fired prompt bytes and needed observations
 publish in one ordered envelope with no record reread after comparison.
 
+Only bundled `classic-typed` ships the field form in
+`process/_shared/changed-record-with-body.md`. Its continuing Planner and
+Executor `status.md` inputs qualify: the input is compactable, selects
+`effective` and matches a nonbootstrap `continue` requirement. Clean Reviewer
+`review.md` uses the same host but always renders ordinarily, even with accepted
+backing. Protected inputs, bootstrap, accepted-view inputs and records without
+a matching requirement likewise get neither substitution nor supplement.
+
+For eligible inputs the supplier freezes the selected host and, when effective
+content is accepted, the descriptor and prepared value from that same read,
+even on unchanged re-entry. For example, after a write and acceptance, the
+next primary request can show the full write once and keep the acceptance
+separately at its original position. The reference replaces only the data field
+when the visible write proves the exact rendering and the replacement is smaller.
+If compaction covers the write alone, the ordinary prompt remains. If both are
+covered, a request-only block supplies the still-selected acceptance. A matching
+occurrence with only an older head needs just a descriptor refresh. An intervening
+draft does not revive old accepted data, but older visible pairs can still
+qualify on their own evidence.
+
 Bodies up to 32768 raw UTF-8 bytes use ordinary exact JSON encoding. Larger bodies
 pass through complete supplier JSON encoding,
 scalar-safe display cuts (up to 8192 UTF-8 bytes per end), disclosure/latest-current
@@ -384,6 +409,19 @@ source, not transformed display bytes. Facts confer neither body recall nor writ
 authority. Shell accepted content is quoted record evidence with factual
 `content_author`, not an agent verdict; baseline/draft author is null. External
 authorship attributes credential use, not a verified person/model.
+
+**Adoption and rollback.** Check the selected host and fragments, not just
+the profile or filename. Packaging does not rewrite materialized overrides.
+An older `recordContent` or descriptor-only host opts out even for prior
+occurrences; missing files can select a changed bundled default. Selecting the
+field permits comparison with exactly equivalent earlier renders, not rewriting
+different text. Reconcile selected prompts deliberately with a matching server
+and web build, not by re-initializing. Workflow YAML is unchanged. Stored record
+and conversation bytes, meaning, validation, discriminators and durable references
+are unchanged; no migration is needed. To revert, restore code, host, schema, tests and docs
+together and rebuild. A materialized new slot needs separately authorized
+prompt reconciliation before using an older compiler. Reverting does not roll
+back transcripts or undo past effects.
 
 ### Entry data and record initialization
 
@@ -421,7 +459,8 @@ and the [configuration guide](../guides/configuration.md) own examples and use.
 ## Composition, compaction and evidence
 
 The projector shares row selection between primary requests and refine increments.
-`composeContextProjection` emits primary messages directly: prepared dynamic blocks first, then one
+`composeContextProjection` emits primary messages directly: prepared dynamic blocks first,
+any current accepted-record supplements, then one
 system provenance boundary when non-dynamic context exists, accumulated-summary
 context with exact source segment/cutoff, newest recovery/refusal facts, retained
 instructions and uncovered suffix. Latest record observations remain internal
@@ -429,8 +468,9 @@ bookkeeping, not a generated ledger in primary composition, summarizer orientati
 or covered source. Normal summarization aims to carry useful conclusions forward,
 but each replacement can lose detail without changing earlier segments. Needed
 detail or current evidence can be explicitly reread with existing tools, without a
-per-record prose inventory or mandatory reread ceremony. Actual tool results and record-prompt selection/body text remain,
-including explicitly requested observation-inspection data. Internal facts remain
+per-record prose inventory or mandatory reread ceremony. Explicitly requested
+observation-inspection data remains tool content. Record prompt selections stay
+in place even when a primary copy refers to a visible write. Internal facts remain
 strict and available for preparation and operator audit; they do not reconstruct
 omitted bodies or grant freshness, acceptance or write authority. Summary coordinates
 delimit a historical prefix, not all origins or a cutoff date. Later continuation
@@ -464,7 +504,9 @@ workspace file. Chat, Responses and Codex map the same ordered composition; adap
 add no context-selection or authority rule.
 
 `appendRefineSources` adds only newly covered row content or evidence to the
-current increment. The refine accumulator alone supplies inherited history
+current increment. Eligible record prompts contribute ordinary source text,
+never a primary write reference. Supplements are neither source nor summary
+orientation. The refine accumulator alone supplies inherited history
 when available and adds a superseded inherited recovery or refusal notice once
 as historical source before its replacement. Summary requests keep the full
 frozen prepared blocks and protected instructions separate from inherited

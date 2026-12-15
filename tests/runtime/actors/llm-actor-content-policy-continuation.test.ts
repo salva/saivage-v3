@@ -254,25 +254,38 @@ function fixture(
 it('freezes current bootstrap through real pinned admission and exact serialized retry, then refreshes on correction', async () => {
   let store!: CardService;
   const f = fixture([
-    () => { store.acceptRecord('project', 'brief.md', 'NEW B DURING REFUSAL', { kind: 'agent', agent: 'analyst' }); return refusal(); },
+    () => {
+      store.acceptRecord('project', 'brief.md', 'NEW B DURING REFUSAL', { kind: 'agent', agent: 'analyst' });
+      store.acceptRecord('project', 'status.md', 'FRESH STATUS', { kind: 'agent', agent: 'planner' });
+      return refusal();
+    },
     () => chatSuccess('pinned result'),
     () => chatSuccess('corrected result'),
   ]);
   store = new CardService(f.root);
   store.acceptRecord('project', 'brief.md', 'CAPTURED A', { kind: 'agent', agent: 'analyst' });
-  const supplier = jest.fn(bootstrapContextSupplier(store, store.read('project')!, { nodeId: 'synthetic-probe', recordPrompts: [] }));
+  store.acceptRecord('project', 'status.md', 'FROZEN STATUS', { kind: 'agent', agent: 'planner' });
+  const node = TEST_WORKFLOWS.cardTypes.get('project')!.states.get('node:plan')!;
+  if (node.kind !== 'node') throw new Error('Missing plan');
+  const supplier = jest.fn(bootstrapContextSupplier(store, store.read('project')!, node));
   const read = jest.spyOn(store, 'readRecordCurrent');
   try {
     await expect(f.actor.turn(f.input, undefined, f.handoff, supplier)).resolves.toMatchObject({ type: 'result' });
     expect(supplier).toHaveBeenCalledTimes(1);
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    const pinned = f.handoff.mock.calls[0]![0].input.preparedContext!;
+    expect(pinned.recordProjections[0]!.accepted!.preparedValue).toBe('"FROZEN STATUS"');
     for (const request of f.requests) {
+      expect(JSON.stringify(request).includes('FROZEN STATUS')).toBe(true);
+      expect(JSON.stringify(request).includes('FRESH STATUS')).toBe(false);
       expect(JSON.stringify(request)).toContain('CAPTURED A');
       expect(JSON.stringify(request)).not.toContain('NEW B DURING REFUSAL');
     }
     await f.actor.continueAfterPlainText([{ role: 'user', content: 'Correct the result.' }], undefined, f.handoff);
     expect(supplier).toHaveBeenCalledTimes(2);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(f.handoff.mock.calls[1]![0].input.preparedContext!.recordProjections[0]!.accepted!.preparedValue).toBe('"FRESH STATUS"');
+    expect(JSON.stringify(f.requests[2]).includes('FRESH STATUS')).toBe(true);
     expect(JSON.stringify(f.requests[2])).toContain('NEW B DURING REFUSAL');
     expect(f.rows().filter(row => row.kind === 'record_observation')).toHaveLength(2);
   } finally {

@@ -1,4 +1,31 @@
-import { canonicalJson } from '../../schemas/index.js';
+import { canonicalJson, publicRecordSelection, type RecordSelectionObservation } from '../../schemas/index.js';
+import type { PreparedRecordProjection } from '../../contracts/index.js';
+import { renderCompiledPrompt } from '../../utils/prompt-api.js';
+
+export function ordinaryRecordField(preparedValue: string): string {
+  return `Selected record data (JSON string, possibly a marked encoded display preview, or null): ${preparedValue}`;
+}
+
+export function renderRecordPrompt(
+  { cardType, reference, compiled }: Pick<PreparedRecordProjection, 'cardType' | 'reference' | 'compiled'>,
+  current: RecordSelectionObservation,
+  prior: RecordSelectionObservation | undefined,
+  preparedValue: string,
+  referenceWrite = false,
+): string {
+  return renderCompiledPrompt({ kind: 'record-context', cardType }, reference, compiled, {
+    cardType,
+    recordSelection: canonicalJson({
+      current: publicRecordSelection(current),
+      prior: prior ? publicRecordSelection(prior) : null,
+      reason: prior ? 'changed' : 'initial',
+    }),
+    recordContent: preparedValue,
+    recordDataOrWrite: referenceWrite
+      ? 'Selected accepted record data: exactly the decoded `content` argument of the nearest `write` tool call preceding this record prompt.'
+      : ordinaryRecordField(preparedValue),
+  });
+}
 
 export const RECORD_PROMPT_BODY_LIMIT_BYTES = 32768;
 const DISPLAY_END_BYTES = 8192;

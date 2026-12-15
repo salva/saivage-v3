@@ -833,6 +833,21 @@ continue/exists; actions cannot initialize/clean/close records. Conditional reco
 prompts are fresh same-read observations, not immutable requirement text inferred
 from a descriptor. See [same-read record supplier](../architecture/prompts.md#same-read-record-supplier).
 
+After fragment expansion, a `record_prompts` host requires exactly one
+`recordSelection`. It may omit the body or use **one** `recordContent` (JSON
+string or null) or **one** `recordDataOrWrite` (the complete labelled field).
+Duplicates and mixtures fail compilation. Only the field form enables primary
+write references and current accepted-data supplements, and only for a
+compactable `effective` input whose record has a nonbootstrap `continue`
+requirement on that node. Clean, protected, bootstrap and accepted-view inputs,
+and those without a matching requirement, render the field ordinarily. `presence` does
+not select this behavior. There is no additional YAML switch.
+
+Lookup for each card host and fragment is project card-specific, project shared,
+bundled card-specific, then bundled shared. An existing value-only or descriptor-only
+override disables both behaviors even for earlier history under the same reference.
+If the file is absent, a bundled host selected instead can change with the release.
+
 ### Agent and action execution
 
 | Agent `execution` field | Required/default |

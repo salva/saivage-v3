@@ -334,6 +334,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
     const providerConversation = providerConversationProjection(
       prospective,
       composedPreparedBlocks(args.input.preparedContext),
+      args.input.preparedContext.recordProjections,
     );
     const estimatedProviderMessageTokens = estimateProviderConversationTokens(providerConversation);
     smallestCandidateEstimatedProviderMessageTokens =
@@ -485,6 +486,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
   const providerConversation = providerConversationProjection(
     published,
     composedPreparedBlocks(args.input.preparedContext),
+    args.input.preparedContext.recordProjections,
   );
   return {
     kind: 'compacted',
@@ -683,6 +685,7 @@ function assertFreshCompactionProjection(
   const fresh = providerConversationProjection(
     conversation,
     composedPreparedBlocks(input.preparedContext),
+    input.preparedContext.recordProjections,
   );
   if (
     providerConversationFingerprint(fresh) !==

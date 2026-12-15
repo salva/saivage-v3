@@ -1,7 +1,10 @@
 import type { Candidate } from './provider-candidate.js';
+import type { CompiledPromptTemplate } from '../utils/prompt-api.js';
 import type { ToolDefinition } from './provider-turn.js';
 import type {
   ContextAudience,
+  CardTypeName,
+  RecordSelectionObservation,
   ContextEvidence,
   ContextReplacement,
   ToolResultPolicyTemplate,
@@ -47,10 +50,18 @@ export type StaticInvocationPrefix = Readonly<{
   instructionText: string;
   terminalToolNames: readonly string[];
 }>;
+export type PreparedRecordProjection = Readonly<{
+  key: string;
+  cardType: CardTypeName;
+  reference: string;
+  compiled: CompiledPromptTemplate;
+  accepted: Readonly<{ observed: RecordSelectionObservation; preparedValue: string }> | null;
+}>;
 export type PreparedInvocationContext = Readonly<{
   prefix: StaticInvocationPrefix;
   compiledTools: readonly CompiledInvocationToolContract[];
   stableBlocks: readonly ContextBlock[];
   recordBlocks: readonly ContextBlock[];
+  recordProjections: readonly PreparedRecordProjection[];
   preparedCompaction: PreparedCompaction;
 }>;

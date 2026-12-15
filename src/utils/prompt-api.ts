@@ -26,7 +26,7 @@ const PLACEHOLDERS: Readonly<Record<PromptHost['kind'], ReadonlySet<string>>> = 
   'workflow-agent': new Set(['contractDescription']),
   process: new Set(['cardType']),
   'record-initializer': new Set(['cardType', 'cardId', 'cardTitle', 'nodeId', 'recordName']),
-  'record-context': new Set(['cardType', 'recordSelection', 'recordContent']),
+  'record-context': new Set(['cardType', 'recordSelection', 'recordContent', 'recordDataOrWrite']),
 });
 const FRAGMENT_IDENTIFIER = /^[a-z][a-z0-9-]{0,63}$/u;
 const hostContext = (host: PromptHost): string =>
@@ -168,19 +168,19 @@ export function compilePromptTemplate(
       );
   }
   if (options.host.kind === 'record-context') {
-    for (const [key, minimum, maximum] of [
-      ['recordSelection', 1, 1],
-      ['recordContent', 0, 1],
+    for (const [keys, minimum, maximum] of [
+      [['recordSelection'], 1, 1],
+      [['recordContent', 'recordDataOrWrite'], 0, 1],
     ] as const) {
       const count = effective.filter(
-        (token) => token.kind === 'placeholder' && token.key === key,
+        (token) => token.kind === 'placeholder' && keys.some(key => token.key === key),
       ).length;
       if (count < minimum || count > maximum)
         fail(
           options.host,
           options.name,
           options.path,
-          `effective record-context template requires ${key} ${minimum}..${maximum} times; found ${count}`,
+          `effective record-context template requires ${keys.join(' or ')} ${minimum}..${maximum} times; found ${count}`,
         );
     }
   }

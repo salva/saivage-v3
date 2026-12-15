@@ -1785,8 +1785,10 @@ fires a prompt; changing nodes does not force one. Metadata/slice B knowledge
 suppresses false changes from old A; historical A never regresses B. Required
 missing content fails at use; optional absence is null, not invented version zero.
 
-The closed host allows exactly one selection descriptor and optional JSON-quoted
-body without retokenization. At/below 32768 raw UTF-8 bytes it is ordinary source
+The closed host requires one `recordSelection` and allows at most one body slot:
+`recordContent` for a JSON value or `recordDataOrWrite` for the whole labelled
+field. Ordinary rendering uses the same value without retokenization in either
+case. At/below 32768 raw UTF-8 bytes it is ordinary source
 JSON. Larger bodies become marked JSON-quoted previews of the supplier-encoded
 display, at most 8192 display bytes at each end. Final quoting,
 notice and host add bytes outside that allocation. Versionless links read latest
@@ -1804,6 +1806,40 @@ requested observation inspection remain available. Public current/history/protec
 projection of the supplier's JSON-string encoding. Quoted/template-looking
 data stays text. The oversized prepass records the actual encoded excerpt for primary,
 summary and protection; source hashes identify source, not display-byte equality.
+
+**Accepted data in primary requests.** Only a selected `recordDataOrWrite`
+host on a compactable `effective` input matching a nonbootstrap `continue`
+requirement enables the following rules. In bundled `classic-typed` this covers
+continuing Planner and Executor `status.md`, not clean Reviewer `review.md`.
+The write establishes a draft; the later accepted selection, not the write
+receipt, establishes acceptance.
+
+- A compactable `changed` prompt with one current effective `accepted` observation
+  and `full_body` exposure may refer in place to the decoded `content` of the
+  nearest preceding visible `write` in this session. Its matching successful
+  executed result must establish the last current observation for that key:
+  a positive draft mutation for the exact versionless own-record path. Call
+  identity, unambiguous whole arguments, target version, content digest and
+  prompt reference must match. Rendering the selected host with that prior,
+  acceptance and exact data must reproduce the entire stored prompt. Any later
+  write before the prompt displaces the candidate, even a failed write elsewhere.
+  Neither side of a Responses private/visible pair can provide or carry write
+  evidence across the pair on any route.
+- Only a smaller JSON-serialized text replaces the ordinary text in the request.
+  Without proof, including when compaction covers only the write, the prompt
+  stays intact. Each qualifying occurrence keeps its role, order, instructions,
+  prior and current descriptors, exposure and immutable accepted link, even
+  after a later draft or acceptance. Tool arguments and handoffs do not change.
+- When the effective selection at preparation is accepted, the request must
+  include its data even if no prompt fired. A visible prompt counts only with
+  the matching reference, selection, exposure and exact ordinary rendering
+  (including a proven substitution of that rendering). If only the head differs,
+  a request-only user block supplies the current descriptor and identifies the
+  matching occurrence. If none matches, the block supplies the descriptor,
+  immutable link and ordinary full value or marked preview from preparation.
+  Neither block records a new acceptance. Summary prose and compacted descriptors
+  cannot establish visibility. No block restores superseded selections or drafts.
+
 See [prompt handling](../architecture/prompts.md).
 
 ### Historical instruction evidence
@@ -3385,15 +3421,15 @@ Blocked and cooling records carry positive finite `untilMs` deadlines, while hea
 These are recorded states: expiry changes current `isAvailable` eligibility and `availableCandidateCount` without rewriting the recorded variant, and all availability resets on process restart.
 Numeric Retry-After metadata participates only when unit conversion and rounding yield finite nonnegative milliseconds; declined metadata leaves existing failure classification and rate-limit fallback behavior unchanged.
 
-Each workflow-node activation or global-agent operation (Analyst submission or Oversight check) builds immutable stable preparation before any durable ingress effect: a `StaticInvocationPrefix`, one ordered `CompiledInvocationToolContract` array, ordered `stableBlocks`, plus prepared compaction. Card logical operations then construct a new immutable `PreparedInvocationContext` with separate `recordBlocks`. The ordered accessor combines stable then record blocks without storing a duplicate array.
+Each workflow-node activation or global-agent operation (Analyst submission or Oversight check) builds immutable stable preparation before any durable ingress effect: a `StaticInvocationPrefix`, one ordered `CompiledInvocationToolContract` array, ordered `stableBlocks`, plus prepared compaction. Card logical operations then construct a new immutable `PreparedInvocationContext` with separate `recordBlocks` and primary-only `recordProjections`. The ordered accessor combines stable then record blocks without storing a duplicate array.
 Prepared compaction validates configuration and numerical invariants first. Finite static prompt/tool exhaustion of the positive trigger or hard ceiling is `PreparedCompactionCapacityError`; nonfinite/invalid estimates and impossible relationships remain invariant errors. This distinction permits only the Analyst's narrow pre-ingress capacity reuse, not invalid configuration or disabled compaction.
 The prefix retains the rendered configured agent `instructionText` and frozen ordered `terminalToolNames`. The separate compiled tool array retains configured operational tools followed by exactly one workflow-generated `emit_result` for card nodes, or the terminal-free operational array for the Analyst.
 Continuations retain the same prefix, compiled tools and stable blocks by ownership, without aggregate hash attestations or a serialized logical-prefix blob. Record blocks are separate per-logical-operation snapshots: before each initial, tool or corrective provider operation, exact deferred invocation authority precedes synchronous current accepted-bootstrap selection. The full accepted body is mandatory even when its descriptor is already recorded; missing required acceptance fails rather than reusing an earlier body. Preparation records exact selection/full exposure only when needed relative to the conversation's latest actual descriptor. This is observation, not delivery, memory, acceptance or write authority. The same operation retains its record blocks through compaction/admission/recovery/pinned retries; mutations await the next logical operation.
-`composeContextProjection` selects and orders primary messages directly in a `ProviderConversationProjection`. It receives prepared dynamic blocks explicitly (there is no empty default) and emits the selected blocks in prepared order, then the accumulated historical summary when present, the newest recovery and refusal notices, retained instructions in protected order, and the remaining selected uncovered rows in canonical order. It inserts one synthetic system boundary immediately before the first non-dynamic item, only if there is one.
+`composeContextProjection` selects and orders primary messages directly in a `ProviderConversationProjection`. It receives prepared dynamic blocks explicitly (there is no empty default) and emits the selected blocks in prepared order, any current accepted-record supplements, then the accumulated historical summary when present, the newest recovery and refusal notices, retained instructions in protected order, and the remaining selected uncovered rows in canonical order. It inserts one synthetic system boundary immediately before the first non-dynamic item, only if there is one.
 
 The accumulated-summary header uses transiently transported genesis source version and exact covered-through message ID to delimit the accumulated prefix. Summary status and authorization claims concern that prefix, not necessarily the current head; later continuation may supersede them without blanket expiry of still-applicable requirements. Coverage is not a completeness guarantee for prose. No cutoff date is inferred from genesis creation time or message identity. The existing self-contained genesis/source contract is unchanged. The boundary states that actual prepared current-node instruction selects the present workflow step, while historical placement alone establishes no new delivery, transition, execution, or approval and does not revoke still-applicable requirements.
 
-Provider items are canonical rows, request-only copies of `resolve_workspace_url` calls with projected arguments or successful process results with projected stream references, or synthetic context text with role, exact content, origin, and block identity. Neither copy changes the canonical row. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
+Provider items are canonical rows, request-only copies (`resolve_workspace_url` calls with projected arguments, successful process results with projected stream references or eligible `record_prompt` rows with a write reference), or synthetic context text with role, exact content, origin, and block identity. No copy changes the canonical row. Synthetic context has no fabricated durable round, timestamp, message, or session-row identity and is never appended to conversation history.
 Transport wire encoding may differ per protocol, but provider adapters place the rendered static instruction exactly once at the protocol instruction position, map the ordered provider items directly, and project tools only from the compiled contracts. Chat uses ordinary ordered messages; Responses and Codex use equivalent ordered input messages rather than concatenating dynamic or historical system context into the static instruction.
 
 For the bundled `gpt-6.3-astra` Planner parameters, public Responses encodes
@@ -3404,7 +3440,8 @@ applies on all three transports.
 
 Public Responses encodes each projected `record_prompt` at its position in
 `input` as one `user` item with a single `input_text` part containing the exact
-rendered text. Equal prompts remain separate. This also applies when ordinary
+projected text, which can differ from the stored occurrence. Equal prompts
+remain separate. This also applies when ordinary
 admission builds a plan for a later Responses candidate, even if an earlier
 candidate fits. The encoded bytes count toward that candidate's limits. Local
 encoding guarantees neither capacity fit nor remote support.
@@ -3462,7 +3499,7 @@ rendered JSON to 8192 bytes; optional-child admission measures the actual render
 Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{card_id,version_seq}` pairs for the complete strict observation, including omitted cards, plus runtime `{status,current_card_id}`. This unchanged identity/version/runtime commitment contains no title bytes and remains version-sensitive. Separately, the composer-verifiable `contentSha256` hashes the actual final JSON bytes; callers supply neither hash.
 
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
-`text`, `model_repair` and `record_prompt` are direct primary-and-summarizer content; a non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
+`text`, `model_repair` and `record_prompt` supply primary and summarizer content. Only the primary copy of an eligible `record_prompt` can substitute a write reference. A non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
 
 Recognizing `model_recovered` as settlement requires the exact canonical notice, including `MODEL_RECOVERY_NOTICE_TEXT`. Primary composition renders the newest notice from the uncovered rows or the inherited `latestRecovery` slot as a synthetic system warning. Refine receives the same warning and source ID when the selected notice is newly covered, not on every fold that inherits the slot. The warning describes an earlier interruption and uncertain effects, not necessarily the immediately preceding activation. A later normal completion does not clear it.
 
@@ -3911,7 +3948,12 @@ Diagnostic, control-action, and agent-session tool result bodies remain arbitrar
 For a candidate declaring context window `C`, output limit `M`, and exact positive configured output request `O <= M`, the shared arithmetic is `I = floor(U * C) - O`. Binding excludes missing limits, unsupported output requests, and nonpositive `I`, then freezes the maximum eligible `I` for each participating route. Preparation validates positive static capacity and derives `floor(T * I) - S` as the message trigger, `I - S` as the message hard ceiling, and `floor(F * I)` as the tail budget for static estimate `S`. Requested output is exact and is never clamped.
 Prepared stable card context contains canonical `{cardId,cardType,title}` orientation, the complete selected current-node text and actual parent direction where present. It contains no node-entry bootstrap body. Each newly armed initial/tool/corrective logical operation consumes current accepted bootstrap and declared records once per distinct name, after exact deferred invocation admission. Its immutable record blocks then remain fixed through preventive/local/authoritative compaction, admission and pinned/transport retries. A subsequent logical operation may select B in place of A without changing the role/tools/node/parent. Globals retain bounded ordinary preparation without automatic card-record feeding; confirmed restart is model-free. Tool effects, canonical results and broadcasts remain outside retry seams.
 Current-node text creates no new durable row. Previously written node-looking text remains unchanged, unrecognized ordinary history and can still appear in suffix or accumulated summary; exact textual duplication does not make it current. The complete prepared node block participates in ordinary request measurement, so an oversized node fails admission rather than being truncated or compacted away.
-Tool-result and repair continuations retain the activation's exact prefix, tools and stable blocks while refreshing source input ID, canonical projection and the new logical operation's record blocks.
+Tool-result and repair continuations retain the activation's exact prefix, tools and stable blocks while refreshing source input ID, canonical projection and the new logical operation's record blocks and projection inputs together.
+Compaction and pinned retries reuse the frozen inputs. Each new primary projection
+rechecks visibility against its own suffix, including prospective successors.
+Restoring data counts toward reduction and admission and may prevent either.
+Transport retries reuse admitted bytes. Refine uses ordinary record prompt source,
+not write references or primary supplements.
 Application composition retains candidate identity only in the summarizer's fixed one-candidate invocation route; runtime/Analyst policy, prepared policy, compactor arguments, and prompts are identity-free.
 The singular `ConversationLLMActor` requires prepared input for every persisted named-agent provider turn and rejects an unprepared call before transition or persistence.
 

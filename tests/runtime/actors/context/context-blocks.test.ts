@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { sha256Hex } from '../../../../src/schemas/index.js';
 import { canonicalJson } from '../../../../src/schemas/index.js';
-import { buildPreparedInvocationContext, buildStaticInvocationPrefix, compileInvocationToolContract, composedPreparedBlocks, withPreparedRecordBlocks, selectLatestContextBlocks, type ToolResultPolicyTemplate } from '../../../../src/runtime/actors/context/context-blocks.js';
+import { buildPreparedInvocationContext, buildStaticInvocationPrefix, compileInvocationToolContract, composedPreparedBlocks, withPreparedRecords, selectLatestContextBlocks, type ToolResultPolicyTemplate } from '../../../../src/runtime/actors/context/context-blocks.js';
 import { type ContextBlock, type ProviderToolDefinition } from '../../../../src/contracts/index.js';
 import type { PreparedCompaction } from '../../../../src/contracts/index.js';
 
@@ -71,8 +71,11 @@ describe('context contracts', () => {
     const preparedCompaction = { routeUsableInputTokens: 1 } as unknown as PreparedCompaction;
     const compiledTools = [compileInvocationToolContract(providerDefinition, observationalTemplate)];
     const base = buildPreparedInvocationContext({ instructionText: 'instruction', terminalToolNames: ['emit_result'], compiledTools, stableBlocks: [snapshotBlock('a', 'k', 'v1')], preparedCompaction });
-    const operationA = withPreparedRecordBlocks(base, [snapshotBlock('record', 'record', 'A')]);
-    const operationB = withPreparedRecordBlocks(operationA, [snapshotBlock('record', 'record', 'B')]);
+    const operationA = withPreparedRecords(base, { recordBlocks: [snapshotBlock('record', 'record', 'A')],
+      recordProjections: [{ key: 'status', cardType: 'project', reference: 'status', compiled: { tokens: [] }, accepted: null }] });
+    const operationB = withPreparedRecords(operationA, { recordBlocks: [snapshotBlock('record', 'record', 'B')], recordProjections: [] });
+    expect(operationA.recordProjections).toHaveLength(1);
+    expect(operationB.recordProjections).toEqual([]);
     expect(operationB).not.toBe(operationA);
     expect(operationB.prefix).toBe(operationA.prefix);
     expect(operationB.compiledTools).toBe(operationA.compiledTools);

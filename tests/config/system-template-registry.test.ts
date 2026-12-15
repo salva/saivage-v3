@@ -272,6 +272,10 @@ describe('system template registry',()=>{
     for(const {name:templateName} of SYSTEM_TEMPLATES){
       const template=resolveSystemTemplate(templateName);const observed:string[]=[];
       const workflows=compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)),{defaultPromptRoot:template.promptRoot,artifactObserver:(artifact)=>observed.push(artifact.path)});
+      const selectsField = [...workflows.cardTypes.values()].some(workflow =>
+        [...workflow.states.values()].some(node => node.kind === 'node' && node.recordPrompts.some(input =>
+          input.artifact.compiled.tokens.some(token => token.kind === 'placeholder' && token.key === 'recordDataOrWrite'))));
+      expect(selectsField).toBe(templateName === 'classic-typed');
       const rendered=createPromptTemplateRegistry(workflows).render({kind:'workflow-agent',cardType:'code'},'executor',{contractDescription:'UNIQUE-OUTCOME-CONTRACT'});
       expect(rendered.split('UNIQUE-OUTCOME-CONTRACT')).toHaveLength(2);
       expect(observed.some((path)=>path.endsWith('/agents/_shared/executor.md'))).toBe(true);

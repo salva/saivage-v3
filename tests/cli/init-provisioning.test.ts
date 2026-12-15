@@ -46,6 +46,7 @@ describe('init provisioning before-effects admission', () => {
     expect(config.providers).toEqual({});
     expect(config.git_workflow?.enabled??false).toBe(false);
     expect(JSON.parse(readFileSync(join(root,'.saivage/config/template.json'),'utf8')).template).toBe('classic-typed');
+    expect(readFileSync(join(root,'.saivage/config/prompts/process/_shared/changed-record-with-body.md'),'utf8')).toContain('{{recordDataOrWrite}}');
     const observed:string[]=[];
     const effective=createResolvedConfigAuthority({path:configPath,projectRoot:root,interpolationEnvironment:{}}).loadEffective();
     const workflows=compileProjectWorkflows(effective.config,{projectRoot:root,artifactObserver:artifact=>observed.push(artifact.path)});

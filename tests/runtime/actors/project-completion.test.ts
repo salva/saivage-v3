@@ -587,7 +587,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const source = readCurrentConversationSegment(f.root, session)!;
     const preparedCompaction = prepareCompaction({ ...testAutonomousCompaction.compactionConfig, tail_fraction: 0.05 }, prepared.systemPrompt, prepared.tools, 24_000, 200);
     const preparedContext = buildPreparedInvocationContext({ ...prepared.preparedContext, instructionText: prepared.systemPrompt, terminalToolNames: prepared.terminalToolNames, compiledTools: prepared.compiledToolContracts, preparedCompaction });
-    const input = { ...prepared, preparedCompaction, preparedContext, providerConversation: providerConversationProjection(source.conversation, composedPreparedBlocks(preparedContext)) };
+    const input = { ...prepared, preparedCompaction, preparedContext, providerConversation: providerConversationProjection(source.conversation, composedPreparedBlocks(preparedContext), preparedContext.recordProjections) };
     const summaryRequests: LlmInvocationInput[] = [];
     const compacted = await compact({ strategy: 'preventive', summaryRefusal: null, conversations: { projectRoot: f.root }, input,
       summarizerProvider: { candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
@@ -603,7 +603,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
         .filter(message => message.content.includes(`source=${sourceRow.id} `));
       expect(sourceMessages.map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''))).toEqual([directSummarySource(sourceRow)]);
     }
-    const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext));
+    const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext), preparedContext.recordProjections);
     const successorRequest = { ...input, providerConversation: primary };
     expect(nodeOf(successorRequest)).toBe('assess-completion');
     expect(primary.messages.some(message => message.content === handoff.content)).toBe(false);

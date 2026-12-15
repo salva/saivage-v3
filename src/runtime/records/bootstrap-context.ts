@@ -7,13 +7,14 @@ import {
   recordObservationKey,
   sameRecordSelection,
 } from '../../schemas/index.js';
-import { renderCompiledPrompt } from '../../utils/prompt-api.js';
+import type { PreparedRecordProjection } from '../../contracts/index.js';
 import { effectiveRecordContent, observeRecordProjection } from '../../persistence/index.js';
 import { generateRoundId } from '../../schemas/round-id-server.js';
 import type { RecordContextSupplier } from '../actors/llm-invocation.js';
 import type { CompiledNodeContract } from '../card-process/card-process-config.js';
 import {
   prepareRecordPromptContent,
+  renderRecordPrompt,
   RECORD_PROMPT_BODY_LIMIT_BYTES,
 } from './record-prompt-content.js';
 
@@ -73,6 +74,7 @@ export function bootstrapContextSupplier(
             }),
           ];
     const rows = [];
+    const recordProjections: PreparedRecordProjection[] = [];
     for (const input of node.recordPrompts) {
       const selected = projections.get(input.record)!;
       const body =
@@ -85,7 +87,11 @@ export function bootstrapContextSupplier(
         throw new Error(
           `Required ${input.selection} record '${card.id}/${input.record}' has no selected content.`,
         );
-      const includesBody = input.artifact.compiled.tokens.some(
+      const host = { cardType: card.type, reference: input.prompt.promptId, compiled: input.artifact.compiled };
+      const field = host.compiled.tokens.some(
+        (token) => token.kind === 'placeholder' && token.key === 'recordDataOrWrite',
+      );
+      const includesBody = field || host.compiled.tokens.some(
         (token) => token.kind === 'placeholder' && token.key === 'recordContent',
       );
       const oversized =
@@ -102,7 +108,18 @@ export function bootstrapContextSupplier(
         (entry) =>
           recordObservationKey(entry.observation.observed) === recordObservationKey(current),
       );
-      if (prior && sameRecordSelection(prior.observation.observed, current)) {
+      const unchanged = prior && sameRecordSelection(prior.observation.observed, current);
+      const project = field && input.continuingOwn && input.selection === 'effective' && input.prompt.compactable;
+      const freezeAccepted = project && current.selection.kind === 'accepted';
+      const preparedValue = (!unchanged || freezeAccepted) && includesBody && body !== undefined
+        ? prepareRecordPromptContent(body, selected!.currentUrl)
+        : canonicalJson(null);
+      if (project) recordProjections.push(Object.freeze({
+        ...host,
+        key: recordObservationKey(current),
+        accepted: freezeAccepted ? Object.freeze({ observed: current, preparedValue }) : null,
+      }));
+      if (unchanged) {
         const metadata = observeRecordProjection({
           cardId: card.id,
           recordName: input.record,
@@ -138,23 +155,7 @@ export function bootstrapContextSupplier(
         continue;
       }
       const reason = prior ? 'changed' : 'initial';
-      const text = renderCompiledPrompt(
-        { kind: 'record-context', cardType: card.type },
-        input.prompt.promptId,
-        input.artifact.compiled,
-        {
-          cardType: card.type,
-          recordSelection: canonicalJson({
-            current: publicRecordSelection(current),
-            prior: prior ? publicRecordSelection(prior.observation.observed) : null,
-            reason,
-          }),
-          recordContent:
-            includesBody && body !== undefined
-              ? prepareRecordPromptContent(body, selected!.currentUrl)
-              : canonicalJson(null),
-        },
-      );
+      const text = renderRecordPrompt(host, current, prior?.observation.observed, preparedValue);
       rows.push(
         agentMessageSchema.parse({
           id: `${conversation.sourceSessionId}:record-prompt:${randomUUID()}`,
@@ -196,6 +197,7 @@ export function bootstrapContextSupplier(
     rows.push(...preparedRows);
     return {
       rows,
+      recordProjections: Object.freeze(recordProjections),
       recordBlocks: [
         Object.freeze({
           id: `current-bootstrap:${card.id}`,

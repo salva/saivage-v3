@@ -5,6 +5,17 @@ const templateName='test-template';
 const compile=(text:string,kind:'global-agent'|'workflow-agent'|'process'='workflow-agent',fragments:Record<string,string>={})=>compilePromptTemplate({host:kind==='global-agent'?{kind}:{kind,cardType:'code'},name:templateName,path:'host.md',text,resolveFragment:(id)=>{if(!(id in fragments))throw Object.assign(new Error(`missing ${id}`),{code:'ENOENT'});return{path:`fragments/${id}.md`,text:fragments[id]!};}});
 
 describe('prompt template compiler',()=>{
+  it('counts value and field slots together after fragment expansion, only for record context', () => {
+    const record = (slot: string) => compilePromptTemplate({
+      host: { kind: 'record-context', cardType: 'project' }, name: templateName, path: 'host.md',
+      text: `{{recordSelection}} {{> data}} ${slot}`,
+      resolveFragment: () => ({ path: 'data.md', text: '{{recordDataOrWrite}}' }),
+    });
+    expect(() => record('')).not.toThrow();
+    for (const slot of ['{{recordDataOrWrite}}', '{{recordContent}}'])
+      expect(() => record(slot)).toThrow(/found 2/);
+    expect(() => compile('{{recordDataOrWrite}}', 'process')).toThrow(/inapplicable/);
+  });
   it.each(['direct', 'fragment'] as const)('preserves literal negative result guidance from a %s host input', (input) => {
     const guidance = 'When reporting a node result, do not claim done, blocked, or failed from an earlier workflow.';
     const compiled = input === 'direct'

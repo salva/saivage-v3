@@ -40,6 +40,11 @@ describe('Debug Graphs', () => {
   it('renders only the installed effort declarations for global and card agents', () => {
     const installed = DebugGraphsResponseSchema.parse({ global_agents: [globalAgent], graphs: [graph] });
     const selected = installed.graphs[0]!;
+    selected.nodes[0]!.record_prompts.push({
+      record: 'status.md', selection: 'effective', presence: 'optional', source: 'bundled-shared',
+      prompt: { reference: 'changed-record-with-body', compactable: true },
+      placeholders: ['recordSelection', 'recordDataOrWrite'],
+    });
     const execution = selected.nodes[0]!.execution;
     if (execution.kind !== 'agent') throw new Error('Expected agent fixture');
     execution.model.reasoning_effort = 'xhigh';
@@ -52,6 +57,7 @@ describe('Debug Graphs', () => {
     expect(panel.get('[data-testid="debug-global-agents"] pre').text()).toContain('"reasoning_effort": "low"');
     const diagram = mount(DebugGraphDiagram, { props: { graph: selected } });
     expect(diagram.get('.graph-details > pre').text()).toContain('"reasoning_effort": "xhigh"');
+    expect(diagram.get('.graph-details > pre').text()).toContain('"recordDataOrWrite"');
     Object.assign(execution.model, { reasoning_effort: 'minimal' });
     expect(DebugGraphsResponseSchema.safeParse(installed).success).toBe(false);
   });

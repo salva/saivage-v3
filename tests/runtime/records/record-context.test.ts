@@ -1,4 +1,6 @@
 import { agentExecution } from '../../helpers/workflow-execution.js';
+import { plannerStatusWriter } from '../../helpers/status-write.js';
+import { resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
@@ -195,6 +197,117 @@ async function readIntoConversation(
 }
 
 describe('closed record-context compiler and same-read supplier', () => {
+  it('uses the selected compiled host on re-entry without changing the ordinary occurrence', async () => {
+    const f = fixture([input('status.md', 'effective')]);
+    f.store.openRecord('project', 'status.md');
+    f.publish(f.prepare().rows);
+    const writer = plannerStatusWriter(f.root, f.store);
+    const body = 'opaque {{recordSelection}} \\"😀\n'.repeat(120);
+    await writer.write({ inputId: randomUUID(), sessionId: SESSION }, body);
+    expect(prompts(f.prepare().rows)).toHaveLength(0);
+    f.store.closeRecord('project', 'status.md', 'planner');
+    const accepted = f.prepare();
+    f.publish(accepted.rows);
+    const row = prompts(accepted.rows)[0]!;
+    expect(row.record_prompt!.reason).toBe('changed');
+    expect(row.content.includes(JSON.stringify(body))).toBe(true);
+    expect(projectCanonicalConversationRow(row, projectToolInvocation).content === row.content).toBe(true);
+    const file = 'process/_shared/changed-record-with-body.md';
+    const ordinary = readFileSync(join(resolveSystemTemplate('classic').promptRoot, file), 'utf8');
+    const field = readFileSync(join(resolveSystemTemplate('classic-typed').promptRoot, file), 'utf8');
+    const dir = join(f.root, '.saivage/config/prompts/process');
+    const shared = join(dir, '_shared/changed-record-with-body.md');
+    const card = join(dir, 'project/changed-record-with-body.md');
+    mkdirSync(join(dir, '_shared'), { recursive: true });
+    mkdirSync(join(dir, 'project'), { recursive: true });
+    function check(source: string, enabled: boolean, hit: boolean, supplement: boolean) {
+      const workflows = compileProjectWorkflows(f.config, { projectRoot: f.root });
+      const node = workflows.cardTypes.get('project')!.states.get('node:plan') as CompiledNodeContract;
+      expect(node.recordPrompts[0]!.artifact.source).toBe(source);
+      const conversation = readConversation(f.root, SESSION);
+      const prepared = bootstrapContextSupplier(f.store, f.card, node)({ inputId: randomUUID(), conversation });
+      expect(prepared.rows.length).toBe(0);
+      expect(prepared.recordProjections.length).toBe(Number(enabled));
+      const { messages } = providerConversationProjection(conversation, prepared.recordBlocks, prepared.recordProjections);
+      expect(messages.some(m => m.content === row.content)).toBe(!hit);
+      expect(messages.some(m => m.content.includes('nearest `write`'))).toBe(hit);
+      expect(messages.some(m => m.kind === 'synthetic_context' && m.content.includes(JSON.stringify(body)))).toBe(supplement);
+    }
+    check('bundled-shared', true, true, false);
+    writeFileSync(shared, ordinary);
+    check('override-shared', false, false, false);
+    writeFileSync(card, '{{recordSelection}}');
+    check('override-card', false, false, false);
+    writeFileSync(card, field);
+    check('override-card', true, true, false);
+    writeFileSync(card, `\n${field}`);
+    check('override-card', true, false, true);
+    writeFileSync(card, `${field}{{recordContent}}`);
+    expect(() => compileProjectWorkflows(f.config, { projectRoot: f.root })).toThrow(/found 2/);
+    rmSync(card);
+    rmSync(shared);
+    check('bundled-shared', true, true, false);
+  });
+
+  it.each(['metadata', 'slice'])('supplements accepted status known only from %s without another prompt', async kind => {
+    const f = fixture([input('status.md', 'effective')]);
+    const body = 'unseen selection '.repeat(480);
+    f.store.acceptRecord('project', 'status.md', body, { kind: 'agent', agent: 'analyst' });
+    const result = await readIntoConversation(f, 'record:///status.md?card=project',
+      kind === 'metadata' ? { metadata_only: true } : { response_bytes: 1200 });
+    expect(result.record_observations![0]!.observed.exposure.kind).toBe(kind);
+    const prepared = f.prepare();
+    expect(prompts(prepared.rows)).toHaveLength(0);
+    const projection = providerConversationProjection(readConversation(f.root, SESSION), prepared.recordBlocks, prepared.recordProjections);
+    expect(projection.messages[1]!.content.includes(body)).toBe(true);
+    expect(projection.messages[1]!.content.includes('&v=1')).toBe(true);
+    expect(projection.messages[2]!.kind).toBe('synthetic_context');
+  });
+
+  it('separates head-only refresh, equal bytes in another entry and a superseding draft', () => {
+    const f = fixture([input('status.md', 'effective')]);
+    const body = 'independent editorial change '.repeat(80);
+    f.store.acceptRecord('project', 'status.md', body, { kind: 'agent', agent: 'analyst' });
+    const initial = f.prepare();
+    f.publish(initial.rows);
+    const original = initial.recordProjections[0]!.accepted!.observed;
+    f.store.openRecord('project', 'status.md');
+    f.store.discardRecord('project', 'status.md');
+    const refreshed = f.prepare();
+    expect(prompts(refreshed.rows)).toHaveLength(0);
+    f.publish(refreshed.rows);
+    const { messages } = providerConversationProjection(readConversation(f.root, SESSION), refreshed.recordBlocks, refreshed.recordProjections);
+    expect(messages[1]!.content.includes(original.head!.head_id)).toBe(true);
+    expect(messages[1]!.content.includes(refreshed.recordProjections[0]!.accepted!.observed.head!.head_id)).toBe(true);
+    expect(messages.filter(m => m.content.includes(body)).length).toBe(1);
+    f.store.openRecord('project', 'status.md');
+    f.store.editRecord('project', 'status.md', body);
+    f.store.closeRecord('project', 'status.md', 'planner');
+    const next = f.prepare();
+    expect(prompts(next.rows)[0]!.content.includes('&v=2')).toBe(true);
+    f.publish(next.rows);
+    f.store.openRecord('project', 'status.md');
+    f.store.editRecord('project', 'status.md', 'edit only');
+    const draft = f.prepare();
+    expect(draft.recordProjections[0]!.accepted).toBeNull();
+    f.publish(draft.rows);
+    f.store.closeRecord('project', 'status.md', 'planner');
+    const edited = f.prepare();
+    f.publish(edited.rows);
+    const final = providerConversationProjection(readConversation(f.root, SESSION), edited.recordBlocks, edited.recordProjections);
+    expect(final.messages.some(m => m.content === prompts(edited.rows)[0]!.content)).toBe(true);
+    expect(final.messages.some(m => m.content.includes('nearest `write`'))).toBe(false);
+  });
+
+  it('excludes bootstrap, accepted-view and non-requirement fields from projection', () => {
+    const f = fixture([input('brief.md', 'effective'), input('status.md', 'accepted'), input('review.md', 'effective')]);
+    f.store.acceptRecord('project', 'status.md', 'accepted only', { kind: 'agent', agent: 'planner' });
+    f.store.acceptRecord('project', 'review.md', 'review only', { kind: 'agent', agent: 'reviewer' });
+    const prepared = f.prepare();
+    expect(prepared.recordProjections).toEqual([]);
+    expect(prompts(prepared.rows).every(row => row.content.includes('Selected record data'))).toBe(true);
+  });
+
   it('keeps actual edited draft, acceptance/backing and compacted observations exact in a final snapshot', async () => {
     const declaration = input('status.md', 'effective');
     declaration.prompt.compactable = false;
@@ -743,7 +856,8 @@ describe('closed record-context compiler and same-read supplier', () => {
     const declared = graph.graphs
       .find((g) => g.card_type === 'project')!
       .nodes.find((n) => n.node_id === 'plan')!.record_prompts;
-    expect(declared[1]!.placeholders).toEqual(['recordSelection', 'recordContent']);
+    expect(declared[1]!.placeholders).toEqual(['recordSelection', 'recordDataOrWrite']);
+    expect(b.recordProjections).toEqual([]);
     expect(JSON.stringify(declared)).not.toContain('status B');
   });
 

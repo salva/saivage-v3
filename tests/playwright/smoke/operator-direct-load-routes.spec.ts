@@ -446,6 +446,7 @@ test('production browser directly loads System and preserves section-owned resou
   expect(detailsBounds.y).toBeGreaterThan(canvasBounds.y + canvasBounds.height);
   expect(detailsBounds.width).toBeCloseTo(canvasBounds.width);
   await expect(page.getByLabel('Card type')).toHaveValue('code');
+  await expect(page.locator('.graph-details > pre')).toContainText('"recordDataOrWrite"');
   await expect(page.getByText('status.md · work-status.v1')).toBeVisible();
   await page.getByLabel('Card type').selectOption('goal');
   await expect(page.getByTestId('debug-graph-svg').locator('title')).toHaveText('goal compiled workflow');

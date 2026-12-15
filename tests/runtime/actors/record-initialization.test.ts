@@ -122,7 +122,8 @@ describe('real node preparation and document lifecycle', () => {
     expect(latest.observation.observed.selection).toMatchObject({ kind: 'draft', version: 1, target_version: 1 });
     const afterCompaction = prepare(recovery);
     expect(afterCompaction.rows.filter(row => row.kind === 'record_prompt')).toEqual([]);
-    const composition = providerConversationProjection(compacted, afterCompaction.recordBlocks);
+    expect(afterCompaction.recordProjections.length).toBe(profile === 'classic-typed' ? 1 : 0);
+    const composition = providerConversationProjection(compacted, afterCompaction.recordBlocks, afterCompaction.recordProjections);
     expect(composition.messages.some(message => 'block_identity' in message && message.block_identity === 'latest-record-observations')).toBe(false);
     const evidence = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
     if (evidence) { mkdirSync(evidence, { recursive: true }); writeFileSync(join(evidence, `record-v0-${profile}.json`), JSON.stringify({ kind: 'offline-final-source-compiled-composition-not-provider-wire', profile, roles, initial, changed, reentry, afterCompaction, latest, composition }, null, 2)); }
@@ -148,6 +149,7 @@ describe('real node preparation and document lifecycle', () => {
     const session = `agent:reviewer:${f.cardId}` as const;
     const prepare = (node: typeof first) => bootstrapContextSupplier(f.store, f.store.read(f.cardId)!, node)({ inputId: '11111111-1111-4111-8111-111111111111', conversation: readConversation(f.root, session) });
     const initial = prepare(first); appendConversationBatch({ projectRoot: f.root }, initial.rows);
+    expect(initial.recordProjections).toEqual([]);
     const initialComposition = providerConversationProjection(readConversation(f.root, session), initial.recordBlocks);
     expect(initial.rows.find(row => row.kind === 'record_prompt' && row.record_observations?.some(item => item.observed.record_name === 'review.md'))!.content).toContain(JSON.stringify(starter));
     f.store.editRecord(f.cardId, 'review.md', 'Independent assessment against the accepted scope, with evidence.');
@@ -163,6 +165,8 @@ describe('real node preparation and document lifecycle', () => {
     const nextBaseline = new Map([['review.md', f.runner.captureRecordHead('review.md')]]);
     expect(f.runner.validateRecords(next, nextBaseline).violations).toBeDefined();
     const reentry = prepare(next);
+    expect(reentry.recordProjections).toEqual([]);
+    expect(reentry.rows.some(row => row.kind === 'record_prompt' && row.content.includes('"accepted_backing"'))).toBe(true);
     f.store.editRecord(f.cardId, 'review.md', 'Unfinished next assessment');
     f.runner.prepareRecordRequirements(next);
     expect(render).not.toHaveBeenCalled();

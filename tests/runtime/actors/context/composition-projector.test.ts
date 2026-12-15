@@ -7,6 +7,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   agentMessageSchema,
   canonicalJson,
+  recordObservationKey,
   CONTENT_POLICY_RETRY_TEXT,
   contentPolicyRefusalProjectionText,
   DURABLE_PRIMARY_CONTENT_POLICY,
@@ -21,6 +22,8 @@ import {
 } from '../../../../src/schemas/index.js';
 import type { ProcessToolResult } from '../../../../src/contracts/operator-api-processes.js';
 import { deterministicRoundId } from '../../../../src/schemas/round-id-server.js';
+import { compilePromptTemplate } from '../../../../src/utils/prompt-api.js';
+import { renderRecordPrompt } from '../../../../src/runtime/records/record-prompt-content.js';
 import { EXPECTED_RECOVERY_PRESENTATION } from '../../../helpers/recovery-presentation.js';
 import {
   composeContextProjection,
@@ -300,6 +303,40 @@ describe('composition projector selection pass', () => {
 });
 
 describe('latest record observation source order', () => {
+  it('does not count identical prose or a summary as the selected acceptance occurrence', () => {
+    const body = 'status with {{recordSelection}} and "quotes"'.repeat(20);
+    const observed: RecordSelectionObservation = {
+      card_id: 'project', record_name: 'status.md', view: 'effective', selection_kind: 'current',
+      head: { head_id: INPUT_A, revision: 3 },
+      selection: { kind: 'accepted', entry_id: INPUT_B, version: 1,
+        locator: 'record:///status.md?card=project&v=1', content_sha256: sha256Hex(body) },
+      exposure: { kind: 'full_body' },
+    };
+    const reference = 'changed-record-with-body';
+    const compiled = compilePromptTemplate({
+      host: { kind: 'record-context', cardType: 'project' }, name: reference, path: 'fixture.md',
+      text: '{{recordSelection}}\n{{recordDataOrWrite}}', resolveFragment: () => { throw new Error('Unexpected include'); },
+    });
+    const feed = { key: recordObservationKey(observed), cardType: 'project', reference, compiled,
+      accepted: { observed, preparedValue: canonicalJson(body) } };
+    const content = renderRecordPrompt(feed, observed, undefined, feed.accepted.preparedValue);
+    const prose = agentMessageSchema.parse(row({ id: 'other', kind: 'text', role: 'user', content }));
+    const prompt = agentMessageSchema.parse(row({
+      id: 'occurrence', kind: 'record_prompt', role: 'user', instruction_origin: 'workflow_prompt', content,
+      record_prompt: { reference, node_id: 'plan', reason: 'initial' },
+      record_observations: [{ observed, source: { kind: 'prompt', node_id: 'plan', reference, input_id: INPUT_A } }],
+    }));
+    const project = (uncoveredRows: AgentMessage[]) => composeContextProjection({
+      sourceSessionId: SESSION, dynamicBlocks: [], recordProjections: [feed], uncoveredRows,
+      effectiveHistory: { historyMessageId: 'history', sourceVersion: 1, coveredThroughMessageId: 'covered',
+        summaryText: content, protectedPrompts: [],
+        requiredModelFacts: { latestRecordObservations: [], latestRecovery: null, latestContentPolicyRefusal: null } },
+    }).messages;
+    expect(project([prose])[0]).toMatchObject({ kind: 'synthetic_context', origin: 'dynamic', role: 'user' });
+    expect(project([prose, prompt])[0]).toMatchObject({ origin: 'context_boundary' });
+    expect(project([prose, { ...prompt, content: `${content} ` }])[0]).toMatchObject({ origin: 'dynamic' });
+  });
+
   it.each([false, true])('preserves surviving newest occurrences in production primary and summarizer (compacted=%s)', (compacted) => {
     const selection = (record: string, revision: number, view: 'accepted' | 'effective' = 'accepted'): RecordSelectionObservation => ({
       card_id: 'project', record_name: record, view, selection_kind: 'current',

@@ -65,8 +65,7 @@ import {
   type ConversationFileContext,
 } from '../../persistence/session-api.js';
 import type { ToolSettlementInput } from '../../tools/tool-api.js';
-import { composedPreparedBlocks, withPreparedRecordBlocks } from './context/context-blocks.js';
-import { type ContextBlock } from '../../contracts/index.js';
+import { composedPreparedBlocks, withPreparedRecords } from './context/context-blocks.js';
 import type { RuntimeGate } from '../runtime-gate.js';
 import { deferred, type Deferred } from './deferred.js';
 import {
@@ -122,10 +121,10 @@ export class LastChanceSummaryProviderUnavailableError extends Error {
   }
 }
 
-function requiredPreparedBlocks(input: CanonicalLlmInvocationInput): readonly ContextBlock[] {
+function requiredProjectionInputs(input: CanonicalLlmInvocationInput) {
   if (!input.preparedCompaction)
     throw new Error(`Persisted LLM invocation '${input.inputId}' has no prepared context blocks.`);
-  return composedPreparedBlocks(input.preparedContext);
+  return [composedPreparedBlocks(input.preparedContext), input.preparedContext.recordProjections] as const;
 }
 
 export interface LLMProviderPort {
@@ -526,7 +525,7 @@ export class ConversationLLMActor {
         ...input,
         providerConversation: providerConversationProjection(
           readConversation(this.conversations.projectRoot, input.sessionId),
-          requiredPreparedBlocks(input),
+          ...requiredProjectionInputs(input),
         ),
       };
       this.#assertRepairOpen(repair);
@@ -786,10 +785,7 @@ export class ConversationLLMActor {
           conversation,
         });
         if (prepared.rows.length) appendConversationBatch(this.conversations, [...prepared.rows]);
-        const preparedContext = withPreparedRecordBlocks(
-          input.preparedContext,
-          prepared.recordBlocks,
-        );
+        const preparedContext = withPreparedRecords(input.preparedContext, prepared);
         input = {
           ...input,
           preparedContext,
@@ -798,6 +794,7 @@ export class ConversationLLMActor {
               ? readConversation(this.conversations.projectRoot, input.sessionId)
               : conversation,
             composedPreparedBlocks(preparedContext),
+            preparedContext.recordProjections,
           ),
         };
         operation.input = input;
@@ -1156,7 +1153,7 @@ export class ConversationLLMActor {
         ...continuationInput,
         providerConversation: providerConversationProjection(
           readConversation(this.conversations.projectRoot, continuationInput.sessionId),
-          requiredPreparedBlocks(continuationInput),
+          ...requiredProjectionInputs(continuationInput),
         ),
       };
       this.#releaseChild(operation.parked);
@@ -1491,7 +1488,7 @@ export class ConversationLLMActor {
       ...input,
       providerConversation: providerConversationProjection(
         readConversation(this.conversations.projectRoot, input.sessionId),
-        requiredPreparedBlocks(input),
+        ...requiredProjectionInputs(input),
       ),
       routePass: { kind: 'pinned-content-policy-retry', candidate: firstFailure.candidate },
     };

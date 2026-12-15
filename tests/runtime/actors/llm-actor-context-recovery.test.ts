@@ -19,7 +19,7 @@ import { appendConversationBatch, readConversation, readCurrentConversationSegme
 import { ConversationLLMActor, LastChanceSummaryProviderUnavailableError, type CompactorPort, type LLMProviderPort, type LlmTerminalHandoff } from '../../../src/runtime/actors/llm-actor.js';
 import { compact, CompactionSummaryConstructionError, prepareCompaction, shouldCompact } from '../../../src/runtime/actors/compaction/compactor.js';
 import { SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../src/runtime/actors/compaction/summarizer.js';
-import { buildPreparedInvocationContext, composedPreparedBlocks, withPreparedRecordBlocks } from '../../../src/runtime/actors/context/context-blocks.js';
+import { buildPreparedInvocationContext, composedPreparedBlocks, withPreparedRecords } from '../../../src/runtime/actors/context/context-blocks.js';
 import { compileInvocationToolContract } from '../../../src/runtime/actors/context/context-blocks.js';
 import { providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
 import type { PreparedLlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
@@ -176,7 +176,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const base = realCompactionInvocation(root, [cardBlock, nodeBlock]);
     if (transportProtocol === 'openai-responses') base.modelParams.reasoningEffort = 'xhigh';
     const recordBlock = Object.freeze({ ...cardBlock, id: 'current-bootstrap:project', content: 'EXACT OPERATION BOOTSTRAP SNAPSHOT' });
-    const preparedContext = withPreparedRecordBlocks(base.preparedContext, [recordBlock]);
+    const preparedContext = withPreparedRecords(base.preparedContext, { recordBlocks: [recordBlock], recordProjections: [] });
     const input = { ...base, preparedContext, providerConversation: providerConversationProjection(readConversation(root, base.sessionId), composedPreparedBlocks(preparedContext)) };
     expect(readCurrentConversationSegment(root, input.sessionId)!.entry.version).toBe(1);
     expect(shouldCompact(input)).toBe(false);
@@ -726,7 +726,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       store.acceptRecord('project', 'brief.md', 'LATER B', { kind: 'agent', agent: 'analyst' });
       // Real canonical composition with the operation's exact captured blocks.
       return { kind: 'compacted', summaryRefusal: null, providerConversation: providerConversationProjection(
-        readConversation(f.root, input.sessionId), composedPreparedBlocks(input.preparedContext)), estimatedProviderMessageTokens: 1 };
+        readConversation(f.root, input.sessionId), composedPreparedBlocks(input.preparedContext), input.preparedContext.recordProjections), estimatedProviderMessageTokens: 1 };
     });
     try {
       await expect(f.actor.turn(f.input, undefined, jest.fn(), supplier)).resolves.toMatchObject({ type: 'result' });
@@ -736,6 +736,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       const projections = [...f.prepare.mock.calls.map(([input]) => input), ...f.prepareRecovery.mock.calls.map(([args]) => args.input)];
       for (const prepared of projections) {
         expect(prepared.preparedContext.recordBlocks).toBe(captured.preparedContext.recordBlocks);
+        expect(prepared.preparedContext.recordProjections).toBe(captured.preparedContext.recordProjections);
         expect(prepared.inputId).toBe(captured.inputId);
         expect(prepared.providerConversation.messages.some(row => row.content.includes('LATER B'))).toBe(false);
         expect(prepared.providerConversation.messages.some(row => row.content.includes('RETAINED A'))).toBe(true);

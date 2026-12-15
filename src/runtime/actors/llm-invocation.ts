@@ -19,6 +19,7 @@ export type RecordContextSupplier = (
   }>,
 ) => Readonly<{
   recordBlocks: readonly ContextBlock[];
+  recordProjections: PreparedInvocationContext['recordProjections'];
   rows: readonly AgentMessage[];
 }>;
 

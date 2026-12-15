@@ -18,7 +18,7 @@ import type { ValidatedConversation } from '../../contracts/index.js';
 import type { ProviderConversationProjection } from '../../contracts/index.js';
 import { composeContextProjection } from './context/composition-projector.js';
 import { classifyConversationRowPolicy } from './context/row-policy.js';
-import type { ContextBlock } from '../../contracts/index.js';
+import type { ContextBlock, PreparedRecordProjection } from '../../contracts/index.js';
 import {
   appendConversationBatch,
   type ConversationFileContext,
@@ -215,6 +215,7 @@ function buildContextTextMessage(
 export function providerConversationProjection(
   conversation: ValidatedConversation,
   preparedDynamicBlocks: readonly ContextBlock[],
+  recordProjections: readonly PreparedRecordProjection[] = [],
 ): ProviderConversationProjection {
   const genesis = conversation.compactedGenesis;
   const history = conversation.effectiveCompactedHistory;
@@ -232,6 +233,7 @@ export function providerConversationProjection(
           }
         : null,
     dynamicBlocks: preparedDynamicBlocks,
+    recordProjections,
     uncoveredRows: conversation.sourceRows,
   });
 }

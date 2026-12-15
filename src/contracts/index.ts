@@ -139,6 +139,7 @@ export type {
   CompiledInvocationToolContract,
   StaticInvocationPrefix,
   PreparedInvocationContext,
+  PreparedRecordProjection,
 } from './prepared-invocation.js';
 export { parsePrivateContent, validateResponsesPairs } from './responses-conversation.js';
 export { usableInputTokens, requestExceedsSizeLimits } from './context-budget.js';

@@ -14,7 +14,10 @@ import { appendActivationMarker, providerConversationProjection } from '../../sr
 import { bootstrapContextSupplier } from '../../src/runtime/records/bootstrap-context.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
-import { agentMessageSchema, canonicalJson } from '../../src/schemas/index.js';
+import { agentMessageSchema, canonicalJson, type AgentMessage } from '../../src/schemas/index.js';
+import { validateConversation } from '../../src/contracts/index.js';
+import { plannerStatusWriter } from '../helpers/status-write.js';
+import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { ToolDefinition } from '../../src/contracts/index.js';
@@ -78,6 +81,139 @@ function service(candidates: readonly Candidate[], overrides: Record<string, Sai
 }
 
 describe('ordinary primary-request local admission', () => {
+  it('uses only unmarked settled writes across Chat, Codex and native Responses replay', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    const root = temporaryRoot();
+    const files = initProjectTree(root);
+    const store = new CardService(root);
+    const node = TEST_WORKFLOWS.cardTypes.get('project')!.states.get('node:plan')!;
+    if (node.kind !== 'node') throw new Error('Missing plan');
+    store.acceptRecord('project', 'brief.md', 'Fixed scope.', { kind: 'agent', agent: 'analyst' });
+    store.openRecord('project', 'status.md');
+    const supplier = bootstrapContextSupplier(store, store.read('project')!, node);
+    const prepare = () => supplier({ inputId: randomUUID(), conversation: readConversation(root, SESSION) });
+    const writer = plannerStatusWriter(root, store);
+    const svc = service([A, B, C], {
+      [A.provider]: { transportProtocol: 'openai-codex-backend' },
+      [B.provider]: { transportProtocol: 'openai-responses' },
+    }, root);
+    const source = randomUUID();
+    const body = 'status-unique-α😀"\\\n{{recordSelection}}'.repeat(60);
+    appendActivationMarker(files, SESSION, {
+      event: 'activation_open', agent_name: 'planner', card_id: 'project', input_id: source,
+      instructions: { kind: 'unavailable', reason: 'not_recorded' },
+    });
+    appendConversationBatch(files, prepare().rows);
+    const write = async (value: string) => {
+      await writer.write({ inputId: randomUUID(), sessionId: SESSION }, value);
+      store.closeRecord('project', 'status.md', 'planner');
+      const prepared = prepare();
+      appendConversationBatch(files, prepared.rows);
+      return prepared;
+    };
+    const first = await write(body);
+    const rows = readConversation(root, SESSION).sourceRows;
+    const index = rows.findIndex(row => row.kind === 'tool_call');
+    const call = rows[index]!;
+    const settlement = rows[index + 1]!;
+    const acceptance = rows[index + 2]!;
+    const before = rows.slice(0, index);
+    const bundle = responsesBundle(SESSION, randomUUID(), B, '{"success":true,"data":"ok"}');
+    const native = JSON.parse(bundle[0]!.content);
+    const nativeCall = native.output.at(-1);
+    nativeCall.name = 'write';
+    nativeCall.arguments = JSON.stringify({ path: 'record:///status.md?card=project', content: 'different-native-only' });
+    bundle[0]!.content = JSON.stringify(native);
+    const visible = agentMessageSchema.parse({
+      ...message(`${native.source_input_id}:message`, 'Visible assistant text'), role: 'assistant',
+      provider_projection: { ...bundle[1]!.provider_projection, projection_kind: 'assistant_message' },
+    });
+    const textPair = [{ ...bundle[0]!, content: JSON.stringify({ ...native, projection_message_id: visible.id }) }, visible];
+    const inputId = call.id.split(':')[0]!;
+    const marked = responsesBundle(SESSION, inputId, B, '{"success":true,"data":"ok"}');
+    const privateRow = { ...marked[0]!, content: JSON.stringify({ ...native, source_input_id: inputId, projection_message_id: call.id }) };
+    const markedCall = { ...call, provider_projection: marked[1]!.provider_projection };
+    function check(history: readonly AgentMessage[], hit: boolean, hasNative: boolean, prepared = first) {
+      const projection = providerConversationProjection(validateConversation(SESSION, history),
+        prepared.recordBlocks, prepared.recordProjections);
+      const occurrence = projection.messages.find(m => m.kind === 'record_prompt' && m.id === acceptance.id)!;
+      expect(occurrence.content === acceptance.content).toBe(!hit);
+      expect(occurrence.content.includes('nearest `write`')).toBe(hit);
+      expect(occurrence.content.includes('record:///status.md?card=project&v=1')).toBe(true);
+      const admit = (chain: Candidate[]) => {
+        const admission = svc.preparePrimaryRequestAdmission({ ...request(chain), tools: [writer.definition], providerConversation: projection });
+        if (admission.kind !== 'admitted') throw new Error('Expected local admission');
+        return admission.candidates.map(verdict => {
+          if (verdict.kind !== 'admitted') throw new Error('Candidate did not fit');
+          const plan = verdict.plan.request;
+          const wire = plan.serializedBody;
+          expect(plan.requestHash === createHash('sha256').update(wire).digest('hex')).toBe(true);
+          expect(plan.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(wire) / 4));
+          expect(wire.includes('different-native-only')).toBe(hasNative && verdict.candidate.provider === B.provider);
+          expect(wire.includes('recordProjections') || wire.includes('record_observations')).toBe(false);
+          const decoded = JSON.parse(wire);
+          const items: any[] = decoded.messages ?? decoded.input;
+          const position = items.findIndex(item => item.role === 'user' &&
+            (typeof item.content === 'string' ? item.content : item.content[0].text) === occurrence.content);
+          expect(position).toBeGreaterThan(0);
+          if (hit) {
+            const calls = items.slice(0, position).map(item => item.tool_calls?.[0]?.function ?? item)
+              .filter(item => item.name === 'write');
+            expect(calls.length).toBe(1);
+            expect(JSON.parse(calls[0].arguments).content === body).toBe(true);
+            expect(occurrence.content.includes(JSON.stringify(body))).toBe(false);
+          }
+          if (hasNative && verdict.candidate.provider === B.provider)
+            expect(items.some(item => canonicalJson(item) === canonicalJson(nativeCall))).toBe(true);
+          return plan.requestHash;
+        });
+      };
+      expect(admit([A, B, C])).toEqual([A, B, C].flatMap(candidate => admit([candidate])));
+      return projection.messages;
+    }
+    check(rows, true, false);
+    const protectedOccurrence = agentMessageSchema.parse({
+      ...acceptance, context_policy: { ...acceptance.context_policy, compactable: false },
+    });
+    const protectedMessages = check([...before, call, settlement, protectedOccurrence], false, false);
+    expect(protectedMessages.some(m => m.kind === 'synthetic_context' && m.block_identity.startsWith('current-accepted:'))).toBe(false);
+    check([...before, call, settlement, ...bundle, acceptance], false, true);
+    check([...before, call, settlement, ...textPair, acceptance], false, true);
+    check([...before, privateRow, markedCall, settlement, acceptance], false, true);
+    check([...before, call, ...textPair, settlement, acceptance], false, true);
+    const failed = '{"success":false,"error":"synthetic failed write"}';
+    const policies = toolRowPolicies({ content: failed, settlementOrigin: 'execution_failed' });
+    const failureId = randomUUID();
+    const failedCall = agentMessageSchema.parse({
+      ...call, id: `${failureId}:tool-call:failed`, tool_call_id: 'failed', context_policy: policies.call,
+      content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'failed', type: 'function',
+        function: { name: 'write', arguments: JSON.stringify({ path: 'other.txt', content: 'other' }) } }] }),
+    });
+    const failedResult = agentMessageSchema.parse({
+      ...settlement, id: `${failureId}:tool-result:failed`, tool_call_id: 'failed', record_observations: undefined,
+      context_policy: policies.result, content: failed,
+    });
+    check([...before, call, settlement, failedCall, failedResult, acceptance], false, false);
+    const altered = JSON.parse(call.content);
+    const fn = altered.tool_calls[0].function;
+    const raw = fn.arguments;
+    for (const [argumentsText, hit] of [
+      [JSON.stringify(JSON.parse(raw), null, 2), true],
+      [`{"content":"other",${raw.slice(1)}`, false],
+      ['{', false],
+      [JSON.stringify({ ...JSON.parse(raw), path: 'record:///status.md?card=project&v=1' }), false],
+    ] as const) {
+      fn.arguments = argumentsText;
+      check([...before, { ...call, content: JSON.stringify(altered) }, settlement, acceptance], hit, false);
+    }
+    store.openRecord('project', 'status.md');
+    const second = await write(body);
+    const suffix = readConversation(root, SESSION).sourceRows.slice(rows.length);
+    const messages = check([...before, call, settlement, ...bundle, acceptance, ...suffix], false, true, second);
+    expect(messages.some(m => m.content.includes('nearest `write`') && m.content.includes('&v=2'))).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('replays uncovered Planner record prompts in Responses plans even behind a fitting Codex candidate', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
     const root = temporaryRoot();
@@ -107,7 +243,7 @@ describe('ordinary primary-request local admission', () => {
       const prepared = supplier({ inputId, conversation: readConversation(root, SESSION) });
       if (prepared.rows.length) appendConversationBatch(files, prepared.rows);
       const conversation = readConversation(root, SESSION);
-      const providerConversation = providerConversationProjection(conversation, prepared.recordBlocks);
+      const providerConversation = providerConversationProjection(conversation, prepared.recordBlocks, prepared.recordProjections);
       function admit(chain: Candidate[]) {
         const admission = svc.preparePrimaryRequestAdmission({ ...request(chain), inputId, providerConversation });
         if (admission.kind !== 'admitted') throw new Error('Expected local admission.');

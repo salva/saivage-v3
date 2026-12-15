@@ -152,6 +152,7 @@ export type CompiledPromptDeclaration = Readonly<{
   compactionKey?: string;
 }>;
 type CompiledRecordPrompt = Readonly<{
+  continuingOwn: boolean;
   record: RecordName;
   selection: 'accepted' | 'effective';
   presence: 'required' | 'optional';
@@ -1043,6 +1044,8 @@ function compileCardTypeInputs(
         });
         return Object.freeze({
           record: name,
+          continuingOwn: requirements.some(({ definition, mode }) =>
+            definition.name === name && !definition.bootstrap && mode === 'continue'),
           selection: input.selection,
           presence: input.presence,
           prompt: declaration,
