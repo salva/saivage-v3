@@ -93,7 +93,7 @@ export function responsesInputFromProviderConversation(
       });
       continue;
     }
-    if (message.kind === 'text' || message.kind === 'model_repair') {
+    if (message.kind === 'text' || message.kind === 'model_repair' || message.kind === 'record_prompt') {
       if (message.role === 'tool')
         throw new Error(`Responses text row '${message.id}' cannot use the tool role.`);
       input.push(textInput(message.role, message.content));

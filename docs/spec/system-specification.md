@@ -1839,10 +1839,14 @@ remove the independently prepared current role and node instructions supplied fo
 the current invocation. Compaction retains historical evidence in exact indexed
 source history, not a duplicate active block in genesis.
 
-Lifecycle-entry, configured edge/pending and correction owners positively mark
-existing card user `text`/`model_repair` only with
-`instruction_origin:'workflow_prompt'`. Unknown values and other roles/kinds/scopes
-fail. Provenance survives protection/public projection without changing row content,
+Lifecycle-entry, edge/pending and correction owners set
+`instruction_origin:'workflow_prompt'` only on card-session user `text` or
+`model_repair` rows that carry their configured workflow prompts. Transition
+preludes and the validation details accompanying a correction remain unmarked.
+The bootstrap context supplier sets this marker on every card-session user
+`record_prompt`, where it is required. Structural `record_observation` rows
+cannot carry it. Unknown marker values and other roles/kinds/scopes fail.
+Provenance survives protection/public projection without changing row content,
 identity/order, append counts, delivery or policy. Unmarked context is not inferred
 human-authored; summaries gain no invented provenance. No category parsing or
 template matching is permitted.
@@ -3396,9 +3400,14 @@ For the bundled `gpt-6.3-astra` Planner parameters, public Responses encodes
 `stream: false` and `max_output_tokens: 4096` without `temperature`. Codex
 streams and omits both temperature and the output-limit field. Generic Chat
 sends `temperature: 0.7` and `max_tokens: 4096`. The local output budget
-applies on all three transports. These are request field rules, not a guarantee
-that a bundled turn can be encoded: the Responses mapper rejects `record_prompt`
-rows.
+applies on all three transports.
+
+Public Responses encodes each projected `record_prompt` at its position in
+`input` as one `user` item with a single `input_text` part containing the exact
+rendered text. Equal prompts remain separate. This also applies when ordinary
+admission builds a plan for a later Responses candidate, even if an earlier
+candidate fits. The encoded bytes count toward that candidate's limits. Local
+encoding guarantees neither capacity fit nor remote support.
 
 On every primary attempt, `openai-responses` encodes an explicit route level
 as `reasoning: {effort: <level>}` instead of the candidate's capability object.
@@ -3453,7 +3462,7 @@ rendered JSON to 8192 bytes; optional-child admission measures the actual render
 Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{card_id,version_seq}` pairs for the complete strict observation, including omitted cards, plus runtime `{status,current_card_id}`. This unchanged identity/version/runtime commitment contains no title bytes and remains version-sensitive. Separately, the composer-verifiable `contentSha256` hashes the actual final JSON bytes; callers supply neither hash.
 
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
-`text` and `model_repair` are direct primary-and-summarizer content; a non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
+`text`, `model_repair` and `record_prompt` are direct primary-and-summarizer content; a non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
 
 Recognizing `model_recovered` as settlement requires the exact canonical notice, including `MODEL_RECOVERY_NOTICE_TEXT`. Primary composition renders the newest notice from the uncovered rows or the inherited `latestRecovery` slot as a synthetic system warning. Refine receives the same warning and source ID when the selected notice is newly covered, not on every fold that inherits the slot. The warning describes an earlier interruption and uncertain effects, not necessarily the immediately preceding activation. A later normal completion does not clear it.
 

@@ -5,9 +5,14 @@ import { join } from 'node:path';
 
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
+import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
+import { responsesInputFromProviderConversation } from '../../src/agents/llm-openai-responses-mapper.js';
 import { LocalExactAdmissionError, localAdmissionFailureReason, projectAdmissionDiagnostics } from '../../src/contracts/index.js';
 import { prepareCompaction } from '../../src/runtime/actors/compaction/compactor.js';
 import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
+import { appendActivationMarker, providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
+import { bootstrapContextSupplier } from '../../src/runtime/records/bootstrap-context.js';
+import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import type { ContextBlock } from '../../src/contracts/index.js';
 import { agentMessageSchema, canonicalJson } from '../../src/schemas/index.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
@@ -17,11 +22,13 @@ import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
 import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../helpers/invocation-provider-fixture.js';
-import { initProjectTree } from '../helpers/canonical-project.js';
+import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { publishThreeGenerationCompactedConversation } from '../helpers/compacted-conversation-fixture.js';
+import { responsesBundle } from '../helpers/responses-producer-fixture.js';
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { projectProviderExchange } from '../../src/agents/provider-exchange-outbound.js';
 import { scriptedResponses } from '../helpers/scripted-responses.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const A: Candidate = { provider: 'cand-a', account: null, model: 'model-a' };
 const B: Candidate = { provider: 'cand-b', account: null, model: 'model-b' };
@@ -60,13 +67,133 @@ function message(id: string, content: string) {
   return agentMessageSchema.parse({ id, session_id: SESSION, role: 'user', kind: 'text', content, context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, round_id: `r-pre-${'0'.repeat(32)}`, message_index: 0, block_index: 0, timestamp: '2026-08-16T00:00:00.000Z' });
 }
 
-function service(candidates: readonly Candidate[], overrides: Record<string, SaivageConfig['providers'][string]['capabilities']> = {}): InvocationService {
+function temporaryRoot() {
   const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-primary-admission-'));
   roots.push(projectRoot);
+  return projectRoot;
+}
+
+function service(candidates: readonly Candidate[], overrides: Record<string, SaivageConfig['providers'][string]['capabilities']> = {}, projectRoot = temporaryRoot()): InvocationService {
   return new InvocationService({ projectRoot, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry(candidates, overrides), candidateAvailability: new MemoryCandidateAvailability() });
 }
 
 describe('ordinary primary-request local admission', () => {
+  it('replays uncovered Planner record prompts in Responses plans even behind a fitting Codex candidate', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    const root = temporaryRoot();
+    const files = initProjectTree(root);
+    const store = new CardService(root);
+    const node = TEST_WORKFLOWS.cardTypes.get('project')!.states.get('node:plan')!;
+    if (node.kind !== 'node') throw new Error('Missing project plan node.');
+    const brief = 'Accepted "scope"\nα';
+    const initialStatus = 'Draft "first"\nβ';
+    const changedStatus = 'Revised "second"\nγ';
+    store.acceptRecord('project', 'brief.md', brief, { kind: 'agent', agent: 'analyst' });
+    store.openRecord('project', 'status.md');
+    store.editRecord('project', 'status.md', initialStatus);
+    const supplier = bootstrapContextSupplier(store, store.read('project')!, node);
+    appendActivationMarker(files, SESSION, {
+      event: 'activation_open', agent_name: 'planner', card_id: 'project', input_id: randomUUID(),
+      instructions: { kind: 'unavailable', reason: 'not_recorded' },
+    });
+    const svc = service([A, B, C], {
+      [A.provider]: { transportProtocol: 'openai-codex-backend' },
+      [B.provider]: { transportProtocol: 'openai-responses' },
+      [C.provider]: { transportProtocol: 'openai-responses' },
+    }, root);
+
+    function prepare() {
+      const inputId = randomUUID();
+      const prepared = supplier({ inputId, conversation: readConversation(root, SESSION) });
+      if (prepared.rows.length) appendConversationBatch(files, prepared.rows);
+      const conversation = readConversation(root, SESSION);
+      const providerConversation = providerConversationProjection(conversation, prepared.recordBlocks);
+      function admit(chain: Candidate[]) {
+        const admission = svc.preparePrimaryRequestAdmission({ ...request(chain), inputId, providerConversation });
+        if (admission.kind !== 'admitted') throw new Error('Expected local admission.');
+        expect(admission.executionAuthority.admittedCandidateIdentities).toEqual(chain);
+        expect(admission.candidates.map(v => v.candidate)).toEqual(chain);
+        return admission.candidates.map(verdict => {
+          if (verdict.kind !== 'admitted') throw new Error('Expected every candidate to fit.');
+          return verdict.plan.request;
+        });
+      }
+      const codex = admit([A])[0]!;
+      const responses = admit([B])[0]!;
+      const mixed = admit([A, B]);
+      expect(mixed.map(plan => plan.serializedBody)).toEqual([codex.serializedBody, responses.serializedBody]);
+      function decode(plan: typeof responses) {
+        expect(plan.imageCount).toBe(0);
+        expect(plan.requestHash).toBe(createHash('sha256').update(plan.serializedBody).digest('hex'));
+        expect(plan.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(plan.serializedBody, 'utf8') / 4));
+        const body = JSON.parse(plan.serializedBody);
+        expect(body.instructions).toBe('system');
+        return body.input as unknown[];
+      }
+      expect(prepared.recordBlocks).toHaveLength(1);
+      expect(prepared.recordBlocks[0]!.content).toContain(JSON.stringify(brief));
+      const boundary = providerConversation.messages[1]!;
+      expect(boundary).toMatchObject({ kind: 'synthetic_context', origin: 'context_boundary', role: 'system' });
+      const prefix = [text('system', prepared.recordBlocks[0]!.content), text('system', boundary.content)];
+      const input = decode(responses);
+      expect(decode(mixed[1]!)).toEqual(input);
+      const other = decode(admit([C])[0]!);
+      expect(fetch).not.toHaveBeenCalled();
+      return { ...prepared, conversation, prefix, input, other };
+    }
+
+    function text(role: 'system' | 'user', content: string) {
+      return { role, content: [{ type: 'input_text', text: content }] };
+    }
+
+    const first = prepare();
+    expect(first.rows.map(row => row.kind)).toEqual(['record_prompt', 'record_prompt', 'record_observation']);
+    const prompts = first.rows.filter(row => row.kind === 'record_prompt');
+    expect(prompts.map(row => [row.record_prompt!.reason, row.record_observations![0]!.observed.record_name,
+      row.record_observations![0]!.observed.exposure.kind])).toEqual([
+      ['initial', 'brief.md', 'reference_only'], ['initial', 'status.md', 'full_body'],
+    ]);
+    expect(prompts[1]!.content).toContain(JSON.stringify(initialStatus));
+    const users = prompts.map(row => text('user', row.content));
+    expect(first.input).toEqual([...first.prefix, ...users]);
+    expect(first.other).toEqual(first.input);
+    const observation = first.rows[2]!;
+    expect(() => responsesInputFromProviderConversation(
+      { sourceSessionId: SESSION, messages: [observation] }, responsesProducerAccountId(B),
+    )).toThrow(/Unsupported Responses replay row kind 'record_observation'/);
+
+    const source = randomUUID();
+    const result = '{"success":true,"data":"tool-result"}';
+    const bundle = responsesBundle(SESSION, source, B, result);
+    appendConversationBatch(files, bundle);
+    const native: Record<string, unknown>[] = JSON.parse(bundle[0]!.content).output;
+    const portable = native.filter(item => !(item.type === 'reasoning' && Object.hasOwn(item, 'encrypted_content')));
+    expect(portable).toHaveLength(native.length - 1);
+    const output = { type: 'function_call_output', call_id: `call-${source}`, output: result };
+    const unchanged = prepare();
+    expect(unchanged.rows).toEqual([]);
+    expect(unchanged.input).toEqual([...unchanged.prefix, ...users, ...native, output]);
+    expect(unchanged.other).toEqual([...unchanged.prefix, ...users, ...portable, output]);
+
+    store.editRecord('project', 'status.md', changedStatus);
+    const changed = prepare();
+    expect(changed.rows).toMatchObject([{
+      kind: 'record_prompt', record_prompt: { reason: 'changed' },
+      record_observations: [{ observed: { record_name: 'status.md', exposure: { kind: 'full_body' } } }],
+    }]);
+    const update = changed.rows[0]!.content;
+    expect(update).toContain(JSON.stringify(changedStatus));
+    expect(changed.input).toEqual([...changed.prefix, ...users, ...native, output, text('user', update)]);
+    expect(changed.other).toEqual([...changed.prefix, ...users, ...portable, output, text('user', update)]);
+
+    await publishThreeGenerationCompactedConversation(root);
+    const covered = prepare();
+    expect(covered.conversation.effectiveCompactedHistory).not.toBeNull();
+    expect(covered.conversation.sourceRows.some(row => row.kind === 'record_prompt')).toBe(false);
+    expect(covered.rows).toEqual([]);
+    for (const item of [...users, text('user', update)]) expect(covered.input).not.toContainEqual(item);
+  });
+
   it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)('measures, admits and sends exact %s Responses bytes', async reasoningEffort => {
     const expected = `{"include":["reasoning.encrypted_content"],"input":[],"instructions":"system","max_output_tokens":2000,"model":"model-a","reasoning":{"effort":"${reasoningEffort}"},"store":false,"stream":false}`;
     const hash = createHash('sha256').update(expected).digest('hex');

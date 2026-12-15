@@ -244,14 +244,14 @@ models:
 ```
 
 This illustrates request settings, not a working bundled workflow or an
-end-to-end model qualification. The Responses mapper rejects `record_prompt`
-rows. A synthetic card turn without optional `record_prompts` does not establish
-support for turns that include them.
+end-to-end model qualification. With an explicit `reasoning_effort` override,
+every candidate on that route must use `openai-responses`. A mixed transport
+chain on that route blocks startup.
 
 Before opting in, qualify **every** serving account, model and endpoint,
 including equivalents and fallbacks, for the chosen level with the actual
-tools and output limit. A mixed transport chain blocks startup. Higher effort
-can cost more, take longer and leave less of `max_tokens` for visible output;
+tools and output limit. Higher effort can cost more, take longer and leave
+less of `max_tokens` for visible output;
 Saivage reserves no extra tokens. Check the summary candidate independently.
 
 For an authorized change, reconcile just the intended routes in the selected

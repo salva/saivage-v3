@@ -470,12 +470,6 @@ describe('current runtime composition', () => {
     config.oversight.interval_seconds = 1;
     const responses = protocol !== 'chat';
     if (responses) {
-      // Responses does not encode record_prompt rows. Keep bootstrap context and
-      // the real tool round trips, without optional record prompts on this path.
-      for (const type of ['project', 'goal', 'code']) {
-        for (const node of Object.values(config.card_types[type]!.workflow.nodes))
-          delete node.record_prompts;
-      }
       config.providers.test!.baseUrl = 'https://scripted.invalid';
       config.providers.test!.capabilities!.transportProtocol = 'openai-responses';
       config.models.routes.executor!.reasoning_effort = 'high';
@@ -506,6 +500,7 @@ describe('current runtime composition', () => {
     const clock = new DeterministicOversightClock();
     const requests: string[][] = [];
     const efforts: Array<[string, string, string | undefined]> = [];
+    let projectPlannerInput: Array<{ role?: string; content?: Array<{ text?: string }> }> | undefined;
     const nextSkill = new Map<'analyst' | 'executor', number>();
     const skillDeliveries = new Map<'analyst' | 'executor', unknown[]>();
     const freshness = {
@@ -546,6 +541,7 @@ describe('current runtime composition', () => {
       ]);
       const activationTarget =
         !role ? (requests.length === 1 ? goal.id : requests.length === 2 ? leaf.id : null) : null;
+      if (responses && activationTarget === goal.id) projectPlannerInput = body.input;
       if (activationTarget) {
         const call = {
           id: `activate-${activationTarget}`, name: 'activate_card',
@@ -649,6 +645,16 @@ describe('current runtime composition', () => {
         ]),
       );
       const menus = requests;
+      if (responses) {
+        const prompts = readConversation(projectRoot, 'agent:planner:project').physicalRows
+          .filter(row => row.kind === 'record_prompt' && row.record_prompt?.reason === 'initial');
+        expect(prompts.length).toBeGreaterThan(0);
+        const matching = projectPlannerInput?.filter(item => item.role === 'user' &&
+          prompts.some(row => row.content === item.content?.[0]?.text));
+        expect(matching).toEqual(prompts.map(row => ({
+          role: 'user', content: [{ type: 'input_text', text: row.content }],
+        })));
+      }
       if (responses) expect(efforts).toEqual([
         ['planner', 'test-model', 'low'], ['planner', 'test-model', 'low'],
         ...Array(SKILL_EVIDENCE_NAMES.length + 1).fill(['executor', 'test-model', 'high']),
