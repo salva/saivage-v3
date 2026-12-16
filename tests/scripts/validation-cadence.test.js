@@ -608,17 +608,19 @@ describe('validation cadence guard', () => {
     });
 
     const dedicatedMutations = [
-      ['the old dedicated command without the cache flag', TERMINAL_CHILD_COMMAND.replace(' --no-compilation-cache', ''), 'script "test:terminal-child" must be exactly:'],
-      ['a dropped dedicated path', TERMINAL_CHILD_COMMAND.replace(TERMINAL_CHILD_PATH, ''), 'positively own exactly'],
-      ['a broadened dedicated path', TERMINAL_CHILD_COMMAND.replace(TERMINAL_CHILD_PATH, 'tests/boot/'), 'positively own exactly'],
-      ['a dropped --runTestsByPath owner', TERMINAL_CHILD_COMMAND.replace('--runTestsByPath ', ''), 'through --runTestsByPath'],
-      ['a dropped --runInBand serialization flag', TERMINAL_CHILD_COMMAND.replace('--runInBand ', ''), 'serialize its exact suite'],
-      ['a dropped Playwright/E2E ignore override', TERMINAL_CHILD_COMMAND.replace(" --testPathIgnorePatterns='<rootDir>/tests/(playwright|e2e)/'", ''), 'override testPathIgnorePatterns'],
-      ['a permissive no-tests flag', `${TERMINAL_CHILD_COMMAND} --passWithNoTests`, 'dedicated owner must fail'],
+      ['a missing terminal-child script', undefined],
+      ['the old dedicated command without the cache flag', TERMINAL_CHILD_COMMAND.replace(' --no-compilation-cache', '')],
+      ['a dropped dedicated path', TERMINAL_CHILD_COMMAND.replace(TERMINAL_CHILD_PATH, '')],
+      ['a broadened dedicated path', TERMINAL_CHILD_COMMAND.replace(TERMINAL_CHILD_PATH, 'tests/boot/')],
+      ['a dropped --runTestsByPath owner', TERMINAL_CHILD_COMMAND.replace('--runTestsByPath ', '')],
+      ['a dropped --runInBand serialization flag', TERMINAL_CHILD_COMMAND.replace('--runInBand ', '')],
+      ['a dropped Playwright/E2E ignore override', TERMINAL_CHILD_COMMAND.replace(" --testPathIgnorePatterns='<rootDir>/tests/(playwright|e2e)/'", '')],
+      ['a permissive no-tests flag', `${TERMINAL_CHILD_COMMAND} --passWithNoTests`],
+      ['a repeated dedicated path', `${TERMINAL_CHILD_COMMAND} ${TERMINAL_CHILD_PATH}`],
     ];
 
-    it.each(dedicatedMutations)('rejects %s', (_label, command, expected) => {
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:terminal-child': command } }), expected);
+    it.each(dedicatedMutations)('rejects %s', (_label, command) => {
+      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:terminal-child': command } }), 'script "test:terminal-child" must be exactly:');
     });
 
     const compositionMutations = [
@@ -641,21 +643,18 @@ describe('validation cadence guard', () => {
       expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, test } }), 'must compose exactly');
     });
 
-    it('rejects the old ordinary Jest command without the cache flag', () => {
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:parallel': 'NODE_OPTIONS=--experimental-vm-modules jest' } }), 'script "test:parallel" must be exactly the ordinary parallel Jest command');
-    });
-
-    it('rejects serialization of the ordinary Jest phase', () => {
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:parallel': `${PACKAGE_SCRIPTS['test:parallel']} --runInBand` } }), 'must retain Jest default worker parallelism');
-    });
-
-    it('rejects positive terminal-child selection by the ordinary Jest phase', () => {
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:parallel': `${PACKAGE_SCRIPTS['test:parallel']} ${TERMINAL_CHILD_PATH}` } }), 'must not positively select');
+    it.each([
+      ['a missing test:parallel script', undefined],
+      ['the old ordinary Jest command without the cache flag', 'NODE_OPTIONS=--experimental-vm-modules jest'],
+      ['serialization of the ordinary Jest phase', `${PACKAGE_SCRIPTS['test:parallel']} --runInBand`],
+      ['positive terminal-child selection by the ordinary Jest phase', `${PACKAGE_SCRIPTS['test:parallel']} ${TERMINAL_CHILD_PATH}`],
+      ['positive redaction selection by the ordinary Jest phase', `${PACKAGE_SCRIPTS['test:parallel']} ${REDACTION_PROGRESS_PATH}`],
+    ])('rejects %s', (_label, command) => {
+      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:parallel': command } }), 'script "test:parallel" must be exactly the ordinary parallel Jest command');
     });
 
     it('rejects a second positive package owner for the terminal-child path', () => {
       expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:terminal-child-alias': TERMINAL_CHILD_COMMAND } }), 'exactly one positive package owner');
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:terminal-child': `${TERMINAL_CHILD_COMMAND} ${TERMINAL_CHILD_PATH}` } }), 'exactly one positive package owner');
     });
 
     it('rejects release invoking a backend Jest subphase independently', () => {
@@ -683,6 +682,7 @@ describe('validation cadence guard', () => {
     });
 
     it.each([
+      undefined,
       REDACTION_PROGRESS_COMMAND.replace(' --no-compilation-cache', ''),
       REDACTION_PROGRESS_COMMAND.replace(REDACTION_PROGRESS_PATH, ''),
       REDACTION_PROGRESS_COMMAND.replace(REDACTION_PROGRESS_PATH, 'tests/utils/'),
@@ -695,9 +695,8 @@ describe('validation cadence guard', () => {
       expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:redaction-progress': command } }), 'script "test:redaction-progress" must be exactly:');
     });
 
-    it('rejects duplicate redaction owners and positive ordinary selection', () => {
+    it('rejects duplicate redaction owners', () => {
       expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, alias: REDACTION_PROGRESS_COMMAND } }), 'exactly one positive package owner');
-      expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'test:parallel': `${PACKAGE_SCRIPTS['test:parallel']} ${REDACTION_PROGRESS_PATH}` } }), 'must not positively select');
     });
 
     it.each([

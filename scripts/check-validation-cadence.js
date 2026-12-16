@@ -970,39 +970,17 @@ function validateTerminalChildJestContract({ root, pkg, scripts }) {
   if (scripts['test:parallel'] !== PARALLEL_TEST_COMMAND) {
     failures.push(`package.json script "test:parallel" must be exactly the ordinary parallel Jest command ${PARALLEL_TEST_COMMAND}, but is currently: ${scripts['test:parallel'] ?? '<missing>'}`);
   }
-  if ((scripts['test:parallel'] ?? '').includes('--runInBand')) {
-    failures.push('package.json script "test:parallel" must retain Jest default worker parallelism and must not use --runInBand');
-  }
   for (const [name, testPath, expectedCommand] of [
     ['test:terminal-child', TERMINAL_CHILD_TEST_PATH, TERMINAL_CHILD_TEST_COMMAND],
     ['test:redaction-progress', REDACTION_PROGRESS_TEST_PATH, REDACTION_PROGRESS_TEST_COMMAND],
   ]) {
-    if ((scripts['test:parallel'] ?? '').includes(testPath)) {
-      failures.push(`package.json script "test:parallel" must not positively select ${testPath}`);
-    }
     const command = scripts[name] ?? '';
     checked.push(`package.json exact serial ${name.slice(5)} Jest owner`);
-    if (!command.includes(`--runTestsByPath ${testPath}`)) {
-      failures.push(`package.json script "${name}" must positively own exactly ${testPath} through --runTestsByPath`);
-    }
-    if (!command.includes('--runInBand')) {
-      failures.push(`package.json script "${name}" must serialize its exact suite with --runInBand`);
-    }
-    if (!command.includes("--testPathIgnorePatterns='<rootDir>/tests/(playwright|e2e)/'")) {
-      failures.push(`package.json script "${name}" must override testPathIgnorePatterns with exactly the Playwright/E2E directory exclusion`);
-    }
-    if (commandUsesPassWithNoTests(command)) {
-      failures.push(`package.json script ${name} must not use ${PASS_WITH_NO_TESTS_FLAG}; the dedicated owner must fail when its exact test is absent`);
-    }
     if (command !== expectedCommand) {
       failures.push(`package.json script "${name}" must be exactly: ${expectedCommand}`);
     }
-    const positiveOwners = Object.entries(scripts)
-      .filter(([, value]) => value.includes(testPath))
-      .map(([owner]) => owner);
-    const dedicatedPathOccurrences = command.split(testPath).length - 1;
-    if (JSON.stringify(positiveOwners) !== JSON.stringify([name]) || dedicatedPathOccurrences !== 1) {
-      failures.push(`package.json must have exactly one positive package owner for the ${name.slice(5)} path: ${name} with one exact path occurrence`);
+    if (Object.entries(scripts).some(([owner, value]) => owner !== name && value.includes(testPath))) {
+      failures.push(`package.json must have exactly one positive package owner for the ${name.slice(5)} path: ${name}`);
     }
   }
 
