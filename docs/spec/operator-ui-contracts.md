@@ -160,7 +160,9 @@ boundaries. Tab/Shift-Tab stay in Dialog; native arrow/Page scrolling is not ima
 navigation. Escape or Close returns focus to the inspect action without jumping.
 The underlying single conversation owner retains history, expanded details and
 scroll/follow policy, with arrival-driven scrolling suppressed while open and no
-close-time catch-up jump. Narrow/wide layouts keep controls onscreen.
+close-time catch-up jump. The next update uses the pane's position immediately
+before that update, not its position when the dialog opened. Narrow/wide layouts
+keep controls onscreen.
 
 Binary fetches use the existing bearer-header authority, never token URLs or direct
 API image elements. Loading, unauthorized/forbidden, unavailable and decode failure
@@ -999,16 +1001,28 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   Node-looking prose is not interpreted as current compiled authority. Diagnostics,
   refusals, activation entries and tool statuses remain visible. Exact entry targeting
   reveals the needed disclosure and focuses/highlights its original anchor.
-- The inspector has no Expand all, Collapse all or Pause auto-scroll controls; Analyst
-  controls remain. `useAgentTimeline` is the sole accepted-arrival following owner, not
-  the Analyst frame callback. Scroll-away pauses implicit bottom following; inspector
-  **Jump to latest** resumes current following. Analyst Jump clears unseen count and
-  moves once without unchecking explicit Pause; later arrivals follow only when pinned
-  and Pause is off. Counts track source-entry arrivals, not combined visual row count.
-  History/entry targeting never auto-follows.
-  Disclosure changes do not force a bottom jump. Same accepted identity refresh
-  preserves disclosures; session/segment identity replacement (even at the same ordinal)
-  or leaving resets them. No cross-visit viewing state is retained.
+- Analyst Chat and **System → Agent sessions → Conversation** open at the bottom
+  after the first accepted current segment renders. For later appends or changes
+  to the last entry, follow only if the pane was at the bottom **before** rendering
+  the update (`scrollHeight - clientHeight - scrollTop <= 1` CSS pixel for rounding).
+  Otherwise leave positioning to the browser. A hidden pane retains its last measured
+  state; defer an eligible scroll until the pane has measurable layout.
+- Scrolling away stops following. Scrolling back to the bottom or choosing
+  **Jump to latest** clears the pane's count and resumes following. While not
+  following, count only increases in source-entry count within the same selection.
+  A result paired with an earlier call counts once even without a new visual row.
+  Growth of the last message alone leaves Jump available without adding to the count.
+  Neither pane has a pause checkbox. The inspector has no Expand all or Collapse all.
+- Reloading the same accepted identity preserves disclosures. Neither disclosure
+  changes nor unchanged refreshes force a jump. In these two mounted panes a
+  replacement segment follows only from the old bottom; its baseline is not an
+  arrival. Changing session or accepted segment identity (even at the same ordinal)
+  or leaving resets disclosures and counts. No cross-visit viewing state is retained.
+- In the Cockpit reader, a new untargeted current selection starts at the bottom.
+  Explicit segment and invalid selections never auto-follow. A current entry target,
+  even pending or missing, takes precedence over following even at the bottom.
+  Only **Jump to latest** releases that target for the current selection, without
+  rewriting the URL. Changing the target or selection reapplies navigation rules.
 
 - Current REST responses and cursors carry `segment_id` (immutable entry UUID) and
   displayed `segment_version`; incremental queries require both plus `since`.

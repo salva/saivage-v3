@@ -234,17 +234,25 @@ describe('AnalystChatPanel', () => {
     wrapper.unmount();
   });
 
-  it.each([false, true])('does not bypass arrival following after an accepted frame (Pause=%s)', async (paused) => {
+  it('starts at accepted history, preserves the reader on frames and resets disclosures on replacement', async () => {
     let callback!: (frame: ConversationInvalidation) => Promise<void>;
-    live.openConversation.mockImplementation((_id, value) => { callback = value; void callback(null); return live.closeConversation; });
+    live.openConversation.mockImplementation((_id, value) => { callback = value; return live.closeConversation; });
     api.getAgentConversation.mockResolvedValueOnce({ session_id: analystSessionId, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null, entries: entries.slice(0, 2), cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: entries[1].id } });
     const wrapper = mountPanel();
     await flushPromises();
     const owner = wrapper.get('.chat-scroll-area');
-    Object.defineProperties(owner.element, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { configurable: true, value: 300 } });
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    let top = 0;
+    Object.defineProperties(owner.element, {
+      scrollHeight: { get: () => wrapper.find('.tool-chip').exists() ? 2000 : 300 },
+      clientHeight: { value: 300 },
+      scrollTop: { get: () => top, set: (value: number) => { top = Math.min(value, 1700); } },
+    });
+    await callback(null);
+    await flushPromises();
+    expect(top).toBe(1700);
     (owner.element as HTMLElement).scrollTop = 200;
     await owner.trigger('scroll');
-    if (paused) await wrapper.get('input[type="checkbox"]').setValue(true);
     await wrapper.get('.tool-chip-toggle').trigger('click');
     api.getAgentConversation.mockResolvedValueOnce({ session_id: analystSessionId, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null, entries: [entries[2]], cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: entries[2].id } });
     await callback({ t: 'invalidate', resource: 'conversation', id: analystSessionId, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, visible_message_id: entries[2].id });
@@ -253,11 +261,47 @@ describe('AnalystChatPanel', () => {
     expect(wrapper.findAll('.tool-chip')).toHaveLength(1);
     expect(wrapper.get('.tool-chip-toggle').attributes('aria-expanded')).toBe('true');
     expect(wrapper.get('.jump-to-latest').text()).toContain('1 new');
-    expect((wrapper.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(paused);
+    const replacement = '22222222-2222-4222-8222-222222222222';
+    const frame = { t: 'invalidate', resource: 'conversation', id: analystSessionId, segment_id: replacement, segment_version: 1, visible_message_id: entries[2].id } as const;
+    api.getAgentConversation.mockRejectedValueOnce(new Error('Refresh failed'));
+    await expect(callback({ ...frame, segment_id: '11111111-1111-4111-8111-111111111111', visible_message_id: 'later' })).rejects.toThrow('Refresh failed');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Refresh failed');
+    expect(wrapper.get('.chat-scroll-area').element).toBe(owner.element);
+    expect(top).toBe(200);
+    api.getAgentConversation.mockResolvedValueOnce({ session_id: analystSessionId, segment_id: replacement, segment_version: 1, segment_context: null, entries, cursor: { segment_id: replacement, segment_version: 1, message_id: entries[2].id } });
+    await callback(frame);
+    await flushPromises();
+    expect(top).toBe(200);
+    expect(wrapper.get('.tool-chip-toggle').attributes('aria-expanded')).toBe('false');
+    expect(wrapper.get('.jump-to-latest').text()).toBe('Jump to latest');
     await wrapper.get('.jump-to-latest').trigger('click');
     await nextTick();
-    expect((owner.element as HTMLElement).scrollTop).toBe(2000);
-    expect((wrapper.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(paused);
+    expect(top).toBe(1700);
+    wrapper.unmount();
+    top = 80;
+    await callback(null);
+    await flushPromises();
+    expect(top).toBe(80);
+  });
+
+  it('counts an optimistic send once through its accepted equal-length reconciliation', async () => {
+    const wrapper = mountPanel();
+    await flushPromises();
+    const owner = wrapper.get('.chat-scroll-area');
+    Object.defineProperties(owner.element, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    (owner.element as HTMLElement).scrollTop = 590;
+    await owner.trigger('scroll');
+    const segment_id = '11111111-1111-4111-8111-111111111111';
+    const accepted = { ...entries[0], id: 'confirmed', role: 'user', round_id: 'r-user-00000000000000000000000000000002', content: 'confirm me' };
+    api.getAgentConversation.mockResolvedValueOnce({ session_id: analystSessionId, segment_id, segment_version: 1, segment_context: null, entries: [accepted], cursor: { segment_id, segment_version: 1, message_id: accepted.id } });
+    await wrapper.get('textarea').setValue(accepted.content);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('[data-entry-id="confirmed"]').text()).toContain(accepted.content);
+    expect(wrapper.find('[data-entry-id*="optimistic"]').exists()).toBe(false);
+    expect(wrapper.get('.jump-to-latest').text()).toContain('1 new');
+    expect((owner.element as HTMLElement).scrollTop).toBe(590);
     wrapper.unmount();
   });
 

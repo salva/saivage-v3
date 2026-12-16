@@ -1,56 +1,70 @@
-import { computed, nextTick, ref, watch, type Ref, type InjectionKey } from 'vue';
+import { computed, nextTick, onScopeDispose, ref, watch, type Ref, type InjectionKey } from 'vue';
 import type { AgentConversationEntry } from '../api/types';
 import { entriesToTimeline } from '../utils/agent-timeline';
 export const revealConversationEntry: InjectionKey<(id: string, scroll?: boolean) => Promise<boolean>> = Symbol('revealConversationEntry');
 
-export function useAgentTimeline(entries: Ref<readonly AgentConversationEntry[]>) {
+export function useAgentTimeline(
+  entries: Ref<readonly AgentConversationEntry[]>,
+  identity: Ref<string | null>,
+  navigationOwnsPosition: () => boolean = () => false,
+) {
   const expandedIds = ref(new Set<string>());
   const scrollAreaRef = ref<HTMLElement | null>(null);
   const pinnedToLatest = ref(true);
   const unseenCount = ref(0);
-  const autoScrollPaused = ref(false);
   const inspectingImage = ref(false);
   const timeline = computed(() => entriesToTimeline(entries.value));
-  const STICK_TO_LATEST_THRESHOLD_PX = 64;
+  let pending: (() => void) | undefined;
 
-  function isNearLatest(el: HTMLElement): boolean {
-    return el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_LATEST_THRESHOLD_PX;
+  function atBottom(el: HTMLElement | null): boolean {
+    // A mobile pane with display:none has no position to measure.
+    return el?.clientHeight ? el.scrollHeight - el.clientHeight - el.scrollTop <= 1 : pinnedToLatest.value;
   }
 
-  function scrollToLatest(): void {
-    if (inspectingImage.value) return;
-    const el = scrollAreaRef.value;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
+  function cancelWrite(): void {
+    pending?.();
+    pending = undefined;
   }
+
+  onScopeDispose(cancelWrite);
+  watch(scrollAreaRef, (_, previous) => { if (previous) cancelWrite(); }, { flush: 'sync' });
+  watch([inspectingImage, navigationOwnsPosition], cancelWrite, { flush: 'sync' });
 
   function handleTimelineScroll(): void {
-    if (inspectingImage.value) return;
     const el = scrollAreaRef.value;
-    if (!el) return;
-    pinnedToLatest.value = isNearLatest(el);
+    if (!el?.clientHeight) return;
+    pinnedToLatest.value = atBottom(el);
     if (pinnedToLatest.value) unseenCount.value = 0;
+    else cancelWrite();
   }
 
   async function jumpToLatest(): Promise<void> {
+    cancelWrite();
+    if (inspectingImage.value || navigationOwnsPosition()) return;
     pinnedToLatest.value = true;
     unseenCount.value = 0;
+    let observer: ResizeObserver | undefined;
+    const cancel = () => observer?.disconnect();
+    pending = cancel;
     await nextTick();
-    scrollToLatest();
+    if (pending !== cancel) return;
+    const el = scrollAreaRef.value;
+    if (!el) return cancelWrite();
+    function deliver() {
+      if (pending !== cancel || !el?.clientHeight) return;
+      cancelWrite();
+      el.scrollTop = el.scrollHeight;
+    }
+    if (el.clientHeight) deliver();
+    else if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(deliver);
+      observer.observe(el);
+    } else cancelWrite();
   }
 
   function resetScrollState(): void {
-    pinnedToLatest.value = true;
     unseenCount.value = 0;
-    void nextTick(() => scrollToLatest());
-  }
-
-  function toggleAutoScrollPause(): void {
-    autoScrollPaused.value = !autoScrollPaused.value;
-    if (!autoScrollPaused.value && pinnedToLatest.value) {
-      unseenCount.value = 0;
-      void nextTick(() => scrollToLatest());
-    }
+    void jumpToLatest();
   }
 
   function toggleExpanded(id: string): void {
@@ -73,6 +87,7 @@ export function useAgentTimeline(entries: Ref<readonly AgentConversationEntry[]>
 
   async function revealEntry(id: string, scroll = true): Promise<boolean> {
     if (!entries.value.some(entry => entry.id === id)) return false;
+    if (scroll) cancelWrite();
     for (const round of timeline.value.rounds) {
       const row = round.rows.find(row => row.entry.id === id || row.mate?.id === id);
       if (row && (row.entry.kind === 'tool_call' || row.entry.kind === 'tool_result')) {
@@ -98,14 +113,29 @@ export function useAgentTimeline(entries: Ref<readonly AgentConversationEntry[]>
   }
 
   watch(
-    () => entries.value.length,
-    (volume, previousVolume) => {
-      if (volume <= previousVolume) return;
-      const delta = volume - previousVolume;
-      if (pinnedToLatest.value && !autoScrollPaused.value && !inspectingImage.value) scrollToLatest();
-      else unseenCount.value += delta;
+    [identity, () => entries.value.length, () => entries.value.at(-1)?.id, () => entries.value.at(-1)?.content],
+    ([selection, length], [previous, oldLength]) => {
+      cancelWrite();
+      const replacement = selection !== previous;
+      if (replacement) {
+        collapseAll();
+        unseenCount.value = 0;
+        if (selection === null) return;
+      } else if (length < oldLength) return;
+
+      // Measure before this owner's render. A scroll event may still be queued.
+      pinnedToLatest.value = (replacement && previous === null) || atBottom(scrollAreaRef.value);
+      if (pinnedToLatest.value && !navigationOwnsPosition() && !inspectingImage.value) {
+        void jumpToLatest();
+      } else {
+        if (!replacement) unseenCount.value += length - oldLength;
+        if (pinnedToLatest.value) {
+          // Suppressed growth can leave a gap without producing a scroll event.
+          void nextTick(() => { pinnedToLatest.value = atBottom(scrollAreaRef.value); });
+        }
+      }
     },
-    { flush: 'post' },
+    { flush: 'pre' },
   );
 
   return {
@@ -114,7 +144,6 @@ export function useAgentTimeline(entries: Ref<readonly AgentConversationEntry[]>
     scrollAreaRef,
     pinnedToLatest,
     unseenCount,
-    autoScrollPaused,
     inspectingImage,
     toggleExpanded,
     expandAll,
@@ -122,8 +151,6 @@ export function useAgentTimeline(entries: Ref<readonly AgentConversationEntry[]>
     handleTimelineScroll,
     jumpToLatest,
     resetScrollState,
-    scrollToLatest,
-    toggleAutoScrollPause,
     revealEntry,
   };
 }

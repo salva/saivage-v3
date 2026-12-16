@@ -212,6 +212,70 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     expect(store.selectedConversationSessionId).toBeNull();
   });
 
+  it('binds the conditional scroll owner across initial loading, refresh and replacement only until departure', async () => {
+    const id = 'agent:executor:project';
+    const segment = '11111111-1111-4111-8111-111111111111';
+    const replacement = '22222222-2222-4222-8222-222222222222';
+    const first = { ...call('run_command', { command: 'npm test' }), session_id: id };
+    const second = { ...entry('new', 'text', 'accepted arrival'), session_id: id };
+    const response = (segment_id: string, rows: typeof first[]) => ({
+      session_id: id, segment_id, segment_version: 1, segment_context: null, entries: rows,
+      cursor: { segment_id, segment_version: 1, message_id: rows.at(-1)!.id },
+    });
+    let accept!: (value: unknown) => void;
+    api.getAgentConversation.mockReturnValueOnce(new Promise(resolve => { accept = resolve; }));
+    live.openConversation.mockImplementation(() => vi.fn());
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] });
+    await router.push('/');
+    await router.isReady();
+    const wrapper = mount(DebugAgentDetail, { props: { sessionId: id, kind: 'conversation' }, global: { plugins: [router] } });
+    const frame = live.openConversation.mock.calls[0][1];
+    const loading = frame(null);
+    await nextTick();
+    expect(wrapper.find('.agent-debug-conversation').exists()).toBe(false);
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(1200);
+    const viewport = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200);
+    try {
+      accept(response(segment, [first]));
+      await loading;
+      await flushPromises();
+      const owner = wrapper.get('.agent-debug-conversation');
+      const el = owner.element as HTMLElement;
+      expect(el.scrollTop).toBe(1200);
+      el.scrollTop = 995;
+      await owner.trigger('scroll');
+      await wrapper.get('.tool-chip-toggle').trigger('click');
+      const hint = { t: 'invalidate', resource: 'conversation', id, segment_id: segment, segment_version: 1, visible_message_id: second.id };
+      api.getAgentConversation.mockResolvedValueOnce(response(segment, [second]));
+      await frame(hint);
+      await flushPromises();
+      expect(owner.text()).toContain(second.content);
+      expect(wrapper.get('.agent-debug-jump-latest').text()).toContain('1 new');
+      expect(wrapper.get('.tool-chip-toggle').attributes('aria-expanded')).toBe('true');
+      api.getAgentConversation.mockRejectedValueOnce(new Error('Reload failed'));
+      await wrapper.get('.sv-fetch-btn').trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).toContain('Reload failed');
+      expect(wrapper.get('.agent-debug-conversation').element).toBe(el);
+      expect(el.scrollTop).toBe(995);
+      api.getAgentConversation.mockResolvedValueOnce(response(replacement, [first, second]));
+      await frame({ ...hint, segment_id: replacement });
+      await flushPromises();
+      expect(wrapper.get('.tool-chip-toggle').attributes('aria-expanded')).toBe('false');
+      expect(wrapper.get('.agent-debug-jump-latest').text()).toBe('Jump to latest');
+      expect(el.scrollTop).toBe(995);
+      const jump = wrapper.get('.agent-debug-jump-latest').trigger('click');
+      wrapper.unmount();
+      await jump;
+      await flushPromises();
+      expect(el.scrollTop).toBe(995);
+    } finally {
+      height.mockRestore();
+      viewport.mockRestore();
+    }
+  });
+
   it('owns exchange selection independently and renders accepted empty', async () => {
     const store = useAgentStore();
     const clear = vi.spyOn(store, 'clearLlmExchange');

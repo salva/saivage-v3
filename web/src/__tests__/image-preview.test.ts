@@ -105,20 +105,30 @@ describe('caller-local selected image preview', () => {
     wrapper.unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic');
   });
-  it('preserves follow policy through inspection with no close-time catch-up jump', async () => {
+  it.each([[80, 600], [400, 600], [400, 500]])('does not catch up after inspection (top %i, height %i)', async (top, height) => {
     const scope = effectScope();
     const entries = ref<AgentConversationEntry[]>([]);
-    const controls = scope.run(() => useAgentTimeline(entries))!;
+    const controls = scope.run(() => useAgentTimeline(entries, ref(context.segment_id)))!;
     const area = document.createElement('div');
-    Object.defineProperties(area, { scrollHeight: { value: 500 }, clientHeight: { value: 100 } });
-    area.scrollTop = 80; controls.scrollAreaRef.value = area;
+    let rendered = 500;
+    let position = top;
+    Object.defineProperties(area, {
+      scrollHeight: { get: () => rendered }, clientHeight: { value: 100 },
+      scrollTop: { get: () => position, set: (value: number) => { position = Math.min(value, rendered - 100); } },
+    });
+    controls.scrollAreaRef.value = area;
+    controls.handleTimelineScroll();
     controls.inspectingImage.value = true;
     entries.value = [entry(result)]; await nextTick();
-    expect(area.scrollTop).toBe(80); expect(controls.pinnedToLatest.value).toBe(true); expect(controls.autoScrollPaused.value).toBe(false);
+    rendered = height;
+    expect(area.scrollTop).toBe(top);
+    expect(controls.unseenCount.value).toBe(1);
     controls.inspectingImage.value = false; await nextTick();
-    expect(area.scrollTop).toBe(80);
+    expect(area.scrollTop).toBe(top);
     entries.value = [...entries.value, { ...entry(result), id: 'later:tool-result:call' }]; await nextTick();
-    expect(area.scrollTop).toBe(500); // ordinary next arrival resumes prior follow policy
+    rendered += 200;
+    await nextTick();
+    expect(area.scrollTop).toBe(top === height - 100 ? rendered - 100 : top);
     scope.stop();
   });
   it('pins paired nonadjacent historical result identity and treats branded metadata as optional enrichment', () => {

@@ -2874,6 +2874,11 @@ never inferred success/liveness; disclosures stay in one transcript scroll surfa
 no invented virtualizer or persisted reading-position model. Same selection retains
 ephemeral state; departure resets. Request/Result safe originals are not raw secrets.
 
+`useAgentTimeline` owns following in each mounted conversation pane. It measures
+the pane before Vue patches the transcript and, when following, scrolls only that
+pane after the patch. Data refresh supplies entries, not scroll commands. Cockpit
+navigation takes precedence for explicit segments and entry targets.
+
 Root/web manifests and locks own separate dependencies. Matched Vue core patches
 cover root SFC semantic analysis/docs SSR and web runtime/plugin compilation;
 language-tools/test-utils/devtools have independent compatibility. Static roots derive

@@ -505,6 +505,39 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     wrapper.unmount();
   });
 
+  it('protects a target even at bottom, releases on current Jump and re-arms on a missing retarget', async () => {
+    api.getAgentConversation.mockResolvedValueOnce(response([textEntry('target', 1)]));
+    const { wrapper, callback } = await mountConversation('target');
+    await callback(null);
+    await flushPromises();
+    const owner = wrapper.get('.conv-rounds');
+    const viewport = owner.element as HTMLElement;
+    const arrive = async (n: number) => {
+      const id = `arrival-${n}`;
+      api.getAgentConversation.mockResolvedValueOnce(response([textEntry(id, n)]));
+      await callback({ t: 'invalidate', resource: 'conversation', id: 'agent:planner:project', segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, visible_message_id: id });
+      await flushPromises();
+      expect(wrapper.find(`[data-entry-id="${id}"]`).exists()).toBe(true);
+    };
+    viewport.scrollTop = 800;
+    await owner.trigger('scroll');
+    await arrive(2);
+    expect(viewport.scrollTop).toBe(800);
+    await wrapper.get('.conv-jump-latest').trigger('click');
+    await flushPromises();
+    expect(viewport.scrollTop).toBe(1000);
+    viewport.scrollTop = 800;
+    await arrive(3);
+    expect(viewport.scrollTop).toBe(1000);
+    await wrapper.setProps({ entryId: 'missing' });
+    await flushPromises();
+    viewport.scrollTop = 800;
+    await arrive(4);
+    expect(viewport.scrollTop).toBe(800);
+    expect(wrapper.text()).toContain('requested conversation entry was not found');
+    wrapper.unmount();
+  });
+
   it('shows initial 401 as unavailable but keeps accepted content mounted on refresh 401', async () => {
     const unauthorized = new OperatorApiError('agents.conversation', 401, {
       statusCode: 401,

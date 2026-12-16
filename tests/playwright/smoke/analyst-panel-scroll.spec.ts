@@ -4,6 +4,7 @@ import { installOperatorRestRoutes, publicToolPolicies } from './fixtures/operat
 import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation, waitForRuntimePair } from './fixtures/operator-preview-sync.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { validateProcessToolResult } from '../../../src/contracts/index.js';
+import { expectStableReading, installScrollTranscript, paintedPosition } from './fixtures/conversation-scroll.js';
 
 const syntheticToken = 'synthetic-playwright-token';
 const sessionId = 'agent:analyst:global';
@@ -70,8 +71,29 @@ test('desktop analyst panel keeps the transcript scroll inside the bounded pane'
   expect(pageErrors).toEqual([]);
 });
 
-for (const paused of [false, true]) {
-  test(`Analyst accepted mate frame preserves reading position and expansion, Pause=${paused}`, async ({ page }) => {
+for (const mobile of [false, true]) {
+  test(`Analyst follows from the actual bottom (${mobile ? 'hidden mobile' : 'desktop'})`, async ({ page, baseURL }) => {
+    const failures = observePreviewRequestFailures(page, baseURL!);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    await seedTokenBeforeNavigation(page, syntheticToken);
+    await installOperatorWebSocketShim(page);
+    const rest = await installOperatorRestRoutes(page);
+    const exercise = await installScrollTranscript(page, sessionId);
+    await waitForRuntimePair(page, () => page.goto('/dashboard'));
+    const pane = page.locator('#analyst-chat-panel');
+    await exercise(pane, pane.getByTestId('chat-scroll-container'), mobile);
+    expect(rest.unknown).toEqual([]);
+    assertPreviewRequestFailures(failures);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('Analyst accepted mate frame preserves reading position and expansion', async ({ page, baseURL }) => {
+    const failures = observePreviewRequestFailures(page, baseURL!);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({ width: 1440, height: 900 });
     await seedTokenBeforeNavigation(page, syntheticToken);
     await installOperatorWebSocketShim(page);
@@ -97,14 +119,13 @@ for (const paused of [false, true]) {
     const pane = page.getByRole('region', { name: 'Analyst chat' }), owner = pane.getByTestId('chat-scroll-container');
     const tool = pane.locator('.tool-chip');
     await expect(tool).toHaveCount(1);
-    await expect.poll(() => owner.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(65);
+    await expect.poll(() => owner.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
     await tool.locator('.tool-chip-toggle').click();
     await expect(tool).toContainText('FINAL-COMMAND-Z');
     const visible = pane.locator('[data-entry-id="chat-overflow-20"]');
     await visible.scrollIntoViewIfNeeded();
-    await owner.evaluate(el => el.dispatchEvent(new Event('scroll')));
-    if (paused) await pane.getByLabel('Pause auto-scroll').check();
-    const location = await visible.evaluate(el => el.getBoundingClientRect().top);
+    await expect(pane.getByRole('button', { name: /Jump to latest/ })).toBeVisible();
+    const location = await paintedPosition(owner, 'Analyst expanded before mate', 'chat-overflow-20');
     const prior = reads;
     mode = 1;
     await page.evaluate(({ id, segment }) => window.__saivageWsFixture!.emit({ t: 'invalidate', resource: 'conversation', id, segment_id: segment, segment_version: 1, visible_message_id: `${segment}:tool-result:arrival-call` }), { id: sessionId, segment });
@@ -113,18 +134,16 @@ for (const paused of [false, true]) {
     await expect(tool.locator('.tool-chip-toggle')).toHaveAttribute('aria-expanded', 'true');
     await expect(tool).toHaveCount(1);
     await expect(pane.getByRole('button', { name: /Jump to latest/ })).toContainText('1 new');
-    expect(Math.abs(await visible.evaluate(el => el.getBoundingClientRect().top) - location)).toBeLessThan(3);
-    await expect(pane.getByLabel('Pause auto-scroll')).toBeChecked({ checked: paused });
+    expectStableReading(location, await paintedPosition(owner, 'Analyst expanded after mate', location.anchor));
     await pane.getByRole('button', { name: /Jump to latest/ }).click();
-    await expect(pane.getByLabel('Pause auto-scroll')).toBeChecked({ checked: paused });
-    const top = await owner.evaluate(el => el.scrollTop);
+    expect((await paintedPosition(owner, 'Analyst mate Jump')).gap).toBeLessThanOrEqual(1);
     mode = 2;
     await page.evaluate(({ id, segment }) => window.__saivageWsFixture!.emit({ t: 'invalidate', resource: 'conversation', id, segment_id: segment, segment_version: 1, visible_message_id: 'new-arrival-2' }), { id: sessionId, segment });
     await expect(pane.locator('[data-entry-id="new-arrival-2"]')).toHaveCount(1);
-    if (paused) { expect(await owner.evaluate(el => el.scrollTop)).toBe(top); await pane.getByLabel('Pause auto-scroll').uncheck(); }
-    await expect.poll(() => owner.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(65);
+    expect((await paintedPosition(owner, 'Analyst after mate Jump append')).gap).toBeLessThanOrEqual(1);
     await pane.getByLabel('Analyst chat composer').fill('Still usable');
     await expect(pane.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     expect(rest.unknown).toEqual([]);
-  });
-}
+    assertPreviewRequestFailures(failures);
+    expect(errors).toEqual([]);
+});

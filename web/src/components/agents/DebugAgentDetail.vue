@@ -4,14 +4,6 @@
 
     <template v-if="kind === 'conversation'">
       <div class="agent-debug-toolbar">
-        <label class="auto-scroll-pause-toggle">
-          <input
-            type="checkbox"
-            :checked="timelineControls.autoScrollPaused.value"
-            @change="timelineControls.toggleAutoScrollPause()"
-          />
-          Pause auto-scroll
-        </label>
         <button
           class="sv-fetch-btn"
           :disabled="conversationLoading || conversationRefreshing"
@@ -34,7 +26,7 @@
       <RetainedInstructionContext v-else :context="conversationSegmentContext" />
       <div
         v-if="!conversationLoading && !conversationError"
-        ref="timelineControls.scrollAreaRef"
+        ref="scrollAreaRef"
         class="agent-debug-conversation"
         @scroll="timelineControls.handleTimelineScroll"
       >
@@ -139,7 +131,8 @@ const {
   llmExchangeError,
   llmExchangeRefreshError,
 } = storeToRefs(agentStore);
-const timelineControls = useAgentTimeline(entries);
+const timelineControls = useAgentTimeline(entries, conversationSegmentId);
+const { scrollAreaRef } = timelineControls;
 const imageContext = computed(() => conversationSegmentId.value && conversationSegmentVersion.value ? { session_id: props.sessionId, segment_id: conversationSegmentId.value, segment_version: conversationSegmentVersion.value } : undefined);
 const endpointPath = computed(
   () =>
@@ -190,17 +183,6 @@ onUnmounted(() => {
   justify-content: flex-end;
   flex-wrap: wrap;
   margin-bottom: 10px;
-}
-.auto-scroll-pause-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.auto-scroll-pause-toggle input {
-  margin: 0;
 }
 .agent-debug-path {
   margin-bottom: 10px;

@@ -94,8 +94,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
 
     await expect(composer).toBeFocused();
-    await page.keyboard.press('Tab'); // Pause auto-scroll
     await page.keyboard.press('Tab'); // Send
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeFocused();
     await page.keyboard.press('Tab'); // Dismiss
     await expect(dismiss).toBeFocused();
     await page.clock.runFor(8001);

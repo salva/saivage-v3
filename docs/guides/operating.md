@@ -163,9 +163,13 @@ If card context is unavailable, an admitted exact transcript can remain readable
 failed process observation. Its older expand/pause controls are not the current
 inspector contract; a recorded call does not prove present execution.*
 
-Current inspectors have one reading scroll surface. Scroll away to stop following
-arrivals; **Jump to latest** resumes following the current tail. Analyst auto-scroll
-Pause is a separate reader control, not runtime Pause. Matched exchanges are grouped
+In Analyst Chat and **System → Agent sessions → Conversation**, scroll up to read
+earlier messages without being pulled back as new text arrives. Scroll back to the
+bottom or choose **Jump to latest** to clear the new-entry count and follow updates
+again. Neither action changes project execution. Runtime **Pause** is not a reading
+control.
+
+Current inspectors have one reading scroll surface. Matched exchanges are grouped
 at the request position; **Result recorded later** preserves the fact that other
 entries intervened. Expand safe original request/result for full public projected
 values and exact anchors, not private provider wire data.

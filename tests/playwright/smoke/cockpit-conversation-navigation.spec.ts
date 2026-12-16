@@ -109,7 +109,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await expect(inspector.getByText('Pause auto-scroll', { exact: true })).toHaveCount(0);
     if (viewport.width === 390) await page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Analyst', exact: true }).click();
     await expect(page.getByLabel('Analyst chat composer')).toBeEnabled();
-    await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByLabel('Pause auto-scroll')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByLabel('Pause auto-scroll')).toHaveCount(0);
     if (viewport.width === 390) await page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Workspace', exact: true }).click();
     const genesis = inspector.getByTestId('conversation-segment-context');
     await expect(genesis).not.toHaveAttribute('open', '');

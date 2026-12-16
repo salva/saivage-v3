@@ -357,8 +357,10 @@ half anchors; matching requires equal session/source-input/call identity.
 Recorded system text closes at its source position; diagnostic, refusal and activation
 statuses remain visible. A repair instruction is not achieved repair; an interrupted
 activation notice visibly says effects are uncertain, with full targeted inline detail.
-One arrival-following owner respects scroll-away and Analyst Pause; Analyst Jump is
-one-shot and does not clear explicit Pause. Reading/disclosure changes do not force jumps.
+In Analyst Chat and System → Agent sessions → Conversation, follow new content only
+if the reader was at the bottom before it arrived. Scrolling up stops following;
+scrolling back to the bottom or choosing **Jump to latest** resumes it.
+Opening or closing details does not force a jump.
 Retained content is request-assembly basis, not an exact request or private reasoning viewer.
 
 **F13 — Must — Understand tool effects.** Distinguish a tool call, successful result,
@@ -751,8 +753,9 @@ not empty data, and unexpected server errors remain safe opaque errors.
 
 **F45 — Must — Stable inspection.** Preserve accepted content and the operator's reading
 position during unrelated loads and same-resource refresh failures, subject to authoritative
-selection/not-found teardown. Check new transcript entries while reading older entries:
-the operator can pause following and reach newly arrived content without losing their place.
+selection/not-found teardown. While the operator reads earlier entries, new entries
+and additions to the last message must not pull the reader to the bottom. Show how
+many entries arrived; clear the count on either return to the bottom.
 
 **F46 — Must — Accessible operation.** Complete orientation, card/session inspection,
 Analyst submission, and permitted controls with keyboard alone and accessible names,

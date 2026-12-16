@@ -89,17 +89,7 @@
         @keydown="handleComposerKeydown"
       />
       <div class="chat-input-footer">
-        <div class="chat-input-hints">
-          <span class="subtle">Enter to send · Shift+Enter for newline</span>
-          <label class="auto-scroll-pause-toggle">
-            <input
-              type="checkbox"
-              :checked="timelineControls.autoScrollPaused.value"
-              @change="timelineControls.toggleAutoScrollPause()"
-            />
-            Pause auto-scroll
-          </label>
-        </div>
+        <span class="subtle">Enter to send · Shift+Enter for newline</span>
         <button
           type="submit"
           class="chat-send-button"
@@ -149,10 +139,9 @@ const {
 
 const composerRef = ref<HTMLTextAreaElement | null>(null);
 const timelineEntries = computed<AgentConversationEntry[]>(() => messages.value);
-const timelineControls = useAgentTimeline(timelineEntries);
+const timelineControls = useAgentTimeline(timelineEntries, acceptedSegmentId);
 const imageContext = computed(() => activeSessionId.value && acceptedSegmentId.value && acceptedSegmentVersion.value ? { session_id: activeSessionId.value, segment_id: acceptedSegmentId.value, segment_version: acceptedSegmentVersion.value } : undefined);
 provide(revealConversationEntry, timelineControls.revealEntry);
-watch(acceptedSegmentId, () => timelineControls.collapseAll());
 const childrenOnScreen = computed(() =>
   workspaceRoute.view === 'cockpit' && workspaceRoute.entityId
     ? (cards.loadedChildrenFor(workspaceRoute.entityId) ?? [])
@@ -336,26 +325,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-}
-
-.chat-input-hints {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.auto-scroll-pause-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.auto-scroll-pause-toggle input {
-  margin: 0;
 }
 
 .chat-send-button {

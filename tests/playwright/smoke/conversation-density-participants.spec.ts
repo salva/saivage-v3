@@ -3,7 +3,8 @@ import { projectCanonicalConversationRow } from '../../../src/application/read-m
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { STRUCTURAL_ROW_POLICY } from '../../../src/schemas/context-policy.js';
 import { installOperatorRestRoutes, smokeCardId } from './fixtures/operator-rest-fixtures.js';
-import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
+import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
+import { expectStableReading, installScrollTranscript, paintedPosition } from './fixtures/conversation-scroll.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 
 const session = `agent:executor:${smokeCardId}`;
@@ -35,7 +36,10 @@ async function readable(body: Locator) {
   });
 }
 
-test('selected Participants transcript keeps its narrow reading width and native scrolling across arrivals', async ({ page }) => {
+test('selected Participants transcript keeps its narrow reading width and native scrolling across arrivals', async ({ page, baseURL }) => {
+  const failures = observePreviewRequestFailures(page, baseURL!);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 620, height: 1200 });
   await seedTokenBeforeNavigation(page, 'synthetic-participants-density-token');
   await installOperatorWebSocketShim(page, { autoAcknowledge: false });
@@ -93,6 +97,7 @@ test('selected Participants transcript keeps its narrow reading width and native
   })).toEqual({ narrowOverflowingPane: true, stackedFullWidth: true });
 
   await pane.hover();
+  expect((await paintedPosition(pane, 'Participants narrow baseline')).gap).toBeLessThanOrEqual(1);
   const surroundingScroll = () => pane.evaluate(el => {
     const offsets = [scrollX, scrollY];
     for (let parent = el.parentElement; parent; parent = parent.parentElement) offsets.push(parent.scrollTop);
@@ -103,11 +108,13 @@ test('selected Participants transcript keeps its narrow reading width and native
   const startingOffset = await pane.evaluate(el => el.scrollTop);
   const scrollDistance = await earlier.evaluate(el =>
     el.getBoundingClientRect().top - el.closest('.agent-debug-conversation')!.getBoundingClientRect().top - 80);
+  expect(scrollDistance).toBeLessThan(0);
   await page.mouse.wheel(0, scrollDistance);
-  await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(startingOffset);
+  await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeLessThan(startingOffset);
   await expect(earlier).toHaveText('Participant turn 24.');
   await expect.poll(() => readable(earlier)).toBe(true);
   expect(await surroundingScroll()).toEqual(surroundingBefore);
+  const reading = await paintedPosition(pane, 'Participants before narrow append', 'participant-24');
 
   arrived = true;
   await page.evaluate(({ id, segment_id, visible_message_id }) => window.__saivageWsFixture!.emit({
@@ -116,12 +123,37 @@ test('selected Participants transcript keeps its narrow reading width and native
   const latest = pane.locator(`[data-entry-id="${arrival.id}"] .msg-body`);
   await expect(latest).toHaveText(arrival.content);
   expect(incrementalReads).toEqual([baseline.at(-1)!.id]);
+  expectStableReading(reading, await paintedPosition(pane, 'Participants after narrow append', reading.anchor));
   await expect.poll(() => readable(earlier)).toBe(true);
   const remaining = await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
   await page.mouse.wheel(0, remaining);
+  await expect.poll(() => pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  await paintedPosition(pane, 'Participants narrow return', arrival.id);
   await expect.poll(() => readable(latest)).toBe(true);
   expect(await surroundingScroll()).toEqual(surroundingBefore);
   expect(rest.unknown).toEqual([]);
+  assertPreviewRequestFailures(failures);
+  expect(errors).toEqual([]);
+});
+
+test('System selected Conversation follows from the actual bottom', async ({ page, baseURL }) => {
+  const failures = observePreviewRequestFailures(page, baseURL!);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await seedTokenBeforeNavigation(page, 'synthetic-participants-scroll-token');
+  await installOperatorWebSocketShim(page, { autoAcknowledge: false });
+  const rest = await installOperatorRestRoutes(page);
+  const exercise = await installScrollTranscript(page, session);
+  await page.goto('/system?section=participants');
+  await acknowledge(page, 'agents');
+  await page.locator('.agent-debug-session').filter({ hasText: session }).click();
+  await acknowledge(page, 'conversation', session);
+  const detail = page.locator(`.agent-debug-detail[data-session-id="${session}"][data-detail-kind="conversation"]`);
+  await exercise(detail, detail.locator('.agent-debug-conversation'));
+  expect(rest.unknown).toEqual([]);
+  assertPreviewRequestFailures(failures);
+  expect(errors).toEqual([]);
 });
 
 test('Participants reads prepared evidence inline on its own narrow scrollport', async ({ page }) => {

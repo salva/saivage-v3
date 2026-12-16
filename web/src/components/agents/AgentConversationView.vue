@@ -74,7 +74,7 @@
        </template>
        </div>
       <button
-        v-if="!segmentVersion && (!timelineControls.pinnedToLatest.value || timelineControls.unseenCount.value > 0)"
+        v-if="!invalidSegment && !segmentVersion && (!timelineControls.pinnedToLatest.value || timelineControls.unseenCount.value > 0)"
         type="button"
         class="conv-jump-latest"
          @click="jumpToLatest"
@@ -149,7 +149,12 @@ const projection = computed(() => {
   catch (error) { return { markers: [], error: error instanceof Error ? error.message : String(error) }; }
 });
 const displayEntries = computed(() => projection.value.error ? [] : readerEntries.value);
-const timelineControls = useAgentTimeline(displayEntries);
+const targetReleased = ref(false);
+watch([readerIdentity, exactVersion, () => props.entryId, () => props.invalidSegment], () => {
+  targetReleased.value = false;
+}, { flush: 'sync' });
+const timelineControls = useAgentTimeline(displayEntries, readerIdentity, () =>
+  !!props.invalidSegment || exactVersion.value !== null || (props.entryId !== null && !targetReleased.value));
 provide(revealConversationEntry, timelineControls.revealEntry);
 const entryTargetState = ref<'idle' | 'found' | 'missing'>('idle');
 const socketWaitingMessage = computed(() =>
@@ -171,11 +176,10 @@ function setTimelineScrollArea(el: Element | ComponentPublicInstance | null): vo
   timelineControls.scrollAreaRef.value = el instanceof HTMLElement ? el : null;
 }
 function jumpToLatest(): void {
-  timelineControls.autoScrollPaused.value = false;
+  targetReleased.value = true;
   void timelineControls.jumpToLatest();
 }
 watch(readerIdentity, () => {
-  timelineControls.collapseAll();
   if (exactVersion.value === null && props.entryId === null) timelineControls.resetScrollState();
 });
 watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.sessionId, () => props.segmentVersion, () => props.entryId, () => props.invalidSegment], async (_values, _previous, onCleanup) => {
@@ -189,10 +193,9 @@ watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.se
   entryTargetState.value = 'idle';
   await nextTick();
   if (cancelled) return;
-   const found = await timelineControls.revealEntry(entryId, previousTarget !== entryId);
+   const found = await timelineControls.revealEntry(entryId, !targetReleased.value && previousTarget !== entryId);
    if (!cancelled) entryTargetState.value = found ? 'found' : 'missing';
 }, { flush: 'post', immediate: true });
-watch([exactVersion, () => props.entryId], () => { timelineControls.autoScrollPaused.value = exactVersion.value !== null || props.entryId !== null; }, { immediate: true });
 </script>
 <style scoped>
 .conversation-container {

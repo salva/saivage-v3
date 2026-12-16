@@ -1,168 +1,167 @@
-import { describe, expect, it } from 'vitest';
-import { DURABLE_PRIMARY_CONTENT_POLICY } from '../../api/contracts';
-import { nextTick, ref, type Ref } from 'vue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { effectScope, nextTick, ref } from 'vue';
 import { useAgentTimeline } from '../../composables/useAgentTimeline';
-import type { AgentConversationEntry } from '../../api/types';
-import { call, result } from '../tool-presenters/fixtures';
+import { call, entry, result } from '../tool-presenters/fixtures';
 
-const assistantRound = 'r-assistant-00000000000000000000000000000001';
-const assistantRoundTwo = 'r-assistant-00000000000000000000000000000002';
-const userRound = 'r-user-00000000000000000000000000000003';
-
-function textEntry(id: string, round_id = assistantRound): AgentConversationEntry {
-  return {
-    id,
-    session_id: 'agent:analyst:global',
-    role: round_id.startsWith('r-user-') ? 'user' : 'assistant',
-    kind: 'text',
-    content: `message ${id}`,
-    context_policy: DURABLE_PRIMARY_CONTENT_POLICY,
-    round_id,
-    message_index: Number(id.replace(/\D/g, '') || 0),
-    block_index: 0,
-    timestamp: `2026-01-01T00:00:0${Number(id.replace(/\D/g, '') || 0)}.000Z`,
-  } as AgentConversationEntry;
-}
-
-function scrollElement(scrollTop = 0): HTMLElement {
-  return { scrollTop, scrollHeight: 1000, clientHeight: 200 } as HTMLElement;
-}
-
-async function flushScrollWatch(): Promise<void> {
-  await nextTick();
-}
-
-function setup(initialEntries: AgentConversationEntry[] = [textEntry('m1')]) {
-  const entries = ref<readonly AgentConversationEntry[]>(initialEntries);
-  const controls = useAgentTimeline(entries);
-  const el = scrollElement();
+const text = (id: string) => entry(id, 'text', `message ${id}`);
+function setup(initial = [text('1')]) {
+  const entries = ref(initial);
+  const identity = ref<string | null>('selected');
+  const targeted = ref(false);
+  const scope = effectScope();
+  const controls = scope.run(() => useAgentTimeline(entries, identity, () => targeted.value))!;
+  const el = document.createElement('div');
+  const layout = { height: 1000, viewport: 200, top: 800, writes: 0 };
+  Object.defineProperties(el, {
+    clientHeight: { get: () => layout.viewport },
+    scrollHeight: { get: () => layout.height },
+    scrollTop: {
+      get: () => layout.top,
+      set(value: number) {
+        layout.writes++;
+        layout.top = Math.min(value, layout.height - layout.viewport);
+      },
+    },
+  });
   controls.scrollAreaRef.value = el;
-  return { entries, controls, el };
-}
-
-function markScrolledAway(controls: ReturnType<typeof useAgentTimeline>, el: HTMLElement): void {
-  el.scrollTop = 0;
-  controls.handleTimelineScroll();
-  expect(controls.pinnedToLatest.value).toBe(false);
-}
-
-describe('useAgentTimeline auto-scroll trigger', () => {
-  it.each([false, true])('counts source mate arrivals without extra visual rows or losing expansion (Pause=%s)', async (paused) => {
-    const c = call('run_command', { command: 'npm test' });
-    const { entries, controls, el } = setup([c]);
-    controls.toggleExpanded(c.id);
-    markScrolledAway(controls, el);
-    if (paused) controls.toggleAutoScrollPause();
-    entries.value = [c, result('run_command', { status: 'exited', exit_code: 0 })];
+  async function patch(growth = 300) {
+    await nextTick(); // decision taken; supply the rendered size before the queued write
+    layout.height += growth;
     await nextTick();
+  }
+  return { entries, identity, controls, scope, targeted, layout, patch };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('conversation position before render', () => {
+  it('starts on an empty accepted segment and follows its first overflow and pinned replacement', async () => {
+    const { entries, identity, layout, patch, controls } = setup([]);
+    layout.height = layout.viewport;
+    layout.top = 0;
+    entries.value.push(text('1'));
+    await patch();
+    expect(layout.top).toBe(300);
+    identity.value = 'next';
+    entries.value = [text('2'), text('3')];
+    await patch();
+    expect(layout.top).toBe(600);
+    expect(controls.unseenCount.value).toBe(0);
+  });
+
+  it.each([0.75, 1, 2, 20])('uses actual gap %s even with the opposite stale scroll flag', async gap => {
+    const { entries, controls, layout, patch } = setup();
+    layout.top = gap <= 1 ? 0 : 800;
+    controls.handleTimelineScroll();
+    layout.top = 800 - gap;
+    entries.value.push(text('2'));
+    await patch();
+    expect(layout.top).toBe(gap <= 1 ? 1100 : 800 - gap);
+    expect(controls.unseenCount.value).toBe(gap <= 1 ? 0 : 1);
+    expect(controls.pinnedToLatest.value).toBe(gap <= 1);
+  });
+
+  it('batches same and new rounds, ignores equivalent refresh and decrease, resumes manually', async () => {
+    const { entries, controls, layout, patch } = setup();
+    layout.top = 350;
+    entries.value.push(text('2'));
+    entries.value.push(entry('3', 'text', 'new', { round_id: 'r-assistant-00000000000000000000000000000002' }));
+    await patch();
+    expect(controls.unseenCount.value).toBe(2);
+    layout.top = 1100;
+    controls.handleTimelineScroll();
+    expect(controls.unseenCount.value).toBe(0);
+    entries.value = entries.value.map(row => ({ ...row }));
+    await patch(0);
+    entries.value.pop();
+    await patch(0);
+    expect(layout.writes).toBe(0);
+    entries.value.push(text('4'), text('5'));
+    await patch();
+    expect(layout).toMatchObject({ writes: 1, top: 1400 });
+  });
+
+  it('follows same-ID mutation and replacement but never counts chunks or equal-length swaps', async () => {
+    const { entries, controls, layout, patch } = setup();
+    entries.value[0].content += '\nmore';
+    await patch();
+    expect(layout.top).toBe(1100);
+    entries.value = [text('1')];
+    await patch();
+    expect(layout.top).toBe(1400);
+    layout.top = 1397;
+    entries.value[0].content += '\nchunk';
+    await patch();
+    expect(controls.pinnedToLatest.value).toBe(false);
+    entries.value = [text('accepted')];
+    await patch();
+    expect(layout).toMatchObject({ writes: 2, top: 1397 });
+    expect(controls.unseenCount.value).toBe(0);
+  });
+
+  it('counts a paired result once, preserves expansion and follows after explicit Jump', async () => {
+    const c = call('run_command', { command: 'npm test' });
+    const { entries, controls, layout, patch } = setup([c]);
+    controls.toggleExpanded(c.id);
+    layout.top = 50;
+    entries.value.push(result('run_command', { status: 'exited', exit_code: 0 }));
+    await patch();
     expect(controls.timeline.value.rounds.flatMap(round => round.rows)).toHaveLength(1);
     expect(controls.expandedIds.value.has(c.id)).toBe(true);
-    expect(el.scrollTop).toBe(0);
     expect(controls.unseenCount.value).toBe(1);
-    await controls.jumpToLatest();
-    expect(controls.autoScrollPaused.value).toBe(paused);
-    expect(controls.unseenCount.value).toBe(0);
-    el.scrollTop = 700;
-    entries.value = [...entries.value, textEntry('m3')];
-    await nextTick();
-    expect(el.scrollTop).toBe(paused ? 700 : 1000);
-  });
-  it('tail-follows within-round appends without increasing unseen count', async () => {
-    const { entries, controls, el } = setup();
-
-    entries.value = [...entries.value, textEntry('m2', assistantRound)];
-    await flushScrollWatch();
-
-    expect(el.scrollTop).toBe(el.scrollHeight);
-    expect(controls.unseenCount.value).toBe(0);
-  });
-
-  it('routes within-round appends to unseen count when scrolled away', async () => {
-    const { entries, controls, el } = setup();
-    markScrolledAway(controls, el);
-
-    entries.value = [...entries.value, textEntry('m2', assistantRound)];
-    await flushScrollWatch();
-
-    expect(el.scrollTop).toBe(0);
-    expect(controls.unseenCount.value).toBe(1);
-  });
-
-  it('tail-follows and counts unseen content for new rounds', async () => {
-    const tailing = setup();
-    tailing.entries.value = [...tailing.entries.value, textEntry('m2', userRound)];
-    await flushScrollWatch();
-
-    expect(tailing.el.scrollTop).toBe(tailing.el.scrollHeight);
-    expect(tailing.controls.unseenCount.value).toBe(0);
-
-    const away = setup();
-    markScrolledAway(away.controls, away.el);
-    away.entries.value = [...away.entries.value, textEntry('m2', assistantRoundTwo)];
-    await flushScrollWatch();
-
-    expect(away.el.scrollTop).toBe(0);
-    expect(away.controls.unseenCount.value).toBe(1);
-  });
-
-  it('pauses auto-scroll while pinned and resumes according to pinned state', async () => {
-    const { entries, controls, el } = setup();
-
-    controls.toggleAutoScrollPause();
-    expect(controls.autoScrollPaused.value).toBe(true);
-
-    entries.value = [...entries.value, textEntry('m2', assistantRound)];
-    await flushScrollWatch();
-
-    expect(el.scrollTop).toBe(0);
-    expect(controls.unseenCount.value).toBe(1);
-
-    controls.toggleAutoScrollPause();
-    await flushScrollWatch();
-
-    expect(controls.autoScrollPaused.value).toBe(false);
-    expect(controls.unseenCount.value).toBe(0);
-    expect(el.scrollTop).toBe(el.scrollHeight);
-
-    el.scrollTop = 0;
-    markScrolledAway(controls, el);
-    controls.toggleAutoScrollPause();
-    entries.value = [...entries.value, textEntry('m3', assistantRound)];
-    await flushScrollWatch();
-    expect(controls.unseenCount.value).toBe(1);
-
-    el.scrollTop = 0;
-    controls.toggleAutoScrollPause();
-    await flushScrollWatch();
-
-    expect(controls.autoScrollPaused.value).toBe(false);
-    expect(controls.unseenCount.value).toBe(1);
-    expect(el.scrollTop).toBe(0);
-  });
-
-  it('ignores visible volume decreases', async () => {
-    const { entries, controls, el } = setup([textEntry('m1'), textEntry('m2', assistantRound)]);
-
-    entries.value = [textEntry('m1')];
-    await flushScrollWatch();
-
-    expect(el.scrollTop).toBe(0);
-    expect(controls.unseenCount.value).toBe(0);
-  });
-
-  it('retains next-tick scrolling for explicit jump and reset actions', async () => {
-    const jumped = setup();
-    markScrolledAway(jumped.controls, jumped.el);
-    const jump = jumped.controls.jumpToLatest();
-    expect(jumped.el.scrollTop).toBe(0);
+    const jump = controls.jumpToLatest();
+    expect(layout.top).toBe(50);
+    layout.viewport += 30;
     await jump;
-    expect(jumped.el.scrollTop).toBe(jumped.el.scrollHeight);
+    expect(layout.top).toBe(1070);
+    expect(controls.unseenCount.value).toBe(0);
+    entries.value.push(text('3'));
+    await patch();
+    expect(layout.top).toBe(1370);
+  });
 
-    const reset = setup();
-    reset.el.scrollTop = 12;
-    reset.controls.resetScrollState();
-    expect(reset.el.scrollTop).toBe(12);
+  it.each(['scroll', 'navigation', 'inspection', 'detach', 'unmount'])('cancels a queued write on %s', async reason => {
+    const { entries, controls, layout, scope, targeted } = setup();
+    entries.value.push(text('2'));
     await nextTick();
-    expect(reset.el.scrollTop).toBe(reset.el.scrollHeight);
+    layout.height += 200;
+    if (reason === 'scroll') controls.handleTimelineScroll();
+    if (reason === 'navigation') targeted.value = true;
+    if (reason === 'inspection') controls.inspectingImage.value = true;
+    if (reason === 'detach') controls.scrollAreaRef.value = null;
+    if (reason === 'unmount') scope.stop();
+    await nextTick();
+    expect(layout.writes).toBe(0);
+  });
+
+  it('defers a hidden follow once and never promotes a hidden away reader', async () => {
+    let deliver!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { deliver = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const { entries, controls, layout, patch, identity } = setup();
+    layout.viewport = 0;
+    entries.value.push(text('2'));
+    await patch();
+    expect(layout.writes).toBe(0);
+    layout.viewport = 200;
+    deliver();
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(layout.top).toBe(1100);
+    layout.top = 50;
+    controls.handleTimelineScroll();
+    layout.viewport = 0;
+    entries.value.push(text('3'));
+    await patch();
+    expect(controls.unseenCount.value).toBe(1);
+    identity.value = 'replacement';
+    await patch();
+    expect(controls.unseenCount.value).toBe(0);
+    layout.viewport = 200;
+    deliver();
+    expect(layout.writes).toBe(1);
   });
 });
