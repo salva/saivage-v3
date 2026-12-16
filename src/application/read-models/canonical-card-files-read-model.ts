@@ -1,6 +1,6 @@
 import type { WorkspaceFilesListResponse } from '../../contracts/index.js';
 import type { CardService, CanonicalCardFileSlot } from '../../cards/store-api.js';
-import { cardIdSchema, childCardId, MAX_CARD_DEPTH } from '../../schemas/index.js';
+import { childCardId, MAX_CARD_DEPTH } from '../../schemas/index.js';
 import type {
   WorkspaceTextFileContentResult as WorkspaceFileContentResult,
   WorkspaceFilesListResult,
@@ -52,7 +52,6 @@ function parseCanonicalCardPath(path: string): ParsedCardPath | null {
     depth += 1;
     index += 2;
   }
-  if (!cardIdSchema.safeParse(cardId).success) return null;
   if (index === components.length) return { kind: 'namespace', cardId };
   if (index + 1 === components.length && components[index] === 'children')
     return { kind: 'children', cardId };
