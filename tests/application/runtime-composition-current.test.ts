@@ -497,6 +497,8 @@ describe('current runtime composition', () => {
     const runtimeRoot = processRegistry.createContainerScope(processRegistry.rootScope, 'runtime');
     const analystRoot = processRegistry.createContainerScope(processRegistry.rootScope, 'analyst');
     const processRunner = new ProcessRunner(projectRoot, processRegistry, testApplicationFatalPort);
+    const containers = jest.spyOn(processRunner, 'createContainerScope');
+    const directScopes = jest.spyOn(processRunner, 'createDirectScope');
     const clock = new DeterministicOversightClock();
     const requests: string[][] = [];
     const efforts: Array<[string, string, string | undefined]> = [];
@@ -571,7 +573,7 @@ describe('current runtime composition', () => {
       assertWorkGcEntryIdle() {}, assertWorkGcReady() {},
       analystStartup: {
         mode: 'both', host: '127.0.0.1', port: 1, principal: 'fixture',
-        tools: ['list_cards'], token: 'inert-fixture',
+        tools: ['list_cards', 'pause_runtime'], token: 'inert-fixture',
       },
       externalProjectIdentityDigest: 'a'.repeat(64),
       onExternalAnalystOwnerFailure(error) { throw error; },
@@ -598,14 +600,19 @@ describe('current runtime composition', () => {
     let analyst: Promise<unknown> | undefined;
     try {
       await app.runtimeApi.start();
-      const externalBind = binds.mock.calls.findIndex(([context]) =>
-        context.scope === 'global' && context.analystToolContext?.surface === 'mcp');
-      expect(binds.mock.calls[externalBind]?.[0].selectedConfigPath).toBe(configAuthority.path);
-      const externalSurface = binds.mock.results[externalBind]?.value;
-      if (typeof externalSurface !== 'object' || externalSurface === null ||
-          !('tools' in externalSurface) || !(externalSurface.tools instanceof Map))
-        throw new Error('Expected an external Analyst tool surface.');
-      expect(externalSurface.tools.has('skill')).toBe(false);
+      const analystBindings = () => binds.mock.calls.flatMap(([binding]) =>
+        binding.scope === 'global' && binding.analystToolContext
+          ? [{ binding, context: binding.analystToolContext }] : []);
+      expect(analystBindings().map(({ context }) => context.surface)).toEqual(['mcp']);
+      const external = app.externalAnalystOperations!;
+      expect(external.surface.tools.has('skill')).toBe(false);
+      await expect(external.invoke('pause_runtime', {})).resolves.toMatchObject({
+        kind: 'executed',
+        execution: { providerOutcome: { kind: 'failed', data: { runtime_status: 'stopped' } } },
+      });
+      await expect(external.invoke('resume_runtime', {})).resolves.toMatchObject({
+        kind: 'unsupported_tool',
+      });
       clock.advance(10_000);
       expect(requests).toHaveLength(0);
       expect(app.getOversightStatus()).toMatchObject({
@@ -622,6 +629,30 @@ describe('current runtime composition', () => {
       });
       void analyst.catch(() => {});
       await waitUntil(() => skillDeliveries.has('analyst'));
+      const bound = analystBindings();
+      expect(bound.map(({ context }) => context.surface)).toEqual(['mcp', 'web-chat']);
+      const [mcp, chat] = bound;
+      const internalContainer = containers.mock.calls.findIndex(([parent, label]) =>
+        parent === analystRoot && label === 'internal-analyst');
+      const internalRoot = containers.mock.results[internalContainer].value;
+      for (const { binding, context } of bound) {
+        expect(binding.selectedConfigPath).toBe(configAuthority.path);
+        expect(context.interventionReadiness).toBe(app.runtimeApi);
+        expect(typeof context.assertGlobalSourceWrite).toBe('function');
+        expect(binding.assertGlobalSourceWrite).toBe(context.assertGlobalSourceWrite);
+        const parent = context.surface === 'mcp' ? analystRoot : internalRoot;
+        const scope = directScopes.mock.calls.findIndex(([root]) => root === parent);
+        expect(context.qualityProcessParentScope).toBe(parent);
+        expect(context.processScope).toBe(directScopes.mock.results[scope].value);
+        expect(binding.processScope).toBe(context.processScope);
+      }
+      expect(mcp.context.processScope).not.toBe(chat.context.processScope);
+      expect(mcp.context.actor).toBe('external:fixture');
+      expect(mcp.binding.processOwnerId).toBe('external:fixture');
+      expect('sessionId' in mcp.context).toBe(false);
+      expect(chat.context.actor).toBe(workflows.analyst.name);
+      expect(chat.context.sessionId).toBe(app.analystSessionId);
+      expect(chat.binding.processOwnerId).toBe(app.analystSessionId);
       clock.advance(999);
       expect(requests).toHaveLength(4);
       clock.advance(1);
@@ -676,11 +707,13 @@ describe('current runtime composition', () => {
     } finally {
       app.closeRuntimeAdmission();
       app.closeAnalystAdmission();
+      app.externalAnalystOperations!.closeAdmission();
       app.closeOversightAdmission();
       processRunner.closeLaunchAdmission();
       await Promise.all([
         app.cleanupRuntimeForApplicationStop(),
         app.cleanupAnalystForApplicationStop(),
+        app.externalAnalystOperations!.cleanupForApplicationStop(),
         app.cleanupOversightForApplicationStop(),
       ]);
       if (analyst) await expect(analyst).rejects.toBeDefined();

@@ -301,40 +301,14 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     );
     const createInvocationSurface = () => {
       return createAnalystOperationSurface({
-        workflows,
+        ...analystOperationInputs,
         author: { kind: 'agent', agent: workflows.analyst.name },
         allowedTools: analystBinding.toolSet.names,
-        outboundHttp: services.outboundHttp,
-        submitNotification: runtimeApi.submitNotification.bind(runtimeApi),
-        cancelCard: runtimeApi.cancelCard.bind(runtimeApi),
-        currentProcessPosition: (cardId) =>
-          runtimeApi.getActorRuntimeReadModel().cards.find((card) => card.cardId === cardId)
-            ?.processState ?? null,
         context: {
-          assertGlobalSourceWrite: runtimeApi.assertGlobalSourceWrite.bind(runtimeApi),
-          cardTypeVocabulary: workflows.cardTypeVocabulary,
-          projectRoot,
-          configAuthority: services.configAuthority,
-          interventionReadiness: runtimeSupervisor,
-          processRunner,
+          ...analystContextInputs,
           processScope: directScope,
           qualityProcessParentScope: internalAnalystRootScope,
-          store: cardStore,
           sessionId: analystSessionId,
-          runtime: Object.freeze({
-            startProject: runtimeApi.startProject.bind(runtimeApi),
-            pause: runtimeApi.pause.bind(runtimeApi),
-            hasWorkGcMaintenanceHold: runtimeApi.hasWorkGcMaintenanceHold.bind(runtimeApi),
-            resume: runtimeApi.resume.bind(runtimeApi),
-            stopProject: runtimeApi.stopProject.bind(runtimeApi),
-            notifyCard: runtimeApi.notifyCard.bind(runtimeApi),
-            getStatus: runtimeApi.getStatus.bind(runtimeApi),
-          }),
-          mcpToolInvocation: services.mcpToolInvocation,
-          retrieval,
-          restartCapability,
-          eventQueries,
-          captureExecutingLlmSnapshots,
         },
       });
     };
@@ -478,6 +452,38 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     },
   });
 
+  const analystOperationInputs = {
+    workflows,
+    outboundHttp: services.outboundHttp,
+    submitNotification: runtimeApi.submitNotification.bind(runtimeApi),
+    cancelCard: runtimeApi.cancelCard.bind(runtimeApi),
+    currentProcessPosition: (cardId: string) =>
+      runtimeApi.getActorRuntimeReadModel().cards.find((card) => card.cardId === cardId)
+        ?.processState ?? null,
+  };
+  const analystContextInputs = {
+    cardTypeVocabulary: workflows.cardTypeVocabulary,
+    projectRoot,
+    configAuthority: services.configAuthority,
+    interventionReadiness: runtimeSupervisor,
+    processRunner,
+    store: cardStore,
+    mcpToolInvocation: services.mcpToolInvocation,
+    retrieval,
+    restartCapability,
+    eventQueries,
+    captureExecutingLlmSnapshots,
+    assertGlobalSourceWrite: runtimeApi.assertGlobalSourceWrite.bind(runtimeApi),
+    runtime: Object.freeze({
+      startProject: runtimeApi.startProject.bind(runtimeApi),
+      pause: runtimeApi.pause.bind(runtimeApi),
+      hasWorkGcMaintenanceHold: runtimeApi.hasWorkGcMaintenanceHold.bind(runtimeApi),
+      resume: runtimeApi.resume.bind(runtimeApi),
+      stopProject: runtimeApi.stopProject.bind(runtimeApi),
+      notifyCard: runtimeApi.notifyCard.bind(runtimeApi),
+      getStatus: runtimeApi.getStatus.bind(runtimeApi),
+    }),
+  };
   const analystAvailability = Object.freeze({
     mode: services.analystStartup.mode,
     internal_enabled: services.analystStartup.mode !== 'external',
@@ -503,39 +509,13 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
       fatalPort: services.fatalPort,
       onOwnerFailure: services.onExternalAnalystOwnerFailure,
       surface: createAnalystOperationSurface({
-        workflows,
+        ...analystOperationInputs,
         author: { kind: 'external-agent', principal: startup.principal },
         allowedTools: startup.tools,
-        submitNotification: runtimeApi.submitNotification.bind(runtimeApi),
-        cancelCard: runtimeApi.cancelCard.bind(runtimeApi),
-        outboundHttp: services.outboundHttp,
-        currentProcessPosition: (cardId) =>
-          runtimeApi.getActorRuntimeReadModel().cards.find((card) => card.cardId === cardId)
-            ?.processState ?? null,
         context: {
-          cardTypeVocabulary: workflows.cardTypeVocabulary,
-          assertGlobalSourceWrite: runtimeApi.assertGlobalSourceWrite.bind(runtimeApi),
-          projectRoot,
-          configAuthority: services.configAuthority,
-          interventionReadiness: runtimeSupervisor,
-          processRunner,
+          ...analystContextInputs,
           processScope: directScope,
           qualityProcessParentScope: services.analystProcessRootScope,
-          store: cardStore,
-          runtime: {
-            startProject: runtimeApi.startProject.bind(runtimeApi),
-            pause: runtimeApi.pause.bind(runtimeApi),
-            hasWorkGcMaintenanceHold: runtimeApi.hasWorkGcMaintenanceHold.bind(runtimeApi),
-            resume: runtimeApi.resume.bind(runtimeApi),
-            stopProject: runtimeApi.stopProject.bind(runtimeApi),
-            notifyCard: runtimeApi.notifyCard.bind(runtimeApi),
-            getStatus: runtimeApi.getStatus.bind(runtimeApi),
-          },
-          mcpToolInvocation: services.mcpToolInvocation,
-          retrieval,
-          restartCapability,
-          eventQueries,
-          captureExecutingLlmSnapshots,
         },
       }),
     });

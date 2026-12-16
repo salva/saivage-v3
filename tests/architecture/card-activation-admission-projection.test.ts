@@ -35,8 +35,8 @@ describe('card activation admission call graph', () => {
     expect(supervisor).not.toMatch(obsoleteSynchronization);
     expect(composition).not.toContain(obsoleteBinding);
     expect(composition).not.toMatch(obsoleteSynchronization);
-    // Internal and external surfaces both consume the same Supervisor-owned projection.
-    expect(composition.match(/interventionReadiness: runtimeSupervisor/g)).toHaveLength(2);
+    // runtime-composition-current.test.ts checks Supervisor identity at both Analyst bindings.
+    expect(composition.match(/interventionReadiness: runtimeSupervisor/g)).toHaveLength(1);
   });
 
   it('keeps one required actor-built LLM invocation context contract', () => {
