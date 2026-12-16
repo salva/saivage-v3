@@ -31,6 +31,7 @@ describe('runtime-control route request contracts', () => {
   );
   const observedHeaders: Array<Record<string, string | string[] | undefined>> = [];
   let projectRoot: string;
+  let cardStore: CardService;
 
   beforeEach(async () => {
     pause.mockClear();
@@ -42,7 +43,7 @@ describe('runtime-control route request contracts', () => {
     observedHeaders.length = 0;
     projectRoot = mkdtempSync(join(tmpdir(), 'operator-runtime-routes-'));
     initProjectTree(projectRoot);
-    const cardStore = new CardService(projectRoot);
+    cardStore = new CardService(projectRoot);
     fastify = Fastify({ logger: false });
     fastify.addHook('onRequest', (request, _reply, done) => {
       observedHeaders.push(request.headers);
@@ -74,6 +75,82 @@ describe('runtime-control route request contracts', () => {
   afterEach(async () => {
     await fastify.close();
     rmSync(projectRoot, { recursive: true, force: true });
+  });
+
+  const getCardResource = (path: string) => fastify.inject({
+    method: 'GET', url: `/api/cards/${path}`, headers: { authorization: 'Bearer route-token' },
+  });
+
+  it('rejects invalid history and diff numbers before calling either card service method', async () => {
+    const read = jest.spyOn(cardStore, 'readCardVersion');
+    const diff = jest.spyOn(cardStore, 'diffCardVersions');
+    for (const [resource, subject, path] of [
+      ['history/01', 'cards.history.get params', 'version'],
+      ['diff', 'cards.diff query', 'from'],
+      ['diff?from=0', 'cards.diff query', 'from'],
+      ['diff?from=current', 'cards.diff query', 'from'],
+      ['diff?from=1&to=9007199254740992', 'cards.diff query', 'to'],
+    ] as const) {
+      const response = await getCardResource(`project/${resource}`);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({
+        error: 'ValidationError',
+        message: `${subject} did not match the operator API contract`,
+        issues: expect.arrayContaining([{ path, message: expect.any(String) }]),
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(diff).not.toHaveBeenCalled();
+  });
+
+  it('forwards numeric versions and distinguishes the equal historical and current targets', async () => {
+    const read = jest.spyOn(cardStore, 'readCardVersion');
+    const diff = jest.spyOn(cardStore, 'diffCardVersions');
+    const initial = cardStore.getCardDetail('project');
+    if (initial.kind !== 'found') throw new Error('Expected initial project');
+    const history = await getCardResource('project/history/1');
+    expect(history.statusCode).toBe(200);
+    expect(read.mock.calls).toEqual([['project', 1]]);
+    expect(history.json()).toMatchObject({
+      card_id: 'project', version: 1, entry_id: initial.value.artifact.entry_id,
+      artifact: { kind: 'card-version', card: { id: 'project', version_seq: 1 } },
+    });
+    expect(history.json().artifact.card).not.toHaveProperty('pending_notifications');
+
+    const numeric = await getCardResource('project/diff?from=1&to=1');
+    const omitted = await getCardResource('project/diff?from=1');
+    const current = await getCardResource('project/diff?from=1&to=current');
+    expect([numeric.statusCode, omitted.statusCode, current.statusCode]).toEqual([200, 200, 200]);
+    expect(diff.mock.calls).toStrictEqual([
+      ['project', { fromVersion: 1, toVersion: 1 }],
+      ['project', { fromVersion: 1, toVersion: undefined }],
+      ['project', { fromVersion: 1, toVersion: 'current' }],
+    ]);
+    const unchanged = { card_id: 'project', from: 1, diff: [] };
+    expect(numeric.json()).toEqual({ ...unchanged, to: { kind: 'version', version: 1 } });
+    expect(current.json()).toEqual({
+      ...unchanged,
+      to: { kind: 'current', head_id: initial.value.headId, version_seq: 1, history_version: 1 },
+    });
+    expect(omitted.json()).toEqual(current.json());
+  });
+
+  it('checks card existence before reversal and reversal before historical selection', async () => {
+    const missing = await getCardResource('card-a/diff?from=2&to=1');
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'Card not found', cardId: 'card-a' });
+    for (const target of ['1', 'current']) {
+      const reversed = await getCardResource(`project/diff?from=2&to=${target}`);
+      expect(reversed.statusCode).toBe(400);
+      expect(reversed.json()).toEqual({ error: 'Invalid diff pivots', from: 2, to: 1 });
+    }
+    for (const resource of ['history/2', 'diff?from=1&to=2', 'diff?from=2&to=3']) {
+      const absent = await getCardResource(`project/${resource}`);
+      expect(absent.statusCode).toBe(404);
+      expect(absent.json()).toEqual({
+        error: 'historical_version_not_found', resource: 'card', owner_id: 'project', version: 2,
+      });
+    }
   });
 
   const routes: Array<[string, Mock]> = [

@@ -35,7 +35,6 @@ export type {
   OperatorApiOperationId,
   OperatorApiParams,
   OperatorApiQuery,
-  OperatorApiResponse,
   OperatorApiHandlerResult,
   OperatorApiSuccess,
   OperatorRouteContract,

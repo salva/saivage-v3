@@ -29,6 +29,17 @@ function notice() { return { id: randomUUID(), content: 'private mailbox body', 
 const io: ReplacementFileIo = { open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync, rename: renameSync };
 
 describe('card immutable history and pending-only mailbox', () => {
+  it('rejects invalid direct history and diff numbers before reading card files', () => {
+    const { cards, child } = fixture();
+    const onRead = jest.fn();
+    for (const invalid of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => cards.readCardVersion(child.id, invalid, { onRead })).toThrow();
+      expect(() => cards.diffCardVersions(child.id, { fromVersion: invalid }, { onRead })).toThrow();
+      expect(() => cards.diffCardVersions(child.id, { fromVersion: 1, toVersion: invalid }, { onRead })).toThrow();
+    }
+    expect(onRead).not.toHaveBeenCalled();
+  });
+
   it('publishes runtime source facts strictly, retains tombstone provenance and rejects ownership changes', () => {
     const { root, cards, child } = fixture();
     expect(cards.read('project')!.git).toBeNull(); expect(child.git).toBeNull();

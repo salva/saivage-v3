@@ -1,12 +1,11 @@
 import { basename } from 'node:path';
 import type { CardService } from '../../cards/store-api.js';
-import { positiveSafeIntegerSchema, type CardRecord } from '../../schemas/index.js';
+import type { CardRecord } from '../../schemas/index.js';
 import { allowedOperatorCardActions } from '../../cards/status-api.js';
 import type { RuntimeApi } from '../../runtime/runtime-api.js';
 import type {
   OperatorApiHandlerResult,
   OperatorApiQuery,
-  OperatorApiResponse,
   ServerAvailability,
 } from '../../contracts/index.js';
 import {
@@ -44,18 +43,6 @@ function detail(card: CardRecord, headId: string, native: boolean) {
     updated_at: card.updated_at,
     allowedActions: allowedOperatorCardActions(card.lifecycle.status),
   });
-}
-
-function invalidNumberBody(
-  path: 'version' | 'from' | 'to',
-): OperatorApiResponse<'cards.history.get', 400> {
-  const subject = path === 'version' ? 'History version' : `Diff ${path} pivot`;
-  const message = `${subject} must be a positive safe integer`;
-  return {
-    error: 'ValidationError',
-    message,
-    issues: [{ path, message }],
-  };
 }
 
 export class CardsReadModelService {
@@ -298,8 +285,6 @@ export class CardsReadModelService {
   }
 
   getHistoryEntry(id: string, version: number): OperatorApiHandlerResult<'cards.history.get'> {
-    if (!positiveSafeIntegerSchema.safeParse(version).success)
-      return { statusCode: 400, body: invalidNumberBody('version') };
     const result = this.store.readCardVersion(id, version);
     if (result.kind === 'card-not-found')
       return { statusCode: 404, body: { error: 'Card not found', cardId: id } };
@@ -325,18 +310,6 @@ export class CardsReadModelService {
     id: string,
     query: OperatorApiQuery<'cards.diff'>,
   ): OperatorApiHandlerResult<'cards.diff'> {
-    for (const [path, pivot] of [
-      ['from', query.from],
-      ['to', query.to],
-    ] as const) {
-      if (
-        pivot !== undefined &&
-        pivot !== 'current' &&
-        !positiveSafeIntegerSchema.safeParse(pivot).success
-      ) {
-        return { statusCode: 400, body: invalidNumberBody(path) };
-      }
-    }
     const result = this.store.diffCardVersions(id, {
       fromVersion: query.from,
       toVersion: query.to,
