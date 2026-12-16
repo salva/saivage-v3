@@ -193,6 +193,46 @@ describe('WebProvider', () => {
     }
   });
 
+  it.each(['write', 'webfetch', 'neither'] as const)('checks both self record grants without workspace access (mismatch: %s)', async (mismatch) => {
+    const root = mkdtempSync(join(tmpdir(), 'web-record-grants-'));
+    initProjectTree(root);
+    const cards = new CardService(root);
+    const cardId = 'project';
+    const save_as = 'record:///status.md?card=project';
+    const requiredTools = ['write', 'webfetch'];
+    const bindings = recordBindings(cards, cardId);
+    const authority = { anchorCardId: cardId, tools: requiredTools.map((tool) =>
+      resolveRuntimeTool('card', tool, [
+        { kind: 'record', scopes: ['self'], patterns: [tool === mismatch ? 'brief.md' : 'status.md'] },
+      ])) };
+    const admit = jest.spyOn(bindings.recordMutations, 'admit');
+    const mutate = jest.spyOn(bindings.recordMutations, 'mutate');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
+    try {
+      const surface = buildInvocationSurfaceFixture('planner', [bindWeb({
+        ...bindings, authority, projectRoot: root, agentName: 'planner', cardId, store: cards,
+      })]);
+      if (mismatch === 'neither')
+        fetch.mockResolvedValueOnce(new Response('fetched status', { headers: { 'content-type': 'text/plain' } }));
+      const result = await invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', save_as });
+      const request = { path: save_as, operation: 'write', surface: 'card_agent', authority, requiredTools };
+      expect(admit).toHaveBeenCalledWith(expect.objectContaining(request));
+      if (mismatch !== 'neither') {
+        expect(result).toMatchObject({ success: false, data: { code: 'record_mutation_denied', reason: 'writer_not_authorized' } });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(mutate).not.toHaveBeenCalled();
+        return;
+      }
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ ...request, content: 'fetched status' }));
+      expect(result).toMatchObject({ success: true, data: { saved_as: save_as,
+        write: { kind: 'record', data: { state: 'open', card_id: cardId, name: 'status.md' } } } });
+      expect(cards.readRecordCurrent(cardId, 'status.md')).toMatchObject({
+        kind: 'found', value: { projection: { state: 'open', draft: { content: 'fetched status' } } },
+      });
+    } finally { jest.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('freshly denies the actual record write when its card is deleted during a deferred fetch', async () => {
     const root = mkdtempSync(join(tmpdir(), 'web-record-final-admission-')); initProjectTree(root);
     const cards = new CardService(root);
@@ -237,7 +277,9 @@ describe('WebProvider', () => {
     if (condition === 'draft') { cards.openRecord('project', 'brief.md'); cards.editRecord('project', 'brief.md', 'workflow draft'); }
     const before = cards.readRecordCurrent('project', 'brief.md');
     const notify = jest.fn((_id: string, notice: Parameters<CardService['enqueueNotification']>[1]) => ({ ok: true as const, notificationId: notice.id }));
-    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('fetched correction', { status: 200, headers: { 'content-type': 'text/plain' } }));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
+    if (condition === 'accepted')
+      fetchSpy.mockResolvedValueOnce(new Response('fetched correction', { status: 200, headers: { 'content-type': 'text/plain' } }));
     const open = jest.spyOn(cards, 'openRecord'); const edit = jest.spyOn(cards, 'editRecord'); const close = jest.spyOn(cards, 'closeRecord');
     try {
       const analystToolContext = { projectRoot: root, actor: 'analyst', surface: 'web-chat', sessionId: 'agent:analyst:global', store: cards, interventionReadiness: { assertInterventionReady() {} }, analystMutations: testAnalystMutationServices(root, cards, notify) } as never;
@@ -262,7 +304,7 @@ describe('WebProvider', () => {
   it.each(['card', 'analyst'] as const)('rejects invalid %s record saves before network or record mutation', async (owner) => {
     const root = mkdtempSync(join(tmpdir(), 'web-invalid-record-')); initProjectTree(root);
     const cards = new CardService(root); const before = cards.readRecordCurrent('project', 'brief.md');
-    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
     const open = jest.spyOn(cards, 'openRecord'); const edit = jest.spyOn(cards, 'editRecord'); const close = jest.spyOn(cards, 'closeRecord');
     const notify = jest.fn((_id: string, notice: Parameters<CardService['enqueueNotification']>[1]) => ({ ok: true as const, notificationId: notice.id }));
     try {
@@ -334,7 +376,7 @@ describe('WebProvider', () => {
 
   it('rejects multimodal webfetch before fetch while accepting auto and text modes', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-'));
-    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
     try {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
       await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', read_mode: 'multimodal' })).resolves.toMatchObject({ success: false, error: expect.stringContaining('multimodal') });
@@ -474,7 +516,7 @@ describe('WebProvider', () => {
 
   it('returns the exact record preflight failure without fetching or mutating', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-web-provider-denied-'));
-    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
     const write = jest.fn();
     const conflict = { success: false as const, error: 'Record already has an open workflow draft.' as const, data: { code: 'record_open_conflict' as const, card_id: 'project', name: 'brief.md', operation: 'write' as const, current_head: 2 } };
     try {

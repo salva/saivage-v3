@@ -1319,7 +1319,9 @@ No scan, catalog, warning inventory, adoption, or selective repair exists.
 Plain relative, `project:///`, admitted `tmp:///`, admitted `system:///`, and admitted `cardwork:///` destinations use `kind:'workspace_file'` and `data.destination_kind` of `project_relative`, `project_url`, `tmp_url`, `system_url`, and `cardwork_url`, respectively. A record destination uses `kind:'record'` and mutation data containing `revision`, reusable `current_url` and nullable latest `accepted_version_url`, never an immutable draft URL.
 A save rejection is the one top-level failed tool outcome.
 Audited Analyst record Webfetch runs cancellation/readiness, read-only mutation preflight, exactly one HTTP fetch, cancellation/second readiness, then fresh full mutation admission.
-An invalid-target error, tool/glob/lifecycle denial, open conflict, or unavailable canonical parent at Analyst preflight performs no HTTP request; invalid-target audits `error`. Readiness or admission loss after fetch discards fetched bytes and performs no mutation. Card Webfetch retains its scoped write authorization before shared mutation admission; its malformed or historical save targets likewise reject before network, under its existing error boundary.
+An invalid-target error, tool/glob/lifecycle denial, open conflict, or unavailable canonical parent at Analyst preflight performs no HTTP request; invalid-target audits `error`. Readiness or admission loss after fetch discards fetched bytes and performs no mutation.
+
+Card Webfetch bypasses filesystem authorization for `record:///` saves. Before HTTP and again at mutation, the Supervisor checks the bound caller and live node, then shared record mutation admission verifies that both `write` and `webfetch` grant the target card scope and record name. Malformed or historical record targets fail before HTTP as a single failed tool outcome. Cancellation and publication uncertainty propagate rather than becoming tool failures.
 
 ## Card history, membership and publication
 

@@ -7,7 +7,7 @@ import { deferred } from '../../src/runtime/actors/deferred.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { randomUUID } from 'node:crypto';
 import { createObservedCollections } from '../../src/retrieval/observed-collections.js';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -20,7 +20,9 @@ import { initProjectTree, testConfigAuthority } from '../helpers/canonical-proje
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { CardService } from '../../src/cards/card-service.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
+import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
+import { templateConfig } from '../helpers/system-template-config.js';
 import { bindQualityToolExecution } from '../../src/runtime/quality-tool-execution.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
 import { ProcessRunner } from '../../src/runtime/process-runner.js';
@@ -117,12 +119,12 @@ function surfaceFixture(workflows: ReturnType<typeof compileProjectWorkflows>, m
     interruption:{status:'not_requested' as const},
   }));
   const currentProcessPosition = () => null;
-  const bind = (author: OperationAuthor, allowedTools: readonly string[]) => {
+  const bind = (author: OperationAuthor, allowedTools: readonly string[], assertGlobalSourceWrite?: ToolContext['assertGlobalSourceWrite']) => {
     const internal = author.kind === 'agent';
     const sessionId = `agent:${workflows.analyst.name}:global`;
     const ownerId = internal ? sessionId : `external:${author.principal}`;
     const context = {
-      projectRoot, store, configAuthority,
+      projectRoot, store, configAuthority, assertGlobalSourceWrite,
       retrieval:createObservedCollections(projectRoot),
       cardTypeVocabulary:workflows.cardTypeVocabulary,
       interventionReadiness:{assertInterventionReady(){}}, processRunner,
@@ -143,6 +145,36 @@ function surfaceFixture(workflows: ReturnType<typeof compileProjectWorkflows>, m
   };
   return { projectRoot, store, bind, submitNotification, currentProcessPosition };
 }
+
+function nativeGitSurfaceFixture() {
+  const template = resolveSystemTemplate('classic-git');
+  const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
+  return surfaceFixture(compileProjectWorkflows(config, { defaultPromptRoot: template.promptRoot }));
+}
+
+it('requires final source-file admission at Native Git binding for both Analyst authors', () => {
+  const { store, bind } = nativeGitSurfaceFixture();
+  for (const author of [{ kind: 'agent', agent: store.workflows.analyst.name }, externalAuthor] as const) {
+    expect(() => bind(author, ['read'])).toThrow('Native Git global binding requires final source-file admission.');
+  }
+});
+
+it('passes external Webfetch saves to Native Git admission before HTTP or parent creation', async () => {
+  const { projectRoot, bind } = nativeGitSurfaceFixture();
+  const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
+  const rejectWrite = jest.fn((_path: string) => { throw new Error('Source write refused.'); });
+  const { surface } = bind(externalAuthor, ['webfetch', 'write'], rejectWrite);
+  const save_as = 'new-parent/file.txt';
+  const result = await invokeTool(surface, 'webfetch', { url: 'https://93.184.216.34', save_as }, {
+    kind: 'external', principal: externalAuthor.principal, invocationId: randomUUID(), signal: new AbortController().signal,
+  });
+  expect(result).toMatchObject({
+    kind: 'executed', execution: { providerOutcome: { kind: 'failed', error: 'Source write refused.' } },
+  });
+  expect(rejectWrite.mock.calls).toEqual([[join(realpathSync(projectRoot), save_as)]]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(existsSync(join(projectRoot, 'new-parent'))).toBe(false);
+});
 
 function fixture(allowedTools: string[], mcpToolInvocation = unusedMcpToolInvocation, omittedTools: string[] = []) {
   const config = structuredClone(TEST_SAIVAGE_CONFIG);

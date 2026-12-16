@@ -472,7 +472,6 @@ async function webfetchCore(
     if (params.metadata_only && params.save_as)
       return toolFailed('metadata_only cannot be combined with save_as.');
     if (params.save_as) {
-      authorizeWriteProject(ctx, { path: params.save_as });
       if (params.save_as.startsWith('record:///')) {
         if (!ctx.recordMutations || !ctx.authority)
           throw new Error('Card record Webfetch requires bound runtime authority.');
@@ -485,6 +484,8 @@ async function webfetchCore(
           requiredTools: ['write', 'webfetch'],
         });
         if ('kind' in admission) return toolFailed(admission.error, admission.data);
+      } else {
+        authorizeWriteProject(ctx, { path: params.save_as });
       }
     }
     if (params.metadata_only) {

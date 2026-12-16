@@ -23,8 +23,6 @@ export function createAnalystOperationSurface(input: {
   outboundHttp?: OutboundHttpEmitter;
 }) {
   const { workflows, allowedTools } = input;
-  if (workflows.gitPolicy && !input.context.assertGlobalSourceWrite)
-    throw new Error('Native Git global tools require final source-file admission.');
   const selected = workflows.analyst.tools.filter(({ name }) => allowedTools.includes(name));
   if (new Set(allowedTools).size !== allowedTools.length)
     throw new Error('Analyst operation allowlist must contain unique tool names.');

@@ -29,7 +29,6 @@ import {
   processNodeOutcomes, nodeResultSchema, nodeResultToolDefinition, describeNodeResultContract,
 } from '../../../src/runtime/card-process/card-process-config.js';
 import { BoundAgentToolSet } from '../../../src/tools/runtime-tool-catalog.js';
-import { createAnalystOperationSurface } from '../../../src/application/analyst-operation-surface.js';
 import { gitRefNameSchema } from '../../../src/schemas/git-source.js';
 import { gitProvisioningSchema } from '../../../src/schemas/saivage-config.js';
 
@@ -89,14 +88,14 @@ describe('Git workflow policy input and declaration compilation', () => {
     expect(compileGitWorkflowPolicy(config)).not.toBeNull();
     config.agents[config.analyst_agent]!.capabilities.grants.push({tools:['run_command']});
     expect(() => compileGitWorkflowPolicy(config)).toThrow(/unsupported source writer/);
-    const declarations = { ...compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG), gitPolicy: compileGitWorkflowPolicy(configured()) };
-    const tools = declarations.analyst.tools;
+    const tools = compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG).analyst.tools;
     const read = tools.find(tool => tool.name === 'read')!;
     expect(() => new BoundAgentToolSet([{ ...read, providerGroupId: 'global:process' }]).assertNativeGitGlobalEligibility()).toThrow(/exact canonical/);
     expect(() => new BoundAgentToolSet([read]).bind({ scope: 'global', nativeGit: true } as never)).toThrow(/final source-file admission/);
+    expect(() => new BoundAgentToolSet([read]).bind({
+      scope: 'global', nativeGit: true, assertGlobalSourceWrite() {}, analystToolContext: {},
+    } as never)).toThrow(/final source-file admission/);
     expect(() => new BoundAgentToolSet([read]).bind({ scope: 'global', nativeGit: true, assertGlobalSourceWrite() {}, quality: {} } as never)).toThrow(/quality/);
-    for (const author of [{ kind: 'agent', agent: 'analyst' }, { kind: 'external-agent', principal: 'fixture' }])
-      expect(() => createAnalystOperationSurface({ workflows: declarations, author, allowedTools: ['read'], context: {} } as never)).toThrow(/final source-file admission/);
   });
   test('absence and strict explicit OFF retain OFF semantics', () => {
     const config = structuredClone(DEFAULT_SAIVAGE_CONFIG);

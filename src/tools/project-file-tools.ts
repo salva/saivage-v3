@@ -841,12 +841,6 @@ export function authorizeWriteProject(
   ctx: WorkspaceContext,
   params: { path: string; content?: string },
 ): void {
-  if (params.path.startsWith('record:///')) {
-    // Runtime record admission owns this destination, including the Webfetch/write intersection.
-    if (!ctx.recordMutations || !ctx.authority)
-      throw new Error('Record saves require bound runtime authority.');
-    return;
-  }
   if (params.path.startsWith('work:///'))
     throw toolInputError('Webfetch save_as does not support work URLs.');
   assertWorkspaceAuthority(ctx, ['write', 'webfetch']);
