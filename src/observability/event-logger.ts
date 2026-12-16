@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { loggedEventSchema, type LoggedEvent } from '../schemas/index.js';
+import type { LoggedEvent } from '../schemas/index.js';
 import { projectLoggedEvent } from './logged-event-projection.js';
 import { appendAppLogEntry, type AppLogPublicationContext } from '../persistence/index.js';
 
@@ -49,13 +49,11 @@ export function createEventLog(projectRoot: string): EventLog {
         const event = prepareEvent();
         return {
           type: 'event',
-          data: projectLoggedEvent(
-            loggedEventSchema.parse({
-              ...event,
-              id: event.id ?? nextEventId(),
-              timestamp: event.timestamp ?? new Date().toISOString(),
-            }),
-          ),
+          data: projectLoggedEvent({
+            ...event,
+            id: event.id ?? nextEventId(),
+            timestamp: event.timestamp ?? new Date().toISOString(),
+          }),
         };
       },
       context,
