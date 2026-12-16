@@ -193,11 +193,7 @@ export { ViewImageDataSchema, viewImageInputSchema, assertViewImageResult } from
 export type { ViewImageData } from './view-image.js';
 export type { ImageNormalizationFacts } from './image-normalization.js';
 export type { ToolResult, ToolActionOutcome, ToolResultContentBlock } from './tool-result.js';
-export {
-  ANALYST_TURN_BUSY_ERROR,
-  ANALYST_DISABLED_ERROR,
-  ChatToolInvocationSchema,
-} from './operator-api-chats.js';
+export { ANALYST_TURN_BUSY_ERROR, ANALYST_DISABLED_ERROR } from './operator-api-chats.js';
 export type { RestartChatAcknowledgement } from './operator-api-chats.js';
 export {
   parseRecordUrl,

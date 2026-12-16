@@ -860,7 +860,12 @@ describe('Analyst parsed tool invocation', () => {
     expect(response.toolInvocations).toHaveLength(1);
     expect(canonicalJson(response.toolInvocations![0]!.result)).toBe(durable!.content);
     expect(test.list).toHaveBeenCalledTimes(1);
-    await expect(test.session.submit({ userContent: 'RESTART SERVER', workspaceContext: { view: 'cockpit', entityId: 'project', refinement: null } })).resolves.toMatchObject({ restart: { status: 'scheduled' } });
+    const confirmed = await test.session.submit({
+      userContent: 'RESTART SERVER',
+      workspaceContext: { view: 'cockpit', entityId: 'project', refinement: null },
+    });
+    expect(confirmed.restart).toEqual({ status: 'scheduled' });
+    expect(confirmed.toolInvocations).toBeUndefined();
     const markers = readConversation(test.projectRoot, 'agent:analyst:global').physicalRows.filter(row => row.kind === 'activity' && parseActivationOpenPayload(row.content,row.session_id,row.timestamp));
     expect(markers).toHaveLength(2);
     expect(parseActivationOpenPayload(markers[1]!.content,markers[1]!.session_id,markers[1]!.timestamp)?.instructions).toEqual({kind:'not_applicable',reason:'non_model_ingress'});

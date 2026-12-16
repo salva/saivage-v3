@@ -1,7 +1,6 @@
 import { defineOperatorContractHandlers } from './operator-handler-context.js';
 import type { RuntimeApplication } from '../../application/index.js';
 import {
-  ChatToolInvocationSchema,
   ANALYST_TURN_BUSY_ERROR,
   ANALYST_DISABLED_ERROR,
   type RestartCapability,
@@ -63,11 +62,11 @@ export function buildChatOperatorContractHandlers(options: ChatOperatorHandlerOp
               arguments: invocation.params,
               result: invocation.result,
             });
-            return ChatToolInvocationSchema.parse({
+            return {
               tool: projected.identity.toolName,
               params: projected.arguments,
               result: projected.result,
-            });
+            };
           }),
           restart: response.restart,
         },

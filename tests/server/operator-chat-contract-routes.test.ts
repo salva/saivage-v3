@@ -14,6 +14,7 @@ import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { buildChatOperatorContractHandlers } from '../../src/server/routes/operator-chat-handlers.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
+import { readAppLogEntries } from '../../src/persistence/app-log.js';
 import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { AgentOperatorReadModelService } from '../../src/application/read-models/agent-operator-read-model.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
@@ -60,6 +61,8 @@ describe('operator chat route request contracts', () => {
     restart: null,
   }));
   const acknowledge = jest.fn(async () => undefined);
+  const logError = jest.fn(() => undefined);
+  const finished = jest.fn(() => undefined);
   const authHeaders = { authorization: 'Bearer route-token' };
 
   beforeEach(async () => {
@@ -67,7 +70,14 @@ describe('operator chat route request contracts', () => {
     initProjectTree(projectRoot);
     submit.mockClear();
     acknowledge.mockClear();
+    logError.mockClear();
+    finished.mockClear();
     fastify = Fastify({ logger: false });
+    fastify.addHook('onRequest', (request, reply, done) => {
+      request.log = Object.assign(Object.create(request.log), { error: logError });
+      reply.raw.once('finish', finished);
+      done();
+    });
     const handlers = buildChatOperatorContractHandlers({
       runtimeApplication: {
         analystRuntime: { submit },
@@ -146,6 +156,52 @@ describe('operator chat route request contracts', () => {
       workspaceContext: undefined,
     });
   });
+
+  it.each(['response_validation_failed', 'handler_failed'] as const)(
+    'keeps chats.send %s opaque and records only completed response violations',
+    async (failureCode) => {
+      const invalidName = {
+        tool: '',
+        params: { note: 'inert-argument' },
+        result: { success: false as const, error: 'inert-result' },
+        sourceInputId: '11111111-1111-4111-8111-111111111111',
+        toolCallId: 'inert-name-call',
+      };
+      const invalidResult = {
+        ...invalidName,
+        tool: 'get_tree',
+        result: { success: false as const, error: '' },
+        toolCallId: 'inert-result-call',
+      };
+      submit.mockResolvedValueOnce({
+        sessionId: 'agent:analyst:global',
+        restart: null,
+        // A later projection failure prevents even an invalid earlier row reaching validation.
+        toolInvocations: failureCode === 'handler_failed' ? [invalidName, invalidResult] : [invalidName],
+      });
+      const response = await fastify.inject({
+        method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'inert-input' },
+      });
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toStrictEqual({ error: 'InternalServerError', message: 'Internal server error' });
+      expect(logError.mock.calls).toStrictEqual([
+        [{ operation: 'chats.send', failureCode }, 'Operator contract operation failed'],
+      ]);
+      const events = readAppLogEntries(projectRoot, 'event').map(entry => entry.data);
+      expect(events).toStrictEqual(failureCode === 'handler_failed' ? [] : [{
+        id: expect.any(String),
+        timestamp: expect.any(String),
+        kind: 'runtime_actionable_error',
+        actionable_error: {
+          code: 'contract_response_violation',
+          message: 'Operator contract response validation failed.',
+          nextAction: 'Fix the route handler to return the declared contract response shape.',
+          currentState: { operation: 'chats.send', statusCode: 200, failureCode },
+        },
+      }]);
+      expect(acknowledge).not.toHaveBeenCalled();
+    },
+  );
 
   it('publishes the exact settled durable result through REST while projecting parameters only', async () => {
     const settled = settleToolActionOutcome(toolFailed('denied token=sk-a', { code: 'record_mutation_denied', detail: 'sk-a', formerly_narrowed: true }));
@@ -768,10 +824,32 @@ describe('operator chat route request contracts', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it('returns the projected restart request without acknowledging confirmation', async () => {
+    const restart = { status: 'confirmation_required', confirmationMessage: 'RESTART SERVER' } as const;
+    const row = {
+      tool: 'restart_server',
+      params: {},
+      result: { success: true as const, data: { restart: restart.status, confirmationMessage: restart.confirmationMessage } },
+    };
+    submit.mockResolvedValueOnce({
+      sessionId: 'agent:analyst:global',
+      toolInvocations: [{
+        ...row, sourceInputId: '11111111-1111-4111-8111-111111111111', toolCallId: 'restart-request',
+      }],
+      restart,
+    });
+    const response = await fastify.inject({
+      method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'restart' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toStrictEqual({ toolInvocations: [row], restart });
+    expect(finished).toHaveBeenCalledTimes(1);
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
   it('acknowledges a scheduled restart after the reply finishes', async () => {
     submit.mockResolvedValueOnce({
       sessionId: 'agent:analyst:global',
-      toolInvocations: [],
       restart: { status: 'scheduled' },
     });
 
@@ -779,7 +857,7 @@ describe('operator chat route request contracts', () => {
       method: 'POST',
       url: '/api/chat',
       headers: authHeaders,
-      payload: { content: 'restart' },
+      payload: { content: 'RESTART SERVER' },
     });
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -789,6 +867,8 @@ describe('operator chat route request contracts', () => {
       restart: { status: 'scheduled' },
     });
     expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect(finished).toHaveBeenCalledTimes(1);
+    expect(acknowledge.mock.invocationCallOrder[0]!).toBeGreaterThan(finished.mock.invocationCallOrder[0]!);
   });
 
   it('does not advertise a production-impossible 503 response', () => {
