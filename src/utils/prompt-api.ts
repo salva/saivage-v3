@@ -17,7 +17,11 @@ interface PromptTemplateVariables {
   readonly [key: string]: string;
 }
 export interface PromptTemplateRegistry {
-  render(host: AgentPromptHost, agentName: AgentName, variables: PromptTemplateVariables): RenderedText;
+  render(
+    host: AgentPromptHost,
+    agentName: AgentName,
+    variables: PromptTemplateVariables,
+  ): RenderedText;
 }
 type CompiledPromptToken = Readonly<
   { kind: 'literal'; text: string } | { kind: 'placeholder'; key: string }
@@ -174,12 +178,18 @@ export function compilePromptTemplate(
       if (host.marked) fail(options.host, options.name, selected.path, 'overlapping show_once');
       if (
         fragmentTokens.some(
-          t => t.kind === 'placeholder' &&
+          (t) =>
+            t.kind === 'placeholder' &&
             (t.key === 'contractDescription' ||
               (options.host.kind === 'record-context' && t.key !== 'cardType')),
         )
       )
-        fail(options.host, options.name, selected.path, 'show_once fragment contains a protected slot');
+        fail(
+          options.host,
+          options.name,
+          selected.path,
+          'show_once fragment contains a protected slot',
+        );
       intervals.push(
         Object.freeze({ start: effective.length, end: effective.length + fragmentTokens.length }),
       );
@@ -187,7 +197,8 @@ export function compilePromptTemplate(
     effective.push(...(fragmentTokens as readonly CompiledPromptToken[]));
   }
   if (host.marked) {
-    if (!effective.length) fail(options.host, options.name, options.path, 'empty show_once expansion');
+    if (!effective.length)
+      fail(options.host, options.name, options.path, 'empty show_once expansion');
     intervals.push(Object.freeze({ start: 0, end: effective.length }));
   }
   const allowed = PLACEHOLDERS[options.host.kind];
@@ -212,7 +223,7 @@ export function compilePromptTemplate(
       [['recordContent', 'recordDataOrWrite'], 0, 1],
     ] as const) {
       const count = effective.filter(
-        (token) => token.kind === 'placeholder' && keys.some(key => token.key === key),
+        (token) => token.kind === 'placeholder' && keys.some((key) => token.key === key),
       ).length;
       if (count < minimum || count > maximum)
         fail(
@@ -249,7 +260,9 @@ export function renderCompiledPrompt(
     }
     if (interval?.end === index + 1) spans.push({ start, end: output.length });
   }
-  return spans.length ? { text: output, show_once: parseShowOnce(output, spans) } : { text: output };
+  return spans.length
+    ? { text: output, show_once: parseShowOnce(output, spans) }
+    : { text: output };
 }
 
 type PromptArtifact = Readonly<{ compiled: CompiledPromptTemplate }>;

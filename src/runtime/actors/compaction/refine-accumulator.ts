@@ -179,12 +179,20 @@ export function createSequentialRefineAccumulator(args: {
     const role = block.role === 'tool' ? failToolOrientation(block.id) : block.role;
     if (block.show_once) {
       const parts = partition(
-        role, block.content, block.show_once, `prepared:${role}`,
-        (part, count, detail) => `[kind=prepared_context source=${block.id} part=${part}/${count} ${detail}]`,
+        role,
+        block.content,
+        block.show_once,
+        `prepared:${role}`,
+        (part, count, detail) =>
+          `[kind=prepared_context source=${block.id} part=${part}/${count} ${detail}]`,
       );
       for (const item of parts) orientation.push(item);
     } else {
-      orientation.push({ label: `[kind=prepared_context source=${block.id}]`, role, content: block.content });
+      orientation.push({
+        label: `[kind=prepared_context source=${block.id}]`,
+        role,
+        content: block.content,
+      });
     }
   }
   for (const { source, message } of protectedPrompts) {
@@ -192,8 +200,12 @@ export function createSequentialRefineAccumulator(args: {
     const marks = directMarks(message);
     if (marks) {
       const parts = partition(
-        role, message.content, marks.show_once, `protected:${marks.scope}`,
-        (part, count, detail) => `[kind=protected_instruction source=${source.segmentVersion}:${source.rowIndex}:${message.id} part=${part}/${count} ${detail}]`,
+        role,
+        message.content,
+        marks.show_once,
+        `protected:${marks.scope}`,
+        (part, count, detail) =>
+          `[kind=protected_instruction source=${source.segmentVersion}:${source.rowIndex}:${message.id} part=${part}/${count} ${detail}]`,
       );
       for (const item of parts) orientation.push(item);
     } else {
@@ -272,7 +284,8 @@ export function createSequentialRefineAccumulator(args: {
           );
         }
         args.signal.throwIfAborted();
-        for (const prepared of prepareComponents(component, images)) preparedComponents.push(prepared);
+        for (const prepared of prepareComponents(component, images))
+          preparedComponents.push(prepared);
       }
       let cursor: PackingCursor = { componentIndex: 0, startUtf16: 0, startByte: 0 };
       while (cursor.componentIndex < preparedComponents.length) {
@@ -447,7 +460,8 @@ function packNextActualRanges(args: {
   if (prepared.contentBlocks || prepared.content.length === 0) return flush();
   // Only the winning prefix can prove that the rejected endpoint was a reference.
   const scope = prepared.part?.scope;
-  if (startByte === 0 && scope && currentAdmission?.walk.has(scope, prepared.content)) return flush();
+  if (startByte === 0 && scope && currentAdmission?.walk.has(scope, prepared.content))
+    return flush();
 
   // The adjacent whole endpoint already rejected the complete text remainder.
   args.signal.throwIfAborted();
@@ -574,12 +588,14 @@ function requestInput(
     const { totalBytes, scope, content, role } = piece;
     const startByte = range?.startByte ?? 0;
     const endByte = range?.endByte ?? totalBytes;
-    const firstOrder = scope && startByte === 0 && endByte === totalBytes
-      ? walk.visit(scope, content, items.length + 1)
-      : undefined;
-    const detail = firstOrder === undefined
-      ? `range=${startByte}:${endByte} total_bytes=${totalBytes} omitted_source_bytes=0`
-      : `repeat_of_order=${firstOrder} total_bytes=${totalBytes}`;
+    const firstOrder =
+      scope && startByte === 0 && endByte === totalBytes
+        ? walk.visit(scope, content, items.length + 1)
+        : undefined;
+    const detail =
+      firstOrder === undefined
+        ? `range=${startByte}:${endByte} total_bytes=${totalBytes} omitted_source_bytes=0`
+        : `repeat_of_order=${firstOrder} total_bytes=${totalBytes}`;
     items.push({
       label: piece.partLabel(detail),
       role,
@@ -599,7 +615,11 @@ function requestInput(
     for (const piece of atomicGuidance ?? []) appendPart(piece);
   }
   const instruction = correction
-    ? summaryInstruction(correctionOpenings[correction], SUMMARY_CORRECTION_TARGET_BYTES, partitioned)
+    ? summaryInstruction(
+        correctionOpenings[correction],
+        SUMMARY_CORRECTION_TARGET_BYTES,
+        partitioned,
+      )
     : partitioned
       ? summaryInstruction(summaryOpening, SUMMARY_OUTPUT_TARGET_BYTES, true)
       : SUMMARY_REFINE_INSTRUCTION;
@@ -647,7 +667,7 @@ function partition(
     content,
     totalBytes: Buffer.byteLength(content),
     ...(marked && { scope }),
-    partLabel: detail => label(index + 1, count, detail),
+    partLabel: (detail) => label(index + 1, count, detail),
   }));
 }
 
@@ -659,21 +679,27 @@ function prepareComponents(
   const { identity, kind, role, content } = source;
   const base = {
     ...source,
-    ...(contentBlocks
-      ? { contentBlocks: materializedToolContent(contentBlocks, images) }
-      : {}),
+    ...(contentBlocks ? { contentBlocks: materializedToolContent(contentBlocks, images) } : {}),
     totalBytes: Buffer.byteLength(content),
   };
   if (!marks) return [base];
   const { guidance, show_once, scope } = marks;
-  const parts = partition(role, guidance ?? content, show_once, scope,
-    (part, count, detail) => guidance === undefined
+  const parts = partition(role, guidance ?? content, show_once, scope, (part, count, detail) =>
+    guidance === undefined
       ? `[kind=new_source source=${identity} source_kind=${kind} part=${part}/${count} ${detail}]`
-      : `[kind=new_source source=${identity} source_kind=${kind} field=guidance part=${part}/${count} ${detail}]`);
+      : `[kind=new_source source=${identity} source_kind=${kind} field=guidance part=${part}/${count} ${detail}]`,
+  );
   if (contentBlocks) return [{ ...base, atomicGuidance: parts }];
   const prepared: PreparedRefineSourceComponent[] = guidance === undefined ? [] : [base];
   for (const part of parts)
-    prepared.push({ identity, kind, role, content: part.content, totalBytes: part.totalBytes, part });
+    prepared.push({
+      identity,
+      kind,
+      role,
+      content: part.content,
+      totalBytes: part.totalBytes,
+      part,
+    });
   return prepared;
 }
 

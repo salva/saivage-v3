@@ -1,11 +1,23 @@
 import {
-  canonicalJson, conversationSessionIdentity, publicRecordSelection, recordObservationKey,
-  sameRecordSelection, sha256Hex, type AgentMessage, type ConversationSessionId,
-  type LatestRecordObservation, type RecordSelectionObservation,
+  canonicalJson,
+  conversationSessionIdentity,
+  publicRecordSelection,
+  recordObservationKey,
+  sameRecordSelection,
+  sha256Hex,
+  type AgentMessage,
+  type ConversationSessionId,
+  type LatestRecordObservation,
+  type RecordSelectionObservation,
 } from '../../../schemas/index.js';
-import { writeWorkspaceInputSchema, type PreparedRecordProjection } from '../../../contracts/index.js';
 import {
-  ordinaryRecordField, renderRecordPrompt, RECORD_PROMPT_BODY_LIMIT_BYTES,
+  writeWorkspaceInputSchema,
+  type PreparedRecordProjection,
+} from '../../../contracts/index.js';
+import {
+  ordinaryRecordField,
+  renderRecordPrompt,
+  RECORD_PROMPT_BODY_LIMIT_BYTES,
 } from '../../records/record-prompt-content.js';
 
 type Feed = {
@@ -26,7 +38,9 @@ function writeArguments(raw: string) {
   }
   const parsed = writeWorkspaceInputSchema.safeParse(value);
   if (!parsed.success) return null;
-  const compact = raw.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/gu, part => part[0] === '"' ? part : '');
+  const compact = raw.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/gu, (part) =>
+    part[0] === '"' ? part : '',
+  );
   return compact === JSON.stringify(value) ? parsed.data : null;
 }
 
@@ -36,7 +50,7 @@ export function primaryRecordProjection(
   hosts: readonly PreparedRecordProjection[],
   inherited: readonly LatestRecordObservation[],
 ) {
-  const feeds = new Map<string, Feed>(hosts.map(host => [host.key, { host }]));
+  const feeds = new Map<string, Feed>(hosts.map((host) => [host.key, { host }]));
   const { cardId } = conversationSessionIdentity(session);
   let pending: AgentMessage | undefined;
   let proven: { mutation: RecordSelectionObservation; value: string } | undefined;
@@ -62,17 +76,27 @@ export function primaryRecordProjection(
   function settled(call: AgentMessage, row: AgentMessage, raw: string) {
     if (pending !== call) return;
     pending = undefined;
-    if (!row.record_observations || row.context_policy.kind !== 'tool_result'
-        || row.context_policy.settlement_origin !== 'executed') return;
+    if (
+      !row.record_observations ||
+      row.context_policy.kind !== 'tool_result' ||
+      row.context_policy.settlement_origin !== 'executed'
+    )
+      return;
     const args = writeArguments(raw);
     if (!args || Buffer.byteLength(args.content) > RECORD_PROMPT_BODY_LIMIT_BYTES) return;
     for (const { source, observed } of row.record_observations) {
       const draft = observed.selection;
-      if (source.kind === 'mutation' && source.tool_name === 'write'
-          && observed.card_id === cardId && observed.selection_kind === 'current'
-          && observed.view === 'effective' && draft.kind === 'draft' && draft.version > 0
-          && args.path === `record:///${observed.record_name}?card=${cardId}`
-          && draft.content_sha256 === sha256Hex(args.content)) {
+      if (
+        source.kind === 'mutation' &&
+        source.tool_name === 'write' &&
+        observed.card_id === cardId &&
+        observed.selection_kind === 'current' &&
+        observed.view === 'effective' &&
+        draft.kind === 'draft' &&
+        draft.version > 0 &&
+        args.path === `record:///${observed.record_name}?card=${cardId}` &&
+        draft.content_sha256 === sha256Hex(args.content)
+      ) {
         proven = { mutation: observed, value: canonicalJson(args.content) };
         break;
       }
@@ -80,22 +104,40 @@ export function primaryRecordProjection(
   }
 
   function prompt(row: AgentMessage): AgentMessage {
-    if (row.kind !== 'record_prompt' || row.record_observations?.length !== 1
-        || row.context_policy.kind !== 'content') return row;
+    if (
+      row.kind !== 'record_prompt' ||
+      row.record_observations?.length !== 1 ||
+      row.context_policy.kind !== 'content'
+    )
+      return row;
     const current = row.record_observations[0]!.observed;
     const selection = current.selection;
     const feed = feeds.get(recordObservationKey(current));
-    if (!feed || current.selection_kind !== 'current' || selection.kind !== 'accepted'
-        || row.record_prompt?.reference !== feed.host.reference) return row;
+    if (
+      !feed ||
+      current.selection_kind !== 'current' ||
+      selection.kind !== 'accepted' ||
+      row.record_prompt?.reference !== feed.host.reference
+    )
+      return row;
     const { host, prior } = feed;
     if (row.record_prompt.reason !== (prior ? 'changed' : 'initial')) return row;
     const snapshot = host.accepted;
-    const selected = snapshot && sameRecordSelection(snapshot.observed, current)
-      && snapshot.observed.exposure.kind === current.exposure.kind;
+    const selected =
+      snapshot &&
+      sameRecordSelection(snapshot.observed, current) &&
+      snapshot.observed.exposure.kind === current.exposure.kind;
     const draft = prior?.selection;
-    const write = row.context_policy.compactable && proven && prior === proven.mutation && draft?.kind === 'draft'
-      && current.exposure.kind === 'full_body' && draft.target_version === selection.version
-      && draft.content_sha256 === selection.content_sha256 ? proven.value : undefined;
+    const write =
+      row.context_policy.compactable &&
+      proven &&
+      prior === proven.mutation &&
+      draft?.kind === 'draft' &&
+      current.exposure.kind === 'full_body' &&
+      draft.target_version === selection.version &&
+      draft.content_sha256 === selection.content_sha256
+        ? proven.value
+        : undefined;
     const value = selected ? snapshot.preparedValue : write;
     if (value === undefined) return row;
     const ordinary = renderRecordPrompt(host, current, prior, value);
@@ -107,17 +149,26 @@ export function primaryRecordProjection(
     if (stored) {
       if (stored.length === 1 && stored[0]!.start === 0 && stored[0]!.end === row.content.length)
         return row;
-      if (!ordinary.show_once || canonicalJson(ordinary.show_once) !== canonicalJson(stored)) return row;
+      if (!ordinary.show_once || canonicalJson(ordinary.show_once) !== canonicalJson(stored))
+        return row;
     }
     const alternate = renderRecordPrompt(host, current, prior, value, true);
     const content = alternate.text;
-    if (Buffer.byteLength(JSON.stringify(content)) >= Buffer.byteLength(JSON.stringify(row.content))) return row;
+    if (
+      Buffer.byteLength(JSON.stringify(content)) >= Buffer.byteLength(JSON.stringify(row.content))
+    )
+      return row;
     if (!stored) return { ...row, content };
     const spans = alternate.show_once;
-    if (!spans || spans.length !== stored.length || stored.some(({ start, end }, index) => {
-      const next = spans[index]!;
-      return row.content.slice(start, end) !== content.slice(next.start, next.end);
-    })) return row;
+    if (
+      !spans ||
+      spans.length !== stored.length ||
+      stored.some(({ start, end }, index) => {
+        const next = spans[index]!;
+        return row.content.slice(start, end) !== content.slice(next.start, next.end);
+      })
+    )
+      return row;
     return { ...row, content, context_policy: { ...row.context_policy, show_once: spans } };
   }
 

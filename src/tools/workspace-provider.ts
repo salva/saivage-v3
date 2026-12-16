@@ -131,8 +131,7 @@ const tmpHelp =
   'Named agents with workspace access can use tmp:///<cardId>/<path> for text without a card binding. Even complete .saivage/work/cards/<id>/tmp/… displays are not reusable paths. Continue with the original tmp URL. For a file use its known URL or append independently known exact child segments, encoded once, to the scoped directory; never reconstruct from displays or guess.';
 const cardAddressHelp =
   'Cardwork requires an active named agent bound to its own card and workspace access. For your card or a peer here use cardwork:///<cardId>/public or cardwork:///<cardId>/repos, no trailing slash; append /<path> under public or /<checkout> and optional /<path> under repos. Use uppercase UTF-8 percent escapes outside URI unreserved characters per segment. No symlinks in any component, including the root.';
-const globalAddressHelp =
-  'No cardwork:/// access: focus or a target ID supplies no caller card.';
+const globalAddressHelp = 'No cardwork:/// access: focus or a target ID supplies no caller card.';
 const addressReuseHelp =
   'Reuse only whole admitted addresses, not entry names, previews or fragments.';
 const readHelp =
@@ -194,8 +193,7 @@ const imageHelp =
   'With workspace access, inspect one explicitly named non-secret PNG/JPEG at a contained project path, project:/// or work:/// URL.';
 const cardImageHelp =
   'For tmp:///<cardId>/<path> you must also be an active named agent bound to your own card; the valid target card ID may be another card’s. cardwork:/// is not an image address.';
-const globalImageHelp =
-  'Global image inspection accepts neither tmp:/// nor cardwork:///.';
+const globalImageHelp = 'Global image inspection accepts neither tmp:/// nor cardwork:///.';
 const imageResultHelp =
   'After address and grant checks, a reserved publication-shaped name is refused before filesystem access, even if missing or a directory. Resolved reserved file names, selected configuration and other protected sources are refused before loading pixels. Send only safe images, never credential or configuration screens. Returns normalized PNG: internal calls retain an immutable conversation selection; external calls receive PNG bytes without an internal transcript. Default longest side 1600; max_dimension integer 1..16384 or original overrides local resizing only. Orientation precedes aspect-preserving reduction; no upscaling or source edits. Provider detail is omitted (auto); original does not force provider-original pixels. Source <=32 MiB/40 million pixels, single frame; selected PNG <=16 MiB. For illegible text use a larger override or admitted focused screenshot; do not infer unreadable text.';
 const primaryObservationPolicy = Object.freeze({
@@ -295,7 +293,14 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'read',
-      description: [readHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, collectionHelp].join('\n\n'),
+      description: [
+        readHelp,
+        addressHelp,
+        tmpHelp,
+        cardAddressHelp,
+        addressReuseHelp,
+        collectionHelp,
+      ].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => readWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceRead(ctx, args)),
@@ -318,14 +323,32 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'glob',
-      description: [globHelp, cardGlobHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
+      description: [
+        globHelp,
+        cardGlobHelp,
+        addressHelp,
+        tmpHelp,
+        cardAddressHelp,
+        addressReuseHelp,
+        searchHelp,
+        collectionHelp,
+      ].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => globWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceTool(() => globProject(ctx, args))),
     }),
     defineToolBinder({
       name: 'grep',
-      description: [grepHelp, cardGrepHelp, addressHelp, tmpHelp, cardAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
+      description: [
+        grepHelp,
+        cardGrepHelp,
+        addressHelp,
+        tmpHelp,
+        cardAddressHelp,
+        addressReuseHelp,
+        searchHelp,
+        collectionHelp,
+      ].join('\n\n'),
       resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
       inputSchema: () => grepWorkspaceInputSchema,
       executor: (ctx, args) => observational(() => runWorkspaceTool(() => grepProject(ctx, args))),
@@ -346,7 +369,14 @@ export const patchToolBinders: readonly ToolBinder<WorkspaceProviderContext, any
 );
 const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'read',
-  description: [readHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, collectionHelp].join('\n\n'),
+  description: [
+    readHelp,
+    addressHelp,
+    tmpHelp,
+    globalAddressHelp,
+    addressReuseHelp,
+    collectionHelp,
+  ].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => readWorkspaceInputSchema,
   executor: (ctx, args) => observational(() => runWorkspaceRead(analystWorkspace(ctx), args)),
@@ -360,7 +390,15 @@ const globalImageBinder = defineToolBinder<typeof viewImageInputSchema, GlobalWo
 });
 const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'glob',
-  description: [globHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
+  description: [
+    globHelp,
+    addressHelp,
+    tmpHelp,
+    globalAddressHelp,
+    addressReuseHelp,
+    searchHelp,
+    collectionHelp,
+  ].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => globWorkspaceInputSchema,
   executor: (ctx, args) =>
@@ -368,7 +406,15 @@ const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, Globa
 });
 const globalGrepBinder = defineToolBinder<typeof grepWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'grep',
-  description: [grepHelp, addressHelp, tmpHelp, globalAddressHelp, addressReuseHelp, searchHelp, collectionHelp].join('\n\n'),
+  description: [
+    grepHelp,
+    addressHelp,
+    tmpHelp,
+    globalAddressHelp,
+    addressReuseHelp,
+    searchHelp,
+    collectionHelp,
+  ].join('\n\n'),
   resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
   inputSchema: () => grepWorkspaceInputSchema,
   executor: (ctx, args) =>

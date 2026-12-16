@@ -253,7 +253,9 @@ const DebugGraphNodeSchema = z
           presence: z.enum(['required', 'optional']),
           prompt: ResolvedPromptDeclarationSchema,
           source: DebugGraphPromptSourceSchema,
-          placeholders: z.array(z.enum(['cardType', 'recordSelection', 'recordContent', 'recordDataOrWrite'])),
+          placeholders: z.array(
+            z.enum(['cardType', 'recordSelection', 'recordContent', 'recordDataOrWrite']),
+          ),
         })
         .strict(),
     ),

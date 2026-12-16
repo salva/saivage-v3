@@ -82,7 +82,9 @@ export function buildUserContextMessage(
       ...(userContextMessage.protection
         ? durablePrimaryContentPolicy(userContextMessage.protection)
         : DURABLE_PRIMARY_CONTENT_POLICY),
-      ...(userContextMessage.show_once === undefined ? {} : { show_once: userContextMessage.show_once }),
+      ...(userContextMessage.show_once === undefined
+        ? {}
+        : { show_once: userContextMessage.show_once }),
     },
     round_id: deterministicRoundId('user', seed),
     message_index: 1,

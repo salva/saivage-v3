@@ -210,11 +210,7 @@ function audienceOf(message: AgentMessage): ContextAudience {
   return message.context_policy.audience;
 }
 
-export function settleToolBundle(
-  call: AgentMessage,
-  result: AgentMessage,
-  rawArguments: string,
-) {
+export function settleToolBundle(call: AgentMessage, result: AgentMessage, rawArguments: string) {
   if (call.kind !== 'tool_call' || call.context_policy.kind !== 'tool_call')
     throw new Error(`Tool call '${call.id}' is missing its tool_call context policy.`);
   if (result.kind !== 'tool_result' || result.context_policy.kind !== 'tool_result')
@@ -227,9 +223,16 @@ export function settleToolBundle(
     );
   const template = call.context_policy.template;
   const metadata = JSON.parse(result.content) as Record<string, unknown>;
-  const evidence: ContextEvidence = metadata.success === true
-    ? deriveSuccessfulBundleEvidence(template, result.context_policy.evidence, result, call, rawArguments)
-    : { kind: 'none' };
+  const evidence: ContextEvidence =
+    metadata.success === true
+      ? deriveSuccessfulBundleEvidence(
+          template,
+          result.context_policy.evidence,
+          result,
+          call,
+          rawArguments,
+        )
+      : { kind: 'none' };
   return Object.freeze({ metadata, settledAudience: template.settledAudience, evidence });
 }
 

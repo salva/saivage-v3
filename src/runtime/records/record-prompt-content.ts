@@ -1,4 +1,9 @@
-import { canonicalJson, publicRecordSelection, type RecordSelectionObservation, type RenderedText } from '../../schemas/index.js';
+import {
+  canonicalJson,
+  publicRecordSelection,
+  type RecordSelectionObservation,
+  type RenderedText,
+} from '../../schemas/index.js';
 import type { PreparedRecordProjection } from '../../contracts/index.js';
 import { renderCompiledPrompt } from '../../utils/prompt-api.js';
 
@@ -7,7 +12,11 @@ export function ordinaryRecordField(preparedValue: string): string {
 }
 
 export function renderRecordPrompt(
-  { cardType, reference, compiled }: Pick<PreparedRecordProjection, 'cardType' | 'reference' | 'compiled'>,
+  {
+    cardType,
+    reference,
+    compiled,
+  }: Pick<PreparedRecordProjection, 'cardType' | 'reference' | 'compiled'>,
   current: RecordSelectionObservation,
   prior: RecordSelectionObservation | undefined,
   preparedValue: string,

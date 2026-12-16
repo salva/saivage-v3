@@ -414,7 +414,13 @@ function runtimeToolGroups(): readonly AnyProviderGroup[] {
         context: process,
         ...(scope === 'global' ? { cleanup: cleanupProcessProvider } : {}),
       },
-      { key: `${scope}:web`, providerName: 'web', scope, binders: webToolBinders(scope), context: web },
+      {
+        key: `${scope}:web`,
+        providerName: 'web',
+        scope,
+        binders: webToolBinders(scope),
+        context: web,
+      },
       {
         key: `${scope}:retrieval`,
         providerName: 'retrieval',

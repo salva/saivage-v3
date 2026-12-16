@@ -221,202 +221,203 @@ const commandResultHelp =
   'For completion prefer a long appropriate timeout_ms (default 120000, maximum 600000); waiting ends early on completion and limits waiting, not command lifetime. Use wait=false only for purposeful live inspection or independent permitted work within existing ownership. For a still-running process collect its terminal result within the owning scope using wait_process if available, or kill_process if available and authorized to stop it. A timeout does not consume the process.\n\n' +
   'stdout and stderr have independently bounded text heads, completeness flags, raw byte counts and work:/// stdout_url/stderr_url references. Use complete heads directly; for partial streams or more context use the whole URL with admitted read or grep if available. Forming a terminal result consumes it and retires the ID from wait, kill and current listings. Scope closure also ends process access; output URLs remain independently readable while available and admitted.';
 
-export const processToolBinders = (scope: 'card' | 'global'): readonly ToolBinder<ProcessProviderContext, any>[] =>
-  Object.freeze(
-    [
-      defineToolBinder({
-        name: 'run_command',
-        description: [commandHelp, scope === 'card' ? cardCommandHelp : globalCommandHelp, commandOwnershipHelp, commandResultHelp].join('\n\n'),
-        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-        inputSchema: () => runCommandInputSchema,
-        executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
-          let processId: string | undefined;
+export const processToolBinders = (
+  scope: 'card' | 'global',
+): readonly ToolBinder<ProcessProviderContext, any>[] =>
+  Object.freeze([
+    defineToolBinder({
+      name: 'run_command',
+      description: [
+        commandHelp,
+        scope === 'card' ? cardCommandHelp : globalCommandHelp,
+        commandOwnershipHelp,
+        commandResultHelp,
+      ].join('\n\n'),
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => runCommandInputSchema,
+      executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
+        let processId: string | undefined;
+        try {
+          throwIfAborted(signal);
+          const cwd = scopedCwd(ctx.projectRoot, args.cwd);
+          const env = ctx.cardId ? prepareCardCommandEnv(ctx.projectRoot, ctx.cardId) : undefined;
+          const record = ctx.processRunner.spawn({
+            command: args.command,
+            directScope: ctx.directScope,
+            category: ctx.category,
+            cardId: ctx.cardId ?? null,
+            ownerId: ctx.ownerId,
+            agentSessionId: invocation?.kind === 'external' ? undefined : ctx.ownerId,
+            cwd,
+            ...(env ? { env } : {}),
+            ownerKind: ctx.ownerKind,
+          });
+          processId = record.id;
+          if (args.wait === false)
+            return executedToolOutcome('none', toolSucceeded(processResult(record)));
+          let knownTerminal = false;
+          let waitFailure: unknown;
+          let waitFailed = false;
           try {
-            throwIfAborted(signal);
-            const cwd = scopedCwd(ctx.projectRoot, args.cwd);
-            const env = ctx.cardId ? prepareCardCommandEnv(ctx.projectRoot, ctx.cardId) : undefined;
-            const record = ctx.processRunner.spawn({
-              command: args.command,
-              directScope: ctx.directScope,
-              category: ctx.category,
-              cardId: ctx.cardId ?? null,
-              ownerId: ctx.ownerId,
-              agentSessionId: invocation?.kind === 'external' ? undefined : ctx.ownerId,
-              cwd,
-              ...(env ? { env } : {}),
-              ownerKind: ctx.ownerKind,
-            });
-            processId = record.id;
-            if (args.wait === false)
-              return executedToolOutcome('none', toolSucceeded(processResult(record)));
-            let knownTerminal = false;
-            let waitFailure: unknown;
-            let waitFailed = false;
-            try {
-              const pending = ctx.processRunner.wait(
-                record.id,
-                timeoutMs(args.timeout_ms),
-                signal,
-              ).catch((error: unknown) => {
+            const pending = ctx.processRunner
+              .wait(record.id, timeoutMs(args.timeout_ms), signal)
+              .catch((error: unknown) => {
                 throwIfWaitInterrupted(error, signal);
                 waitFailure = error;
                 waitFailed = true;
                 throw error;
               });
-              const result = await (invocation?.kind === 'llm'
-                ? invocation.waits.waitProcess(record.id, pending)
-                : pending);
-              if (result.timedOut || result.record.status === 'running') {
-                return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-              }
-              knownTerminal = true;
-              try {
-                return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-              } finally {
-                ctx.processRunner.retireSettled(record.id, ctx.directScope);
-              }
-            } catch (err) {
-              throwIfPublicationOutcomeUnknown(err);
-              if (knownTerminal) throw err;
-              if (ctx.processRunner.get(record.id)?.status === 'unavailable') throw err;
-              if (!isAbortError(err, signal) && waitFailed && err === waitFailure) {
-                const terminal = ctx.processRunner.get(record.id);
-                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable') {
-                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
-                  throw err;
-                }
-              }
-              let finalRecord: ProcessRecord | null;
-              try {
-                finalRecord = await ctx.processRunner.kill(record.id, {
-                  directScope: ctx.directScope,
-                  category: ctx.category,
-                  reason: 'tool invocation interrupted',
-                });
-              } catch (killError) {
-                throwIfPublicationOutcomeUnknown(killError);
-                const terminal = ctx.processRunner.get(record.id);
-                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
-                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
-                throw killError;
-              }
-              if (!finalRecord) throw new Error(`Unknown process '${record.id}'.`);
-              if (isAbortError(err, signal)) {
-                try {
-                  return executedToolOutcome('none', toolSucceeded(processResult(finalRecord)));
-                } finally {
-                  ctx.processRunner.retireSettled(record.id, ctx.directScope);
-                }
-              }
+            const result = await (invocation?.kind === 'llm'
+              ? invocation.waits.waitProcess(record.id, pending)
+              : pending);
+            if (result.timedOut || result.record.status === 'running') {
+              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+            }
+            knownTerminal = true;
+            try {
+              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+            } finally {
               ctx.processRunner.retireSettled(record.id, ctx.directScope);
-              throw err;
             }
           } catch (err) {
             throwIfPublicationOutcomeUnknown(err);
-            if (isAbortError(err, signal)) throw err;
-            return executedToolOutcome(
-              'none',
-              failureFromError(err, processId ? ctx.processRunner.get(processId) : null),
-            );
-          }
-        },
-      }),
-      defineToolBinder({
-        name: 'wait_process',
-        description:
-          'Wait for a process owned by this activation or session. When only completion is actionable, prefer a long appropriate supported timeout_ms (default 120000 ms, maximum 600000 ms); it returns early on completion and limits waiting, not command lifetime. Choose a shorter or zero wait for a concrete progress/safety decision, live-output inspection, or genuinely independent permitted work within existing file/resource ownership—not repeated unchanged checks or shell sleeps. Collect the actual terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. A terminal result or terminal capture error is consumed by this call and retires the process ID after result formation; returned output URLs remain independently readable while available. Use timeout_ms=0 for non-blocking inspection; a running inspection or timed-out wait does not consume or retire the process.',
-        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-        inputSchema: () => waitProcessInputSchema,
-        executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
-          let owned = false;
-          try {
-            throwIfAborted(signal);
-            const current = assertOwned(ctx, args.process_id);
-            owned = true;
-            if (args.timeout_ms === 0 && current.status === 'running') {
-              return executedToolOutcome('none', toolSucceeded(processResult(current)));
+            if (knownTerminal) throw err;
+            if (ctx.processRunner.get(record.id)?.status === 'unavailable') throw err;
+            if (!isAbortError(err, signal) && waitFailed && err === waitFailure) {
+              const terminal = ctx.processRunner.get(record.id);
+              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable') {
+                ctx.processRunner.retireSettled(record.id, ctx.directScope);
+                throw err;
+              }
             }
-            let terminalFailure: unknown;
-            let terminalFailed = false;
-            const pending = ctx.processRunner.wait(
-              args.process_id,
-              timeoutMs(args.timeout_ms),
-              signal,
-            ).catch((error: unknown) => {
+            let finalRecord: ProcessRecord | null;
+            try {
+              finalRecord = await ctx.processRunner.kill(record.id, {
+                directScope: ctx.directScope,
+                category: ctx.category,
+                reason: 'tool invocation interrupted',
+              });
+            } catch (killError) {
+              throwIfPublicationOutcomeUnknown(killError);
+              const terminal = ctx.processRunner.get(record.id);
+              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
+                ctx.processRunner.retireSettled(record.id, ctx.directScope);
+              throw killError;
+            }
+            if (!finalRecord) throw new Error(`Unknown process '${record.id}'.`);
+            if (isAbortError(err, signal)) {
+              try {
+                return executedToolOutcome('none', toolSucceeded(processResult(finalRecord)));
+              } finally {
+                ctx.processRunner.retireSettled(record.id, ctx.directScope);
+              }
+            }
+            ctx.processRunner.retireSettled(record.id, ctx.directScope);
+            throw err;
+          }
+        } catch (err) {
+          throwIfPublicationOutcomeUnknown(err);
+          if (isAbortError(err, signal)) throw err;
+          return executedToolOutcome(
+            'none',
+            failureFromError(err, processId ? ctx.processRunner.get(processId) : null),
+          );
+        }
+      },
+    }),
+    defineToolBinder({
+      name: 'wait_process',
+      description:
+        'Wait for a process owned by this activation or session. When only completion is actionable, prefer a long appropriate supported timeout_ms (default 120000 ms, maximum 600000 ms); it returns early on completion and limits waiting, not command lifetime. Choose a shorter or zero wait for a concrete progress/safety decision, live-output inspection, or genuinely independent permitted work within existing file/resource ownership—not repeated unchanged checks or shell sleeps. Collect the actual terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. A terminal result or terminal capture error is consumed by this call and retires the process ID after result formation; returned output URLs remain independently readable while available. Use timeout_ms=0 for non-blocking inspection; a running inspection or timed-out wait does not consume or retire the process.',
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => waitProcessInputSchema,
+      executor: async (ctx, args, signal, invocation): Promise<ToolExecutionResult<'none'>> => {
+        let owned = false;
+        try {
+          throwIfAborted(signal);
+          const current = assertOwned(ctx, args.process_id);
+          owned = true;
+          if (args.timeout_ms === 0 && current.status === 'running') {
+            return executedToolOutcome('none', toolSucceeded(processResult(current)));
+          }
+          let terminalFailure: unknown;
+          let terminalFailed = false;
+          const pending = ctx.processRunner
+            .wait(args.process_id, timeoutMs(args.timeout_ms), signal)
+            .catch((error: unknown) => {
               throwIfWaitInterrupted(error, signal);
               terminalFailure = error;
               terminalFailed = true;
               throw error;
             });
-            let result: ProcessWaitResult;
+          let result: ProcessWaitResult;
+          try {
+            result = await (invocation?.kind === 'llm'
+              ? invocation.waits.waitProcess(args.process_id, pending)
+              : pending);
+          } catch (error) {
+            throwIfPublicationOutcomeUnknown(error);
+            if (terminalFailed && error === terminalFailure)
+              ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
+            throw error;
+          }
+          if (result.timedOut || result.record.status === 'running') {
+            return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+          }
+          try {
+            return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+          } finally {
+            ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
+          }
+        } catch (err) {
+          throwIfPublicationOutcomeUnknown(err);
+          if (isAbortError(err, signal)) throw err;
+          return executedToolOutcome(
+            'none',
+            failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null),
+          );
+        }
+      },
+    }),
+    defineToolBinder({
+      name: 'kill_process',
+      description:
+        'Signal a process owned by this activation or session and consume its confirmed terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. After result formation the process ID is retired from wait, kill, and current-process listing, while returned output URLs remain independently readable while available.',
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => killProcessInputSchema,
+      executor: (ctx, args) =>
+        executeToolAction('none', async () => {
+          let owned = false;
+          try {
+            assertOwned(ctx, args.process_id);
+            owned = true;
+            let record: ProcessRecord | null;
             try {
-              result = await (invocation?.kind === 'llm'
-                ? invocation.waits.waitProcess(args.process_id, pending)
-                : pending);
+              record = await ctx.processRunner.kill(args.process_id, {
+                directScope: ctx.directScope,
+                category: ctx.category,
+                reason: 'tool kill_process',
+              });
             } catch (error) {
               throwIfPublicationOutcomeUnknown(error);
-              if (terminalFailed && error === terminalFailure)
+              const terminal = ctx.processRunner.get(args.process_id);
+              if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
                 ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
               throw error;
             }
-            if (result.timedOut || result.record.status === 'running') {
-              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
-            }
+            if (!record) throw new Error(`Unknown process '${args.process_id}'.`);
             try {
-              return executedToolOutcome('none', toolSucceeded(processResult(result.record)));
+              return toolSucceeded(processResult(record));
             } finally {
               ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
             }
           } catch (err) {
             throwIfPublicationOutcomeUnknown(err);
-            if (isAbortError(err, signal)) throw err;
-            return executedToolOutcome(
-              'none',
-              failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null),
-            );
+            return failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null);
           }
-        },
-      }),
-      defineToolBinder({
-        name: 'kill_process',
-        description:
-          'Signal a process owned by this activation or session and consume its confirmed terminal result. Results include independently bounded stdout/stderr text heads, complete/partial flags, raw byte counts, and durable work:/// stdout_url/stderr_url references. Use a complete inline head directly; read or grep its returned URL when the stream is partial or when more artifact context is needed. After result formation the process ID is retired from wait, kill, and current-process listing, while returned output URLs remain independently readable while available.',
-        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
-        inputSchema: () => killProcessInputSchema,
-        executor: (ctx, args) =>
-          executeToolAction('none', async () => {
-            let owned = false;
-            try {
-              assertOwned(ctx, args.process_id);
-              owned = true;
-              let record: ProcessRecord | null;
-              try {
-                record = await ctx.processRunner.kill(args.process_id, {
-                  directScope: ctx.directScope,
-                  category: ctx.category,
-                  reason: 'tool kill_process',
-                });
-              } catch (error) {
-                throwIfPublicationOutcomeUnknown(error);
-                const terminal = ctx.processRunner.get(args.process_id);
-                if (terminal && terminal.status !== 'running' && terminal.status !== 'unavailable')
-                  ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
-                throw error;
-              }
-              if (!record) throw new Error(`Unknown process '${args.process_id}'.`);
-              try {
-                return toolSucceeded(processResult(record));
-              } finally {
-                ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
-              }
-            } catch (err) {
-              throwIfPublicationOutcomeUnknown(err);
-              return failureFromError(err, owned ? ctx.processRunner.get(args.process_id) : null);
-            }
-          }),
-      }),
-    ],
-  );
+        }),
+    }),
+  ]);
 
 export async function cleanupProcessProvider(
   ctx: ProcessProviderContext,

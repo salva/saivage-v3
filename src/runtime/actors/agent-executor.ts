@@ -721,15 +721,19 @@ export class AgentExecutor {
       id: `node-activation:${input.card.id}:${node.nodeId}`,
       role: 'system',
       content:
-        heading + nodePrompt.text +
+        heading +
+        nodePrompt.text +
         (node.purpose === 'git-correction'
           ? `\n\nCurrent native source facts (data, not product acceptance):\n${canonicalJson(this.deps.store.read(input.card.id)!.git)}`
           : ''),
-      ...(nodePrompt.show_once ? {
-        show_once: nodePrompt.show_once.map(({ start, end }) => ({
-          start: heading.length + start, end: heading.length + end,
-        })),
-      } : {}),
+      ...(nodePrompt.show_once
+        ? {
+            show_once: nodePrompt.show_once.map(({ start, end }) => ({
+              start: heading.length + start,
+              end: heading.length + end,
+            })),
+          }
+        : {}),
       storage: 'activation_local',
       replacement: { kind: 'retain' },
       audience: 'primary_and_summarizer',

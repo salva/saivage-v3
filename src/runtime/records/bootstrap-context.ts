@@ -87,13 +87,19 @@ export function bootstrapContextSupplier(
         throw new Error(
           `Required ${input.selection} record '${card.id}/${input.record}' has no selected content.`,
         );
-      const host = { cardType: card.type, reference: input.prompt.promptId, compiled: input.artifact.compiled };
+      const host = {
+        cardType: card.type,
+        reference: input.prompt.promptId,
+        compiled: input.artifact.compiled,
+      };
       const field = host.compiled.tokens.some(
         (token) => token.kind === 'placeholder' && token.key === 'recordDataOrWrite',
       );
-      const includesBody = field || host.compiled.tokens.some(
-        (token) => token.kind === 'placeholder' && token.key === 'recordContent',
-      );
+      const includesBody =
+        field ||
+        host.compiled.tokens.some(
+          (token) => token.kind === 'placeholder' && token.key === 'recordContent',
+        );
       const oversized =
         body !== undefined && Buffer.byteLength(body, 'utf8') > RECORD_PROMPT_BODY_LIMIT_BYTES;
       const current = observeRecordProjection({
@@ -109,16 +115,21 @@ export function bootstrapContextSupplier(
           recordObservationKey(entry.observation.observed) === recordObservationKey(current),
       );
       const unchanged = prior && sameRecordSelection(prior.observation.observed, current);
-      const project = field && input.continuingOwn && input.selection === 'effective' && input.prompt.compactable;
+      const project =
+        field && input.continuingOwn && input.selection === 'effective' && input.prompt.compactable;
       const freezeAccepted = project && current.selection.kind === 'accepted';
-      const preparedValue = (!unchanged || freezeAccepted) && includesBody && body !== undefined
-        ? prepareRecordPromptContent(body, selected!.currentUrl)
-        : canonicalJson(null);
-      if (project) recordProjections.push(Object.freeze({
-        ...host,
-        key: recordObservationKey(current),
-        accepted: freezeAccepted ? Object.freeze({ observed: current, preparedValue }) : null,
-      }));
+      const preparedValue =
+        (!unchanged || freezeAccepted) && includesBody && body !== undefined
+          ? prepareRecordPromptContent(body, selected!.currentUrl)
+          : canonicalJson(null);
+      if (project)
+        recordProjections.push(
+          Object.freeze({
+            ...host,
+            key: recordObservationKey(current),
+            accepted: freezeAccepted ? Object.freeze({ observed: current, preparedValue }) : null,
+          }),
+        );
       if (unchanged) {
         const metadata = observeRecordProjection({
           cardId: card.id,

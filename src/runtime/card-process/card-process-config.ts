@@ -85,11 +85,12 @@ type CompiledAgentPrompt = Readonly<{
   path: string;
   compiled: CompiledPromptTemplate;
 }>;
-type CompiledProcessPrompt = RenderedText & Readonly<{
-  reference: ProcessPromptId;
-  source: PromptArtifactSource;
-  path: string;
-}>;
+type CompiledProcessPrompt = RenderedText &
+  Readonly<{
+    reference: ProcessPromptId;
+    source: PromptArtifactSource;
+    path: string;
+  }>;
 export interface WorkflowCompileOptions {
   readonly operationPlugins?: readonly OperationPlugin[];
   readonly projectRoot?: string;
@@ -1043,8 +1044,10 @@ function compileCardTypeInputs(
         });
         return Object.freeze({
           record: name,
-          continuingOwn: requirements.some(({ definition, mode }) =>
-            definition.name === name && !definition.bootstrap && mode === 'continue'),
+          continuingOwn: requirements.some(
+            ({ definition, mode }) =>
+              definition.name === name && !definition.bootstrap && mode === 'continue',
+          ),
           selection: input.selection,
           presence: input.presence,
           prompt: declaration,

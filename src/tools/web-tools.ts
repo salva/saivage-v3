@@ -600,10 +600,11 @@ const fetchSaveHelp =
   'Use save_as only when both webfetch and write grant the destination, checked before HTTP and freshly at save. A successful text save returns a write receipt instead of a head. Use admitted project-relative, project:/// or system:/// files with both workspace grants; work:/// is read-only evidence. For records both grants must match scope and name: current record:///<name>?card=<cardId> only, never &v=N.';
 const cardFetchHelp =
   'With both workspace grants and an active named caller bound to its own card, use canonical cardwork:///<cardId>/public/<path>, cardwork:///<cardId>/repos/<checkout>/<path> or tmp:///<cardId>/<path> for a valid own or peer card here. Encode cardwork segments with uppercase UTF-8 percent escapes outside URI unreserved characters; no queries, fragments or symlinks. Own public or tmp saves can establish the work root; peers require an existing ordinary work root, below which missing area and nested parents can be created. repos always requires an existing ordinary named checkout. Reuse the whole cardwork saved_as or write.data.target URL, never a preview or slice.';
-const globalFetchHelp =
-  'Global saves cannot target tmp:/// or cardwork:///.';
+const globalFetchHelp = 'Global saves cannot target tmp:/// or cardwork:///.';
 
-export const webToolBinders = (scope: 'card' | 'global'): readonly ToolBinder<WebProviderContext, any>[] =>
+export const webToolBinders = (
+  scope: 'card' | 'global',
+): readonly ToolBinder<WebProviderContext, any>[] =>
   Object.freeze([
     defineToolBinder({
       name: 'websearch',
@@ -630,7 +631,12 @@ export const webToolBinders = (scope: 'card' | 'global'): readonly ToolBinder<We
     }),
     defineToolBinder({
       name: 'webfetch',
-      description: [fetchHelp, fetchTextHelp, fetchSaveHelp, scope === 'card' ? cardFetchHelp : globalFetchHelp].join('\n\n'),
+      description: [
+        fetchHelp,
+        fetchTextHelp,
+        fetchSaveHelp,
+        scope === 'card' ? cardFetchHelp : globalFetchHelp,
+      ].join('\n\n'),
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => webfetchSchema,
       executor: (ctx, args, signal, invocation) =>

@@ -86,7 +86,10 @@ export function settleToolResultForConversation(
   assertResultPolicyConsistency(resultPolicy, toolName);
   const { providerOutcome: outcome, guidance } =
     settlement.kind === 'executed' ? settlement.execution : settlement;
-  const { providerResult, settledResultBytes, show_once } = settleToolActionOutcome(outcome, guidance);
+  const { providerResult, settledResultBytes, show_once } = settleToolActionOutcome(
+    outcome,
+    guidance,
+  );
   const resultContentSha256 = sha256Hex(settledResultBytes);
   const settlementOrigin: ToolSettlementOrigin =
     settlement.kind === 'executed' ? 'executed' : settlement.kind;

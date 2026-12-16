@@ -71,12 +71,17 @@ export function directMarks(row: AgentMessage): RefineSourceComponent['marks'] {
   if (policy.kind !== 'content' || !policy.show_once) return undefined;
   const { show_once } = policy;
   const first = show_once[0]!;
-  if (row.kind === 'record_prompt' && show_once.length === 1 &&
-      first.start === 0 && first.end === row.content.length) {
+  if (
+    row.kind === 'record_prompt' &&
+    show_once.length === 1 &&
+    first.start === 0 &&
+    first.end === row.content.length
+  ) {
     const selection = row.record_observations!.map(({ observed }) => observed);
     return { scope: `record:${canonicalJson([row.record_prompt, selection])}`, show_once };
   }
-  const scope = row.instruction_origin === 'workflow_prompt' ? 'workflow:user' : `runtime:${row.role}`;
+  const scope =
+    row.instruction_origin === 'workflow_prompt' ? 'workflow:user' : `runtime:${row.role}`;
   return { scope, show_once };
 }
 
@@ -111,7 +116,8 @@ export function composeContextProjection(args: {
         `Dynamic context block '${block.id}' cannot use the tool role in a provider request.`,
       );
     const content = walk.project(`prepared:${block.role}`, {
-      text: block.content, show_once: block.show_once,
+      text: block.content,
+      show_once: block.show_once,
     });
     if (content || !block.show_once)
       messages.push(syntheticProviderContext(block.role, content, 'dynamic', block.id));
@@ -139,11 +145,27 @@ export function composeContextProjection(args: {
       ),
     );
   const records = args.recordProjections?.length
-    ? primaryRecordProjection(sourceSessionId, args.recordProjections, history?.requiredModelFacts.latestRecordObservations ?? [])
+    ? primaryRecordProjection(
+        sourceSessionId,
+        args.recordProjections,
+        history?.requiredModelFacts.latestRecordObservations ?? [],
+      )
     : undefined;
-  selectRows(sourceSessionId, args.uncoveredRows, { kind: 'primary', history, emit, records, walk });
-  if (records) messages.splice(dynamicCount, 0, ...records.supplements().map(({ id, content }) =>
-    syntheticProviderContext('user', content, 'dynamic', id)));
+  selectRows(sourceSessionId, args.uncoveredRows, {
+    kind: 'primary',
+    history,
+    emit,
+    records,
+    walk,
+  });
+  if (records)
+    messages.splice(
+      dynamicCount,
+      0,
+      ...records
+        .supplements()
+        .map(({ id, content }) => syntheticProviderContext('user', content, 'dynamic', id)),
+    );
   return { sourceSessionId, messages };
 }
 
@@ -295,17 +317,22 @@ function selectRows(
         }
       }
     }
-    if (records) for (const { observed } of row.record_observations ?? []) records.observe(observed);
+    if (records)
+      for (const { observed } of row.record_observations ?? []) records.observe(observed);
   }
 }
 
 function directRefineKind(row: AgentMessage): string {
   if (row.instruction_origin !== 'workflow_prompt') return 'message:direct';
   switch (row.kind) {
-    case 'text': return 'workflow:text';
-    case 'model_repair': return 'workflow:repair';
-    case 'record_prompt': return 'workflow:record';
-    default: throw new Error(`Unexpected workflow prompt kind '${row.kind}'.`);
+    case 'text':
+      return 'workflow:text';
+    case 'model_repair':
+      return 'workflow:repair';
+    case 'record_prompt':
+      return 'workflow:record';
+    default:
+      throw new Error(`Unexpected workflow prompt kind '${row.kind}'.`);
   }
 }
 
@@ -339,12 +366,18 @@ function emitSettlement(
   const { settledAudience, evidence, metadata } = settleToolBundle(call, row, embedded.arguments);
   const tool = call.tool!;
   const isProcess = PROCESS_TOOLS.has(tool);
-  const show_once = row.context_policy.kind === 'tool_result' ? row.context_policy.show_once : undefined;
+  const show_once =
+    row.context_policy.kind === 'tool_result' ? row.context_policy.show_once : undefined;
   if (settledAudience === 'evidence_only' && destination.kind === 'refine') {
     destination.components.push(evidenceComponent(call.id, evidence));
     return;
   }
-  if (settledAudience === 'evidence_only' && destination.kind === 'primary' && !isProcess && !show_once) {
+  if (
+    settledAudience === 'evidence_only' &&
+    destination.kind === 'primary' &&
+    !isProcess &&
+    !show_once
+  ) {
     destination.emit(row);
     return;
   }
@@ -364,7 +397,7 @@ function emitSettlement(
     embedded.name === 'resolve_workspace_url'
       ? projectWorkspaceUrlArgumentsForModel(embedded.arguments)
       : embedded.arguments;
-  if (result.success && result.content?.some(block => block.type === 'image')) {
+  if (result.success && result.content?.some((block) => block.type === 'image')) {
     delete metadata.content;
     destination.components.push({
       identity: id,
@@ -383,7 +416,9 @@ function emitSettlement(
         content: args,
       },
       {
-        identity: `${id}:result`, kind: `tool_result:${tool}`, role: 'user',
+        identity: `${id}:result`,
+        kind: `tool_result:${tool}`,
+        role: 'user',
         content: marks ? canonicalJson(metadata) : row.content,
         ...(marks && { marks }),
       },
@@ -411,7 +446,10 @@ function projectProcessResultForPrimary(result: ToolResult): ToolResult {
 }
 
 function projectPrimaryResult(
-  walk: ShowOnceWalk, row: AgentMessage, result: ToolResult, isProcess: boolean,
+  walk: ShowOnceWalk,
+  row: AgentMessage,
+  result: ToolResult,
+  isProcess: boolean,
 ): AgentMessage {
   if (row.context_policy.kind !== 'tool_result')
     throw new Error(`Result '${row.id}' is missing its tool-result policy.`);

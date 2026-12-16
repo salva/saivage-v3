@@ -124,7 +124,10 @@ export class LastChanceSummaryProviderUnavailableError extends Error {
 function requiredProjectionInputs(input: CanonicalLlmInvocationInput) {
   if (!input.preparedCompaction)
     throw new Error(`Persisted LLM invocation '${input.inputId}' has no prepared context blocks.`);
-  return [composedPreparedBlocks(input.preparedContext), input.preparedContext.recordProjections] as const;
+  return [
+    composedPreparedBlocks(input.preparedContext),
+    input.preparedContext.recordProjections,
+  ] as const;
 }
 
 export interface LLMProviderPort {
