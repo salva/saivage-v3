@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -17,6 +18,8 @@ const { createObservedCollections } = await import('../../src/retrieval/observed
 const { queryObservedCollectionsInputSchema } = await import('../../src/contracts/observed-collections.js');
 const { XERJ_MODEL_FILES, XERJ_MODEL_REVISION } = await import('../../src/retrieval/collection-definitions.js');
 const { retrievalToolBinders } = await import('../../src/tools/retrieval-provider.js');
+const { invokeTool } = await import('../../src/tools/invocation.js');
+const { settleToolActionOutcome } = await import('../../src/contracts/index.js');
 const { bindToolProvider } = await import('../helpers/bind-tool-provider.js');
 const { buildInvocationSurfaceFixture } = await import('../helpers/invocation-surface-fixture.js');
 const { invokeBoundObservation } = await import('../helpers/invoke-bound-observation.js');
@@ -35,6 +38,8 @@ type ScriptedIndex = {
   pages: Partial<Record<'lexical' | 'body' | 'impl' | 'text', Record<string, unknown>[] | 'error' | { onStall(): void }>>;
 };
 async function fixture(options: {
+  views?: { name: string; purpose: string }[];
+  failCatalog?: boolean;
   indexes?: ScriptedIndex[];
   wrongRoot?: boolean; neural?: boolean; failNeural?: boolean; forbidden?: boolean; oversized?: boolean; stall?: boolean;
   carrier?: 'body' | 'text'; contents?: Record<string, unknown>[];
@@ -75,6 +80,7 @@ async function fixture(options: {
     })));
     let value: unknown;
     if (req.url === '/autoindex-catalog/_search') {
+      if (options.failCatalog) { res.statusCode = 500; res.end(); return; }
       const run = JSON.stringify(body.query).includes('"run"');
       value = hits(run ? [{ run_id: 'run-1', prefix, root: options.wrongRoot ? '/another-project/docs' : join(root, directory) }]
         : (options.indexes ? [...indexes.keys()] : options.destinations ?? ['native-nested-elected'])
@@ -110,7 +116,9 @@ async function fixture(options: {
   });
   servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Missing fixture listener');
-  const collections = [{ name: 'docs', purpose, kind: 'documentation', directory, include: options.include ?? [member], exclude: [] }];
+  const collections = (options.views ?? [{ name: 'docs', purpose }]).map(view => ({
+    ...view, kind: 'documentation', directory, include: options.include ?? [member], exclude: [],
+  }));
   const adoptedRoots = [{ directory, prefix }];
   if (options.guides) {
     mkdirSync(join(root, 'guides'));
@@ -128,15 +136,107 @@ async function fixture(options: {
 }
 const query = (collections = ['docs']) => queryObservedCollectionsInputSchema.parse({ collections, query: 'stop request' });
 
-function boundAnalystQuery(f: Awaited<ReturnType<typeof fixture>>, args: ReturnType<typeof query>) {
-  const scope = buildInvocationSurfaceFixture('analyst', [
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+function analystScope(f: Fixture) {
+  return buildInvocationSurfaceFixture('analyst', [
     bindToolProvider('retrieval', retrievalToolBinders, {
       projectRoot: f.root, selectedConfigPath: f.caller.selectedConfigPath,
       agentName: 'analyst', retrieval: f.port, store: {} as CardService,
     }),
   ]);
-  return invokeBoundObservation(scope, 'query_observed_collections', args);
 }
+
+function boundAnalystQuery(f: Fixture, args: ReturnType<typeof query>) {
+  return invokeBoundObservation(analystScope(f), 'query_observed_collections', args);
+}
+
+describe('observed result byte budget', () => {
+  const controls = '\u0001'.repeat(256);
+  const views = (text: string) => Array.from({ length: 32 }, (_, i) => ({
+    name: `v${String(31 - i).padStart(63, '0')}`, purpose: text,
+  }));
+
+  async function checkedResult(f: Fixture, args?: ReturnType<typeof query>) {
+    const result = args ? await f.port.query(args, f.caller, signal()) : await f.port.list(f.caller, signal());
+    const name = args ? 'query_observed_collections' : 'list_observed_collections';
+    const invocation = await invokeTool(analystScope(f), name, args ?? {}, {
+      kind: 'external', invocationId: randomUUID(), principal: 'fixture', signal: signal(),
+    });
+    if (invocation.kind !== 'executed') throw new Error(`Expected ${name} execution: ${invocation.kind}`);
+    const { execution } = invocation;
+    const settled = settleToolActionOutcome(execution.providerOutcome, execution.guidance);
+    expect(settled.providerResult).toEqual({ success: true, data: result });
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(32_000);
+    expect(Buffer.byteLength(settled.settledResultBytes)).toBeLessThanOrEqual(32_768);
+    return result;
+  }
+
+  it.each([false, true])('bounds escaped statuses with catalog failure=%s', async failCatalog => {
+    const configured = views(controls);
+    const f = await fixture({ views: configured, failCatalog, destinations: ['native-nested-elected', 'metadata-failed'] });
+    const result = await checkedResult(f);
+    expect(result.collections).toEqual(configured.map(({ name }) => ({
+      name, purpose: controls.slice(0, 85), kind: 'documentation',
+      queryability: failCatalog ? 'unavailable' : 'available', coverage: 'unknown',
+      limitations: failCatalog ? ['native_unavailable'] : ['metadata_unavailable', 'semantic_fields_absent'],
+    })));
+    expect(result.coverage).toEqual({
+      exhaustive: false, failed_channels: [], unavailable_channels: failCatalog ? [] : ['neural'],
+      candidate_limit_reached: false, postfilter_removals: false, output_truncated: true,
+      limitations: ['observations_may_be_stale', 'embedding_coverage_unknown', ...(failCatalog ? [] : ['metadata_unavailable'])],
+    });
+    expect(result.hits).toEqual([]);
+    const catalog = '/autoindex-catalog/_search';
+    const paths = failCatalog ? [catalog] : [catalog, catalog, '/native-nested-elected/_mapping', '/metadata-failed/_mapping'];
+    expect(f.requests.map(r => r.path)).toEqual([...paths, ...paths]);
+  });
+
+  it('keeps whole characters and ordinary prefixes alongside control-heavy views', async () => {
+    const configured = views(controls);
+    const quoted = '"\\'.repeat(128);
+    const prefix = controls.slice(0, 85);
+    configured[0]!.purpose = 'Short description';
+    configured[1]!.purpose = quoted;
+    configured[2]!.purpose = `${prefix}🙂`;
+    const result = await checkedResult(await fixture({ views: configured }));
+    expect(result.collections.map(c => c.purpose)).toEqual(['Short description', quoted, ...Array(30).fill(prefix)]);
+    expect(result.coverage.output_truncated).toBe(true);
+  });
+
+  const printable = '界'.repeat(341);
+  it('clips long printable purposes at the raw UTF-8 boundary', async () => {
+    const result = await checkedResult(await fixture({ views: views(printable) }));
+    expect(result.collections.map(c => c.purpose)).toEqual(Array(32).fill('界'.repeat(85)));
+    expect(result.coverage.output_truncated).toBe(true);
+  });
+
+  it('leaves fitting lists and ordinary queries intact', async () => {
+    const f = await fixture({ views: [{ name: 'docs', purpose: printable }], contents: [{ body: 'ordinary' }] });
+    for (const args of [undefined, query()]) {
+      const result = await checkedResult(f, args);
+      expect(result.collections.map(c => c.purpose)).toEqual([printable]);
+      expect(result.hits.map(h => h.excerpt)).toEqual(args ? ['ordinary'] : []);
+      expect(result.coverage.output_truncated).toBe(false);
+    }
+  });
+
+  it('removes lowest-ranked hits before shortening purposes', async () => {
+    const contents = Array.from({ length: 18 }, (_, i) => ({ body: `${i}:${'🙂'.repeat(500)}` }));
+    const f = await fixture({ views: [{ name: 'docs', purpose: printable }], contents });
+    const args = query();
+    expect(contents.length).toBeLessThan(args.limit);
+    const result = await checkedResult(f, args);
+    expect(result.collections.map(c => c.purpose)).toEqual([printable]);
+    expect(result.hits.length).toBeGreaterThan(0);
+    expect(result.hits.length).toBeLessThan(contents.length);
+    expect(result.hits).toMatchObject(contents.slice(0, result.hits.length).map(({ body }, i) => ({
+      rank: i + 1, excerpt: body, excerpt_truncated: false,
+    })));
+    expect(result.coverage).toMatchObject({
+      output_truncated: true, postfilter_removals: false, candidate_limit_reached: false, exhaustive: false,
+    });
+  });
+});
 
 describe('observed query candidate budget', () => {
   const semantic = { type: 'semantic_text' };

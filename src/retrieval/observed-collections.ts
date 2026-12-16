@@ -81,14 +81,32 @@ function emptyResult(): ObservedResult {
   };
 }
 function boundResult(result: ObservedResult): ObservedResult {
-  while (Buffer.byteLength(JSON.stringify(result)) > 32000 && result.hits.length) {
+  const fits = () => Buffer.byteLength(JSON.stringify(result)) <= 32_000;
+  if (fits()) return result;
+  while (result.hits.length) {
     result.hits.pop();
     result.coverage.output_truncated = true;
+    if (fits()) return result;
   }
-  if (Buffer.byteLength(JSON.stringify(result)) > 32000) {
-    for (const status of result.collections) status.purpose = clipped(status.purpose, 256);
-    result.coverage.output_truncated = true;
+  for (const status of result.collections) {
+    const prefix = clipped(status.purpose, 256);
+    if (prefix !== status.purpose) result.coverage.output_truncated = true;
+    status.purpose = prefix;
   }
+  if (fits()) return result;
+
+  for (const status of result.collections) {
+    let prefix = '';
+    let bytes = 0;
+    for (const character of status.purpose) {
+      bytes += Buffer.byteLength(JSON.stringify(character)) - 2;
+      if (bytes > 512) break;
+      prefix += character;
+    }
+    if (prefix !== status.purpose) result.coverage.output_truncated = true;
+    status.purpose = prefix;
+  }
+  if (!fits()) throw new Error('Observed result exceeds byte budget.');
   return result;
 }
 
@@ -379,16 +397,13 @@ class ObservedCollections implements RetrievalPort {
         .map((entry, index) => ({ ...entry.hit, rank: index + 1 }));
       for (const status of result.collections)
         status.limitations = [...new Set(status.limitations)].sort();
-      return boundResult(result);
     } catch {
-      if (!input && !signal.aborted) {
-        for (const status of result.collections) {
-          status.queryability = 'unavailable';
-          status.limitations = ['native_unavailable'];
-        }
-        return boundResult(result);
+      if (input || signal.aborted) throw new NativeQueryFailure();
+      for (const status of result.collections) {
+        status.queryability = 'unavailable';
+        status.limitations = ['native_unavailable'];
       }
-      throw new NativeQueryFailure();
     }
+    return boundResult(result);
   }
 }

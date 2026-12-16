@@ -271,6 +271,13 @@ bound Analyst tool. Controls distinguish successful discovery of no destinations
 from a successful zero-hit lexical search, including one followed by a failed
 neural search.
 
+The `observed result byte budget` tests in the same file use a loopback HTTP
+double, not a native qualification run. They check listings of 32 collections
+whose purposes expand under JSON escaping, both with a usable mapping and
+after catalog failure. For listings and queries, they measure compact UTF-8
+JSON at the retrieval port (at most 32,000 bytes) and the entire settled
+success from the bound Analyst tool (at most 32 KiB).
+
 The `observed query candidate budget` cases in the same file use a loopback
 HTTP double. These per-query measurements compare charging every search its
 full allocation with charging successful searches only for returned candidates.

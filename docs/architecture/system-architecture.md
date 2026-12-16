@@ -234,6 +234,13 @@ destinations within the request limits. After the final abort check, a nonempty
 destination selection with no successful search fails the query. An empty
 selection needs no search. Listing reports metadata without running searches.
 
+After native error handling, `ObservedCollections.run` uses the same final
+packer, `boundResult`, for queries and listings, including listings that report
+`native_unavailable`. It measures the result data as compact UTF-8 JSON after
+escaping. If the data exceeds 32,000 bytes, it removes the lowest-ranked hit
+and rechecks the size after each removal. Only if the data still exceeds the
+budget with no hits left does it shorten collection purposes.
+
 `retrieval/xerj-deployment.ts` prepares the optional private descriptor, engine/watch
 argv and systemd units offline. It resolves the executable, records descriptive
 provenance and verifies the pinned model files; it neither verifies executable

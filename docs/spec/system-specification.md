@@ -99,10 +99,12 @@ individual request, if its allocation is too small to query every selected
 neural field, or if exhaustion skips an eligible channel. The flag does not
 mean that all 1,600 candidates were used or that more matches exist.
 
-Native bodies are capped at 8 MiB. Admitted excerpts are clipped
-directly at 2,048 UTF-8 bytes; results fit within 32 KiB. Results disclose failed/unavailable
-channels, candidate limits, postfilter starvation and output truncation, always
-`exhaustive:false`. Scores are ordinal fusion inputs only, not public confidence.
+Native bodies are capped at 8 MiB. Admitted excerpts are clipped directly at
+2,048 UTF-8 bytes. Each successful list or query tool result fits within 32 KiB
+of UTF-8 JSON after escaping. Even with no hits, `coverage.output_truncated`
+can be true because collection purposes were shortened. Results disclose
+failed/unavailable channels, candidate limits and postfilter starvation, always
+with `exhaustive:false`. Scores are ordinal fusion inputs only, not public confidence.
 
 Each native candidate has one shared body. If its representative `ax_path` or any
 bounded supplied `ax_paths` attribution identifies a protected raw source, the

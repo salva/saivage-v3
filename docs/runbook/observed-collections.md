@@ -219,6 +219,11 @@ lexical-only references when no semantic fields exist; inspect channel/coverage
 facts rather than assuming embeddings. Node ceilings and external Analyst
 allowlists can still deny a configured role tool. Oversight gains no grant.
 
+Use the returned collection `name` in queries. A listed `purpose` may be only
+a prefix, which can set `coverage.output_truncated` even though listing returns
+no hits. Check each collection's `limitations` and `coverage.limitations`
+separately from truncation: an untruncated result can still have unknown coverage.
+
 `limit:10` caps visible hits, not search work. Short or empty pages leave room
 to search later destinations. Those extra requests can take more time, including
 neural processing. If the shared 15-second deadline expires, the query fails
