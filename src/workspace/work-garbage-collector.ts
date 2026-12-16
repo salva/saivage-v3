@@ -385,23 +385,18 @@ class WorkReferences {
   async operationalPath(path: string, source: WorkGcProtectionSource): Promise<void> {
     if (this.firstGlobalProtection) return;
     await this.visit();
-    this.path(path, 'operational', source, true);
+    this.path(path, 'operational', source);
   }
 
-  private path(
-    path: string,
-    origin: ReferenceOrigin,
-    source: WorkGcProtectionSource,
-    required: boolean,
-  ): void {
+  private path(path: string, origin: ReferenceOrigin, source: WorkGcProtectionSource): void {
     if (this.firstGlobalProtection) return;
     path = resolve(path);
-    const key = JSON.stringify([origin, source, required, path]);
+    const key = JSON.stringify([origin, source, path]);
     if (this.resolvedReferences.has(key)) return;
     this.resolvedReferences.add(key);
     this.mark(path, origin, source);
     if (this.firstGlobalProtection) return;
-    const actual = this.resolvePath(path, required);
+    const actual = this.resolvePath(path, origin === 'operational');
     if (actual !== null) this.mark(actual, origin, source);
   }
 
@@ -776,7 +771,7 @@ class WorkReferences {
     const required = origin === 'operational';
     if (cardworkScheme.test(token)) {
       const path = this.locatorPath(token, required);
-      if (path !== null) this.path(path, origin, source, required);
+      if (path !== null) this.path(path, origin, source);
       return;
     }
     if (anyUrl.test(token) && !scopedScheme.test(token) && !token.startsWith('file:')) {
@@ -824,7 +819,7 @@ class WorkReferences {
     )
       bases = this.suggestedScopes(cwd, bases, origin);
     for (const path of this.literalPaths(token, bases, required, false, origin))
-      this.path(path, origin, source, required);
+      this.path(path, origin, source);
   }
 
   private async text(
@@ -1053,10 +1048,8 @@ class WorkReferences {
       await this.value(reference.value, 'content', source, bases);
     } else if (reference.kind === 'address') {
       await this.visit();
-      const { syntax, value, required = false } = reference;
-      if (syntax === 'cardwork' && !cardworkScheme.test(value))
-        return void this.unresolved(required);
-      if (required && (!value || value.includes('\0'))) return void this.unresolved(required);
+      const { syntax, value } = reference;
+      if (syntax === 'cardwork' && !cardworkScheme.test(value)) return;
       const paths =
         syntax === 'native'
           ? this.advisoryNativePaths(value, bases)
@@ -1065,8 +1058,8 @@ class WorkReferences {
                 ...this.literalPaths(value, bases, false, false, 'content'),
                 ...(anyUrl.test(value) ? this.advisoryNativePaths(value, bases) : []),
               ]
-            : this.literalPaths(value, bases, required, false, 'content');
-      for (const path of paths) this.path(path, 'content', source, required);
+            : this.literalPaths(value, bases, false, false, 'content');
+      for (const path of paths) this.path(path, 'content', source);
     } else {
       const exact = cardworkScheme.test(reference.pattern);
       if (exact) await this.token(reference.pattern, bases, 'content', source, true);

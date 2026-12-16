@@ -13,6 +13,8 @@ import { appendCardExecutions } from '../../src/persistence/card-execution-log.j
 import { cardExecutionFile, runtimeProcessLockFile, globalAgentConversationVersionIndexFile, globalAgentConversationVersionFile, projectIdentityFile, cardRecordHeadFile } from '../../src/persistence/layout.js';
 import { appendConversationBatch, readCurrentConversationSegment } from '../../src/persistence/conversation-file.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
+import { OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
+import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { appendStartupPendingCall } from '../helpers/startup-session-fixtures.js';
 import { publicNativeCli, nativeOptions, fixtureGit } from '../helpers/public-native-project.js';
 import { nativeGcBefore, seedNativeGcPair, verifyNativeGcAges, nativeGcSnapshot } from '../helpers/native-gc-retention.js';
@@ -200,6 +202,47 @@ it('ignores a global unscoped glob, then counts newer entries in an explicit car
     would_delete_count: 0, would_delete_logical_bytes: 0, deleted_count: 1, deleted_logical_bytes: 4,
   });
   expectBytes(false);
+}, 45_000);
+
+it('offline listing and fresh delete keep the valid half of a mixed Webfetch receipt', async () => {
+  const root = fixture(), session = 'agent:analyst:global', input = randomUUID();
+  const kept = work(root, 'cards/project/public/receipt-only', 'KEEP');
+  const control = work(root, 'cards/project/public/%ZZ', 'DROP');
+  const content = JSON.stringify({ success: true, data: {
+    saved_as: 'cardwork:///project/public/%ZZ',
+    write: { kind: 'workspace_file', data: {
+      destination_kind: 'cardwork_url', target: 'cardwork:///project/public/receipt-only',
+    } },
+  } });
+  const policy = toolRowPolicies({ content, template: OPERATIONAL_RESULT_POLICY_TEMPLATE });
+  const common = { session_id: session, tool: 'webfetch', tool_call_id: 'save',
+    round_id: `r-assistant-${input.replaceAll('-', '')}`, message_index: 1, block_index: 0,
+    timestamp: '2026-10-24T00:00:00.000Z' } as const;
+  appendConversationBatch({ projectRoot: root }, [
+    ...buildGlobalAgentIngressRows(session, input, 'Fixture request', { kind: 'unavailable', reason: 'not_recorded' }),
+    { ...common, id: `${input}:tool-call:save`, role: 'assistant', kind: 'tool_call', context_policy: policy.call,
+      content: JSON.stringify({ role: 'assistant', tool_calls: [
+        { id: 'save', type: 'function', function: { name: 'webfetch', arguments: '{}' } },
+      ] }) },
+    { ...common, id: `${input}:tool-result:save`, role: 'tool', kind: 'tool_result', context_policy: policy.result, content },
+  ]);
+  const segment = readCurrentConversationSegment(root, session)!;
+  const selected = [globalAgentConversationVersionIndexFile(root, 'analyst'),
+    globalAgentConversationVersionFile(root, 'analyst', segment.entry.filename)].map(path => [path, readFileSync(path)] as const);
+  for (const deleting of [false, true]) {
+    const run = await cli(root, deleting ? { delete: true } : { separate: true, dryRun: true, listFiles: true });
+    expect(run).toMatchObject({ code: 0, lockPresentAtResponse: false });
+    expect(existsSync(runtimeProcessLockFile(root))).toBe(false);
+    expect(WorkGcResponseSchema.parse(run.response)).toMatchObject({
+      mode: deleting ? 'delete' : 'dry_run', disposition: 'completed', failure: null,
+      result: { observed_count: 2, first_global_protection: null, retained: { protected: 1 },
+        would_delete_count: deleting ? 0 : 1, deleted_count: deleting ? 1 : 0 },
+    });
+    if (!deleting) expect(run.stdout).toBe('cards/project/public/%ZZ\n');
+    expect(existsSync(control)).toBe(!deleting);
+    expect(readFileSync(kept, 'utf8')).toBe('KEEP');
+    for (const [path, bytes] of selected) expect(readFileSync(path)).toEqual(bytes);
+  }
 }, 45_000);
 
 it('offline required reference refusal is safe and terminal after lifecycle release', async () => {

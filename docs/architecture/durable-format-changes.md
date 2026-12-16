@@ -167,11 +167,18 @@ interpretation. Strict conversation validation in
 `src/contracts/conversation-validation.ts` validates generic `ToolResult` content,
 not the current Webfetch data schema. The composition projector retains the
 recorded Webfetch result content, and historical outbound projection preserves
-the recorded count fields and values. `src/persistence/work-gc-protection.ts`
-uses executed workspace save addresses for required references, not text coverage
+the recorded count fields and values. At R03-16, `src/persistence/work-gc-protection.ts`
+treated executed cardwork save addresses as required references, not text coverage
 counts. Existing rows are not normalized, reinterpreted or rewritten; this
 change alone needs no discriminator change, conversion or compatibility path.
 Installed applicability is unknown.
+
+Current work GC treats each save address as advisory. This changes only
+selection and refusal during collection, not retained row shapes, address
+meaning, ordinary interpretation or publication. No discriminator bump is needed.
+No compatibility reader, adoption step or migration is required. A source revert must
+also revert the coordinated policy, tests and documentation; it cannot
+recover deleted files.
 
 ### Conversation 15 retained: optional extension
 

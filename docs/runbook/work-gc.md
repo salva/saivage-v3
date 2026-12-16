@@ -71,6 +71,16 @@ result, so that field does not protect siblings. The tool name alone supplies
 no execution evidence; neither slot is a required receipt or extends protection
 to global work. Independent content and failed-result handling are unchanged.
 
+Even an executed, successful save is only a suggestion for GC. For `write`,
+GC considers `data.target`. For a `webfetch` save to `workspace_file`, it
+considers `data.saved_as` and `data.write.data.target` separately. For example,
+if `data.saved_as` is missing or has a bad percent escape, a valid cardwork
+target in `data.write.data.target` can still protect its file, and vice versa.
+If both name different eligible paths, both can receive protection. GC skips
+non-text values and never tries a bad `cardwork_url` as a native path, prose,
+part of a path or a pattern. If alias lookup fails, GC can still protect the
+literal path it can bound, but not an unknown alias target.
+
 A whole canonical `cardwork:///card-n/public/case%3F.ts` names `case?.ts`,
 not its neighbors. In the same directory, `case%2A.ts` names `case*.ts` and
 `case%253F.ts` names `case%3F.ts`. In structured content or a filesystem `glob`
@@ -219,7 +229,9 @@ fail. There is no saved selection, preview replay or confirmation token. A later
 delete starts with a new inventory and uses fresh card statuses, horizons,
 references and identity checks. Reopening a `done` card to `changed` excludes
 its files even if the preview selected them. A new qualifying reference can
-also protect a formerly eligible file.
+also protect a formerly eligible file. Conversely, if the only reference
+breaks after preview, a fresh delete can permanently remove the file even
+while the current conversation still contains the save receipt.
 
 Neither preview nor an age cutoff proves selected files are unneeded. Prose
 inference can miss a space-containing path in programming-language quote syntax
@@ -504,16 +516,15 @@ card stops collection before selection, even on a card with no old files.
 The response is `refused` with `reason: collection_failed` and `result: null`
 unless cancellation takes precedence.
 
-A required address that GC cannot bound stops collection before selection or
-deletion. Without cancellation, the response is `disposition: refused`,
+If GC cannot bound a recognized operational dependency, such as an alias for
+a compiled action's `cwd`, it stops before selection or deletion. Without
+cancellation, the response is `disposition: refused`,
 `reason: reference_scope_unresolved` and `result: null`. Cancellation takes
 precedence: if it wins, the response instead has `reason: cancelled` and
 `failure: null`. A cancelled response does not rule out an unresolved reference.
-The required address can be an operational dependency (for example, an unresolved
-alias for a compiled action's cwd) or the cardwork destination of a successful
-`write` receipt (`data.target`) or workspace-file `webfetch` receipt (both
-`data.saved_as` and `data.write.data.target`), tagged on that row as executed
-and as a cardwork destination. Required resolution does not grant any additional
+Broken receipt addresses do not cause this refusal. GC still stops if it
+cannot decode required conversation rows or tool results.
+Required resolution does not grant any additional
 marking authority. A missing suffix below a known ancestor
 is not itself unresolved. Unlike completed whole-work protection, this refusal
 has no accounting result. In both the refusal and cancellation outcomes,

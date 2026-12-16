@@ -367,11 +367,17 @@ mark still applies if the matcher contributes nothing.
 Calls, failed results and untagged displays are advisory. An unbounded suggestion
 adds no mark and causes no refusal; independent bounded marks remain. GC does not
 guess a prefix, suffix or fallback base from an unresolved expression or scope.
-Required conversation addresses come from successful `write` or `webfetch`
-receipts with same-row `context_policy.settlement_origin: executed` and
-`destination_kind: cardwork_url`: `write`'s `data.target`, or both `webfetch`'s
-`data.saved_as` and `data.write.data.target` in the `workspace_file` branch.
-During marking, if a required receipt address or recognized operational
+Successful receipts are advisory even with `context_policy.settlement_origin: executed`.
+GC considers `write`'s `data.target` and, in `webfetch`'s `workspace_file`
+branch, `data.saved_as` and `data.write.data.target` independently. The two
+Webfetch addresses need not agree. Missing or non-string values contribute
+nothing. GC never retries a malformed or wrong-scheme `cardwork_url` value as
+a native path, prose, a partial address or a pattern. If metadata lookup fails,
+a bounded lexical mark still applies; GC does not guess the alias target.
+A broken current receipt can therefore leave needed work eligible for
+irreversible deletion if nothing else protects it.
+
+During marking, if a recognized operational
 dependency cannot be bounded, GC stops before selection or unlink. Without
 cancellation, it reports `disposition: refused`, `reason: reference_scope_unresolved`
 and `result: null`, with only allowlisted failure metadata. Cancellation takes
@@ -379,7 +385,8 @@ precedence in the terminal reason: if it wins, the response instead has
 `reason: cancelled` and `failure: null`. Either outcome records actual restoration.
 An absent suffix below a known ancestor is not by itself unresolved. Required
 resolution is independent of marking and grants no extra retention scope. This
-refusal is distinct from malformed required evidence and from completed global protection.
+refusal is distinct from completed global protection. Malformed required
+evidence, including undecodable tool results, still stops collection before selection.
 
 Prose inference can miss addresses, including newline-bearing filenames: decoded
 CR/LF quotations are inspected for nested references, not treated as one whole

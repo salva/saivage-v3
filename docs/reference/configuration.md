@@ -407,8 +407,11 @@ retention projections, not a history audit. Advisory references can protect conc
 files or subtrees in a specific card's work area. Global stash and capture URLs
 add no advisory mark; global files are excluded regardless. Eligible card files can be
 irreversibly deleted. Card horizons and operational, unfinished-execution and
-process-owner protections are separate. An unresolved required address refuses
-before selection. See the procedure for exact rules and loss risks.
+process-owner protections are separate. An unbounded recognized operational
+dependency stops GC before selection. Save receipt addresses are independently
+advisory: a broken address does not stop GC or cancel another address's
+protection, and a file referenced only by a broken address can be lost.
+See the procedure for exact rules and loss risks.
 
 ### YAML keys
 

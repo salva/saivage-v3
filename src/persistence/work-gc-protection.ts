@@ -29,7 +29,6 @@ export type WorkGcReference =
       readonly kind: 'address';
       readonly value: string;
       readonly syntax: 'native' | 'locator' | 'cardwork' | 'display';
-      readonly required?: boolean;
     }
   | { readonly kind: 'glob'; readonly directory: string; readonly pattern: string };
 
@@ -43,7 +42,6 @@ const object = (value: unknown): Record<string, unknown> =>
 function* address(
   value: unknown,
   syntax?: Extract<WorkGcReference, { kind: 'address' }>['syntax'],
-  required = false,
 ): Generator<WorkGcReference> {
   if (typeof value !== 'string') return;
   if (syntax !== 'native' && syntax !== 'cardwork' && value.startsWith('record:///')) return;
@@ -52,7 +50,7 @@ function* address(
     else if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(value)) return;
     else syntax = 'native';
   }
-  yield { kind: 'address', value, syntax, ...(required ? { required } : {}) };
+  yield { kind: 'address', value, syntax };
 }
 
 function* callReferences(name: string, args: unknown): Generator<WorkGcReference> {
@@ -112,12 +110,8 @@ function* callReferences(name: string, args: unknown): Generator<WorkGcReference
   }
 }
 
-function* writeAddress(
-  value: unknown,
-  destination: unknown,
-  executed: boolean,
-): Generator<WorkGcReference> {
-  if (destination === 'cardwork_url') yield* address(value, 'cardwork', executed);
+function* writeAddress(value: unknown, destination: unknown): Generator<WorkGcReference> {
+  if (destination === 'cardwork_url') yield* address(value, 'cardwork');
   else if (destination === 'project_relative') yield* address(value, 'native');
   else yield* address(value);
 }
@@ -160,7 +154,7 @@ function* resultData(tool: string, value: unknown, executed: boolean): Generator
     }
     case 'write': {
       const { target, destination_kind, ...rest } = object(value);
-      yield* writeAddress(target, destination_kind, executed);
+      yield* writeAddress(target, destination_kind);
       yield content(rest);
       return;
     }
@@ -169,8 +163,8 @@ function* resultData(tool: string, value: unknown, executed: boolean): Generator
       const branch = object(write);
       if (branch.kind === 'workspace_file') {
         const { target, destination_kind, ...fields } = object(branch.data);
-        yield* writeAddress(saved_as, destination_kind, executed);
-        yield* writeAddress(target, destination_kind, executed);
+        yield* writeAddress(saved_as, destination_kind);
+        yield* writeAddress(target, destination_kind);
         yield content(fields);
       } else yield content(write);
       yield content(rest);

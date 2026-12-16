@@ -751,8 +751,12 @@ requirement warrants them.
   content, refusal on required bad data even with only old global candidates,
   and empty, recent and whole-work shortcuts. Reference cases cover an explicit
   cross-card prefix, a resolved directory alias with `../*.log`, an unresolved
-  directory without fallback, process-owner protection and required receipt
-  refusal. Retention-marking probes compare
+  directory without fallback and process-owner protection. Projection and
+  collector fixtures check independent advisory `write` and `webfetch` addresses,
+  missing and non-text values, no fallback for bad tagged locators and retention
+  of lexical marks on metadata failure. Unresolved operational dependencies
+  still have refusal cases for `realpath` and fallback `lstat` failures.
+  Retention-marking probes compare
   reads of both inventory arrays against a no-matcher baseline: rejected
   ancestor/pre-card patterns add no array reads, and admitted card and nested
   scopes avoid unrelated indices. The 50/51 fixtures count administrative
@@ -763,7 +767,10 @@ requirement warrants them.
   matcher that changes nothing with an explicit card matcher that counts a
   recent match once an old match opens the count. It checks fresh delete
   survivors and lifecycle release before response on disposable fixtures.
-  Projection, lifecycle or
+  With a synthetic mixed Webfetch receipt, offline listing and fresh delete
+  select only the unprotected control, preserving the file named by the valid
+  address and the selected conversation bytes. An unresolved unfinished-execution
+  alias still causes refusal. Projection, lifecycle or
   stream changes can need storage and interfaces, `tests/boot/work-gc-fatal-child.test.ts`,
   application/CLI/contract/route suites and the `work-gc-running-cli`,
   `work-gc-offline-cli`, `work-gc-application-close` and `work-gc-throwing-fatal`

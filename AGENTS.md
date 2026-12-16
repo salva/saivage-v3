@@ -306,17 +306,20 @@ suggestions, not required addresses. Interpret displays as received, preserving
 bounded locator and applicable literal native meanings without guessing original
 bytes or reconstructing fragments.
 
-Require conversation addresses only from successful receipts with same-row
-`context_policy.settlement_origin: executed` and the `cardwork_url` write
-destination: `write`'s `data.target`, or both `webfetch`'s
-`data.saved_as` and `data.write.data.target` in the
-`workspace_file` branch. Refuse before selection if a required receipt address
-or recognized operational dependency cannot be bounded. Report
-`reference_scope_unresolved` unless `cancelled` takes precedence.
-An absent suffix below a known ancestor is not itself unresolved.
-Unbounded suggestions contribute no protection and cause no refusal. Keep
-independent bounded marks; do not infer a prefix, suffix or fallback base from an
-unresolved expression or explicit scope.
+Treat each successful save receipt address as advisory even with
+`context_policy.settlement_origin: executed`. Evaluate `write`'s `data.target`
+and, in `webfetch`'s `workspace_file` branch, `data.saved_as` and
+`data.write.data.target` independently; the two need not agree. Skip missing
+or non-string values and malformed or wrong-scheme `cardwork_url` values
+without fallback. Keep every independently bounded mark from other slots and
+content, and retain a bounded lexical mark even if alias resolution fails.
+Unbounded suggestions add no protection and cause no refusal. Never infer a
+prefix, suffix or fallback base from an unresolved expression or explicit scope.
+A broken current receipt can leave otherwise eligible work unprotected and
+subject to irreversible deletion. An absent suffix below a known ancestor is
+not itself unresolved. If a recognized operational dependency cannot be bounded,
+refuse before selection with `reference_scope_unresolved` and a null result
+unless `cancelled` takes precedence.
 
 Use only the originating card's native work root and its `tmp` as implicit
 advisory bases. Global sources have none; the `project` card is not a global

@@ -1713,7 +1713,7 @@ describe('work GC two-phase selection', () => {
       [independent, subtree, ...(count === 50 ? matches : [])], { workflows });
   });
 
-  it.each(['write', 'webfetch'] as const)('uses same-row executed tagged %s receipts, including after an advisory display', async tool => {
+  it.each(['write', 'webfetch'] as const)('keeps lexical tagged %s receipt marks on metadata failure, including after a display', async tool => {
     for (const selection of ['receipt', 'metadata failure', 'display failure', 'both failure'] as const) {
       const root = fixture(), invoke = boundWorkspace(root);
       const path = publicUrl('case?#%3F${name}*.ts');
@@ -1748,12 +1748,8 @@ describe('work GC two-phase selection', () => {
         if (String(path) === selected) throw Object.assign(new Error('fixture metadata sentry'), { code: 'EACCES', syscall: 'realpath' });
         return (realpath as any)(path, ...args);
       }) as typeof realpath);
-      if (selection === 'display failure') await parity(root, [selected, sibling, control], [selected]);
-      else for (const mode of ['dry_run', 'delete'] as const) {
-        await expect(collectWorkGarbage(await inventory(root), { mode }, context()))
-          .rejects.toBeInstanceOf(WorkGcReferenceScopeError);
-        expect([selected, sibling, control].every(existsSync)).toBe(true);
-      }
+      await parity(root, [selected, sibling, control], [selected]);
+      expect(probe.mock.calls.some(([path]) => String(path) === selected)).toBe(true);
       probe.mockRestore();
     }
   });
@@ -2938,29 +2934,43 @@ describe('work GC two-phase selection', () => {
     await parity(root, [...captures, stash, image, querySource, garbage], [...captures, stash, image, querySource]);
   });
 
-  it.each(['write', 'webfetch saved_as', 'webfetch target'] as const)(
-    'refuses a malformed required global %s address that is ignored when advisory', async slot => {
-      const root = fixture(), candidate = work(root, 'cards/project/tmp/control');
-      const bad = 'cardwork:///project/public/%ZZ', good = publicUrl('missing');
-      const tag = { destination_kind: 'cardwork_url', target: slot === 'webfetch saved_as' ? good : bad };
-      const data = slot === 'write' ? tag : {
-        saved_as: slot === 'webfetch saved_as' ? bad : good,
-        write: { kind: 'workspace_file', data: tag },
-      };
+  it.each(['write', 'webfetch'] as const)('ignores a malformed global %s call with a failed result', async tool => {
+    const root = fixture(), control = work(root, 'cards/project/public/%ZZ');
+    const { buildGlobalAgentIngressRows } = await import('../../src/runtime/actors/conversation-session.js');
+    const session = 'agent:analyst:global', bad = 'cardwork:///project/public/%ZZ';
+    appendConversationBatch({ projectRoot: root }, [
+      ...buildGlobalAgentIngressRows(session, randomUUID(), 'Fixture request', { kind: 'unavailable', reason: 'not_recorded' }),
+      ...toolExchange(tool, JSON.stringify({ success: false, error: 'Unavailable' }),
+        JSON.stringify(tool === 'write' ? { path: bad } : { save_as: bad }), session),
+    ]);
+    await parity(root, [control], []);
+  });
+
+  it.each(['write', 'webfetch saved_as', 'webfetch target', 'webfetch both'] as const)(
+    'ignores only broken global %s receipt slots without fallback', async slot => {
       const { buildGlobalAgentIngressRows } = await import('../../src/runtime/actors/conversation-session.js');
       const session = 'agent:analyst:global';
-      const publish = (success: boolean) => appendConversationBatch({ projectRoot: root }, [
-        ...buildGlobalAgentIngressRows(session, randomUUID(), 'Fixture request', { kind: 'unavailable', reason: 'not_recorded' }),
-        ...toolExchange(slot === 'write' ? 'write' : 'webfetch',
-          JSON.stringify(success ? { success, data } : { success, error: 'Unavailable' }),
-          JSON.stringify(slot === 'write' ? { path: bad } : { save_as: bad }), session),
-      ]);
-      const found = await inventory(root);
-      publish(false);
-      expect(await collectWorkGarbage(found, { mode: 'dry_run' }, context())).toMatchObject({ would_delete_count: 1 });
-      publish(true);
-      await expect(collectWorkGarbage(found, { mode: 'delete' }, context())).rejects.toBeInstanceOf(WorkGcReferenceScopeError);
-      expect(existsSync(candidate)).toBe(true);
+      const malformed = 'cardwork:///project/public/%ZZ', good = publicUrl('receipt-only');
+      for (const bad of [malformed, undefined, null, { path: 'tmp:///project/control' }, 'tmp:///project/control']) {
+        const root = fixture();
+        const selected = work(root, 'cards/project/public/receipt-only');
+        const independent = work(root, 'cards/project/public/independent');
+        const broken = work(root, 'cards/project/public/%ZZ');
+        const control = work(root, 'cards/project/tmp/control');
+        const tag = { destination_kind: 'cardwork_url', target: slot === 'webfetch saved_as' ? good : bad };
+        const data = slot === 'write' ? tag : {
+          saved_as: slot === 'webfetch target' ? good : slot === 'webfetch both' ? malformed : bad,
+          write: { kind: 'workspace_file', data: tag },
+        };
+        appendConversationBatch({ projectRoot: root }, [
+          ...buildGlobalAgentIngressRows(session, randomUUID(), 'Fixture request', { kind: 'unavailable', reason: 'not_recorded' }),
+          ...toolExchange(slot === 'write' ? 'write' : 'webfetch', JSON.stringify({
+            success: true, data, content: [{ type: 'text', text: publicUrl('independent') }],
+          }), '{}', session),
+        ]);
+        await parity(root, [selected, independent, broken, control],
+          slot === 'write' || slot === 'webfetch both' ? [independent] : [selected, independent]);
+      }
     },
   );
 

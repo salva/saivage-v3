@@ -199,8 +199,11 @@ Advisory references can protect concrete files or subtrees in a specific card's
 work area. Global stash and capture URLs add no advisory marks; GC excludes
 those files regardless. Card
 compaction horizons and operational, unfinished-execution and process-owner
-protections apply independently. An unresolved required address refuses before
-selection. Needed old files mentioned only by basename in prose, in excluded
+protections apply independently. GC stops before selection if it cannot bound
+a recognized operational dependency. Save receipt addresses are advisory:
+each valid address can protect work independently, but a broken current
+receipt alone may leave a needed file eligible for irreversible deletion.
+Needed old files mentioned only by basename in prose, in excluded
 shell syntax or in history can also disappear without changing canonical history.
 Neither retention of every needed file nor reclamation is guaranteed. GC is not
 startup cleanup or repair.

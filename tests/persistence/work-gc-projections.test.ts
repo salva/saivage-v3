@@ -256,20 +256,32 @@ it('projects the workspace resolver result path only on same-row execution, with
   ]);
 });
 
-it('projects both same-branch Webfetch copies without deriving requiredness from adjacent data', () => {
+it('projects independent advisory write and Webfetch addresses regardless of execution evidence', () => {
   const data = { saved_as: 'cardwork:///project/public/one%3F', write: {
     kind: 'workspace_file', data: { destination_kind: 'cardwork_url', target: 'cardwork:///project/public/two%2A' },
   }, redacted_url: 'https://fixture.invalid/?selected=tmp%3A%2F%2F%2Fproject%2Fevidence' };
-  const result = (tool: string, origin: string, payload: unknown) =>
+  const result = (tool: string, origin: string | undefined, payload: unknown) =>
     [...rowWorkReferences({ kind: 'tool_result', tool, context_policy: { settlement_origin: origin },
       content: JSON.stringify(payload) })];
-  const addresses = (required: boolean) => [data.saved_as, data.write.data.target].map(value => ({
-    kind: 'address', syntax: 'cardwork', value, ...(required ? { required: true } : {}),
-  }));
-  expect(result('webfetch', 'executed', { success: true, data }).filter(ref => ref.kind === 'address'))
-    .toEqual(addresses(true));
-  expect(result('webfetch', 'unsupported', { success: true, data }).filter(ref => ref.kind === 'address'))
-    .toEqual(addresses(false));
+  const saved = { kind: 'address', syntax: 'cardwork', value: data.saved_as };
+  const target = { kind: 'address', syntax: 'cardwork', value: data.write.data.target };
+  const fields = { kind: 'content', value: { independent: './keep.md' } };
+  const rest = { kind: 'content', value: { redacted_url: data.redacted_url } };
+  const write = { ...data.write.data, independent: './keep.md' };
+  for (const origin of ['executed', 'unsupported_tool', undefined]) {
+    const projectWrite = (value: unknown) =>
+      result('write', origin, { success: true, data: { ...write, target: value } });
+    const projectFetch = (saved_as: unknown, value: unknown) =>
+      result('webfetch', origin, { success: true, data: { ...data, saved_as,
+        write: { ...data.write, data: { ...write, target: value } } } });
+    expect(projectWrite(target.value)).toEqual([target, fields]);
+    expect(projectFetch(saved.value, target.value)).toEqual([saved, target, fields, rest]);
+    for (const bad of [undefined, null, 42, { path: 'tmp:///project/ignored' }]) {
+      expect(projectWrite(bad)).toEqual([fields]);
+      expect(projectFetch(bad, target.value)).toEqual([target, fields, rest]);
+      expect(projectFetch(saved.value, bad)).toEqual([saved, fields, rest]);
+    }
+  }
   expect(result('webfetch', 'executed', { success: false, error: './independent.md', data }))
     .toEqual([{ kind: 'content', value: './independent.md' }, { kind: 'content', value: data }]);
   expect(result('unrelated', 'executed', { success: true, data }))

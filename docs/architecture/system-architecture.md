@@ -1219,12 +1219,22 @@ mentioned only in free text. A complete untagged display can also be lossy:
 the resolver preserves applicable bounded locator and literal native
 interpretations, not a reconstruction of producer bytes.
 
+`src/persistence/work-gc-protection.ts` projects successful save addresses
+from the producer's fields: `write`'s `data.target` and, for a `workspace_file`
+Webfetch save, `data.saved_as` and `data.write.data.target`. Each is advisory
+regardless of execution evidence. The projector skips missing or non-string
+values without searching inside them, and keeps independent content. It uses
+`destination_kind` to distinguish `project_relative` native paths from
+`cardwork_url` locators. `WorkReferences.conversation` never reinterprets a
+bad tagged cardwork locator as native text, prose, a fragment or a matcher.
+
 Exact resolution preserves applicable lexical and known resolved marks. A
 missing suffix below a known ancestor can still be bounded. Errors in
 `realpathSync` or its `ENOENT` fallback `lstatSync` can leave a resolved address
-unknown. For a suggestion, only the unbounded contribution is dropped; for an
-operational dependency or a required destination from a tagged, executed,
-successful cardwork write receipt, unresolved scope refuses before selection.
+unknown. For a receipt, GC keeps any bounded lexical mark and processes the
+other fields independently, without guessing an alias target or reconciling
+different Webfetch addresses. Only an unbounded recognized operational
+dependency triggers unresolved-scope refusal before selection.
 Unexpected exceptions propagate; this reference boundary does not catch
 projection, inventory, candidate or publication failures.
 
@@ -2892,7 +2902,8 @@ metadata (unrecognized code becomes `unknown`, absent/unrecognized syscall becom
 null), never private error text or paths. Matching CLI/server contracts must be
 adopted together; no old-response compatibility is provided.
 
-Unresolved required scope stops collection before selection. The response path
+An unbounded recognized operational dependency, not a broken receipt address,
+stops collection before selection on the unresolved-scope path. The response
 reports `reference_scope_unresolved` as a refusal with no selection result unless
 cancellation takes precedence; in that case it reports `reason: cancelled` and
 `failure: null`. Both outcomes record actual restoration.
