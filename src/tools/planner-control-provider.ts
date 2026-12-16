@@ -79,7 +79,7 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
     defineToolBinder({
       name: 'activate_card',
       description:
-        'Activate one immediate child and return its result. Supply current-task direction under its accepted brief, not replacement requirements.',
+        'Where permitted, activate one immediate child from BACKLOG, CHANGED, BLOCKED or STOPPED and return its result. DONE, FAILED and CANCELLED cannot start directly. When progress is plausible under a sound brief, you can activate a BLOCKED child directly without editing or reopening. Supply nonblank instructions for this activation, not replacement requirements.',
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => activateCardArgumentsSchema,
       executor: (ctx, args, _signal, invocation) =>
@@ -88,7 +88,7 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
     defineToolBinder({
       name: 'reopen_card',
       description:
-        'Reopen one done or failed immediate child for correction. The parent and its current activation authority are inferred from this planner session.',
+        'As the active parent, reopen one authorized immediate child in DONE or FAILED with no activation owner for reconsideration. Success changes it to CHANGED without editing its content, erasing history or starting work. If further work is warranted and permitted, activate separately.',
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => plannerReopenCardInputSchema,
       executor: (ctx, args) => executeToolAction('none', async () => reopenCard(ctx, args)),

@@ -293,9 +293,28 @@ When returning to a long run, you can ask for a bounded catch-up with a supplied
 
 Saivage does not remember your last visit or maintain a guaranteed catch-up ledger.
 Ask for evidence rather than a claim that every command/change was recorded.
-If work is `blocked`, supply the missing input and let its parent reactivate it
-normally; do not require a DONE/FAILED-style reopen for every blocked card. A
-paused Run needs Resume, not another Run merely because a notification queued.
+
+For blocked or failed work, check **which card** returned and whether the Run
+is still active. A queued notification does not dispatch a child. A paused Run
+needs Resume, not another Run.
+
+- **Child with an active parent:** Supply any missing input you own. If the
+  brief is still right, the authorized parent Planner can activate a BLOCKED
+  child directly with fresh direction. No title or brief edit is needed.
+  For an unchanged FAILED or DONE child that needs more work, the parent can
+  reopen it to CHANGED once it has no activation owner, then separately
+  activate it. A failed attempt need not mean the objective is impossible
+  or that the next step is an immediate retry.
+- **BLOCKED project root with execution stopped:** When progress is possible,
+  an authorized Run can enter BLOCKED directly. Run starts at the root; it
+  does not automatically retry the old leaf.
+- **Terminal root with execution stopped:** Start refuses with
+  `root_not_startable`. For unchanged DONE
+  or FAILED work, an authorized, intervention-ready Analyst can reopen the
+  root, then start it with separate authorization. CANCELLED cannot reopen.
+  See [Start refusals](../runbook/runtime-control.md#when-analyst-start-is-refused)
+  and [Analyst recovery](../runbook/analyst-recovery.md#choose-the-supported-next-action).
+
 After project Stop or successful new-server recovery, a later explicit Run is
 distinct. Stop can leave durable cards `running` after live owners/current work
 have cleared; that is not proof of continued execution. See

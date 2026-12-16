@@ -2455,6 +2455,14 @@ else throw new Error('Unknown fixture mode');
     const inputs: Array<{ node: string; input: LlmInvocationInput }> = [];
     const direction =
       'Assignment correction: coverage is adequate; independently resolve item 2 source/caller agreement on fixed A.cjs in verify. Retain accepted item 1; whole-product auditing remains a non-goal.';
+    let blockedVersion = 0;
+    let blockedSelection: unknown;
+    let blockedBrief: unknown;
+    function acceptedBrief() {
+      const current = run.cards.readRecordCurrent(childId, 'brief.md');
+      if (current.kind !== 'found') throw new Error('Missing review child');
+      return current.value.projection?.accepted;
+    }
     const run = harness(
       'test',
       async (input) => {
@@ -2469,10 +2477,19 @@ else throw new Error('Unknown fixture mode');
               }),
             );
           if (misrouted && plannerCalls === 2) {
-            expect(run.cards.read(childId)!.lifecycle).toMatchObject({
+            const blocked = run.cards.read(childId)!;
+            expect(blocked.lifecycle).toMatchObject({
               status: 'blocked',
               result: { node_id: 'add-coverage', outcome: 'blocked' },
             });
+            blockedVersion = blocked.version_seq;
+            blockedSelection = run.cards.readCardVersion(childId, blockedVersion);
+            expect(blockedSelection).toMatchObject({
+              kind: 'found',
+              value: { kind: 'card-version', card: { title: run.child.title, lifecycle: blocked.lifecycle } },
+            });
+            blockedBrief = acceptedBrief();
+            expect(blockedBrief).toMatchObject({ content: brief, source_version: 1 });
             expect(JSON.stringify(latestToolResult(input))).toContain(
               'Planner assignment correction',
             );
@@ -2593,9 +2610,14 @@ else throw new Error('Unknown fixture mode');
           captureTestComposition('misroute-add-coverage', input);
         }
         if (misrouted && executorCalls === 7) {
-          expect(input.preparedContext!.stableBlocks.at(-1)!.content).toContain(
-            JSON.stringify(direction),
-          );
+          expect(position.nodeId).toBe('diagnose');
+          expect(run.cards.readCardVersion(childId, blockedVersion + 1)).toMatchObject({
+            kind: 'found',
+            value: { kind: 'card-version', card: { title: run.child.title, lifecycle: { status: 'running' } } },
+          });
+          expect(acceptedBrief()).toEqual(blockedBrief);
+          const parent = input.preparedContext!.stableBlocks.find(block => block.id.startsWith('parent-direction:'))!;
+          expect(JSON.parse(parent.content.split('\n').at(-1)!)).toEqual({ instructions: direction });
           captureTestComposition('misroute-blocked-reentry-fresh-direction', input);
         }
         const action = actions[executorCalls - 1];
@@ -2630,6 +2652,10 @@ else throw new Error('Unknown fixture mode');
       status: 'done',
       result: { node_id: 'verify', outcome: 'done' },
     });
+    if (misrouted) {
+      expect(run.cards.readCardVersion(childId, blockedVersion)).toEqual(blockedSelection);
+      expect(acceptedBrief()).toEqual(blockedBrief);
+    }
     expect(readFileSync(join(run.root, 'A.cjs'), 'utf8')).toBe(source);
     expect(readFileSync(join(run.root, 'focused-test.cjs'), 'utf8')).toBe(assertion);
     assertRecordedNodeInstructions(

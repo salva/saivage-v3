@@ -1008,7 +1008,7 @@ It is inactive, nonterminal, mutable, notification-capable, and incomplete for d
 The configured `BACKLOG` entry activates it; generic status moves it to running, and cancellation and deletion retain their separate operation rules.
 A real immediate-child Planner `edit_card` delta and an accepted Analyst record mutation modify it without changing its status.
 
-`changed` is an inactive, nonterminal, mutable, notification-capable state representing a card modified since its last activation, and is incomplete for descendant-completion checks.
+`changed` is an inactive, nonterminal, mutable, notification-capable state representing modification or explicit reopening for reconsideration. It does not imply a content edit and is incomplete for descendant-completion checks.
 It has the configured `CHANGED` entry.
 Generic status reopens blocked, done, or failed to changed, while running-to-changed is not an operation.
 A real immediate-child Planner `edit_card` delta and an accepted Analyst record mutation modify it without changing its status; successive Analyst corrections require no intervening activation.
@@ -1021,18 +1021,18 @@ startup or later explicit Run performs the specified [recovery](#startup-and-run
 neither retained card status nor a socket connection establishes liveness.
 It is nonterminal and preserves notifications.
 Terminal completion is owned only by a non-cancelled activation outcome on a running card, producing done, failed, or blocked; cancellation moves it to cancelled. The Supervisor alone may publish running-to-stopped after full-chain recovery stabilization at startup or explicit Run, or after safely joining exact urgently interrupted live activations, including project before its in-run STOPPED replacement.
-running-to-changed is not an operation, and an exact parent or sibling `activate_card` may join its retained activation.
+Running-to-changed is not an operation. Only the exact live parent with the same `activate_card` invocation lease can join an active or settling child activation. Neither a sibling nor a new invocation can join it or replace its direction.
 
 `blocked` is an inactive, unresolved activation result.
 It settles the current activation and returns control to the parent, but it cannot support successful ancestor completion, remains notification-capable, and is absent from the running chain.
-An exact parent planner may later re-enter its blocked immediate child only through `activate_card`, which selects the configured `BLOCKED` entry; this is not an operator start or restart action.
+When a prerequisite becomes available or stale direction needs correction under a sound brief, the authorized active parent Planner can call `activate_card` directly on its blocked immediate child with current instructions. This selects the configured `BLOCKED` entry without an edit or reopening. Planner `reopen_card` rejects blocked children.
 A blocked planning card may create a backlog child subject to the ordinary caller, type, runtime, publication, and linking gates.
-A real immediate-child Planner metadata delta or an accepted Analyst record mutation reopens blocked to `changed`; an equal Planner patch does not.
+A real immediate-child Planner title change or successful propagation of an accepted child brief amendment moves blocked to `changed`; an equal title does not. Unlike Planner reopening, authorized intervention-ready global Analyst `reopen_card` also accepts blocked and uses changed propagation, as do accepted Analyst record mutations.
 Cancellation and deletion retain their separate rules.
 
 `stopped` is inactive, non-running, nonterminal, mutable, notification-capable, and incomplete for descendant-completion checks.
 It is never an active child or running-chain member and is never dispatched automatically.
-It is the recovery state: recovery from a dirty shutdown moves any card whose durable status was interrupted or is uncertain to `stopped` to restore a structurally consistent starting point.
+After a dirty shutdown, successful Supervisor recovery moves the linked running chain to `stopped`; it does not infer a lifecycle from uncertain work effects.
 Existing intervention-ready Analyst authorized record/card mutations and a real immediate-child Planner `edit_card` delta may edit it without changing its status.
 Explicit project Run, an urgent in-run root replacement, or exact parent `activate_card` reuses it through the configured `STOPPED` entry; new child creation remains `BACKLOG`.
 
@@ -1041,7 +1041,7 @@ It is notification-empty and not cancellable.
 It admits no further activation; an accepted Analyst record mutation, the global Analyst `reopen_card`, or its exact active parent Planner's owner-bound `reopen_card` reopens it to changed, while Planner `edit_card` rejects it, and deletion retains its separate operation rules.
 
 `failed` is a terminal failure state carrying a `FailedResult` with error equal to its summary and a completion timestamp.
-It is notification-empty.
+It refuses notifications and direct activation. Like `blocked`, it prevents successful ancestor completion. With no change to the assignment, the [parent route](#activation-admission-outcomes-and-cancellation) is explicit reopening followed, if warranted, by separate activation.
 An accepted Analyst record mutation, the global Analyst `reopen_card`, its exact active parent Planner's owner-bound `reopen_card`, or a real immediate-child Planner metadata delta reopens it to changed; an equal Planner patch does not.
 It remains cancellable and subject to deletion's separate operation rules.
 
@@ -1388,7 +1388,7 @@ vocabulary.card-version-change-kind = {"members":["child_link","delete","git_sou
 
 Terminal completion is owned only by a non-cancelled activation outcome on a running card.
 Done/failed/blocked results are respectively `DoneResult`, `FailedResult`, and `BlockedResult`; there is no rework result variant.
-The runtime-owned subset of `BlockedResult` is exactly primary `content-policy-refusal` or `{kind:'compaction-summary-blocked',summary:'Internal conversation summarization was blocked by the provider after bounded recovery. No further automatic retry was attempted.',session_id,summary_input_id}`. The latter requires a canonical owning conversation session and UUID summary-input identity, has no content-policy marker/evidence URL, and is invalid in DONE or FAILED.
+Apart from `workflow-result`, `BlockedResult` admits three runtime causes: primary `content-policy-refusal`, native Git `git-workflow-blocked`, and `{kind:'compaction-summary-blocked',summary:'Internal conversation summarization was blocked by the provider after bounded recovery. No further automatic retry was attempted.',session_id,summary_input_id}`. The latter requires a canonical owning conversation session and UUID summary-input identity, has no content-policy marker/evidence URL, and is invalid in DONE or FAILED.
 The outcome summary must equal its result summary.
 Publication always assigns `status_text = summary`, `status_text_updated_at = settledAt`, and empty notifications.
 Done has null error and completion equal to that timestamp; failed has error equal to summary and the same completion; blocked has error equal to summary and null completion.
@@ -1716,6 +1716,8 @@ One node task permits at most 16 corrective re-arms counted jointly across plain
 
 After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, an eligible entry and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
 
+An ordinary execution failure, including corrective-budget exhaustion, can produce FAILED with `runtime-failure` without proving the objective infeasible. This is distinct from a workflow verdict, a runtime BLOCKED result, an invariant failure that halts execution or fatal publication uncertainty.
+
 In the default `classic-typed` profile, an ordinary failed or inconclusive step by the Planner or a child calls for reassessing the requirement it served. Each still-active ancestor assesses its own obligations. The Planner keeps pursuing unmet requirements, not necessarily the failed method. It can investigate, arrange a prerequisite, delegate, adapt or resequence. Other work can go first without an intervening action on the failed step and without discharging the original gap. Safety and provider refusals follow their separate policy.
 
 The current node determines how to act. Project `assess-completion` returns actionable work to `plan` via `replan` rather than dispatching it. Where dispatch is permitted, the Planner routes needed child work through the responsible immediate child. For FAILED or BLOCKED work, it identifies why progress is now plausible. New evidence, corrected direction, available inputs or a cleared transient obstacle can suffice without changing a sound approach. Reopening alone cannot. This judgment is not a runtime admission condition.
@@ -1725,6 +1727,8 @@ When the brief actually misassigns or omits required in-scope work, the authoriz
 An edit rejection ends that invocation. A missing or ambiguous match can lead to a freshly scoped authorized edit based on sufficient current context, not automatic widening, switching sources to evade refusal, overwriting conflicts or bypassing denial. Unchanged content does not meet an update requirement.
 
 While waiting or blocked on an item, the Planner can advance independent work without discharging that item. If no useful authorized route remains for it, `status.md` and the node's result handoff identify the exact gap, evidence, impact, what would let work resume and who can supply it. Unknown ownership stays explicit. The Planner updates `status.md` and calls `emit_result` for the whole node: `blocked` requires a necessary missing external input, authority, capability or decision and no admissible progress at that node; `failed` denotes conclusive failure under the generated contract. This guidance adds no lifecycle gate, cross-scope control or recovery guarantee.
+
+Conclusive infeasibility under binding constraints supports workflow failure. Leaf handbacks have their own scope: in `classic-typed`, independent test findings needing another owner's correction can warrant `blocked`. The `code-green`, `data-implement` and `test-repair` prompts also allow `failed` after materially distinct reasonable attempts fail without convergence or a justified next attempt. That local exhaustion does not establish global impossibility.
 
 Configured correction text and runtime diagnostics are separate durable rows. The configured text is the sole `model_repair` row and carries its declaration's compactability; validation errors and remaining-attempt diagnostics are ordinary compactable user context. A rejected tool call's original failed result, selected notification or refreshed reviewer context, and correction rows are built before publication and appended together in one known continuation batch under the fresh continuation input identity, while the result keeps the original call/input identity. Plain-text repair likewise appends configured repair, diagnostics, and ordinary continuation context in one batch. Call rows remain in their earlier envelope because execution lies between call and result. Callbacks and notification/reviewer updates run only after known batch success; publication uncertainty preserves its exact cause and permits no reread, retry, cleanup, or callback.
 
@@ -2310,8 +2314,9 @@ Reconnect creates fresh lease generations and authoritative REST reloads.
 
 After successful strict startup recovery from a dirty shutdown—a process error, kill, crash, or host failure—the stopped card chain is structurally consistent for a later explicit Run; recovery neither executes work nor guarantees semantic completeness.
 Malformed canonical input or failed publication may prevent server availability, and file persistence offers no guarantee against data loss.
-For example, the recovered state may legitimately be stale (a child completed but its parent still reflects waiting), redundant (a done card is reactivated because its completion trace was lost or its parent was not yet updated), or lossy (an invocation whose evidence never reached disk is indistinguishable from one that never happened); a duplicate activation is harmless and a missed activation is recovered by ordinary runtime flow and the named agents.
-The system avoids these situations but does not hard-guarantee against them.
+For example, a child may be DONE while its parent's last account still says it is waiting. Recovery does not reactivate that child. Conversely, an interrupted invocation may have had effects even if its evidence never reached disk. Repetition can duplicate those effects, and missed work may never be caught up.
+
+For interrupted project work, the default Planner can verify current results within its authority as useful, credit established work and pursue only the safe, authorized remainder. It reports unresolved effects and withholds unsafe dependent work rather than blindly replaying the invocation. STOPPED needs no reopening and proves neither failure nor safety. An outcome-unknown Saivage publication is different: it is fatal in the affected process before **any** follow-up, including inspection, reporting or cleanup.
 
 Startup first consumes the canonical linked current-card projection and requires a nonempty project-rooted authority. Every reached head/selected ordinary document is strict; card/record documents have no torn-suffix repair. Reached tombstones are strictly consumed and terminate traversal without descendant access. Admission does not open old card predecessors: missing or malformed unconsumed card history does not block startup, but any historical request that reaches that data fails strictly. Broken current selections still block startup; successful startup is not historical certification.
 Traversal admits only active cards through workflow and parent/type admission: a reached retained tombstone terminates startup traversal before workflow lookup, record validation, conversation initialization, or conversation truncation for that card, and its descendants are not read.
@@ -2604,6 +2609,13 @@ publishes the parent checkpoint while retaining the exact owner/current-node
 checks. It then reads the exact child again, rechecks parent identity and durable
 running state, and uses the fresh child's lifecycle entry rather than the earlier
 selection. Loss of handoff authority or eligibility does not start the child.
+
+New activations enter through BACKLOG, CHANGED, BLOCKED or STOPPED. DONE, FAILED and CANCELLED have no entry, regardless of `instructions`. For an unchanged assignment:
+
+- BLOCKED and STOPPED admit direct `activate_card({card_id,instructions})` under the checks above. Direction applies to this activation, not to the accepted brief or a historical phase.
+- For an ownerless DONE or FAILED immediate child, the exact active parent with open admission and the required grant can use `reopen_card({card_id})`. This publishes CHANGED on that child alone, clearing its current lifecycle result, error and completion time while retaining status text, prior versions, accepted records and conversation evidence. It neither propagates to ancestors nor starts work. A later `activate_card` needs its own admission. CANCELLED cannot reopen.
+
+The same distinction applies to a synthetic `runtime:repair` FAILED child. A later Run of a healthy ancestor can let the owning Planner reopen the child and activate it with unchanged placeholders. Replacing lost requirements first is recommended, not enforced.
 
 A non-activatable child is rejected without constructing a child owner or
 processor, publishing the child as running, installing the child relationship
@@ -4598,11 +4610,14 @@ ordinary card result and conversation evidence retain their own inspection paths
 
 ### Queue-free cards, history and diffs
 
-The operator card representation is current strict card state plus operator actions and the pure card-only summary; it contains no backend `logical_path`, authored content, or pending-notification field. Analyst create/reopen CardView results and ordinary immutable card artifacts use the same strict queue-free card projection. Planner reopening instead returns only its queue-free `{card_id,status:'changed'}` success data.
-Its typed projection treats `title`, every lifecycle result `summary`, blocked `resume_reason`, lifecycle `error`, `operator_summary.error`, and `status_text` as prose.
+Operator `cards.get` returns `CardDetailSchema` under `card`: identity, source, title, type, lifecycle, `version_seq`, `head_id`, creation and update timestamps and `allowedActions`. In `cards.children`, the parent and each child carry only `id`, `title`, `type`, `status` and `permitted_child_types`. Neither response includes `logical_path`, `operator_summary`, authored content or pending notifications.
+
+Analyst create and reopen results include a `CardView`: the queue-free `card` plus `logical_path`, `status`, `parent` and `operator_summary`. Planner reopening instead returns only `{card_id,status:'changed'}` on success.
+
+Where present, `title`, lifecycle result `summary`, lifecycle `error`, `operator_summary.error` and `status_text` are prose.
 Card and child IDs, allowed actions, status/type/result/action/blocker discriminants, timestamps, and other public structural scalar/null fields remain exact even when credential-shaped.
 The same classification is used by `cards.get`, the parent and every child from `cards.children`, card tools, immutable card-version artifacts, and field-directed diffs; unknown diff fields fail rather than receiving opaque projection.
-Its `allowedActions` values derive from the canonical action schema and an operator-only action projection, not mutation admission for runtime roles.
+Detail `allowedActions` derives from the canonical action schema and an operator-only projection. It governs neither project Run nor Planner child activation.
 The action vocabulary is exactly `card.start`, `card.create`, `card.cancel`, and `card.delete`; `card.start` applies only to backlog, changed, and stopped, so blocked cards neither start nor restart through this projection.
 Operator projections do not advertise `card.create` or `card.restart`.
 The hierarchy operation is `GET /api/cards/:id/children`, returning the requested active card and only its active immediate children in committed parent order.

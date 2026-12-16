@@ -402,9 +402,18 @@ The same Planner tool binders supply schemas and help wherever a profile or
 custom card agent selects these tools. `create_card` takes the complete assignment in
 `bootstrap_content`; its `type` enum lists the node's creation choices in order.
 With no choices the tool is absent. `edit_card` requires `card_id` and `title`;
-its help explains when a correction also changes status. `activate_card` supplies
-immediate task direction under accepted requirements. Permitted record tools
-accept brief amendments; parent direction cannot do so.
+its help explains when a correction also changes status.
+
+The shared `card:planner-control` binding gives each selected tool its own
+help. `activate_card` names the eligible entries (BACKLOG, CHANGED, BLOCKED
+and STOPPED) and excludes direct activation of DONE, FAILED and CANCELLED.
+Planner `reopen_card` describes the active parent's separate, local change
+from ownerless DONE or FAILED to CHANGED. Selection of one tool does not
+imply a grant for the other. Neither description overrides the current node:
+in `classic-typed`, project `assess-completion` routes actionable work through `replan`, not
+direct dispatch. Permitted record tools accept brief amendments; activation
+direction cannot do so.
+
 Source-built help and deliberately reconciled selected hosts form the adoption
 unit: packaging does not update materialized/custom hosts or authorize live edits.
 
@@ -1008,7 +1017,11 @@ the parent's authority, the parent uses permitted `write` or `edit` on the same
 inactive immediate child's current `brief.md` URL to accept a consolidated
 amendment. For a DONE or FAILED child, the owning active Planner
 first needs an admitted `reopen_card` on that ownerless child. This selects
-CHANGED without dispatching or erasing history. A BLOCKED child needs no reopen.
+CHANGED without dispatching or erasing history. Even when no amendment is
+needed, DONE or FAILED still requires reopening before corrective activation.
+By contrast, once an input is available or stale direction is corrected, the
+parent can activate an actionable BLOCKED child directly under its sound
+brief, without editing or reopening it.
 For FAILED or BLOCKED work the Planner identifies why progress is now plausible.
 New evidence, corrected direction, available inputs or a cleared transient
 obstacle can suffice. Reopening alone cannot. This is judgment, not a runtime
@@ -1039,10 +1052,15 @@ to a new authorized edit scoped from current context. That is not automatic
 widening, switching sources to evade refusal, overwriting conflicts or treating
 unchanged content as an update.
 
-`activate_card` is separately admitted and returns the child's actual outcome.
+`activate_card` is separately admitted. Tool success means the child returned
+`done`, `blocked` or `failed`, not that it met the objective. The Planner can
+distinguish these by `data.outcome` and assess `data.result.summary` against
+the assignment and evidence. A returned `stopped` or `cancelled` is a tool
+failure with `data.outcome` and `data.summary`, distinct from denied admission.
 The configured entry governs the new invocation: shipped `classic-typed` code
 enters at `red` even from BLOCKED or CHANGED, with `red_confirmed` leading to
-`green` and `already_green` to `refactor`. Activation direction cannot select a
+`green` and `already_green` to `refactor`. A test child re-enters at `diagnose`
+from either state. Activation direction cannot select a
 historical phase. Useful history and applicable settled evidence remain relevant,
 but neither partial delivery nor a historical review satisfies a current required
 acceptance gate.
@@ -1080,7 +1098,8 @@ establish. The Planner separates known effects and material unknowns from unmet
 acceptance. If the requirement is met, the next obligation or node handoff can
 follow. Otherwise the Planner pursues the unmet requirement, not necessarily
 the failed method. It can investigate a material fact, arrange a prerequisite,
-delegate, adapt or resequence. Other work can go first without taking a token
+delegate, adapt or resequence. A different in-scope tactic alone requires
+neither approval nor a new assignment. Other work can go first without taking a token
 step on the original item. That does not resolve an unknown or discharge the
 original obligation.
 
