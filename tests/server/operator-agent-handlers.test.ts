@@ -473,6 +473,10 @@ describe('operator Agent exact identity contracts and handlers', () => {
       statusCode: 404,
       body: { error: 'historical_version_content_unavailable', resource: 'conversation', owner_id: 'agent:planner:project', version: 1, reason: 'missing' },
     });
+    expect(handlers['agents.conversationVersions.get']!({ params: { id: 'agent:planner:project', version: 2 } } as never)).toEqual({
+      statusCode: 404,
+      body: { error: 'historical_version_not_found', resource: 'conversation', owner_id: 'agent:planner:project', version: 2 },
+    });
   });
 
   it('lets a canonical read failure reach ContractRuntime for one strict non-sensitive response', async () => {

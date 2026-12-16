@@ -532,7 +532,6 @@ export function readHistoricalConversationSegment(
     return loadSegment(selected, sessionId);
   } catch (error) {
     throwIfPublicationOutcomeUnknown(error);
-    if (error instanceof ConversationHistoricalVersionNotFoundError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     throw new ConversationHistoricalVersionUnavailableError(
       version,
@@ -679,11 +678,6 @@ export function publishCompactedConversationSegment(
   const target = location(conversations.projectRoot, sessionId);
   const current = readSegment(conversations.projectRoot, sessionId);
   if (!current) throw new Error(`Conversation '${sessionId}' has no source segment to compact.`);
-  if (
-    current.entry.version !== current.index.current_version ||
-    current.entry.filename !== current.index.current_filename
-  )
-    throw new Error('Conversation compaction source is not the current index head.');
   if (current.entry.version + 1 !== compaction.identity.segmentVersion)
     throw new Error(
       'Compaction successor identity does not extend the still-current conversation head.',

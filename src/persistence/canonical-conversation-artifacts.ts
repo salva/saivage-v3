@@ -39,7 +39,6 @@ function validateHeadFields(
     }
     return;
   }
-  const filenames = new Set<string>();
   for (const [index, entry] of value.versions.entries()) {
     if (entry.version !== index + 1)
       ctx.addIssue({
@@ -54,13 +53,6 @@ function validateHeadFields(
         message: 'Version filename prefix must equal entry version.',
         path: ['versions', index, 'filename'],
       });
-    if (filenames.has(entry.filename))
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Version filenames must be unique.',
-        path: ['versions', index, 'filename'],
-      });
-    filenames.add(entry.filename);
   }
   const head = value.versions.at(-1)!;
   if (value.current_version !== head.version || value.current_filename !== head.filename) {

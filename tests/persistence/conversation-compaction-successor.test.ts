@@ -286,6 +286,21 @@ describe('compaction fallback, successor identity, and internal summary identity
       const history = segment.genesis.compaction;
       expect(segment.index.format_version).toBe(15);
       expect(segment.genesis.format_version).toBe(15);
+      const first = segment.index.versions[0]!;
+      const thirdFilename = segment.entry.filename.replace(/^2-/, '3-');
+      expect(conversationVersionIndexSchema.safeParse({
+        ...segment.index,
+        versions: [first, { ...segment.entry, filename: first.filename }],
+        current_filename: first.filename,
+      }).success).toBe(false);
+      expect(conversationVersionIndexSchema.safeParse({
+        ...segment.index,
+        versions: [first, { ...segment.entry, version: 3, filename: thirdFilename }],
+        current_version: 3,
+        current_filename: thirdFilename,
+      }).success).toBe(false);
+      expect(conversationVersionIndexSchema.safeParse({ ...segment.index, current_version: first.version }).success).toBe(false);
+      expect(conversationVersionIndexSchema.safeParse({ ...segment.index, current_filename: first.filename }).success).toBe(false);
       const envelope = JSON.parse(readFileSync(cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename), 'utf8'));
       expect(envelope.version).toBe(15);
       expect(conversationVersionIndexSchema.safeParse({ ...segment.index, format_version: 13 }).success).toBe(false);
