@@ -28,6 +28,7 @@ const EXPLICIT_PUBLIC_ENTRYPOINTS = new Set([
   'tools/prompt-api',
   'tools/tool-api',
   'utils/prompt-api',
+  'utils/static-raster',
 ]);
 
 function walk(dir) {
@@ -100,6 +101,13 @@ function classifyImport(fromPkg, parts) {
 
 function runSelfTest() {
   const cases = [
+    { fromPkg: 'tools', parts: ['utils', 'static-raster.js'], rule: null, label: 'tool raster decode' },
+    { fromPkg: 'persistence', parts: ['utils', 'static-raster.ts'], rule: null, label: 'selected raster validation' },
+    { fromPkg: 'application', parts: ['utils', 'static-raster.js'], rule: null, label: 'workspace raster inspection' },
+    { fromPkg: 'tools', parts: ['utils', 'utf8.js'], rule: 'cross-package-deep', label: 'private UTF-8 implementation' },
+    { fromPkg: 'persistence', parts: ['utils', 'nested', 'static-raster.ts'], rule: 'cross-package-deep', label: 'nested raster leaf' },
+    { fromPkg: 'application', parts: ['utils', 'static-raster-api.js'], rule: 'cross-package-deep', label: 'neighboring raster API' },
+    { fromPkg: 'redaction', parts: ['utils', 'static-raster.ts'], rule: 'redaction-primitive', label: 'redaction public raster precedence' },
     { fromPkg: 'workspace', parts: ['runtime'], rule: 'workspace-runtime', label: 'workspace runtime root' },
     { fromPkg: 'workspace', parts: ['runtime', 'index.js'], rule: 'workspace-runtime', label: 'workspace runtime index' },
     { fromPkg: 'workspace', parts: ['runtime', 'runtime-api.js'], rule: 'workspace-runtime', label: 'workspace runtime public API' },

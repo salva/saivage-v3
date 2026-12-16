@@ -273,10 +273,17 @@ Redaction primitives depend across packages only on schemas/contracts.
 The exact reviewed leaf set is in `scripts/check-import-boundaries.cjs`:
 `agents/{execution,tool}-api`, `cards/{status,store}-api`, `contracts/tool-api`,
 `mcp/{manager,tool}-api`, `persistence/session-api`, `server/server-api`,
-`tools/{execution,prompt,tool}-api`, `utils/prompt-api`, the sole runtime entry
-`runtime/runtime-api`, and exact server-only `schemas/round-id-server`.
+`tools/{execution,prompt,tool}-api`, `utils/prompt-api`, `utils/static-raster`,
+the sole runtime entry `runtime/runtime-api`, and exact server-only
+`schemas/round-id-server`.
 Terminal `.ts`/`.js` identify the same entry, not arbitrary neighboring/nested API
 leaves. The round-ID generator is not exported from the browser-safe schema root.
+
+`utils/index.ts` exports only `decodeTextBuffer`, `utf8SafeSlice` and `now`.
+Admission diagnostics in contracts use `utf8SafeSlice` without loading Sharp.
+Image consumers import `utils/static-raster` directly. That entry loads Sharp
+eagerly and takes its byte and pixel limits from contracts. Re-exporting it
+from the text and clock entry would pull native decoding into contracts imports.
 
 `application/index.ts` publishes composition/read models/preparation; shared
 freshness/intervention/lifecycle declarations belong to contracts. Agent execution
@@ -2478,10 +2485,12 @@ catalog readiness is observation, not guaranteed present connection/known delive
 `contracts/tool-result.ts` owns strict producer-neutral ordered text/image success
 content; `image-normalization.ts` owns source/oriented/sent dimensions/invariants.
 Workspace view_image adds admitted source label and matching strict metadata;
-native MCP reuses neutral content without inventing workspace paths. Backend-only
-Sharp static decode/orient/resize/sRGB produces PNG. Workspace admits PNG/JPEG,
-native additionally WebP with strict canonical base64; source bound 32 MiB/40 million
-pixels, selected PNG 16 MiB, shared max dimension default 1600.
+native MCP reuses neutral content without inventing workspace paths.
+`tools/image-decode.ts` uses Sharp to decode a static image, apply orientation,
+optionally resize and produce an sRGB PNG. Workspace `view_image` admits PNG/JPEG;
+native MCP also admits WebP with matching declared MIME and strict canonical base64.
+Sources are limited to 32 MiB and 40 million pixels, selected PNGs to 16 MiB.
+The shared maximum dimension defaults to 1600.
 
 Transient produced content crosses exact invoking-signal fence before real LLM
 settlement publishes `images/<UUID>.png` via fresh-file primitive and canonical result
@@ -2489,8 +2498,11 @@ descriptors. External calls return call-local bytes instead. The conversation
 descriptors select raw PNGs without a separate image index, family wrapper, scan or GC. Physical Files
 excludes this subtree. Source/session ownership and repeated occurrence order survive.
 
-`conversation-image-materialization.ts` follows selected original-source descriptors,
-validates bytes/hash/decode/dimensions and binds request-local content. Provider
+`application/conversation-image-materialization.ts` follows selected original-source
+descriptors and calls `materializeConversationImage` to bind request-local content.
+In `persistence/conversation-image.ts`, `readConversationImageBytes` validates the
+descriptor, reads the exact session's selected file, verifies byte length and SHA-256,
+and requires a static PNG that decodes to the recorded dimensions. Provider
 adapters are pure serializers. For primary successes with content, Responses and
 Codex use `openAIToolResultOutput` to emit metadata then all ordered parts in
 one call-linked `function_call_output`, even for text-only blocks. Chat keeps
@@ -2508,8 +2520,11 @@ fixed summary capability even after tools are removed.
 
 `AgentOperatorReadModelService` independently admits exact session/segment UUID/
 version/result/content-index/image descriptor then uses strict byte reader. Missing/
-changed/unavailable remains typed, no fallback source. Ordinary Files raster inspection
-freshly admits current source separately. Browser caller-local ImagePreviewDialog owns
+changed/unavailable remains typed, no fallback source. After path and confidentiality
+checks, Files uses `inspectStaticRaster` from `utils/static-raster` on fresh source
+bytes and serves the original static PNG, JPEG or WebP for preview. Inspection,
+tool normalization and the strict conversation reader share `rejectAnimatedPng`
+from that entry. Browser caller-local ImagePreviewDialog owns
 one abortable read/object URL, Fit/1:1, exact selected occurrences and focus/background
 scroll. Optional normalization enrichment can fail without hiding typed actions;
 Native MCP capture is a label, not schema source_path. Metadata/copy never fetch pixels.

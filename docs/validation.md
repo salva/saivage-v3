@@ -947,6 +947,15 @@ The Node regression covers precedence, duplicates, substitutions, line movement,
 exact entrypoints and direct projector/type-only denials. Admission proves neither
 cycle freedom nor complete syntax coverage; execute routed semantic owners too.
 
+The scanner does not test ESM evaluation. After `npm run build` on the same
+checkout inputs, run the separate ordinary Jest test
+`tests/contracts/raster-import-closure.test.ts`. It observes each first import
+in a fresh Node process for both `src` (via `tsx`) and `dist/src`. Admission
+diagnostics and text slicing must work without loading `utils/static-raster`,
+Sharp or `@img/sharp-*`. Tool image decoding, conversation image persistence
+and the workspace file read model must each load the raster entry, Sharp and
+its `libvips.mjs` module on import.
+
 ### Canonical-persistence drift guard
 
 `npm run check:canonical-persistence-drift` supplies bounded lexical hints against

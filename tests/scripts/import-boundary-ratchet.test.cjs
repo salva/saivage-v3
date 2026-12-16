@@ -185,7 +185,7 @@ test('runtime and agents directional denials override public API admission', () 
 
 test('overlapping prohibitions select exactly one precedence rule per occurrence', () => withFixture((root) => {
   writeFileSync(path.join(root, 'src/agents/consumer.ts'), 'export const consumer = true;\n');
-  for (const owner of ['runtime', 'contracts', 'schemas', 'tools', 'server', 'boot', 'workspace', 'redaction', 'config', 'application', 'observability', 'persistence', 'mcp']) {
+  for (const owner of ['runtime', 'contracts', 'schemas', 'tools', 'server', 'boot', 'workspace', 'redaction', 'config', 'application', 'observability', 'persistence', 'mcp', 'utils']) {
     mkdirSync(path.join(root, `src/${owner}`), { recursive: true });
   }
   const cases = [
@@ -208,6 +208,10 @@ test('overlapping prohibitions select exactly one precedence rule per occurrence
     ['redaction', 'tools/tool-api.js', 'redaction-primitive'],
     ['redaction', 'server/server-api.js', 'redaction-primitive'],
     ['redaction', 'runtime/runtime-api.js', 'redaction-primitive'],
+    ['redaction', 'utils/static-raster.js', 'redaction-primitive'],
+    ['tools', 'utils/utf8.js', 'cross-package-deep'],
+    ['persistence', 'utils/nested/static-raster.js', 'cross-package-deep'],
+    ['application', 'utils/static-raster-api.js', 'cross-package-deep'],
     ['tools', 'server/internal.js', 'server-import'],
     ['boot', 'server/internal.js', 'cross-package-deep'],
     ['workspace', 'runtime', 'workspace-runtime'],
@@ -250,6 +254,9 @@ test('overlapping prohibitions select exactly one precedence rule per occurrence
     ['redaction', 'schemas/index.js'],
     ['redaction', 'contracts/index.js'],
     ['redaction', 'redaction/url.js'],
+    ['tools', 'utils/static-raster.js'],
+    ['persistence', 'utils/static-raster.js'],
+    ['application', 'utils/static-raster.js'],
   ]) {
     const source = `src/${owner}/consumer.ts`;
     writeFileSync(path.join(root, 'scripts/import-boundary-baseline.json'), baseline(0, digest([])));

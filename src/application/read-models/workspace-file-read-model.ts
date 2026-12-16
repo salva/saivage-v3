@@ -8,12 +8,12 @@ import {
   MAX_IMAGE_SOURCE_BYTES,
   throwIfPublicationOutcomeUnknown,
 } from '../../contracts/index.js';
+import { decodeTextBuffer } from '../../utils/index.js';
 import {
-  decodeTextBuffer,
   inspectStaticRaster,
   RasterInputError,
   isRasterDecodeInputError,
-} from '../../utils/index.js';
+} from '../../utils/static-raster.js';
 import {
   classifyCardPathAlias,
   hasParentPathSegment,

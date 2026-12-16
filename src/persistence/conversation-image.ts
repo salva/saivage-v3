@@ -12,7 +12,7 @@ import {
 import type { ConversationSessionId } from '../schemas/index.js';
 import { conversationImageFile } from './layout.js';
 import { publishFreshFile } from './replace-file.js';
-import { rejectAnimatedPng } from '../utils/index.js';
+import { rejectAnimatedPng } from '../utils/static-raster.js';
 
 export function publishConversationImage(
   projectRoot: string,

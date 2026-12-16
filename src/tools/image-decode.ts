@@ -8,7 +8,7 @@ import {
   type ViewImageData,
 } from '../contracts/index.js';
 import { ImageInputError } from './image-input-error.js';
-import { rejectAnimatedPng, RasterInputError, isRasterDecodeInputError } from '../utils/index.js';
+import { rejectAnimatedPng, RasterInputError, isRasterDecodeInputError } from '../utils/static-raster.js';
 
 // Only established decoder input failures are ordinary tool failures. Programming,
 // native loading and unrelated failures propagate unchanged.
