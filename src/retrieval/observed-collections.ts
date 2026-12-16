@@ -280,8 +280,7 @@ class ObservedCollections implements RetrievalPort {
       if (selection.limited) result.coverage.limitations.push('catalog_selection_limited');
       const fused = new Map<string, { hit: Omit<ObservedHit, 'rank'>; score: number }>();
       let remaining = 1600;
-      let successful = 0;
-      let attempted = 0;
+      let anySearchSucceeded = false;
       for (const destination of selection.items) {
         signal.throwIfAborted();
         const statuses = result.collections.filter((s) =>
@@ -318,7 +317,6 @@ class ObservedCollections implements RetrievalPort {
             result.coverage.candidate_limit_reached = true;
             break;
           }
-          attempted++;
           const size = Math.min(200, remaining);
           remaining -= size;
           let candidates: NativeCandidate[];
@@ -333,7 +331,7 @@ class ObservedCollections implements RetrievalPort {
             );
             candidates = page.candidates;
             result.coverage.candidate_limit_reached ||= page.limited;
-            successful++;
+            anySearchSucceeded = true;
           } catch {
             if (!result.coverage.failed_channels.includes(channel))
               result.coverage.failed_channels.push(channel);
@@ -367,12 +365,7 @@ class ObservedCollections implements RetrievalPort {
         }
       }
       signal.throwIfAborted();
-      if (
-        input &&
-        ((attempted && !successful) ||
-          (selection.items.length &&
-            result.collections.every((s) => s.queryability === 'unavailable')))
-      )
+      if (input && selection.items.length > 0 && !anySearchSucceeded)
         throw new NativeQueryFailure();
       if (result.coverage.postfilter_removals)
         result.coverage.limitations.push('eligible_results_may_be_starved');

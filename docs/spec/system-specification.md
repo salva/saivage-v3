@@ -62,8 +62,15 @@ absent even for useful small code/docs/skills. Missing neural fields are distinc
 from failed neural queries; lexical success can survive a neural failure.
 Any usable destination can make a collection available; metadata loss elsewhere
 remains explicit in collection and query limitations with unknown collection
-coverage, independent of destination order. All failed/unsupported destinations
-do not become known-empty query success.
+coverage, independent of destination order.
+
+If catalog discovery succeeds but finds no destination for the selected roots,
+the query succeeds with no hits, initializing collections and unknown coverage.
+If it finds any destination, the query fails unless a lexical or neural search
+succeeds on at least one destination. The query therefore fails if no search
+can run because mappings are unavailable or lack supported fields.
+A successful search counts even if it returns no candidates or filtering removes
+them all. Other channels can fail without invalidating that partial result.
 
 The query tool accepts four fields. All ranges are inclusive.
 

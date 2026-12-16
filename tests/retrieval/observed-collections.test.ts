@@ -35,6 +35,7 @@ async function fixture(options: {
   properties?: Record<string, { type: string }>;
   destinations?: string[]; stallPhase?: 'catalog' | 'mapping' | 'search';
   rootDirectory?: '.';
+  guides?: boolean;
   include?: string[];
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'observed-query-')); roots.push(root);
@@ -84,16 +85,85 @@ async function fixture(options: {
   });
   servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Missing fixture listener');
+  const collections = [{ name: 'docs', purpose, kind: 'documentation', directory, include: options.include ?? [member], exclude: [] }];
+  const adoptedRoots = [{ directory, prefix }];
+  if (options.guides) {
+    mkdirSync(join(root, 'guides'));
+    collections.push({ name: 'guides', purpose, kind: 'documentation', directory: 'guides', include: ['**'], exclude: [] });
+    adoptedRoots.push({ directory: 'guides', prefix: `sv-v2-${'b'.repeat(32)}` });
+  }
   writeFileSync(join(root, '.saivage/config/observed-collections.json'), JSON.stringify({ format_version: 1, type: 'observed-collections',
-    collections: [{ name: 'docs', purpose, kind: 'documentation', directory, include: options.include ?? [member], exclude: [] }] }));
+    collections }));
   writeFileSync(join(root, '.saivage/config/observed-collections-native.json'), JSON.stringify({ format_version: 2, type: 'xerj-observed-deployment',
     endpoint: `http://127.0.0.1:${address.port}`, native: { executable: '/opt/xerj', release: null, source: 'a'.repeat(40) },
     model: { directory: '/opt/model', revision: XERJ_MODEL_REVISION, mode: 'neural', dimensions: 384, files: XERJ_MODEL_FILES },
-    roots: [{ directory, prefix }] }));
+    roots: adoptedRoots }));
   writeFileSync(join(root, '.saivage/config/xerj.key'), 'synthetic-auth-key\n');
   return { port: createObservedCollections(root), requests, root, caller };
 }
-const query = () => queryObservedCollectionsInputSchema.parse({ collections: ['docs'], query: 'stop request' });
+const query = (collections = ['docs']) => queryObservedCollectionsInputSchema.parse({ collections, query: 'stop request' });
+
+describe('two-root observed query settlement', () => {
+  const args = query(['docs', 'guides']);
+  const guides = { name: 'guides', queryability: 'initializing', coverage: 'unknown' };
+  const catalog = '/autoindex-catalog/_search';
+  function analystQuery(f: Awaited<ReturnType<typeof fixture>>) {
+    const scope = buildInvocationSurfaceFixture('analyst', [
+      bindToolProvider('retrieval', retrievalToolBinders, {
+        projectRoot: f.root, selectedConfigPath: f.caller.selectedConfigPath,
+        agentName: 'analyst', retrieval: f.port, store: {} as CardService,
+      }),
+    ]);
+    return invokeBoundObservation(scope, 'query_observed_collections', args);
+  }
+
+  it.each([
+    { destination: 'unsupported', coverage: 'incomplete', limitations: ['lexical_fields_absent', 'semantic_fields_absent'] },
+    { destination: 'metadata-failed', coverage: 'unknown', limitations: ['metadata_unavailable'] },
+  ])('does not let initializing guides mask $destination for docs', async ({ destination, coverage, limitations }) => {
+    const f = await fixture({ guides: true, destinations: [destination] });
+    const list = await f.port.list(f.caller, signal());
+    expect(list.collections).toMatchObject([
+      { name: 'docs', queryability: 'unavailable', coverage, limitations }, guides,
+    ]);
+    for (const input of [query(), args]) {
+      const start = f.requests.length;
+      await expect(f.port.query(input, f.caller, signal())).rejects.toThrow('Observed source query unavailable.');
+      expect(f.requests.slice(start).map(r => r.path)).toEqual([catalog, catalog, `/${destination}/_mapping`]);
+    }
+  });
+
+  it.each(['unsupported', 'metadata-failed'])('returns only the safe Analyst failure for %s', async destination => {
+    const f = await fixture({ guides: true, destinations: [destination] });
+    expect(await analystQuery(f)).toStrictEqual({ success: false, error: 'Observed source query unavailable or not permitted.' });
+    expect(f.requests.map(r => r.path)).toEqual([catalog, catalog, `/${destination}/_mapping`]);
+  });
+
+  it('keeps empty dataset discovery uncertain after a valid run', async () => {
+    const f = await fixture({ guides: true, destinations: [] });
+    const result = await f.port.query(args, f.caller, signal());
+    expect(f.requests.map(r => r.path)).toEqual([catalog, catalog]);
+    expect(result).toMatchObject({
+      collections: [{ name: 'docs', queryability: 'initializing', coverage: 'unknown' }, guides],
+      hits: [], coverage: { exhaustive: false },
+    });
+  });
+
+  it.each([false, true])('keeps empty lexical success with failing neural enabled=%s', async neural => {
+    const f = await fixture({ guides: true, contents: [], neural, failNeural: neural });
+    const result = await f.port.query(args, f.caller, signal());
+    const searches = f.requests.filter(r => r.path === '/native-nested-elected/_search');
+    expect(searches.map(r => r.body.query)).toEqual([
+      { match: { body: 'stop request' } },
+      ...(neural ? [{ semantic: { field: 'body', query: 'stop request', k: 200 } }] : []),
+    ]);
+    expect(result).toMatchObject({
+      collections: [{ name: 'docs', queryability: 'available' }, guides],
+      hits: [], coverage: { exhaustive: false, failed_channels: neural ? ['neural'] : [] },
+    });
+    expect(await analystQuery(f)).toEqual({ success: true, data: result });
+  });
+});
 
 describe('observed source request-local protocol and projection', () => {
   const cardStream = '.saivage/cards/project/conversations/executor/versions/inert.jsonl';

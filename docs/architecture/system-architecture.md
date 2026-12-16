@@ -207,9 +207,17 @@ reservation. Ordinary per-member admission still applies. This is postfilter
 loss, not clipping, and a permitted alias or native ignore cannot override it.
 Excerpts select string `impl` then `body` then `text`; arbitrary inferred columns
 are withheld. Native line-window `text` can join/cap lines, so coordinates remain
-unavailable. Availability is aggregated across destinations; successful metadata
-never hides another destination's `metadata_unavailable` limitation, and failed
-metadata never overwrites available evidence. Metadata loss keeps coverage unknown.
+unavailable. Each logical view aggregates availability across its destinations;
+successful metadata never hides another destination's `metadata_unavailable`
+limitation, and failed metadata never overwrites available evidence. Metadata
+loss keeps coverage unknown.
+
+`ObservedCollections.run` decides query success across the whole request, not
+from those per-view statuses. It tracks whether any native search succeeded before
+candidate projection and continues processing the remaining channels and
+destinations within the request limits. After the final abort check, a nonempty
+destination selection with no successful search fails the query. An empty
+selection needs no search. Listing reports metadata without running searches.
 
 `retrieval/xerj-deployment.ts` prepares the optional private descriptor, engine/watch
 argv and systemd units offline. It resolves the executable, records descriptive

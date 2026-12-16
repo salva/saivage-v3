@@ -263,6 +263,14 @@ catalog/mapping/search stalls without borrowing a caller timeout. Retain abort
 regressions. Excerpts remain file-level references with unavailable coordinates;
 joined/capped line windows do not establish exact source ranges.
 
+The two-root HTTP tests in `tests/retrieval/observed-collections.test.ts` check
+that listing reports `guides` as initializing while `docs` has no supported
+fields or its mapping request fails. Neither case runs a destination search;
+both fail at the retrieval port and return only the fixed error through the
+bound Analyst tool. Controls distinguish successful discovery of no destinations
+from a successful zero-hit lexical search, including one followed by a failed
+neural search.
+
 Keep the named browser witness `observed result opens exact Files source preview`
 separate from the controlled protocol and opt-in native qualification. The
 synthetic result shows postfilter starvation without output truncation and

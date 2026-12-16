@@ -218,6 +218,18 @@ Use ordinary `read` on an admitted returned path. Conceptual intent can produce
 lexical-only references when no semantic fields exist; inspect channel/coverage
 facts rather than assuming embeddings. Node ceilings and external Analyst
 allowlists can still deny a configured role tool. Oversight gains no grant.
+
+For example, the list may show `guides` as `unavailable` and `skills` as
+`initializing`. If discovery finds only a `guides` destination and its mapping
+cannot be read or has no supported fields, the two-collection query fails.
+`skills` has no destination to search, so including it cannot turn that failure
+into an empty result. The list reports metadata, not search outcomes.
+
+If discovery succeeds but finds no destinations for either collection, both
+remain `initializing` with `unknown` coverage. Empty hits can also mean a search
+succeeded but yielded no admitted matches. Check `coverage.failed_channels`:
+a lexical search with zero hits still counts as a success if neural search fails.
+
 Supported excerpt carriers are native `impl`, `body` and `text`, in that precedence
 order. Short-line notes/checklists may be native `text` windows rather than prose
 bodies. Windows join nonblank lines and may be capped: reported coordinates remain
