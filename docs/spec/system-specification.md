@@ -2624,17 +2624,20 @@ publication. Aborting alone never establishes successful join.
 ### Child activation and owner admission
 
 Planner `activate_card` targets an explicitly selected immediate child with nonblank
-direction. The Supervisor checks the exact parent owner and invocation lease; an
-already owned child may join only the same active or settling lease. Otherwise the
-Supervisor reads the exact current child, checks reached authority and immediate
-parent identity, requires a durably running parent, and selects entry with
+direction. Before reading the target or joining an existing activation, the
+Supervisor checks the exact parent owner and invocation lease and verifies that
+the requested ID names an immediate child of that parent. It can join only an
+active or settling owner with the same parent and lease. If no owner exists, it reads the
+child through committed membership links. Each successful read returns exactly
+the requested child. Initial absence returns not found; malformed canonical
+state fails strictly. On the initial read, the Supervisor checks authority for
+the reached child, requires a durably running parent, and selects entry with
 `cardProcessEntryForStatus` from the child's current lifecycle.
-A missing target returns not found; malformed canonical state fails strictly.
 For native source handoff, the Supervisor settles parent source writers and
 publishes the parent checkpoint while retaining the exact owner/current-node
-checks. It then reads the exact child again, rechecks parent identity and durable
-running state, and uses the fresh child's lifecycle entry rather than the earlier
-selection. Loss of handoff authority or eligibility does not start the child.
+checks. It then reads the child again, rechecks that the parent is durably
+running, and selects entry from the fresh lifecycle. If the child is now absent
+or ineligible, or handoff authority is lost, the child does not start.
 
 New activations enter through BACKLOG, CHANGED, BLOCKED or STOPPED. DONE, FAILED and CANCELLED have no entry, regardless of `instructions`. For an unchanged assignment:
 

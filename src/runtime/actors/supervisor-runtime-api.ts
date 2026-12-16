@@ -1110,11 +1110,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     } catch (error) {
       return this.rejectLease(lease, error as Error);
     }
-    if (cardParentId(initialChild.id) !== parent.cardId)
-      return this.rejectLease(
-        lease,
-        new Error(`Planner can activate only immediate children of '${parent.cardId}'.`),
-      );
     this.assertDurableParentRunning(parent, initialChild);
     const initialEntry = cardProcessEntryForStatus(initialChild.lifecycle.status);
     if (initialEntry === null)
@@ -1164,8 +1159,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
           });
           current();
           const freshChild = this.behavior.actorStore.read(childCardId);
-          if (!freshChild || cardParentId(freshChild.id) !== parent.cardId)
-            throw new Error('Child admission changed during source handoff.');
+          if (!freshChild) throw new Error('Child admission changed during source handoff.');
           child = freshChild;
           this.assertDurableParentRunning(parent, child);
           const freshEntry = cardProcessEntryForStatus(child.lifecycle.status);

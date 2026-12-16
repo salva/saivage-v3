@@ -246,10 +246,9 @@ export class CardProcessActor extends BaseActor {
     signal: AbortSignal,
   ): Promise<void> {
     const hook = this.process.afterActivationCommit;
-    const status = committed.card.lifecycle.status;
-    if (!hook || !hook.statuses.some((selected) => selected === status)) return Promise.resolve();
-    if (status !== 'done' && status !== 'blocked' && status !== 'failed')
-      throw new Error('Card hook requires a natural committed outcome.');
+    if (!hook) return Promise.resolve();
+    const status = hook.statuses.find((selected) => selected === committed.card.lifecycle.status);
+    if (status === undefined) return Promise.resolve();
     const tracker = this.#operationTracker;
     if (!tracker || this.#nonagentInFlight)
       throw new Error('Card hook requires the settled node consumer and activation tracker.');

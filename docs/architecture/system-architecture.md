@@ -1749,14 +1749,20 @@ bootstrap, configured sessions, artifact/head precede one parent snapshot/head a
 both monotonic membership and complete active order. Failed claimed namespaces stay
 consumed and ignored. Tombstones retain membership/order and terminate traversal.
 
-The Supervisor owns `activate_card` admission. It joins only the same active or
-settling lease when an owner already exists; otherwise it reads the exact current
-child, checks reached authority and immediate parent identity, and checks the
-durably running parent before choosing a lifecycle entry. Native handoff settles
-parent source writers and publishes the checkpoint under current owner/node
-checks, then reads the exact child again and selects entry from that fresh read
-after rechecking parent identity and durable running state. It does not carry an
-earlier entry through handoff. No sibling read supplies an activation gate.
+The Supervisor owns `activate_card` admission. Before target I/O or a join,
+`activateChild` checks parent owner authority, immediate-child scope from the
+requested ID, and invocation lease identity. The Supervisor joins an existing
+owner only if it is active or settling with the same parent and exact lease.
+If no owner exists, it reads the child. Exact reads follow committed membership
+links and guarantee the returned child's identity, not its continued eligibility.
+The Supervisor rejects initial absence, checks authority for the reached child
+and requires a durably running parent before choosing a lifecycle entry.
+Native handoff settles parent source writers and publishes the checkpoint under
+current owner/node checks, then reads the child again, rechecks that the parent
+is durably running and selects entry from the fresh lifecycle. A missing or
+ineligible child at that point prevents activation and can trigger a runtime
+failure halt even though the checkpoint was published. Malformed canonical
+state fails strictly. No sibling read supplies an activation gate.
 
 `CardService.deleteSubtrees` strictly consumes the complete active linked tree
 before checking the requested union for running members. It requires a non-empty
