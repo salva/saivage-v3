@@ -4,7 +4,7 @@ import { createRouter, createMemoryHistory } from 'vue-router';
 import ToolChip from '../components/conversation/ToolChip.vue';
 import { buildToolDisplay } from '../utils/tool-friendly';
 import type { TimelineRow } from '../utils/agent-timeline';
-import { call, result, processData } from './tool-presenters/fixtures';
+import { call, result, processData, collection } from './tool-presenters/fixtures';
 
 async function mounted(row: TimelineRow, expanded = true) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }, { path: '/files', name: 'files', component: { template: '<div />' } }, { path: '/cards/:id', name: 'card-detail', component: { template: '<div />' } }] });
@@ -13,6 +13,27 @@ async function mounted(row: TimelineRow, expanded = true) {
 }
 afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'clipboard'); });
 describe('semantic ToolChip', () => {
+  it('links only whole glob locators, preserving exact accepted versions and once-decoded punctuation', async () => {
+    const record = 'record:///brief.md?card=card-a&v=4';
+    const work = 'work:///tmp/%2523%3F%23.txt';
+    const matches = collection([record, work, 'work:///tmp/a#b', 'record:///brief.md?card=card-a&v=0',
+      'project:///a', [work], { content_hex: '7b', offset_bytes: 0, next_offset_bytes: 1, total_bytes: 2, utf8_bytes: 1 }]);
+    const wrapper = await mounted({ entry: call('glob', { pattern: '*' }), mate: result('glob', { matches }) });
+    const links = wrapper.findAll('.tool-result a[data-tool-resource]');
+    expect(links.map(a => a.text())).toEqual([record, work]);
+    expect(links.map(a => new URL(a.attributes('href')!, 'https://example.test').searchParams.get('path')))
+      .toEqual([record, '.saivage/work/tmp/%23?#.txt']);
+    expect(wrapper.get('.tool-result').text()).toContain('Partial JSON item');
+    expect(wrapper.get('.tool-chip-status').text()).toContain('Partial JSON items');
+  });
+  it('keeps invalid request paths inert even with a valid returned path', async () => {
+    for (const path of [['work:///tmp/file'], 'work:///tmp/%ZZ', '.saivage/work/../else', 'https://example.test']) {
+      const wrapper = await mounted({ entry: call('read', { path }), mate: result('read', { path: 'work:///tmp/file', total_bytes: 0 }) });
+      expect(wrapper.find('.tool-chip-main a, .tool-request a').exists()).toBe(false);
+      expect(wrapper.get('.tool-result a').text()).toBe('work:///tmp/file');
+      wrapper.unmount();
+    }
+  });
   it.each([
     ['navigate_workspace', 'rejected_before_execution', undefined, 'Failed', 'Missing required target.'],
     ['navigate_back', 'execution_failed', { outcome_unknown: true }, 'Effects uncertain', 'Back navigation interrupted.'],
@@ -115,8 +136,10 @@ describe('semantic ToolChip', () => {
     expect(wrapper.find('.tool-chip-name').exists()).toBe(false);
     expect(wrapper.find('button.tool-chip-toggle a').exists()).toBe(false);
     expect(wrapper.find('.tool-chip-target').text()).toBe('record:///brief.md?card=card-a');
-    expect(wrapper.find('.tool-chip-links a').exists()).toBe(true);
-    expect(wrapper.find('.tool-chip-links a').text()).toBe('Open file');
+    const link = wrapper.get('.tool-chip-target a');
+    expect(link.text()).toBe('record:///brief.md?card=card-a');
+    await link.trigger('click');
+    expect(wrapper.emitted('toggle')).toBeUndefined();
     expect(wrapper.find('button.tool-chip-toggle').attributes('aria-expanded')).toBe('false');
     expect(wrapper.find('.tool-chip-time').exists()).toBe(false);
     await wrapper.find('button.tool-chip-toggle').trigger('click');

@@ -3,10 +3,9 @@
     <div class="tool-chip-main">
       <button type="button" class="tool-chip-toggle" :aria-expanded="expanded" :aria-controls="detailsId" :aria-label="`${expanded ? 'Collapse' : 'Expand'} tool ${display.toolName} details`" @click="$emit('toggle')">
         <strong class="tool-chip-action"><span aria-hidden="true">{{ expanded ? '▾' : '▸' }}</span> {{ display.action }}</strong>
-        <span class="tool-chip-target"><InlineParts :parts="display.target" /></span>
-        <span class="tool-chip-status" :data-tone="display.statusTone"><InlineParts :parts="display.status" /></span>
       </button>
-      <InlineParts v-if="display.links.length" class="tool-chip-links" :parts="display.links" />
+      <InlineParts v-if="display.target.length" class="tool-chip-target" :class="{ compound: display.target.length > 1 }" :parts="display.target" />
+      <InlineParts class="tool-chip-status" :data-tone="display.statusTone" :parts="display.status" />
     </div>
     <span v-if="interveningEntries" class="later-result">Result recorded later</span>
     <div v-if="images?.length" class="image-actions">
@@ -47,22 +46,22 @@ defineEmits<{ (event: 'toggle'): void; (event: 'inspect', index: number): void }
 </script>
 <style scoped>
 .tool-chip { width:100%; min-width:0; color:var(--text); font-size:15px; line-height:1.5; }
-.tool-chip-main { display:flex; flex-wrap:wrap; align-items:baseline; min-width:0; }
-.tool-chip-toggle { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; flex:1 1 18rem; min-width:0; max-width:100%; border:0; padding:6px; background:transparent; color:var(--text); cursor:pointer; font:inherit; text-align:left; border-radius:4px; }
+.tool-chip-main { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; min-width:0; }
+.tool-chip-toggle { flex:0 1 auto; min-width:0; max-width:100%; border:0; padding:7px 6px; background:transparent; color:var(--text); cursor:pointer; font:inherit; text-align:left; border-radius:4px; overflow-wrap:anywhere; }
 .tool-chip-toggle:hover { background:var(--surface-2); }
 .tool-chip-toggle:focus-visible, summary:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
-.tool-chip-action { color:var(--text); flex:0 0 auto; max-width:100%; overflow-wrap:anywhere; }
-.tool-chip-target { flex:1 1 8rem; min-width:min(8rem,100%); max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tool-chip-main .tool-chip-target { flex:1 1 64px; min-width:min(64px,100%); max-width:100%; white-space:nowrap; }
+.tool-chip-main .tool-chip-target.compound { flex-basis:132px; min-width:min(132px,100%); }
+.tool-chip-target :deep(.inline-part) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal; }
+.tool-chip-target.compound :deep(.inline-part:first-child) { flex:0 1 auto; min-width:24px; }
+.tool-chip-target.compound :deep(.inline-part:nth-child(2)) { flex:none; }
+.tool-chip-target.compound :deep(.inline-part:last-child) { min-width:min(64px,55%); }
 .tool-chip-status { flex:0 1 auto; max-width:100%; overflow-wrap:anywhere; }
 .tool-chip-status[data-tone="error"] { color:var(--danger); }
-.tool-chip-links { padding:6px; overflow-wrap:anywhere; }
 .later-result { display:block; padding-left:24px; }
 .tool-chip-detail { margin:6px 0 6px 16px; padding:12px; border-left:2px solid var(--border-strong); background:var(--surface-1); overflow-wrap:anywhere; }
 .tool-chip-detail p { margin:4px 0; }
 .tool-chip-detail h4 { margin:12px 0 4px; font-size:15px; }
-.provenance { overflow-wrap:anywhere; }
+.tool-chip-detail .provenance { overflow-wrap:anywhere; color:var(--text-muted); font-size:14px; margin-bottom:8px; }
 summary { cursor:pointer; }
-.tool-chip :deep(.inline-parts) { flex-wrap:wrap; min-width:0; max-width:100%; }
-.tool-chip-target :deep(.inline-parts) { display:inline; white-space:nowrap; }
-.tool-chip-target :deep(.inline-part) { white-space:nowrap; overflow-wrap:normal; }
 </style>

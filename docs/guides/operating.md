@@ -159,9 +159,9 @@ If card context is unavailable, an admitted exact transcript can remain readable
 
 ![Synthetic conversation fixture showing participant sessions, retained segment and activation coverage, command requests and later failed process results.](/screenshots/cockpit-conversations.png)
 
-*A synthetic smoke fixture illustrates distinct request/result positions and a
-failed process observation. Its older expand/pause controls are not the current
-inspector contract; a recorded call does not prove present execution.*
+*This older synthetic example shows a failed process observation. The separate
+request and result rows and expand/pause controls reflect the older layout.
+A recorded call does not prove present execution.*
 
 In Analyst Chat and **System → Agent sessions → Conversation**, scroll up to read
 earlier messages without being pulled back as new text arrives. Scroll back to the
@@ -169,10 +169,18 @@ bottom or choose **Jump to latest** to clear the new-entry count and follow upda
 again. Neither action changes project execution. Runtime **Pause** is not a reading
 control.
 
-Current inspectors have one reading scroll surface. Matched exchanges are grouped
-at the request position; **Result recorded later** preserves the fact that other
-entries intervened. Expand safe original request/result for full public projected
-values and exact anchors, not private provider wire data.
+Read each tool row from the action through the target to the recorded outcome.
+Choose the **action** to expand the evidence in place. Matched exchanges appear
+at the request; **Result recorded later** means other entries intervened. The
+expanded **Request** and **Result** each have their own entry anchor. Open
+**Safe original request** or **Safe original result** separately to inspect or
+copy the public values as received, not private provider wire data.
+
+Choose a **linked name or path** to navigate instead. On a narrow screen this
+also reveals Workspace from Analyst Chat. A recorded title can open a card
+whose title has since changed. Files can likewise show current content unless
+the link selects a specific version. Use the expanded result to see what the
+tool actually returned at the time.
 
 For instruction questions:
 

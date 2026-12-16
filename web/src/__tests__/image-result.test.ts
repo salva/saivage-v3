@@ -54,7 +54,7 @@ it('abbreviates long image paths as text while preserving exact path, descriptor
   const display = buildToolDisplay({ entry: c, mate: r });
   expect(inlinePartsText(display.target).length).toBeLessThanOrEqual(48);
   expect(inlinePartsText(display.target)).toContain('FINAL-SNAPSHOT.png');
-  expect(display.links).toEqual([]);
+  expect(display.target.every(part => part.kind === 'text')).toBe(true);
   expect(inlinePartsText(display.status)).toBe('Image snapshot recorded · sent 800 × 400');
   const wrapper = mount(ConversationTimeline, { props: { timeline: entriesToTimeline([c, r]), expandedIds: new Set([c.id]) } });
   expect(wrapper.findAll('a, img, canvas, video')).toHaveLength(0);
@@ -86,5 +86,5 @@ it('presents ordered native MCP content and two metadata-only descriptors once w
   expect(wrapper.get('.tool-result .safe-original code').element.textContent).toBe(raw);
   expect(wrapper.findAll('a, img, canvas, video')).toHaveLength(0);
   expect(wrapper.html()).not.toMatch(/data:image|base64|Image snapshot recorded/);
-  expect(inlinePartsText(buildToolDisplay({ entry: c, mate: r }).status)).toBe('Observation recorded · Effects opaque');
+  expect(inlinePartsText(buildToolDisplay({ entry: c, mate: r }).status)).toBe('Effects opaque');
 });

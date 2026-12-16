@@ -42,7 +42,7 @@ describe('web evidence and distinct save effects', () => {
     expect(JSON.stringify(file.sections)).not.toContain('Accepted version');
   });
   it('distinguishes metadata and omitted binary content', () => {
-    expect(present({ metadata_only: true, status: 200 }).outcome).toBe('Metadata only');
+    expect(present({ metadata_only: true, status: 200 }).outcome).toBe('HTTP 200 · Metadata only');
     expect(present({ binary: true, content: null, bytes: 40 }).outcome).toBe('Binary content omitted');
   });
 });

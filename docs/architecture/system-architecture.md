@@ -3087,9 +3087,22 @@ tools.exclusive-identities = {"analystPresenterOnly":["delete_card","navigate_ba
 Presentation uses one immutable descriptor record, `TOOL_PRESENTERS` in
 `web/src/utils/tool-presenters/presenters.ts`, read through `getToolPresenter` by the
 `present.ts` projection; `web/src/utils/tool-presenters/index.ts` re-exports the
-`presentToolCall`/`presentToolResult` entry points. Each descriptor gives
-action/read-only group/target/outcome, then Request/Result semantic sections and
-complete safe originals. `read_agent_session` has a dedicated Result projection in that
+`presentToolCall`/`presentToolResult` entry points. Descriptors supply actions,
+typed targets, domain facts and semantic sections. `present.ts` checks the
+`ToolResultSchema` envelope and combines settlement, domain outcome and restart
+requirements, giving uncertainty precedence over failure. It keeps errors,
+guidance and ordered content blocks separate.
+
+`buildToolDisplay` in `web/src/utils/tool-friendly.ts` combines the timeline
+row's available halves. It keeps `InlinePart[]` targets separate from status
+and can label a requested card with its verified recorded summary title without
+changing the ID. `ConversationTimeline.vue` uses the same `ToolChip.vue` in
+Cockpit, Analyst Chat and System. The chip renders the disclosure, optional
+target and outcome as siblings, with anchored halves and safe originals inside
+the expanded detail. `InlineParts.vue` routes resource links; `AppShell.vue`
+reveals Workspace on narrow-screen same-tab activation from the Analyst pane.
+
+`read_agent_session` has a dedicated Result projection in the descriptor
 record for its four returned sections (`messages`, `context`, `diagnostics`, `message`);
 generic observation rendering no longer carries its branch. Null result is
 No result recorded; unknown shape is unavailable, not alternate normalized success.

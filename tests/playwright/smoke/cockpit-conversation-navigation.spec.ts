@@ -399,12 +399,12 @@ async function expectReadableToolRow(chip: Locator) {
     const main = row.querySelector<HTMLElement>('.tool-chip-main')!;
     const toggle = row.querySelector<HTMLElement>('.tool-chip-toggle')!;
     const target = row.querySelector<HTMLElement>('.tool-chip-target')!;
-    const targetRect = target.getBoundingClientRect(), targetStyle = getComputedStyle(target);
+    const targetRect = target.getBoundingClientRect(), targetStyle = getComputedStyle(target.querySelector('.inline-part')!);
     const targetFont = parseFloat(targetStyle.fontSize), targetLine = parseFloat(targetStyle.lineHeight);
     if (targetRect.width < 64 || targetRect.height <= 1) failures.push('target has no readable nonzero slot');
     if (targetStyle.whiteSpace !== 'nowrap' || targetStyle.textOverflow !== 'ellipsis' || targetStyle.overflowX !== 'hidden') failures.push('target does not use the explicit single-line ellipsis policy');
     if (targetRect.height > targetLine + tolerance) failures.push('target occupies more than one line');
-    if (targetFont < 14 || targetFont > 16) failures.push('target changed readable font size');
+    if (targetFont !== 15) failures.push('target changed readable font size');
     if (!target.textContent?.trim()) failures.push('target has no meaningful text');
     let paintedPrefix = '';
     const targetWalker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
@@ -418,7 +418,8 @@ async function expectReadableToolRow(chip: Locator) {
     }
     if (paintedPrefix.trim().length < Math.min(4, target.textContent!.trim().length)) failures.push('target initial characters are not visibly readable');
     if (!paintedPrefix.trim().startsWith(target.textContent!.trim().slice(0, 4))) failures.push('target lost its meaningful initial text');
-    for (const owner of [main, toggle, ...row.querySelectorAll<HTMLElement>('.tool-chip-action, .tool-chip-status, .tool-chip-links, .inline-parts')].filter(el => !target.contains(el))) {
+    if (main.scrollWidth > main.clientWidth + tolerance) failures.push('summary overflows');
+    for (const owner of [main, toggle, target, ...row.querySelectorAll<HTMLElement>('.tool-chip-action, .tool-chip-status')]) {
       const children = [...owner.children] as HTMLElement[];
       children.forEach((child, index) => {
         const rect = child.getBoundingClientRect();
@@ -429,9 +430,9 @@ async function expectReadableToolRow(chip: Locator) {
         }
       });
     }
-    for (const owner of row.querySelectorAll<HTMLElement>('.tool-chip-toggle, .tool-chip-action, .tool-chip-status, .tool-chip-links')) {
+    for (const owner of row.querySelectorAll<HTMLElement>('.tool-chip-toggle, .tool-chip-action, .tool-chip-status')) {
       const font = parseFloat(getComputedStyle(owner).fontSize);
-      if (font < 14 || font > 16) failures.push(`${owner.className} changed readable font size`);
+      if (font !== 15) failures.push(`${owner.className} changed readable font size`);
       for (const boundary of [owner, ...owner.querySelectorAll<HTMLElement>('*')].filter(el => el !== target && !target.contains(el))) {
         const style = getComputedStyle(boundary);
         const clamp = style.getPropertyValue('-webkit-line-clamp');

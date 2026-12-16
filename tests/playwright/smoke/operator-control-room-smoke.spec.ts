@@ -36,9 +36,10 @@ test('operator control room smoke walks cockpit routes with REST fixtures and We
   const expandTool = pagedTool.getByRole('button', { name: 'Expand tool read_agent_session details', exact: true });
   await expect(expandTool).toHaveAttribute('aria-expanded', 'false');
   await expect(expandTool).toContainText('Read selected session');
-  await expect(expandTool.getByText('agent:planner:project', { exact: true })).toBeVisible();
-  for (const qualifier of ['Observation recorded', 'Partial coverage', 'Partial JSON items', '1 of 5 selected messages']) {
-    await expect(expandTool.getByText(qualifier)).toBeVisible();
+  await expect(pagedTool.locator('.tool-chip-target')).toHaveText('agent:planner:project');
+  await expect(pagedTool).not.toContainText('Observation recorded');
+  for (const qualifier of ['Partial coverage', 'Partial JSON items', '1 of 5 selected messages', '7 earlier messages omitted']) {
+    await expect(pagedTool.locator('.tool-chip-status').getByText(qualifier)).toBeVisible();
   }
 
   await expandTool.click();

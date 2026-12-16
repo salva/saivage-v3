@@ -1,6 +1,6 @@
 <template>
-  <section v-if="section.content !== undefined || section.fields?.length || section.items" class="semantic-section">
-    <h4>{{ section.title }}</h4>
+  <section v-if="section.content !== undefined || section.fields?.length || section.items?.length" class="semantic-section">
+    <h4 v-if="!section.disclosure">{{ section.title }}</h4>
     <dl v-if="section.fields?.length">
       <div v-for="(field, index) in section.fields" :key="index"><dt>{{ field.label }}</dt><dd><InlineParts :parts="field.parts" /></dd></div>
     </dl>
@@ -17,11 +17,11 @@ defineProps<{ section: SemanticSection }>();
 </script>
 <style scoped>
 .semantic-section { min-width:0; max-width:100%; overflow-wrap:anywhere; }
-h4 { margin:8px 0; font-size:15px; }
+h4 { margin:10px 0 3px; font-size:15px; font-weight:600; }
 dl { margin:0; }
-dl > div { display:flex; flex-wrap:wrap; gap:8px; padding:2px 0; }
-dt { color:var(--text); }
+dl > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; padding:1px 0; }
+dt { color:var(--text-muted); font-size:14px; }
 dd { margin:0; min-width:0; max-width:100%; }
-dd :deep(.inline-parts) { flex-wrap:wrap; }
+dd :deep(.inline-parts) { flex-wrap:wrap; max-width:100%; white-space:pre-wrap; }
 summary { cursor:pointer; font-size:15px; }
 </style>

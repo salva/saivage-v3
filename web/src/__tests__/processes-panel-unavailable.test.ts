@@ -41,7 +41,7 @@ describe('transported process evidence presentation', () => {
     const { evidence, ...old } = unavailableProcess;
     for (const item of [{ ...old, status: 'running' }, unavailableProcess]) {
       const view = presentToolResult(JSON.stringify({ success: true, data: { processes: { total: 1, returned: 1, items: [item] } } }), { tool: 'list_processes_tool' });
-      expect(view.outcome).toContain('Observation recorded');
+      expect(view.outcome).toBe('Observed 1 of 1 selected processes');
       expect(JSON.stringify(view.sections)).toContain('Recorded observation (not a live monitor)');
       const serialized = JSON.stringify(view.sections);
       if ('evidence' in item) {
@@ -65,7 +65,7 @@ describe('transported process evidence presentation', () => {
       const c = call('list_processes_tool', {});
       const r = result('list_processes_tool', { processes: { total: 1, returned: 1, items: [item] } });
       const chip = mount(ToolChip, { props: { entryId: c.id, resultEntryId: r.id, display: buildToolDisplay({ entry: c, mate: r }), callContent: c.content, resultContent: r.content, expanded: true, detailsId: 'historical-process' }, global: { plugins: [router] } });
-      expect(chip.text()).toContain('Observation recorded');
+      expect(chip.text()).toContain('Observed 1 of 1 selected processes');
       expect(chip.text()).toContain('Recorded observation (not a live monitor)');
       expect(chip.find('.tool-result .safe-original code').element.textContent).toBe(r.content);
       if ('evidence' in item) expect(chip.text()).toContain('synthetic stdout capture error');

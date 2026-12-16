@@ -105,7 +105,7 @@ describe('native MCP result metadata', () => {
     const raw = JSON.stringify({ success: true, data: { result: { structuredContent: { count: 42 } }, native_content: [{ content_index: 0, type: 'text' }], images: [{ content_index: 1, source_dimensions: { width: 10, height: 10 }, max_dimension: 1600 }] }, content: [{ type: 'text', text: '{"plain":"native text"}' }] });
     const view = presentToolResult(raw, { tool: 'mcp_tool_call' });
     expect(view.status).toBe('neutral');
-    expect(view.outcome).toBe('Observation recorded · Effects opaque');
+    expect(view.outcome).toBe('Effects opaque');
     expect(view.sections[0].title).toBe('MCP envelope metadata (effects opaque)');
     expect(JSON.stringify(view.sections)).toContain('count');
     expect(view.sections.filter((s) => s.content === '{"plain":"native text"}')).toEqual([expect.objectContaining({ language: 'text' })]);
@@ -113,7 +113,7 @@ describe('native MCP result metadata', () => {
   });
   it('keeps retained ordinary JSON opaque without a legacy completeness interpretation', () => {
     const view = presentToolResult('{"success":true,"data":{"result":{"old":"prefix"},"result_complete":false}}', { tool: 'mcp_tool_call' });
-    expect(view.outcome).toBe('Observation recorded · Effects opaque');
+    expect(view.outcome).toBe('Effects opaque');
     expect(JSON.stringify(view.sections)).toContain('prefix');
     expect(JSON.stringify(view.sections)).not.toContain('Returned body truncated');
   });

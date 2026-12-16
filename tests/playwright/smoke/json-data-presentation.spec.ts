@@ -7,8 +7,6 @@ import { installOperatorRestRoutes, retainedInstructionContext, smokeCardId, pub
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 
-// Explicitly run: SAIVAGE_JSON_EVIDENCE_DIR=/home/salva/g/ml/tmp/2026-10-07-ui-json-highlighting
-// npx playwright test --config tests/playwright/smoke/playwright.config.ts json-data-presentation.spec.ts
 // Synthetic public API data only; this spec is intentionally outside the hard-coded routine smoke list.
 const session = `agent:executor:${smokeCardId}`;
 const segment = '11111111-1111-4111-8111-111111111111';
@@ -139,7 +137,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     const fixture = await setup(page);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    const directory = process.env.SAIVAGE_JSON_EVIDENCE_DIR ?? testInfo.outputPath('json-evidence');
+    const directory = testInfo.outputPath('json-evidence');
     await mkdir(directory, { recursive: true });
     const evidence: Record<string, unknown> = { viewport, source: 'synthetic public API fixtures' };
     const capture = async (name: string, owner: Locator) => {
@@ -228,6 +226,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     const chip = (id: string) => reader.locator(`.tool-chip[data-tool-entry-id="${segment}:tool-call:${id}"]`);
     const row = (id: string, result = false) => reader.locator(`[data-entry-id="${segment}:tool-${result ? 'result' : 'call'}:${id}"]`);
     await expect(chip('config')).toBeVisible();
+    await expect(chip('config').locator('.tool-chip-status')).toHaveText('Configuration returned');
     await expand(chip('config'));
     await expect(chip('config').locator('[data-entry-id]')).toHaveCount(2);
     await expect(row('config')).toHaveCount(1);

@@ -11,7 +11,7 @@ export function presentToolCall(rawContent: string): ToolCallPresentation {
     : { name: message.name, headline: textPart(oneLine(message.args, 48)), sections: [{ title: 'Safe arguments (opaque tool)', content: JSON.stringify(message.args, null, 2), language: 'json' }] };
 }
 
-export function presentToolResult(rawContent: string, opts: { tool?: string } = {}): ToolResultPresentation {
+export function presentToolResult(rawContent: string, opts: { tool?: string; requestedCardId?: string | null } = {}): ToolResultPresentation {
   const name = opts.tool ?? 'tool';
   const envelope = asRecord(safeJsonParse(rawContent));
   const parsed = ToolResultSchema.safeParse(envelope);
@@ -26,7 +26,7 @@ export function presentToolResult(rawContent: string, opts: { tool?: string } = 
   if (descriptor && envelope.success === true && name !== 'emit_result' && !asRecord(envelope.data)) {
     return { name, status: 'error', outcome: 'Presentation unavailable', headline: textPart('Expected named public result data'), sections: returned };
   }
-  const rendered = descriptor?.result({ name, envelope, data: envelope.data, dataRecord: asRecord(envelope.data) });
+  const rendered = descriptor?.result({ name, envelope, data: envelope.data, dataRecord: asRecord(envelope.data), requestedCardId: opts.requestedCardId });
   const uncertain = asRecord(envelope.data)?.outcome_unknown === true;
   const failed = envelope.success === false;
   const failureData = asRecord(envelope.data);

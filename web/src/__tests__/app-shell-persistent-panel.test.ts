@@ -82,6 +82,49 @@ describe('AppShell persistent analyst panel', () => {
     await router.isReady();
   });
 
+  it('reveals workspace on explicit same-tab narrow resource activation only, including same route', async () => {
+    let narrow = false;
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: narrow && query === '(max-width: 880px)' }));
+    const wrapper = mount(AppShell, { attachTo: document.body, global: { plugins: [createPinia(), router], stubs: {
+      AnalystChatPanel: { template: `<div><router-link to="/" data-tool-resource>Same route</router-link>
+        <router-link to="/files" data-tool-resource>Files</router-link>
+        <router-link to="/" data-tool-resource target="_blank">New tab</router-link>
+        <button>Entry</button><span>Text</span></div>` },
+    } } });
+    try {
+      await flushPromises();
+      const analyst = wrapper.findAll('.pane-tab')[1];
+      await analyst.trigger('click');
+      const [same, files, blank] = wrapper.findAll('#analyst-pane a');
+      await same.trigger('click');
+      expect(analyst.attributes('aria-pressed')).toBe('true');
+      narrow = true;
+      for (const options of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        await same.trigger('click', options);
+      }
+      await blank.trigger('click');
+      await wrapper.get('#analyst-pane button').trigger('click');
+      await wrapper.get('#analyst-pane span').trigger('click');
+      await router.push('/cards');
+      await router.push('/');
+      expect(analyst.attributes('aria-pressed')).toBe('true');
+      (same.element as HTMLElement).focus();
+      same.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+      await flushPromises();
+      expect(analyst.attributes('aria-pressed')).toBe('false');
+      expect(document.activeElement).toBe(wrapper.get('main').element);
+      await analyst.trigger('click');
+      files.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await flushPromises();
+      expect(analyst.attributes('aria-pressed')).toBe('false');
+      expect(router.currentRoute.value.name).toBe('files');
+      expect(wrapper.get('#analyst-pane a').element).toBe(same.element);
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders workspace and analyst regions on first paint without drawer controls or localStorage state', async () => {
     const wrapper = mount(AppShell, { attachTo: document.body, global: { plugins: [createPinia(), router] } });
     await flushPromises();

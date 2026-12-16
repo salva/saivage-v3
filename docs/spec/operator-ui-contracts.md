@@ -1108,19 +1108,29 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   `combined → prose → correction`; **Result recorded later** marks intervening entries.
   Details preserve both original source positions/times and intervening-entry count,
   never backdated knowledge, invented duration or author attribution. Interleaved calls
-  each own their row. Compact default summaries use friendly action, meaningful abbreviated
-  target and honest outcome,
-  not repeated exact tool codes, routine timestamps or stdout badges.
+  each own their row. In Cockpit (card and global sessions, current and exact
+  segments), Analyst Chat and System → Agent sessions → Conversation, the compact
+  row shows the disclosure action, then the target when applicable, then the
+  recorded outcome, not repeated exact tool codes, routine timestamps or stdout
+  badges. **Stop project**, for example, needs no second “Project”
+  label. **No target supplied** distinguishes a missing expected target.
   An unmatched call says **No result recorded**; independently evidenced live Analyst
   pending state may say **Awaiting result**. An unmatched result stays at its source
   position with **Requested context unavailable**. A mate arrival updates the call-keyed
   row inline, preserving expansion and reading location without a duplicate visual row.
-- Request and Result retain distinct unique exact DOM anchors. Cold/Back/refresh route
+- The expanded **Request** and **Result** sections, not their safe-original
+  disclosures, own distinct unique exact DOM anchors. Cold/Back/refresh route
   targets and inline links reveal the owning row and correct half before owner-local
   scroll/focus. No hidden duplicate result or unconstrained ancestor scrolling exists.
   Each image action retains its exact matched result's message/content/image identity
   and selected session/segment provenance, including when provider call IDs repeat.
-- Tool settlement is distinct from domain outcome: **Running at observation** is
+- The outcome leads with **Effects uncertain** in preference to **Failed**,
+  retaining known effects and limitations even on failure. Prefer the returned
+  section and status, selected-page counts (including zero), source bytes or
+  recorded HTTP status over a generic success message. Page coverage, selection
+  limits and incomplete content are independent: a complete page can cover
+  only a selected tail. MCP tool calls report **Effects opaque**.
+  Tool settlement is distinct from domain outcome: **Running at observation** is
   not completion; **Process failed · exit N** can accompany successful settlement;
   **Exited · exit 0** is not proof that tests passed. **Effects uncertain** proves
   neither execution nor non-execution and implies no replay. Errors, refusal,
@@ -1220,16 +1230,35 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   summary; an exact-message not-found failure shows only the supplied segment locator,
   and other failures keep the shared error rendering. Safe original request and result
   stay the complete received public strings.
-- Tool summaries in the exact-session reader and Analyst panel keep the target on one
+- The request determines a paired row's target. For `get_card`, the link opens
+  the requested `id`. Its label can use a nonblank recorded `card.title` only
+  for a successful, non-uncertain summary whose valid `card_id` and `card.id`
+  agree with that ID. Otherwise keep the request ID, including before the result
+  arrives and for other sections. Invalid IDs are not links. Conflicting identities
+  make the summary unavailable; the evidence remains inspectable. A result alone
+  can use its own unambiguous identity under the same title rule. Detail retains
+  the ID and full received title, never a title looked up from current state.
+- A supported target is itself the link, not a second “Open” action. Abbreviation
+  never changes the card ID or Files selection. Preserve exact `record:///`
+  selections including `&v=N`, canonical `work:///` paths decoded once for
+  output, and supported native locations. Whole returned `glob` paths and
+  `grep` hit paths can link in detail; never infer destinations from slices,
+  unsupported locators, arbitrary JSON or display labels. Image source paths
+  and workspace resolution fields remain text.
+- In all three readers, 15px tool summaries keep the target on one
   visual line with meaningful abbreviation and width-dependent ellipsis, not wrapping
   long commands, paths or queries into a payload-sized block. Ordinary action/target/outcome
   rows fit one line when the pane has room; narrow panes deliberately stack a small number
-  of lines while retaining a readable nonzero target slot. Action and essential outcomes
+  of lines. Let the outcome move down before squeezing the target below 64px
+  where space permits. Compound targets keep the scope or card link visible
+  and clickable beside abbreviated text. Action and essential outcomes
   remain legible without overlap; critical qualifications may take extra lines and are
   never line-clamped. The combined target is bounded to 48 displayed characters and the
   optional reason/observation to 56, including ellipses; these are local display bounds,
-  not API or source-data limits. Details remain keyboard-operated through the native
-  disclosure button; useful resource links stay exact, separate and focusable.
+  not API or source-data limits. The chevron and action form a native disclosure
+  button with `aria-expanded` and `aria-controls`. Enter or Space toggles details;
+  Enter on a sibling resource link navigates without toggling. Both have visible
+  keyboard focus. The row itself is not a button.
   Full commands, paths, queries, results and errors are directly available in expanded
   Request/Result semantic sections, not only tooltips or RAW. Secondary safe-original
   disclosures preserve complete request/result strings and exact copy through the final character.
@@ -1321,6 +1350,12 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   receipts use authenticated `GET /api/external-tool-calls` and are not conversation
   turns, provider evidence or verified model/person identities.
 
+- At viewport widths up to 880px, an unmodified same-tab click or Enter on
+  a tool resource link in the active Analyst pane reveals Workspace, even
+  for the current route. Keyboard activation moves focus to the workspace
+  without scrolling if focus would otherwise be lost or left in the hidden
+  pane. Modified or new-tab clicks, disclosures, entry buttons and recorded
+  intents do not trigger this pane switch. Desktop focus is unchanged by this rule.
 - The Analyst is shared, not a private browser task. Busy denial preserves
   newer draft edits, is not queued or retried, and browser closure is not
   cancellation. Identity comes from `GET /api/chat`.

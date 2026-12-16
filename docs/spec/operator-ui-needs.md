@@ -345,7 +345,10 @@ segment on one conversation-owned scroll surface, with legible prose and seconda
 entry identity, source coordinates and time. Fit more complete short turns in view where
 space permits, without losing attribution or hiding any prose. Keep the full prose
 selectable and give it the full reading width when it cannot fit beside its author label.
-Compact tool summaries keep abbreviated targets
+In Cockpit, Analyst Chat and System → Agent sessions → Conversation, operators can
+scan what was requested, where it was directed and what was recorded without
+opening each exchange. They can follow a linked name independently of expanding
+the evidence. Compact tool summaries keep abbreviated targets
 on one visual line, with small intentional stacking in narrow panes rather than long
 payload-proportional wrapping; full semantic detail expands directly in the same surface.
 Matched tool exchanges appear once at the
@@ -367,8 +370,11 @@ Retained content is request-assembly basis, not an exact request or private reas
 failed result, and final call with no recorded result; inspect the safe projected request
 and recorded response. Check all four, including an unknown tool. “No result recorded”
 must not imply pending execution, failure, success, or permission to replay.
-Always-visible compact summaries identify friendly action, meaningful abbreviated target
-and honest outcome, with at most one short faithful reason/observation and without repeated
+Always-visible compact summaries identify the action, its target when applicable
+and the most useful recorded fact, such as a section's status or the number of
+matches returned from a selection. A recorded name helps identify the target
+without substituting today's title or changing the destination. Show at most
+one short faithful reason/observation and avoid repeated
 internal codes/output pills. Failure/refusal, uncertainty, partial effects, confirmation,
 delivery not reported, draft versus acceptance, restart/not-contained and meaningful
 omitted/truncated/partial coverage remain unhidden, even when critical qualifiers need

@@ -35,6 +35,7 @@ export interface ToolCallMessage {
 }
 export interface ResultPresenterContext {
   name: string;
+  requestedCardId?: string | null;
   envelope: Record<string, unknown>;
   data: unknown;
   dataRecord: Record<string, unknown> | null;

@@ -6,6 +6,32 @@ import { entriesToTimeline } from '../../utils/agent-timeline';
 import { call, result, entry, processData, refusalEntry } from '../tool-presenters/fixtures';
 
 describe('ordered shared ConversationTimeline', () => {
+  it('enriches the same open, focused disclosure when the exact summary arrives', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/cards/:id', name: 'card-detail', component: { template: '<div />' } },
+    ] });
+    await router.push('/');
+    const id = 'card-a';
+    const c = call('get_card', { id, section: 'summary' });
+    const r = result('get_card', { section: 'summary', card_id: id, card: { id, title: 'Build index', status: 'stopped' } });
+    const wrapper = mount(ConversationTimeline, { attachTo: document.body, props: { timeline: entriesToTimeline([c]), expandedIds: new Set([c.id]) }, global: { plugins: [router] } });
+    const toggle = wrapper.get<HTMLButtonElement>('.tool-chip-toggle');
+    toggle.element.focus();
+    const before = toggle.attributes('aria-controls');
+    expect(wrapper.get('.tool-chip-target a').text()).toBe(id);
+    await wrapper.setProps({ timeline: entriesToTimeline([c, entry('later', 'text', 'Later'), r]) });
+    expect(wrapper.get('.tool-chip-toggle').element).toBe(toggle.element);
+    expect(document.activeElement).toBe(toggle.element);
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    expect(wrapper.get('.tool-chip-detail').attributes('id')).toBe(before);
+    expect(wrapper.get('.tool-result').attributes('data-entry-id')).toBe(r.id);
+    expect(wrapper.get('.later-result').text()).toBe('Result recorded later');
+    expect(wrapper.get('.tool-chip-target a').text()).toBe('Build index');
+    expect(wrapper.get('.tool-chip-target a').attributes('title')).toBe(id);
+    expect(wrapper.findAll('.tool-result a').some(a => a.text() === 'Build index' && a.attributes('href') === '/cards/card-a')).toBe(true);
+    wrapper.unmount();
+  });
   it('labels only matching opening prose at an author change, preserving full source row order', () => {
     const user = { role: 'user', round_id: 'r-user-0000000000000000000000000000000b' } as const;
     const assistant = { role: 'assistant', round_id: 'r-assistant-0000000000000000000000000000000c' } as const;

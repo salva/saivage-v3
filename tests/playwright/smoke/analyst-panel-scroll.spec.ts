@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
-import { installOperatorRestRoutes, publicToolPolicies } from './fixtures/operator-rest-fixtures.js';
+import { installOperatorRestRoutes, publicToolPolicies, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation, waitForRuntimePair } from './fixtures/operator-preview-sync.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 import { validateProcessToolResult } from '../../../src/contracts/index.js';
@@ -89,6 +89,55 @@ for (const mobile of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('Analyst follows expanded card mate growth at bottom without replacing disclosure or destination', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedTokenBeforeNavigation(page, syntheticToken);
+  await installOperatorWebSocketShim(page);
+  const rest = await installOperatorRestRoutes(page);
+  const segment = '11111111-1111-4111-8111-111111111111';
+  const base = { session_id: sessionId, tool: 'get_card', tool_call_id: 'summary', round_id: roundId, message_index: entries.length, block_index: 0, timestamp: now };
+  const call = { ...base, id: `${segment}:tool-call:summary`, role: 'assistant', kind: 'tool_call', context_policy: publicToolPolicies.call,
+    content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'summary', type: 'function', function: { name: 'get_card', arguments: JSON.stringify({ id: smokeCardId }) } }] }) };
+  const result = { ...base, id: `${segment}:tool-result:summary`, role: 'tool', kind: 'tool_result', context_policy: publicToolPolicies.result,
+    content: JSON.stringify({ success: true, data: { card_id: smokeCardId, section: 'summary', card: { id: smokeCardId, title: 'Build index', status: 'stopped' } } }) };
+  let arrived = false;
+  await page.route(url => decodeURIComponent(url.pathname) === `/api/agents/${sessionId}/conversation`, route => {
+    const since = new URL(route.request().url()).searchParams.get('since');
+    const current = [...entries, call, ...(arrived ? [result] : [])];
+    return route.fulfill({ json: parseOperatorResponse('agents.conversation', 200, {
+      session_id: sessionId, segment_id: segment, segment_version: 1, segment_context: null,
+      entries: current.slice(current.findIndex(entry => entry.id === since) + 1),
+      cursor: { segment_id: segment, segment_version: 1, message_id: current.at(-1)!.id },
+    }) });
+  });
+  await page.goto('/');
+  const owner = page.getByTestId('chat-scroll-container');
+  const row = owner.locator('.tool-chip'), toggle = row.locator('.tool-chip-toggle'), link = row.locator('.tool-chip-target a');
+  await expect(link).toHaveText(smokeCardId);
+  await expect(link).toHaveAttribute('href', `/cards/${smokeCardId}`);
+  await expect(row.locator('.tool-chip-status')).toHaveText('No result recorded');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const original = await toggle.elementHandle();
+  const details = await toggle.getAttribute('aria-controls');
+  const height = await owner.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollHeight; });
+  const gap = () => owner.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  arrived = true;
+  await page.evaluate(({ id, segment, message }) => window.__saivageWsFixture!.emit({
+    t: 'invalidate', resource: 'conversation', id, segment_id: segment, segment_version: 1, visible_message_id: message,
+  }), { id: sessionId, segment, message: result.id });
+  await expect(link).toHaveText('Build index');
+  await expect(link).toHaveAttribute('href', `/cards/${smokeCardId}`);
+  await expect(row.locator('.tool-result')).toContainText('Build index');
+  await expect(row.locator('.tool-chip-detail')).toHaveAttribute('id', details!);
+  expect(await toggle.evaluate((el, prior) => el === prior, original)).toBe(true);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await owner.evaluate(el => el.scrollHeight)).toBeGreaterThan(height);
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  expect(rest.unknown).toEqual([]);
+});
 
 test('Analyst accepted mate frame preserves reading position and expansion', async ({ page, baseURL }) => {
     const failures = observePreviewRequestFailures(page, baseURL!);

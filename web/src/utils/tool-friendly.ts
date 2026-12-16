@@ -3,7 +3,7 @@ import type { TimelineRow } from './agent-timeline';
 import { presentToolCall, presentToolResult } from './tool-presenters';
 import { getToolPresenter } from './tool-presenters/presenters';
 import type { SemanticSection, ToolResultPresentation } from './tool-presenters/types';
-import { oneLine } from './tool-presenters/helpers';
+import { oneLine, pathLabel } from './tool-presenters/helpers';
 
 function friendlyAction(name: string): string {
   return getToolPresenter(name)?.action ?? oneLine(name, 48);
@@ -28,7 +28,6 @@ export interface ToolDisplayModel {
   action: string;
   toolName: string;
   target: InlinePart[];
-  links: InlinePart[];
   status: InlinePart[];
   statusTone: ToolResultPresentation['status'];
   requestSections: SemanticSection[];
@@ -43,31 +42,31 @@ export function buildToolDisplay(row: TimelineRow): ToolDisplayModel {
       : null;
   const toolName = call?.name ?? row.entry.tool ?? 'tool';
   const resultEntry = isCall ? row.mate : row.entry;
-  const result = resultEntry ? presentToolResult(resultEntry.content, { tool: toolName }) : null;
+  const requested = call?.headline[0];
+  const requestedCardId = call && toolName === 'get_card'
+    ? requested?.kind === 'card' ? requested.id : null
+    : undefined;
+  const result = resultEntry ? presentToolResult(resultEntry.content, { tool: toolName, requestedCardId }) : null;
   const summary = result ? oneLine(inlinePartsText(result.headline), 56) : '';
-  const callParts = call
-    ? call.headline
-    : result?.target ?? [];
+  const recorded = result?.target?.[0];
+  const parts = call?.headline ?? result?.target ?? [];
+  const target = parts.map((part): InlinePart => {
+    if (part.kind === 'card') {
+      const label = recorded?.kind === 'card' && recorded.id === requestedCardId
+        ? recorded.fallbackLabel : part.fallbackLabel;
+      const budget = parts.length > 1 ? 21 : 48;
+      return { ...part, fallbackLabel: label && label !== part.id ? oneLine(label, budget) : pathLabel(part.id, budget) };
+    }
+    if (part.kind === 'text' && parts.length === 1) return { ...part, text: oneLine(part.text, 48) };
+    return part;
+  });
   return {
     action: isCall ? friendlyAction(toolName) : `Result · ${friendlyAction(toolName)}`,
     toolName,
-    target: [{ kind: 'text', text: oneLine(inlinePartsText(callParts) || (call ? 'No target supplied' : 'Requested context unavailable'), 48) }],
-    links: callParts.flatMap((part): InlinePart[] =>
-      part.kind === 'file'
-        ? [{ ...part, label: 'Open file' }]
-        : part.kind === 'card'
-          ? [{ ...part, fallbackLabel: 'Open card' }]
-          : part.kind === 'session'
-            ? [{ ...part, label: 'Open session' }]
-            : part.kind === 'entry' || part.kind === 'source-file'
-              ? [part]
-              : [],
-    ),
+    target,
     status: result
-      ? [{ kind: 'text', text: `${result.outcome}${!call ? ' · Requested context unavailable' : ''}${summary ? ` · ${summary}` : ''}` }]
-      : row.mate
-        ? []
-        : [{ kind: 'text', text: 'No result recorded' }],
+      ? [{ kind: 'text', text: [result.outcome, !call ? 'Requested context unavailable' : '', summary].filter(Boolean).join(' · ') }]
+      : [{ kind: 'text', text: 'No result recorded' }],
     statusTone: result?.status ?? 'neutral',
     requestSections: call?.sections ?? [],
     resultSections: result?.sections ?? [],

@@ -1,8 +1,89 @@
 import { describe, expect, it } from 'vitest';
 import { buildToolDisplay, inlinePartsText } from '../utils/tool-friendly';
-import { call, result, processData } from './tool-presenters/fixtures';
+import { call, result, processData, collection, slice } from './tool-presenters/fixtures';
 import { presentToolResult } from '../utils/tool-presenters';
 describe('single row tool display', () => {
+  const id = 'card-a';
+  const summary = { card_id: id, section: 'summary', card: { id, title: 'Build index', status: 'stopped' } };
+  it('uses only agreeing summary identities and keeps the full recorded title in detail', () => {
+    const title = `Build\n${'😀'.repeat(60)} index`;
+    const mate = result('get_card', { ...summary, card: { ...summary.card, title } });
+    const view = buildToolDisplay({ entry: call('get_card', { id }), mate });
+    expect(view.target).toEqual([{ kind: 'card', id, fallbackLabel: `Build ${'😀'.repeat(41)}…` }]);
+    expect(inlinePartsText(view.status)).toBe('Summary · stopped');
+    expect(view.resultSections.flatMap(s => s.fields ?? []).find(f => f.label === 'title')?.parts)
+      .toEqual([{ kind: 'card', id, fallbackLabel: title }]);
+    const orphan = buildToolDisplay({ entry: mate, mate: null });
+    expect(orphan.target).toEqual(view.target);
+    expect(inlinePartsText(orphan.status)).toBe('Summary · stopped · Requested context unavailable');
+  });
+  it.each([
+    [{ ...summary, card_id: 'card-b' }, 'Presentation unavailable'],
+    [{ ...summary, card: { ...summary.card, id: 'card-b' } }, 'Presentation unavailable'],
+    [{ ...summary, card_id: 'card-b', card: { ...summary.card, id: 'card-b' } }, 'Presentation unavailable'],
+    [{ ...summary, card: { ...summary.card, title: '   ' } }, 'Summary · stopped'],
+    [{ ...summary, outcome_unknown: true }, 'Effects uncertain'],
+    [{ card_id: id, section: 'workflow' }, 'Workflow'],
+    [{ card_id: id, section: 'children', content: collection([summary.card]) }, '1 of 1 selected children'],
+  ] as const)('does not borrow a title for %j', (data, outcome) => {
+    const display = buildToolDisplay({ entry: call('get_card', { id, card_id: 'card-b' }), mate: result('get_card', data) });
+    expect(display.target).toEqual([{ kind: 'card', id, fallbackLabel: id }]);
+    expect(inlinePartsText(display.status)).toBe(outcome);
+    expect(display.resultSections.flatMap(s => s.fields ?? []).find(f => f.label === 'title')?.parts[0]?.kind).not.toBe('card');
+  });
+  it('does not turn aliases, malformed identities or failed summaries into title links', () => {
+    for (const args of [{ card_id: id }, { id: [id] }, { id: 'card-A' }, { id: 'agent:planner:project' }]) {
+      const view = buildToolDisplay({ entry: call('get_card', args), mate: result('get_card', summary) });
+      expect(view.target[0].kind).toBe('text');
+      expect(view.statusTone).toBe('error');
+    }
+    const mate = result('get_card', {}, { content: JSON.stringify({ success: false, error: 'failed', data: summary }) });
+    expect(inlinePartsText(buildToolDisplay({ entry: call('get_card', { id }), mate }).target)).toBe(id);
+    const orphan = result('get_card', { ...summary, card_id: 'card-b' });
+    expect(buildToolDisplay({ entry: orphan, mate: null }).target).toEqual([]);
+  });
+  it('reserves the final accepted record card link under one Unicode budget', () => {
+    const card_id = `card-${'a'.repeat(90)}`;
+    const view = buildToolDisplay({ entry: call('read_record_version', { card_id, record_name: `${'s'.repeat(60)}.md` }), mate: null });
+    expect(view.target.at(-1)).toMatchObject({ kind: 'card', id: card_id });
+    expect(Array.from(inlinePartsText(view.target))).toHaveLength(48);
+  });
+  it.each([
+    ['read', { total_bytes: 320, content: slice('text') }, '320 source bytes · Partial content coverage'],
+    ['read', { total_bytes: 320, size: 320, metadata_only: true, path: slice('file') }, 'Metadata only · 320 source bytes'],
+    ['read_record_version', { card_id: id, version: 3, total_bytes: 12, content: slice('first') }, 'Version 3 · 12 source bytes · Partial content coverage'],
+    ['diff_card_versions', { card_id: id, from_version: 1, to_version: 3, diff: { ...slice('last', 8), total_bytes: 12 } }, 'Versions 1 → 3 · Partial content coverage'],
+    ['get_card_version', { ...summary, version: 2 }, 'Version 2 · Summary · stopped'],
+    ['get_tree', { root_id: id, nodes: collection([{ id, depth_omitted: true }]) }, '1 of 1 selected nodes · Depth omitted'],
+    ['grep', { matches: { ...collection([{}, {}], 9), next: { item_index: 2, item_byte_offset: 0 } }, content_truncated: true }, '2 of 9 selected matches · Partial coverage · Line content truncated'],
+    ['glob', { matches: collection([]) }, '0 of 0 selected matches'],
+    ['glob', { matches: { items: [] } }, 'Presentation unavailable'],
+    ['read_runtime_events', { total_lines: 20, events: collection([{}, {}]), parse_errors: 1 }, '2 of 2 selected events · Partial tail coverage · Parse errors recorded'],
+    ['read_runtime_errors', { total_lines: 9, errors: { ...collection([{}], 9), position: { item_index: 8, item_byte_offset: 0 } } }, '1 of 9 selected errors · Partial coverage'],
+    ['read_control_actions', { total_lines: 3, returned: 1, actions: [{}] }, '1 action returned · Partial tail coverage'],
+    ['webfetch', { status: 200, binary: true, fetch_truncated: true }, 'HTTP 200 · Binary content omitted · Fetch truncated'],
+    ['websearch', { results: [] }, '0 search results recorded'],
+    ['mcp_servers', { servers: [] }, '0 servers recorded'],
+    ['skill', { skill_name: 'example', skill_content: 'body' }, 'Instructions returned'],
+    ['show_config', { config: {} }, 'Configuration returned'],
+  ] as const)('composes %s facts once: %s', (tool, data, expected) => {
+    const view = presentToolResult(result(tool, data).content, { tool });
+    expect(view.outcome).toBe(expected);
+    expect(view.headline).toEqual([]);
+  });
+  it.each(['read', 'skill', 'show_config', 'webfetch', 'get_card', 'grep', 'read_runtime_errors'])('keeps bare %s failure free of default observations', tool => {
+    const error = '😀'.repeat(60);
+    const view = presentToolResult(JSON.stringify({ success: false, error }), { tool });
+    expect(view.outcome).toBe('Failed');
+    expect(inlinePartsText(view.headline)).toBe(`${'😀'.repeat(55)}…`);
+  });
+  it.each(['view_image', 'emit_result', 'checkpoint_source', 'read', 'show_config', 'skill', 'webfetch'])('does not infer %s success from an uncertain envelope', tool => {
+    expect(presentToolResult(result(tool, { outcome_unknown: true }).content, { tool }).outcome).toBe('Effects uncertain');
+  });
+  it.each(['start_project', 'stop_project', 'pause_runtime', 'resume_runtime', 'restart_server', 'navigate_back'])('omits synthetic %s targets', tool => {
+    expect(buildToolDisplay({ entry: call(tool), mate: null }).target).toEqual([]);
+    expect(inlinePartsText(buildToolDisplay({ entry: call('read'), mate: null }).target)).toBe('No target supplied');
+  });
   it('presents guidance as plain returned text even on failure or unavailable named data', () => {
     const guidance = '<button>Open</button> [note](project:///file) · 😀';
     const section = { title: 'Returned guidance', content: guidance, language: 'text' };
@@ -36,7 +117,8 @@ describe('single row tool display', () => {
   it('renders unmatched calls and retained results honestly', () => {
     expect(inlinePartsText(buildToolDisplay({ entry: call('read'), mate: null }).status)).toBe('No result recorded');
     const recorded = buildToolDisplay({ entry: result('read', { metadata_only: true }), mate: null });
-    expect(inlinePartsText(recorded.target)).toBe('Requested context unavailable');
+    expect(recorded.target).toEqual([]);
+    expect(inlinePartsText(recorded.status).match(/Requested context unavailable/g)).toHaveLength(1);
     expect(inlinePartsText(recorded.status)).toContain('Metadata only');
   });
   it('keeps exact unknown tool names and opaque safe values', () => {
@@ -65,7 +147,7 @@ describe('single row tool display', () => {
       expect(target.length).toBeLessThanOrEqual(48);
       expect(target).toContain('work:///tmp/');
       expect(target).toContain(filename);
-      expect(display.links[0]).toMatchObject({ kind: 'file', path: `.saivage/work/tmp/${'shared-parent/'.repeat(50)}${filename}` });
+      expect(display.target[0]).toMatchObject({ kind: 'file', path: `.saivage/work/tmp/${'shared-parent/'.repeat(50)}${filename}` });
       expect(JSON.stringify(display.requestSections)).toContain(path);
       return target;
     });
@@ -82,7 +164,7 @@ describe('single row tool display', () => {
     expect(target).toContain('scope.ts');
     expect(JSON.stringify(display.requestSections)).toContain(pattern);
     expect(JSON.stringify(display.requestSections)).toContain(path);
-    expect(display.links).toHaveLength(1);
+    expect(display.target.at(-1)).toMatchObject({ kind: 'file' });
   });
   it('keeps URL host and identifying tail, and moves the complete query into direct detail', () => {
     const url = `https://example.test/${'shared/'.repeat(100)}reference.html?query=${'q'.repeat(1000)}FINAL-QUERY`;
@@ -99,7 +181,7 @@ describe('single row tool display', () => {
     const ids = ['card-a', ...Array.from({ length: 80 }, (_, i) => `card-${'a'.repeat(i + 2)}`)];
     const display = buildToolDisplay({ entry: call('delete_card', { ids }), mate: null });
     expect(inlinePartsText(display.target)).toBe(`${ids.length} roots · card-a`);
-    expect(display.links).toHaveLength(0);
+    expect(display.target[0].kind).toBe('text');
     for (const id of ids) expect(JSON.stringify(display.requestSections)).toContain(id);
   });
   it.each([
@@ -149,16 +231,13 @@ describe('single row tool display', () => {
     expect(r.content).toBe(raw);
   });
   it.each([
-    ['read', { path: 'work:///tmp/review.txt' }, 'work:///tmp/review.txt', 'Open file'],
-    ['write', { path: 'record:///brief.md?card=card-a', content: 'supplied' }, 'record:///brief.md?card=card-a', 'Open file'],
-    ['edit_card', { card_id: 'card-a' }, 'card-a', 'Open card'],
-  ] as const)('keeps linked %s targets readable in the primary with a separate concise action', (tool, args, target, linkLabel) => {
+    ['read', { path: 'work:///tmp/review.txt' }, 'work:///tmp/review.txt', 'file'],
+    ['write', { path: 'record:///brief.md?card=card-a', content: 'supplied' }, 'record:///brief.md?card=card-a', 'file'],
+    ['edit_card', { card_id: 'card-a' }, 'card-a', 'card'],
+  ] as const)('keeps linked %s targets as the only resource action', (tool, args, target, kind) => {
     const display = buildToolDisplay({ entry: call(tool, args), mate: null });
     expect(inlinePartsText(display.target)).toBe(target);
-    expect(display.target.every(part => part.kind === 'text')).toBe(true);
-    expect(inlinePartsText(display.links)).toBe(linkLabel);
-    expect(display.links).toHaveLength(1);
-    expect(inlinePartsText(display.links)).not.toContain(target);
+    expect(display.target).toMatchObject([{ kind }]);
   });
   it.each([
     ['write', { path: 'unique-file-Z.txt', content: 'full supplied content' }, { target: 'unique-file-Z.txt', written: true, bytes: 21 }, 'unique-file-Z.txt'],

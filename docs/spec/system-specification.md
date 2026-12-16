@@ -928,8 +928,10 @@ Analyst create and cancel return `success:true` for the known applied principal 
 
 Operator tool presentation distinguishes recorded settlement from domain outcome:
 successful process observation can report running or nonzero exit, an open record
-draft is not acceptance, and queue success is not notification delivery. Requested
-intent and separately anchored recorded result stay in physical transcript order.
+draft is not acceptance, and queue success is not notification delivery. The
+physical transcript retains source order and provenance. Readers visually group
+a matched result at its call, keeping separate request and result anchors,
+original positions and times, and a later-result cue when entries intervened.
 Semantic inspection exposes existing safe evidence and coverage, never inferred
 completion, replay permission or fresh enrichment. See the
 [conversation UI contract](operator-ui-contracts.md#conversation-readers).

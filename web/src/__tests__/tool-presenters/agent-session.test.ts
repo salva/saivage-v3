@@ -26,8 +26,9 @@ function chip(data: unknown, args: Record<string, unknown> = { session_id: f.ses
 describe('read_agent_session public observation presentation', () => {
   it.each([f.messages, f.context, f.diagnostics, f.message])('selects the actual $section page', data => {
     const result = view(data);
-    expect(result.outcome).toBe('Observation recorded');
-    expect(result.headline.map(p => p.kind === 'text' ? p.text : '').join('')).toContain(data.section);
+    expect(result.outcome).toContain(`selected ${data.section}`);
+    expect(result.outcome.includes('earlier messages omitted')).toBe(data.section === 'messages');
+    expect(result.headline).toEqual([]);
     expect(JSON.stringify(result)).not.toContain('messages not reported');
     expect(fields(data)).toMatchObject({ 'segment id': f.segmentId, 'segment version': '1', 'has segment context': 'false' });
   });
@@ -59,12 +60,12 @@ describe('read_agent_session public observation presentation', () => {
   });
 
   it('distinguishes selected-tail omissions, transport coverage and preview truncation even at next:null', () => {
-    expect(view(f.tailDiagnostics).outcome).toBe('Observation recorded · 2 earlier diagnostics omitted');
+    expect(view(f.tailDiagnostics).outcome).toBe('1 of 1 selected diagnostics · 2 earlier diagnostics omitted');
     expect(fields(f.tailDiagnostics)).toMatchObject({ total: '1', returned: '1', next: 'null', 'total diagnostic entries': '3', 'selected diagnostic entries': '1', 'omitted earlier diagnostic entries': '2' });
-    expect(view(f.partialDiagnostics).outcome).toBe('Observation recorded · Partial coverage');
+    expect(view(f.partialDiagnostics).outcome).toBe('1 of 3 selected diagnostics · Partial coverage');
     expect(fields(f.partialDiagnostics)).toMatchObject({ total: '3', returned: '1', position: '{\n  "item_index": 0,\n  "item_byte_offset": 0\n}', next: '{\n  "item_index": 1,\n  "item_byte_offset": 0\n}' });
     const empty = view(f.emptyDiagnostics);
-    expect(empty.headline).toEqual([{ kind: 'text', text: '0 of 0 selected diagnostics' }]);
+    expect(empty.outcome).toBe('0 of 0 selected diagnostics');
     expect(fields(f.emptyDiagnostics)).toMatchObject({ 'first message id': 'null', 'last message id': 'null', 'first timestamp': 'null', 'last timestamp': 'null', 'total diagnostic entries': '0', 'selected diagnostic entries': '0', 'historical segments included': 'false' });
     expect(JSON.stringify(empty)).not.toMatch(/no prior failure|no failures|all history/i);
   });
@@ -84,7 +85,7 @@ describe('read_agent_session public observation presentation', () => {
     const sliced = itemSections(f.slicedMessage)[0];
     expect(sliced).toMatchObject({ title: 'Partial JSON item 1 (not a complete observation)', content: '227d' });
     expect(sliced.language).toBeUndefined();
-    expect(view(f.slicedMessage).outcome).toBe('Observation recorded · Partial coverage · Partial JSON items');
+    expect(view(f.slicedMessage).outcome).toBe('1 of 1 selected message · Partial coverage · Partial JSON items');
     for (const section of ['messages', 'context']) expect(view({ ...f.metadata, section, [section]: f.slicedMessage.message }).outcome).toContain('Partial JSON items');
   });
 

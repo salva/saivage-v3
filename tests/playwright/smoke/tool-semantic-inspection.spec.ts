@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { RecordMutationSuccessSchema } from '../../../src/contracts/record-mutation.js';
 import { validateProcessToolResult, type ObservedResult } from '../../../src/contracts/index.js';
@@ -16,7 +15,6 @@ const segment = '11111111-1111-4111-8111-111111111111';
 const timestamp = '2026-10-07T12:00:00.000Z';
 const processId = 'proc-012345abcdef';
 const command = `npm test -- ${'long_unbroken_argument_'.repeat(160)} --final-character-Z`;
-const evidence = fileURLToPath(new URL('../../../docs/working/2026-10-07-conversation-reading-ux/evidence/compact-summary/', import.meta.url));
 const stdout = `${Array.from({ length: 4 }, () => 'Recorded stdout head '.repeat(20)).join('\n')}\nlast stdout character Z`;
 const stderr = 'Recorded failure: assertion mismatch\nlast stderr character Q';
 const recordUrl = `record:///status.md?card=${smokeCardId}`;
@@ -60,18 +58,20 @@ function rows(session: string) {
 function chip(reader: Locator, id: string) { return reader.locator(`[data-tool-entry-id="${rowId(id)}"]`); }
 async function expand(row: Locator) { await row.locator('.tool-chip-toggle').click(); await expect(row.locator('.tool-chip-toggle')).toHaveAttribute('aria-expanded', 'true'); }
 
-// Exercise the real shared row in both owners; character budgets alone cannot
-// establish compactness. Keep auxiliary links/later-result outside toggle height.
+// The disclosure alone no longer includes either the target or the outcome.
 async function summaryGeometry(row: Locator) {
   return row.evaluate(el => {
-    const button = el.querySelector<HTMLElement>('.tool-chip-toggle')!;
+    const main = el.querySelector<HTMLElement>('.tool-chip-main')!;
+    const status = main.querySelector<HTMLElement>('.tool-chip-status')!;
+    const owner = el.closest<HTMLElement>('.conversation-reading-surface, .chat-scroll-area, .agent-debug-conversation')!;
     const target = el.querySelector<HTMLElement>('.tool-chip-target')!;
     const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
-    const parts = ['action', 'target', 'status'].map(name => rect(el.querySelector(`.tool-chip-${name}`)!));
+    const parts = [...main.children].map(rect);
     const lineHeight = parseFloat(getComputedStyle(target).lineHeight);
     const rgba = (value: string) => value.match(/[\d.]+/g)!.map(Number);
     const luminance = (rgb: number[]) => rgb.slice(0, 3).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index]!, 0);
-    const contrast = [...el.querySelectorAll<HTMLElement>('.tool-chip-action, .tool-chip-target, .tool-chip-status')].map(part => {
+    const labels = [...main.querySelectorAll<HTMLElement>('.tool-chip-action, .inline-part')];
+    const contrast = labels.map(part => {
       const layers: number[][] = [];
       for (let ancestor: HTMLElement | null = part; ancestor; ancestor = ancestor.parentElement) layers.unshift(rgba(getComputedStyle(ancestor).backgroundColor));
       let bg = [255, 255, 255];
@@ -79,11 +79,38 @@ async function summaryGeometry(row: Locator) {
       const fg = luminance(rgba(getComputedStyle(part).color)), back = luminance(bg);
       return (Math.max(fg, back) + 0.05) / (Math.min(fg, back) + 0.05);
     });
-    return { paneWidth: el.closest('.conversation-reading-surface, .chat-scroll-area')!.clientWidth,
-      row: rect(el), button: rect(button), target: rect(target), parts, lineHeight,
-      font: getComputedStyle(target).fontSize, contrast,
-      auxiliary: [...el.querySelectorAll('.tool-chip-links, .later-result')].map(rect),
-      overflow: button.scrollWidth > button.clientWidth + 1,
+    const inside = (parent: Element, r: DOMRect) => {
+      const box = parent.getBoundingClientRect();
+      return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    };
+    const range = document.createRange();
+    range.selectNodeContents(status);
+    const fragments = [...range.getClientRects()];
+    const action = main.querySelector<HTMLElement>('.tool-chip-toggle')!;
+    const textWidth = (part: HTMLElement) => {
+      const context = document.createElement('canvas').getContext('2d')!;
+      const style = getComputedStyle(part);
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return context.measureText(part.textContent!.trim()).width;
+    };
+    const naturalWidth = textWidth(action.querySelector<HTMLElement>('strong')!) + textWidth(status)
+      + Math.max(64, textWidth(target)) + parseFloat(getComputedStyle(main).columnGap) * 2
+      + parseFloat(getComputedStyle(action).paddingLeft) + parseFloat(getComputedStyle(action).paddingRight);
+    const links = [...target.querySelectorAll('a')].map(link => {
+      const r = link.getBoundingClientRect();
+      const start = document.createRange();
+      start.selectNodeContents(link);
+      start.setEnd(link.firstChild!, 1);
+      return { bounds: rect(link), contained: inside(target, r) && inside(main, r) && inside(link, start.getBoundingClientRect()),
+        hit: link.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) };
+    });
+    return { paneWidth: owner.clientWidth,
+      row: rect(el), summary: rect(main), target: rect(target), parts, lineHeight, links, naturalWidth,
+      fonts: labels.map(label => getComputedStyle(label).fontSize), contrast,
+      auxiliary: [...el.querySelectorAll('.later-result, .image-actions')].map(rect),
+      overflow: main.scrollWidth > main.clientWidth + 1 || owner.scrollWidth > owner.clientWidth + 1
+        || !fragments.length || fragments.some(r => !inside(status, r) || !inside(main, r))
+        || labels.some(label => !target.contains(label) && (getComputedStyle(label).overflow !== 'visible' || getComputedStyle(label).visibility !== 'visible')),
       overlap: parts.some((a, i) => parts.slice(i + 1).some(b => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1)) };
   });
 }
@@ -102,9 +129,236 @@ async function captureCompact(page: Page, owner: Locator, row: Locator, followin
   await page.screenshot({ path: join(directory, `${name}.png`), animations: 'disabled' });
 }
 
+const report = 'work:///reports/summary.md';
+const reportPath = '.saivage/work/reports/summary.md';
+const retainedRecord = `${recordUrl}&v=4`;
+function comparison(session: string) {
+  const hits = [report, retainedRecord].map((path, i) => ({ path, line: i + 1, preview: `needle ${i}` }));
+  const position = { item_index: 0, item_byte_offset: 0 };
+  const page = { position, returned: 2, total: 9, next: { item_index: 2, item_byte_offset: 0 } };
+  return [
+    ...pair(session, 'card', 'get_card', { id: smokeCardId, section: 'summary' }, { success: true,
+      data: { card_id: smokeCardId, section: 'summary', card: { id: smokeCardId, title: 'Build index', status: 'stopped' } } }),
+    ...pair(session, 'workflow', 'get_card', { id: smokeCardId, section: 'workflow' }, { success: true,
+      data: { card_id: smokeCardId, section: 'workflow' } }),
+    ...pair(session, 'file', 'read', { path: report }, { success: true, data: { path: report, total_bytes: 320,
+      content: { content: 'a'.repeat(320), utf8_bytes: 320, offset_bytes: 0, next_offset_bytes: 320 } } }),
+    ...pair(session, 'search', 'grep', { pattern: 'needle'.repeat(30), path: report }, { success: true,
+      data: { matches: { ...page, items: hits }, content_truncated: true } }),
+    ...pair(session, 'paths', 'glob', { pattern: '*.md', directory: 'work:///reports' }, { success: true,
+      data: { matches: { ...page, items: [report, retainedRecord] } } }),
+    ...pair(session, 'version', 'read_record_version', { card_id: smokeCardId, record_name: 'status.md', version: 4 },
+      { success: true, data: { card_id: smokeCardId, version: 4, record_name: 'status.md', version_url: retainedRecord,
+        total_bytes: 9, content: { content: 'first', utf8_bytes: 5, offset_bytes: 0, next_offset_bytes: 5 } } }),
+    ...pair(session, 'reopen', 'reopen_card', { card_id: smokeCardId }, { success: true, data: { card_id: smokeCardId, status: 'changed' } }),
+    ...pair(session, 'unchanged', 'edit', { path: report, old_string: 'old', new_string: 'new' },
+      { success: true, data: { path: report, edited: false, replacements: 0 } }),
+    ...pair(session, 'stop', 'stop_project', {}, { success: true, data: { contained: false } }),
+    ...pair(session, 'opaque', 'mcp_tool_call', { serverName: 'local', toolName: 'sample' }, { success: true, data: { result: {} } }),
+    ...rows(session),
+  ];
+}
+
+async function installComparison(page: Page) {
+  await seedTokenBeforeNavigation(page, 'synthetic-semantic-token');
+  await installOperatorWebSocketShim(page);
+  const rest = await installOperatorRestRoutes(page);
+  await page.route('**/api/agents/*/conversation**', route => {
+    const url = new URL(route.request().url()), session = decodeURIComponent(url.pathname.split('/')[3]!);
+    if (![executor, analyst].includes(session) || url.pathname.endsWith('/versions')) return route.fallback();
+    const entries = comparison(session);
+    return route.fulfill({ json: url.pathname.endsWith('/versions/1')
+      ? parseOperatorResponse('agents.conversationVersions.get', 200, { session_id: session, version: 1, entry_id: segment, published_at: timestamp, segment_context: null, entries })
+      : parseOperatorResponse('agents.conversation', 200, { session_id: session, segment_id: segment, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segment, segment_version: 1, message_id: entries.at(-1)!.id } }) });
+  });
+  return rest;
+}
+
+const surfaces = ['card', 'card exact', 'global', 'global exact', 'Analyst', 'System'] as const;
+async function openComparison(page: Page, surface: typeof surfaces[number]) {
+  if (surface === 'System') {
+    await page.goto('/system?section=participants');
+    await page.locator('.agent-debug-session').filter({ hasText: executor }).click();
+    return page.locator(`.agent-debug-detail[data-session-id="${executor}"][data-detail-kind="conversation"] .agent-debug-conversation`);
+  }
+  if (surface === 'Analyst') {
+    await page.goto('/');
+    if (page.viewportSize()!.width <= 880) await analystTab(page).click();
+    return page.locator('#analyst-chat-panel .chat-scroll-area');
+  }
+  const session = surface.startsWith('card') ? executor : analyst;
+  await page.goto(`/agents/${session}${surface.endsWith('exact') ? '?segment=1' : ''}`);
+  return page.getByTestId('route-cockpit').locator('.conversation-reading-surface');
+}
+
+function analystTab(page: Page) {
+  return page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Analyst', exact: true });
+}
+
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 900, height: 700 }, { width: 390, height: 844 }, { width: 620, height: 1200 }]) {
+  for (const surface of surfaces) {
+    if (viewport.width === 620 && surface !== 'System') continue;
+    test(`shared tool evidence in ${surface} at ${viewport.width}`, async ({ page }, testInfo) => {
+      await page.setViewportSize(viewport);
+      const rest = await installComparison(page);
+      const owner = await openComparison(page, surface);
+      await expect(owner).toBeVisible();
+      await expect(owner.locator('.tool-chip')).toHaveCount(22);
+      await expect(owner).not.toContainText('Observation recorded');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const outcomes = {
+        card: 'Summary · stopped', workflow: 'Workflow', file: '320 source bytes',
+        search: '2 of 9 selected matches · Partial coverage · Line content truncated',
+        paths: '2 of 9 selected matches · Partial coverage', run: 'Exited · exit 0', wait: 'Process failed · exit 1',
+        version: 'Version 4 · 9 source bytes · Partial content coverage', reopen: 'changed', unchanged: 'Not applied',
+        edit: 'Applied', draft: 'Draft updated', accept: 'Record accepted · Partial propagation',
+        notice: 'Delivery not reported', restart: 'Confirmation required', stop: 'Not contained',
+        uncertain: 'Effects uncertain', missing: 'Failed', unmatched: 'No result recorded',
+        opaque: 'Effects opaque', image: 'Image snapshot recorded',
+      };
+      for (const [id, outcome] of Object.entries(outcomes)) {
+        await expect(chip(owner, id).locator('.tool-chip-status')).toContainText(outcome);
+      }
+      await expect(owner.locator(`[data-tool-entry-id="${rowId('retained-result', true)}"]`)).toContainText('Requested context unavailable');
+      await expect(chip(owner, 'card').getByRole('link')).toHaveText('Build index');
+      await expect(chip(owner, 'workflow').getByRole('link')).toHaveText(smokeCardId);
+      await expect(chip(owner, 'stop').locator('.tool-chip-target')).toHaveCount(0);
+      await expect(chip(owner, 'run').locator('.later-result')).toBeVisible();
+      await expect(chip(owner, 'image').locator('.image-actions button')).toBeVisible();
+      const measurements = [];
+      for (const id of ['card', 'file', 'search', 'paths', 'version', 'accept']) {
+        const row = chip(owner, id);
+        await row.locator('.tool-chip-target a').evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        const m = await summaryGeometry(row);
+        measurements.push({ id, ...m });
+        expect(m.overlap || m.overflow, id).toBe(false);
+        expect(m.target.width).toBeGreaterThanOrEqual(64);
+        expect(m.target.height).toBeLessThanOrEqual(m.lineHeight + 1);
+        expect(new Set(m.fonts)).toEqual(new Set(['15px']));
+        expect(Math.min(...m.contrast)).toBeGreaterThanOrEqual(4.5);
+        expect(m.links).toHaveLength(1);
+        expect(m.links[0]).toMatchObject({ contained: true, hit: true });
+        expect(m.links[0]!.bounds.width).toBeGreaterThanOrEqual(32);
+        if (m.summary.width >= m.naturalWidth + 2) {
+          expect(m.summary.height).toBeLessThanOrEqual(m.lineHeight + 15);
+        }
+        if (id === 'card' || id === 'search') await page.screenshot({ path: testInfo.outputPath(`${id}.png`), animations: 'disabled' });
+      }
+      await testInfo.attach('summary geometry', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      const card = chip(owner, 'card');
+      await expect(chip(owner, 'version').getByRole('link')).toHaveAttribute('href', `/cards/${smokeCardId}`);
+      await expand(card);
+      await expect(card.locator('.tool-request')).toContainText(smokeCardId);
+      await expect(card.locator('.tool-result').getByRole('link', { name: 'Build index' })).toHaveAttribute('href', `/cards/${smokeCardId}`);
+      await expand(chip(owner, 'paths'));
+      await expect(chip(owner, 'paths').locator('.tool-result a')).toHaveText([report, retainedRecord]);
+      await expand(chip(owner, 'search'));
+      await expect(chip(owner, 'search').locator('.tool-request')).toContainText('needle'.repeat(30));
+      await expect(chip(owner, 'search').locator('.tool-result a')).toHaveText([report, retainedRecord]);
+      await page.screenshot({ path: testInfo.outputPath('expanded.png'), animations: 'disabled' });
+      expect(await owner.evaluate(el => ({
+        horizontal: el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1,
+        nested: [...el.querySelectorAll('*')].filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.className),
+      }))).toEqual({ horizontal: false, nested: [] });
+      expect(rest.unknown).toEqual([]);
+    });
+  }
+}
+
+for (const width of [1440, 390]) {
+  for (const activation of ['keyboard', 'pointer'] as const) {
+    test(`Analyst tool resource navigation by ${activation} at ${width}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 844 });
+      const rest = await installComparison(page);
+      const recordReads: string[] = [];
+      await page.route('**/api/files**', route => {
+        const url = new URL(route.request().url()), path = url.searchParams.get('path');
+        if (path !== retainedRecord && path !== recordUrl) return route.fallback();
+        if (url.pathname === '/api/files') return route.fulfill({ status: 400,
+          json: parseOperatorResponse('files.list', 400, { error: 'Path is not a directory', path }) });
+        if (url.pathname !== '/api/files/content') return route.fallback();
+        recordReads.push(path);
+        const content = path === retainedRecord ? 'Retained accepted fourth version' : 'Current record selection';
+        return route.fulfill({ json: parseOperatorResponse('files.content', 200, {
+          path, size: Buffer.byteLength(content), contentType: 'text/markdown', content, redacted: false, sensitivity: 'normal',
+        }) });
+      });
+      const owner = await openComparison(page, 'Analyst');
+      const card = chip(owner, 'card'), toggle = card.locator('.tool-chip-toggle');
+      await expect(toggle).toBeVisible();
+      const start = page.url();
+      const original = await toggle.elementHandle();
+      const activate = async (link: Locator) => {
+        if (activation === 'keyboard') await link.press('Enter');
+        else await link.click();
+        await expect(page.locator('#main-content')).toBeVisible();
+        if (width === 390) {
+          await expect(owner).toBeHidden();
+          if (activation === 'keyboard') await expect(page.locator('#main-content')).toBeFocused();
+        }
+      };
+      const back = async () => {
+        await page.goBack();
+        await expect(page).toHaveURL(start);
+        if (width === 390) await analystTab(page).click();
+        await expect(owner).toBeVisible();
+        expect(await toggle.evaluate((el, prior) => el === prior, original)).toBe(true);
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      };
+      await toggle.focus();
+      await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(card.locator('.tool-chip-detail')).toHaveAttribute('id', (await toggle.getAttribute('aria-controls'))!);
+      await toggle.press('Space');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await page.keyboard.press('Tab');
+      const title = card.getByRole('link', { name: 'Build index' });
+      await expect(title).toBeFocused();
+      await expect(title).toHaveCSS('outline-style', 'solid');
+      await expect(title).toHaveCSS('outline-width', '2px');
+      await expect(title).toHaveAttribute('title', smokeCardId);
+      await page.screenshot({ path: testInfo.outputPath('focused-title.png') });
+      await activate(title);
+      await expect(page).toHaveURL(`/cards/${smokeCardId}`);
+      await expect(page.getByTestId('card-flow-id')).toHaveText(smokeCardId);
+      await expect(page.getByTestId('card-flow-title')).toHaveText('Synthetic dashboard smoke card');
+      if (width === 390) {
+        await analystTab(page).click();
+        await activate(title);
+        await expect(page.getByTestId('card-flow-title')).toBeVisible();
+      }
+      await back();
+      const draft = chip(owner, 'draft');
+      for (const [row, path, visible] of [
+        [chip(owner, 'search'), reportPath, 'Directory deep-link content.'],
+        [draft, recordUrl, 'Current record selection'],
+        [draft, retainedRecord, 'Retained accepted fourth version'],
+      ] as const) {
+        const historical = path === retainedRecord;
+        if (historical) {
+          await expand(draft);
+          expect(recordReads).toEqual([recordUrl]);
+        }
+        const link = historical ? draft.locator('.tool-result').getByRole('link', { name: retainedRecord, exact: true })
+          : row.locator('.tool-chip-target a');
+        await activate(link);
+        await expect(page).toHaveURL(url => url.pathname === '/files' && url.searchParams.get('path') === path
+          && url.searchParams.get('root') === (path === reportPath ? 'output' : 'meta'));
+        const viewer = page.getByTestId('files-viewer');
+        await expect(viewer).toBeVisible();
+        await expect(viewer).toContainText(visible);
+        await back();
+        await expect(row.locator('.tool-chip-toggle')).toHaveAttribute('aria-expanded', String(historical));
+      }
+      expect(recordReads).toEqual([recordUrl, retainedRecord]);
+      expect(rest.unknown).toEqual([]);
+    });
+  }
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {
   for (const surface of ['inspector', 'analyst'] as const) {
-    test(`compact summaries ${surface} ${viewport.width}x${viewport.height}`, async ({ page, context }) => {
+    test(`compact summaries ${surface} ${viewport.width}x${viewport.height}`, async ({ page, context }, testInfo) => {
       test.setTimeout(120_000);
       await page.setViewportSize(viewport);
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -149,14 +403,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
           ? parseOperatorResponse('agents.conversationVersions.get', 200, { session_id: session, version: 1, entry_id: segment, published_at: timestamp, segment_context: null, entries })
           : parseOperatorResponse('agents.conversation', 200, { session_id: session, segment_id: segment, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segment, segment_version: 1, message_id: entries.at(-1)!.id } })) });
       });
-      await page.goto(surface === 'inspector' ? `/agents/${session}?segment=1` : '/dashboard');
+      await page.goto(surface === 'inspector' ? `/agents/${session}?segment=1` : '/');
       if (surface === 'analyst' && viewport.width === 390) await page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Analyst', exact: true }).click();
       const owner = page.locator(surface === 'inspector' ? '.conversation-reading-surface' : '.analyst-chat-panel .chat-scroll-area');
       await expect(chip(owner, 'command-160')).toBeAttached();
       // The exact Analyst inspector owns the transcript without interactive
       // Analyst navigation; other surfaces retain the ordinary pane switch.
       await expect(page.locator('.mobile-pane-switch')).toHaveCount(surface === 'inspector' && session === analyst ? 0 : 1);
-      const directory = join(evidence, `${viewport.width}x${viewport.height}`);
+      const directory = testInfo.outputPath('compact-summary');
       mkdirSync(directory, { recursive: true });
       if (surface === 'inspector' && viewport.width === 390) await expect(page.locator('.global-session-reader')).toBeVisible();
       writeFileSync(join(directory, `${surface}-context.json`), JSON.stringify({ surface, session, route: page.url(), inspectorContext: surface === 'inspector' ? viewport.width === 390 ? 'existing global Analyst session inspector' : 'child card inspector' : null }, null, 2));
@@ -164,18 +418,21 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
       for (const id of ['control', ...cases.map(c => c.id)]) {
         const row = chip(owner, id), metric = await summaryGeometry(row);
         metrics.set(id, metric);
-        expect(metric.font).toBe('15px');
+        expect(new Set(metric.fonts)).toEqual(new Set(['15px']));
         expect(metric.contrast.every(ratio => ratio >= 4.5)).toBe(true);
         expect(metric.target.height).toBeLessThanOrEqual(metric.lineHeight + 1);
         expect(metric.target.width).toBeGreaterThanOrEqual(64);
         expect(metric.overlap).toBe(false); expect(metric.overflow).toBe(false);
+        if (id === 'control' && metric.summary.width >= metric.naturalWidth + 2) {
+          expect(metric.summary.height).toBeLessThanOrEqual(metric.lineHeight + 15);
+        }
         if (id === 'control' || id.startsWith('command-')) {
           const lines = metric.paneWidth >= 450 ? 2 : 3;
-          expect(metric.button.height).toBeLessThanOrEqual(lines * metric.lineHeight + 12 + (lines - 1) * 8 + 1);
+          expect(metric.summary.height).toBeLessThanOrEqual(lines * metric.lineHeight + 14 + (lines - 1) * 2 + 1);
         }
       }
       for (const family of ['command', 'path', 'query', 'uncertain', 'accept']) {
-        expect(Math.abs(metrics.get(`${family}-12`)!.button.height - metrics.get(`${family}-160`)!.button.height), `${family}: payload-length independent toggle`).toBeLessThan(1);
+        expect(Math.abs(metrics.get(`${family}-12`)!.summary.height - metrics.get(`${family}-160`)!.summary.height), `${family}: payload-length independent summary`).toBeLessThan(1);
         expect(Math.abs(metrics.get(`${family}-12`)!.row.height - metrics.get(`${family}-160`)!.row.height), `${family}: payload-length independent whole row`).toBeLessThan(1);
       }
       writeFileSync(join(directory, `${surface}-all-summaries.geometry.json`), JSON.stringify(Object.fromEntries(metrics), null, 2));
@@ -385,7 +642,7 @@ test('workspace URL resolution remains inert recorded text', async ({ page }) =>
   await expect(result.getByRole('heading', { name: 'Recorded workspace resolution' })).toBeVisible();
   expect(await request.locator('dd').allTextContents()).toEqual([url]);
   expect(await result.locator('dd').allTextContents()).toEqual(['file', path, directory]);
-  await expect(row.locator('a, .tool-chip-links')).toHaveCount(0);
+  await expect(row.locator('a')).toHaveCount(0);
   await expect(row.locator('.semantic-section').getByRole('button')).toHaveCount(0);
   await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === inspection);
   expect(filesRequests).toEqual([]);

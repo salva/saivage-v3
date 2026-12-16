@@ -12,7 +12,7 @@
     <div class="workspace-shell">
       <GlobalStrip />
 
-      <main id="main-content" class="workspace-content" tabindex="-1">
+      <main id="main-content" ref="workspace" class="workspace-content" tabindex="-1">
         <div class="workspace-route-host">
           <div v-if="analystChat.identityState.kind === 'failed' && route.name !== 'agent-detail'" role="alert">
             Analyst availability is unavailable. {{ analystChat.identityState.error.message }}
@@ -45,7 +45,7 @@
       </main>
     </div>
 
-    <div v-if="showAnalystPane" id="analyst-pane" class="analyst-pane">
+    <div v-if="showAnalystPane" id="analyst-pane" class="analyst-pane" @click.capture="revealToolDestination">
       <header class="analyst-pane-header" aria-label="Project">
         <span class="analyst-pane-project-name">{{ projectName }}</span>
       </header>
@@ -130,6 +130,18 @@ const route = useRoute();
 
 const projectName = computed(() => runtimeStore.projectId ?? 'saivage');
 const mobileActivePane = ref<'workspace' | 'analyst'>('workspace');
+const workspace = ref<HTMLElement>();
+function revealToolDestination(event: MouseEvent): void {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+    || effectiveMobileActivePane.value !== 'analyst' || !(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>('a[data-tool-resource]');
+  if (!link || link.target && link.target !== '_self' || !window.matchMedia('(max-width: 880px)').matches) return;
+  mobileActivePane.value = 'workspace';
+  if (event.detail === 0) void nextTick(() => {
+    if (document.activeElement === document.body || document.activeElement?.closest('#analyst-pane'))
+      workspace.value?.focus({ preventScroll: true });
+  });
+}
 const showShortcutHelp = ref(false);
 const analystActivityDot = computed(() => analystChat.internalEnabled && analystChat.sending);
 const showAnalystPane = ref(false);

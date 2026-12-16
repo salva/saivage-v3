@@ -4,7 +4,6 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
@@ -52,8 +51,6 @@ const analyst = 'agent:analyst:global' as const;
 const planner = 'agent:planner:project' as const;
 const inputId = '00000000-0000-4000-8000-000000000088';
 const timestamp = '2026-10-07T12:00:00.000Z';
-// Follow-up outputs never replace the delivered reader's original evidence.
-const evidence = fileURLToPath(new URL('../../../docs/working/2026-10-11-conversation-delivered-prompts-fix/evidence/real-server/', import.meta.url));
 const retainedCommand = `npm test -- ${'long_unbroken_argument_'.repeat(160)} final-command-Z`;
 const longText = Array.from({ length: 40 }, (_, n) => `Retained line ${n}: ${'ordinary readable evidence '.repeat(8)}`).join('\n');
 let root: string;
@@ -72,7 +69,7 @@ const sink = createServer((request, response) => {
 async function orderedContent(reader: Locator) {
   const exchange = reader.locator(`[data-tool-entry-id="${inputId}:tool-call:ordered-content"]`);
   await expect(exchange).toHaveCount(1);
-  await expect(exchange).toContainText('Observation recorded · Effects opaque');
+  await expect(exchange.locator('.tool-chip-status')).toHaveText('Effects opaque');
   const toggle = exchange.locator('.tool-chip-toggle');
   await toggle.click();
   const result = exchange.locator('.tool-result');
@@ -286,9 +283,7 @@ test('production timeline preserves conditional chronology, parent safe copy and
   await expect(timeline.getByRole('button', { name: /Inspect immutable record evidence/ }).first()).toBeVisible();
   expect(await timeline.textContent()).not.toContain('Accepted B token=record-egress-canary');
   expect(providerRequests).toEqual([]);
-  const recordEvidenceDirectory = fileURLToPath(new URL('../../../docs/working/2026-10-13-explicit-activation-context/evidence/browser/', import.meta.url));
-  mkdirSync(recordEvidenceDirectory, { recursive: true });
-  await page.screenshot({ path: join(recordEvidenceDirectory, 'record-context-timeline.png'), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('record-context-timeline.png'), fullPage: true });
 });
 
 test('production API historical prepared/workflow evidence stays source-local, safely copyable and independent of current config', async ({ page }) => {
@@ -622,9 +617,8 @@ async function capture(page: Page, reader: Locator, name: string, expectOverflow
       pageWidth: document.documentElement.clientWidth, pageExtent: document.documentElement.scrollWidth,
       anchors: painted.filter(e => e.hasAttribute('data-entry-id')).map(e => ({ id: e.getAttribute('data-entry-id'), y: e.getBoundingClientRect().y })) };
   });
-  mkdirSync(evidence, { recursive: true });
-  writeFileSync(join(evidence, `${name}.geometry.json`), JSON.stringify({ ...geometry, expectOverflow }, null, 2));
-  await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+  writeFileSync(test.info().outputPath(`${name}.geometry.json`), JSON.stringify({ ...geometry, expectOverflow }, null, 2));
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
   expect(geometry.owners, `${name}: exactly one identified reading owner`).toHaveLength(1);
   expect(geometry.owners[0]!.overflowY, `${name}: owner CSS`).toMatch(/^(auto|scroll)$/);
   expect(geometry.nestedScrollOwners, `${name}: no nested CSS scrollports, overflowing or not`).toEqual([]);
@@ -638,12 +632,10 @@ async function compactCommand(reader: Locator, evidenceName: string, context: 'r
   await expect(reader.page().locator('.mobile-pane-switch')).toHaveCount(paneSwitchExpected ? 1 : 0);
   const row = reader.locator(`[data-tool-entry-id="${inputId}:tool-call:command"]`);
   await expect(row.locator('.tool-chip-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row.locator('.tool-chip-status')).toHaveText('Exited · exit 0');
   await expect(row.locator('.tool-chip-target')).toContainText('npm test -- long_unbroken_argument_');
   await row.scrollIntoViewIfNeeded();
-  // The mobile child reader's existing chrome leaves a 126px owner: the
-  // measured 118px row fits, but its 181px union with prose cannot. That one
-  // scene captures row and prose separately; the global inspector proves the
-  // simultaneous mobile scene without altering card chrome or summary metrics.
+  // Only the mobile child may need separate frames for the row and prose.
   await row.evaluate((el, context) => {
     const owner = el.closest<HTMLElement>('.conversation-reading-surface, .chat-scroll-area')!;
     const following = owner.querySelector('[data-entry-id="between"]')!;
@@ -651,41 +643,46 @@ async function compactCommand(reader: Locator, evidenceName: string, context: 'r
     const footer = document.querySelector('.mobile-pane-switch')?.getBoundingClientRect();
     const bottom = Math.min(top + owner.clientHeight, innerHeight, footer && footer.height > 0 ? footer.top : innerHeight);
     const first = el.getBoundingClientRect(), last = following.getBoundingClientRect();
-    const groupHeight = context === 'mobile-child-row-only' ? first.height : last.bottom - first.top;
+    const union = last.bottom - first.top;
+    const groupHeight = context === 'mobile-child-row-only' && union > bottom - top ? first.height : union;
     owner.scrollTop += first.top - top - Math.max(0, (bottom - top - groupHeight) / 2);
   }, context);
   await row.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
   const metrics = await row.evaluate(el => {
-    const button = el.querySelector<HTMLElement>('.tool-chip-toggle')!, target = el.querySelector<HTMLElement>('.tool-chip-target')!;
+    const main = el.querySelector<HTMLElement>('.tool-chip-main')!, target = el.querySelector<HTMLElement>('.tool-chip-target')!;
     const owner = el.closest<HTMLElement>('.conversation-reading-surface, .chat-scroll-area')!;
     const r = target.getBoundingClientRect(), line = parseFloat(getComputedStyle(target).lineHeight);
     const parts = ['action', 'target', 'status'].map(name => el.querySelector(`.tool-chip-${name}`)!.getBoundingClientRect());
+    const status = main.querySelector('.tool-chip-status')!;
+    const range = document.createRange();
+    range.selectNodeContents(status);
+    const summary = main.getBoundingClientRect();
+    const fragments = [...range.getClientRects()];
     const bounds = owner.getBoundingClientRect(), whole = el.getBoundingClientRect();
     const following = owner.querySelector(`[data-entry-id="between"]`)!.getBoundingClientRect();
     const footer = document.querySelector('.mobile-pane-switch')?.getBoundingClientRect();
     const ownerTop = bounds.top + owner.clientTop;
     const ownerBottom = Math.min(ownerTop + owner.clientHeight, innerHeight, footer && footer.height > 0 ? footer.top : innerHeight);
-    return { width: r.width, height: r.height, line, buttonHeight: button.getBoundingClientRect().height, paneWidth: owner.clientWidth,
+    return { width: r.width, height: r.height, line, summaryHeight: summary.height, paneWidth: owner.clientWidth,
+      statusVisible: fragments.length > 0 && fragments.every(rect => rect.left >= summary.left - 1 && rect.right <= summary.right + 1
+        && rect.top >= summary.top - 1 && rect.bottom <= summary.bottom + 1),
       ownerTop, ownerBottom, ownerHeight: ownerBottom - ownerTop, groupHeight: following.bottom - whole.top,
       rowTop: whole.top, rowBottom: whole.bottom, followingTop: following.top, followingBottom: following.bottom,
-      font: getComputedStyle(target).fontSize, overflow: button.scrollWidth > button.clientWidth + 1,
+      font: getComputedStyle(target).fontSize, overflow: main.scrollWidth > main.clientWidth + 1,
       rowVisible: whole.top >= ownerTop && whole.bottom <= ownerBottom,
       visible: whole.top >= ownerTop && whole.bottom <= ownerBottom && following.top >= ownerTop && following.bottom <= ownerBottom,
       overlap: parts.some((a, i) => parts.slice(i + 1).some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)) };
   });
-  mkdirSync(evidence, { recursive: true });
-  writeFileSync(join(evidence, `${evidenceName}.geometry.json`), JSON.stringify({ ...metrics, context,
-    contextLimitation: context === 'mobile-child-row-only' ? 'Existing child header and participant rail: row + following prose cannot fit simultaneously; captured separately. Global mobile inspector supplies simultaneous evidence.' : null }, null, 2));
-  if (context === 'row-and-following') {
+  writeFileSync(test.info().outputPath(`${evidenceName}.geometry.json`), JSON.stringify({ ...metrics, context }, null, 2));
+  if (context === 'row-and-following' || metrics.groupHeight <= metrics.ownerHeight) {
     expect(metrics.groupHeight, 'actual owner must fit the whole closed row and following prose without footer clipping').toBeLessThanOrEqual(metrics.ownerHeight);
     expect(metrics.visible).toBe(true);
-  } else {
-    expect(metrics.groupHeight, 'record the evidenced mobile child chrome limitation explicitly').toBeGreaterThan(metrics.ownerHeight);
   }
   expect(metrics.width).toBeGreaterThanOrEqual(64);
+  expect(metrics.statusVisible).toBe(true);
   expect(metrics.height).toBeLessThanOrEqual(metrics.line + 1);
   const lines = metrics.paneWidth >= 450 ? 2 : 3;
-  expect(metrics.buttonHeight).toBeLessThanOrEqual(lines * metrics.line + 12 + (lines - 1) * 8 + 1);
+  expect(metrics.summaryHeight).toBeLessThanOrEqual(lines * metrics.line + 14 + (lines - 1) * 2 + 1);
   expect(metrics.font).toBe('15px'); expect(metrics.overlap).toBe(false); expect(metrics.overflow).toBe(false); expect(metrics.rowVisible).toBe(true);
   return metrics;
 }
@@ -847,6 +844,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     expect(requests.filter(r => r.path.startsWith('/api/') && !['GET', 'HEAD'].includes(r.method)
       && !(r.method === 'POST' && r.path === '/api/auth/ws-ticket'))).toEqual([]);
     expect(errors).toEqual([]); expect(providerRequests).toEqual([]);
-    writeFileSync(join(evidence, `${viewport.width}-requests.json`), JSON.stringify(requests, null, 2));
+    writeFileSync(test.info().outputPath(`${viewport.width}-requests.json`), JSON.stringify(requests, null, 2));
   });
 }
