@@ -14,6 +14,50 @@ async function mounted(row: TimelineRow, expanded = true) {
 afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'clipboard'); });
 describe('semantic ToolChip', () => {
   it.each([
+    ['navigate_workspace', 'rejected_before_execution', undefined, 'Failed', 'Missing required target.'],
+    ['navigate_back', 'execution_failed', { outcome_unknown: true }, 'Effects uncertain', 'Back navigation interrupted.'],
+    ['navigate_back', 'execution_failed', { intent: 'navigate_back' }, 'Failed', 'Back request failed.'],
+  ] as const)('shows %s settlement without claiming publication: %s · %s', async (tool, origin, data, outcome, reason) => {
+    const error = `${reason} ${'diagnostic '.repeat(100)}FINAL-NAVIGATION-ERROR`;
+    const guidance = '<strong>Recorded guidance</strong>';
+    const r = result(tool, data, {
+      content: ` ${JSON.stringify({ success: false, error, data, guidance })}\n`,
+      context_policy: { kind: 'tool_result', settlement_origin: origin },
+    });
+    const wrapper = await mounted({ entry: call(tool, {}), mate: r }, false);
+    const status = wrapper.get('.tool-chip-status');
+    expect(status.attributes('data-tone')).toBe('error');
+    expect(status.text()).toContain(`${outcome} · ${reason}`);
+    expect(status.text()).not.toMatch(/publish|publication|receipt|guidance|FINAL-NAVIGATION-ERROR/i);
+
+    await wrapper.setProps({ expanded: true });
+    const sections = wrapper.findAll('.tool-result .semantic-section');
+    expect(sections.map(section => section.get('h4').text())).toEqual([
+      outcome === 'Effects uncertain' ? 'Uncertainty' : 'Error', 'Returned guidance',
+    ]);
+    expect(sections[0]!.get('code').element.textContent).toBe(error);
+    expect(sections[1]!.get('code').element.textContent).toBe(guidance);
+    expect(sections[1]!.find('strong').exists()).toBe(false);
+    expect(wrapper.get('.tool-result .safe-original code').element.textContent).toBe(r.content);
+  });
+  it.each(['navigate_workspace', 'navigate_back'])('shows %s publication without inferring browser receipt', async tool => {
+    const workspace = tool === 'navigate_workspace';
+    const target = { kind: 'card', id: 'card-a' };
+    const args = workspace ? { target } : {};
+    const r = result(tool, { intent: tool, ...args });
+    const wrapper = await mounted({ entry: call(tool, args), mate: r }, false);
+    expect(wrapper.get('.tool-chip-status').text()).toBe('Navigation intent published · Browser receipt not reported');
+
+    await wrapper.setProps({ expanded: true });
+    const section = wrapper.get('.tool-result .semantic-section');
+    expect(section.get('h4').text()).toBe(workspace ? 'Published navigation intent' : 'Navigation publication');
+    expect(section.findAll('dt').map(label => label.text())).toEqual(workspace ? ['intent', 'target'] : ['intent']);
+    const values = section.findAll('dd');
+    expect(values[0]!.text()).toBe(tool);
+    if (workspace) expect(JSON.parse(values[1]!.text())).toEqual(target);
+    expect(wrapper.get('.tool-result .safe-original code').element.textContent).toBe(r.content);
+  });
+  it.each([
     { tool: 'mcp_server_register', data: undefined, outcome: 'Failed' },
     { tool: 'mcp_server_unregister', data: undefined, outcome: 'Failed' },
     // Synthetic reported partial/uncertain facts, not current MCP binder output.

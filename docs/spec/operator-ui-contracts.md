@@ -1117,9 +1117,15 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   refusal and propagation prose belongs in expanded semantic detail, not the default.
   A draft update is not acceptance; its accepted URL may select a retained older
   version. Accepted principal effects and partial propagation are separate facts.
-  Restart `confirmation_required` is not restarted; navigation publication is not
-  browser receipt. Unexpected projection shapes show presentation unavailable,
-  not a green completion or a normalized alternate payload.
+  Restart `confirmation_required` is not restarted. For `navigate_workspace` and
+  `navigate_back`, **Navigation intent published · Browser receipt not reported**
+  requires a successful result whose `data` passes the strict
+  `workspaceNavigationIntentSchema` and whose `intent` exactly matches the tool name.
+  Publication does not prove browser receipt. Failed, rejected or uncertain results
+  retain their diagnostics without claiming publication in the status or **Result**.
+  Unexpected projection shapes, including malformed or mismatched navigation data
+  on success, show **Presentation unavailable**, not a green completion or a
+  normalized alternate payload. **Effects uncertain** still comes first when present.
 - First expansion shows **Request** then **Result**. **Request** presents the
   supplied operation, target, arguments and content in named tool-specific
   sections; an argument absent from these fields may still have been submitted.

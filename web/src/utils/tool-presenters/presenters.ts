@@ -1,5 +1,6 @@
 import { asRecord, cardPart, oneLine, pathLabel, pathParts, summaryPathParts, urlLabel, processLogPart, str, textPart, webfetchContentPart } from './helpers';
 import type { InlinePart, ResultPresenterContext, ResultPresenterResult, SemanticSection, ToolPresenter } from './types';
+import { workspaceNavigationIntentSchema } from '@saivage/contracts/workspace-navigation';
 import { ConversationSessionIdSchema } from '@saivage/schemas/conversation-session-id';
 import { mcpAccessPolicySchema } from '@saivage/schemas';
 
@@ -271,6 +272,15 @@ function navigationTarget(a: Facts): InlinePart[] {
   const target = asRecord(a.target);
   return textPart([str(target?.kind), str(target?.id), str(target?.refinement)].filter(Boolean).join(' · '));
 }
+function navigationResult(ctx: ResultPresenterContext): ResultPresenterResult {
+  if (ctx.envelope.success !== true) return observed('', []);
+  const parsed = workspaceNavigationIntentSchema.safeParse(ctx.data);
+  if (!parsed.success || parsed.data.intent !== ctx.name) return observed('', [], 'Presentation unavailable');
+  const section = parsed.data.intent === 'navigate_workspace'
+    ? fields('Published navigation intent', parsed.data, ['intent', 'target'])
+    : fields('Navigation publication', parsed.data, ['intent']);
+  return observed('', [section], 'Navigation intent published · Browser receipt not reported');
+}
 function observedSourceMemberships(value: unknown): SemanticSection[] {
   if (!Array.isArray(value)) return [];
   return [{ title: 'Read original source', items: value.map((value) => {
@@ -353,8 +363,8 @@ export const TOOL_PRESENTERS: Readonly<Record<string, ToolPresenter>> = {
   resume_runtime: { action: 'Resume runtime', call: request('resume', [], () => textPart('Runtime')), result: control },
   stop_project: { action: 'Stop project', call: request('stop', [], () => textPart('Project')), result: control },
   restart_server: { action: 'Request server restart', call: request('restart', [], () => textPart('Server')), result: control },
-  navigate_workspace: { action: 'Publish navigation', call: request('navigation intent', ['target'], navigationTarget), result: (ctx) => observed('', [fields('Published navigation intent', ctx.dataRecord, ['intent', 'target'])], 'Navigation intent published · Browser receipt not reported') },
-  navigate_back: { action: 'Publish back navigation', call: request('back navigation', [], () => textPart('Back')), result: (ctx) => observed('', [fields('Navigation publication', ctx.dataRecord, ['intent'])], 'Navigation intent published · Browser receipt not reported') },
+  navigate_workspace: { action: 'Publish navigation', call: request('navigation intent', ['target'], navigationTarget), result: navigationResult },
+  navigate_back: { action: 'Publish back navigation', call: request('back navigation', [], () => textPart('Back')), result: navigationResult },
   list_cards: { action: 'List cards', call: request('card query', [...queryKeys, 'statuses'], () => textPart('Cards')), result: inspection },
   get_card: { action: 'Inspect card', call: request('card section', ['id', ...queryKeys], cardTarget), result: inspection },
   get_tree: { action: 'Inspect tree', call: request('tree query', queryKeys, (a) => cardPart(a.rootId)), result: inspection },

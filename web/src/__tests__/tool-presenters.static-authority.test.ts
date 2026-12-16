@@ -10,6 +10,33 @@ const compact = { id: 'card-a', type: 'code', parent: 'project', status: 'stoppe
 const draft = { card_id: 'card-a', name: 'brief.md', state: 'open', surface: 'card_agent', revision: 7, head_id: '11111111-1111-4111-8111-111111111111', current_url: 'record:///brief.md?card=card-a', accepted_version_url: 'record:///brief.md?card=card-a&v=4', bytes: 10, written: true };
 
 describe('current family semantic authority', () => {
+  it.each([
+    ['navigate_workspace', { intent: 'navigate_workspace' }],
+    ['navigate_workspace', { intent: 'navigate_workspace', target: { kind: 'card', id: 'card-a', extra: true } }],
+    ['navigate_back', { intent: 'navigate_back', extra: true }],
+    ['navigate_workspace', { intent: 'navigate_back' }],
+    ['navigate_back', { intent: 'navigate_workspace', target: { kind: 'card', id: 'card-a' } }],
+  ] as const)('withholds publication for malformed or mismatched %s success: %j', (tool, data) => {
+    const guidance = 'Recorded navigation guidance';
+    const view = presentToolResult(JSON.stringify({ success: true, data, guidance }), { tool });
+    expect(view.status).toBe('error');
+    expect(view.outcome).toBe('Presentation unavailable');
+    expect(view.sections).toEqual([{ title: 'Returned guidance', content: guidance, language: 'text' }]);
+  });
+  it('keeps shared navigation uncertainty and refusal detail without publication', () => {
+    const uncertain = present('navigate_back', { intent: 'navigate_back', outcome_unknown: true });
+    expect(uncertain.status).toBe('error');
+    expect(uncertain.outcome).toBe('Effects uncertain · Presentation unavailable');
+    expect(uncertain.sections).toEqual([]);
+    const refused = present('navigate_workspace', { code: 'invalid_arguments', reason: 'Missing target' }, false);
+    expect(refused.status).toBe('error');
+    expect(refused.outcome).toBe('Failed');
+    expect(refused.sections.map(section => section.title)).toEqual(['Error', 'Recorded refusal / error context']);
+    expect(refused.sections[1]!.fields).toMatchObject([
+      { label: 'code', parts: [{ text: 'invalid_arguments' }] },
+      { label: 'reason', parts: [{ text: 'Missing target' }] },
+    ]);
+  });
   it('omits removed card fields from curated inspection while preserving opaque historical raw disclosure', () => {
     const args = { title: 'Recorded old card', type: 'code', priority: 42, urgency: 'high', depends_on: ['card-obsolete'] };
     const call = presentToolCall(callEnvelope('create_card', args));
