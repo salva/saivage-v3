@@ -38,6 +38,15 @@ const routes = [
   ['test', 'repair', 'tests_passing', 'verify', 'test-to-verify'],
 ] as const;
 
+const D = 'message:direct';
+const T = 'workflow:text';
+const R = 'workflow:record';
+
+function workflowSummarySource(kind: typeof T | typeof R, { id, content }: Pick<AgentMessage, 'id' | 'content'>): string {
+  const bytes = Buffer.byteLength(content);
+  return `[kind=new_source source=${id} source_kind=${kind} range=0:${bytes} total_bytes=${bytes} omitted_source_bytes=0]\n${content}`;
+}
+
 function node(process: CompiledCardTypeWorkflow, id: string): CompiledNodeContract {
   const state = process.states.get(`node:${id}`);
   if (state?.kind !== 'node') throw new Error(`Missing ${process.cardType}/${id}`);
@@ -126,6 +135,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       const process = workflows.cardTypes.get('architecture')!;
       expect(process.notificationRecipient).toBe('executor');
       const histories = { executor: [] as AgentMessage[], reviewer: [] as AgentMessage[] };
+      const configuredHandoffs = new Set<AgentMessage>();
       const evidence = env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
       const pairs: unknown[] = [];
       const brief = 'Synthetic brief: design a cursor reader with restart validation.';
@@ -199,6 +209,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
         expect(semantic.prompt?.promptId ?? null).toBe(edge);
         if (semantic.prompt) expect(messages[1]!.content).toBe(process.processPrompts.get(semantic.prompt.promptId)!.text);
         const handoff = messages.map((message, index) => buildUserContextMessage(session, inputId, 'process_transition', index, message));
+        if (edge !== null) configuredHandoffs.add(handoff[1]!);
         expect(handoff.filter(isTransitionRow).map(row => decodeTransition(row.content))).toEqual(accepted ? [{
           node: accepted.nodeId, outcome: accepted.outcome, urls: accepted.acceptedRecords.map(r => r.url), summary: accepted.summary,
         }] : []);
@@ -271,7 +282,11 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
           const visible = suffix.filter(row => row.kind === 'text' || row.kind === 'record_prompt');
           expect(primary.messages.filter(m => m.kind !== 'synthetic_context').map(m => m.content)).toEqual(visible.map(r => r.content));
           expect(material.slice(prepared.length).map(m => m.content.replace(/^\[order \d+\/\d+\] /u, ''))).toEqual([
-            ...(history ? [`[kind=inherited_history]\n${history.summaryText}`] : []), ...visible.map(directSummarySource),
+            ...(history ? [`[kind=inherited_history]\n${history.summaryText}`] : []),
+            ...visible.map(row => {
+              if (row.kind === 'record_prompt') return workflowSummarySource(R, row);
+              return configuredHandoffs.has(row) ? workflowSummarySource(T, row) : directSummarySource(row);
+            }),
           ]);
           expect(primary.messages.filter(m => m.kind === 'synthetic_context' && m.origin === 'history_summary').map(m => m.content))
             .toEqual(history ? [expect.stringContaining(history.summaryText)] : []);
@@ -389,7 +404,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       expect(decodeTransition(row.content)).toEqual({
         node: 'green', outcome: 'still_red', urls: ['record:///status.md?card=card-a&v=2'], summary,
       });
-      await checkProjection(process, 'green', [...initialRows(), row], [accepted]);
+      await checkProjection(process, 'green', [...initialRows(), row], [accepted], [D, D]);
     });
 
     it('renders multiple synthetic accepted records in selection order', () => {
@@ -456,13 +471,13 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
   }
 
   it.each([
-    ['code', [['green', 'still_red'], ['green', 'still_red']], 'green'],
-    ['code', [['green', 'still_red'], ['green', 'green']], 'refactor'],
-    ['research', [['explore', 'evidence_ready'], ['assess', 'evidence_gap']], 'explore'],
-    ['research', [['explore', 'evidence_ready'], ['assess', 'evidence_gap'], ['explore', 'evidence_ready']], 'assess'],
-    ['test', [['diagnose', 'coverage_ready'], ['verify', 'repair_needed']], 'repair'],
-    ['test', [['diagnose', 'coverage_ready'], ['verify', 'repair_needed'], ['repair', 'tests_passing']], 'verify'],
-  ] as const)('keeps %s cycle history distinct from prepared orientation', async (type, visits, destination) => {
+    ['code', [['green', 'still_red'], ['green', 'still_red']], 'green', [D, D, D]],
+    ['code', [['green', 'still_red'], ['green', 'green']], 'refactor', [D, D, D, T]],
+    ['research', [['explore', 'evidence_ready'], ['assess', 'evidence_gap']], 'explore', [D, D, D, T]],
+    ['research', [['explore', 'evidence_ready'], ['assess', 'evidence_gap'], ['explore', 'evidence_ready']], 'assess', [D, D, D, T, D]],
+    ['test', [['diagnose', 'coverage_ready'], ['verify', 'repair_needed']], 'repair', [D, D, T, D, T]],
+    ['test', [['diagnose', 'coverage_ready'], ['verify', 'repair_needed'], ['repair', 'tests_passing']], 'verify', [D, D, T, D, T, D, T]],
+  ] as const)('keeps %s cycle history distinct from prepared orientation', async (type, visits, destination, expectedKinds) => {
     const process = workflows.cardTypes.get(type)!;
     const rows = initialRows();
     const transitions = visits.map(([source, outcome], index) => transition(process, source, outcome, index + 2));
@@ -472,7 +487,7 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       if (type === 'code' && accepted.acceptedResult!.outcome === 'still_red') expect(messages).toHaveLength(1);
       rows.push(...messages.map((message, ordinal) => buildUserContextMessage(SESSION, INPUT, 'process_transition', index * 10 + ordinal, message)));
     }
-    await checkProjection(process, destination, rows, transitions);
+    await checkProjection(process, destination, rows, transitions, expectedKinds);
   });
 
   it.each(['code', 'research', 'test'] as const)('prepares actual fresh and STOPPED %s entries without accepted-result inventions', async type => {
@@ -484,11 +499,12 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
       expect(messages).toHaveLength(entry === 'BACKLOG' ? 0 : 2);
       const rows = initialRows();
       rows.push(...messages.map((message, ordinal) => buildUserContextMessage(SESSION, INPUT, 'process_transition', ordinal, message)));
-      await checkProjection(process, route.targetStateId.slice('node:'.length), rows, []);
+      await checkProjection(process, route.targetStateId.slice('node:'.length), rows, [], entry === 'BACKLOG' ? [D] : [D, D, T]);
     }
   });
 
-  async function checkProjection(process: CompiledCardTypeWorkflow, destination: string, rows: AgentMessage[], transitions: NodeTransition[]) {
+  async function checkProjection(process: CompiledCardTypeWorkflow, destination: string, rows: AgentMessage[], transitions: NodeTransition[],
+    expectedKinds: readonly (typeof D | typeof T)[]) {
     const current = node(process, destination);
     const input = { activationId: INPUT, card: { id: 'card-a', type: process.cardType, title: 'Synthetic assignment' },
       caller: { kind: 'parent', cardId: 'project', sessionId: 'agent:planner:project', sourceInputId: INPUT, toolCallId: 'synthetic', toolName: 'activate_card', instructions: 'Synthetic unresolved parent obligation O-1.' } } as unknown as CardActivationInput;
@@ -501,9 +517,14 @@ describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('
     expect(summary.providerConversation.messages.slice(0, prepared.length).map(message => message.content))
       .toEqual(prepared.map((block, index) => `[order ${index + 1}/${summary.providerConversation.messages.length}] [kind=prepared_context source=${block.id}]\n${block.content}`));
     const primarySource = primary.messages.filter(message => message.kind !== 'synthetic_context').map(message => message.content);
-    expect(primarySource).toEqual(rows.slice(1).map(row => row.content));
+    const visible = rows.slice(1);
+    expect(primarySource).toEqual(visible.map(row => row.content));
     const summarySource = summary.providerConversation.messages.slice(prepared.length).map(message => message.content.replace(/^\[order \d+\/\d+\] /u, ''));
-    expect(summarySource).toEqual(rows.slice(1).map(directSummarySource));
+    expect(visible).toHaveLength(expectedKinds.length);
+    expect(summarySource).toEqual(expectedKinds.map((kind, index) => {
+      const row = visible[index]!;
+      return kind === D ? directSummarySource(row) : workflowSummarySource(kind, row);
+    }));
     const preludes = primary.messages.filter(isTransitionRow);
     expect(preludes.map(row => decodeTransition(row.content))).toEqual(transitions.map(({ acceptedResult }) => ({
       node: acceptedResult!.nodeId, outcome: acceptedResult!.outcome,
