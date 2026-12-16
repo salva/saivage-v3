@@ -987,7 +987,8 @@ The over-limit error reports the attempted depth and that source-derived maximum
 In-limit creation next performs ordinary parent admission, resolves the selected child workflow (retaining `No workflow for child type '<type>'.` precedence), and at the [maximum card depth](#exact-card-identity-contract) requires that workflow's compiled `permitted_child_types` be empty; otherwise it rejects with the selected type and source-derived maximum.
 Only after this complete initial sequence does it directly claim the first candidate whose exclusive namespace `mkdir` succeeds, progressing within that call only across `EEXIST`.
 Every other claim error propagates immediately.
-`publishInitialChildCard()` constructs every card property and one closed initial brief; root bootstrap separately accepts only `{title,brief}` and `publishInitialProjectCard()` constructs the exact Analyst-owned project defaults.
+`publishInitialChildCard()` sets `created_by` from the child creation input and publishes `bootstrap_content` as the first accepted version of the child workflow's configured bootstrap record, with the creator as `bootstrap_author`.
+For the root, `publishInitialProjectCard()` takes `InitialProjectCardInput` (`{title, bootstrap_content}`), sets `created_by` to `runtime:bootstrap`, and attributes the configured bootstrap record's first acceptance to `{kind: 'runtime', purpose: 'bootstrap'}`.
 The successful child order is namespace claim, complete initial publication and proof, fresh parent reread/admission, second proof, one parent append adding the child to both `child_membership` and `active_child_order`, then fixed runtime/runtime `child_link` history and effects.
 A claimed but unlinked namespace remains consumed and invisible, and reported write failure authorizes no follow-up read, retry, or reconciliation.
 
@@ -2963,14 +2964,15 @@ At either level only `EEXIST` permits an exact `lstat`, and only a real director
 Bound acquisition rejects a missing project identity before either directory can be created.
 
 Initial project publication permits first publication only after direct proof that all four generated roots are absent.
-Existing generated state enters initialization only through required current-format project card head/selected snapshot and bootstrap record head/selected acceptance.
-Partial required publication and old or mixed layouts fail reset-required; no stream is probed or accepted as current.
+For existing state, classification requires the exact current-format project card head and selected ordinary snapshot. It does not check record health.
+If the project card cannot be read, initialization fails without attempting first publication or probing older layouts.
 The decision derives only exact canonical authorities and never enumerates siblings or descendants.
 
 `saivage init` performs pre-acquisition identity selection, exclusive lifecycle-lock publication, missing-only configuration publication, effective configuration/workflow validation, and identity creation/binding before generated-state classification.
-Four absent roots permit the singular initial-runtime publisher to create card authority, publish the project card and its card-scoped workflow-agent indexes, and then create the selected global Analyst index.
-Existing required current-format heads and selected documents enter strict startup admission.
-Both paths require one nonempty canonical linked-card projection and compiled workflow/parent-type admission before the exact required selected-Analyst and admitted-card node-agent indexes are strictly read. Existing-state admission never creates a missing required index.
+On first publication, the runtime prepares the project directories and configured root card session indexes, creates the selected global Analyst index, and completes Git commissioning when configured.
+It then publishes the configured bootstrap record's accepted document and selecting head, followed by the project card artifact and selecting head.
+New and retained projects both undergo strict admission. A nonempty canonical linked-card projection and compiled workflow/parent-type admission precede strict reads of the required Analyst and admitted-card session indexes. Existing-state admission never creates a missing required index.
+Admission reads every configured record on each admitted card. A missing optional head is allowed, but a bootstrap record requires a head selecting a valid accepted document even when a draft is open.
 After that final validation succeeds, `init` reports the two outcomes independently: `Project layout initialized at <canonical root>` or `Project layout already exists at <canonical root>`, followed by `Configuration materialized from template <selected name>` or `Existing configuration preserved`. No completion line is emitted before final success.
 
 The first identity read is non-mutating.

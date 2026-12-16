@@ -407,8 +407,6 @@ export class CardService {
       admitted.definition,
       instrumentation,
     );
-    if (!projection && admitted.definition.bootstrap)
-      throw new Error(`Card '${cardId}' required bootstrap record '${filename}' is unavailable.`);
     return { kind: 'found', value: { ...admitted, projection } };
   }
   readRecordHistory(
@@ -424,8 +422,6 @@ export class CardService {
       admitted.definition,
       instrumentation,
     );
-    if (catalog.versions.length === 0 && admitted.definition.bootstrap)
-      throw new Error(`Card '${cardId}' required bootstrap record '${filename}' is unavailable.`);
     return { kind: 'found', value: { ...admitted, catalog } };
   }
   readRecordVersion(
@@ -539,10 +535,6 @@ export class CardService {
               definition,
               instrumentation,
             );
-            if (classification.kind !== 'present' && definition.bootstrap)
-              throw new Error(
-                `Card '${cardId}' required bootstrap record '${definition.filename}' is unavailable.`,
-              );
             return { definition, classification };
           }),
       },
@@ -698,13 +690,7 @@ export class CardService {
     const definitions = this.recordDefinitionsFor(card);
     const recordFiles = definitions.flatMap((definition) => {
       const classification = classifyCurrentAuthoredRecord(this.projectRoot, card, definition);
-      if (classification.kind !== 'present') {
-        if (definition.bootstrap)
-          throw new Error(
-            `Card '${id}' required bootstrap record '${definition.filename}' is unavailable.`,
-          );
-        return [];
-      }
+      if (classification.kind !== 'present') return [];
       const effective = effectiveRecordContent(classification.projection);
       return effective
         ? [

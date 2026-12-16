@@ -139,13 +139,9 @@ export function initializeAndValidateCurrentGeneratedState(
 
   for (const { card, workflow } of admitted) {
     for (const definition of definitions(workflow)) {
-      const current = strictRead(`record '${card.id}/${definition.filename}'`, () =>
+      strictRead(`record '${card.id}/${definition.filename}'`, () =>
         readCurrentAuthoredRecord(projectRoot, card, definition),
       );
-      if (definition.bootstrap && !current?.accepted)
-        throw new Error(
-          `Card '${card.id}' required bootstrap record '${definition.filename}' is unavailable.`,
-        );
     }
   }
 }

@@ -538,20 +538,29 @@ customization and prepared-versus-historical explanation.
 
 ### Canonical admission before readiness
 
-First publication requires all four generated roots absent. Existing state is
-admitted through exact project head/selected ordinary artifact and bootstrap
-record selection; partial/old/mixed state fails, never probes or reconstructs.
-Init validates/compiles and binds identity/exclusion before generated admission;
-the bootstrap owner publishes complete root/card sessions and then required global
-Analyst index. Failure can leave a strict partial publication, not an implicit reset.
+Init validates configuration, compiles workflows and binds project identity under
+lifecycle exclusion before `generated-state.ts` classifies the project. First
+publication requires all four generated roots absent. For retained state, the
+classifier reads the exact project card head and selected ordinary artifact;
+record checks belong to shared admission.
+
+On first publication, `project-runtime-bootstrap.ts` calls
+`prepareInitialProjectDirectories` to create directories and initialize the
+configured root card sessions, then initializes the global Analyst index and
+commissions Git when configured. `publishInitialProjectCard` delegates to
+`publishInitialCardState` in `card-files.ts` to publish the bootstrap record's
+accepted document and head before the root card artifact and head. Failure can
+leave partial state; initialization neither reconstructs nor resets it.
 
 `current-generated-graph.ts` traverses linked current cards, validates compiled
 parent/type membership, and stops at retained tombstones
 before workflow/session/record admission. It reads required Analyst and each
 card's distinct configured-agent indexes deterministically, then app log, required
 session evidence, optional established Oversight evidence, current conversations
-and configured records. Bootstrap authority is required; optional record heads are
-not created. Empty valid indexes pass; missing required indexes fail. No old card
+and configured records. For each configured record, `readCurrentAuthoredRecord`
+in `authored-record-files.ts` enforces the selection rules: a bootstrap head
+must select a valid accepted document even with an open draft, while an absent
+optional head stays absent. Empty valid indexes pass; missing required indexes fail. No old card
 predecessors or unrelated namespaces are scanned. Current JSON documents have no
 torn-tail permission. Broader consumed stopped-card JSONL remains strict, with
 owner-local validated current-tail truncation where permitted. Server composition

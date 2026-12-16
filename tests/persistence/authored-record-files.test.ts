@@ -41,6 +41,8 @@ import { CardService } from '../../src/cards/card-service.js';
 import { initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { recordHeadSchema, authoredRecordVersionArtifactSchema, effectiveRecordContent } from '../../src/persistence/canonical-record-artifacts.js';
 import { observeRecordProjection } from '../../src/persistence/record-observation.js';
+import { SelectionInspectionError } from '../../src/persistence/selection-inspection.js';
+import { testRecordDefinition } from '../helpers/record-definitions.js';
 import type { RecordAuthor } from '../../src/schemas/record-author.js';
 import { sha256Hex } from '../../src/schemas/sha256.js';
 
@@ -87,18 +89,20 @@ const definition = {
 };
 
 describe('exact record heads and accepted predecessor chains', () => {
+  const shellAuthor = (content: string): RecordAuthor => ({
+    kind: 'action-output', operation: 'shell.run', contract_version: 1,
+    provider: { kind: 'builtin', name: 'shell' },
+    activation_id: randomUUID(), invocation_id: randomUUID(), node_id: 'check', ordinal: 0,
+    process_id: 'proc-123456789abc', outcome: 'failed', leader_exit: { exit_code: 9, signal: null },
+    output: { source: 'command-stdout', size_bytes: Buffer.byteLength(content), sha256: sha256Hex(content) },
+  });
   it('accepts new shell occurrences with equal baseline/accepted text while preserving agent no-op and draft admission', () => {
     const { root, cards, card } = setup();
-    const author = (): RecordAuthor => ({ kind: 'action-output', operation: 'shell.run', contract_version: 1,
-      provider: { kind: 'builtin', name: 'shell' },
-      activation_id: randomUUID(), invocation_id: randomUUID(), node_id: 'check', ordinal: 0,
-      process_id: 'proc-123456789abc', outcome: 'failed', leader_exit: { exit_code: 9, signal: null },
-      output: { source: 'command-stdout', size_bytes: Buffer.byteLength('same report\r\n'), sha256: sha256Hex('same report\r\n') } });
     const baseline = cards.initializeRecord(card.id, 'status.md', () => 'same report\r\n');
     expect(() => cards.acceptRecord(card.id, 'status.md', 'same report\r\n', { kind: 'agent', agent: 'analyst' })).toThrow(/unchanged/);
-    const firstAuthor = author();
+    const firstAuthor = shellAuthor('same report\r\n');
     const first = cards.acceptRecord(card.id, 'status.md', 'same report\r\n', firstAuthor);
-    const secondAuthor = author();
+    const secondAuthor = shellAuthor('same report\r\n');
     const second = cards.acceptRecord(card.id, 'status.md', 'same report\r\n', secondAuthor);
     expect(first.accepted).toMatchObject({ source_version: 1, content: 'same report\r\n', author: firstAuthor });
     expect(second.accepted).toMatchObject({ source_version: 2, content: 'same report\r\n', author: secondAuthor });
@@ -111,9 +115,45 @@ describe('exact record heads and accepted predecessor chains', () => {
     expect(() => cards.acceptRecord(card.id, 'status.md', 'same report\r\n', { kind: 'agent', agent: 'analyst' })).toThrow(/unchanged/);
     cards.openRecord(card.id, 'status.md');
     expect(effectiveRecordContent(current(cards, card.id, 'status.md'))?.author).toBeNull();
-    expect(() => cards.acceptRecord(card.id, 'status.md', 'different', author())).toThrow(/open workflow draft/);
-    expect(() => cards.acceptRecord(card.id, 'brief.md', 'replacement', author())).toThrow(/bootstrap/);
+    expect(() => cards.acceptRecord(card.id, 'status.md', 'different', shellAuthor('different'))).toThrow(/open workflow draft/);
+    expect(() => cards.acceptRecord(card.id, 'brief.md', 'replacement', shellAuthor('replacement'))).toThrow(/bootstrap/);
     expect(JSON.parse(readFileSync(cardRecordHeadFile(root, card.id, definition), 'utf8')).format_version).toBe(3);
+  });
+  it.each([
+    { version: 1, kind: 'action-output', message: 'Action output cannot author a bootstrap record.' },
+    { version: 2, kind: 'action-output', message: 'Action output cannot author a bootstrap record.' },
+    { version: 2, kind: 'runtime', message: 'Invalid runtime bootstrap acceptance.' },
+  ])('rejects schema-valid bootstrap version $version with $kind origin', ({ version, kind, message }) => {
+    const { root, cards, card } = setup();
+    const brief = testRecordDefinition('brief.md', 'code');
+    if (version === 2)
+      cards.acceptRecord(card.id, brief.filename, 'updated brief', { kind: 'agent', agent: 'analyst' });
+    const selector = readFileSync(cardRecordHeadFile(root, card.id, brief));
+    const accepted = current(cards, card.id, brief.filename).accepted!;
+    expect(accepted.source_version).toBe(version);
+    const path = cardAcceptedRecordFile(root, card.id, accepted.source_entry_id);
+    const artifact = JSON.parse(readFileSync(path, 'utf8'));
+    const author = kind === 'action-output'
+      ? shellAuthor(accepted.content)
+      : { kind: 'runtime', purpose: 'bootstrap' };
+    const changed = authoredRecordVersionArtifactSchema.parse({
+      ...artifact,
+      accepted: { ...artifact.accepted, author },
+    });
+    writeFileSync(path, JSON.stringify(changed));
+    expect(() => cards.readRecordCurrent(card.id, brief.filename)).toThrow(message);
+    expect(() => cards.readRecordHistory(card.id, brief.filename)).toThrow(message);
+    try {
+      inspectAuthoredRecordSelection(root, card.id, brief, selector);
+    } catch (error) {
+      expect(error).toBeInstanceOf(SelectionInspectionError);
+      expect(error).toMatchObject({
+        failure: { kind: 'malformed-body', path },
+        cause: { message },
+      });
+      return;
+    }
+    throw new Error('Inspection accepted invalid bootstrap provenance.');
   });
   it('strictly rejects legacy authors and invalid bootstrap/repair provenance on exact consumption', () => {
     const { root, cards, card } = setup();
@@ -303,8 +343,18 @@ describe('exact record heads and accepted predecessor chains', () => {
       expect(reads.filter(path => path.startsWith(recordRoot))).toEqual([headPath]);
     }
 
-    unlinkSync(cardRecordHeadFile(root, card.id, { filename: 'brief.md' }));
-    expect(() => cards.diffRecordVersions(card.id, 'brief.md', { from: 1 })).toThrow(/Required bootstrap record/);
+    const briefPath = cardRecordHeadFile(root, card.id, { filename: 'brief.md' });
+    unlinkSync(briefPath);
+    const missing = `Required bootstrap record '${card.id}/brief.md' missing.`;
+    expect(() => cards.diffRecordVersions(card.id, 'brief.md', { from: 1 })).toThrow(missing);
+    expect(() => cards.readRecordCurrent(card.id, 'brief.md')).toThrow(missing);
+    expect(() => cards.readRecordHistory(card.id, 'brief.md')).toThrow(missing);
+    expect(() => cards.listDeclaredRecordMetadata(card.id)).toThrow(missing);
+    expect(() => cards.getCanonicalCardFilesMetadata(card.id)).toThrow(missing);
+    const render = jest.fn(() => 'starter');
+    expect(() => cards.initializeRecord(card.id, 'brief.md', render)).toThrow(missing);
+    expect(render).not.toHaveBeenCalled();
+    expect(existsSync(briefPath)).toBe(false);
   });
   it('consumes the selected acceptance for above-head pivots without opening predecessors', () => {
     const { root, card, paths } = interveningRevisionsFixture(); const reads: string[] = [];
@@ -347,7 +397,8 @@ describe('exact record heads and accepted predecessor chains', () => {
   it('publishes bootstrap acceptance with actual initial ordinary provenance and leaves optional heads absent', () => {
     const { root, cards, card } = setup();
     const ordinary = JSON.parse(readFileSync(cardHeadFile(root, card.id), 'utf8')).ordinary;
-    expect(current(cards, card.id, 'brief.md')).toMatchObject({
+    const brief = current(cards, card.id, 'brief.md');
+    expect(brief).toMatchObject({
       revision: 1,
       state: 'closed',
       draft: null,
@@ -357,6 +408,23 @@ describe('exact record heads and accepted predecessor chains', () => {
         card_history: ordinary,
         author: { kind: 'agent', agent: 'analyst' },
       },
+    });
+    const render = jest.fn(() => 'starter');
+    expect(cards.initializeRecord(card.id, 'brief.md', render)).toEqual(brief);
+    expect(render).not.toHaveBeenCalled();
+    expect(current(cards, card.id, 'brief.md')).toEqual(brief);
+    expect(cards.readRecordCurrent(card.id, 'status.md')).toMatchObject({
+      kind: 'found', value: { projection: null },
+    });
+    expect(history(cards, card.id, 'status.md')).toEqual([]);
+    expect(cards.listDeclaredRecordMetadata(card.id)).toMatchObject({
+      kind: 'found',
+      value: { definitions: expect.arrayContaining([
+        expect.objectContaining({ definition, classification: { kind: 'empty' } }),
+      ]) },
+    });
+    expect(cards.getCanonicalCardFilesMetadata(card.id)).toMatchObject({
+      kind: 'found', value: { active: true, recordFiles: [{ slot: 'brief.md' }] },
     });
     expect(existsSync(cardRecordHeadFile(root, card.id, definition))).toBe(false);
     expect(classifyCurrentAuthoredRecord(root, card, definition)).toEqual({ kind: 'empty' });

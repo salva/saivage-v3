@@ -220,12 +220,6 @@ function readAccepted(
   if (artifact.entry_id !== reference.entry_id || artifact.version !== reference.version)
     throw new Error('Accepted record reference identity mismatch.');
   if (
-    definition.bootstrap &&
-    artifact.predecessor === null &&
-    (artifact.version !== 1 || artifact.accepted.author.kind === 'action-output')
-  )
-    invalidOrigin('Invalid bootstrap accepted origin.');
-  if (
     artifact.accepted.author.kind === 'runtime' &&
     artifact.accepted.author.purpose === 'bootstrap' &&
     (!definition.bootstrap || artifact.version !== 1 || artifact.predecessor !== null)
@@ -526,7 +520,6 @@ export function initializeRecordBaseline(
 ): CurrentRecordProjection {
   const prior = readHead(projectRoot, card.id, definition);
   if (prior) return currentProjection(projectRoot, definition, prior);
-  if (definition.bootstrap) throw new Error('Bootstrap records cannot have a template baseline.');
   const content = render();
   const head = recordHeadSchema.parse({
     ...headIdentity(card.id, definition),

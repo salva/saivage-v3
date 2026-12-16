@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { initializeAndValidateCurrentGeneratedState } from '../../src/persistence/current-generated-graph.js';
+import { recordHeadSchema } from '../../src/persistence/canonical-record-artifacts.js';
 import {
   appendConversationBatch,
   initializeMissingConversation,
@@ -21,9 +22,11 @@ import {
 } from '../../src/persistence/conversation-file.js';
 import {
   appLogFile,
+  cardAcceptedRecordFile,
   cardConversationVersionFile,
   cardConversationVersionIndexFile,
   cardRecordHeadFile,
+  cardRecordPreviousHeadFile,
   cardHeadFile,
   cardHistoryFile,
   globalAgentConversationVersionFile,
@@ -222,6 +225,50 @@ describe('current generated state startup admission', () => {
     expect(existsSync(appLogFile(root))).toBe(false);
     expect(readFileSync(conversationPath)).toEqual(before);
   });
+
+  it.each(['missing head', 'null acceptance', 'missing body'] as const)(
+    'reports bootstrap %s at the record gate without restoring previous authority',
+    (fault) => {
+      const root = fixture();
+      const brief = testRecordDefinition('brief.md', 'project');
+      new CardService(root).acceptRecord('project', brief.filename, 'updated project brief', {
+        kind: 'agent',
+        agent: 'analyst',
+      });
+      const previous = cardRecordPreviousHeadFile(root, 'project', brief);
+      const previousBytes = readFileSync(previous);
+      const path = cardRecordHeadFile(root, 'project', brief);
+      const head = recordHeadSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+      const body = cardAcceptedRecordFile(root, 'project', head.accepted!.entry_id);
+      if (fault === 'missing head') rmSync(path);
+      else if (fault === 'missing body') rmSync(body);
+      else writeFileSync(path, JSON.stringify(recordHeadSchema.parse({ ...head, accepted: null })));
+      const retained = fault === 'missing head' ? null : readFileSync(path);
+
+      const category = fault === 'missing body' ? 'missing' : 'malformed/inconsistent';
+      const cause =
+        fault === 'missing body'
+          ? { code: 'ENOENT', path: body }
+          : {
+              message:
+                fault === 'missing head'
+                  ? "Required bootstrap record 'project/brief.md' missing."
+                  : 'Bootstrap record has no accepted selection.',
+            };
+      expect(() => initializeAndValidateCurrentGeneratedState(root, TEST_WORKFLOWS)).toThrow(
+        expect.objectContaining({
+          message: expect.stringContaining(
+            `Strict canonical ${category} state for record 'project/brief.md'. Startup will not manufacture authority or use previous slots. Keep the service stopped`,
+          ),
+          cause: expect.objectContaining(cause),
+        }),
+      );
+      if (retained === null) expect(existsSync(path)).toBe(false);
+      else expect(readFileSync(path)).toEqual(retained);
+      expect(existsSync(body)).toBe(fault !== 'missing body');
+      expect(readFileSync(previous)).toEqual(previousBytes);
+    },
+  );
 
   it('accepts a missing optional stream, never creates it, and consumes an unterminated conversation suffix', () => {
     const root = fixture();
