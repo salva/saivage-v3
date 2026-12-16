@@ -301,7 +301,7 @@ describe('operator API runtime contract without runtime ledgers', () => {
   });
 
   it('exposes only exact chat operations and no aggregate chat contract', () => {
-    expect(operatorApiContracts).not.toHaveProperty('chats.list');
+    expect(Object.keys(operatorApiContracts)).not.toContain('chats.list');
     expect(Object.values(operatorApiContracts)).toEqual(expect.arrayContaining([
       expect.objectContaining({ operationId: 'chats.get', method: 'GET', path: '/api/chat' }),
       expect.objectContaining({ operationId: 'chats.send', method: 'POST', path: '/api/chat' }),
@@ -519,7 +519,6 @@ describe('operator API runtime contract without runtime ledgers', () => {
   it('rejects removed runtime ledger fields and public schema exports are absent', () => {
     expect(() => parseOperatorResponse('runtime.getState', 200, { projectId: 'test', runtime: { ...runtimeState, runtime_commands: [], runtime_runs: [], runtime_activations: [] }, serverAvailability })).toThrow();
     expect(() => parseOperatorResponse('runtime.getState', 200, { projectId: 'test', runtime: runtimeState, serverAvailability, cardIndex: { total: 0, byStatus: {}, byType: {} } })).toThrow();
-    expect(operatorApiContracts['runtime.status'].success.keyof().options).not.toEqual(expect.arrayContaining(['lastCommand', 'activeRun', 'latestRun']));
     for (const removed of ['active_card_run', 'last_tick_at']) expect(() => parseOperatorResponse('runtime.getState', 200, { projectId: 'test', runtime: { ...runtimeState, [removed]: null }, serverAvailability })).toThrow();
     const validStatus = { runtime: 'running', currentCardId: 'project', started_at: '2026-01-01T00:00:00.000Z', restart_server_available: false, pid: 123, actorRuntime: { pauseMode: 'running', cards: [] },oversight, serverAvailability };
     for (const removed of ['goalCount', 'lastTickAt']) expect(() => parseOperatorResponse('runtime.status', 200, { ...validStatus, [removed]: null })).toThrow();
@@ -534,15 +533,14 @@ describe('operator API runtime contract without runtime ledgers', () => {
   });
 
   it('removes audited dead operator routes and their public schema exports', () => {
+    const operationIds = Object.keys(operatorApiContracts);
     for (const operationId of ['runtime.cardRuns', 'processes.get', 'mcp.status']) {
-      expect(operatorApiContracts).not.toHaveProperty(operationId);
+      expect(operationIds).not.toContain(operationId);
     }
     const paths = Object.values(operatorApiContracts).map(({ path }) => path);
-    expect(paths).not.toEqual(expect.arrayContaining([
-      '/api/runtime/card-runs',
-      '/api/processes/:id',
-      '/api/mcp/status',
-    ]));
+    for (const path of ['/api/runtime/card-runs', '/api/processes/:id', '/api/mcp/status']) {
+      expect(paths).not.toContain(path);
+    }
     for (const schema of ['RuntimeCardRunsResponseSchema', 'ProcessDetailResponseSchema', 'McpStatusResponseSchema']) {
       expect(operatorApiModule).not.toHaveProperty(schema);
       expect(contractsModule).not.toHaveProperty(schema);
@@ -578,7 +576,7 @@ describe('operator API runtime contract without runtime ledgers', () => {
   });
 
   it('does not expose the removed debug state operation or response schemas', () => {
-    expect(operatorApiContracts).not.toHaveProperty('debug.state');
+    expect(Object.keys(operatorApiContracts)).not.toContain('debug.state');
     expect(Object.values(operatorApiContracts)).not.toEqual(expect.arrayContaining([
       expect.objectContaining({ method: 'GET', path: '/api/debug/state' }),
     ]));

@@ -188,7 +188,9 @@ describe('operator cockpit route smoke contract', () => {
     await router.isReady();
     const wrapper = mount(App, { global: { plugins: [createPinia(), router] } });
     await waitForRouteRender();
-    expect(requestedPaths).not.toEqual(expect.arrayContaining(['/api/agents', '/api/events', '/api/mcp/tools']));
+    for (const pathname of ['/api/agents', '/api/events', '/api/mcp/tools']) {
+      expect(requestedPaths).not.toContain(pathname);
+    }
     wrapper.unmount();
   });
 
