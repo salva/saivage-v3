@@ -1510,17 +1510,21 @@ async function publicFileEvidence(product, observed, root, collection, path, ter
       const searches = calls.search.filter(({ args }) => args[0] === destination && args[1] === channel);
       const search = searches[0];
       const budget = Math.min(200, remaining);
-      remaining -= budget;
       check(searches.length === 1 && isDeepStrictEqual(search.args[2], electedFields) && search.args[3] === term &&
         budget > 0 && search.args[4] === budget && search.result && !search.result.limited &&
         search.requests.length === (channel === 'lexical' ? 1 : electedFields.length), 'public-file-search-coverage');
+      const pages = search.requests.map((request) => requestPage(request, destination.index));
+      check(pages.every((page) => page.complete && !page.atBudget), 'public-file-search-page-incomplete');
+      const returned = pages.reduce((sum, page) => sum + page.count, 0);
+      check(returned <= budget && returned === search.result.candidates.length, 'public-file-search-candidate-count');
+      remaining -= returned;
       for (const [fieldOrder, request] of search.requests.entries()) {
         const expectedClauses = electedFields.map((field) => ({ match: { [field]: term } }));
         const query = channel === 'neural'
           ? { semantic: { field: electedFields[fieldOrder], query: term, k: request.body?.size } }
           : expectedClauses.length === 1 ? expectedClauses[0]
             : { bool: { should: expectedClauses, minimum_should_match: 1 } };
-        const page = requestPage(request, destination.index);
+        const page = pages[fieldOrder];
         if (channel === 'lexical') {
           for (const trace of traces) {
             trace.request = request;
@@ -1533,7 +1537,7 @@ async function publicFileEvidence(product, observed, root, collection, path, ter
             requestedCommittedIndex: request.path === searchPath(destination.index),
           });
         }
-        check(request.path === searchPath(destination.index) && page.complete &&
+        check(request.path === searchPath(destination.index) &&
           (channel !== 'lexical' || request.body.size === budget) &&
           isDeepStrictEqual(request.body.query, query) && isDeepStrictEqual(request.body._source, projectionKeys),
           'public-file-search-response-or-request-unknown');

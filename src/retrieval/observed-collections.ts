@@ -318,7 +318,6 @@ class ObservedCollections implements RetrievalPort {
             break;
           }
           const size = Math.min(200, remaining);
-          remaining -= size;
           let candidates: NativeCandidate[];
           try {
             const page = await this.native.search(
@@ -330,9 +329,12 @@ class ObservedCollections implements RetrievalPort {
               signal,
             );
             candidates = page.candidates;
+            remaining -= candidates.length;
             result.coverage.candidate_limit_reached ||= page.limited;
             anySearchSucceeded = true;
           } catch {
+            // Earlier fields of a failed neural search may already have returned rows.
+            remaining -= size;
             if (!result.coverage.failed_channels.includes(channel))
               result.coverage.failed_channels.push(channel);
             continue;

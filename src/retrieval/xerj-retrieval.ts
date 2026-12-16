@@ -175,7 +175,7 @@ export class XerjRetrieval {
             })
             .filter((request) => request.size > 0);
     const candidates: NativeCandidate[] = [];
-    let limited = false;
+    let limited = channel === 'neural' && requests.length < fields.length;
     for (const [fieldIndex, request] of requests.entries()) {
       const page = searchSchema.parse(
         await this.request(`/${encodeURIComponent(destination.index)}/_search`, signal, {

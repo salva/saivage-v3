@@ -86,9 +86,20 @@ query, internal callers receive a field-specific explanation; authenticated
 external Analyst MCP callers receive a generic `InvalidParams` error. A validly
 formed but unconfigured name instead fails during retrieval.
 
-One 15-second deadline covers metadata and queries. Saivage admits at most
-32 destinations, 200 candidates per destination per channel and 1,600 candidates
-in total. Native bodies are capped at 8 MiB. Admitted excerpts are clipped
+One 15-second deadline covers metadata and searches across at most 32 destinations.
+Each destination's lexical and neural searches draw in that order from a shared
+1,600-candidate budget. Each search can request up to 200 candidates or the
+remaining budget, whichever is smaller. On success, each returned candidate
+counts before filtering or fusion, including duplicates and appearances in both
+channels. An empty success uses no slots. A failed search consumes its full
+allocation and contributes no hits, even if an earlier neural field returned rows.
+
+`coverage.candidate_limit_reached` is true if a successful search fills any
+individual request, if its allocation is too small to query every selected
+neural field, or if exhaustion skips an eligible channel. The flag does not
+mean that all 1,600 candidates were used or that more matches exist.
+
+Native bodies are capped at 8 MiB. Admitted excerpts are clipped
 directly at 2,048 UTF-8 bytes; results fit within 32 KiB. Results disclose failed/unavailable
 channels, candidate limits, postfilter starvation and output truncation, always
 `exhaustive:false`. Scores are ordinal fusion inputs only, not public confidence.

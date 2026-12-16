@@ -212,6 +212,21 @@ successful metadata never hides another destination's `metadata_unavailable`
 limitation, and failed metadata never overwrites available evidence. Metadata
 loss keeps coverage unknown.
 
+`ObservedCollections.run` owns the 1,600-candidate budget. It allocates up to
+200 remaining slots per destination and channel, charges successful searches
+by candidate count before projection and charges failed searches in full.
+Mapping failures cost no slots. Even after exhaustion, the loop still reads
+later mappings, so availability does not imply a search ran.
+
+`XerjRetrieval.search` sends one lexical request or divides the neural allocation
+evenly across elected fields in `body`, `impl`, `text` order. Earlier fields get
+the remainder one slot each. It skips zero allocations and reports a limited
+page if it omits a field or any response fills its allocation. Across 32
+destinations, up to 64 channel searches can request 12,800 slots cumulatively
+when pages are sparse. The sequential HTTP ceiling is 162 requests: two catalog,
+32 mapping and 128 destination searches (one lexical and up to three neural
+requests per destination). All share the same 15-second deadline.
+
 `ObservedCollections.run` decides query success across the whole request, not
 from those per-view statuses. It tracks whether any native search succeeded before
 candidate projection and continues processing the remaining channels and

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { CardService } from '../../src/cards/store-api.js';
+import type { ObservedResult } from '../../src/contracts/observed-collections.js';
 
 const shapedMetadata = new Map<string, string>();
 jest.unstable_mockModule('node:fs', () => ({
@@ -29,7 +30,12 @@ afterEach(async () => {
 const purpose = 'Useful references; api_key=INERT_PURPOSE';
 const excerptPrefix = 'api_key=synthetic-secret-canary\n';
 const signal = () => new AbortController().signal;
+type ScriptedIndex = {
+  properties: Record<string, { type: string }>;
+  pages: Partial<Record<'lexical' | 'body' | 'impl' | 'text', Record<string, unknown>[] | 'error' | { onStall(): void }>>;
+};
 async function fixture(options: {
+  indexes?: ScriptedIndex[];
   wrongRoot?: boolean; neural?: boolean; failNeural?: boolean; forbidden?: boolean; oversized?: boolean; stall?: boolean;
   carrier?: 'body' | 'text'; contents?: Record<string, unknown>[];
   properties?: Record<string, { type: string }>;
@@ -46,23 +52,46 @@ async function fixture(options: {
   mkdirSync(join(root, '.saivage/config'), { recursive: true }); mkdirSync(join(root, 'docs'));
   writeFileSync(join(root, 'docs/allowed.md'), 'Current source, not reread for indexed excerpt.');
   writeFileSync(selectedConfigPath, 'INERT_CONFIG');
-  const requests: { path: string; authorization: string | undefined; body: any }[] = [];
+  const requests: { method: string; path: string; authorization: string | undefined; body: any }[] = [];
+  const indexes = new Map<string, ScriptedIndex>(options.indexes?.map((script, i) => [`index-${i}`, script]));
+  const searches: { index: string; field: string; size: number; k?: number; returned: number | null }[] = [];
   const prefix = `sv-v2-${'a'.repeat(32)}`;
   let stalled = false;
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = []; for await (const part of req) parts.push(Buffer.from(part));
     const body = parts.length ? JSON.parse(Buffer.concat(parts).toString()) : null;
-    requests.push({ path: req.url!, authorization: req.headers.authorization, body });
+    requests.push({ method: req.method!, path: req.url!, authorization: req.headers.authorization, body });
+    const index = req.url!.split('/')[1]!;
+    const script = indexes.get(index);
     const phase = req.url === '/autoindex-catalog/_search' ? 'catalog' : req.url?.endsWith('/_mapping') ? 'mapping' : 'search';
     if (!stalled && options.stallPhase === phase) {
       stalled = true; res.writeHead(200, { 'Content-Type': 'application/json' }); res.write('{'); return;
     }
     const hits = (rows: Record<string, unknown>[]) => ({ hits: { hits: rows.map((_source, i) => ({ _id: String(i), _source })) } });
+    const members = (contents: Record<string, unknown>[]) => hits(contents.map((content, i) => ({
+      ax_path: 'excluded.md', ax_paths: options.forbidden ? ['.env'] : ['excluded.md', member],
+      ax_file: `axf2-${'a'.repeat(32)}-123`, ax_locator: `b${i}`, start_line: 1, end_line: 9,
+      ...content,
+    })));
     let value: unknown;
     if (req.url === '/autoindex-catalog/_search') {
       const run = JSON.stringify(body.query).includes('"run"');
       value = hits(run ? [{ run_id: 'run-1', prefix, root: options.wrongRoot ? '/another-project/docs' : join(root, directory) }]
-        : (options.destinations ?? ['native-nested-elected']).map(index_name => ({ index_name, run_id: 'run-1' })));
+        : (options.indexes ? [...indexes.keys()] : options.destinations ?? ['native-nested-elected'])
+          .map(index_name => ({ index_name, run_id: 'run-1' })));
+    } else if (script && req.url === `/${index}/_mapping`) {
+      value = { [index]: { mappings: { properties: script.properties } } };
+    } else if (script && req.url === `/${index}/_search`) {
+      const field: keyof ScriptedIndex['pages'] = body.query.semantic?.field ?? 'lexical';
+      const page = script.pages[field] ?? [];
+      searches.push({ index, field, size: body.size, k: body.query.semantic?.k, returned: Array.isArray(page) ? page.length : null });
+      if (page === 'error') { res.statusCode = 500; res.end(); return; }
+      if (!Array.isArray(page)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.write('{', () => page.onStall());
+        return;
+      }
+      value = members(page);
     } else if (req.url === '/metadata-failed/_mapping') {
       res.statusCode = 500; res.end('private mapping payload'); return;
     } else if (req.url === '/unsupported/_mapping') {
@@ -75,11 +104,7 @@ async function fixture(options: {
       if (options.failNeural && JSON.stringify(body.query).includes('semantic')) {
         res.statusCode = 500; res.end('private native error token=do-not-expose'); return;
       }
-      value = hits((options.contents ?? [{ [options.carrier ?? 'body']: `${excerptPrefix}${'🙂'.repeat(600)}` }]).map((content, i) => ({
-        ax_path: 'excluded.md', ax_paths: options.forbidden ? ['.env'] : ['excluded.md', member],
-        ax_file: `axf2-${'a'.repeat(32)}-123`, ax_locator: `b${i}`, start_line: 1, end_line: 9,
-        ...content,
-      })));
+      value = members(options.contents ?? [{ [options.carrier ?? 'body']: `${excerptPrefix}${'🙂'.repeat(600)}` }]);
     } else { res.statusCode = 404; res.end(); return; }
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value));
   });
@@ -99,23 +124,154 @@ async function fixture(options: {
     model: { directory: '/opt/model', revision: XERJ_MODEL_REVISION, mode: 'neural', dimensions: 384, files: XERJ_MODEL_FILES },
     roots: adoptedRoots }));
   writeFileSync(join(root, '.saivage/config/xerj.key'), 'synthetic-auth-key\n');
-  return { port: createObservedCollections(root), requests, root, caller };
+  return { port: createObservedCollections(root), requests, searches, root, caller };
 }
 const query = (collections = ['docs']) => queryObservedCollectionsInputSchema.parse({ collections, query: 'stop request' });
+
+function boundAnalystQuery(f: Awaited<ReturnType<typeof fixture>>, args: ReturnType<typeof query>) {
+  const scope = buildInvocationSurfaceFixture('analyst', [
+    bindToolProvider('retrieval', retrievalToolBinders, {
+      projectRoot: f.root, selectedConfigPath: f.caller.selectedConfigPath,
+      agentName: 'analyst', retrieval: f.port, store: {} as CardService,
+    }),
+  ]);
+  return invokeBoundObservation(scope, 'query_observed_collections', args);
+}
+
+describe('observed query candidate budget', () => {
+  const semantic = { type: 'semantic_text' };
+  const marker = 'late permitted passage';
+  const late = { properties: { body: { type: 'text' } }, pages: { lexical: [{ body: marker }] } };
+  const denied = Array.from({ length: 200 }, () => ({ body: 'filtered', ax_paths: ['excluded.md'] }));
+  const prefix = (rows: Record<string, unknown>[]) => Array.from({ length: 4 }, () => ({
+    properties: { body: semantic }, pages: { lexical: rows, body: rows },
+  }));
+  const threeFields = { body: semantic, impl: semantic, text: semantic };
+  const empty = Array.from({ length: 32 }, () => ({ properties: threeFields, pages: {} }));
+
+  it.each([
+    { scenario: 'late port', indexes: [...prefix([]), late] },
+    { scenario: 'late Analyst', indexes: [...prefix([]), late] },
+    { scenario: 'dense filtered', indexes: [...prefix(denied), late] },
+    { scenario: '32x3 empty', indexes: empty },
+  ])('$scenario', async ({ scenario, indexes }) => {
+    const f = await fixture({ indexes });
+    const outcome = scenario === 'late Analyst'
+      ? await boundAnalystQuery(f, query())
+      : { success: true, data: await f.port.query(query(), f.caller, signal()) };
+    const result = outcome.success ? outcome.data as ObservedResult : undefined;
+    const { requests, searches } = f;
+    const catalog = 'POST /autoindex-catalog/_search';
+    const paths = requests.map(r => `${r.method} ${r.path}`);
+    const starts = searches.filter(s => s.field === 'lexical' || s.field === 'body').length;
+
+    const dense = scenario === 'dense filtered';
+    const wide = scenario === '32x3 empty';
+    const found = !dense && !wide;
+    expect(outcome.success).toBe(true);
+    expect(result?.hits).toEqual(found ? [{
+      rank: 1, channels: ['lexical'], memberships: [{ collection: 'docs', path: 'docs/allowed.md' }],
+      excerpt: marker, transformed: false, excerpt_truncated: false, location: 'unavailable',
+    }] : []);
+    expect(result?.collections).toMatchObject([{ name: 'docs', queryability: 'available', coverage: 'incomplete' }]);
+    expect(result?.coverage).toMatchObject({
+      exhaustive: false, candidate_limit_reached: dense, postfilter_removals: dense,
+      output_truncated: false, failed_channels: [], unavailable_channels: wide ? [] : ['neural'],
+    });
+    expect(result?.coverage.limitations.includes('eligible_results_may_be_starved')).toBe(dense);
+    expect(starts).toBe(wide ? 64 : dense ? 8 : 9);
+    const expectedPaths = [catalog, catalog];
+    const expectedSearches = [];
+    for (let i = 0; i < indexes.length; i++) {
+      const index = `index-${i}`;
+      expectedPaths.push(`GET /${index}/_mapping`);
+      if (dense && i === 4) continue;
+      const fields = wide ? ['lexical', 'body', 'impl', 'text'] : i === 4 ? ['lexical'] : ['lexical', 'body'];
+      for (const field of fields) {
+        const k = field === 'lexical' ? undefined : !wide ? 200 : field === 'text' ? 66 : 67;
+        expectedPaths.push(`POST /${index}/_search`);
+        expectedSearches.push({ index, field, size: k ?? 200, k, returned: dense ? 200 : !wide && i === 4 ? 1 : 0 });
+      }
+    }
+    expect(paths).toEqual(expectedPaths);
+    expect(searches).toEqual(expectedSearches);
+  });
+
+  it('charges duplicate occurrences before filtering and fusion, and flags omitted neural fields', async () => {
+    const passage = { body: 'shared passage', ax_locator: 'same' };
+    const rows = [passage, passage, ...denied.slice(0, 197)];
+    const f = await fixture({ indexes: [
+      ...prefix(rows),
+      { properties: threeFields, pages: { lexical: denied.slice(0, 7), body: [] } },
+    ] });
+    const result = await f.port.query(query(), f.caller, signal());
+    expect(f.searches.slice(0, 8)).toEqual(Array.from({ length: 8 }, (_, i) => ({
+      index: `index-${Math.floor(i / 2)}`, field: i % 2 ? 'body' : 'lexical',
+      size: 200, k: i % 2 ? 200 : undefined, returned: 199,
+    })));
+    expect(f.searches.slice(8)).toEqual([
+      { index: 'index-4', field: 'lexical', size: 8, k: undefined, returned: 7 },
+      { index: 'index-4', field: 'body', size: 1, k: 1, returned: 0 },
+    ]);
+    expect(result.hits).toEqual([expect.objectContaining({
+      excerpt: passage.body, rank: 1, channels: ['lexical', 'neural'],
+      memberships: [{ collection: 'docs', path: 'docs/allowed.md' }],
+    })]);
+    expect(result.coverage).toMatchObject({
+      candidate_limit_reached: true, failed_channels: [], unavailable_channels: [],
+      postfilter_removals: true, output_truncated: false, exhaustive: false,
+    });
+  });
+
+  it('charges the full failed neural allowance and discards its partial response', async () => {
+    const rows = denied.slice(0, 199);
+    const f = await fixture({ indexes: [
+      ...prefix(rows).slice(0, 3),
+      { properties: threeFields, pages: {
+        lexical: [{ body: 'retained lexical' }, ...rows.slice(1)],
+        body: [{ body: 'discarded neural' }], impl: 'error',
+      } },
+      { properties: threeFields, pages: { lexical: rows.slice(0, 7) } },
+      { properties: threeFields, pages: {} },
+    ] });
+    const result = await f.port.query(query(), f.caller, signal());
+    expect(f.searches.slice(0, 7).map(s => [s.size, s.returned])).toEqual(Array(7).fill([200, 199]));
+    expect(f.searches.slice(7)).toEqual([
+      { index: 'index-3', field: 'body', size: 67, k: 67, returned: 1 },
+      { index: 'index-3', field: 'impl', size: 67, k: 67, returned: null },
+      { index: 'index-4', field: 'lexical', size: 7, k: undefined, returned: 7 },
+    ]);
+    expect(f.requests.at(-1)?.path).toBe('/index-5/_mapping');
+    expect(result.hits).toEqual([expect.objectContaining({
+      excerpt: 'retained lexical', rank: 1, channels: ['lexical'],
+    })]);
+    expect(result.coverage).toMatchObject({
+      candidate_limit_reached: true, failed_channels: ['neural'], unavailable_channels: [],
+      postfilter_removals: true, output_truncated: false, exhaustive: false,
+    });
+  });
+
+  it('rejects instead of returning earlier successes when cancelled during a late response', async () => {
+    const controller = new AbortController();
+    const f = await fixture({ indexes: [
+      ...prefix([]),
+      { properties: threeFields, pages: { lexical: { onStall: () => controller.abort('private reason') } } },
+      late,
+    ] });
+    await expect(f.port.query(query(), f.caller, controller.signal)).rejects.toThrow('Observed source query unavailable.');
+    expect(controller.signal.aborted).toBe(true);
+    expect(f.searches).toHaveLength(9);
+    expect(f.searches.at(-1)).toMatchObject({ index: 'index-4', field: 'lexical', returned: null });
+    expect(f.requests.length).toBe(16);
+    expect(f.requests.at(-1)?.path).toBe('/index-4/_search');
+  });
+});
 
 describe('two-root observed query settlement', () => {
   const args = query(['docs', 'guides']);
   const guides = { name: 'guides', queryability: 'initializing', coverage: 'unknown' };
   const catalog = '/autoindex-catalog/_search';
-  function analystQuery(f: Awaited<ReturnType<typeof fixture>>) {
-    const scope = buildInvocationSurfaceFixture('analyst', [
-      bindToolProvider('retrieval', retrievalToolBinders, {
-        projectRoot: f.root, selectedConfigPath: f.caller.selectedConfigPath,
-        agentName: 'analyst', retrieval: f.port, store: {} as CardService,
-      }),
-    ]);
-    return invokeBoundObservation(scope, 'query_observed_collections', args);
-  }
+  const analystQuery = (f: Awaited<ReturnType<typeof fixture>>) => boundAnalystQuery(f, args);
 
   it.each([
     { destination: 'unsupported', coverage: 'incomplete', limitations: ['lexical_fields_absent', 'semantic_fields_absent'] },

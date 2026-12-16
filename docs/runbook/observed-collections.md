@@ -219,6 +219,17 @@ lexical-only references when no semantic fields exist; inspect channel/coverage
 facts rather than assuming embeddings. Node ceilings and external Analyst
 allowlists can still deny a configured role tool. Oversight gains no grant.
 
+`limit:10` caps visible hits, not search work. Short or empty pages leave room
+to search later destinations. Those extra requests can take more time, including
+neural processing. If the shared 15-second deadline expires, the query fails
+rather than returning earlier hits.
+
+Check `coverage.candidate_limit_reached` even with few or no hits. One full
+field response can set it, as can too little budget to search every neural
+field or a later channel. Duplicates and filtered rows count toward the 1,600
+candidate budget, and a failed search uses its full allocation. Raising the
+hit limit does not restore skipped searches.
+
 For example, the list may show `guides` as `unavailable` and `skills` as
 `initializing`. If discovery finds only a `guides` destination and its mapping
 cannot be read or has no supported fields, the two-collection query fails.

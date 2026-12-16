@@ -271,6 +271,38 @@ bound Analyst tool. Controls distinguish successful discovery of no destinations
 from a successful zero-hit lexical search, including one followed by a failed
 neural search.
 
+The `observed query candidate budget` cases in the same file use a loopback
+HTTP double. These per-query measurements compare charging every search its
+full allocation with charging successful searches only for returned candidates.
+Total HTTP counts include catalog and mapping requests.
+
+| Synthetic case | Channel starts | Destination search HTTP | Total HTTP | `candidate_limit_reached` |
+| --- | ---: | ---: | ---: | --- |
+| Four empty destinations, then the only lexical hit | 8 → 9 | 8 → 9 | 15 → 16 | true → false |
+| Same layout, first 1,600 rows filtered out | 8 → 8 | 8 → 8 | 15 → 15 | true → true |
+| 32 empty destinations with three neural fields each | 8 → 64 | 16 → 128 | 50 → 162 | true → false |
+
+At both the port and the bound Analyst tool, the first case went from missing
+the sole permitted hit to returning it at rank 1 (recall 0/1 → 1/1). The dense
+case still missed it. The 32-destination case requested 1,600 → 12,800 slots
+and returned zero rows both times. These are not native latency measurements
+or evidence of a general recall improvement.
+
+Eight searches returning 199 rows each leave eight slots despite duplicates
+and filtering. Seven more lexical rows leave one: only `body` gets a neural
+request, and its empty response still reports a limit because two fields were
+omitted. In the failure case, seven searches of 199 rows precede a neural
+search whose second field fails. The first field's rows are discarded and the
+full 200 slots charged, leaving seven for the next lexical search. Cancellation
+during a late response rejects the query despite earlier successes.
+
+In the opt-in `tests/retrieval/native/qualify.mjs` fixture, `publicFileEvidence`
+checks each allocation against `min(200, remaining)` and subtracts returned
+rows across the search's requests after matching their count to the candidate
+count. It requires complete, successful, uncapped searches. The fixture's
+128-request capture guard blocks qualification beyond that trace size; it
+does not cap product traffic. The 162-request case uses the HTTP double.
+
 Keep the named browser witness `observed result opens exact Files source preview`
 separate from the controlled protocol and opt-in native qualification. The
 synthetic result shows postfilter starvation without output truncation and
