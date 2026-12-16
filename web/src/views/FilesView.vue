@@ -223,7 +223,6 @@ async function refreshActiveRoot(): Promise<void> {
 }
 
 interface RouteResolution {
-  readonly identity: symbol;
   promise: Promise<void>;
   active: boolean;
 }
@@ -261,7 +260,7 @@ async function applyQueryPath(operation: RouteResolution, rootName: FileRoot, pa
   const isCurrent = (): boolean => (
     !unmounted
     && operation.active
-    && currentRouteResolution?.identity === operation.identity
+    && currentRouteResolution === operation
   );
   if (source) {
     fileStore.clearViewedFile();
@@ -277,7 +276,6 @@ async function applyQueryPath(operation: RouteResolution, rootName: FileRoot, pa
     return !(rootName === 'meta' ? fileStore.metaError : fileStore.outputError);
   };
 
-  if (!isCurrent()) return;
   fileStore.clearViewedFile();
   const listedDirectory = await browseDirectory(path);
   if (!isCurrent()) return;
@@ -292,7 +290,6 @@ async function applyQueryPath(operation: RouteResolution, rootName: FileRoot, pa
   if (!isCurrent()) return;
   if (fileStore.unauthorized) return;
 
-  if (!isCurrent()) return;
   await fileStore.fetchFileContent(path);
 }
 
@@ -311,7 +308,6 @@ watch(() => [route.query.root, route.query.path, route.query.preview], async (_q
   const source = sourcePreview.value;
   const path = source ? (typeof route.query.path === 'string' ? route.query.path : '') : canonicalPathForRoot(rootName, route.query.path);
   const operation = {
-    identity: Symbol('files-route-resolution'),
     active: true,
     promise: Promise.resolve(),
   };
@@ -323,7 +319,7 @@ watch(() => [route.query.root, route.query.path, route.query.preview], async (_q
   try {
     await promise;
   } finally {
-    if (currentRouteResolution?.identity === operation.identity) currentRouteResolution = null;
+    if (currentRouteResolution === operation) currentRouteResolution = null;
   }
 }, { immediate: true });
 </script>

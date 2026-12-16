@@ -23,11 +23,6 @@ type ListingAge = 'unobserved' | 'recent' | 'aged';
 const METADATA_ROOT = '.saivage';
 const OUTPUT_ROOT = '.saivage/work';
 
-interface ListRequestOwner {
-  readonly sequence: number;
-  readonly controller: AbortController;
-}
-
 // ── Helpers ────────────────────────────────────────────────────
 
 function buildBreadcrumbs(currentPath: string, root: string): { label: string; path: string }[] {
@@ -81,10 +76,8 @@ export const useFileStore = defineStore('files', () => {
   // Shared
   const viewerError = ref<string | null>(null);
   const unauthorized = ref(false);
-  let metaRequestSequence = 0;
-  let outputRequestSequence = 0;
-  let metaRequestOwner: ListRequestOwner | undefined;
-  let outputRequestOwner: ListRequestOwner | undefined;
+  let metaRequestOwner: AbortController | undefined;
+  let outputRequestOwner: AbortController | undefined;
 
   // ── Getters ────────────────────────────────────────────────
 
@@ -118,10 +111,10 @@ export const useFileStore = defineStore('files', () => {
     if (outputAgeTimer !== undefined) clearTimeout(outputAgeTimer);
     const metaOwner = metaRequestOwner;
     metaRequestOwner = undefined;
-    metaOwner?.controller.abort();
+    metaOwner?.abort();
     const outputOwner = outputRequestOwner;
     outputRequestOwner = undefined;
-    outputOwner?.controller.abort();
+    outputOwner?.abort();
   });
 
   function handleApiError(err: unknown, fallback: string): string {
@@ -133,18 +126,15 @@ export const useFileStore = defineStore('files', () => {
   // ── Actions: Metadata Browser ──────────────────────────────
 
   async function fetchMetaFiles(path?: string): Promise<void> {
-    metaRequestOwner?.controller.abort();
-    const owner: ListRequestOwner = {
-      sequence: ++metaRequestSequence,
-      controller: new AbortController(),
-    };
+    metaRequestOwner?.abort();
+    const owner = new AbortController();
     metaRequestOwner = owner;
     metaLoading.value = true;
     metaError.value = null;
     const p = path || metaPath.value;
     try {
-      const response: FilesListResponse = await listFiles(p, owner.controller.signal);
-      if (metaRequestOwner !== owner || metaRequestOwner.sequence !== owner.sequence) return;
+      const response: FilesListResponse = await listFiles(p, owner.signal);
+      if (metaRequestOwner !== owner) return;
       metaFiles.value = response.files;
       metaPath.value = response.path;
       metaListingAge.value = 'recent';
@@ -154,12 +144,12 @@ export const useFileStore = defineStore('files', () => {
         metaListingAge.value = 'aged';
       }, LISTING_AGE_AFTER_MS);
     } catch (err) {
-      if (metaRequestOwner !== owner || owner.controller.signal.aborted) return;
+      if (metaRequestOwner !== owner || owner.signal.aborted) return;
       const msg = handleApiError(err, 'Failed to list metadata files');
       metaError.value = msg;
       log.error('fetchMetaFiles', msg);
     } finally {
-      if (metaRequestOwner === owner && !owner.controller.signal.aborted) {
+      if (metaRequestOwner === owner && !owner.signal.aborted) {
         metaLoading.value = false;
         metaRequestOwner = undefined;
       }
@@ -174,18 +164,15 @@ export const useFileStore = defineStore('files', () => {
   // ── Actions: Output Browser ─────────────────────────────────
 
   async function fetchOutputFiles(path?: string): Promise<void> {
-    outputRequestOwner?.controller.abort();
-    const owner: ListRequestOwner = {
-      sequence: ++outputRequestSequence,
-      controller: new AbortController(),
-    };
+    outputRequestOwner?.abort();
+    const owner = new AbortController();
     outputRequestOwner = owner;
     outputLoading.value = true;
     outputError.value = null;
     const p = path || outputPath.value;
     try {
-      const response: FilesListResponse = await listFiles(p, owner.controller.signal);
-      if (outputRequestOwner !== owner || outputRequestOwner.sequence !== owner.sequence) return;
+      const response: FilesListResponse = await listFiles(p, owner.signal);
+      if (outputRequestOwner !== owner) return;
       outputFiles.value = response.files;
       outputPath.value = response.path;
       outputListingAge.value = 'recent';
@@ -195,12 +182,12 @@ export const useFileStore = defineStore('files', () => {
         outputListingAge.value = 'aged';
       }, LISTING_AGE_AFTER_MS);
     } catch (err) {
-      if (outputRequestOwner !== owner || owner.controller.signal.aborted) return;
+      if (outputRequestOwner !== owner || owner.signal.aborted) return;
       const msg = handleApiError(err, 'Failed to list output files');
       outputError.value = msg;
       log.error('fetchOutputFiles', msg);
     } finally {
-      if (outputRequestOwner === owner && !owner.controller.signal.aborted) {
+      if (outputRequestOwner === owner && !owner.signal.aborted) {
         outputLoading.value = false;
         outputRequestOwner = undefined;
       }

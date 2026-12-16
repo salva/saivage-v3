@@ -434,6 +434,71 @@ describe('FilesView', () => {
     wrapper.unmount();
   });
 
+  it('joins the returning A route through its preview after obsolete A and B listings settle', async () => {
+    const parent = '.saivage/cards';
+    const a = `${parent}/brief.json`;
+    const b = '.saivage/logs';
+    const route = (path: string) => `/files?root=meta&path=${encodeURIComponent(path)}`;
+    const firstParent = deferred<FilesListResponse>();
+    const middle = deferred<FilesListResponse>();
+    const currentParent = deferred<FilesListResponse>();
+    const preview = deferred<FileContent>();
+    const winningContent = { ...jsonContent, path: a };
+    const refreshedContent = { ...winningContent, content: '{"refreshed":true}' };
+    vi.mocked(getFileContent).mockReturnValueOnce(preview.promise).mockResolvedValueOnce(refreshedContent);
+    const parents = [firstParent.promise, currentParent.promise];
+    const { router, fileStore } = await mountFilesView({
+      initialRoute: route(a),
+      listFilesImpl: async path => {
+        if (path === a) throw new OperatorApiError('files.list', 400, { error: 'Not a directory', path });
+        if (path === b) return middle.promise;
+        if (path === parent) return parents.shift() ?? { path, files: [] };
+        return mockMetaRootFiles;
+      },
+    });
+    const listings = () => vi.mocked(listFiles).mock.calls.map(([path]) => path);
+    expect(listings()).toEqual([a, parent]);
+    await router.push(route(b));
+    await flushPromises();
+    expect(listings()).toEqual([a, parent, b]);
+    await router.push(route(a));
+    await flushPromises();
+    const expected = [a, parent, b, a, parent];
+    expect(listings()).toEqual(expected);
+    const currentSignal = vi.mocked(listFiles).mock.calls[4]![1]!;
+
+    firstParent.resolve({ path: parent, files: [] });
+    middle.reject(new OperatorApiError('files.list', 401, { error: 'Unauthorized', statusCode: 401 }));
+    await flushPromises();
+    expect(fileStore.metaPath).toBe('.saivage');
+    expect(fileStore.metaLoading).toBe(true);
+    expect(fileStore.unauthorized).toBe(false);
+    expect(listings()).toEqual(expected);
+    expect(getFileContent).not.toHaveBeenCalled();
+
+    const refetch = syncMocks.registerResource.mock.calls[0]![0].refetch as () => Promise<void>;
+    const joined = vi.fn();
+    const flight = refetch().then(joined);
+    await flushPromises();
+    expect(joined).not.toHaveBeenCalled();
+    expect(listings()).toEqual(expected);
+    expect(currentSignal.aborted).toBe(false);
+    currentParent.resolve({ path: parent, files: [] });
+    await flushPromises();
+    expect(fileStore.metaPath).toBe(parent);
+    expect(getFileContent).toHaveBeenCalledOnce();
+    expect(getFileContent).toHaveBeenCalledWith(a, expect.any(AbortSignal));
+    expect(joined).not.toHaveBeenCalled();
+    preview.resolve(winningContent);
+    await flight;
+    expect(fileStore.viewedFile).toEqual(winningContent);
+
+    await refetch();
+    expect(listings()).toEqual([...expected, parent]);
+    expect(vi.mocked(getFileContent).mock.calls.map(([path]) => path)).toEqual([a, a]);
+    expect(fileStore.viewedFile).toEqual(refreshedContent);
+  });
+
   it('lists a clicked directory exactly once through route navigation', async () => {
     const { wrapper, router } = await mountFilesView();
     const push = vi.spyOn(router, 'push');

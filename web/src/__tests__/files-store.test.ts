@@ -450,22 +450,77 @@ describe('useFileStore', () => {
       }
     });
 
-    it('aborts both independent listing owners on store disposal', () => {
+    it('ignores late success and unauthorized failure during a newer same-path Output read', async () => {
+      vi.useFakeTimers();
       const store = setupStore();
-      const signals: AbortSignal[] = [];
-      vi.mocked(listFiles).mockImplementation((_path, signal) => {
-        signals.push(signal!);
-        return new Promise<FilesListResponse>(() => {});
-      });
+      const stale = deferred<FilesListResponse>();
+      const denied = deferred<FilesListResponse>();
+      const winner = deferred<FilesListResponse>();
+      vi.mocked(listFiles)
+        .mockReturnValueOnce(stale.promise)
+        .mockReturnValueOnce(denied.promise)
+        .mockReturnValueOnce(winner.promise);
 
-      void store.fetchMetaFiles();
-      void store.fetchOutputFiles();
-      expect(signals.every((signal) => !signal.aborted)).toBe(true);
+      try {
+        const path = mockOutputRootFiles.path;
+        const first = store.fetchOutputFiles(path);
+        const second = store.fetchOutputFiles(path);
+        const current = store.fetchOutputFiles(path);
+        expect(vi.mocked(listFiles).mock.calls.map(([p, signal]) => [p, signal?.aborted]))
+          .toEqual([[path, true], [path, true], [path, false]]);
 
-      store.$dispose();
+        stale.resolve({ path, files: mockOutputRootFiles.files.slice(0, 1) });
+        await first;
+        expect(store.outputLoading).toBe(true);
+        denied.reject(new OperatorApiError('files.list', 401, { error: 'Unauthorized', statusCode: 401 }));
+        await second;
+        expect(store.outputLoading).toBe(true);
+        expect(store.outputFiles).toEqual([]);
+        expect(store.outputListingAge).toBe('unobserved');
+        expect(vi.getTimerCount()).toBe(0);
+        expect(store.outputError).toBeNull();
+        expect(store.unauthorized).toBe(false);
+        expect(loggerMocks.error).not.toHaveBeenCalled();
 
-      expect(signals).toHaveLength(2);
-      expect(signals.every((signal) => signal.aborted)).toBe(true);
+        winner.resolve(mockOutputRootFiles);
+        await current;
+        expect(store.outputFiles).toEqual(mockOutputRootFiles.files);
+        expect(store.outputListingAge).toBe('recent');
+        expect(store.outputLoading).toBe(false);
+      } finally {
+        store.$dispose();
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts both listing owners on disposal and ignores late success and failure', async () => {
+      vi.useFakeTimers();
+      const store = setupStore();
+      const meta = deferred<FilesListResponse>();
+      const output = deferred<FilesListResponse>();
+      vi.mocked(listFiles).mockReturnValueOnce(meta.promise).mockReturnValueOnce(output.promise);
+
+      try {
+        const metaFetch = store.fetchMetaFiles(mockMetaNestedFiles.path);
+        const outputFetch = store.fetchOutputFiles('.saivage/work/logs');
+        const signals = vi.mocked(listFiles).mock.calls.map(([, signal]) => signal!);
+        expect(signals.map(signal => signal.aborted)).toEqual([false, false]);
+        store.$dispose();
+        expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
+
+        meta.resolve(mockMetaNestedFiles);
+        output.reject(new OperatorApiError('files.list', 401, { error: 'Unauthorized', statusCode: 401 }));
+        await Promise.all([metaFetch, outputFetch]);
+        expect(store).toMatchObject({
+          metaPath: '.saivage', metaFiles: [], metaListingAge: 'unobserved', metaLoading: true, metaError: null,
+          outputPath: '.saivage/work', outputFiles: [], outputListingAge: 'unobserved', outputLoading: true, outputError: null,
+          unauthorized: false,
+        });
+        expect(vi.getTimerCount()).toBe(0);
+        expect(loggerMocks.error).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
