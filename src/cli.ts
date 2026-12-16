@@ -451,12 +451,12 @@ async function handleInit(options: InitInputs): Promise<void> {
         const policy = effective.config.git_workflow;
         if (!policy?.enabled)
           throw new Error('Native provisioning cannot override an existing OFF configuration.');
-        const selected = gitProvisioningSchema.parse({
+        const selected = {
           delivery_branch: policy.delivery_branch,
           private_ref_namespace: policy.private_ref_namespace,
           source_roots: policy.source_roots,
           excluded_paths: policy.excluded_paths,
-        });
+        };
         if (JSON.stringify(selected) !== JSON.stringify(options.gitProvisioning))
           throw new Error('Native provisioning conflicts with the existing source policy.');
       }

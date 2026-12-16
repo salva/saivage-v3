@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parse, stringify } from 'yaml';
-import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { materializeSystemTemplate, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { createResolvedConfigAuthority } from '../../src/config/resolved-config-authority.js';
 import { readCard } from '../../src/persistence/card-files.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
@@ -88,6 +88,38 @@ describe('init provisioning before-effects admission', () => {
     const mismatched = [...values]; mismatched[1] = 'other-delivery';
     expect(init(root,mismatched).stderr).toContain('conflicts with the existing source policy');
     expect(paths.map(path => readFileSync(path))).toEqual(before);
+  });
+  it.each([
+    {
+      exclusions: ['.saivage', '.git'],
+      diagnostic: 'Native provisioning conflicts with the existing source policy.',
+    },
+    {
+      exclusions: ['.git'],
+      diagnostic: 'Configuration workflow compilation failed.',
+    },
+  ])('refuses retained exclusions $exclusions before bootstrap', ({ exclusions, diagnostic }) => {
+    const root = mkdtempSync(join(tmpdir(), 'init-native-retained-'));
+    const directory = join(root, '.saivage');
+    mkdirSync(directory);
+    const configPath = join(directory, 'saivage.yaml');
+    const config = materializeSystemTemplate(resolveSystemTemplate('classic-git'), {
+      delivery_branch: 'main',
+      private_ref_namespace: 'refs/saivage/example',
+      source_roots: ['.'],
+      excluded_paths: ['.git', '.saivage'],
+    });
+    if (!config.git_workflow?.enabled) throw new Error('Expected native Git workflow.');
+    config.git_workflow.excluded_paths = exclusions;
+    const before = Buffer.from(stringify(config));
+    writeFileSync(configPath, before);
+
+    const result = init(root, values);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(diagnostic);
+    expect(readFileSync(configPath).equals(before)).toBe(true);
+    for (const path of ['project.json', 'cards', 'agents'])
+      expect(existsSync(join(directory, path))).toBe(false);
   });
   it.each(['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2'])('preserves existing %s selection without default reselection and refuses explicit profile conflicts', (profile) => {
     const root = mkdtempSync(join(tmpdir(), 'init-profile-'));
