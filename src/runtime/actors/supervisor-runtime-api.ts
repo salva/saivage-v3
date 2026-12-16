@@ -795,8 +795,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       // Install node/suffix winners and the same settlement before cancellation or invalidation.
       // Supervisor owns tree authority; the processor owns captured retiring node resources.
       this.ownershipTransition(false, () => {
-        if (!this.urgentNodeIsCurrent(capture))
-          throw new Error('Urgent notification ownership changed during interruption claim.');
         if (capture.replaceRoot) {
           boundary.terminalWinner = 'interrupt';
           boundary.phase = 'settling';
@@ -1213,7 +1211,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
           : this.behavior.actorStore.setStatus(childCardId, 'running'),
       );
       if (!running) return;
-      if (this.halt?.owners.includes(owner)) return;
       this.ownershipTransition(true, () => {
         this.requireOwnerAuthority(owner);
         owner.phase = 'active';
@@ -2085,8 +2082,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       this.behavior.actorStore.commitActivationOutcome(owner.cardId, outcome, this.now()),
     );
     if (!committed) return;
-    if (this.halt?.owners.includes(owner)) return;
-    this.requireOwnerAuthority(owner);
     owner.cachedStatus = committed.card.lifecycle.status;
     if (entryRefusal) {
       if (owner.cardId === PROJECT_CARD_ID) this.releaseRootNaturally(owner, outcome);
@@ -2380,9 +2375,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       if (halt.trigger === 'publication_failure') throw halt.failure ?? halt.interruption;
       return { kind: 'taken_over', halt };
     }
-    const afterPublicationHalt = this.haltFor(owner);
-    if (afterPublicationHalt) return { kind: 'taken_over', halt: afterPublicationHalt };
-    this.requireOwnerAuthority(owner);
     owner.cachedStatus = 'stopped';
     const relationship = owner.parentRelationship;
     if (!relationship) return { kind: 'completed' };
@@ -2426,7 +2418,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       this.behavior.actorStore.activateStopped(PROJECT_CARD_ID),
     );
     if (!running) return null;
-    if (this.haltFor(replacement)) return null;
     this.ownershipTransition(true, () => {
       this.requireOwnerAuthority(replacement);
       replacement.phase = 'active';
