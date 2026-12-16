@@ -191,7 +191,7 @@ export abstract class BaseActor {
           continue;
         }
 
-        if (this.#stopAfterCurrentTask && this.#task === null && this.#nextEvent === undefined) {
+        if (this.#stopAfterCurrentTask && this.#task === null) {
           return;
         }
 
@@ -211,8 +211,6 @@ export abstract class BaseActor {
 
         const task = this.#task;
         const result = await task.promise;
-        if (this.#task !== task)
-          throw new InternalActorError('Actor task slot changed before callback delivery');
         this.#task = null;
 
         if (result.ok) task.onDone(result.result);
