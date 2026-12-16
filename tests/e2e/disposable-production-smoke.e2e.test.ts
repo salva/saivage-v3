@@ -940,7 +940,7 @@ describe('disposable production-composition smoke', () => {
           success: true,
         });
         expect(
-          (await analystChat(app, `Create its leaf.\n${'X'.repeat(3_338)}`, 1)).toolInvocations[0]
+          (await analystChat(app, `Create its leaf.\n${'X'.repeat(2_862)}`, 1)).toolInvocations[0]
             .result,
         ).toMatchObject({ success: true });
         const queued = await analystChat(app, 'Urgently notify the inactive leaf.', 2);
