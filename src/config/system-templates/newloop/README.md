@@ -29,10 +29,10 @@ and [prompt handling](../../../../docs/architecture/prompts.md).
   does not complete the parent. Current `status.md` and necessary work products
   retain decisions, evidence and the full remainder, without a new record family.
 - Meaningful returns distinguish execution mistakes, plan gaps, design faults
-  and requirement decisions. Correction changes the failing premise at its owner,
-  preserving useful work and evidence; a failed tactic is not automatic objective
-  failure. Real unavailable authority/input and conclusive failure remain honest
-  terminal boundaries. Uncertain effects and provider refusals never justify
+  and requirement decisions. The responsible owner can resume a sound approach
+  when, for example, a missing input becomes available. A failed tactic does not
+  establish objective failure. Missing authority or input can still block progress,
+  and conclusive failure remains failure. Uncertain effects and provider refusals never justify
   replay or circumvention.
 - Planner, Executor and Reviewer relate intent to analysis/design, intent/design
   to planned work, design/plan to actual output, and useful delivery back to the

@@ -257,6 +257,34 @@ Rollback needs a separately authorized matching complete-state/release decision.
 
 ## Selected configuration and prompts
 
+**Retiring temporary Planner or interruption workarounds.** A release changes
+the bundled guidance and the way the runtime presents historical interruptions.
+It does not replace installed prompt overrides or a separately provisioned
+skill. Neither existing-config `init` nor Run performs that upgrade.
+
+1. With separate authorization for reconciliation, stop the exact service and
+   establish [offline exclusion](./deployment.md#offline-exclusion-and-complete-backups).
+   Compare the selected materialized and custom Planner, Executor and Analyst
+   roles, process hosts and included fragments with the matching release and
+   profile. Compare any separately provisioned
+   [Analyst recovery skill](../guides/configuration.md#optional-analyst-recovery-skill)
+   as well.
+2. Check what each workaround protects. For example, a temporary ban on reading
+   an interrupted checkout may be redundant where authorized verification is
+   available and unsafe writes still wait for settlement. A specific access
+   restriction or unresolved writer is a different matter. Retire only clauses
+   whose purpose the effective replacement already covers. Preserve unrelated
+   customization, binding decisions and safeguards. Check still-effective task
+   directions with their owners; a release does not amend accepted briefs.
+3. Verify the selected composition offline, including role, task, handoff,
+   tool grants and recovery guidance, before separately authorized adoption
+   in a fresh process. Do not rewrite retained conversations or summaries.
+
+This wording change alone needs no durable conversion. For source rollback,
+revert the coordinated prompt and presentation changes, fixtures and docs
+together and rebuild. That does not restore installed inputs, change historical
+summaries or undo project effects. The release-wide checks below still apply.
+
 The [show-once directive](../architecture/prompts.md#show-once-text) belongs to
 selected prompt files, not YAML. No shipped prompt opts in. A changed template
 affects fresh renders, not marks on recorded occurrences. Check both the selected

@@ -1538,9 +1538,9 @@ supports on matching relevant inputs and criteria. Material doubt or contrary
 evidence calls for investigation, not assumed credit.
 
 The default Planner directs work through the responsible immediate child rather
-than running builds or tests. Direction identifies the current combined input,
-actual changes, affected interactions, applicable evidence and open criteria,
-including outstanding full checks, required fresh runs and independent decisions.
+than running builds or tests. Direction supplements the accepted brief with
+what matters for this activation, such as changed inputs, affected interactions,
+applicable evidence and outstanding checks or independent decisions.
 Planner guidance also ties added checks, proofs and approvals in child briefs
 and activation directions to actual
 requirements, authority boundaries, concrete effects or evidenced, proportionate
@@ -1553,30 +1553,31 @@ another owner's requirements, concrete risk controls, required evidence or
 independent acceptance.
 This additional guidance is specific to that Planner, not a runtime gate.
 
-In the source `classic` and `classic-typed` shared Planner roles, the project
+Across the six bundled Planner roles, the project
 Planner owns ordinary whole-project technical, architectural, sequencing and
 tradeoff decisions. Apparent tension in directions calls for judgment about actual
 owner intent, accepted objectives, benefit, cost, impact, reversibility, materiality
 and binding constraints. A material change to the objective or explicit binding
 acceptance, or a genuinely external decision, instead calls for a focused owner
-choice with a recommendation; unaffected authorized work can continue. The goal
+choice with any useful recommendation; safe authorized work can continue. The goal
 Planner owns local decomposition and repair within its accepted brief, returning
 genuinely cross-scope remedies or needed requirement decisions to its parent with
 evidence, impact and the decision needed while retaining independent obligations.
 
-At child return or recovery these two roles diagnose causes using useful available
-original evidence and known effects, then assess remedies against the brief and
-authority. They can replan, choose a genuinely different in-scope approach or
-delegate correction to the responsible owner, followed by required acceptance.
-A changed tactic under unchanged requirements needs no new brief; a locally absent
+At child return or recovery the Planner judges whether FAILED or BLOCKED
+warrants stopping. It compares the work, failure evidence and known effects
+with the accepted brief, criteria, direction and upstream objectives. It can
+remove unjustified agent-added restrictions within its authority, retain a
+sound plan, change tactics or delegate correction to the responsible owner.
+A different in-scope tactic alone needs no new brief, goal or approval; a locally absent
 tool is not necessarily a missing remedy when authorized delegation provides it.
 One failed tactic or blocked child alone is not a project blocker. Genuine missing
 input, decision, authority or capability, or safely evidenced absence of an
 admissible path, can warrant an honest blocker; alternatives are considered
 proportionately, without an exhaustive-search requirement or forced success.
 These are role instructions, not additional grants, independent self-approval or
-a guarantee of model behavior. The other profiles are not claimed to have this
-clarification, and source changes alone do not update installed prompts.
+a guarantee of model behavior. Each profile retains its own workflow and review
+requirements. Source changes alone do not update installed prompts.
 
 Executor's versioned-work guidance favors meaningful source, small faithful
 fixtures/goldens, pinned deterministic generators and concise reproducible research
@@ -1608,8 +1609,25 @@ The Executor enforces actual timeouts, batch bounds and cumulative limits.
 launcher, arguments and relevant environment unchanged, established limit
 behavior and confirmation of the actual invocation can suffice. Terminal
 process status and output together distinguish passes, failures, partial or
-unreached cases and unknowns. Uncertain effects permit no probe or replay;
-uncertain Saivage-owned durable publication is fatal before any follow-up.
+unreached cases and unknowns.
+
+With or without a recovery notice, an interrupted project call with no recorded
+result proves neither success nor absence of effects. The bundled roles use
+applicable current evidence, including authorized inspection of the affected
+target itself when useful. They can establish what is complete without knowing
+which call did it. Phase entry, a commit, process settlement or a partial view
+alone does not verify delivery. The Planner uses selected readers and coordinates
+through immediate children; the Executor verifies actual delivery within its
+assignment. A safe fresh attempt at remaining authorized work is not replay.
+
+Observation grants no ownership, mutation or cleanup. A possible live writer,
+uncertain release, conflicting evidence, access denial or risk of duplicating
+a non-repeatable effect can prevent an action and the claims that depend on it.
+Safe work can continue while failed checks, uncertainty, attribution limits and
+the precise missing prerequisite and known owner remain explicit. A project
+tool result with `outcome_unknown:true` is not the fatal signal for uncertain
+Saivage-owned durable publication. The latter stops the affected owner or
+process before **any** follow-up, including reads, reporting, cleanup or release.
 
 Where supported, the default Executor guidance favors concise command reports
 with totals, failures and exact locations of retained evidence. This preference
@@ -1642,7 +1660,7 @@ and integration; child milestones do not waive larger briefs, and activation
 direction cannot edit child requirements. At child return/recovery,
 Planner diagnoses concrete work, errors and known effects against the accepted brief,
 actual direction and responsible owner, rather than propagate FAILED/BLOCKED labels
-as the parent verdict. A changed tactic must change the failing premise; a narrower
+as the parent verdict. A narrower
 acceptance boundary requires actual brief-owner adoption through supported operations,
 with the full parent remainder preserved. Actual authorized admission can fulfill
 the same preparation-only wait, never a distinct unresolved approval or accepted
@@ -1698,13 +1716,13 @@ One node task permits at most 16 corrective re-arms counted jointly across plain
 
 After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, an eligible entry and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
 
-In the default `classic-typed` profile, an ordinary failed or inconclusive step by the Planner or a child calls for reassessing the requirement it served. The Planner distinguishes established effects, material unknowns and unmet acceptance. If the requirement is met, work can move to the next obligation or node handoff. Otherwise, while that requirement remains selected, the Planner takes the simplest useful authorized step available before switching to unrelated work. It can resolve a fact that affects the next safe action or acceptance through a permitted source or responsible owner, or advance the same requirement independently of that fact. Neither route requires trying the other first. This guidance, including independent continuation, excludes safety- or provider-refused work.
+In the default `classic-typed` profile, an ordinary failed or inconclusive step by the Planner or a child calls for reassessing the requirement it served. Each still-active ancestor assesses its own obligations. The Planner keeps pursuing unmet requirements, not necessarily the failed method. It can investigate, arrange a prerequisite, delegate, adapt or resequence. Other work can go first without an intervening action on the failed step and without discharging the original gap. Safety and provider refusals follow their separate policy.
 
-The current node determines how to act. Project `assess-completion` returns actionable work to `plan` via `replan` rather than dispatching it. Where dispatch is permitted, the Planner routes needed child work through the responsible immediate child. Supplying an available input, arranging a prerequisite, resequencing or correcting activation direction alone may suffice. Reopening alone is not a correction. For FAILED work, the guidance calls for materially new diagnosis, input, correction or a justified different approach; this is not a runtime admission condition.
+The current node determines how to act. Project `assess-completion` returns actionable work to `plan` via `replan` rather than dispatching it. Where dispatch is permitted, the Planner routes needed child work through the responsible immediate child. For FAILED or BLOCKED work, it identifies why progress is now plausible. New evidence, corrected direction, available inputs or a cleared transient obstacle can suffice without changing a sound approach. Reopening alone cannot. This judgment is not a runtime admission condition.
 
-When the brief actually misassigns or omits required in-scope work, the authorized parent accepts an amendment using permitted `write` or `edit` on the same inactive child's current `brief.md` URL before separate activation, with admitted reopening first for DONE or FAILED. A known accepted brief with ordinary propagation failure is not proof of CHANGED or of no other effects; outcome-unknown Saivage publication is fatal without follow-up in the affected process. Activation follows the configured entry (for example, `red` for shipped `classic-typed` code), not a historical phase, and neither reopening nor corrected direction bypasses current record, result or acceptance gates.
+When the brief actually misassigns or omits required in-scope work, the authorized parent accepts an amendment using permitted `write` or `edit` on the same inactive child's current `brief.md` URL before separate activation, with admitted reopening first for DONE or FAILED. `written:true` with `propagation:{ok:false,partial:true,error}` establishes acceptance and failed propagation, not CHANGED, a particular next entry or absence of other effects. The Planner can inspect the current card and record as needed and proceed under ordinary admission without repeating the accepted write. Activation follows the configured entry (for example, `red` for shipped `classic-typed` code), not a historical phase, and neither reopening nor corrected direction bypasses current record, result or acceptance gates.
 
-Under that default guidance, each still-active ancestor assesses its own obligations rather than inheriting a child's terminal status. An uncertain external or native effect is not an ordinary missing fact. The operation and its resources remain untouched. Further work requires an unaffected context, with both inputs and effects authorized and independent of that operation.
+An edit rejection ends that invocation. A missing or ambiguous match can lead to a freshly scoped authorized edit based on sufficient current context, not automatic widening, switching sources to evade refusal, overwriting conflicts or bypassing denial. Unchanged content does not meet an update requirement.
 
 While waiting or blocked on an item, the Planner can advance independent work without discharging that item. If no useful authorized route remains for it, `status.md` and the node's result handoff identify the exact gap, evidence, impact, what would let work resume and who can supply it. Unknown ownership stays explicit. The Planner updates `status.md` and calls `emit_result` for the whole node: `blocked` requires a necessary missing external input, authority, capability or decision and no admissible progress at that node; `failed` denotes conclusive failure under the generated contract. This guidance adds no lifecycle gate, cross-scope control or recovery guarantee.
 
@@ -1716,6 +1734,13 @@ For a designated recipient, selected notices precede the correction for a malfor
 
 The optional [Analyst recovery procedure](../runbook/analyst-recovery.md) uses this
 unchanged names-only catalog through [explicit manual provisioning](../guides/configuration.md#optional-analyst-recovery-skill).
+The bundled Analyst lists skills with `skill({})` and loads
+`analyst-runtime-recovery` if listed when an ambiguous failure, interruption
+or unusual recovery needs guidance not already available. Ordinary action
+does not depend on lookup or availability. The Analyst uses current help and
+linked attempt diagnostics, can make supported already-authorized corrections,
+and does not take over delivery or patch the harness. Run, Resume, reopening
+and restart have distinct admissions; launch is not completion.
 Enabling skills or updating a release supplies neither catalog content nor revised
 materialized role overrides. Skill results have ordinary conversation lifetime,
 not permanent protection or automatic reload after compaction.
@@ -3650,6 +3675,12 @@ Operator and live Analyst results retain full public guidance without spans.
 
 Recognizing `model_recovered` as settlement requires the exact canonical notice, including `MODEL_RECOVERY_NOTICE_TEXT`. Primary composition renders the newest notice from the uncovered rows or the inherited `latestRecovery` slot as a synthetic system warning. Refine receives the same warning and source ID when the selected notice is newly covered, not on every fold that inherits the slot. The warning describes an earlier interruption and uncertain effects, not necessarily the immediately preceding activation. A later normal completion does not clear it.
 
+The projected warning neither settles project effects nor grants authority.
+It points to applicable current evidence, including permitted inspection of
+the affected target, rather than replay. Later evidence can establish completion
+even while the warning remains. The canonical notice and retained facts do not
+change.
+
 An uncovered `summarizer_only` or `evidence_only` bundle remains primary-visible; only successful compaction over a validated atomic source prefix may omit it, and an unmatched call is never coverable.
 OpenAI Responses private/visible rows and tool call/result pairs remain atomic units in canonical composition and compaction. Protocol-owned candidate replay may omit encrypted reasoning items within a selected bundle; it never splits its canonical pairing or duplicates its marked visible mate.
 
@@ -5208,8 +5239,10 @@ into a project-designated accepted line or other versioned destination required
 by the assignment. That includes a report whose versioned delivery was expressly
 required. The accepted review and handoff identify the approved work, its
 destination and the exact applicable evidence. A rejected
-candidate returns for correction, not incorporation. The returning Planner can
-commission a direct `ops` child only for an outstanding, authorized operation.
+candidate returns for correction, not incorporation. Only the returning goal
+uses its own intermediate judgment to commission a direct `ops` child for
+outstanding authorized incorporation. Its parent pursues unfinished delivery
+through that goal, not a sibling writer.
 The writer needs the usable approved work, the intended destination, the expected
 base and a current authorized turn through settlement, with effective exclusion
 or an expected-base condition that protects the actual write. A prior verdict
@@ -5223,7 +5256,9 @@ exact approved work; a successful command alone does not establish that effect.
 Applicable earlier judgments can be reused. A missing safe operation or required
 evidence can block delivery. An outstanding or uncertain attempt does not
 authorize a successor or replay, and does not give the Planner usable evidence
-for dispatching a consumer of the incorporated work. Already incorporated
+for dispatching a consumer of the incorporated work. Authorized verification
+can inspect the destination itself; observed inclusion does not prove writer
+release. Already incorporated
 work, including a containing goal with no remaining delta, needs assessment of
 the combined result, not a second write. Nonversioned delivery and non-code
 results without an incorporation obligation are judged on their usable output
@@ -5308,7 +5343,9 @@ brief/gates; complete-scope terminal criteria and independent review remain bind
 Native source correction follows its own verification contract, not product status
 or subtree completion. These are instructions, not deterministic loop prevention.
 
-Across all shipped profiles, Planner inspects existing immediate children and selects an owner by its accepted obligations and completion criteria, not its title alone. Reuse or reopen for unfinished original obligations, corrections/regressions and cross-cutting tests needed to establish that assignment; a genuinely broad owner can retain its in-scope follow-ups. Familiarity with files, useful context or previous reviews alone does not extend scope. Give a materially different bounded deliverable a properly scoped new task under the responsible parent; touching the same files is not duplication. Route work outside the current parent's scope to its responsible parent through ordinary outcomes/directions, without grandchild administration or a new approval gate. Carry forward applicable findings and artifacts as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This clarifies instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
+Across all shipped profiles, the Planner accounts for every immediate child before creation, using current evidence and inspecting missing details as needed. This does not require rereading every body. Accepted obligations and completion criteria determine ownership, not titles, familiar files or prior reviews. Unfinished original obligations, corrections, regressions and tests needed to establish an assignment stay with its owner. A materially different deliverable merits a properly scoped task even if it touches the same files. Work outside the current parent's scope returns to its responsible parent through ordinary outcomes or directions, without grandchild administration or a new approval gate.
+
+Applicable findings and artifacts carry forward as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This is instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
 Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
 `edit_card` is for genuine immediate-child title corrections, not reopening. It cannot change the brief, parent or type, request a status or activate the child. A real correction on BLOCKED or FAILED incidentally publishes CHANGED before the title update; CHANGED can stand even if that update never completes.
 An owning Planner with the configured card-scoped `reopen_card` capability may reopen only its exact DONE or FAILED immediate child through `reopen_card({card_id:"<id>"})`; success changes only that child to CHANGED, after which explicit activation supplies the corrective direction under separate ordinary admission.
@@ -5317,15 +5354,19 @@ The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: wh
 
 All shipped templates use one shared Planner instruction per template for `project` and `goal`, interpreted against the frozen card-type context supplied at invocation. At `project`, Planner owns the coherent strategy for carrying the owner's complete objective to evidenced acceptance: it maintains coverage, assumptions, risks, dependencies, integration, progress, remaining work, and acceptance evidence through the existing `brief.md` and `status.md` records. The owner's outcome and acceptance remain stable unless the owner changes them. At `goal`, Planner owns local decomposition, ordering, coordination, and repair within the delegated outcome and reports evidence and genuinely cross-scope implications upward; routine local choices do not require root approval.
 
-Goals may add planning value for uncertain or evolving work, several coordinated deliverables, or decisions that should remain outside root context, including serial workstreams; independent review and parallelism are benefits rather than admission requirements. A bounded defect with implementation and regression coverage can remain one terminal assignment, and a small project or isolated bounded crosscutting assignment may use direct root leaves. Planner direct work remains coordination, investigation/evidence assessment, and permitted record work rather than Executor implementation, build, or test work.
+Goals may add planning value for uncertain or evolving work, several coordinated deliverables, or decisions that should remain outside root context, including serial workstreams; independent review and parallelism are benefits rather than admission requirements. A bounded defect with implementation and regression coverage can remain one terminal assignment, and a small project or isolated bounded crosscutting assignment may use direct root leaves. Even with workspace tools, the Planner's role is coordination, investigation through selected readers, evidence assessment and permitted record work. Delivery edits, commands, builds and tests belong to executing children.
 
 With an explicit rationale, Planner may use its existing `cancel_card` tool for an abandoned, superseded, or unproductive direct-child approach only when that makes the work obsolete or explicitly rejected and current tool and lifecycle admission permits cancellation; cancellation is not scheduling deferral. Cancellation is terminal and cannot be reopened. It does not supply missing work products, review or acceptance and cannot hide failed tests or unfinished obligations.
 
-Planner reflects purposefully when child results, review findings, blockers, or meaningful new evidence arrive: it treats findings as evidence rather than blindly adopting a suggested remedy, retains sound direction and useful evidence, changes tactics or strategy only when facts warrant it, and never replans ceremonially or claims completion against uncovered acceptance. It distinguishes research delivery, implementation, evidence promotion, and project acceptance, compares specification requirements with card- or agent-introduced sequencing, and removes unnecessary local sequencing without lowering acceptance, erasing gaps, or discarding genuine dependencies. Exhaustive obligations remain in planning records and delegated outstanding work; all-goal signoff or exclusion decisions do not block unrelated scoped implementation absent a real dependency. A failed local tactic is not automatically a disproved strategy. A substantively different, evidenced path to the unchanged outcome may use a different goal; autonomous relabeling or cloning of failed work is not that path. By default, for ordinary in-scope correction, the owning Planner reopens the same DONE direct child and activates it with concrete corrective direction; a FAILED-child retry requires material new diagnosis, input, correction, or a justified different route stated in existing status or explicit activation direction.
+The Planner assesses findings separately from proposed remedies and considers simpler alternatives at real design decisions, even after approval. It corrects its own planning and citation errors and routes delivery repairs through responsible children. Applicable independent judgment concerns the stable combined repair, not each intermediate edit. Research delivery, implementation, evidence promotion and project acceptance remain distinct. The Planner can remove unnecessary agent-added sequencing without lowering acceptance, losing exhaustive obligations or discarding genuine dependencies. Unrelated scoped implementation need not wait for all-goal signoff.
+
+A failed tactic does not disprove the strategy. A different goal needs evidence of a substantively different useful path to the unchanged outcome, not relabelled failure. For ordinary in-scope correction of DONE work the owning Planner normally reopens the same immediate child and separately activates it with corrective direction. Another attempt after FAILED or BLOCKED needs a reason it can now help, not necessarily a redesign. STOPPED is interruption, not evidence that the tactic failed.
 
 An explicit operator override of the reuse/anti-cloning policy under the shared scoped-override rule may instead request supported cancellation and fresh replacement with the same intended assignment, without invented novelty. Refusal-driven recreation under the refusal policy needs no separate operator override. There is no atomic recreation, history transfer or inherited acceptance: the replacement has a new identity, cancellation does not delete or erase the old card, and useful work, failed checks, review findings, refusal facts and accepted records retain their true applicability while unresolved obligations remain outstanding. Ordinary caller-specific tool and lifecycle limits, including terminal cancellation, still apply.
 
-Root reactivates an actionable BLOCKED goal or reopens its own DONE/FAILED goal so that goal's Planner can repair its children; root has no grandchild reopening authority. Planner exhausts reasonable in-scope tools and strategies before blocking. Real owner decisions, unavailable resources or configured capabilities, and materially exhausted strategies are escalated; ordinary correction and routine engineering judgment are not. Existing tool admission remains authoritative; Planner cannot reparent. Planning records and available evidence inform when the Planner explicitly selects an eligible immediate child. Neither sibling order nor another card's status alone starts that child or proves that usable inputs are available. Where work needs actual delivery, the Planner still needs the applicable completion, export, review or incorporation evidence before dispatching the consumer. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
+Root can reactivate an actionable BLOCKED goal or reopen and separately activate its own DONE/FAILED goal so that goal's Planner can repair its children. Root cannot reopen grandchildren or reparent cards. The Planner considers reasonable in-scope alternatives without having to try every tool or prove that a remedy will succeed. It escalates a necessary external decision or unavailable input, authority or capability, not incidental tension or routine engineering judgment. A gap holds up dependent work; `blocked` requires no admissible progress at the planning node.
+
+Planning records and available evidence inform when the Planner explicitly selects an eligible immediate child. Neither sibling order nor another card's status alone starts that child or proves that usable inputs are available. Where work needs actual delivery, the Planner still needs the applicable completion, export, review or incorporation evidence before dispatching the consumer. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
 
 Planner and Executor author current `status.md` as a synthesis against the accepted brief, not a diary or prepended continuation inventory. Conversation is the work history: its timeline must not be relocated into a separate log/history record or document; actual deliverables and necessary primary evidence remain permitted work products and records. Status distinguishes actual delivery from proposals/in-progress work, acceptance from still-unaccepted work, and names remaining obligations and next scoped actions. Superseded current sections are consolidated while actionable scope, material decisions/blockers/uncertainty, partial or failed validation qualifications and evidence applicability remain explicit. In `classic-typed`, identities and provenance identify the candidate or release, relevant tests, fixtures, oracle, scope, results and limits as they bear on the decision, retaining useful accurate references without reconstructing chronology or requiring every old capture. Other profiles retain their existing identity wording. Preserve current resource ownership, unresolved effects and applicable cumulative accounting when needed for current conclusions or safe continuation; consolidation neither confirms release/cleanup nor restarts an accounting period. A passing check on another input does not resolve a prior gap. Existing work products and retained accepted record history supply detail through precise references; references must not hide outstanding work or load-bearing qualifications. This guidance imposes no fixed headings, length quota, new artifact-per-action requirement or acceptance gate, and a summary cannot replace substantive required deliverables. A genuinely complete status still states delivery/acceptance and supporting evidence. See the single [illustrative before/after example](../architecture/prompts.md#illustrative-status-consolidation). No historical content, permissions, record mechanics or retention rules change; Reviewer independently evaluates evidence and writes its own review, not status.
 
@@ -5367,11 +5408,15 @@ On both paths the bundled `classic-typed` shared recovery transition calls for u
 
 The prepared project and goal `recover` tasks own the priority decision on both paths. For work that remains a priority, the Planner considers what the responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis. If a prerequisite is missing, the Planner identifies the next authorized step to obtain or supply it and who can take that step for this assignment. Under the shared Planner guidance, a decision outside the Planner's authority goes to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved. Authorized independent work can continue without discharging the assignment.
 
-The bundled `classic-typed` shared Planner role covers ordinary follow-through even without an interruption. A failed step alone does not change the selected priority. When choosing among actionable items, the Planner favors resuming unfinished work through its existing responsible direct child over starting new work of comparable priority. Findings and artifacts that still apply carry forward as evidence, not inherited acceptance. If priorities change or other work should go first, the concrete reason is made clear in ordinary planning. These are instructions in the bundled prompts, not runtime ordering or dispatch rules or guarantees about installed prompts. Existing node and tool admission still apply.
+The bundled `classic-typed` shared Planner role covers ordinary follow-through even without an interruption. It favors resuming actionable unfinished work through its existing responsible child over starting new work of comparable priority. The Planner makes material priority changes clear in ordinary planning, without justifying every move. This preference imposes no runtime order or dispatch rule and makes no guarantee about installed prompts. Existing node and tool admission still apply.
+
+In `classic` and `classic-git`, a `test` child uses `execute`. Unfinished independent assessment stays separate from authorized repair. Neither the typed test handback for another owner's correction or reassignment nor the `diagnose` → `verify` route applies. In typed test workflows, the configured re-entry, retry limits, owner handbacks and verification gates still govern.
 
 Classic goal plan likewise coordinates remaining work against current evidence before direct completion or review; child count alone does not choose the outcome. Project plan/recover instead request assessment or review before closure. Classic execute satisfies the scoped brief with relevant verification and evidence, permitting a justified no-change result rather than manufactured edits. The typed code refactor handoff carries accepted green or already-green evidence into the existing conditional verification policy; it imposes no unconditional rerun. Correction guidance repairs the diagnosed result or required-record violations using the supplied remaining attempts, without automatically repeating otherwise valid delivery.
 
-In the classic/classic-typed/paad-typed/classic-git/newloop family, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective. Assessment updates `status.md` (`continue/updated`) with actual fulfillment/acceptance, evidence and applicability, meaningful authorized work remaining and the next scope or precise blocker. It neither implements nor activates children. Once reconciled, open beta or explicit post-beta obligations call for submitting `replan`, not further readiness edits or another review merely to return remaining work to planning. In `classic`, `paad-typed`, `classic-git` and `newloop`, assessment calls for `admit_review` when the objective appears fulfilled but necessary independent acceptance is absent or no longer applicable; the bundled `classic-typed` decision is described below. Legitimate direct-evidence completion remains available, never as a bypass of required review or outstanding findings. A fulfilled finite objective with no continuing obligation can finish; ambiguous continuing scope requiring an owner decision yields BLOCKED with that exact decision and known accomplishments, not invented goals or endless cycling. This is a configured assessment responsibility, not a deterministic product-quality guarantee. Newloop2 instead uses the separate objective-assessment and current final debt contract below.
+In the classic/classic-typed/paad-typed/classic-git/newloop family, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective. Assessment updates `status.md` (`continue/updated`) with actual fulfillment/acceptance, evidence and applicability, meaningful authorized work remaining and the next scope or precise blocker. It neither implements nor activates children. Once reconciled, open beta or explicit post-beta obligations call for submitting `replan`, not further readiness edits or another review merely to return remaining work to planning.
+
+In `classic`, `paad-typed`, `classic-git` and `newloop`, assessment calls for `admit_review` when the objective appears fulfilled but necessary independent acceptance is absent or no longer applicable; the bundled `classic-typed` decision is described below. Legitimate direct-evidence completion remains available, never as a bypass of required review or outstanding findings. A fulfilled finite objective with no continuing obligation can finish. If a material conflict or unclear continuing scope needs an owner decision and prevents further admissible progress, the Planner returns BLOCKED with that exact decision and known accomplishments rather than inventing goals or cycling indefinitely. Incidental tension alone does not block useful work. This is a configured assessment responsibility, not a deterministic product-quality guarantee. Newloop2 instead uses the separate objective-assessment and current final debt contract above.
 
 `complete_reviewed` requires applicable review accepted in this activation and promotes the real Reviewer's executor/node/outcome/summary through `latest_node: review`, while terminal exports come from assessment's accepted Planner `status.md`, citing the immutable review. Reviewer alone authors/accepts `review.md`; no verdict is copied or reaccepted by Planner. Direct/blocked/failed assessment results remain Planner-attributed. Changed work/input needs replanning or fresh review. Historical review cannot supply latest-node promotion after STOPPED re-entry; urgent interruption still enters `recover`, not the removed project handler.
 

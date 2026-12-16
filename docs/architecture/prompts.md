@@ -81,7 +81,10 @@ conversation. `NodeExecution` owns acceptance independently of prompt execution.
 
 Analyst's always-prepared host owns ordinary authorized action, common Run/Resume
 distinctions, essential uncertainty boundaries and the trigger to list/load the
-optional `analyst-runtime-recovery` skill. Bound session/control help owns exact
+optional `analyst-runtime-recovery` skill. An ambiguous failure, interruption
+or unusual recovery triggers `skill({})` and loading the listed skill only
+when guidance is missing. Ordinary action does not require discovery or
+repeated lookup. Bound session/control help owns exact
 navigation and refusal contracts. The [recovery procedure](../runbook/analyst-recovery.md)
 owns infrequent decision detail; its [manual catalog recipe](../guides/configuration.md#optional-analyst-recovery-skill)
 does not promise default availability. Missing catalogs leave essential role/tool
@@ -95,7 +98,9 @@ For a model-backed Analyst submission, `AnalystSession` prepares the bounded
 role gives explicit targets priority and uses the newest submission's focus for
 references like “here”. A card omitted from the tree may need an exact `get_card`
 read, not clarification. `list_cards` and `get_tree` answer different questions
-about filtered matches and branches. A genuinely ambiguous target calls for one
+about filtered matches and branches. Across the shipped roles these tools
+are alternatives for missing facts, not a three-call sequence.
+A genuinely ambiguous target calls for one
 question without a tool call.
 
 The current submission’s tool definitions determine which tools are available.
@@ -545,11 +550,16 @@ and the projector moves even an uncovered warning ahead of ordinary messages.
 Refine receives the warning as historical source when newly covered, not as a
 task to investigate. An unchanged inherited notice is not sent again on each fold.
 
-Neither B's completion nor the warning settles A's external or domain effects.
-Only independently permitted, unaffected current card, record and tool facts
-can inform separately authorized work. The notice grants no inspection, probe,
-readback, retry or replay of uncertain effects. Uncertain Saivage publication
-is fatal before any follow-up, including inspection, reporting or cleanup.
+Suppose A was delivering two reviewed changes to one checkout. Neither B's
+completion alone nor the warning tells C what landed. Evidence from B or an
+authorized read of that same checkout may establish that the first change is
+present and the second is missing. With writer settlement and current authority
+established, only the second may still need delivery. C need not attribute the
+first change to A. The warning grants no authority and calls for no replay.
+If a later interruption supersedes A's inherited notice, refine identifies A
+as historical source, not a new task or proof that its effects remain unknown.
+Uncertain Saivage-owned durable publication is instead fatal before any
+follow-up in the affected process, including inspection, reporting or cleanup.
 
 The projector uses request-only copies for primary `resolve_workspace_url` calls
 and projects resolver arguments separately for refine. Both paths check settled
@@ -777,9 +787,8 @@ broader or exhaustive requirements. Reusing evidence does not confer approval:
 neither Executor findings, author checks, child DONE nor an old verdict
 supplies a required first or fresh Reviewer decision.
 
-For `classic` and `classic-typed`, the separate physical
-`agents/_shared/planner.md` hosts share strategy guidance for both project
-and goal nodes. The project Planner decides ordinary whole-project technical and
+Each shipped profile prepares its own `agents/_shared/planner.md` for both
+project and goal nodes. The project Planner decides ordinary whole-project technical and
 architectural approaches, sequencing and tradeoffs, weighing intent, impact,
 reversibility, materiality and binding constraints. Material objective or explicit
 binding acceptance changes and genuinely external choices remain owner decisions.
@@ -789,27 +798,45 @@ independent work and required acceptance: diagnosis uses available original
 evidence and known effects, and an in-scope response can replan, choose an
 alternative or delegate correction. A failed tactic, blocked child or locally
 absent tool is not by itself a whole-project blocker; actual missing authority,
-input, decision or capability and safely evidenced lack of an admissible path
-remain honest grounds for blocking.
+input, decision or capability that prevents further admissible progress can
+justify blocking. The Planner resolves incidental tensions within scope and
+considers reasonable alternatives without proving every possible route futile.
 
 In `classic-typed`, status evidence identifies the candidate or release, tests,
 fixtures, oracle, scope, results and limits as they bear on the decision, without
 requiring every old capture or a reconstructed chronology. `classic` retains its
 existing exact-identity wording. The common method is composed with each profile's
 actual node, generated result contract and selected tools; these compositions
-are not identical. Saivage durable publication uncertainty remains
-fatal before any follow-up in the affected owner/process, including reporting,
-inspection or cleanup and lock or admission release. An uncertain external or
-native target is not probed, reconciled or retried; independent analysis or work
-requires an unaffected context, independent inputs and existing authority. A new
-clone or session does not establish independence. For a provider refusal, a brief
-check for evidently disallowed work precedes retrying the card to resume work and,
-if refused again, cancelling it and recreating the work from scratch under a new card. These instructions do not expand grants, weaken acceptance,
+are not identical. Workspace grants do not make delivery edits, commands,
+builds or tests Planner tasks. The Planner investigates through selected readers
+and coordinates through immediate children. The Executor verifies the assigned
+work. The Analyst can diagnose and make supported, already-authorized corrections,
+not take over delivery or patch the harness.
+
+With or without a notice, a missing project result proves neither success nor
+absence of effects. Applicable evidence may suffice; permitted inspection can
+include the affected target. Neither a commit, phase entry, process settlement
+nor a partial view alone establishes delivery. The roles preserve failed checks,
+attribution limits and remaining uncertainty while crediting verified work.
+Only the remaining authorized work needs action, which can include a safe
+fresh attempt rather than replay. Interruption alone requires no clone,
+new approval or extra review.
+
+Observation grants no ownership, mutation or cleanup. In `classic-git`, the
+commissioned checkout, original history and native correction rules still
+govern; reading a ref does not authorize adopting it. A possible live writer,
+uncertain release, conflicting facts, access denial or non-repeatable effect
+can make an action unsafe. That action and dependent claims wait, not all safe
+work. Saivage durable publication uncertainty remains fatal before any
+follow-up in the affected owner/process, including reporting, inspection,
+cleanup and lock or admission release.
+
+For a provider refusal, a brief check rules out pursuing evidently disallowed
+work. Otherwise the Planner retries the card to resume work and, if refused
+again, cancels it and recreates the work from scratch under a new card.
+These instructions do not expand grants, weaken acceptance,
 or authorize service or deployment actions. Existing primary and summary retention
-mechanics above are unchanged. The common strategy, authority, refusal and
-uncertainty guidance described here is shared by the pair, not a claim about the
-other profiles or an update to installed materialized or
-custom hosts; adoption remains separate.
+mechanics above are unchanged. Installed adoption remains separate.
 
 In bundled `classic-typed`, the Planner assesses a child's returned result
 against that child's assignment. Applicable evidence, including independent
@@ -880,18 +907,22 @@ Test diagnose is classification, not verify acceptance. On an exact stable candi
 with unchanged criteria, useful bounded independent investigation may finish before
 one consolidated owner handoff; no finding quota or expanded corpus is prescribed.
 Unsafe shared state, hangs, budget conflict or explicit owner return can curtail it.
-Node cleanup still contains direct commands at handoff. In `classic-typed`, a
-revision handoff preserves findings and the immutable review URL without choosing
-a child. The Planner assesses each finding, explains rejected remedies and fixes
+Node cleanup still contains direct commands at handoff. In `classic-typed`,
+`classic`, `classic-git`, `paad-typed` and `newloop`, a revision handoff
+preserves findings and the immutable review URL without prescribing a child
+for every defect. The Planner assesses each finding, explains rejected remedies and fixes
 its own planning or citation errors locally. It routes delegated repairs through
-responsible immediate children, sequencing shared-file edits. The final combined
-input needs applicable
-independent adjudication and all required gates, not automatic broad reruns at
-every intermediate edit or stale acceptance.
+responsible immediate children, grouping related findings where useful and
+sequencing shared-file edits. The stable combined repair needs independent
+adjudication of affected findings and all required gates. This does not imply
+automatic broad reruns at every intermediate edit or credit for stale acceptance.
 
 The four typed test nodes additionally describe existing truthful BLOCKED returns
 for another-owner assignment/correction, explicit reassignment or unavailable
-required input. These do not become generic blocking reasons for other nodes.
+required input. Typed test re-entry starts at `diagnose`; adequate passing
+coverage can proceed to `verify`. Neither this route nor the local handback
+exceptions apply to `classic` or `classic-git`, where `test` uses `execute`.
+Unfinished independent assessment is distinct from permission to repair.
 Planner waits for the actual activation result, not notification delivery. Cancelling
 an obsolete/rejected child approach is not a way to defer actionable work or conceal
 unfinished acceptance; CANCELLED cannot reopen or supply missing delivery evidence.
@@ -932,7 +963,8 @@ stored override state, enforcement bypass, retention change or behavioral guaran
 ### Simplicity within existing role decisions
 
 Shared engineering method asks whether an evidenced defect needs its proposed
-mechanism at all. Planner considers simpler alternatives; Executor distinguishes
+mechanism at all. Planner considers simpler alternatives at real design choices,
+even after approval, not as a fresh design exercise on every return. Executor distinguishes
 correctness/ownership/authentication from optional availability/diagnostics;
 Reviewer separates violated requirements from suggestions; Oversight may advise
 against evidenced complexity-sustaining cycles without gaining strategy authority.
@@ -955,10 +987,17 @@ the full parent remainder; proposed narrowing or activation direction cannot edi
 requirements. Typed independent-correction and owner-reassignment
 handbacks retain their node-owned conditions.
 
+Before creating work, the Planner accounts for all immediate children from
+current evidence, reading missing detail as needed rather than repeatedly
+opening every brief. Accepted obligations and criteria determine reuse, not
+titles or file overlap. The original owner keeps unfinished work; a distinct
+deliverable can merit its own assignment. A different goal needs a reasoned
+alternative route to the objective, not a new label for failed work.
+An in-scope change of tactic alone needs no new goal, brief or permission.
+
 For ordinary assignment and workflow mismatches, the default `classic-typed`
 Planner role distinguishes a wrong assignment from wrong activation direction.
-Neither its correction guidance nor its guidance on continuing independent work
-applies to safety- or provider-refused work.
+Safety and provider refusals follow the separate refusal policy.
 The Planner compares the child's actual return and applicable evidence with the accepted
 brief, direction, available inputs, selected workflow entry and known effects. When
 the brief is adequate and the mismatch is in the activation direction, correcting
@@ -969,11 +1008,12 @@ the parent's authority, the parent uses permitted `write` or `edit` on the same
 inactive immediate child's current `brief.md` URL to accept a consolidated
 amendment. For a DONE or FAILED child, the owning active Planner
 first needs an admitted `reopen_card` on that ownerless child. This selects
-CHANGED without dispatching or erasing history. For FAILED work, the guidance calls
-for materially new diagnosis, input, correction or a justified different approach;
-this is not a runtime admission condition. A BLOCKED child does not need
-reopening, but the guidance calls for a material change that makes its work
-actionable. The Planner decides when to activate a child based on usable inputs
+CHANGED without dispatching or erasing history. A BLOCKED child needs no reopen.
+For FAILED or BLOCKED work the Planner identifies why progress is now plausible.
+New evidence, corrected direction, available inputs or a cleared transient
+obstacle can suffice. Reopening alone cannot. This is judgment, not a runtime
+admission condition or a requirement to redesign sound work.
+The Planner decides when to activate a child based on usable inputs
 and applicable evidence; sibling order and declared card prerequisites do not
 control activation. Work that consumes another child's output still needs the
 actual output and any required review, export or incorporation evidence.
@@ -988,10 +1028,16 @@ The accepted brief and its lifecycle propagation are separate effects. Successfu
 propagation on BLOCKED changes the child to CHANGED. A result with `written:true`
 and `propagation:{ok:false,partial:true,error}` establishes acceptance and a
 propagation failure, not CHANGED, a particular entry, or the absence of other
-effects. Any further action rests on established state and ordinary admission;
+effects. The Planner can inspect the current card and record as needed without
+repeating the accepted write. Further action rests on established state and ordinary admission;
 otherwise the handback records the known effect, remaining uncertainty and needed
 owner action. Outcome-unknown Saivage publication is instead fatal before any
 follow-up in the affected process, including reporting or release.
+
+A rejected edit ends that invocation. A missing or ambiguous match can lead
+to a new authorized edit scoped from current context. That is not automatic
+widening, switching sources to evade refusal, overwriting conflicts or treating
+unchanged content as an update.
 
 `activate_card` is separately admitted and returns the child's actual outcome.
 The configured entry governs the new invocation: shipped `classic-typed` code
@@ -1032,18 +1078,12 @@ evidence, not a verdict on its ancestors.
 The question is what the step needed to accomplish or the check needed to
 establish. The Planner separates known effects and material unknowns from unmet
 acceptance. If the requirement is met, the next obligation or node handoff can
-follow. While an unmet requirement remains selected, the Planner takes the
-simplest useful authorized step available on it before switching to unrelated
-work. It can resolve an ordinary fact material to safe action or acceptance
-through a permitted source or responsible owner, or advance the same outcome
-without relying on that fact. Neither route depends on trying the other first.
-An immaterial unknown needs no inquiry. An uncertain external or native effect
-is not an ordinary missing fact: the operation and its resources stay untouched,
-and further work requires an unaffected context. Both inputs and effects must
-be authorized and independent of that operation.
+follow. Otherwise the Planner pursues the unmet requirement, not necessarily
+the failed method. It can investigate a material fact, arrange a prerequisite,
+delegate, adapt or resequence. Other work can go first without taking a token
+step on the original item. That does not resolve an unknown or discharge the
+original obligation.
 
-While waiting or blocked, useful independent work can continue within existing
-authority. It neither resolves the unknown nor discharges the original obligation.
 If no useful authorized path remains for that item, `status.md` and the node's
 result handoff describe the exact gap, evidence and impact, what input, decision,
 capability or authority would let work resume, and who can supply it. Unknown
@@ -1058,8 +1098,8 @@ deciding what goes next once it becomes actionable. At an ordinary sequencing
 decision, the bundled `classic-typed` shared Planner prompt favors returning
 actionable unfinished work to its existing responsible direct child over starting
 new work of comparable priority. Still-applicable findings and artifacts carry
-forward as evidence, not inherited acceptance. If other work should go first, the
-guidance calls for making the concrete reason clear in ordinary planning. This
+forward as evidence, not inherited acceptance. Material priority changes are
+explained in ordinary planning, not by justifying each move. This
 preference neither sets a runtime order nor dispatches work; existing node and
 tool admission still govern.
 
@@ -1185,7 +1225,7 @@ remains separate.
 In bundled `classic-typed`, the Planner and authorized Analyst keep the enduring
 outcome, scope, constraints, criteria and essential evidence in `brief.md`,
 without transcripts or generic procedure. The Planner's nonblank activation
-direction adds what matters for this run: changed inputs, interactions, remaining
+direction adds what matters for this run, such as changed inputs, interactions, remaining
 criteria, independent questions versus authorized repair, and checks still due.
 It supplements rather than repeats or amends the brief. Both the brief and
 direction can recur in primary requests and summary orientation.
@@ -1334,6 +1374,18 @@ outstanding; `objective-assessment` gives the root a whole-objective check, not
 a dispatch task. `resume-assess` uses current obligations and exact evidence,
 not a saved phase.
 
+Only the goal uses its own accepted `ready_to_incorporate` handoff to arrange
+outstanding reviewed incorporation through a direct `ops` child. Its parent
+pursues unfinished delivery through that goal, not a sibling writer. To activate
+a dependent consumer the parent needs the producing goal's terminal DONE and
+applicable `clear` export of `review.md`, including evidence of incorporation
+where required. An intact return or authoritative evidence already establishing
+the link suffices. For missing evidence, `get_card` identifies the current DONE
+selection and ordinary version, `list_card_versions` and `diff_card_versions`
+trace the terminal result and export on that selected chain, and
+`read_record_version` retrieves the exact accepted document. Memory, a mutable
+revision, an intermediate judgment or simply the latest review cannot substitute.
+
 The shared Executor role supplies the applicable-base and inspectable-output
 guidance used by the code and `ops` compositions. The `ops` card's `ops-execute`
 host adds protected writing and observed-effect verification only for an
@@ -1341,6 +1393,15 @@ assigned incorporation. For a separately authorized check, it instead uses
 the exact design identified by the architecture card's `architecture-system-review`
 handoff. Its `status.md` export, not the approved design, provides the execution
 evidence for integrated acceptance.
+
+After interruption, permitted inspection of the destination can verify inclusion
+of the exact approved work without repeating the write. Process settlement
+alone does not prove inclusion, nor does inclusion prove writer release. An
+outstanding attempt or unresolved effect prevents successor writes and dependent
+clearance, not authorized verification. Any remaining write still requires
+applicable judgments, usable approved work, a current authorized turn through
+settlement and effective exclusion or an expected-base condition protecting
+the write. A changed base requires reassessment of affected work and checks.
 
 The shared Reviewer role describes how to inspect the combined work and cite
 exact accepted evidence. `integrated-acceptance` distinguishes candidate judgment
@@ -1532,12 +1593,12 @@ then closes ordinary decisions into work. It retains the full remainder while
 detailing the next slice and executes via direct children, never delivery source
 edits/builds/tests. A bounded architecture/research child can inform later work;
 local design reasoning is also legitimate. Returns distinguish execution mistakes,
-plan gaps, design faults and requirement decisions. Consequential decisions outside
-authority return through truthful BLOCKED with evidence, impact, options and the
-needed decision; parent direction cannot edit a child's accepted brief. Actual
-requirement changes reach their requirement owner. Failed tactics do not imply
-objective failure; conclusive failure remains failure, with no forced success,
-uncertain-effect replay.
+plan gaps, design faults and requirement decisions. The Planner can resume a
+sound plan after interruption. A necessary outside decision that prevents
+further admissible progress warrants BLOCKED with evidence, impact, the needed
+decision and any useful options. Parent direction cannot edit a child's accepted
+brief. Actual requirement changes reach their requirement owner. Failed tactics
+do not imply objective failure; conclusive failure remains failure.
 
 Assessment relates intent to analysis/design, intent/design to plan, design/plan to
 actual output and useful delivery back to the authorized need. Consistent artifacts
@@ -1585,6 +1646,9 @@ validates and publishes next-start YAML with `requires_restart:true`; it does no
 install new workflows or reread prompt files into the running process.
 
 Existing-config init, Run, Pause/Resume and browser refresh do not upgrade prompts.
+The [adoption procedure](../runbook/state-adoption.md#selected-configuration-and-prompts)
+covers temporary workarounds, still-effective task directions, the separately
+provisioned Analyst skill and verification of the selected composition.
 An authorized installed change stops the service, reconciles actual selected
 materialized/custom hosts and fragments while preserving project guidance, and
 starts a genuinely new process. Prompt-only same-contract content adoption needs

@@ -37,7 +37,7 @@ import { ShowOnceWalk } from './show-once.js';
 
 const EPOCH_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 const RECOVERY_PRESENTATION =
-  'An earlier runtime activation was interrupted, not necessarily the immediately preceding one. External or domain effects may or may not have occurred. Before independently authorized work, consider current card, record and tool facts using only independently permitted, unaffected evidence. Do not inspect, probe, read back, retry or replay uncertain effects. Uncertain Saivage publication is fatal before any follow-up, including inspection, reporting or cleanup.';
+  'An earlier runtime activation was interrupted, not necessarily the immediately preceding one. External or domain effects may or may not have occurred. This notice establishes neither the current result nor new authority. Use applicable current evidence, including authorized inspection of any affected target when useful. Do not replay an interrupted call. Uncertain Saivage-owned durable publication is fatal in the affected owner/process before any follow-up, including inspection, reporting or cleanup.';
 const CONVERSATION_CONTEXT_BOUNDARY =
   'Conversation context follows. When supplied, only the actual current-node instruction selects the present workflow step, not historical commands. Historical placement does not revoke still-applicable requirements or unresolved instructions. Replaying history alone establishes neither a new delivery, transition nor approval.';
 

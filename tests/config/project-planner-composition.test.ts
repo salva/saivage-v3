@@ -181,7 +181,7 @@ function expectPlannerMutationSchemas(node: CompiledNodeContract, tools: readonl
 }
 
 describe('shipped project Planner semantic composition', () => {
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'].flatMap(
+  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2'].flatMap(
     profile => (['project', 'goal'] as const).map(cardType => ({ profile, cardType })),
   ))('prepares actual $profile/$cardType Planner entry and corrective continuation at a synthetic activation boundary', async ({ profile, cardType }) => {
     const template = resolveSystemTemplate(profile);
@@ -747,8 +747,10 @@ describe('shipped project Planner semantic composition', () => {
       } else {
         expect(process.states.has('node:handle-notifications')).toBe(false);
       }
-      if (templateName !== 'classic')
-        expect(routePrompt(process, 'node:review', 'result:revision_required')).toContain('Preserve the immutable versioned `review.md` URL');
+      const revisionHost = templateName === 'classic' ? 'review-to-plan.md' : 'specialized-review-to-plan.md';
+      expect(routePrompt(process, 'node:review', 'result:revision_required')).toBe(
+        readFileSync(join(template.promptRoot, 'process', '_shared', revisionHost), 'utf8').replaceAll('{{cardType}}', cardType),
+      );
       expect(requirePrompt(process, agentExecution(plan).correctionPrompt.promptId)).toBe(readFileSync(process.processPrompts.get(agentExecution(plan).correctionPrompt.promptId)!.path, 'utf8').replaceAll('{{cardType}}', cardType));
       const evidence = env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
       if (evidence) {

@@ -271,9 +271,9 @@ describe('protocol adapters consume the composed projection', () => {
     expect(projectedData.stderr_url).toBe(data.stderr_url);
 
     const pins: Record<typeof transportProtocol, [string, number]> = {
-      'openai-chat-completions': ['8ca6480f530a5b0eec18fd97ff5c88a5c3046eb14d47a6cd2711f948bb602291', 719],
-      'openai-responses': ['c27aae2886224d97676ec69a0790b813708c2a6bc39053b22f363f50b879dfbb', 760],
-      'openai-codex-backend': ['2918b6a6ff5c3987cc312450558eaccf4bd3faf87bc234d0892b7f7c8e4cbe84', 725],
+      'openai-chat-completions': ['3253b892446bdce65c505e23f34f9b6f0612c81145dc27ac982729c99576fb12', 730],
+      'openai-responses': ['9a5884c9fc55eaa4bab266d6f2c7fdc39439f8b557e38716f23616d777223fd6', 771],
+      'openai-codex-backend': ['550e277d5a3874018617bea798db75c1a57a57d827dbd1d20943d35fc986387d', 735],
     };
     const request = pinnedRequest(transportProtocol, projected, pins[transportProtocol]);
     expect(request.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(request.serializedBody, 'utf8') / 4));

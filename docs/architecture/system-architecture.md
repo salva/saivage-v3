@@ -503,15 +503,21 @@ examines the combined result and applicable structural quality with its existing
 readers; it has no command or child-dispatch grant. Not repairing the judged
 asset is an instruction, not removal of its workspace-write capability.
 
-For outstanding incorporation, the selected guidance assigns the project
-operation to a direct `ops` Executor using the existing command and process
-tools. The project supplies the authorized writer turn, destination, usable
+For its own outstanding reviewed incorporation, the goal Planner can assign
+the operation to a direct `ops` Executor using the existing command and process
+tools. Its parent instead routes unfinished work back through that goal and
+relies on terminal DONE and the applicable `clear` export of `review.md` for
+dependent work, not the goal's intermediate judgment.
+The project supplies the authorized writer turn, destination, usable
 candidate and effective exclusion or expected-base protection through settlement.
 Saivage supplies no writer grant, version-control adapter or native-managed shell
 bypass. An accepted result or settled process does not independently verify
 incorporation. The handoff back to review uses observed destination evidence
-bound to the approved work. An uncertain attempt supplies no basis for replay
-or for the Planner to dispatch work that needs verified incorporation. Ordinary
+bound to the approved work. After interruption, authorized verification can
+inspect that same destination. Inclusion does not establish writer release.
+An outstanding writer or unresolved effect holds up successor writes and
+dependent clearance, not observation. Verified incorporation needs no second
+write; a changed base calls for reassessment before any remaining write. Ordinary
 `ops` work can instead consume an exact reviewed
 architecture design under separate authorization, reporting actual observations
 in `status.md`; its design approval is not an execution result.
@@ -2182,7 +2188,12 @@ selection still use the intact record source.
 Primary composition checks the selected uncovered `model_recovered` text or the
 inherited `latestRecovery` identity. Refine selection checks only newly covered
 rows and renders the same historical system warning with the same source ID
-for a selected recovery. Only the projected copy changes:
+for a selected recovery. `RECOVERY_PRESENTATION` describes possible effects,
+not the current result or new authority. It points to applicable evidence,
+including permitted inspection of the affected project target, not replay.
+That permission does not extend to uncertain Saivage-owned durable publication, which
+is fatal before any follow-up in the affected owner/process.
+Only the projected copy changes:
 the slot retains the source and activation IDs, and `currentCoveredRequiredFactRows`
 reconstructs the canonical notice for session inspection. `estimateMessageTokens`
 uses the projected warning via `projectedCanonicalRowContent`. Refine range offsets
@@ -2193,7 +2204,9 @@ Only the refine accumulator supplies inherited history to a fold: the selected
 genesis summary initially, if present, then the previous successful replacement.
 An unchanged inherited recovery or refusal slot is not new source. When a new
 notice supersedes an inherited slot, the accumulator adds the old meaning once
-as historical source before the new notice.
+as historical source before the new notice. For recovery this is a distinct
+`superseded_recovery_notice` naming the old activation input ID. It leaves room
+for later evidence to establish completion; it is not another current warning.
 
 Summary source is validated then projected one-way; transformed range text is not a
 durable row. [Prompt handling](./prompts.md#composition-compaction-and-evidence)

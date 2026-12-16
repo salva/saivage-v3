@@ -744,7 +744,7 @@ function supersededSlotComponents(args: {
       identity: facts.latestRecovery.sourceMessageId,
       kind: 'superseded_recovery_notice',
       role: 'system',
-      content: `Runtime activation ${facts.latestRecovery.activationInputId} was interrupted. External or domain effects were uncertain. Only independently permitted, unaffected current card, record and tool facts could inform authorized work. The notice granted no inspection, probe, readback, retry or replay of uncertain effects. Uncertain Saivage publication barred all follow-up, including inspection, reporting or cleanup.`,
+      content: `Runtime activation ${facts.latestRecovery.activationInputId} was interrupted. External or domain effects may or may not have occurred. That notice did not establish the eventual result or grant authority. Later evidence may establish what was completed; preserve any remaining uncertainty.`,
     });
   const refusal =
     args.includeRefusal &&

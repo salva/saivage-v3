@@ -9,7 +9,7 @@ ordinary turns, an automatic recovery engine or source-delivery work.
 ## Establish what needs to happen
 
 Identify the requested outcome, exact card/session and existing authorization.
-Inspect current runtime/card state and only evidence relevant to that decision.
+Use sufficient current evidence; inspect missing facts relevant to the decision.
 An existing request may already authorize a supported reopen and Run; do not
 require ceremonial reconfirmation. DONE may correctly remain done.
 
@@ -41,7 +41,7 @@ does not establish worker quota or route health.
 - `runtime_not_stopped` calls for state-appropriate Resume, no new Start, or
   diagnosis. `application_closing` belongs to the lifecycle owner.
   `entry_refused` may follow effects and retains its entry summary; do not describe
-  every refusal as effect-free. Respect any uncertainty boundary before inspection.
+  every refusal as effect-free.
 - For a failed child, respect immediate-parent ownership and current lifecycle.
   Its Planner may reopen a DONE/FAILED direct child and then activate it;
   actionable BLOCKED can be activated without reopening. Analyst dormant-card
@@ -49,12 +49,18 @@ does not establish worker quota or route health.
   Run activates root, not an old leaf automatically. Do not manually reconstruct
   a scheduler path or infer a new attempt from old failure text.
 
-Use ordinary safe observations only where the current boundary permits them.
-An interrupted or unknown-effect call proves neither success nor failure of its
-effects: do not retry or replay it. Fatal publication uncertainty permits **no
-follow-up inspection, read, write, retry or cleanup**. Escalate the actual
-diagnostic and unknowns to the authorized lifecycle/development owner, without
-claiming that a tool failure grants further authority.
+An interrupted project call, even with `outcome_unknown:true`, proves neither
+success nor absence of effects. Inspect the affected target within grants when
+useful. Establish what is already satisfied and what still needs action, not
+necessarily what the old call did. Preserve failed checks and attribution limits.
+Take only safe, authorized steps still needed; never blindly repeat a dispatch.
+Where a possible duplicate effect, live writer, uncertain release, conflicting
+evidence or missing access makes action unsafe, withhold that action and claims
+depending on it. Continue safe work. Observation grants no ownership or cleanup.
+
+Uncertain Saivage-owned durable publication is different: fatal in the affected
+owner/process before **any** follow-up, including inspection, reporting,
+escalation, cleanup or release.
 
 ## Act or hand off precisely
 
@@ -62,7 +68,7 @@ When evidence supports an already-authorized ordinary correction, perform the
 supported operation and verify useful observable continuation at the requested
 scope. Separate request acceptance, launch, actual fresh activity and completion;
 successful Start alone is launch. If requirements, access or harness source block
-progress, name that owner and a precise next action rather than repeatedly
+progress, give the missing prerequisite, known owner and precise next action rather than repeatedly
 summarizing the failure or attempting delivery work yourself.
 
 Bounded diagnosis within selected capabilities is legitimate; it grants no source

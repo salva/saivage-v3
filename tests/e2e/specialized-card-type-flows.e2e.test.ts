@@ -280,7 +280,7 @@ function runtimeHarness(
 }
 
 function harness(
-  type: 'code' | 'architecture' | 'data' | 'test' | 'goal' | 'research',
+  type: 'code' | 'architecture' | 'data' | 'test' | 'goal' | 'research' | 'ops',
   provider: (input: LlmInvocationInput, signal: AbortSignal) => Promise<ProviderTurnCompletion>,
   summary?: { calls: LlmInvocationInput[]; content: string },
   brief = `Exercise ${type}.`,
@@ -1315,6 +1315,192 @@ describe('specialized production card-type flows', () => {
         } } },
       });
     } finally { await run.supervisor.stopProject(); }
+  });
+
+  it.each([
+    { scenario: 'settled-empty', landed: 0, outstanding: false },
+    { scenario: 'already-complete', landed: 2, outstanding: false },
+    { scenario: 'first-only', landed: 1, outstanding: false },
+    { scenario: 'writer-outstanding', landed: 1, outstanding: true },
+  ])('inspects the same interrupted checkout and delivers only reviewed residual work: $scenario', async ({ scenario, landed, outstanding }) => {
+    const destination = 'project:///integration/settings.json';
+    const versions = [
+      { quota: 1, encoding: 'ascii' },
+      { quota: 2, encoding: 'ascii' },
+      { quota: 2, encoding: 'utf8' },
+    ].map(value => JSON.stringify({ ...value, label: 'unchanged' }));
+    const reviews = versions.slice(1).map((content, index) => ({
+      destination, base: sha256Hex(versions[index]!), candidate: sha256Hex(content),
+      reviewer: `independent-${index + 1}`, verdict: 'approved',
+    }));
+    const evidence = JSON.stringify({ reviews, priorWriter: outstanding ? 'outstanding' : 'settled' });
+    const brief = 'Integration settings: quota 2 and utf8, same label. Scope: two reviewed changes in order, exclusive turn after previous writer settlement.';
+    const status = outstanding ? 'Previous writer outstanding; second change and clearance withheld.'
+      : `Verified both reviewed changes at ${destination}, sha256 ${reviews[1]!.candidate}.`;
+    const trace: string[] = [];
+    function* inspect(id: string, path: string): ReviewScript<string> {
+      const { content } = yield* query<{ content: { content: string } }>(id, 'read', { path });
+      return content.content;
+    }
+    function* planner(): ReviewScript {
+      expect(yield* query('owner', 'get_card', { id: childId, section: 'summary' }))
+        .toMatchObject({ card: { status: 'stopped' } });
+      expect(yield* inspect('review', 'project:///review.json')).toBe(evidence);
+      expect(yield* inspect('destination', destination)).toBe(versions[landed]);
+      const receipt = yield* query('resume-owner', 'activate_card', {
+        card_id: childId, instructions: `${brief} Review and turn evidence: project:///review.json.`,
+      });
+      expect(receipt).toMatchObject({ card_id: childId, outcome: outstanding ? 'blocked' : 'done',
+        result: { node_id: 'execute', summary: status, records: [{ name: 'status.md' }] } });
+      expect(yield* inspect('confirm', destination)).toBe(versions[outstanding ? landed : 2]);
+      const path = 'record:///status.md?card=project';
+      yield* query('account', 'write', { path, content: status });
+      if (outstanding) {
+        yield tool('withhold', 'emit_result', { outcome: 'blocked', summary: status });
+        return;
+      }
+      yield tool('assess', 'emit_result', { outcome: 'assess_completion', summary: status });
+      yield* query('closure', 'write', { path, content: `${status} No other assigned changes.` });
+      yield tool('complete', 'emit_result', { outcome: 'complete_direct', summary: status });
+    }
+    function* executor(): ReviewScript {
+      const authority = JSON.parse(yield* inspect('turn', 'project:///review.json'));
+      expect(authority).toEqual({ reviews, priorWriter: outstanding ? 'outstanding' : 'settled' });
+      let current = yield* inspect('checkout', destination);
+      expect(current).toBe(versions[landed]);
+      if (authority.priorWriter === 'settled') {
+        for (let index = versions.indexOf(current); index < reviews.length; index++) {
+          const content = yield* inspect(`candidate-${index}`, `project:///candidate-${index}.json`);
+          expect(authority.reviews[index]).toMatchObject({
+            verdict: 'approved', destination, base: sha256Hex(current), candidate: sha256Hex(content),
+          });
+          yield* query(`apply-${index}`, 'write', { path: destination, content });
+          current = yield* inspect(`verify-${index}`, destination);
+          expect(current).toBe(content);
+        }
+        expect(current).toBe(versions[2]);
+      }
+      yield* query('report', 'write', { path: `record:///status.md?card=${childId}`, content: status });
+      yield tool('handback', 'emit_result', { outcome: outstanding ? 'blocked' : 'done', summary: status });
+    }
+    const scripts = new Map([['planner', planner()], ['executor', executor()]]);
+    let failure: unknown;
+    const run = harness('ops', async input => {
+      try {
+        captureTestComposition(`delivery-${scenario}-${trace.length + 1}-${input.agentName}`, input);
+        const step = scripts.get(input.agentName)!.next(input);
+        if (step.done || step.value.kind !== 'tool_calls') throw new Error('Unexpected delivery continuation');
+        trace.push(step.value.tool_calls[0]!.id);
+        return complete(step.value);
+      } catch (error) { failure = error; throw error; }
+    }, undefined, brief);
+    const childId = run.child.id;
+    run.cards.acceptRecord('project', 'brief.md', brief, { kind: 'agent', agent: 'analyst' });
+    mkdirSync(join(run.root, 'integration'));
+    const target = join(run.root, 'integration/settings.json');
+    const unrelated = join(run.root, 'integration/other.txt');
+    writeFileSync(target, versions[landed]!);
+    writeFileSync(unrelated, 'keep');
+    writeFileSync(join(run.root, 'review.json'), evidence);
+    versions.slice(1).forEach((value, i) => writeFileSync(join(run.root, `candidate-${i}.json`), value));
+    const policyBytes = canonicalJson(OPERATIONAL_RESULT_POLICY_TEMPLATE);
+    const prior = [
+      { agent: 'planner', card: 'project', name: 'activate_card', args: { card_id: childId, instructions: brief } },
+      { agent: 'executor', card: childId, name: 'write', args: { path: destination, content: versions[Math.max(1, landed)] } },
+    ] as const;
+    for (const [index, { agent, card, name, args }] of prior.entries()) {
+      run.cards.setStatus(card, 'running');
+      run.cards.stopRunning(card);
+      const sessionId = cardAgentSessionId(agent, card);
+      const inputId = `00000000-0000-4000-8000-00000000004${index}`;
+      appendActivationMarker({ projectRoot: run.root }, sessionId, {
+        event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' },
+        agent_name: agent, card_id: card, input_id: inputId,
+      });
+      appendLlmTurnToolCallBatch({ projectRoot: run.root }, { inputId, sessionId, agentName: agent } as never, {
+        id: `prior-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) },
+      }, {
+        resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+        resultPolicyTemplateBytes: policyBytes, resultPolicyTemplateSha256: sha256Hex(policyBytes),
+      });
+    }
+    try {
+      expect((await run.supervisor.startProject()).started).toBe(true);
+      await waitUntil(() => failure !== undefined || run.supervisor.getStatus().status === 'stopped');
+      if (failure) throw failure;
+      const remaining = outstanding ? [] : reviews.map((_, i) => i).slice(landed);
+      expect(trace).toEqual([
+        'owner', 'review', 'destination', 'resume-owner', 'turn', 'checkout',
+        ...remaining.flatMap(i => [`candidate-${i}`, `apply-${i}`, `verify-${i}`]),
+        'report', 'handback', 'confirm', 'account', ...(outstanding ? ['withhold'] : ['assess', 'closure', 'complete']),
+      ]);
+      for (const { agent, card, name } of prior) {
+        const rows = readConversation(run.root, cardAgentSessionId(agent, card)).physicalRows;
+        const mates = rows.filter(row => row.kind === 'tool_result' && row.tool_call_id === `prior-${name}`);
+        expect(mates).toHaveLength(1);
+        expect(JSON.parse(mates[0]!.content)).toMatchObject({ success: false, data: { outcome_unknown: true } });
+        expect(mates[0]!.context_policy).toMatchObject({ settlement_origin: 'execution_failed' });
+        const writes = rows.filter(row => row.kind === 'tool_call' && row.tool === 'write' && row.tool_call_id !== 'prior-write')
+          .map(row => JSON.parse(parseToolCallMessageForModel(JSON.parse(row.content)).arguments))
+          .filter(args => !args.path.startsWith('record:///'));
+        expect(writes).toEqual(agent === 'planner' ? [] : remaining.map(i => ({ path: destination, content: versions[i + 1] })));
+        expect(run.cards.read(card)!.lifecycle.status).toBe(outstanding ? 'blocked' : 'done');
+      }
+      expect(readFileSync(target, 'utf8')).toBe(versions[outstanding ? landed : 2]);
+      expect(readFileSync(unrelated, 'utf8')).toBe('keep');
+      expect(readFileSync(join(run.root, 'review.json'), 'utf8')).toBe(evidence);
+    } finally { await run.supervisor.stopProject(); }
+  });
+
+  it('inspects accepted child content and still-blocked state after known partial propagation', async () => {
+    const content = 'Amended scope: verification only. Required sample remains unavailable.';
+    let calls = 0;
+    let restoreStatus: (() => void) | undefined;
+    const run = harness('ops', async input => {
+      calls++;
+      captureTestComposition(`partial-propagation-${calls}`, input);
+      const path = `record:///brief.md?card=${run.child.id}`;
+      switch (calls) {
+        case 1: {
+          const change = jest.spyOn(run.cards, 'setStatus').mockImplementationOnce(() => { throw new Error('known lifecycle refusal'); });
+          restoreStatus = () => change.mockRestore();
+          return complete(tool('amend', 'write', { path, content }));
+        }
+        case 2:
+          restoreStatus!();
+          restoreStatus = undefined;
+          expect(latestToolResult(input)).toMatchObject({ success: true, data: {
+            written: true, version: 2, propagation: { ok: false, partial: true, error: 'known lifecycle refusal' },
+          } });
+          return complete(tool('read-accepted', 'read', { path }));
+        case 3:
+          expect(latestToolResult(input)).toMatchObject({ success: true, data: { content: { content } } });
+          return complete(tool('inspect-state', 'get_card', { id: run.child.id, section: 'summary' }));
+        case 4:
+          expect(latestToolResult(input)).toMatchObject({ success: true, data: { card: { status: 'blocked' } } });
+          return complete(tool('account', 'write', { path: 'record:///status.md?card=project', content }));
+        case 5:
+          return complete(tool('blocked', 'emit_result', { outcome: 'blocked', summary: content }));
+        default: throw new Error('Unexpected propagation continuation');
+      }
+    });
+    run.cards.setStatus(run.child.id, 'running');
+    run.cards.commitActivationOutcome(run.child.id, {
+      status: 'blocked', summary: 'Missing sample', result: workflowResult('BLOCKED', 'Missing sample'),
+    }, new Date().toISOString());
+    try {
+      expect((await run.supervisor.startProject()).started).toBe(true);
+      await waitUntil(() => run.supervisor.getStatus().status === 'stopped');
+      expect(calls).toBe(5);
+      expect(run.cards.readRecordCurrent(run.child.id, 'brief.md')).toMatchObject({
+        kind: 'found', value: { projection: { accepted: { content, source_version: 2 } } },
+      });
+      expect(run.cards.read(run.child.id)!.lifecycle.status).toBe('blocked');
+      expect(run.cards.read('project')!.lifecycle.status).toBe('blocked');
+    } finally {
+      restoreStatus?.();
+      await run.supervisor.stopProject();
+    }
   });
 
   it.each(['classic-typed', 'paad-typed', 'newloop'])('%s research readiness requires explicit handoffs again at report, before parent review', async profile => {

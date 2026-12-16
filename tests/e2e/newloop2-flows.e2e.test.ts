@@ -21,6 +21,7 @@ import { deferred } from '../../src/runtime/actors/deferred.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import {
   appendActivationMarker,
+  appendRecoveryNotice,
   buildUserContextMessage,
   providerConversationProjection,
 } from '../../src/runtime/actors/conversation-session.js';
@@ -466,6 +467,7 @@ describe('newloop2 real owner semantic flows', () => {
           role: 'user', content: 'Later ordinary factual narrative. '.repeat(700),
         }),
       ]);
+      if (ordinal === 1) appendRecoveryNotice({ projectRoot: f.root }, 'agent:planner:project', inputId);
     }
     const source = readCurrentConversationSegment(f.root, prepared.sessionId)!;
     const preparedCompaction = prepareCompaction(
@@ -499,14 +501,25 @@ describe('newloop2 real owner semantic flows', () => {
     expect(compacted.kind).toBe('compacted');
     expect(readHistoricalConversationSegment(f.root, prepared.sessionId, source.entry.version).rows).toEqual(source.rows);
     const beforeReentry = f.requests.length;
+    const completion = JSON.stringify({ task: 'guide-A', delivered: true, example_checks: 'passed' });
+    writeFileSync(join(f.root, 'completion.json'), completion);
     f.script([
+      readPath('project', 'resume-assess', 'project:///completion.json'),
       ...decision('resume-assess', 'deliver', 'Supplied missing input resolves delivery blocker; original aligned approach and accepted unaffected evidence remain applicable.'),
-      ...decision('deliver', 'blocked', 'Verification evidence unavailable; alignment remains applicable.'),
+      ...decision('deliver', 'blocked', 'Guide-A delivered and example checks passed; device comparison still unavailable.'),
     ]);
     await expect((await f.launch()).settlement.promise).resolves.toMatchObject({ status: 'blocked' });
     const actualAfterCompaction = f.requests.slice(beforeReentry);
     expect(selectedNode(actualAfterCompaction[0]!)).toEqual({ card: 'project', node: 'resume-assess' });
     expect(actualAfterCompaction[0]!.agentName).toBe('planner');
+    expect(lastReceipt(actualAfterCompaction[1]!)).toMatchObject({
+      success: true, data: { content: { content: completion } },
+    });
+    for (const request of actualAfterCompaction.slice(0, 2)) {
+      expect(request.providerConversation.messages.filter(message =>
+        message.kind === 'synthetic_context' && message.origin === 'recovery_notice',
+      )).toHaveLength(1);
+    }
     expect(actualAfterCompaction[0]!.providerConversation.messages.some(message =>
       message.kind === 'synthetic_context' && message.origin === 'history_summary',
     )).toBe(true);

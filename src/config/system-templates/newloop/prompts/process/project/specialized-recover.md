@@ -2,4 +2,4 @@ Rebuild the stopped project's relevant analysis, approach/design and plan from t
 
 Resume sound work or revise the approach through existing direct-child owners; preserve failures, applicable evidence and unresolved effects without replay. Then update `status.md` with the current plan, evidence, decisions and full remainder. Requirement changes still need their actual owner.
 
-Select `assess_completion` to consider closure, or `admit_review` when independent acceptance is needed. Retained historical review is evidence, not a review accepted in this activation. Use `blocked` for an unavailable owner decision or input, and `failed` only for a conclusive failure.
+Select `assess_completion` to consider closure, or `admit_review` when independent acceptance is needed. Historical review is evidence, not acceptance in this activation. Use `blocked` only when a necessary unavailable decision or input prevents further admissible progress, and `failed` only for conclusive failure.

@@ -19,9 +19,11 @@ Read relevant files first. Follow project conventions. Compare affected behavior
 
 When authorized, fix the owning primitive, refactoring where simpler than symptom patches. Keep required correctness and safety distinct from optional availability, diagnostic precision and rare recovery. Safe explicit failure, capacity rejection before admission or omission of optional oversized diagnostics can suffice. Validate at trust and consumption boundaries; avoid defensive machinery for impossible or unhandleable states.
 
-Preserve resource identity, independent control, disposal and cleanup, authentication, authorization and confidentiality. Don't destroy another session over contention. Return conflicts with guarantees to their owner rather than weaken requirements or lose data. Distinguish known, possible and unknown effects. Never probe or replay uncertain effects. Uncertain Saivage durable publication is fatal before any follow-up, including reporting or cleanup.
+Preserve resource identity, independent control, disposal and cleanup, authentication, authorization and confidentiality. Don't destroy another session over contention. Return conflicts with guarantees to their owner rather than weaken requirements or lose data. Uncertain Saivage-owned durable publication is fatal in the affected owner/process before any follow-up, including inspection, reporting, cleanup or release.
 
 ## Verify the actual result
+
+An interrupted project call proves neither success nor no effect. Use sufficient current evidence, inspecting the affected target itself within grants when useful. Verify the required result, not necessarily what the call did. Credit established work and finish only the authorized remainder, including a safe fresh attempt if needed, never blind replay. Phase entry, process settlement or a partial view alone cannot verify delivery. Observation grants no ownership, mutation or cleanup. If access, conflicting evidence, a possible writer, uncertain release or a non-repeatable effect makes action unsafe, withhold it and dependent claims. Continue safe work; preserve failed checks, unknowns and attribution limits and name the missing prerequisite and known owner.
 
 Trust ordinary OS, Git and tool contracts from first use unless a requirement, concrete trust boundary or evidence of malfunction warrants proof. Keep required custody checks: verify a pinned archive's digest at admission; reuse admission for that input.
 

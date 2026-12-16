@@ -472,6 +472,8 @@ describe('sequential contextual refine accumulator', () => {
     const a = recovery(first);
     const b = recovery(next);
     const sends: SummaryInput[] = [];
+    const requests: { phase: string; input: SummaryInput; admitted: AdmittedSummaryRequest }[] = [];
+    let phase = 'new';
     const options = {
       preparedBlocks: [], budget: BUDGET, signal: new AbortController().signal,
       summarizerProvider: recordingProvider({
@@ -479,9 +481,10 @@ describe('sequential contextual refine accumulator', () => {
         serialize: input => split
           ? serialization(input, sourceByteCount(input) > 160 ? 10_000 : 1)
           : realSerialization(input, 'openai-chat-completions'),
-        complete: async input => {
+        completeTurn: async (input, admitted) => {
           sends.push(input);
-          return 'Recorded history.';
+          requests.push({ phase, input, admitted });
+          return { result: { kind: 'message', content: 'Recorded history.' }, chatFinishControl: 'absent', provider_exchanges: [] };
         },
       }),
     };
@@ -502,6 +505,7 @@ describe('sequential contextual refine accumulator', () => {
     await initial.materializeThrough(2);
     expectFold(a.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, sends.flatMap(sourceRanges));
     const last = sends.at(-1)!;
+    phase = 'new-correction';
     const summaryText = await initial.correctLatestFold('no_reduction');
     expectCorrection(last, sends.at(-1)!, 'The conversation did not shrink.');
     expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(last));
@@ -516,21 +520,27 @@ describe('sequential contextual refine accumulator', () => {
       id: next, sourceVersion: 1, timestamp: a.timestamp, coveredThroughMessageId: a.id, history: inheritedHistory,
     });
     const subsequent = createSequentialRefineAccumulator({ ...options, conversation, inheritedHistory });
+    phase = 'inherited-unchanged';
     await subsequent.materializeThrough(2);
     expect(sends).toHaveLength(1);
     expect(sends.flatMap(sourceRanges)).toEqual([expect.objectContaining({ source: ordinary.id, content: ordinary.content })]);
     sends.length = 0;
+    phase = 'superseded-and-new';
     await subsequent.materializeThrough(3);
     const parts = sends.flatMap(sourceRanges);
     const boundary = parts.findIndex(part => part.source === b.id);
     expectFold(a.id, 'superseded_recovery_notice',
-      `Runtime activation ${first} was interrupted. External or domain effects were uncertain. Only independently permitted, unaffected current card, record and tool facts could inform authorized work. The notice granted no inspection, probe, readback, retry or replay of uncertain effects. Uncertain Saivage publication barred all follow-up, including inspection, reporting or cleanup.`,
+      `Runtime activation ${first} was interrupted. External or domain effects may or may not have occurred. That notice did not establish the eventual result or grant authority. Later evidence may establish what was completed; preserve any remaining uncertainty.`,
       parts.slice(0, boundary));
     expectFold(b.id, 'message:recovery_notice', EXPECTED_RECOVERY_PRESENTATION, parts.slice(boundary));
     const previous = sends.at(-1)!;
+    phase = 'supersession-correction';
     await subsequent.correctLatestFold('residual_capacity');
     expectCorrection(previous, sends.at(-1)!, 'The conversation is still over budget.');
     expect(parseSummaryMessages(sends.at(-1)!)).toEqual(parseSummaryMessages(previous));
+    const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
+    if (directory) writeFileSync(`${directory}/recovery-refine-split-${split}.json`,
+      JSON.stringify({ split, requests }, null, 2));
   });
 
   it('keeps observation bookkeeping internal through structural coverage, actual folds and correction while retaining requested inspection data', async () => {

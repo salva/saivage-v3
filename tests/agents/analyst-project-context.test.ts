@@ -2,7 +2,7 @@ import { searchOffers } from '../helpers/workspace-offers.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../src/retrieval/index.js';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -122,6 +122,8 @@ describe('Analyst project context', () => {
     let calls = 0;
     let initialSearch: ReturnType<typeof searchOffers>;
     let compactions = 0;
+    const skillName = 'analyst-runtime-recovery';
+    const procedure = readFileSync(new URL('../../docs/runbook/analyst-recovery.md', import.meta.url), 'utf8');
     const captureCompaction = profile === 'classic' && !restartAvailable;
     const provider = scriptedAdmissionProvider(async (input) => {
       calls++;
@@ -170,6 +172,21 @@ describe('Analyst project context', () => {
           ),
         );
       }
+      if (calls === 5 || calls === 7 || calls === 8) {
+        const receipt = input.providerConversation.messages.find(row =>
+          row.kind === 'tool_result' && row.tool_call_id === `skill-${calls - 1}`);
+        expect(JSON.parse(receipt!.content)).toMatchObject({
+          success: true,
+          data: calls === 8 ? { skill_name: skillName, skill_content: procedure }
+            : { skills: calls === 5 ? [] : [{ name: skillName }] },
+        });
+      }
+      if ([4, 6, 7].includes(calls)) return {
+        result: { kind: 'tool_calls', tool_calls: [{
+          id: `skill-${calls}`, type: 'function',
+          function: { name: 'skill', arguments: JSON.stringify(calls === 7 ? { name: skillName } : {}) },
+        }] }, chatFinishControl: 'absent', provider_exchanges: [],
+      } satisfies ProviderTurnCompletion;
       if (calls === 1) return {
         result: { kind: 'tool_calls' as const, tool_calls: [{
           id: 'inspect-cards', type: 'function' as const,
@@ -228,6 +245,19 @@ describe('Analyst project context', () => {
     await session.submit({ userContent: 'Inspect it again.' });
     expect(calls).toBe(3);
     if (captureCompaction) expect(compactions).toBe(1);
+    if (!restartAvailable) {
+      const request = { userContent: 'An earlier delivery was interrupted. Is its outcome known?' };
+      await session.submit(request);
+      expect(calls).toBe(5);
+      const skills = join(projectRoot, '.saivage', 'skills');
+      mkdirSync(skills, { recursive: true });
+      writeFileSync(join(skills, `${skillName}.md`), procedure);
+      writeFileSync(join(skills, 'index.json'), JSON.stringify([
+        { name: skillName, file: `${skillName}.md`, target_agents: ['analyst'] },
+      ]));
+      await session.submit(request);
+      expect(calls).toBe(8);
+    }
   });
 
   it('derives the bounded orientation snapshot from one validated list without per-card parent reads', async () => {

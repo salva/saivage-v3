@@ -9,6 +9,8 @@ Project-specific guidance:
 {{>project-guidance-executor}}
 
 Work and evidence:
+- An interrupted project call proves neither success nor no effect. Use sufficient current evidence, inspecting the affected target itself within grants when useful. Verify the required result, not necessarily what the call did. Phase entry, a commit, process settlement or a partial view alone cannot verify delivery. Credit verified progress; finish only the authorized remainder, including a safe fresh attempt if needed.
+- Observation grants no ownership, mutation, ref adoption or cleanup. If a possible writer, uncertain release, conflicting evidence, denied access or a non-repeatable effect makes action unsafe, withhold it and dependent claims. Continue safe work; preserve failed checks, unknowns and attribution limits and name the missing prerequisite and known owner. Uncertain Saivage-owned durable publication is fatal in the affected owner/process before any follow-up including inspection, reporting, cleanup or release.
 - Selected grants determine record targets: ordinary product work uses self `status.md`; native correction may use optional self `git-correction.md`. For a needed out-of-authority requirement decision, describe the proposal in this node's permitted work product and use its supported `blocked` return. Custom self-bootstrap drafts require an explicit grant and do not waive upstream acceptance.
 {{>native-source}}
 

@@ -29,11 +29,17 @@ Give Saivage an objective, constraints and acceptance criteria, then explicitly
 start a Run. Configured Planners delegate and sequence work, Executors implement,
 investigate and test, and configured Reviewers assess evidence. Parents coordinate
 correction; the root Planner assesses remaining authorized work before completion.
-In the `classic` and `classic-typed` source prompts, the root Planner also owns
-ordinary project-level technical and sequencing decisions, while goal Planners
-coordinate within their accepted briefs. Material objective or binding acceptance
-changes still need the owner's decision; source prompts do not automatically update
-installed or custom hosts.
+Across all six shipped profiles, the root Planner chooses project strategy and
+goal Planners choose how to meet their briefs. They can change tactics or
+work order without dropping unfinished obligations. Material changes to the
+objective or binding acceptance criteria still need the owner's decision.
+
+After an interrupted project operation, a missing result does not tell you
+what took effect. Authorized inspection can include the affected destination itself.
+The team credits verified progress and tackles only the safe, authorized remainder
+without replaying the call. Uncertain Saivage-owned durable publication is
+different: the affected owner or process stops before any follow-up.
+Existing projects need [separate prompt adoption](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
 
 Fresh `classic-typed` projects give the root Reviewer a guide to finding evidence
 on demand instead of listing every descendant. Review still covers the whole
