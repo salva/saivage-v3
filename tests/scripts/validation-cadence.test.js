@@ -58,13 +58,13 @@ const PACKAGE_SCRIPTS = {
   lint: 'npm run check:export-consumers && npm run check:stamp-producers && eslint src/ && npm run test:import-boundaries && node scripts/check-web-component-boundaries.cjs && npm run format',
   'web:typecheck': 'cd web && npm run typecheck',
   'web:test': 'cd web && npm run test',
-  'web:test:sweep': 'npm run web:test:control-room && npm run web:test:stores',
-  'web:test:operator-smoke': 'cd web && npx vitest run src/__tests__/operator-cockpit-smoke.test.ts',
+  'web:test:operator-smoke': 'cd web && npx vitest run src/__tests__/operator-cockpit-smoke.test.ts && cd .. && npm run web:test:operator-browser --',
+  'web:test:operator-browser': 'npx playwright test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/preview.spec.ts',
   'web:test:analyst-ui': 'cd web && npx vitest run src/__tests__/analyst-chat-panel.test.ts',
   'validate:docs': 'npm run docs:verify',
   'validate:routine': 'npm run typecheck && npm run check:export-consumers && npm run check:canonical-persistence-drift && npm run test:direct -- --runInBand tests/architecture && npm run docs:verify',
   'validate:ui-smoke': 'npm run web:test:operator-smoke',
-  'validate:ui': 'npm run web:typecheck && npm run web:test:sweep && npm run web:test:operator-smoke',
+  'validate:ui': 'npm run web:typecheck && npm run web:test && npm run web:test:operator-browser',
   'validate:release': 'npm run typecheck && npm run build && npm test && npm run test:e2e && npm run web:test:operator-smoke && npm run docs:verify',
   'web:test:e2e:install': 'playwright install chromium',
   'web:test:e2e:preview-smoke': 'playwright test -c tests/playwright/smoke/playwright.config.ts',
@@ -234,9 +234,9 @@ function validFiles(overrides = {}) {
   return {
     'package.json': PACKAGE_JSON,
     'README.md': '```bash\nnpm run docs:verify\nnpm run typecheck\nnpm run build\nnpm test\nnpm run test:terminal-child\nnpm run web:test:operator-smoke\n```\n' + VALID_PROFILE_DOCS + VALID_PLAYWRIGHT_DOCS,
-    'docs/validation.md': '```bash\nnpm run test:terminal-child\nnpm run test:redaction-progress\n```\n',
+    'docs/validation.md': '```bash\nnpm run test:terminal-child\nnpm run test:redaction-progress\nnpm run web:test:operator-browser\n```\n',
     'web/package.json': WEB_PACKAGE_JSON,
-    'docs/architecture/system-architecture.md': 'Run Saivage with Node.js 24; package.json engines require `node >=24 <25` and `npm >=10 <12`, matching CI.\nCanonical commands include `npm run web:test:analyst-ui` and `npm run web:test:operator-smoke`.\n```bash\nnpm run docs:build\nnpm run web:test:sweep\n```\n' + VALID_PROFILE_DOCS,
+    'docs/architecture/system-architecture.md': 'Run Saivage with Node.js 24; package.json engines require `node >=24 <25` and `npm >=10 <12`, matching CI.\nCanonical commands include `npm run web:test:analyst-ui` and `npm run web:test:operator-smoke`.\n```bash\nnpm run docs:build\nnpm run web:test\n```\n' + VALID_PROFILE_DOCS,
     '.github/workflows/validation.yml': VALID_WORKFLOW,
     'scripts/docs-verify.sh': VALID_DOCS_VERIFY,
     'scripts/check-existing.js': '#!/usr/bin/env node\n',
@@ -985,12 +985,31 @@ describe('validation cadence guard', () => {
 
   });
 
-  it('fails clearly when the operator smoke script stops targeting the smoke test', () => {
-    const packageWithDriftedSmoke = JSON.stringify({ scripts: { ...PACKAGE_SCRIPTS, 'web:test:operator-smoke': 'cd web && npx vitest run src/__tests__/dashboard-view.test.ts' } });
-    withFixture(validFiles({ 'package.json': packageWithDriftedSmoke }), (root) => {
-      const result = verifyValidationCadence({ root });
-      expect(result.ok).toBe(false);
-      expect(result.failures).toContain('package.json script "web:test:operator-smoke" must run operator-cockpit-smoke.test.ts, but is currently: cd web && npx vitest run src/__tests__/dashboard-view.test.ts');
-    });
+  it.each([
+    ['combined smoke instead of browser tests', 'npm run web:typecheck && npm run web:test && npm run web:test:operator-smoke'],
+    ['extra combined smoke', `${PACKAGE_SCRIPTS['validate:ui']} && npm run web:test:operator-smoke`],
+    ['missing full Vitest', 'npm run web:typecheck && npm run web:test:operator-browser'],
+  ])('rejects validate:ui with %s', (_reason, command) => {
+    expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'validate:ui': command } }),
+      'profile "validate:ui" must run only these commands exactly once each: npm run web:typecheck && npm run web:test && npm run web:test:operator-browser');
+  });
+
+  it.each([
+    ['wrong cockpit test', PACKAGE_SCRIPTS['web:test:operator-smoke'].replace('operator-cockpit-smoke.test.ts', 'dashboard-view.test.ts')],
+    ['missing browser delegation', 'cd web && npx vitest run src/__tests__/operator-cockpit-smoke.test.ts && cd ..'],
+  ])('rejects operator smoke with %s', (_reason, command) => {
+    expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'web:test:operator-smoke': command } }),
+      `script "web:test:operator-smoke" must run ${PACKAGE_SCRIPTS['web:test:operator-smoke']}, but is currently: ${command}`);
+  });
+
+  it('requires the shared operator browser script', () => {
+    expectPackageFailure(packageJson({ scripts: { ...PACKAGE_SCRIPTS, 'web:test:operator-browser': undefined } }),
+      'missing required validation script "web:test:operator-browser"');
+  });
+
+  it('rejects unfiltered preview discovery for operator browser tests', () => {
+    const scripts = { ...PACKAGE_SCRIPTS, 'web:test:operator-browser': 'npx playwright test -c tests/playwright/smoke/playwright.config.ts' };
+    expectPackageFailure(packageJson({ scripts }),
+      'script "web:test:operator-browser" must run npx playwright test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/');
   });
 });

@@ -245,8 +245,8 @@ compile cache or Jest's transform cache; it is not a production runtime flag.
 | `npm run test:focus -- --selectProjects storage execution --maxWorkers=2` | Multiple focused sets; not complete `npm test` |
 | `npm run validate:docs` | Documentation build, contract/parity/link/source/cadence checks and selected API Jest; no complete backend or UI suite |
 | `npm run validate:routine` | Backend typecheck, export/persistence guards, architecture Jest and docs; not lint or full backend Jest |
-| `npm run validate:ui-smoke` | Quick operator Vitest and selected browser smoke |
-| `npm run validate:ui` | Web typecheck, complete web Vitest and operator smoke |
+| `npm run validate:ui-smoke` | Standalone cockpit Vitest followed by selected operator specs in Chromium |
+| `npm run validate:ui` | Web typecheck, complete web Vitest (cockpit included once) and the same selected Chromium specs |
 | `npm run validate:release` | Local release composition: typecheck, full build, backend non-E2E and E2E, operator smoke, docs |
 
 Docs and routine verification freshly emit a temporary observer to materialize

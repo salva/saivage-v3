@@ -423,8 +423,8 @@ the selected browser, host libraries and their fixture/network prerequisites.
 | --- | --- | --- |
 | `npm run validate:docs` | `docs:verify`: docs build and guards, including fixture-backed operator API Jest | Full backend Jest or operator smoke |
 | `npm run validate:routine` | Typecheck, export-consumer guard, canonical-persistence drift, in-band `tests/architecture` Jest, docs verification | Full backend Jest, lint or production web build |
-| `npm run validate:ui-smoke` | Operator cockpit Vitest and explicitly selected operator Playwright specs | All web Vitest or all browser specs |
-| `npm run validate:ui` | Web typecheck, complete web Vitest, operator smoke | Full backend or complete browser profile |
+| `npm run validate:ui-smoke` | Standalone cockpit Vitest followed by selected operator specs in Chromium | All web Vitest or all browser specs |
+| `npm run validate:ui` | Web typecheck, complete web Vitest (cockpit included once) and the same selected Chromium specs | Full backend or complete browser profile |
 | `npm run validate:release` | Typecheck, full build, canonical `npm test`, compiled quality witnesses, backend E2E, operator smoke, docs verification | Independent security gate, exact-SHA CI or live deployment |
 
 Before running `npm run validate:release`, complete the general setup above and
@@ -1129,9 +1129,18 @@ outside that coverage.
 
 ## Browser and E2E profiles
 
-`npm run web:test:operator-smoke` owns cockpit Vitest plus the explicit operator
-Playwright list in package.json (including independent scroll/selection, card status
-and external Analyst mode). `npm run web:test:e2e:smoke` is the **complete
+`npm run web:test:operator-browser` runs the explicit list of operator Playwright
+specs in root `package.json` using Chromium. The list includes independent
+scroll/selection, card status, external Analyst mode and `native-git.spec.ts`,
+which requires real Git.
+
+`npm run web:test:operator-smoke` runs `operator-cockpit-smoke.test.ts` directly
+with Vitest, then calls `npm run web:test:operator-browser`. Both
+`validate:ui-smoke` and `validate:release` use this combined command.
+`validate:ui` calls the browser command directly after `web:typecheck` and
+`web:test` because the full Vitest suite already runs the cockpit file.
+
+`npm run web:test:e2e:smoke` is the **complete
 self-contained browser profile**: all preview smoke via
 `web:test:e2e:preview-smoke`, then the source browser-client test via
 `web:test:e2e:browser-client-smoke`, then `web:test:e2e:branding-smoke`. The first

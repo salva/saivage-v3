@@ -54,8 +54,13 @@ const REQUIRED_VALIDATION_SCRIPTS = [
   },
   {
     name: 'web:test:operator-smoke',
-    mustInclude: ['operator-cockpit-smoke.test.ts'],
-    description: 'direct operator-cockpit smoke guard',
+    mustInclude: ['cd web && npx vitest run src/__tests__/operator-cockpit-smoke.test.ts && cd .. && npm run web:test:operator-browser --'],
+    description: 'direct operator-cockpit smoke and selected browser tests',
+  },
+  {
+    name: 'web:test:operator-browser',
+    mustInclude: ['npx playwright test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/'],
+    description: 'selected operator browser tests',
   },
   {
     name: 'audit:root',
@@ -97,7 +102,7 @@ const REQUIRED_VALIDATION_PROFILES = [
   {
     name: 'validate:docs',
     mustInclude: ['npm run docs:verify'],
-    mustNotInclude: ['web:test:operator-smoke', 'npm test'],
+    mustNotInclude: ['web:test:operator-smoke', 'web:test:operator-browser', 'npm test'],
     description: 'docs-only validation profile',
   },
   {
@@ -112,7 +117,7 @@ const REQUIRED_VALIDATION_PROFILES = [
   },
   {
     name: 'validate:ui',
-    mustInclude: ['npm run web:typecheck', 'npm run web:test', 'npm run web:test:operator-smoke'],
+    exactSteps: ['npm run web:typecheck', 'npm run web:test', 'npm run web:test:operator-browser'],
     description: 'UI/operator surface validation profile',
   },
   {
@@ -1074,6 +1079,9 @@ function validateValidationProfiles({ scripts, documentedCommands }) {
     if (!command) {
       failures.push(`package.json is missing validation profile "${profile.name}" (${profile.description})`);
       continue;
+    }
+    if (profile.exactSteps && !exactSet(command.split('&&').map((step) => step.trim()), profile.exactSteps)) {
+      failures.push(`package.json profile "${profile.name}" must run only these commands exactly once each: ${profile.exactSteps.join(' && ')}, but is currently: ${command}`);
     }
     for (const expected of profile.mustInclude ?? []) {
       if (!scriptIncludes(command, expected)) {
