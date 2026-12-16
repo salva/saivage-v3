@@ -257,6 +257,25 @@ Rollback needs a separately authorized matching complete-state/release decision.
 
 ## Selected configuration and prompts
 
+**Record selection text.** Check the selected record hosts and fragments
+offline, including unchanged materialized overrides. Future `recordSelection`
+substitutions are plain text. Check for surrounding JSON or references to
+fields of the former observation objects. Existing-config `init` does not
+reconcile these files. Source changes neither establish what is installed
+nor authorize changing it.
+
+Check request capacity with retained conversations as well as fresh ones.
+Wording alone does not fire another prompt. An older acceptance that no
+longer renders exactly stays in history but cannot serve as a write reference
+or prove visible data. Without another match, a still-required current
+acceptance adds its full value or preview alongside the old occurrence while
+both are in context. A request that previously fit can fail admission.
+
+This rendering change alone needs no format bump, migration or history rewrite.
+For source rollback, revert the matching code, tests and docs together and
+rebuild. The same mismatch can occur in reverse. This does not roll back
+installed inputs or retained history.
+
 **Retiring temporary Planner or interruption workarounds.** A release changes
 the bundled guidance and the way the runtime presents historical interruptions.
 It does not replace installed prompt overrides or a separately provisioned

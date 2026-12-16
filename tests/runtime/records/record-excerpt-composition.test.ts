@@ -113,7 +113,9 @@ describe('bundled record excerpt composition', () => {
       )]);
       const excerpt = first.rows.find(row => row.kind === 'record_prompt' && row.record_observations![0]!.observed.record_name === 'status.md')!;
       expect(excerpt.record_observations![0]!.observed).toMatchObject({ selection: { kind: 'draft' }, exposure: { kind: 'excerpt' } });
+      expect(excerpt.content.split('\n')[0]).toContain('Shortened display preview of current.');
       expect(excerpt.content).toContain('Oversized record preview:');
+      expect(excerpt.content).toContain('Read record:///status.md?card=project for the latest effective record');
       const preparedCompaction = prepareCompaction({ context_utilization_fraction: 0.8, trigger_fraction: 0.8,
         tail_fraction: 0, snap: 'compact_straddler' }, 'system', [], 30000, 2000);
       const input: PreparedLlmInvocationInput = {
@@ -139,9 +141,11 @@ describe('bundled record excerpt composition', () => {
       expect(result.kind).toBe('compacted');
       expect(summaries.length).toBeGreaterThan(0);
       expect(summaries.join('\n')).toContain(excerpt.content);
-      expect(summaries.join('\n')).toContain('"kind":"excerpt"');
       const current = readConversation(root, session);
       expect(current.sourceRows).toEqual([]);
+      expect(current.effectiveCompactedHistory!.protectedPrompts.map(entry => entry.message)).toContainEqual(excerpt);
+      expect(current.effectiveRequiredModelFacts.latestRecordObservations.find(entry => entry.source.messageId === excerpt.id)
+        ?.observation).toEqual(excerpt.record_observations![0]);
       const reentry = supplier({ inputId: randomUUID(), conversation: current });
       expect(reentry.recordProjections).toEqual([]);
       expect(reentry.rows).toEqual([]);

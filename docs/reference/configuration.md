@@ -842,7 +842,9 @@ prompts are fresh same-read observations, not immutable requirement text inferre
 from a descriptor. See [same-read record supplier](../architecture/prompts.md#same-read-record-supplier).
 
 After fragment expansion, a `record_prompts` host requires exactly one
-`recordSelection`. It may omit the body or use **one** `recordContent` (JSON
+`recordSelection`. This expands to one line of text describing the view,
+transition or initial observation, current selection and data presentation,
+not a JSON object. The host may omit the body or use **one** `recordContent` (JSON
 string or null) or **one** `recordDataOrWrite` (the complete labelled field).
 Duplicates and mixtures fail compilation. Only the field form enables primary
 write references and current accepted-data supplements, and only for a
@@ -852,7 +854,9 @@ and those without a matching requirement, render the field ordinarily. `presence
 not select this behavior. There is no additional YAML switch.
 
 Lookup for each card host and fragment is project card-specific, project shared,
-bundled card-specific, then bundled shared. An existing value-only or descriptor-only
+bundled card-specific, then bundled shared. Even an unchanged override receives
+the new text on future renders. Check surrounding JSON and any assumptions
+about individual observation fields. An existing value-only or reference-only
 override disables both behaviors even for earlier history under the same reference.
 If the file is absent, a bundled host selected instead can change with the release.
 

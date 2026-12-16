@@ -236,7 +236,7 @@ arguments, arbitrary paths, recursion, conditions and inheritance are not.
 | Global agent | `vocabularySnippet` |
 | Workflow agent | Exactly one `contractDescription` |
 | Process | `cardType` |
-| Record context | `cardType`; exactly one `recordSelection`; at most one body slot total (`recordContent` or `recordDataOrWrite`) |
+| Record context | `cardType`; exactly one `recordSelection` (single-line text, not JSON); at most one body slot total (`recordContent` or `recordDataOrWrite`) |
 | Record initializer | `cardType`, `cardId`, `cardTitle`, `nodeId`, `recordName` |
 
 Unknown/inapplicable values fail. Role/process hosts do not accept `toolList`,
@@ -428,13 +428,21 @@ selection/full exposure; deduplication never suppresses the actual bootstrap blo
 
 Each ordered record input selects own-card `accepted` or `effective`, required or
 optional, and a durable prompt declaration. Duplicate record/view pairs or foreign
-records fail compilation. `recordSelection` describes current, prior-or-null and
-`initial|changed`; optional absent content is JSON null. Comparison uses pre-batch
+records fail compilation. Comparison uses pre-batch
 knowledge keyed by card/record/view, not node or prompt site. Unknown/changed
 semantic selection fires text; unchanged same-agent re-entry need not. A head-only
 change can produce metadata without repeating a body. Historical reads do not
 regress current selection knowledge. Fired prompt bytes and needed observations
 publish in one ordered envelope with no record reread after comparison.
+
+`recordSelection` gives the view and initial observation or transition from the
+prior state, then identifies the selection current at observation and how its
+data is supplied. Accepted content has a versioned locator. A draft uses the
+latest-effective address and cites any accepted backing separately. Bundled
+body hosts place the `recordSelection` preview warning before the fragments.
+Custom hosts determine placement by placeholder order, so the warning can
+follow the preview. In a body slot, optional absence is JSON
+null, distinct from an empty string. A reference-only host omits the body.
 
 Only bundled `classic-typed` ships the field form in
 `process/_shared/changed-record-with-body.md`. Its continuing Planner and
@@ -452,8 +460,13 @@ separately at its original position. The reference replaces only the data field
 when the visible write proves the exact rendering and the replacement is smaller.
 If compaction covers the write alone, the ordinary prompt remains. If both are
 covered, a request-only block supplies the still-selected acceptance. A matching
-occurrence with only an older head needs just a descriptor refresh. An intervening
-draft does not revive old accepted data, but older visible pairs can still
+occurrence with only a different head needs just a descriptor refresh. It
+points to data by accepted entry UUID and versioned locator, present together
+on eligible acceptance lines in both renders. These are citations, not the
+projector's equality test. The separate `current-bootstrap:*` system and
+`current-accepted:*` user blocks retain their JSON descriptors. Refine uses
+ordinary `workflow:record` sources, not primary write shortcuts or supplements.
+An intervening draft does not revive old accepted data, but older visible pairs can still
 qualify on their own evidence.
 
 An unmarked occurrence never inherits marks from a newly selected host.
@@ -485,14 +498,23 @@ authorship attributes credential use, not a verified person/model.
 
 **Adoption and rollback.** Check the selected host and fragments, not just
 the profile or filename. Packaging does not rewrite materialized overrides.
-An older `recordContent` or descriptor-only host opts out even for prior
-occurrences; missing files can select a changed bundled default. Selecting the
+Even unchanged hosts use the new selection text on future renders. Wording
+alone does not fire a prompt. A retained JSON-style occurrence stays as recorded;
+if the ordinary render differs, it cannot become a write reference or establish
+visibility. Without another match, an eligible current acceptance then needs
+its own data block alongside the old text until that text leaves the suffix.
+The extra text can push a request over budget on upgrade or rollback.
+
+An older `recordContent` or reference-only host opts out of primary write
+references and supplements even for prior occurrences; missing files can
+select a changed bundled default. Selecting the
 field permits comparison with exactly equivalent earlier renders, not rewriting
 different text. Reconcile selected prompts deliberately with a matching server
 and web build, not by re-initializing. Workflow YAML is unchanged. Stored record
 and conversation bytes, meaning, validation, discriminators and durable references
-are unchanged; no migration is needed. To revert, restore code, host, schema, tests and docs
-together and rebuild. A materialized new slot needs separately authorized
+are unchanged; no migration is needed. To revert the selection wording, restore
+code, tests and docs together and rebuild. Reverting the field slot itself also
+requires the matching host and schema. A materialized new slot needs separately authorized
 prompt reconciliation before using an older compiler. Reverting does not roll
 back transcripts or undo past effects.
 
@@ -1687,7 +1709,8 @@ read, moved or normalized. Source completion authorizes no installed operation.
 | `src/runtime/actors/agent-executor.ts` | Selected card-node preparation, transition/correction and real conversation/tool lifecycle. |
 | `src/runtime/actors/node-execution.ts` | Shared record entry/acceptance, typed inputs and action/agent split. |
 | `src/runtime/records/bootstrap-context.ts` | Same-read bootstrap/conditional record supplier. |
-| `src/runtime/records/record-prompt-content.ts` | Encoded excerpt construction and disclosure. |
+| `src/runtime/records/record-prompt-content.ts` | Selection line, ordinary and write-reference rendering, encoded excerpt construction and disclosure. |
+| `src/runtime/actors/context/record-projection.ts` | Exact ordinary rerender, visible write proof and current accepted-data supplements. |
 | `src/runtime/actors/context/composition-projector.ts` | Shared row selection; direct primary messages and provenance boundary, or newly covered refine source components. |
 | `src/contracts/conversation-validation.ts` | Actual source facts, protection, pairing and coverage. |
 | `src/runtime/actors/compaction/refine-accumulator.ts` | Refine instructions, projected source ranges and historical descriptions of superseded facts. |

@@ -409,7 +409,7 @@ describe('latest record observation source order', () => {
     });
     const feed = { key: recordObservationKey(observed), cardType: 'project', reference, compiled,
       accepted: { observed, preparedValue: canonicalJson(body) } };
-    const content = renderRecordPrompt(feed, observed, undefined, feed.accepted.preparedValue).text;
+    const content = renderRecordPrompt(feed, observed, undefined, feed.accepted.preparedValue, 'projectable').text;
     const prose = agentMessageSchema.parse(row({ id: 'other', kind: 'text', role: 'user', content }));
     const prompt = agentMessageSchema.parse(row({
       id: 'occurrence', kind: 'record_prompt', role: 'user', instruction_origin: 'workflow_prompt', content,
@@ -429,6 +429,40 @@ describe('latest record observation source order', () => {
       { identity: 'occurrence', kind: 'workflow:record', role: 'user', content },
     ]);
     expect(project([prose, { ...prompt, content: `${content} ` }])[0]).toMatchObject({ origin: 'dynamic' });
+    if (observed.selection.kind !== 'accepted') throw new Error('Expected accepted selection');
+    const competing: RecordSelectionObservation = {
+      ...observed, selection: { ...observed.selection, entry_id: INPUT_A },
+    };
+    const occurrence = (id: string, current: RecordSelectionObservation, prior?: RecordSelectionObservation) =>
+      agentMessageSchema.parse({
+        ...prompt, id,
+        content: renderRecordPrompt(feed, current, prior, feed.accepted.preparedValue, 'projectable').text,
+        record_prompt: { ...prompt.record_prompt, reason: prior ? 'changed' : 'initial' },
+        record_observations: [{ ...prompt.record_observations![0]!, observed: current }],
+      });
+    const other = occurrence('other-entry', competing);
+    expect(project([other])[0]!.content).toContain(JSON.stringify(body));
+    // Even a copied citation cannot supply the typed selection.
+    expect(project([{ ...other, content }])[0]!.content).toContain(JSON.stringify(body));
+    const restored = occurrence('restored', observed, competing);
+    expect(restored.content).toContain(`different accepted entry at \`${observed.selection.locator}\` (entry ${INPUT_B})`);
+    expect(project([other, restored])[0]).toMatchObject({ origin: 'context_boundary' });
+    const newer: RecordSelectionObservation = {
+      ...observed, head: { head_id: INPUT_B, revision: 4 },
+      selection: { ...observed.selection, entry_id: INPUT_A, version: 2, locator: 'record:///status.md?card=project&v=2' },
+    };
+    const changed = occurrence('newer', newer, observed);
+    const latest = { ...newer, head: { head_id: INPUT_A, revision: 5 } };
+    const visible = composeContextProjection({
+      sourceSessionId: SESSION, dynamicBlocks: [], effectiveHistory: null, uncoveredRows: [prompt, changed],
+      recordProjections: [{ ...feed, accepted: { ...feed.accepted, observed: latest } }],
+    }).messages;
+    expect(visible[0]!.content).toContain('head refresh');
+    expect(visible[0]!.content).toContain(`"entry_id":"${INPUT_A}"`);
+    expect(visible[0]!.content).toContain('&v=2');
+    expect(visible[0]!.content).not.toContain('&v=1');
+    expect(visible[0]!.content).not.toContain(JSON.stringify(body));
+    expect(visible.filter(item => item.kind === 'record_prompt')).toEqual([prompt, changed]);
     const whole = (message: AgentMessage, id: string) => agentMessageSchema.parse({
       ...message, id, context_policy: { ...message.context_policy, show_once: [{ start: 0, end: content.length }] },
     });

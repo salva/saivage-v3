@@ -1,0 +1,49 @@
+{
+  "body": "α\"\\\n{{recordSelection}}😀α\"\\\n{{recordSelection}}😀α\"\\\n{{recordSelection}}😀α\"\\\n{{recordSelection}}😀",
+  "hostSha256": "6f9fc71169d3b38e417af7ff27ddeea480355519b242da8617af6716a3f6cc0d",
+  "priorHeadId": "2ece1319-38a5-4210-9f3a-c396872fa924",
+  "occurrence": {
+    "id": "agent:planner:project:record-prompt:aeb759ed-4a84-4223-8dae-3e86f97c50f2",
+    "session_id": "agent:planner:project",
+    "role": "user",
+    "kind": "record_prompt",
+    "content": "Record selection first observed or changed: {\"current\":{\"card_id\":\"project\",\"exposure\":{\"kind\":\"full_body\"},\"head\":{\"head_id\":\"d8bc5784-8e5f-4977-954a-7a9fd56a10ed\",\"revision\":4},\"record_name\":\"status.md\",\"selection\":{\"entry_id\":\"2eeb475c-abc5-4be5-a460-0b7c9c9ef6ef\",\"kind\":\"accepted\",\"locator\":\"record:///status.md?card=project&v=1\",\"version\":1},\"selection_kind\":\"current\",\"view\":\"effective\"},\"prior\":{\"card_id\":\"project\",\"exposure\":{\"kind\":\"metadata\"},\"head\":{\"head_id\":\"2ece1319-38a5-4210-9f3a-c396872fa924\",\"revision\":3},\"record_name\":\"status.md\",\"selection\":{\"accepted_backing\":null,\"kind\":\"draft\",\"target_version\":1,\"version\":1},\"selection_kind\":\"current\",\"view\":\"effective\"},\"reason\":\"changed\"}\nSelected record data (JSON string, possibly a marked encoded display preview, or null): \"α\\\"\\\\\\n{{recordSelection}}😀α\\\"\\\\\\n{{recordSelection}}😀α\\\"\\\\\\n{{recordSelection}}😀α\\\"\\\\\\n{{recordSelection}}😀\"\nData is for `current` as observed. Baseline v0 and draft0 are nonauthored starters. Draft v>0 is a target, not acceptance. Even empty drafts may have accepted backing. No selection proves fresh approval. Absence adds no requirements.\n",
+    "context_policy": {
+      "kind": "content",
+      "storage": "durable",
+      "replacement": { "kind": "retain" },
+      "audience": "primary_and_summarizer",
+      "evidence": { "kind": "none" },
+      "compactable": true
+    },
+    "round_id": "r-pre-44f81a68652d8720fdc369648622337c",
+    "message_index": 0,
+    "block_index": 0,
+    "timestamp": "2026-12-16T12:57:52.442Z",
+    "instruction_origin": "workflow_prompt",
+    "record_observations": [{
+      "observed": {
+        "card_id": "project",
+        "record_name": "status.md",
+        "view": "effective",
+        "selection_kind": "current",
+        "head": { "head_id": "d8bc5784-8e5f-4977-954a-7a9fd56a10ed", "revision": 4 },
+        "selection": {
+          "kind": "accepted",
+          "entry_id": "2eeb475c-abc5-4be5-a460-0b7c9c9ef6ef",
+          "version": 1,
+          "locator": "record:///status.md?card=project&v=1",
+          "content_sha256": "70ccd8f81d7b3325dfa4676f03e256106dbf68e7aef67ccbc1a5ecbca092dbf1"
+        },
+        "exposure": { "kind": "full_body" }
+      },
+      "source": {
+        "kind": "prompt",
+        "input_id": "462115eb-c9db-45cc-914d-bddcce35a461",
+        "node_id": "plan",
+        "reference": "changed-record-with-body"
+      }
+    }],
+    "record_prompt": { "reference": "changed-record-with-body", "node_id": "plan", "reason": "changed" }
+  }
+}

@@ -34,7 +34,8 @@ import { workspaceToolBinders } from '../../../src/tools/workspace-provider.js';
 import { settleToolActionOutcome } from '../../../src/contracts/index.js';
 import { buildSettledToolResult } from '../../../src/runtime/actors/llm-delivery-log.js';
 import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../../src/tools/invocation.js';
-import { providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
+import { appendActivationMarker, buildUserContextMessage, providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
+import { composeContextProjection } from '../../../src/runtime/actors/context/composition-projector.js';
 import { selectConversationProtection } from '../../../src/contracts/conversation-validation.js';
 import { projectCompiledGraphs } from '../../../src/runtime/card-process/compiled-graphs-projection.js';
 import { TEST_RUNTIME_WORKFLOWS } from '../../helpers/canonical-project.js';
@@ -44,7 +45,7 @@ import {
 } from '../../../src/application/read-models/agent-conversation-read-model.js';
 import { projectCanonicalConversationRow } from '../../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../../src/tools/tool-invocation-outbound.js';
-import { publishThreeGenerationCompactedConversation } from '../../helpers/compacted-conversation-fixture.js';
+import { publishThreeGenerationCompactedConversation, requireCompacted } from '../../helpers/compacted-conversation-fixture.js';
 import {
   globalObservationToolBinders,
   type GlobalObservationToolContext,
@@ -113,6 +114,14 @@ function fixture(inputs: Input[]) {
 function prompts(rows: readonly AgentMessage[]) {
   return rows.filter((row) => row.kind === 'record_prompt');
 }
+function selectionLine(row: AgentMessage) {
+  const line = row.content.split('\n')[0]!;
+  const { head, selection } = row.record_observations![0]!.observed;
+  expect(line).not.toMatch(/"(current|prior|selection|head|exposure|reason)"\s*:/);
+  if (head) expect(line).not.toContain(head.head_id);
+  if ('content_sha256' in selection) expect(line).not.toContain(selection.content_sha256);
+  return line;
+}
 
 it('composes shipped role, node and scaffold as observed data through edit and re-entry', () => {
   const f = fixture([input('status.md', 'effective')]);
@@ -120,6 +129,7 @@ it('composes shipped role, node and scaffold as observed data through edit and r
   owner.prepareRecordRequirements(f.node());
   const initial = f.prepare(); f.publish(initial.rows);
   expect(prompts(initial.rows)[0]!.record_observations![0]!.observed.selection).toMatchObject({ kind: 'baseline', version: 0 });
+  expect(selectionLine(prompts(initial.rows)[0]!)).toContain('initial observation; current at observation: baseline v0 at `record:///status.md?card=project`');
   const currentBaseline = f.store.readRecordCurrent('project', 'status.md');
   if (currentBaseline.kind !== 'found') throw new Error('Missing baseline');
   expect(prompts(initial.rows)[0]!.content).toContain(JSON.stringify(currentBaseline.value.projection!.baseline!.content));
@@ -127,6 +137,7 @@ it('composes shipped role, node and scaffold as observed data through edit and r
   f.store.editRecord('project', 'status.md', 'Current brief-relative assessment with unresolved evidence.');
   const changed = f.prepare(); f.publish(changed.rows);
   expect(prompts(changed.rows)[0]!.record_observations![0]!.observed.selection).toMatchObject({ kind: 'draft', version: 1, target_version: 1 });
+  expect(selectionLine(prompts(changed.rows)[0]!)).toContain('selection changed from baseline v0; current at observation: unaccepted draft targeting v1');
   owner.prepareRecordRequirements(f.node('recover'));
   const reentry = f.prepare('recover');
   expect(prompts(reentry.rows)).toEqual([]); // Same observed work is not a new seeded cycle or repeated prompt.
@@ -197,12 +208,118 @@ async function readIntoConversation(
 }
 
 describe('closed record-context compiler and same-read supplier', () => {
+  it.each([false, true])('keeps pre-change bytes without treating them as current render proof (protected=%s)', async protectedOld => {
+    // Fixed synthetic b1ec09c5 rendering, not reconstructed by a second renderer.
+    const retained = JSON.parse(readFileSync('tests/runtime/records/retained-acceptance.json', 'utf8'));
+    const old = agentMessageSchema.parse({
+      ...retained.occurrence,
+      context_policy: { ...retained.occurrence.context_policy, compactable: !protectedOld },
+    });
+    const observed = old.record_observations![0]!.observed;
+    if (observed.selection.kind !== 'accepted') throw new Error('Missing fixture acceptance');
+    const entryId = observed.selection.entry_id;
+    expect(sha256Hex(retained.body)).toBe(observed.selection.content_sha256);
+    const brief = input('brief.md', 'accepted', 'required', false);
+    brief.prompt.compactable = false;
+    const f = fixture([brief, input('status.md', 'effective')]);
+    const shared = 'process/_shared/changed-record-with-body.md';
+    const host = readFileSync(join(resolveSystemTemplate('classic-typed').promptRoot, shared), 'utf8');
+    expect(sha256Hex(host)).toBe(retained.hostSha256);
+    const dir = join(f.root, '.saivage/config/prompts');
+    mkdirSync(join(dir, 'process/_shared'), { recursive: true });
+    writeFileSync(join(dir, shared), host);
+    const workflows = compileProjectWorkflows(f.config, { projectRoot: f.root });
+    const node = workflows.cardTypes.get('project')!.states.get('node:plan') as CompiledNodeContract;
+    expect(node.recordPrompts[1]!.artifact.source).toBe('override-shared');
+
+    // Produce a matching executed pair in an isolated seed. Bind only the random
+    // head and entry identities to the captured ones before publishing the history.
+    const seed = fixture([input('status.md', 'effective')]);
+    seed.store.initializeRecord('project', 'status.md', () => 'Starter');
+    seed.store.openRecord('project', 'status.md');
+    await plannerStatusWriter(seed.root, seed.store).write({ inputId: randomUUID(), sessionId: SESSION }, retained.body);
+    const [call, result] = readConversation(seed.root, SESSION).sourceRows;
+    const prior = result!.record_observations![0]!.observed;
+    const bound = JSON.parse(JSON.stringify(result).replaceAll(prior.head!.head_id, retained.priorHeadId));
+    bound.context_policy.result_content_sha256 = sha256Hex(bound.content);
+    const settlement = agentMessageSchema.parse(bound);
+    const closed = seed.store.closeRecord('project', 'status.md', 'planner');
+    const supplier = bootstrapContextSupplier({
+      workflows,
+      readRecordCurrent(cardId, name) {
+        const read = seed.store.readRecordCurrent(cardId, name);
+        if (read.kind !== 'found' || read.value.projection?.headId !== closed.headId) return read;
+        return { ...read, value: { ...read.value, projection: {
+          ...closed, headId: observed.head!.head_id, accepted: { ...closed.accepted!, source_entry_id: entryId },
+        } } };
+      },
+    }, seed.card, node);
+    const read = () => readConversation(f.root, SESSION);
+    const prepare = () => supplier({ inputId: randomUUID(), conversation: read() });
+    const project = (prepared: ReturnType<typeof prepare>) =>
+      providerConversationProjection(read(), prepared.recordBlocks, prepared.recordProjections).messages;
+    const cover = async () => {
+      f.publish([buildUserContextMessage(SESSION, randomUUID(), 'continuation_hook', 0,
+        { role: 'user', content: 'Earlier progress. '.repeat(800) })]);
+      await requireCompacted(f.root, 'local_exact_admission', 'Prior progress.', 0);
+      expect(read().sourceRows).toEqual([]);
+    };
+    appendActivationMarker({ projectRoot: f.root }, SESSION, {
+      event: 'activation_open', agent_name: 'planner', card_id: 'project', input_id: randomUUID(),
+      instructions: { kind: 'unavailable', reason: 'not_recorded' },
+    });
+    const orientation = prepare().rows.filter(row => row.record_observations![0]!.observed.record_name === 'brief.md');
+    f.publish(orientation);
+    await cover();
+    f.publish([call!, settlement]);
+    const control = prepare();
+    expect(control.recordProjections[0]!.accepted!.observed).toEqual(observed);
+    expect(prompts(control.rows)[0]!.content).not.toEqual(old.content);
+    const proof = composeContextProjection({
+      sourceSessionId: SESSION, dynamicBlocks: control.recordBlocks, effectiveHistory: null,
+      uncoveredRows: [call!, settlement, ...control.rows], recordProjections: control.recordProjections,
+    });
+    expect(proof.messages.some(item => item.content.includes('nearest `write`'))).toBe(true);
+    f.publish([old]);
+    const unchanged = prepare();
+    expect(unchanged.rows).toEqual([]);
+    const mixed = project(unchanged);
+    expect(mixed).toContainEqual(old);
+    expect(mixed).toContainEqual(expect.objectContaining({ origin: 'retained_instruction', content: orientation[0]!.content }));
+    expect(mixed.some(item => item.content.includes('nearest `write`'))).toBe(false);
+    expect(mixed[1]!.content).toContain(entryId);
+    expect(mixed[1]!.content).toContain(canonicalJson(retained.body));
+    if (protectedOld) await cover();
+    seed.store.acceptRecord('project', 'status.md', 'Second acceptance.', { kind: 'agent', agent: 'analyst' });
+    const changed = prepare();
+    expect(changed.rows).toHaveLength(1);
+    const fresh = changed.rows[0]!;
+    expect(selectionLine(fresh)).toContain('selection changed from accepted v1');
+    expect(fresh.content).toContain('record:///status.md?card=project&v=2');
+    f.publish(changed.rows);
+    const visible = project(changed);
+    expect(visible).toContainEqual(fresh);
+    expect(visible.some(item => item.kind === 'synthetic_context' && item.block_identity.startsWith('current-accepted:'))).toBe(false);
+    if (protectedOld)
+      expect(visible).toContainEqual(expect.objectContaining({ origin: 'retained_instruction', content: old.content }));
+    else expect(visible).toContainEqual(old);
+    await cover();
+    const covered = prepare();
+    expect(covered.rows).toEqual([]);
+    const projected = project(covered);
+    expect(projected[1]!.content).toContain('Second acceptance.');
+    expect(projected.some(item => item.content === old.content)).toBe(protectedOld);
+    expect(projected.some(item => item.content === fresh.content)).toBe(false);
+    expect(readHistoricalConversationSegment(f.root, SESSION, 2).rows).toContainEqual(old);
+  });
+
   it('uses the selected compiled host on re-entry without changing the ordinary occurrence', async () => {
     const f = fixture([input('status.md', 'effective')]);
     f.store.openRecord('project', 'status.md');
     f.publish(f.prepare().rows);
     const writer = plannerStatusWriter(f.root, f.store);
-    const body = 'opaque {{recordSelection}} \\"😀\n'.repeat(120);
+    const body = '{"current":"11111111-1111-4111-8111-111111111111","prior":null}\n' +
+      'Selected record data: opaque {{recordSelection}} \\"😀\n'.repeat(120);
     await writer.write({ inputId: randomUUID(), sessionId: SESSION }, body);
     expect(prompts(f.prepare().rows)).toHaveLength(0);
     f.store.closeRecord('project', 'status.md', 'planner');
@@ -210,6 +327,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     f.publish(accepted.rows);
     const row = prompts(accepted.rows)[0]!;
     expect(row.record_prompt!.reason).toBe('changed');
+    expect(selectionLine(row)).toContain('selection changed from unaccepted draft targeting v1');
     expect(row.content.includes(JSON.stringify(body))).toBe(true);
     expect(projectCanonicalConversationRow(row, projectToolInvocation).content === row.content).toBe(true);
     const file = 'process/_shared/changed-record-with-body.md';
@@ -328,15 +446,35 @@ describe('closed record-context compiler and same-read supplier', () => {
     const refreshed = f.prepare();
     expect(prompts(refreshed.rows)).toHaveLength(0);
     f.publish(refreshed.rows);
-    const { messages } = providerConversationProjection(readConversation(f.root, SESSION), refreshed.recordBlocks, refreshed.recordProjections);
-    expect(messages[1]!.content.includes(original.head!.head_id)).toBe(true);
-    expect(messages[1]!.content.includes(refreshed.recordProjections[0]!.accepted!.observed.head!.head_id)).toBe(true);
+    const conversation = readConversation(f.root, SESSION);
+    const { messages } = providerConversationProjection(conversation, refreshed.recordBlocks, refreshed.recordProjections);
+    const occurrence = prompts(conversation.sourceRows)[0]!;
+    expect(occurrence.record_observations![0]!.observed).toEqual(original);
+    expect(messages).toContainEqual(occurrence);
+    const latest = refreshed.recordProjections[0]!.accepted!.observed;
+    expect(latest.head).not.toEqual(original.head);
+    expect(latest.selection).toEqual(original.selection);
+    if (original.selection.kind !== 'accepted') throw new Error('Expected accepted status');
+    const { entry_id, locator } = original.selection;
+    expect(selectionLine(occurrence)).toContain(`effective view, initial observation; current at observation: accepted \`${locator}\` (entry ${entry_id})`);
+    const refresh = messages[1]!.content;
+    expect(refresh).toContain('head refresh, not a new acceptance');
+    expect(refresh).toContain('same entry_id and versioned locator');
+    expect(refresh).toContain(canonicalJson(latest.head));
+    expect(refresh).not.toContain(original.head!.head_id);
+    expect(refresh).toContain(entry_id);
+    expect(refresh).toContain(locator);
     expect(messages.filter(m => m.content.includes(body)).length).toBe(1);
     f.store.openRecord('project', 'status.md');
     f.store.editRecord('project', 'status.md', body);
     f.store.closeRecord('project', 'status.md', 'planner');
     const next = f.prepare();
-    expect(prompts(next.rows)[0]!.content.includes('&v=2')).toBe(true);
+    const nextRow = prompts(next.rows)[0]!;
+    expect(selectionLine(nextRow)).toContain('selection changed from accepted v1; current at observation: accepted `record:///status.md?card=project&v=2`');
+    expect(selectionLine(nextRow)).not.toContain(entry_id);
+    expect(nextRow.record_observations![0]!.observed.selection).toMatchObject({
+      kind: 'accepted', entry_id: expect.not.stringMatching(entry_id), content_sha256: original.selection.content_sha256,
+    });
     f.publish(next.rows);
     f.store.openRecord('project', 'status.md');
     f.store.editRecord('project', 'status.md', 'edit only');
@@ -358,6 +496,12 @@ describe('closed record-context compiler and same-read supplier', () => {
     const prepared = f.prepare();
     expect(prepared.recordProjections).toEqual([]);
     expect(prompts(prepared.rows).every(row => row.content.includes('Selected record data'))).toBe(true);
+    for (const row of prompts(prepared.rows)) {
+      const { selection } = row.record_observations![0]!.observed;
+      if (selection.kind !== 'accepted') throw new Error('Expected accepted fixture');
+      expect(selectionLine(row)).toContain(`accepted \`${selection.locator}\``);
+      expect(selectionLine(row)).not.toContain(selection.entry_id);
+    }
   });
 
   it('keeps actual edited draft, acceptance/backing and compacted observations exact in a final snapshot', async () => {
@@ -431,7 +575,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     }
     const selection = prompts(absent.rows)[0]!.record_observations![0]!.observed.selection;
     if (selection.kind !== 'accepted') throw new Error('Expected accepted fixture.');
-    expect(prompts(absent.rows)[0]!.content).toContain(selection.locator);
+    expect(selectionLine(prompts(absent.rows)[0]!)).toContain(`accepted view, initial observation; current at observation: accepted \`${selection.locator}\`. Reference only.`);
     expect(prompts(absent.rows)[0]!.content).not.toContain('A {{recordSelection}}');
     expect(prompts(absent.rows)[1]!.content).toContain(
       'Selected record data (JSON string, possibly a marked encoded display preview, or null): null',
@@ -760,6 +904,17 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(prompts(prepared.rows)[1]!.content).toContain(JSON.stringify('D {{> never-expand}}'));
     expect(prepared.rows.at(-1)!.kind).toBe('record_observation');
     f.publish(prepared.rows);
+    const conversation = readConversation(f.root, SESSION);
+    const projected = providerConversationProjection(conversation, prepared.recordBlocks, prepared.recordProjections);
+    expect(projected.messages.filter(message => message.kind === 'record_prompt')).toEqual(prompts(prepared.rows));
+    expect(projected.messages.some(message => message.kind === 'record_observation')).toBe(false);
+    const [accepted, effective] = prompts(conversation.sourceRows);
+    const selected = accepted!.record_observations![0]!.observed.selection;
+    if (selected.kind !== 'accepted') throw new Error('Expected accepted brief');
+    expect(selectionLine(accepted!)).toContain(`accepted view, initial observation; current at observation: accepted \`${selected.locator}\``);
+    expect(selectionLine(effective!)).toContain(`separate accepted backing: \`${selected.locator}\``);
+    expect(effective!.record_observations![0]!.observed.selection).toMatchObject({ accepted_backing: selected });
+    expect(effective!.context_policy).toMatchObject({ compactable: true, audience: 'primary_and_summarizer' });
     const catalog = readConversationCatalog(f.root, SESSION);
     const filename = catalog.versions.find(
       (entry) => entry.version === catalog.currentVersion,
@@ -776,7 +931,8 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(envelope.rows.slice(1)).toEqual(prepared.rows);
     expect(f.prepare().rows).toEqual([]);
     expect(prompts(f.prepare('recover').rows)).toEqual([]);
-    expect(prompts(f.prepare('plan', 'agent:reviewer:project').rows)).toHaveLength(2);
+    const fresh = prompts(f.prepare('plan', 'agent:reviewer:project').rows);
+    expect(fresh.map(selectionLine)).toEqual([selectionLine(accepted!), selectionLine(effective!)]);
     f.store.closeRecord('project', 'brief.md', 'analyst');
     const changed = f.store.acceptRecord(
       'project',
@@ -802,12 +958,39 @@ describe('closed record-context compiler and same-read supplier', () => {
       ['project', 'brief.md'],
       ['project', 'status.md'],
     ]);
-    expect(prompts(first.rows)[0]!.content).toContain('null');
+    expect(selectionLine(prompts(first.rows)[0]!)).toContain('missing record at `record:///status.md?card=project`. No selected data.');
+    expect(prompts(first.rows)[0]!.content).toContain('): null');
     expect(prompts(first.rows)[0]!.record_observations![0]!.observed.selection.kind).toBe('absent');
     f.publish(first.rows);
     f.store.openRecord('project', 'status.md');
     f.store.editRecord('project', 'status.md', 'Now a draft');
-    expect(prompts(f.prepare().rows)[0]!.record_prompt!.reason).toBe('changed');
+    const changed = f.prepare();
+    expect(prompts(changed.rows)[0]!.record_prompt!.reason).toBe('changed');
+    expect(selectionLine(prompts(changed.rows)[0]!)).toContain('selection changed from missing record');
+    f.publish(changed.rows);
+    f.store.editRecord('project', 'status.md', 'Another draft');
+    const edited = f.prepare();
+    f.publish(edited.rows);
+    const sameTarget = prompts(readConversation(f.root, SESSION).sourceRows).at(-1)!;
+    expect(selectionLine(sameTarget)).toContain('selection changed from unaccepted draft targeting v1; current at observation: changed unaccepted draft targeting v1');
+    expect(sameTarget.content).toContain('): "Another draft"');
+    expect(sameTarget.record_observations![0]!.observed.selection).toMatchObject({
+      kind: 'draft', target_version: 1, accepted_backing: null, content_sha256: sha256Hex('Another draft'),
+    });
+    f.store.discardRecord('project', 'status.md');
+    const empty = f.prepare();
+    expect(selectionLine(prompts(empty.rows)[0]!)).toContain('empty record with no effective selection at `record:///status.md?card=project`. No selected data.');
+    expect(prompts(empty.rows)[0]!.content).toContain('): null');
+    f.publish(empty.rows);
+    f.store.openRecord('project', 'status.md');
+    const opened = f.prepare();
+    expect(selectionLine(prompts(opened.rows)[0]!)).toContain('selection changed from empty record with no effective selection');
+    expect(prompts(opened.rows)[0]!.content).toContain('): ""');
+    const existing = fixture([input('status.md', 'accepted')]);
+    existing.store.openRecord('project', 'status.md');
+    const noAcceptance = prompts(existing.prepare().rows)[0]!;
+    expect(selectionLine(noAcceptance)).toContain('existing record with no accepted selection at `record:///status.md?card=project`. No selected data.');
+    expect(noAcceptance.content).toContain('): null');
     const missing = fixture([input('status.md', 'accepted', 'required')]);
     expect(() => missing.prepare()).toThrow(/Required accepted/);
     expect(readConversation(missing.root, SESSION).sourceRows).toEqual([]);
@@ -961,5 +1144,11 @@ describe('closed record-context compiler and same-read supplier', () => {
         (t) => t.key,
       ),
     ).toEqual(['cardType', 'recordSelection']);
+    const supplied = bootstrapContextSupplier(f.store, f.card, node)({
+      inputId: randomUUID(), conversation: readConversation(f.root, SESSION),
+    });
+    f.publish(supplied.rows);
+    const occurrence = prompts(readConversation(f.root, SESSION).sourceRows)[0]!;
+    expect(selectionLine(occurrence)).toMatch(/^project accepted view, initial observation; .*`record:\/\/\/brief.md\?card=project&v=\d+`\. Reference only\.$/);
   });
 });

@@ -166,7 +166,13 @@ export function bootstrapContextSupplier(
         continue;
       }
       const reason = prior ? 'changed' : 'initial';
-      const render = renderRecordPrompt(host, current, prior?.observation.observed, preparedValue);
+      const render = renderRecordPrompt(
+        host,
+        current,
+        prior?.observation.observed,
+        preparedValue,
+        project ? 'projectable' : 'ordinary',
+      );
       rows.push(
         agentMessageSchema.parse({
           id: `${conversation.sourceSessionId}:record-prompt:${randomUUID()}`,

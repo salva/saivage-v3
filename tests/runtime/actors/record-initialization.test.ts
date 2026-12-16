@@ -23,6 +23,7 @@ type Methods = {
   prepareRecordRequirements(node: unknown): void;
   captureRecordHead(name: string): { headId: string; revision: number } | null;
   validateRecords(node: unknown, baseline: Map<string, unknown>): { candidates?: Map<string, any>; violations?: string[] };
+  closeAcceptedRecords(node: unknown, candidates: ReadonlyMap<string, unknown>, written: ReadonlySet<string>): { name: string; url: string; version: number }[];
 };
 function fixture(profile: 'classic' | 'classic-typed' | 'paad-typed' | 'newloop' = 'classic', clean = false, options: { packaged?: boolean; cardType?: 'project' | 'architecture'; nodeId?: 'plan' | 'assess-completion' } = {}) {
   const template = resolveSystemTemplate(profile); const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
@@ -151,10 +152,14 @@ describe('real node preparation and document lifecycle', () => {
     const initial = prepare(first); appendConversationBatch({ projectRoot: f.root }, initial.rows);
     expect(initial.recordProjections).toEqual([]);
     const initialComposition = providerConversationProjection(readConversation(f.root, session), initial.recordBlocks);
-    expect(initial.rows.find(row => row.kind === 'record_prompt' && row.record_observations?.some(item => item.observed.record_name === 'review.md'))!.content).toContain(JSON.stringify(starter));
+    const starterPrompt = initial.rows.find(row => row.kind === 'record_prompt' && row.record_observations?.some(item => item.observed.record_name === 'review.md'))!;
+    expect(starterPrompt.content).toContain(JSON.stringify(starter));
+    expect(starterPrompt.content).toContain(`starter draft0 targeting v1 at \`record:///review.md?card=${f.cardId}\``);
     f.store.editRecord(f.cardId, 'review.md', 'Independent assessment against the accepted scope, with evidence.');
-    expect(f.runner.validateRecords(first, baseline).candidates?.size).toBe(1);
-    const accepted = f.store.closeRecord(f.cardId, 'review.md', 'reviewer').accepted!;
+    const candidates = f.runner.validateRecords(first, baseline).candidates!;
+    expect(candidates.size).toBe(1);
+    const handoff = f.runner.closeAcceptedRecords(first, candidates, new Set());
+    const accepted = f.read('review.md')!.accepted!;
     expect(accepted).toMatchObject({ source_version: 1, author: { kind: 'card-agent', agent: 'reviewer', card_id: f.cardId }, content: 'Independent assessment against the accepted scope, with evidence.' });
     const render = jest.fn((render: () => string) => render());
     const initialize = f.store.initializeRecord.bind(f.store);
@@ -166,7 +171,21 @@ describe('real node preparation and document lifecycle', () => {
     expect(f.runner.validateRecords(next, nextBaseline).violations).toBeDefined();
     const reentry = prepare(next);
     expect(reentry.recordProjections).toEqual([]);
-    expect(reentry.rows.some(row => row.kind === 'record_prompt' && row.content.includes('"accepted_backing"'))).toBe(true);
+    const clean = reentry.rows.find(row => row.kind === 'record_prompt' &&
+      row.record_observations?.some(item => item.observed.record_name === 'review.md' && item.observed.view === 'effective'))!;
+    const url = `record:///review.md?card=${f.cardId}`;
+    expect(handoff).toEqual([{ name: 'review.md', version: 1, url: `${url}&v=1` }]);
+    expect(clean.record_observations![0]!.observed.selection).toMatchObject({
+      kind: 'draft', version: 2, target_version: 2,
+      accepted_backing: { entry_id: accepted.source_entry_id, version: 1, locator: `${url}&v=1` },
+    });
+    expect(clean.content).toContain(`unaccepted draft targeting v2 at \`${url}\`; separate accepted backing: \`${url}&v=1\``);
+    expect(clean.content).toContain('): ""');
+    expect(clean.content).not.toContain(accepted.source_entry_id);
+    appendConversationBatch({ projectRoot: f.root }, reentry.rows);
+    expect(providerConversationProjection(readConversation(f.root, session), reentry.recordBlocks).messages)
+      .toContainEqual(clean);
+    expect(f.runner.validateRecords(next, nextBaseline).violations).toBeDefined();
     f.store.editRecord(f.cardId, 'review.md', 'Unfinished next assessment');
     f.runner.prepareRecordRequirements(next);
     expect(render).not.toHaveBeenCalled();

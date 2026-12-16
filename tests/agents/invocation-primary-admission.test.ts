@@ -117,6 +117,10 @@ describe('ordinary primary-request local admission', () => {
     const call = rows[index]!;
     const settlement = rows[index + 1]!;
     const acceptance = rows[index + 2]!;
+    const selection = acceptance.record_observations![0]!.observed.selection;
+    if (selection.kind !== 'accepted') throw new Error('Missing accepted write');
+    const citation = `accepted \`${selection.locator}\` (entry ${selection.entry_id})`;
+    expect(acceptance.content.split('\n')[0]).toContain(citation);
     const before = rows.slice(0, index);
     const bundle = responsesBundle(SESSION, randomUUID(), B, '{"success":true,"data":"ok"}');
     const native = JSON.parse(bundle[0]!.content);
@@ -140,6 +144,8 @@ describe('ordinary primary-request local admission', () => {
       expect(occurrence.content === acceptance.content).toBe(!hit);
       expect(occurrence.content.includes('nearest `write`')).toBe(hit);
       expect(occurrence.content.includes('record:///status.md?card=project&v=1')).toBe(true);
+      expect(occurrence.content.split('\n')[0]).toEqual(acceptance.content.split('\n')[0]);
+      expect(occurrence.content.split('\n').slice(2)).toEqual(acceptance.content.split('\n').slice(2));
       const admit = (chain: Candidate[]) => {
         const admission = svc.preparePrimaryRequestAdmission({ ...request(chain), tools: [writer.definition], providerConversation: projection });
         if (admission.kind !== 'admitted') throw new Error('Expected local admission');
@@ -153,6 +159,9 @@ describe('ordinary primary-request local admission', () => {
           expect(wire.includes('recordProjections') || wire.includes('record_observations')).toBe(false);
           const decoded = JSON.parse(wire);
           const items: any[] = decoded.messages ?? decoded.input;
+          const users = items.filter(item => item.role === 'user')
+            .map(item => typeof item.content === 'string' ? item.content : item.content[0].text);
+          expect(users.filter(text => text.includes(citation))).toEqual([occurrence.content]);
           const position = items.findIndex(item => item.role === 'user' &&
             (typeof item.content === 'string' ? item.content : item.content[0].text) === occurrence.content);
           expect(position).toBeGreaterThan(0);
@@ -323,6 +332,9 @@ describe('ordinary primary-request local admission', () => {
       ['initial', 'brief.md', 'reference_only'], ['initial', 'status.md', 'full_body'],
     ]);
     expect(prompts[1]!.content).toContain(JSON.stringify(initialStatus));
+    expect(prompts[0]!.content).toContain('accepted view, initial observation');
+    expect(prompts[0]!.content).toContain('Reference only.');
+    expect(prompts[1]!.content).toContain('effective view, initial observation');
     const users = prompts.map(row => text('user', row.content));
     expect(first.input).toEqual([...first.prefix, ...users]);
     expect(first.other).toEqual(first.input);
@@ -351,6 +363,7 @@ describe('ordinary primary-request local admission', () => {
       record_observations: [{ observed: { record_name: 'status.md', exposure: { kind: 'full_body' } } }],
     }]);
     const update = changed.rows[0]!.content;
+    expect(update).toContain('changed unaccepted draft targeting v1 at `record:///status.md?card=project`');
     expect(update).toContain(JSON.stringify(changedStatus));
     expect(changed.input).toEqual([...changed.prefix, ...users, ...native, output, text('user', update)]);
     expect(changed.other).toEqual([...changed.prefix, ...users, ...portable, output, text('user', update)]);

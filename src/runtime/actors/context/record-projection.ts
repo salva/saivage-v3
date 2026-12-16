@@ -140,7 +140,7 @@ export function primaryRecordProjection(
         : undefined;
     const value = selected ? snapshot.preparedValue : write;
     if (value === undefined) return row;
-    const ordinary = renderRecordPrompt(host, current, prior, value);
+    const ordinary = renderRecordPrompt(host, current, prior, value, 'projectable');
     if (ordinary.text !== row.content) return row;
     if (selected && !sameHead(feed.visibleHead, snapshot.observed.head))
       feed.visibleHead = current.head;
@@ -152,7 +152,7 @@ export function primaryRecordProjection(
       if (!ordinary.show_once || canonicalJson(ordinary.show_once) !== canonicalJson(stored))
         return row;
     }
-    const alternate = renderRecordPrompt(host, current, prior, value, true);
+    const alternate = renderRecordPrompt(host, current, prior, value, 'projectable-write');
     const content = alternate.text;
     if (
       Buffer.byteLength(JSON.stringify(content)) >= Buffer.byteLength(JSON.stringify(row.content))
@@ -178,11 +178,10 @@ export function primaryRecordProjection(
       if (!host.accepted) continue;
       const { observed, preparedValue } = host.accepted;
       if (sameHead(visibleHead, observed.head)) continue;
-      const matchedHeadId = visibleHead?.head_id;
       const publicSelectionJson = canonicalJson(publicRecordSelection(observed));
       const ordinaryField = ordinaryRecordField(preparedValue);
-      const content = matchedHeadId
-        ? `Accepted record selection current at preparation (head refresh, not a new acceptance): ${publicSelectionJson}\nUnchanged data: the record prompt whose current selection has this same card, record, view, accepted entry_id, version and locator, with head_id ${matchedHeadId}.`
+      const content = visibleHead
+        ? `Accepted record selection current at preparation (head refresh, not a new acceptance): ${publicSelectionJson}\nUnchanged data: the data supplied for the effective view's current accepted selection in a visible record prompt with this same entry_id and versioned locator.`
         : `Accepted record selection current at preparation (not a new acceptance): ${publicSelectionJson}\n${ordinaryField}`;
       blocks.push({ id: `current-accepted:${host.key}`, content });
     }

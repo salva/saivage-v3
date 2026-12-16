@@ -2149,6 +2149,12 @@ reads do not change preceding retained history. Actual tool/prompt content, incl
 requested inspection data, retains its normal projection. Structural preparation
 snapshots never reenter context.
 
+`bootstrapContextSupplier` passes the prior and current observations to
+`renderRecordPrompt` in `src/runtime/records/record-prompt-content.ts`.
+The shared `recordSelection` line summarizes the transition, locator and
+data exposure. The conversation keeps the exact current observation and
+prompt provenance separately; consumers do not reconstruct facts from prose.
+
 `bootstrapContextSupplier` prepares `recordProjections` separately from
 `recordBlocks` for compactable effective inputs with a nonbootstrap `continue`
 requirement and the selected `recordDataOrWrite` field. Each new logical operation
@@ -2164,7 +2170,8 @@ proven evidence on every route: native Responses replay can contain a write
 absent from the visible projection. Only a matching successful executed write
 can establish the draft mutation. It must still be the prior current observation
 for the key when the changed acceptance appears. With exact argument, identity,
-version, digest and whole-render agreement, the projector can emit a smaller
+version, digest and whole-render agreement (including the compact selection
+line), the projector can emit a smaller
 request-only prompt copy referring to that write. Refine and protected text
 retain ordinary content.
 
@@ -2176,10 +2183,14 @@ skip substitution and compare within the exact `record_prompt` and observed
 selection scope; prose alone cannot stand for an acceptance.
 
 Compacted observations seed prior descriptors for rendering, never write evidence
-or visibility. After the walk the projector inserts missing current accepted data
-before the history boundary, using the frozen descriptor and value (including
-any preview), or just a head refresh when the matching prompt already supplies
-the data. Prospective and published projections make this decision independently
+or visibility. Visibility requires the matching host reference, reason, typed
+selection, exposure and entire ordinary rerender. A matching head UUID and
+revision need no supplement. If only the head differs, the refresh supplies
+the frozen current descriptor and points to effective accepted data by entry
+UUID and versioned locator, not a printed head ID. The citation survives a
+proven write substitution and also identifies preview data. Without a match
+the projector inserts the frozen descriptor and ordinary value (including any
+preview) before the history boundary. Prospective and published projections make this decision independently
 for their suffixes. Trigger estimates, candidate fingerprints and reduction,
 then adapter measurement and hashing account for the actual projection.
 Restoring data can defeat reduction or admission; atomic grouping and tail

@@ -1865,7 +1865,23 @@ fires a prompt; changing nodes does not force one. Metadata/slice B knowledge
 suppresses false changes from old A; historical A never regresses B. Required
 missing content fails at use; optional absence is null, not invented version zero.
 
-The closed host requires one `recordSelection` and allows at most one body slot:
+The closed host requires one `recordSelection`: a single line of text, not
+serialized observations. It names the view, initial observation or transition
+from the prior kind and applicable version or target, and the selection current
+at observation. A changed draft can target the same version; a different
+accepted entry can have the same version number. Neither implies a byte change.
+The line distinguishes reference only, supplied data, preview and no selected
+data. Any data belongs to the current selection, not the prior or backing.
+
+An acceptance carries its exact versioned locator (`&v=N`). Other states use
+the latest-effective address `record:///<name>?card=<id>`, not a permalink or
+proof of existence. Baseline v0, starter draft0 targeting v1 and unaccepted
+drafts with a target are distinct. A draft with accepted backing cites that
+version separately. A missing record, an existing record without an accepted
+selection in the accepted view and an empty effective record are distinct
+from each other and from selected empty-string data (`""`).
+
+The host allows at most one body slot:
 `recordContent` for a JSON value or `recordDataOrWrite` for the whole labelled
 field. Ordinary rendering uses the same value without retokenization in either
 case. At/below 32768 raw UTF-8 bytes it is ordinary source
@@ -1908,14 +1924,18 @@ receipt, establishes acceptance.
 - Only a smaller JSON-serialized text replaces the ordinary text in the request.
   Without proof, including when compaction covers only the write, the prompt
   stays intact. Each qualifying occurrence keeps its role, order, instructions,
-  prior and current descriptors, exposure and immutable accepted link, even
+  selection line, exposure and versioned accepted link, even
   after a later draft or acceptance. Tool arguments and handoffs do not change.
 - When the effective selection at preparation is accepted, the request must
   include its data even if no prompt fired. A visible prompt counts only with
   the matching reference, selection, exposure and exact ordinary rendering
-  (including a proven substitution of that rendering). If only the head differs,
-  a request-only user block supplies the current descriptor and identifies the
-  matching occurrence. If none matches, the block supplies the descriptor,
+  (including a proven substitution of that rendering). The projector checks
+  typed observations, not the printed citation. A matching head UUID and
+  revision need no block. If only the head differs, a request-only user block
+  supplies the current descriptor and points to visible effective accepted data
+  by the same accepted entry UUID and versioned locator. Both appear on the
+  eligible acceptance line even for a preview or proven write reference.
+  If no prompt matches, the block supplies the descriptor,
   immutable link and ordinary full value or marked preview from preparation.
   Neither block records a new acceptance. Summary prose and compacted descriptors
   cannot establish visibility. No block restores superseded selections or drafts.

@@ -1,6 +1,6 @@
 import { expect, it, jest } from '@jest/globals';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryCandidateAvailability } from '../../../src/agents/candidate-availability.js';
@@ -14,6 +14,9 @@ import { buildPreparedInvocationContext } from '../../../src/runtime/actors/cont
 import { appendActivationMarker, buildUserContextMessage, providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
 import type { PreparedLlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
 import { bootstrapContextSupplier } from '../../../src/runtime/records/bootstrap-context.js';
+import { compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
+import { prepareRecordPromptContent } from '../../../src/runtime/records/record-prompt-content.js';
+import { TEST_SAIVAGE_CONFIG } from '../../helpers/test-saivage-config.js';
 import { CardService, initProjectTree, TEST_WORKFLOWS } from '../../helpers/canonical-project.js';
 import { noCompactionProgress } from '../../helpers/executing-llm-snapshot.js';
 import { invocationProviderRegistry } from '../../helpers/invocation-provider-fixture.js';
@@ -28,6 +31,9 @@ const cases: { name: string; body: string; cut?: string }[] = [
   { name: 'repeated', body: large },
   { name: 'escaped', body: 'α"\\\n{{recordSelection}}😀'.repeat(640) },
   { name: 'miss', body: large },
+  { name: 'edit-only', body: large },
+  { name: 'override', body: large },
+  { name: 'marked', body: large },
   ...['full', 'preview'].flatMap(size => ['before', 'between', 'after'].map(cut => ({
     name: `${size}-${cut}`, body: 'Z'.repeat(size === 'full' ? 32_768 : 32_769), cut,
   }))),
@@ -40,7 +46,15 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
   try {
     const files = initProjectTree(projectRoot);
     const store = new CardService(projectRoot);
-    const plan = TEST_WORKFLOWS.cardTypes.get('project')!.states.get('node:plan')!;
+    let workflows = TEST_WORKFLOWS;
+    if (name === 'override' || name === 'marked') {
+      const dir = join(projectRoot, '.saivage/config/prompts/process/project');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'changed-record-with-body.md'),
+        `${name === 'marked' ? '{{show_once}}' : ''}{{recordSelection}}\n{{recordDataOrWrite}}`);
+      workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { projectRoot });
+    }
+    const plan = workflows.cardTypes.get('project')!.states.get('node:plan')!;
     if (plan.kind !== 'node') throw new Error('Missing plan node');
     const node = plan;
     store.acceptRecord('project', 'brief.md', 'Fixed scope.', { kind: 'agent', agent: 'analyst' });
@@ -70,6 +84,18 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
         if (v.kind !== 'admitted') throw new Error('Candidate did not fit');
         expect(v.candidate.provider === chain[i]!.provider).toBe(true);
         const request = v.plan.request;
+        const decoded = JSON.parse(request.serializedBody);
+        const items: { role?: string; content: string | { text: string }[] }[] = decoded.messages ?? decoded.input;
+        const texts = (role: string) => items.filter(item => item.role === role)
+          .map(item => typeof item.content === 'string' ? item.content : item.content[0]!.text);
+        expect(texts('user')).toEqual(input.providerConversation.messages.filter(m => m.role === 'user').map(m => m.content));
+        const bootstrap = input.preparedContext.recordBlocks[0]!.content;
+        expect(bootstrap).toContain('"content":"Fixed scope."');
+        expect(texts('system').filter(text => text === bootstrap)).toHaveLength(1);
+        const { name: toolName, description, parameters } = definition.function;
+        const offered = { name: toolName, description, parameters };
+        expect(decoded.tools).toEqual(decoded.messages
+          ? [{ type: 'function', function: offered }] : [{ type: 'function', ...offered }]);
         const bytes = Buffer.byteLength(request.serializedBody);
         expect(request.requestHash === createHash('sha256').update(request.serializedBody).digest('hex')).toBe(true);
         expect(request.estimatedWireInputTokens).toBe(Math.ceil(bytes / 4));
@@ -115,7 +141,9 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
     }
     if (cut) appendConversationBatch(files, [buildUserContextMessage(sessionId, randomUUID(),
       'continuation_hook', 0, { role: 'user', content: 'Earlier work. '.repeat(1800) })]);
-    await write(prepare().input, body);
+    const initial = prepare();
+    if (name === 'edit-only') store.editRecord('project', 'status.md', body);
+    else await write(initial.input, body);
     if (name === 'miss') store.editRecord('project', 'status.md', 'B'.repeat(body.length));
     store.closeRecord('project', 'status.md', 'planner');
     const accepted = prepare(cut);
@@ -125,7 +153,9 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
     expect(observation.exposure.kind).toBe(name.startsWith('preview') ? 'excerpt' : 'full_body');
     const visible = (input: PreparedLlmInvocationInput) =>
       input.providerConversation.messages.some(m => m.content === prompt.content);
-    const hit = !name.startsWith('preview') && name !== 'tiny' && name !== 'miss';
+    const hit = !name.startsWith('preview') && !['tiny', 'miss', 'edit-only', 'marked'].includes(name);
+    const value = prepareRecordPromptContent(name === 'miss' ? 'B'.repeat(body.length) : body, 'record:///status.md?card=project');
+    expect(prompt.content).toContain(value);
     expect(visible(accepted.input)).toBe(!hit);
     const check = (input: PreparedLlmInvocationInput, boundary?: string) => {
       const messages = input.providerConversation.messages;
@@ -136,12 +166,28 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
       if (observation.selection.kind !== 'accepted') throw new Error('Missing acceptance');
       const locator = observation.selection.locator;
       expect(messages.some(m => m.content.includes(locator))).toBe(true);
+      const occurrences = messages.filter(m => m.kind === 'record_prompt' && m.id === prompt.id);
+      expect(occurrences).toHaveLength(boundary === 'after' ? 0 : 1);
+      const line = prompt.content.split('\n')[0]!;
+      expect(line).toContain(`accepted \`${locator}\` (entry ${observation.selection.entry_id})`);
+      expect(line).toContain(name.startsWith('preview') ? 'Shortened display preview of current.' : 'Data supplied for current.');
       if (boundary === 'after') {
-        expect(messages[1]!.content.includes(name.startsWith('preview') ? 'Oversized record preview:' : body)).toBe(true);
+        expect(messages[1]!.content).toContain(value);
+        expect(messages[1]!.content).toContain(observation.selection.entry_id);
         expect(messages[2]!).toMatchObject({ origin: 'context_boundary' });
+      } else {
+        const projected = occurrences[0]!.content;
+        expect(projected.split('\n')[0]).toBe(line);
+        if (reference.length) {
+          expect(projected).not.toContain(value);
+          const position = messages.findIndex(m => m === occurrences[0]);
+          const call = messages.slice(0, position).find(m => m.kind === 'tool_call')!;
+          expect(JSON.parse(JSON.parse(call.content).tool_calls[0].function.arguments).content).toBe(body);
+        } else expect(projected).toBe(prompt.content);
       }
     };
     check(accepted.input);
+    let expected = accepted.input.providerConversation;
     if (cut) {
       const source = current();
       const result = await compact({
@@ -177,10 +223,27 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
       }
       check(successor, cut);
       measure(successor);
+      expected = result.providerConversation;
     }
     const reentry = prepare();
     expect(reentry.rows.length).toBe(0);
+    expect(reentry.input.providerConversation).toEqual(expected);
     check(reentry.input, cut);
+    if (cut === 'before') {
+      store.openRecord('project', 'status.md');
+      const currentHead = store.discardRecord('project', 'status.md');
+      const refresh = prepare();
+      expect(refresh.rows.map(row => row.kind)).toEqual(['record_observation']);
+      const messages = refresh.input.providerConversation.messages;
+      const shown = messages.find(m => m.kind === 'record_prompt' && m.id === prompt.id)!;
+      expect(shown.content).toBe(expected.messages.find(m => m.kind === 'record_prompt' && m.id === prompt.id)!.content);
+      if (observation.selection.kind !== 'accepted') throw new Error('Missing acceptance');
+      expect(messages[1]!.content).toContain('head refresh');
+      expect(messages[1]!.content).toContain(currentHead.headId);
+      expect(messages[1]!.content).toContain(observation.selection.entry_id);
+      expect(messages[1]!.content).toContain(observation.selection.locator);
+      expect(messages[1]!.content).not.toContain(value);
+    }
     if (name === 'repeated') {
       store.openRecord('project', 'status.md');
       await write(reentry.input, 'C'.repeat(body.length));

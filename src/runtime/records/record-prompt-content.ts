@@ -1,6 +1,5 @@
 import {
   canonicalJson,
-  publicRecordSelection,
   type RecordSelectionObservation,
   type RenderedText,
 } from '../../schemas/index.js';
@@ -9,6 +8,70 @@ import { renderCompiledPrompt } from '../../utils/prompt-api.js';
 
 export function ordinaryRecordField(preparedValue: string): string {
   return `Selected record data (JSON string, possibly a marked encoded display preview, or null): ${preparedValue}`;
+}
+
+type RecordRender = 'ordinary' | 'projectable' | 'projectable-write';
+
+function selectionLabel({ selection, head }: RecordSelectionObservation): string {
+  switch (selection.kind) {
+    case 'accepted':
+      return `accepted v${selection.version}`;
+    case 'baseline':
+      return 'baseline v0';
+    case 'draft':
+      return selection.version === 0
+        ? 'starter draft0 targeting v1'
+        : `unaccepted draft targeting v${selection.target_version}`;
+    case 'absent':
+      return head ? 'existing record with no accepted selection' : 'missing record';
+    case 'empty':
+      return 'empty record with no effective selection';
+  }
+}
+
+function currentSelection(
+  current: RecordSelectionObservation,
+  prior: RecordSelectionObservation['selection'] | undefined,
+  render: RecordRender,
+): string {
+  const { selection, record_name, card_id } = current;
+  if (selection.kind === 'accepted') {
+    const opening =
+      prior?.kind === 'accepted' &&
+      prior.version === selection.version &&
+      prior.entry_id !== selection.entry_id
+        ? 'different accepted entry at'
+        : 'accepted';
+    const citation = render === 'ordinary' ? '' : ` (entry ${selection.entry_id})`;
+    return `${opening} \`${selection.locator}\`${citation}`;
+  }
+  const url = `record:///${encodeURIComponent(record_name)}?card=${encodeURIComponent(card_id)}`;
+  const changed =
+    selection.kind === 'draft' &&
+    selection.version > 0 &&
+    prior?.kind === 'draft' &&
+    prior.version > 0 &&
+    prior.target_version === selection.target_version;
+  const backing =
+    selection.kind === 'draft' && selection.accepted_backing
+      ? `; separate accepted backing: \`${selection.accepted_backing.locator}\``
+      : '';
+  return `${changed ? 'changed ' : ''}${selectionLabel(current)} at \`${url}\`${backing}`;
+}
+
+function displayLabel({ exposure }: RecordSelectionObservation): string {
+  switch (exposure.kind) {
+    case 'reference_only':
+      return 'Reference only.';
+    case 'full_body':
+      return 'Data supplied for current.';
+    case 'excerpt':
+      return 'Shortened display preview of current.';
+    case 'metadata':
+      return 'No selected data.';
+    case 'slice':
+      throw new Error('A record prompt cannot supply a read slice.');
+  }
 }
 
 export function renderRecordPrompt(
@@ -20,17 +83,15 @@ export function renderRecordPrompt(
   current: RecordSelectionObservation,
   prior: RecordSelectionObservation | undefined,
   preparedValue: string,
-  referenceWrite = false,
+  render: RecordRender,
 ): RenderedText {
+  const transition = prior ? `selection changed from ${selectionLabel(prior)}` : 'initial observation';
+  const selection = currentSelection(current, prior?.selection, render);
   return renderCompiledPrompt({ kind: 'record-context', cardType }, reference, compiled, {
     cardType,
-    recordSelection: canonicalJson({
-      current: publicRecordSelection(current),
-      prior: prior ? publicRecordSelection(prior) : null,
-      reason: prior ? 'changed' : 'initial',
-    }),
+    recordSelection: `${current.view} view, ${transition}; current at observation: ${selection}. ${displayLabel(current)}`,
     recordContent: preparedValue,
-    recordDataOrWrite: referenceWrite
+    recordDataOrWrite: render === 'projectable-write'
       ? 'Selected accepted record data: exactly the decoded `content` argument of the nearest `write` tool call preceding this record prompt.'
       : ordinaryRecordField(preparedValue),
   });
