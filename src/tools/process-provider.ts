@@ -74,49 +74,10 @@ function throwIfAborted(signal: AbortSignal): void {
     : new Error(typeof reason === 'string' ? reason : 'Tool invocation was interrupted.');
 }
 
-function waitForProcess(
-  ctx: ProcessProviderContext,
-  processId: string,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<ProcessWaitResult> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(
-        signal.reason instanceof Error
-          ? signal.reason
-          : new Error('Tool invocation was interrupted.'),
-      );
-      return;
-    }
-    let settled = false;
-    const cleanup = () => signal.removeEventListener('abort', onAbort);
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(
-        signal.reason instanceof Error
-          ? signal.reason
-          : new Error('Tool invocation was interrupted.'),
-      );
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    ctx.processRunner.wait(processId, timeoutMs).then(
-      (result) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(result);
-      },
-      (error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(error);
-      },
-    );
-  });
+function throwIfWaitInterrupted(error: unknown, signal: AbortSignal): void {
+  throwIfPublicationOutcomeUnknown(error);
+  if (signal.aborted && Object.is(error, signal.reason))
+    throw error instanceof Error ? error : new Error('Tool invocation was interrupted.');
 }
 
 function timeoutMs(value: number | undefined): number {
@@ -292,12 +253,12 @@ export const processToolBinders = (scope: 'card' | 'global'): readonly ToolBinde
             let waitFailure: unknown;
             let waitFailed = false;
             try {
-              const pending = waitForProcess(
-                ctx,
+              const pending = ctx.processRunner.wait(
                 record.id,
                 timeoutMs(args.timeout_ms),
                 signal,
-              ).catch((error) => {
+              ).catch((error: unknown) => {
+                throwIfWaitInterrupted(error, signal);
                 waitFailure = error;
                 waitFailed = true;
                 throw error;
@@ -377,12 +338,12 @@ export const processToolBinders = (scope: 'card' | 'global'): readonly ToolBinde
             }
             let terminalFailure: unknown;
             let terminalFailed = false;
-            const pending = waitForProcess(
-              ctx,
+            const pending = ctx.processRunner.wait(
               args.process_id,
               timeoutMs(args.timeout_ms),
               signal,
-            ).catch((error) => {
+            ).catch((error: unknown) => {
+              throwIfWaitInterrupted(error, signal);
               terminalFailure = error;
               terminalFailed = true;
               throw error;

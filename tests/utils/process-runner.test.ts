@@ -9,7 +9,7 @@ import type { ManagedProcessScope, ProcessCategory, ProcessRunner } from '../../
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
 import { ProcessRunner as ProcessRunnerImplementation } from '../../src/runtime/process-runner.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { nonCardProcessOutputRoot } from '../../src/persistence/layout.js';
 import { inspectWorkGcCanonicalState } from '../../src/persistence/index.js';
@@ -36,17 +36,25 @@ describe('ProcessRunner call-local wait timers', () => {
   let child: EventEmitter & { stdout: PassThrough; stderr: PassThrough };
   let absent: () => void;
   let id: string;
+  const authority = { directScope: {} as ManagedProcessScope, category: 'runtime_card' as const };
+  let unconfirmed: boolean;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'proc-wait-timer-'));
     child = new EventEmitter() as typeof child;
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
+    unconfirmed = false;
     const registry = {
       launch(input: { onAbsent(): void }) { absent = input.onAbsent; return child; },
+      async terminateGroup() {
+        return unconfirmed
+          ? { selected: [id], stopped: [], failed: [{ groupId: id, state: 'unconfirmed', diagnostic: 'still live' }] }
+          : { selected: [], stopped: [], failed: [] };
+      },
     };
     runner = new ProcessRunnerImplementation(root, registry as never, testApplicationFatalPort);
-    id = runner.spawn({ command: 'synthetic', directScope: {} as ManagedProcessScope, category: 'runtime_card', ownerId: 'owner', ownerKind: 'agent' }).id;
+    id = runner.spawn({ command: 'synthetic', ...authority, ownerId: 'owner', ownerKind: 'agent' }).id;
     // Only synthetic events use fake timers; never fake real registry polling.
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
   });
@@ -66,11 +74,67 @@ describe('ProcessRunner call-local wait timers', () => {
     child.stderr.end();
   }
 
-  it.each(['success', 'capture rejection'] as const)('clears the exact referenced timeout before delivering early %s', async (outcome) => {
+  it('rejects pre-abort before lookup without installing a listener or timer', async () => {
+    const controller = new AbortController();
+    const reason = { interrupted: true };
+    controller.abort(reason);
+    const add = jest.spyOn(controller.signal, 'addEventListener');
+    const allocate = jest.spyOn(globalThis, 'setTimeout');
+    await expect(runner.wait('unknown', 60_000, controller.signal)).rejects.toBe(reason);
+    expect(allocate).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('cancels concurrent observations independently and preserves a later capture rejection', async () => {
+    const allocate = jest.spyOn(globalThis, 'setTimeout');
+    const clear = jest.spyOn(globalThis, 'clearTimeout');
+    const first = new AbortController();
+    const second = new AbortController();
+    const one = runner.wait(id, 120_000, first.signal);
+    let delivered = false;
+    const two = runner.wait(id, 600_000, second.signal).finally(() => { delivered = true; });
+    const handles = allocate.mock.results.map(({ value }) => value);
+    expect(handles).toHaveLength(2);
+    for (const { signal } of [first, second]) expect(getEventListeners(signal, 'abort')).toHaveLength(1);
+    const reason = new Error('first interruption');
+    first.abort(reason);
+    await expect(one).rejects.toBe(reason);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(clear.mock.calls[0]![0]).toBe(handles[0]);
+    expect(getEventListeners(first.signal, 'abort')).toHaveLength(0);
+    expect(getEventListeners(second.signal, 'abort')).toHaveLength(1);
+    expect(delivered).toBe(false);
+    expect(jest.getTimerCount()).toBe(1);
+    const running = { status: 'running', timed_out: false, evidence: { group: 'tracked', stdout: 'open', stderr: 'open' } };
+    expect(runner.get(id)).toMatchObject(running);
+    const otherReason = { interrupted: true };
+    second.abort(otherReason);
+    await expect(two).rejects.toBe(otherReason);
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(clear.mock.calls[1]![0]).toBe(handles[1]);
+    expect(getEventListeners(second.signal, 'abort')).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(runner.get(id)).toMatchObject(running);
+    expect(child.stdout.destroyed || child.stderr.destroyed).toBe(false);
+    const failure = new Error('late capture failure');
+    child.stdout.emit('error', failure);
+    settle();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await expect(runner.wait(id, 0)).rejects.toBe(failure);
+  });
+
+  it.each([
+    { outcome: 'success', signalled: false },
+    { outcome: 'capture rejection', signalled: false },
+    { outcome: 'success', signalled: true },
+    { outcome: 'capture rejection', signalled: true },
+  ])('clears the exact referenced timeout before delivering early $outcome (signalled: $signalled)', async ({ outcome, signalled }) => {
     const allocate = jest.spyOn(globalThis, 'setTimeout');
     const clear = jest.spyOn(globalThis, 'clearTimeout');
     const sentinel = new Error('capture sentinel');
-    const waiting = runner.wait(id, 60_000);
+    const { signal } = new AbortController();
+    const waiting = runner.wait(id, 60_000, signalled ? signal : undefined);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(signalled ? 1 : 0);
     expect(allocate).toHaveBeenCalledTimes(1);
     const handle = allocate.mock.results[0]!.value as ReturnType<typeof setTimeout>;
     expect(handle.hasRef()).toBe(true);
@@ -84,6 +148,7 @@ describe('ProcessRunner call-local wait timers', () => {
     if (outcome === 'capture rejection') child.stdout.emit('error', sentinel);
     settle();
     await assertion;
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
     expect(clear).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -91,13 +156,16 @@ describe('ProcessRunner call-local wait timers', () => {
   it('clears a winning timeout without terminating or retiring the running presentation', async () => {
     const allocate = jest.spyOn(globalThis, 'setTimeout');
     const clear = jest.spyOn(globalThis, 'clearTimeout');
-    const waiting = runner.wait(id, 20);
+    const { signal } = new AbortController();
+    const waiting = runner.wait(id, 20, signal);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(1);
     const handle = allocate.mock.results[0]!.value as ReturnType<typeof setTimeout>;
     await jest.advanceTimersByTimeAsync(20);
     await expect(waiting).resolves.toMatchObject({ id, status: 'running', timedOut: true, exitCode: null });
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
     expect(clear).toHaveBeenCalledWith(handle);
     expect(clear).toHaveBeenCalledTimes(1);
-    expect(runner.get(id)).toMatchObject({ status: 'running', evidence: { group: 'tracked', stdout: 'open', stderr: 'open' } });
+    expect(runner.get(id)).toMatchObject({ status: 'running', timed_out: false, evidence: { group: 'tracked', stdout: 'open', stderr: 'open' } });
     expect(child.stdout.destroyed).toBe(false);
     expect(child.stderr.destroyed).toBe(false);
     settle();
@@ -107,6 +175,9 @@ describe('ProcessRunner call-local wait timers', () => {
 
   it.each(['success', 'capture rejection'] as const)('allocates no timer for running zero or terminal positive/zero with %s', async (outcome) => {
     const allocate = jest.spyOn(globalThis, 'setTimeout');
+    const { signal } = new AbortController();
+    const add = jest.spyOn(signal, 'addEventListener');
+    await expect(runner.wait(id, 0, signal)).resolves.toMatchObject({ status: 'running', timedOut: false });
     await expect(runner.wait(id, 0)).resolves.toMatchObject({ status: 'running', timedOut: false });
     const sentinel = new Error('terminal capture sentinel');
     if (outcome === 'capture rejection') child.stdout.emit('error', sentinel);
@@ -115,12 +186,33 @@ describe('ProcessRunner call-local wait timers', () => {
     if (outcome === 'success') await settlement;
     else await expect(settlement).rejects.toBe(sentinel);
     for (const timeout of [60_000, 0]) {
-      const waiting = runner.wait(id, timeout);
+      const waiting = runner.wait(id, timeout, timeout ? signal : undefined);
       if (outcome === 'success') await expect(waiting).resolves.toMatchObject({ status: 'exited', exitCode: 0, timedOut: false });
       else await expect(waiting).rejects.toBe(sentinel);
     }
     await expect(runner.wait('unknown', 60_000)).rejects.toThrow("Unknown process 'unknown'");
     expect(allocate).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('joins open drains on single kill even when prior absence leaves an empty report', async () => {
+    child.emit('exit', 0, null);
+    absent();
+    let delivered = false;
+    const killed = runner.kill(id, authority).finally(() => { delivered = true; });
+    child.stdout.end('late output');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(delivered).toBe(false);
+    child.stderr.end();
+    await expect(killed).resolves.toMatchObject({ id, status: 'exited', evidence: { group: 'absent', stdout: 'eof', stderr: 'eof' } });
+  });
+
+  it('reports an unconfirmed ordinary kill without joining absence or drains', async () => {
+    unconfirmed = true;
+    await expect(runner.kill(id, authority)).rejects.toThrow(`${id}: unconfirmed: still live`);
+    expect(runner.get(id)).toMatchObject({ status: 'running', evidence: { group: 'tracked', stdout: 'open', stderr: 'open' } });
+    settle();
+    await runner.waitForSettlement(id);
   });
 });
 

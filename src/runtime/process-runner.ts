@@ -252,7 +252,8 @@ export class ProcessRunner {
     return { record: snapshot(presentation.record), process };
   }
 
-  async wait(procId: string, timeoutMs = 0): Promise<ProcessWaitResult> {
+  async wait(procId: string, timeoutMs = 0, signal?: AbortSignal): Promise<ProcessWaitResult> {
+    signal?.throwIfAborted();
     const started = Date.now();
     const presentation = this.presentations.get(procId);
     if (!presentation) throw new Error(`Unknown process '${procId}'.`);
@@ -263,19 +264,21 @@ export class ProcessRunner {
     }
     if (timeoutMs === 0) return this.waitResult(presentation, false, started);
     let timer!: ReturnType<typeof setTimeout>;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
+    let onAbort!: () => void;
+    const interruption = new Promise<'timeout'>((resolve, reject) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+      if (signal) {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
     });
     try {
-      const result = await Promise.race([
-        presentation.terminalSettlement.then(() => 'settled' as const),
-        timeout.then(() => 'timeout' as const),
-      ]);
+      const result = await Promise.race([presentation.terminalSettlement, interruption]);
       this.assertEvidenceAvailable(presentation);
-      if (result === 'timeout') return this.waitResult(presentation, true, started);
-      return this.waitResult(presentation, false, started);
+      return this.waitResult(presentation, result === 'timeout', started);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -307,10 +310,8 @@ export class ProcessRunner {
       graceMs: authority.graceMs,
     });
     for (const failure of report.failed) presentation.boundFailedSettlement?.(failure.diagnostic);
-    if (report.failed.length && presentation.boundFailedSettlement)
+    if (report.failed.length === 0 || presentation.boundFailedSettlement !== null)
       await presentation.terminalSettlement;
-    if (report.failed.length === 0) await presentation.terminalSettlement;
-    else await this.#joinStopped(report, new Map([[procId, presentation]]));
     this.assertStopSucceeded(report);
     return snapshot(presentation.record);
   }
@@ -777,22 +778,6 @@ export class ProcessRunner {
         settle();
       });
     });
-  }
-
-  async #joinStopped(
-    report: ProcessStopReport,
-    presentations: ReadonlyMap<string, ProcessPresentation>,
-  ): Promise<void> {
-    await Promise.all(
-      report.stopped.map((id) => {
-        const presentation = presentations.get(id);
-        if (!presentation)
-          throw new Error(
-            `Registry-confirmed stopped process '${id}' has no ProcessRunner presentation.`,
-          );
-        return presentation.terminalSettlement;
-      }),
-    );
   }
 
   private waitResult(

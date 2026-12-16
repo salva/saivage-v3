@@ -908,8 +908,14 @@ latency or a global multiplier:
 | `tests/tools/view-image.test.ts` | Exact 40M-pixel 2000×20000 normalization and adjacent hard-cap rejection |
 
 Inner polls, semantic assertions, application timers and fixture limits remain
-independent. ProcessRunner's losing-wait timer retirement has focused timer and
-natural-exit regressions; it is not proof that all teardown faults were fixed.
+independent. Natural-exit coverage checks that a losing wait timer does not keep
+the process alive. Separately, `tests/utils/process-runner.test.ts` checks that
+cancelling one wait clears its timer and listener without disturbing another
+wait, and that a later wait receives the original capture failure.
+`tests/tools/process-provider.test.ts` checks that interrupted background waits
+neither kill nor retire the job, even if it exits before the barrier rethrows.
+A fresh wait collects the final output and exit status, then retires the ID.
+These checks do not establish that all teardown faults were fixed.
 Subprocess intermediate-state tests hold progress at local gates instead of racing
 a timed exit: `process-provider.test.ts` uses captured-byte readiness, and its
 split-write/process-inline E2E gates release after running assertions, including

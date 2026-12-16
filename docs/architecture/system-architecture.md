@@ -1907,12 +1907,28 @@ This is ordinary lifecycle correctness, not containment of trusted root agents.
 
 Group tracked/absent/unverifiable, native leader exit/error and each stream EOF/
 closed/open/not-captured/capture failure remain independent. First authority loss
-marks unavailable and rejects waits without probing again, manufacturing exit/EOF
-or restoring authority on later exit. Wait timeout is observation, not containment.
+marks unavailable without probing again, manufacturing exit/EOF or restoring
+authority on later exit.
+
+`ProcessRunner.wait` owns each timed observation of a running process. It races
+shared terminal settlement against expiry or cancellation, clearing its timer
+and removing its abort listener before returning or rejecting. The process
+provider forwards the signal for both tools. External calls await the runner
+directly; LLM calls retain the `invocation.waits.waitProcess` barrier. Expiry
+ends only the wait. Cancelling `wait_process` leaves the job and its result
+alone, even if it exits while the barrier unwinds. On foreground `run_command`
+interruption the provider requests termination and joins it before returning
+a confirmed partial result. Unavailable evidence never triggers automatic kill.
+
 Terminal wait/kill/cleanup captures records before await, forms call-local results
 and retires only eligible exact presentations; entered overlapping consumers keep
-their captures. Scope cleanup joins only report-stopped groups/drains, retains failed
-and unavailable scopes and propagates ordinary failure after selected joins.
+their captures. A single kill joins terminal settlement on a successful or empty
+stop report. Tree cleanup joins the groups reported stopped; exact direct closure
+also joins residual terminal presentations in that scope. None waits for failed
+groups to disappear. Ordinary failures skip drains, but all three paths join
+bounded stream settlement for selected `spawnCaptured` failures (5000 ms limit).
+This does not prove containment. Scope cleanup retains failed and unavailable
+scopes and propagates ordinary failure after selected joins.
 
 `spawnCaptured` returns a `CapturedProcessLaunch` with `id`, `snapshot()` and
 `recordTimeout()`. Both methods use the exact launch's current presentation.

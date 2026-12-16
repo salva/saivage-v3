@@ -353,8 +353,8 @@ describe('process provider', () => {
     const processes = createTestProcessRunner(root);
     const originalWait = processes.processRunner.wait.bind(processes.processRunner);
     const sentinel = new Error('terminal capture failure');
-    jest.spyOn(processes.processRunner, 'wait').mockImplementation(async (processId, timeoutMs) => {
-      await originalWait(processId, timeoutMs);
+    jest.spyOn(processes.processRunner, 'wait').mockImplementation(async (processId, timeoutMs, signal) => {
+      await originalWait(processId, timeoutMs, signal);
       throw sentinel;
     });
     const kill = jest.spyOn(processes.processRunner, 'kill');
@@ -760,18 +760,83 @@ describe('process provider', () => {
     });
   }));
 
-  it('leaves a background process owned and available when wait_process is interrupted', async () => withRoot(async (root) => {
+  it.each(['while running', 'after exit'] as const)('preserves background output when the interrupted wait barrier rethrows %s', async (delivery) => withRoot(async (root) => {
     const processes = createTestProcessRunner(root);
+    const runner = processes.processRunner;
     const surface = buildInvocationSurfaceFixture('executor', [executorProvider(root, processes)]);
-    const started = await invokeTestTool(surface, 'run_command', { command: 'sleep 60', wait: false });
+    const releasePath = join(root, 'release');
+    const command = `echo ready; while [ ! -f ${quoteBashWord(releasePath)} ]; do (( SECONDS < 10 )) || exit 1; sleep 0.01; done; echo tail`;
+    const started = await invokeTestTool(surface, 'run_command', { command, wait: false });
     if (!started.success) throw new Error(started.error);
     const processId = (started.data as { process_id: string }).process_id;
-    const controller = new AbortController();
-    const pending = invokeTestTool(surface, 'wait_process', { process_id: processId, timeout_ms: 10_000 }, controller.signal);
-    setTimeout(() => controller.abort(new Error('interrupt wait only')), 25);
-    await expect(pending).resolves.toEqual({ success: false, error: 'interrupt wait only' });
-    expect(processes.processRunner.get(processId)).toMatchObject({ status: 'running' });
-    await expect(invokeTestTool(surface, 'kill_process', { process_id: processId })).resolves.toEqual(expect.objectContaining({ success: true, data: expect.objectContaining({ status: 'killed' }) }));
+    const kill = jest.spyOn(runner, 'kill');
+    const retire = jest.spyOn(runner, 'retireSettled');
+    const allocate = jest.spyOn(globalThis, 'setTimeout');
+    const clear = jest.spyOn(globalThis, 'clearTimeout');
+    async function bounded<T>(pending: Promise<T>): Promise<T> {
+      let timer!: ReturnType<typeof setTimeout>;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Interrupted wait gate timed out.')), 2_000);
+      });
+      try { return await Promise.race([pending, deadline]); }
+      finally { clearTimeout(timer); }
+    }
+    try {
+      const record = runner.get(processId)!;
+      const deadline = Date.now() + 2_000;
+      while (!readFileSync(record.stdout_path, 'utf8').includes('ready')) {
+        if (Date.now() >= deadline) throw new Error('Background child did not become ready.');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      for (const timeout of delivery === 'while running' ? [123_401, 123_402] : [123_403]) {
+        const controller = new AbortController();
+        let entered!: (id: string) => void;
+        const entry = new Promise<string>((resolve) => { entered = resolve; });
+        const reason = new Error(`interrupt wait ${timeout}`);
+        const context: LlmToolInvocationContext = {
+          ...testLlmToolInvocationContext({ sessionId: 'agent:executor:card-aaaaaaaaaaaaaaaaaaaaaaaaaaaa', toolCallId: `call-${timeout}`, toolName: 'wait_process' }),
+          waits: {
+            waitExternal: async <T>(pending: Promise<T>) => pending,
+            waitProcess: async <T>(id: string, pending: Promise<T>): Promise<T> => {
+              entered(id);
+              try { return await pending; }
+              catch (error) {
+                expect(error).toBe(reason);
+                if (delivery === 'after exit') {
+                  writeFileSync(releasePath, 'release');
+                  await bounded(runner.waitForSettlement(id));
+                  expect(runner.get(id)?.status).toBe('exited');
+                }
+                throw error;
+              }
+            },
+          },
+        };
+        const pending = invokeTestTool(surface, 'wait_process', { process_id: processId, timeout_ms: timeout }, controller.signal, context);
+        expect(await bounded(entry)).toBe(processId);
+        const index = allocate.mock.calls.findIndex(([, delay]) => delay === timeout);
+        expect(index).not.toBe(-1);
+        const handle = allocate.mock.results[index]!.value;
+        controller.abort(reason);
+        await expect(bounded(pending)).resolves.toEqual({ success: false, error: reason.message });
+        expect(clear.mock.calls.some(([timer]) => timer === handle)).toBe(true);
+        expect(kill).not.toHaveBeenCalled();
+        expect(retire).not.toHaveBeenCalled();
+        expect(runner.get(processId)).toMatchObject({ status: delivery === 'while running' ? 'running' : 'exited', timed_out: false });
+      }
+      if (delivery === 'while running') writeFileSync(releasePath, 'release');
+      await expect(invokeTestTool(surface, 'wait_process', { process_id: processId, timeout_ms: 2_000 })).resolves.toMatchObject({
+        success: true, data: { process_id: processId, status: 'exited', exit_code: 0, stdout: 'ready\ntail\n', stdout_complete: true },
+      });
+      expect(retire).toHaveBeenCalledTimes(1);
+      expect(runner.get(processId)).toBeNull();
+    } finally {
+      clear.mockRestore();
+      allocate.mockRestore();
+      retire.mockRestore();
+      kill.mockRestore();
+      writeFileSync(releasePath, 'release');
+    }
   }));
 
   it('rejects process control from a same-owner sibling scope', async () => withRoot(async (root) => {
