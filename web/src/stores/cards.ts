@@ -962,8 +962,6 @@ export const useCardStore = defineStore('cards', () => {
     return promise;
   }
   function selectCardHistoryVersion(cardId: string, version: number): Promise<void> {
-    entryOwner?.controller.abort();
-    diffOwner?.controller.abort();
     cardHistoryEntry.value = null;
     cardHistoryEntryError.value = null;
     cardHistoryDiffError.value = null;

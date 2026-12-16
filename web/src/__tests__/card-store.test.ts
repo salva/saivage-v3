@@ -543,6 +543,96 @@ describe('CardStore exact card resources',()=>{
     expect(store.cardHistoryDiffLoading).toBe(false);
   });
 
+  describe('pending History selection', () => {
+    const entry = {
+      card_id: A, version: 2, entry_id: '33333333-3333-4333-8333-333333333333',
+      published_at: '2026-07-22T00:00:00.000Z',
+      artifact: { kind: 'card-version' as const, card: historyCard(A, { version_seq: 2 }), change: null },
+    };
+    const diff = {
+      card_id: A, from: 2,
+      to: { kind: 'current' as const, head_id: nextHead, version_seq: 7, history_version: 5 },
+      diff: [{ field: 'title', before: 'old', after: 'current' }],
+    };
+    const empty = {
+      cardHistoryEntry: null, cardHistoryEntryError: null, cardHistoryDiff: [],
+      cardHistoryDiffTarget: null, cardHistoryDiffKey: null, cardHistoryDiffError: null,
+    };
+
+    beforeEach(async () => {
+      vi.mocked(listCardHistory).mockResolvedValueOnce({ card_id: A, versions: [], total: 0 });
+      const store = useCardStore();
+      await store.openCardHistory(A);
+      store.selectedDetail = { cardId: A, card: cardView(A, { version_seq: 4 }) };
+    });
+
+    function select() {
+      const version = deferred<Awaited<ReturnType<typeof getCardHistoryEntry>>>();
+      const current = deferred<Awaited<ReturnType<typeof getCardDiff>>>();
+      vi.mocked(getCardHistoryEntry).mockReturnValueOnce(version.promise);
+      vi.mocked(getCardDiff).mockReturnValueOnce(current.promise);
+      const done = useCardStore().selectCardHistoryVersion(A, 2);
+      const entrySignal = vi.mocked(getCardHistoryEntry).mock.calls.at(-1)![2]!;
+      const [key, diffSignal] = vi.mocked(getCardDiff).mock.calls.at(-1)!;
+      return { version, current, done, entrySignal, key, diffSignal: diffSignal! };
+    }
+
+    it.each(['entry', 'diff'])('ignores stale %s success and sibling rejection on same-version reselection', async (success) => {
+      const store = useCardStore();
+      const old = select();
+      const winner = select();
+      expect(old.entrySignal.aborted).toBe(true);
+      expect(old.diffSignal.aborted).toBe(true);
+      expect(winner.entrySignal).not.toBe(winner.diffSignal);
+      expect(winner.entrySignal.aborted).toBe(false);
+      expect(winner.diffSignal.aborted).toBe(false);
+      expect(winner.key).toEqual({ cardId: A, fromSeq: 2, to: 'current' });
+      expect(Object.isFrozen(winner.key)).toBe(true);
+
+      if (success === 'entry') {
+        old.version.resolve(entry);
+        old.current.reject(new Error('stale diff'));
+      } else {
+        old.version.reject(new Error('stale entry'));
+        old.current.resolve(diff);
+      }
+      await old.done;
+      expect(store).toMatchObject({
+        ...empty, cardHistorySelectedVersion: 2, cardHistoryEntryLoading: true, cardHistoryDiffLoading: true,
+      });
+
+      winner.version.resolve(entry);
+      await flushPromises();
+      expect(store).toMatchObject({
+        ...empty, cardHistoryEntry: entry, cardHistoryEntryLoading: false, cardHistoryDiffLoading: true,
+      });
+      winner.current.resolve(diff);
+      await winner.done;
+      expect(store.cardHistoryDiffKey).toBe(winner.key);
+      expect(store.cardHistoryDiffTarget).toEqual(diff.to);
+      expect(store.cardHistoryDiff).toEqual(diff.diff);
+      expect(store.cardHistoryDiffLoading).toBe(false);
+      expect(store.cardHistoryEntry).toEqual(entry);
+    });
+
+    it.each(['closeCardHistory', 'clearCardSelection'] as const)('discards late results after %s', async (clear) => {
+      const store = useCardStore();
+      const pending = select();
+      store[clear]();
+      expect(pending.entrySignal.aborted).toBe(true);
+      expect(pending.diffSignal.aborted).toBe(true);
+      const cleared = {
+        ...empty, cardHistoryVisible: false, cardHistorySelectedVersion: null,
+        cardHistoryEntryLoading: false, cardHistoryDiffLoading: false,
+      };
+      expect(store).toMatchObject(cleared);
+      pending.version.resolve(entry);
+      pending.current.resolve(diff);
+      await pending.done;
+      expect(store).toMatchObject(cleared);
+    });
+  });
+
   it('stores route-derived history metadata and queue-free selected artifacts unchanged',async()=>{
     const first={entry_id:'11111111-1111-4111-8111-111111111111',version:1,published_at:'2026-07-22T00:00:00.000Z',artifact_kind:'card-version' as const,change:null};
     const second={entry_id:'22222222-2222-4222-8222-222222222222',version:2,published_at:'2026-07-22T00:00:01.000Z',artifact_kind:'card-version' as const,change:{summary:'lifecycle updated',changed_fields:['lifecycle' as const],actor:null}};

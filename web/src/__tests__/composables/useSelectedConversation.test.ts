@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { defineComponent, reactive } from 'vue';
+import { defineComponent, nextTick, reactive, ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationInvalidation, LeaseInvalidation } from '../../sync/client';
 import { useSelectedConversation } from '../../composables/useSelectedConversation';
@@ -17,9 +17,9 @@ const harness = vi.hoisted(() => {
     fetchSelectedSession: vi.fn(async () => undefined),
     selectedDetailHint: vi.fn(async () => undefined),
     invalidateSelectedDetail: vi.fn(),
-    fetchConversationVersions: vi.fn(async () => undefined),
-    selectConversationVersion: vi.fn(async () => undefined),
-    clearConversationSelection: vi.fn(),
+    fetchConversationVersions: vi.fn(async (_token: typeof token) => undefined),
+    selectConversationVersion: vi.fn(async (_token: typeof token, _version: number | null) => undefined),
+    clearConversationSelection: vi.fn<(_token: typeof token) => void>(),
     close: vi.fn(),
     openConversation: vi.fn(),
     openAgents: vi.fn(),
@@ -159,15 +159,43 @@ describe('useSelectedConversation', () => {
     wrapper.unmount();
   });
 
-  it('keeps version-history operations bound to the captured token', async () => {
-    const wrapper = mount(Host);
+  it('watches exact and current versions under one claim until unmount', async () => {
+    const version = ref<number | null>(4);
+    harness.selectConversationVersion.mockImplementationOnce(async () => {
+      harness.order.push('exact');
+    });
+    const wrapper = mount(defineComponent({
+      setup() {
+        selectedConversation = useSelectedConversation('agent:planner:project', version);
+        return () => null;
+      },
+    }));
 
+    expect(harness.order).toEqual(['claim', 'exact', 'subscribe-agents', 'subscribe']);
+    expect(harness.beginConversationSelection).toHaveBeenCalledWith('agent:planner:project');
+    expect(harness.refetchConversation).not.toHaveBeenCalled();
+    expect(harness.fetchConversation).not.toHaveBeenCalled();
+    const calls = harness.selectConversationVersion.mock.calls;
+    expect(calls).toEqual([[harness.token, 4]]);
     await selectedConversation.fetchVersions();
-    await selectedConversation.selectVersion(4);
+    expect(harness.fetchConversationVersions).toHaveBeenCalledOnce();
+    expect(harness.fetchConversationVersions.mock.calls[0]![0]).toBe(harness.token);
 
-    expect(harness.fetchConversationVersions).toHaveBeenCalledWith(harness.token);
-    expect(harness.selectConversationVersion).toHaveBeenCalledWith(harness.token, 4);
+    version.value = 2;
+    await nextTick();
+    expect(calls).toEqual([[harness.token, 4], [harness.token, 2]]);
+    version.value = null;
+    await nextTick();
+    expect(calls).toEqual([[harness.token, 4], [harness.token, 2], [harness.token, null]]);
+    for (const [token] of calls) expect(token).toBe(harness.token);
     wrapper.unmount();
+    expect(harness.order).toEqual(['claim', 'exact', 'subscribe-agents', 'subscribe', 'close', 'close-agents', 'clear']);
+    expect(harness.clearConversationSelection.mock.calls[0]![0]).toBe(harness.token);
+
+    version.value = 3;
+    await nextTick();
+    expect(harness.beginConversationSelection).toHaveBeenCalledOnce();
+    expect(harness.selectConversationVersion).toHaveBeenCalledTimes(3);
   });
 
   it('closes before clearing and lets an in-flight guarded callback finish after unmount', async () => {

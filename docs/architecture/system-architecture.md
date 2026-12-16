@@ -2796,7 +2796,10 @@ presentation until paired success. Socket state is independent.
 CardStore owns
 parent-keyed hierarchy, selected detail, ordered exact record slots and independent
 catalog/version/diff. Each request owner/AbortController compares exact identity on
-success/error/finally; reset/selection replacement aborts first. Record current responses
+success/error/finally. Reset, card departure and panel close call `clearCardHistoryState`
+to abort outstanding History reads and clear their results. On version selection, CardStore sets
+the selected version, then calls `startEntry` and `startDiff` in order. Each aborts
+its own previous request before starting its replacement. Record current responses
 never overwrite captured historical/diff fields. Exact detail 404 clears subordinate
 admission; optional record absence differs from canonical damage. Reconnect refreshes
 only accepted mounted scopes, skipping failed-stale until Retry; no fanout/preload.
@@ -2822,8 +2825,12 @@ block selected detail.
 Card Conversations owns its own store/lease. Selected conversation and Analyst share
 tail request/cursor core, not selection/send ownership. Append needs exact segment
 UUID/version; segment-changed 409 rebases cursorless once. Explicit history ignores current
-hints. useSelectedConversation subscribes before fetch, token/epoch fences delayed
-cleanup even same-ID replacement; exchange has separate token. Analyst panel owns
+hints. On mount, `useSelectedConversation` claims the selection token. Its immediate
+watcher on the optional route version ref can start an exact segment read before
+either subscription opens. The initial current transcript read waits for the
+conversation subscription’s acknowledgement, independently of selected detail.
+Token and epoch checks guard against delayed cleanup even when the session ID
+stays the same; exchange has a separate token. Analyst panel owns
 acknowledged handoff/transcript lifetime, AppShell only configured identity arbitration.
 Inspector/panel swap waits teardown tick. Busy removes only optimistic send and
 restores captured draft only if empty; no server queue or socket acknowledgement.

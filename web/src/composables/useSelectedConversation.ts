@@ -6,7 +6,6 @@ import { useSyncStore } from '../stores/sync';
 export function useSelectedConversation(sessionId: ConversationSessionId, version?: Ref<number | null>): {
   reload(): Promise<void>;
   fetchVersions(): Promise<void>;
-  selectVersion(version: number | null): Promise<void>;
 } {
   const agentStore = useAgentStore();
   const syncStore = useSyncStore();
@@ -39,15 +38,11 @@ export function useSelectedConversation(sessionId: ConversationSessionId, versio
     return agentStore.fetchConversationVersions(token);
   }
 
-  function selectVersion(version: number | null): Promise<void> {
-    return agentStore.selectConversationVersion(token, version);
-  }
-
   onUnmounted(() => {
     closeConversation();
     closeAgents();
     agentStore.clearConversationSelection(token);
   });
 
-  return { reload, fetchVersions, selectVersion };
+  return { reload, fetchVersions };
 }
