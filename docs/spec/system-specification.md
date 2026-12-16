@@ -989,7 +989,10 @@ Only after this complete initial sequence does it directly claim the first candi
 Every other claim error propagates immediately.
 `publishInitialChildCard()` sets `created_by` from the child creation input and publishes `bootstrap_content` as the first accepted version of the child workflow's configured bootstrap record, with the creator as `bootstrap_author`.
 For the root, `publishInitialProjectCard()` takes `InitialProjectCardInput` (`{title, bootstrap_content}`), sets `created_by` to `runtime:bootstrap`, and attributes the configured bootstrap record's first acceptance to `{kind: 'runtime', purpose: 'bootstrap'}`.
-The successful child order is namespace claim, complete initial publication and proof, fresh parent reread/admission, second proof, one parent append adding the child to both `child_membership` and `active_child_order`, then fixed runtime/runtime `child_link` history and effects.
+The namespace claim returns the exact candidate ID constructed one segment below the requested parent.
+After publishing the child's configured sessions, bootstrap records, initial artifact and selecting head, `CardService.create()` rereads the linked parent, requires that it still exists and does not already list the child, and rechecks lifecycle, workflow and child type permissions.
+`publishCardVersion()` validates the transition against the current parent and publishes one parent version that appends the child ID to both `child_membership` and `active_child_order` and includes `child_link` metadata with `runtime` as both actor and surface.
+Only after the parent head selects that version does `CardService.create()` emit the change effects.
 A claimed but unlinked namespace remains consumed and invisible, and reported write failure authorizes no follow-up read, retry, or reconciliation.
 
 Cards form a strict tree.

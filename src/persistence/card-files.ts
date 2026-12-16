@@ -855,8 +855,6 @@ export function publishInitialChildCard(
       `Compiled workflow '${workflow.cardType}' does not match child type '${input.type}'.`,
     );
   const id = claimChildNamespace(projectRoot, input.parent);
-  if (cardParentId(id) !== input.parent)
-    throw new Error(`Claimed card '${id}' does not belong to requested parent '${input.parent}'.`);
   const stamp = new Date().toISOString();
   const card = cardRecordSchema.parse({
     id,

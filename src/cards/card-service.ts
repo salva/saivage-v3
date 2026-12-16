@@ -859,10 +859,6 @@ export class CardService {
         `Cannot create non-leaf child type '${input.type}' at maximum card depth ${MAX_CARD_DEPTH}.`,
       );
     const card = publishInitialChildCard(this.projectRoot, input, childWorkflow);
-    if (cardParentId(card.id) !== parent.id || cardDepth(card.id) !== depth)
-      throw new Error(
-        `Claimed card '${card.id}' does not belong to requested parent '${parent.id}'.`,
-      );
     const freshParent = this.read(parent.id);
     if (!freshParent || freshParent.child_membership.includes(card.id))
       throw new Error(`Parent '${parent.id}' changed during child publication.`);
