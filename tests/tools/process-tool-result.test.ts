@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import type { ProcessToolResult } from '../../src/contracts/operator-api-processes.js';
 import { DISCOVERY_RESPONSE_MAX_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
@@ -54,6 +54,22 @@ describe('process tool result semantic acceptance', () => {
     expect(JSON.parse(settledSuccessBytes(validated))).toEqual({ success: true, data: value });
     expect(() => validateProcessToolResult({ ...value, stdout_complete: 'false' })).toThrow();
     expect(() => validateProcessToolResult({ ...value, stdout_bytes: String(value.stdout_bytes) })).toThrow();
+  });
+
+  it('rejects changed outbound data after enforcing the complete envelope byte limit', async () => {
+    const value = result({ stdout: 'a', stdout_bytes: 1 });
+    jest.unstable_mockModule('../../src/redaction/dynamic.js', () => ({
+      projectDynamicForOutbound: (data: ProcessToolResult) => ({ ...data, stdout: 'b' }),
+    }));
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const { validateProcessToolResult: validate } = await import('../../src/contracts/process-result-validation.js');
+        expect(() => validate(value)).toThrow('Process result changed during outbound settlement.');
+        expect(() => validate(value, 'x'.repeat(DISCOVERY_RESPONSE_MAX_BYTES))).toThrow(/provider-envelope byte limit/u);
+      });
+    } finally {
+      jest.unstable_unmockModule('../../src/redaction/dynamic.js');
+    }
   });
 
   it.each([
