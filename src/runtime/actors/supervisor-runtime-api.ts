@@ -2777,15 +2777,6 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
           owner.cardId !== relationship.invocation.childCardId
         )
           throw new Error('Activation relationship is not bidirectionally owned.');
-        const lease = relationship.invocation;
-        if (
-          lease.relationship.childCardId !== id ||
-          lease.relationship.sessionId !== lease.identity.sessionId ||
-          lease.relationship.sourceInputId !== lease.identity.sourceInputId ||
-          lease.relationship.toolCallId !== lease.identity.toolCallId ||
-          lease.relationship.toolName !== lease.identity.toolName
-        )
-          throw new Error('Activation relationship lease identity mismatch.');
       }
       if (owner.childCardId) {
         const child = this.activationOwners.get(owner.childCardId);
