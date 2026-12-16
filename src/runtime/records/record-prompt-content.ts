@@ -85,15 +85,18 @@ export function renderRecordPrompt(
   preparedValue: string,
   render: RecordRender,
 ): RenderedText {
-  const transition = prior ? `selection changed from ${selectionLabel(prior)}` : 'initial observation';
+  const transition = prior
+    ? `selection changed from ${selectionLabel(prior)}`
+    : 'initial observation';
   const selection = currentSelection(current, prior?.selection, render);
   return renderCompiledPrompt({ kind: 'record-context', cardType }, reference, compiled, {
     cardType,
     recordSelection: `${current.view} view, ${transition}; current at observation: ${selection}. ${displayLabel(current)}`,
     recordContent: preparedValue,
-    recordDataOrWrite: render === 'projectable-write'
-      ? 'Selected accepted record data: exactly the decoded `content` argument of the nearest `write` tool call preceding this record prompt.'
-      : ordinaryRecordField(preparedValue),
+    recordDataOrWrite:
+      render === 'projectable-write'
+        ? 'Selected accepted record data: exactly the decoded `content` argument of the nearest `write` tool call preceding this record prompt.'
+        : ordinaryRecordField(preparedValue),
   });
 }
 
