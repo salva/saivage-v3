@@ -1,10 +1,11 @@
 <template>
   <div class="conversation-container">
-    <template v-if="currentSession">
-      <div class="conv-header">
-        <PanelHeader :title="currentSession.agent_name" />
-      </div>
-    </template>
+    <div v-if="currentSession || showJump" class="conv-header">
+      <PanelHeader v-if="currentSession" :title="currentSession.agent_name" />
+      <button v-if="showJump" type="button" class="conv-jump-latest" @click="jumpToLatest">
+        Jump to latest<span v-if="timelineControls.unseenCount.value > 0"> · {{ timelineControls.unseenCount.value }} new</span>
+      </button>
+    </div>
     <div :ref="setTimelineScrollArea" class="conversation-reading-surface conv-rounds" tabindex="0" aria-label="Conversation" @scroll="timelineControls.handleTimelineScroll">
       <SelectedSessionStatus />
       <section class="segment-context">
@@ -73,16 +74,6 @@
          />
        </template>
        </div>
-      <button
-        v-if="!invalidSegment && !segmentVersion && (!timelineControls.pinnedToLatest.value || timelineControls.unseenCount.value > 0)"
-        type="button"
-        class="conv-jump-latest"
-         @click="jumpToLatest"
-      >
-        Jump to latest<span v-if="timelineControls.unseenCount.value > 0">
-          · {{ timelineControls.unseenCount.value }} new</span
-        >
-      </button>
   </div>
 </template>
 <script setup lang="ts">
@@ -155,6 +146,8 @@ watch([readerIdentity, exactVersion, () => props.entryId, () => props.invalidSeg
 }, { flush: 'sync' });
 const timelineControls = useAgentTimeline(displayEntries, readerIdentity, () =>
   !!props.invalidSegment || exactVersion.value !== null || (props.entryId !== null && !targetReleased.value));
+const showJump = computed(() => !props.invalidSegment && exactVersion.value === null &&
+  (!timelineControls.pinnedToLatest.value || timelineControls.unseenCount.value > 0));
 provide(revealConversationEntry, timelineControls.revealEntry);
 const entryTargetState = ref<'idle' | 'found' | 'missing'>('idle');
 const socketWaitingMessage = computed(() =>
@@ -214,24 +207,27 @@ watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.se
   margin: 12px 16px 0;
 }
 .conv-header {
-  padding: 8px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 35px;
+  padding: 3px 6px;
   background: var(--surface-1);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+.conv-header :deep(.ui-panel-header), .conv-jump-latest {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
 .conv-header :deep(.ui-panel-header) {
   margin-bottom: 0;
-  flex-wrap: wrap;
 }
 .conv-header :deep(.ui-panel-header__title) {
   text-transform: capitalize;
 }
-.conv-header :deep(.ui-panel-header__meta) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.conv-header :deep(.ui-panel-header__actions) { min-width: 0; max-width: 100%; }
 .conv-tb-btn {
   padding: 3px 8px;
   background: var(--surface-3);
@@ -265,9 +261,7 @@ watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.se
 .version-list { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
 .conv-rounds :deep(.targeted-conversation-entry) { outline:2px solid var(--warn); outline-offset:2px; }
 .conv-jump-latest {
-  flex-shrink: 0;
-  align-self: center;
-  margin: 0 0 10px;
+  margin-inline-start: auto;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface-3);
@@ -275,6 +269,11 @@ watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.se
   cursor: pointer;
   font: inherit;
   font-size: 12px;
-  padding: 6px 12px;
+  min-block-size: 28px;
+  padding: 5px 8px;
+}
+.conv-jump-latest:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
 }
 </style>

@@ -923,7 +923,7 @@ Explicit JSON tool data and context/technical JSON use the
 [shared JSON data-display contract](#shared-json-data-display); string-valued
 prose and output heads remain text. Safe-original strings are not reconstructed.
 
-- Orientation reads **Conversation — current segment N** or **Conversation — exact
+- Cockpit orientation reads **Conversation · current segment N** or **Conversation · exact
   segment N**. Retained conversation and compacted context are used in request
   assembly, not an exact model request. Recorded prepared role/node evidence is
   inspectable at source boundaries; tool definitions, arbitrary dynamic context,
@@ -1023,6 +1023,12 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   even pending or missing, takes precedence over following even at the bottom.
   Only **Jump to latest** releases that target for the current selection, without
   rewriting the URL. Changing the target or selection reapplies navigation rules.
+- In Cockpit only, the card and global readers place that button in the header
+  above the scrolling transcript. A valid current selection shows one **Jump to latest**
+  button when the reader is unpinned or has unseen entries. A positive count adds
+  **· N new**. Exact and invalid selections never show the button. It remains
+  available without session status or an agent title. The full title and counted
+  label wrap as needed without covering transcript text.
 
 - Current REST responses and cursors carry `segment_id` (immutable entry UUID) and
   displayed `segment_version`; incremental queries require both plus `since`.

@@ -426,9 +426,18 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     await flushPromises();
     expect(wrapper.get('.targeted-conversation-entry').attributes('data-entry-id')).toBe(toolId(id));
     expect(wrapper.text()).not.toContain('current failed');
+    const expectNoJumpAwayFromBottom = async () => {
+      const pane = wrapper.get('.conv-rounds');
+      pane.element.scrollTop = 100;
+      await pane.trigger('scroll');
+      expect(pane.element.scrollHeight - pane.element.clientHeight - pane.element.scrollTop).toBeGreaterThan(1);
+      expect(wrapper.find('.conv-jump-latest').exists()).toBe(false);
+    };
+    await expectNoJumpAwayFromBottom();
     await router.push({ query: { segment: 'bad', entry: toolId(id) } });
     await flushPromises();
     expect(wrapper.text()).toContain('Invalid segment selection');
+    await expectNoJumpAwayFromBottom();
     expect(wrapper.find('.tool-group-body').exists()).toBe(false);
     api.getAgentConversationVersion.mockResolvedValue({ session_id: 'agent:planner:project', version: 2, segment_context: null, entries: [...toolRows('first', 1), ...toolRows(id, 1), { ...activation('agent:planner:project', '0123456789abcdef'), content: '{"event":"activation_open"}' }] });
     await router.push({ query: { segment: '2', entry: toolId(id) } });
@@ -507,7 +516,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
 
   it('protects a target even at bottom, releases on current Jump and re-arms on a missing retarget', async () => {
     api.getAgentConversation.mockResolvedValueOnce(response([textEntry('target', 1)]));
-    const { wrapper, callback } = await mountConversation('target');
+    const { wrapper, store, callback } = await mountConversation('target');
     await callback(null);
     await flushPromises();
     const owner = wrapper.get('.conv-rounds');
@@ -523,9 +532,19 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     await owner.trigger('scroll');
     await arrive(2);
     expect(viewport.scrollTop).toBe(800);
-    await wrapper.get('.conv-jump-latest').trigger('click');
+    const countedJump = () => {
+      expect(wrapper.get('.conv-rounds').element).toBe(viewport);
+      expect(wrapper.findAll('.conv-jump-latest')).toHaveLength(1);
+      const jump = wrapper.get('.conv-header > button.conv-jump-latest');
+      expect(jump.text()).toBe('Jump to latest · 1 new');
+      return jump;
+    };
+    expect(store.currentSession).toBeNull();
+    expect(wrapper.find('.conv-header h2').exists()).toBe(false);
+    await countedJump().trigger('click');
     await flushPromises();
     expect(viewport.scrollTop).toBe(1000);
+    expect(wrapper.find('.conv-header').exists()).toBe(false);
     viewport.scrollTop = 800;
     await arrive(3);
     expect(viewport.scrollTop).toBe(1000);
@@ -535,6 +554,14 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     await arrive(4);
     expect(viewport.scrollTop).toBe(800);
     expect(wrapper.text()).toContain('requested conversation entry was not found');
+    viewport.scrollTop = 400;
+    await owner.trigger('scroll');
+    const jump = countedJump().element;
+    await lifecycle.agents.mock.calls.at(-1)![0](null, 'acknowledged-detail');
+    await flushPromises();
+    expect(wrapper.get('.conv-header h2').text()).toBe('planner');
+    expect(countedJump().element).toBe(jump);
+    expect(viewport.scrollTop).toBe(400);
     wrapper.unmount();
   });
 

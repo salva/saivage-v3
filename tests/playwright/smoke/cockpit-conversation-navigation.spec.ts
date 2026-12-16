@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Route, type TestInfo } from
 import { operatorApiContracts, parseOperatorResponse, type OperatorApiQuery } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, smokeCardId, retainedInstructionContext, publicToolPolicies } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
+import { installScrollTranscript } from './fixtures/conversation-scroll.js';
 import { seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
 import { MODEL_RECOVERY_NOTICE_TEXT } from '../../../src/schemas/context-policy.js';
 import type { ActivationInstructions } from '../../../src/schemas/activation-instructions.js';
@@ -33,6 +34,156 @@ function inspectorReading(scroller: Locator, id: string) {
     };
   }, id);
 }
+
+async function readerLayout(pane: Locator, name: string, label: string | null) {
+  const layout = await pane.evaluate(async el => {
+    await document.fonts.ready;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const reader = el.closest<HTMLElement>('.focused-reader')!;
+    const header = reader.querySelector<HTMLElement>('.conv-header')!;
+    const title = header.querySelector('h2')!;
+    const jump = header.querySelector('button');
+    const chrome = header.getBoundingClientRect();
+    const frame = reader.getBoundingClientRect();
+    const bounds = el.getBoundingClientRect();
+    const top = bounds.top + el.clientTop;
+    const left = bounds.left + el.clientLeft;
+    const right = left + el.clientWidth;
+    const bottom = top + el.clientHeight;
+    const hitX = Math.floor((left + Math.min(right, bounds.right)) / 2);
+    const hitTop = Math.ceil(top) + 1;
+    const hitBottom = Math.floor(Math.min(bottom, bounds.bottom)) - 1;
+    const inside = (box: DOMRect, container: DOMRect) => box.width > 0 && box.height > 0
+      && box.left >= container.left - 1 && box.right <= container.right + 1
+      && box.top >= container.top - 1 && box.bottom <= container.bottom + 1;
+    const separate = (a: DOMRect, b: DOMRect) => a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
+    const readable = (item: HTMLElement) => {
+      const box = item.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      const fragments = [...range.getClientRects()].filter(rect => rect.width > 0);
+      return inside(box, chrome) && fragments.length > 0 && fragments.every(rect =>
+        inside(rect, box) && item.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)));
+    };
+    const outer = [scrollX, scrollY];
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) outer.push(parent.scrollLeft, parent.scrollTop);
+    return {
+      edges: [left, top, right, bottom], outer,
+      gap: el.scrollHeight - el.clientHeight - el.scrollTop, offset: el.scrollTop,
+      visible: inside(chrome, frame) && inside(bounds, frame) && chrome.bottom <= top
+        && inside(frame, new DOMRect(0, 0, innerWidth, innerHeight))
+        && hitTop < hitBottom
+        && [hitTop, Math.floor((hitTop + hitBottom) / 2), hitBottom].every(y => el.contains(document.elementFromPoint(hitX, y)))
+        && [...document.querySelectorAll('.participant-rail, .mobile-pane-switch')].every(other =>
+          separate(chrome, other.getBoundingClientRect()) && separate(bounds, other.getBoundingClientRect())),
+      fits: [document.documentElement, reader, header, el].every(node => node.scrollWidth <= node.clientWidth + 1),
+      readable: readable(title) && (!jump || (readable(jump) && separate(title.getBoundingClientRect(), jump.getBoundingClientRect()))),
+      title: title.textContent, label: jump?.textContent?.trim() ?? null,
+    };
+  });
+  expect(layout).toMatchObject({ title: name, label, visible: true, fits: true, readable: true });
+  return layout;
+}
+
+async function openReader(page: Page, session: string, rows: number) {
+  await page.goto(`/agents/${session}`);
+  const switcher = page.getByRole('navigation', { name: 'Switch pane' });
+  if (page.viewportSize()!.width <= 640) await switcher.getByRole('button', { name: 'Workspace', exact: true }).click();
+  const pane = page.locator('.focused-reader .conv-rounds');
+  await expect(page.locator('.focused-reader .conv-header h2')).toHaveText(session.split(':')[1]!);
+  await expect(pane.locator('article[data-entry-id]')).toHaveCount(rows);
+  await expect(pane).toBeVisible();
+  await expect(page.locator('.participant-rail .rail-session.selected')).toContainText(session);
+  // Establish the geometry baseline after the independently loaded reader and rail have painted.
+  await pane.evaluate(async el => {
+    await document.fonts.ready;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  return pane;
+}
+
+for (const [width, height, scale] of [[1440, 900, 1], [390, 844, 1], [640, 720, 2]] as const) {
+  test.describe(`Cockpit Jump ${width}×${height} DPR${scale}`, () => {
+    test.use({ viewport: { width, height }, deviceScaleFactor: scale });
+    test('preserves the reading surface across the bottom boundary and keyboard return', async ({ page }) => {
+      const rest = await setup(page);
+      await installScrollTranscript(page, executor);
+      const pane = await openReader(page, executor, 80);
+      const baseline = await readerLayout(pane, 'executor', null);
+      expect(baseline.offset).toBeGreaterThan(64);
+      expect(baseline.gap).toBeLessThanOrEqual(1);
+      const check = async (gap: number) => {
+        const layout = await readerLayout(pane, 'executor', gap > 1 ? 'Jump to latest' : null);
+        expect(layout.gap).toBe(gap);
+        expect(layout.outer).toEqual(baseline.outer);
+        layout.edges.forEach((edge, i) => expect(Math.abs(edge - baseline.edges[i]!)).toBeLessThanOrEqual(1));
+      };
+      await pane.focus();
+      for (const gap of [1, 2, 0, 2]) {
+        await pane.evaluate((el, gap) => { el.scrollTop = el.scrollHeight - el.clientHeight - gap; }, gap);
+        await check(gap);
+      }
+      await expect(pane).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      const jump = page.locator('.conv-header .conv-jump-latest');
+      await expect(jump).toBeFocused();
+      expect(await jump.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid'
+        && parseFloat(getComputedStyle(el).outlineWidth) >= 2)).toBe(true);
+      await page.keyboard.press('Enter');
+      await check(0);
+      expect(rest.unknown).toEqual([]);
+    });
+  });
+}
+
+test('narrow Cockpit wraps a full agent identity above a counted Jump', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rest = await setup(page);
+  const name = 'a'.repeat(64);
+  const id = `agent:${name}:${smokeCardId}`;
+  const session = { id, agent_name: name, session_scope: 'card', card_id: smokeCardId, started_at: now,
+    status: 'active', activity: 'busy', compaction: null };
+  await page.route(url => decodeURIComponent(url.pathname) === `/api/agents/${id}`, route =>
+    route.fulfill({ json: parseOperatorResponse('agents.detail', 200, { session, provider_wait: null }) }));
+  await page.route(`**/api/cards/${smokeCardId}/agent-sessions`, route =>
+    route.fulfill({ json: parseOperatorResponse('agents.cardSessions', 200, { card_id: smokeCardId, sessions: [session] }) }));
+  const segment = '11111111-1111-4111-8111-111111111111';
+  const rows = Array.from({ length: 42 }, (_, index) => ({
+    session_id: id, id: `passage-${index}`, role: 'assistant', kind: 'text', content: `Passage ${index}.`,
+    context_policy: { kind: 'content', compactable: true }, round_id: 'r-assistant-00000000000000000000000000000001',
+    message_index: index, block_index: 0, timestamp: now,
+  }));
+  let count = 30;
+  await page.route(url => decodeURIComponent(url.pathname) === `/api/agents/${id}/conversation`, route => {
+    const since = new URL(route.request().url()).searchParams.get('since');
+    return route.fulfill({ json: parseOperatorResponse('agents.conversation', 200, {
+      session_id: id, segment_id: segment, segment_version: 1, segment_context: null,
+      entries: rows.slice(rows.findIndex(row => row.id === since) + 1, count),
+      cursor: { segment_id: segment, segment_version: 1, message_id: rows[count - 1]!.id },
+    }) });
+  });
+  const pane = await openReader(page, id, count);
+  const initial = await readerLayout(pane, name, null);
+  expect(initial.offset).toBeGreaterThan(64);
+  await pane.evaluate(el => { el.scrollTop -= 64; });
+  expect((await readerLayout(pane, name, 'Jump to latest')).gap).toBeGreaterThan(1);
+  count = rows.length;
+  await page.evaluate(frame => window.__saivageWsFixture!.emit(frame), {
+    t: 'invalidate', resource: 'conversation', id, segment_id: segment, segment_version: 1, visible_message_id: rows.at(-1)!.id,
+  });
+  await expect(pane.locator('article[data-entry-id]')).toHaveCount(count);
+  const counted = await readerLayout(pane, name, 'Jump to latest · 12 new');
+  expect(counted.gap).toBeGreaterThan(64);
+  expect(counted.outer).toEqual(initial.outer);
+  await pane.evaluate(el => { el.scrollTop += 32; });
+  expect((await readerLayout(pane, name, 'Jump to latest · 12 new')).offset).toBe(counted.offset + 32);
+  await page.locator('.conv-header button').click();
+  expect((await readerLayout(pane, name, null)).gap).toBeLessThanOrEqual(1);
+  expect((await inspectorReading(pane, rows.at(-1)!.id)).readable).toBe(true);
+  expect(rest.unknown).toEqual([]);
+});
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {
   test(`selected genesis and recorded context remain independent and stable ${viewport.width}`, async ({ page }) => {
@@ -169,12 +320,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     expect(afterArrival.readable).toBe(true);
     expect(Math.abs(afterArrival.offset - offBottom.offset)).toBeLessThanOrEqual(1);
 
+    await readerLayout(scroller, 'executor', 'Jump to latest · 1 new');
     await inspector.getByRole('button', { name: /Jump to latest/ }).click();
     await expect.poll(async () => {
       const reading = await inspectorReading(scroller, firstArrival.id);
       return reading.readable && reading.gap <= 64;
     }).toBe(true);
     const pinned = await inspectorReading(scroller, firstArrival.id);
+    expect(pinned.gap).toBeLessThanOrEqual(1);
     mode = 2;
     await invalidate(currentSegment, lastArrival.id);
     await expect(scroller.locator(`[data-entry-id="${lastArrival.id}"] .msg-body`)).toHaveText(lastArrival.content);
