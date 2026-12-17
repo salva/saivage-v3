@@ -1,6 +1,6 @@
 ---
 name: saivage-lxc-operations
-description: 'Operate local LXC deployments that matter to Saivage v3: the v2-on-v3 harness, Saivage v3 running against GetRich v2, Pueblicos, and jsqlite. Use when checking deployment health, inspecting or restarting exact services, verifying bind mounts and units, confirming container IPs, diagnosing lifecycle-lock startup blockers, manually repairing a lock after positive dead-owner classification and no-owner verification, or handling network-outage failed cards.'
+description: 'Operate local LXC deployments that run Saivage v3 against a target project, such as Pueblicos. Use when checking deployment health, inspecting or restarting exact services, verifying bind mounts and units, confirming container IPs, diagnosing lifecycle-lock startup blockers, manually repairing a lock after positive dead-owner classification and no-owner verification, or handling network-outage failed cards.'
 ---
 
 # Saivage v3 LXC Operations
@@ -12,7 +12,7 @@ the target projects it manages. It is not the general workspace LXC playbook.
 
 ## Do Not Use For
 
-- Operating the old `saivage` v2-on-GetRich deployment unless the user explicitly asks for that legacy service.
+- Retired deployments or projects. Do not revive an obsolete container, target mount, or service because an old note or skill mentions it.
 - Resetting target-project `.saivage/` state; use `saivage-project-reset` for resets.
 - External format migration; use `saivage-format-migration` only on an explicit owner migration request.
 - Editing OpenCode state, skills, sessions, or `.opencode/` config.
