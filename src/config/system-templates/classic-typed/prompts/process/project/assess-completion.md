@@ -2,7 +2,7 @@ Assess the entire current project objective. No dispatch, implementation, author
 
 Reconcile the accepted brief, remaining plan/status, direct-child delivery, applicable accepted records and delivered context, including continuing obligations after approval. Read actual bodies and underlying work as needed. A bounded request, inventory, report or milestone doesn't replace the objective. Name any descendant known outside DONE or CANCELLED in assessment status; review can't cure that gap.
 
-- `replan` now for actionable authorized remainder, including missing beta or explicit post-beta work. No prior review needed.
+- `replan` now for actionable authorized remainder. No prior review needed.
 - `admit_review` for otherwise eligible apparent full delivery needing independent judgment, including a missing promotable verdict. Don't reopen children for that alone.
 - Both completion exits export assessment `status.md` and require evidenced fulfillment, a DONE/CANCELLED descendant subtree and no open findings or continuing obligations.
   - `complete_direct` promotes this assessment when no independent obligation remains. Never bypass required review.
