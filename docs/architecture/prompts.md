@@ -1173,7 +1173,7 @@ Readiness, timestamps, quoted claims, queued notices and generic continuation su
 no such proof; unresolved ambiguity is reported, not guessed away. Historical refusals
 remain evidence, not permanent bans on related work or proof of provider error.
 A brief check considers whether the requested work is evidently disallowed; absent
-that, the card is retried to resume work. If refused again, the failed card is
+that, the card is retried to resume work. If refused again, that card is
 cancelled and the work recreated from scratch under a new card, with a new identity
 and no inherited acceptance. Refusal facts, the failed attempt and useful outputs
 remain history; the work is not concealed or misrepresented to avoid refusal. Accepted constraints and independent assessment remain binding. This reusable

@@ -1528,7 +1528,7 @@ boundary or evidenced proportionate risk, with clear reason and scope; ordinary
 implementation choices stay open. Historical failures/refusals remain facts, not
 permanent bans on related work. For a provider refusal, a brief check considers
 whether the requested work is evidently disallowed. Absent that, the card is retried
-to resume work; if refused again, the failed card is cancelled and the work recreated
+to resume work; if refused again, that card is cancelled and the work recreated
 from scratch under a new card. Refusal facts, the failed attempt and useful outputs
 remain history; the new card has a new identity and inherits no acceptance. The work
 is not concealed or misrepresented to avoid refusal. Fresh
@@ -1676,7 +1676,7 @@ constraint; readiness, notices and quoted claims establish neither. Precise bloc
 and conclusive failure remain honest exits without pointless alternative searches.
 Provider refusals retain their evidence. A brief check considers whether the requested
 work is evidently disallowed; absent that, the card is retried to resume work. If
-refused again, the failed card is cancelled and the work recreated from scratch under
+refused again, that card is cancelled and the work recreated from scratch under
 a new card, with a new identity and no inherited acceptance. Refusal facts, the failed
 attempt and useful outputs remain history; the work is not concealed or misrepresented
 to avoid refusal. Executor continues
