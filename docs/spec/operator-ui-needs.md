@@ -160,7 +160,7 @@ roster. An **Active session** summary in card Overview or the Conversations
 participant rail identifies a session to inspect, not observed progress or a
 provider wait. Check an executing child, its waiting parent, and an interval-waiting
 Oversight: none is classified as executing solely because a conversation exists. An admitted
-invocation remains outstanding during provider overload/backoff; executing does not
+invocation remains outstanding even during indefinite outage backoff; executing does not
 prove bytes are currently in flight. See N1.
 
 **F4 — Must — Progress evidence.** Provide an immediately discoverable route from current
@@ -176,6 +176,11 @@ even when reading an older segment. Distinguish an ordinary
 request from compacting history, with a safe reason and the scheduled time to check
 eligibility again. The wait is an observed sleep, not advisory provider availability.
 The scheduled check is not a dispatch time, a progress signal, or a timing guarantee.
+When an outage is pending, distinguish **Provider overloaded** from other
+**Provider outage** waits. Show consecutive failed attempts for the candidate
+due first, seconds since its first failure at observation, the latest failure
+class and its eligibility time. Check a route that will be reevaluated sooner
+for another candidate: both times must remain distinguishable.
 
 Show compaction as logical work (completed summary calls, logical call state, elapsed
 time), not as agent liveness or bytes in flight. Missing compaction progress does
@@ -646,9 +651,9 @@ on exception stacks or a fictitious durable runtime-status history.
 **F32 — Should — Routing availability.** Inspect configured candidates and current
 process-local routing availability, distinguishing recorded cooling/blocking state from
 present eligibility. Check restart and deadline expiry: no durable health history or
-base URL is inferred; missing token/cost/usage metrics remain unknown. Overload
+base URL is inferred; missing token/cost/usage metrics remain unknown. Outage
 cooling uses existing resource refresh, not a new poller or countdown, and its
-advisory horizon is not an exact invocation send promise.
+advisory horizon is neither a session's local retry streak nor a promised send.
 
 **F33 — Should — Process and integration diagnosis.** Inspect currently listed processes
 with supplied owner/card identity, status, output references, and MCP connection/status

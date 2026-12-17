@@ -17,6 +17,12 @@ import type {
   LlmModelParams,
 } from './provider-request.js';
 import type { ProviderTurnFailure } from './provider-turn.js';
+import {
+  LLM_OUTAGE_CAUSES,
+  LlmRequestError,
+  llmOutageCause,
+  type LlmOutageCause,
+} from './llm-failure.js';
 import type { ProviderExchangeAttempt } from './provider-exchange.js';
 import type { InvocationRoutePass } from './prepared-invocation.js';
 import { utf8SafeSlice } from '../utils/index.js';
@@ -202,7 +208,6 @@ export type PinnedAdmittedContentPolicyRequest = Extract<
 
 export type AdmittedCandidateAttemptState = Readonly<{
   finiteFailures: number;
-  overloadDelayMs: number;
 }> &
   (
     | Readonly<{ kind: 'untried'; attempts: 0 }>
@@ -213,15 +218,16 @@ export type AdmittedCandidateAttemptState = Readonly<{
         reason: string | undefined;
       }>
     | Readonly<{
-        kind: 'retry_waiting';
-        wait: 'standard' | 'rate_limit' | 'overload';
+        kind: 'retry_waiting' | 'retry_ready';
+        wait: 'standard' | 'rate_limit';
         attempts: number;
         untilMs: number;
         lastFailure: unknown;
       }>
     | Readonly<{
-        kind: 'retry_ready';
-        wait: 'standard' | 'rate_limit' | 'overload';
+        kind: 'retry_waiting' | 'retry_ready';
+        wait: 'outage';
+        outage: Readonly<{ count: number; startedMs: number; cause: LlmOutageCause }>;
         attempts: number;
         untilMs: number;
         lastFailure: unknown;
@@ -386,7 +392,7 @@ type RetainedAdmissionStateDiagnostics = Readonly<{
   stateCounts: Readonly<Record<AdmittedCandidateAttemptStateKind, number>>;
   totalAttempts: number;
   finiteFailures: number;
-  pendingOverloadCount: number;
+  pendingOutageCount: number;
 }>;
 
 export function retainedAdmissionStateDiagnostics(
@@ -408,10 +414,9 @@ export function retainedAdmissionStateDiagnostics(
       (sum, record) => sum + record.state.finiteFailures,
       0,
     ),
-    pendingOverloadCount: suspension.records.filter(
+    pendingOutageCount: suspension.records.filter(
       ({ state }) =>
-        (state.kind === 'retry_waiting' || state.kind === 'retry_ready') &&
-        state.wait === 'overload',
+        (state.kind === 'retry_waiting' || state.kind === 'retry_ready') && state.wait === 'outage',
     ).length,
   });
 }
@@ -492,16 +497,28 @@ export function verifySuspendedAdmittedExecution(suspension: SuspendedAdmittedEx
       );
     lastRouteIndex = record.routeIndex;
     const state = record.state;
+    const retry = state.kind === 'retry_waiting' || state.kind === 'retry_ready';
     if (
       !Number.isInteger(state.attempts) ||
       state.attempts < 0 ||
       !Number.isInteger(state.finiteFailures) ||
       state.finiteFailures < 0 ||
       state.finiteFailures > state.attempts ||
-      ![30_000, 60_000, 120_000, 240_000, 480_000, 600_000].includes(state.overloadDelayMs) ||
-      ((state.kind === 'retry_waiting' || state.kind === 'retry_ready') &&
-        (!['standard', 'rate_limit', 'overload'].includes(state.wait) ||
-          !Number.isFinite(state.untilMs)))
+      !STATE_KINDS.includes(state.kind) ||
+      (retry
+        ? !['standard', 'rate_limit', 'outage'].includes(state.wait) ||
+          !Number.isFinite(state.untilMs)
+        : 'wait' in state) ||
+      (retry && state.wait === 'outage'
+        ? !Number.isFinite(state.outage?.startedMs) ||
+          state.outage.startedMs >= state.untilMs ||
+          !Number.isInteger(state.outage.count) ||
+          state.outage.count < 1 ||
+          state.outage.count > state.attempts - state.finiteFailures ||
+          !LLM_OUTAGE_CAUSES.includes(state.outage.cause) ||
+          !(state.lastFailure instanceof LlmRequestError) ||
+          llmOutageCause(state.lastFailure.failure) !== state.outage.cause
+        : 'outage' in state)
     )
       throw new AdmittedRecoveryIntegrityError(
         'Suspended admitted execution carries invalid retry accounting.',

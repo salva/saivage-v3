@@ -2380,7 +2380,8 @@ disposition at consumption; it does not own the HTTP lifecycle.
 from opened terminal payloads. The non-OK model attempt reads the body once;
 the Chat Completions, public Responses and Codex adapters pass it to
 `classifyHttpFailure`. Classification uses the original body, not the outward
-diagnostic. Actual HTTP status remains exchange evidence.
+diagnostic. The HTTP lifecycle retains actual status even when a raw timer
+exception supplies no exchange status.
 
 For an actual non-OK model HTTP 401, `classifyDirectProviderFailure` selects
 `server_overloaded` only when `classifyHttpFailure` observes no `WWW-Authenticate`
@@ -2398,14 +2399,35 @@ this exception. A match does not prove upstream overload.
 
 Existing precedence still governs exact overload aliases, including the
 overload-alias/auth conflict decision before the wrapped-overload check.
-`InvocationService` handles `server_overloaded` from either path with the same
-invocation-local, candidate-specific, abortable backoff of 30–600 seconds outside
-the ordinary four-failure/two-hour finite budgets. Waits can repeat indefinitely
-at the cap without guaranteeing recovery.
-Generic 5xx and residual 408 are finite `server_transient`; for 408, valid
-retry/reset timing alone still takes precedence. Ready viable
-admitted alternatives retain scheduler priority and exhaustion never reopens on
-cooling expiry. Pinned autonomous content-policy pass retries only that refusing
+The classifier refines `server_transient` to identify `temporary_service`
+only on compatible direct evidence: model 502/503/504, an unambiguous corresponding
+Codex terminal status, or an exact service-unavailability marker on a model 5xx
+or eligible opened failure. Residual 408 and unrefined 5xx stay finite; timing
+alone still outranks residual 408. `mapModelRejection` checks native data codes
+at model fetch and successful Chat/public Responses read rejection, not in an
+outer catch. Neither the broad HTTP `network` observation nor diagnostic text
+establishes `transient_network`. Codex read rejection needs no native code.
+
+`InvocationService` passes the local streak count to `InvocationRecoveryPolicy`
+only for a settled model attempt with its own error evidence. `server_overloaded`,
+`temporary_service`, `transient_network`, `body_read_error` and `inactivity`
+share one abortable schedule per admitted candidate: 30, 60, 120, 240, then
+300 seconds repeatedly. A change among these causes preserves the streak;
+another failure class ends it without refunding finite failures. The four-failure
+budget and original two-hour availability deadline govern finite recovery only.
+`MemoryCandidateAvailability` shares cause-specific cooling without shortening
+longer failed horizons. Other invocations inherit no streak; established local
+outages use their own due times.
+
+Context suspension preserves streak starts, counts, causes and due times
+alongside the original deadline, membership and indexed attempts;
+`pendingOutageCount` counts those outage records. After the mandatory compacted
+retry, available untried or ready finite alternatives precede ready outages,
+which run oldest due first. The scheduler selects the earliest applicable check
+and its owner together, breaking ties in route order. Finite expiry cannot
+exhaust an outage or revive an exhausted candidate. Summary calls use the same
+loop with one fixed candidate; retries are not new folds or corrections.
+The pinned autonomous content-policy pass retries only that refusing
 candidate/byte-identical plan after overload; it cannot failover/compact/suspend or
 gain a third policy pass. Continuation returns to original ordinary route with fresh
 input, never replays completed tool/effect/result. Second refusal appends marker
@@ -2421,11 +2443,23 @@ terminal_conversation_output_id; successes link assistant_output_ids. Provider-
 reported five-counter usage preserves zero versus unknown, never sums subsets or
 estimates billing. Latest-primary reader validates summary rows but excludes them
 from latest competition.
+Recorder failures grant no resend. `ProviderTurnFailure.exhausted` lets the
+actor report the scheduler's finite exhaustion message without discarding the
+original failure. Outage refinements and retry records are in memory only;
+neither exchange nor private diagnostic formats change. Unpublished attempts
+can accumulate without bound until settlement and be lost on interruption.
 
 Request consumption owns 120000 ms inactivity and 900000 ms absolute timers before fetch;
 headers do not renew, actual body bytes/SSE data outputs do. Comments/partial frames
 are not progress. Timers end before recorder/publication/recovery waits; owner reason
-wins abort-associated normalization. OAuth refresh has an independent scope.
+wins abort-associated normalization. `llm-request-inactivity.ts` observes the
+actual timeout; `llm-provider-attempt.ts` keeps that timer for exchange and
+private evidence but selects recovery separately. Only the exact request-owned
+inactivity error before headers or on an OK response grants `inactivity`.
+After non-OK headers either timer invokes the adapter with the response and
+an empty body, never partial bytes. Rate, auth and protocol decisions stand;
+for transient responses inactivity uses the header-only classification while
+absolute expiry stays finite `timeout`. OAuth refresh has an independent scope.
 It handles non-OK responses at headers without reading the body: HTTP 408 and 5xx
 are finite `server_transient` with the actual status, while HTTP 429 uses the
 rate-limit policy and Retry-After timing. Network failure or inactivity is also
@@ -2735,6 +2769,12 @@ through its exact source-session `ExecutingLlmSnapshot`.
 `captureExecutingLlmSnapshots` reads installed owners without creating a session;
 `agents.detail` projects `provider_wait` from the same captured snapshot as the
 unchanged nested summary. No wait data is added to inventories or durable history.
+Each positive sleep freezes one `ProviderWait`. Its required nullable `outage`
+describes the earliest pending local outage even if a finite check owns the
+sleep. In contrast, `outbound_http_retry_wait` carries streak fields only for
+an outage owner, otherwise the finite deadline. Both use the selected reason;
+the log includes request correlation only when known. Wake or abort clears the
+observation and revocation hides it.
 
 Execution read model strictly consumes lazy non-LLM history then selects bounded rows/
 invocation/file reference. Preview/download delegates same Files confidential text
@@ -2990,18 +3030,18 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 <!-- saivage:operator-routes:start -->
 | Route | Purpose | Source |
 |---|---|---|
-| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:502` |
-| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:534` |
-| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:569` |
+| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:544` |
+| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:556` |
+| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:611` |
 | `GET /api/cards/:id/executions` | Bounded chronological non-LLM execution rows. | `src/contracts/operator-api-executions.ts:139` |
 | `GET /api/cards/:id/executions/:invocationId` | Exact invocation evidence, not liveness. | `src/contracts/operator-api-executions.ts:163` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey` | Selected bounded Files text and source; the attachment uses the same text. | `src/contracts/operator-api-executions.ts:268` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download` | Same confidential text as attachment. | `src/contracts/operator-api-executions.ts:286` |
-| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:585` |
-| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:484` |
-| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:530` |
-| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:547` |
-| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:604` |
+| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:627` |
+| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:526` |
+| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:572` |
+| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:589` |
+| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:646` |
 | `POST /api/auth/ws-ticket` | WebSocket ticket. | `src/contracts/operator-api-auth.ts:20` |
 | `GET /api/chat` | Configured global Analyst identity/availability. | `src/contracts/operator-api-chats.ts:105` |
 | `POST /api/chat` | Internal Analyst submission. | `src/contracts/operator-api-chats.ts:117` |
@@ -3014,7 +3054,7 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 | `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:348` |
 | `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:364` |
 | `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:329` |
-| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:456` |
+| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:498` |
 | `GET /api/mcp/tools` | Server/tool hierarchy. | `src/contracts/operator-api-mcp.ts:94` |
 | `POST /api/mcp/servers/:name/start` | Start/install/complete discovery. | `src/contracts/operator-api-mcp.ts:77` |
 | `POST /api/mcp/servers/:name/stop` | Stop/join retained owner. | `src/contracts/operator-api-mcp.ts:83` |

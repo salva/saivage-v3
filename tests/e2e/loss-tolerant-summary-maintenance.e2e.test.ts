@@ -1059,13 +1059,14 @@ describe('loss-tolerant maintenance through production invocation and persistenc
   });
 
   it.each(['success', 'refusal', 'auth', 'protocol', 'finite'] as const)(
-    'real summary composition exceeds 64 overload wires then %s without false fold progress or omission authority',
+    'real summary composition exceeds 64 mixed outage wires then %s without false fold progress or omission authority',
     async (outcome) => {
       jest.useFakeTimers();
       const f = fixture({ trigger: 1, capacity: 80_000 });
       const counts = f.script((kind, ordinal) => {
         if (kind === 'primary')
           return ordinal === 1 ? contextExhausted() : chatSuccess('continued');
+        if (ordinal <= 65 && ordinal % 2 === 0) return new Response('{}', { status: 502 });
         if (ordinal <= 65)
           return new Response(JSON.stringify({ error: { code: 'server_is_overloaded' } }), {
             status: 503,
@@ -1094,7 +1095,11 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       expect(
         readConversation(f.root, f.session).sourceRows.filter((row) => row.kind === 'model_issue'),
       ).toHaveLength(0);
-      await jest.advanceTimersByTimeAsync(930_000 + 60 * 600_000 + 180_000);
+      await jest.advanceTimersByTimeAsync(450_000 + 61 * 300_000 - 2);
+      expect(counts).toEqual({ summary: 65, primary: 1 });
+      expect(f.actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
+      expect(readProviderExchangeEntries(f.root, f.session)).toHaveLength(0);
+      await jest.advanceTimersByTimeAsync(1);
       const result = await pending;
       const eligible = outcome === 'success' || outcome === 'refusal';
       if (eligible) expect(result.type).toBe('result');
@@ -1168,7 +1173,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
               : refusal(),
       );
       const pending = f.actor.turn(f.input, undefined, f.terminal);
-      await jest.advanceTimersByTimeAsync(overloadWires ? 930_000 + 60 * 600_000 : 0);
+      await jest.advanceTimersByTimeAsync(overloadWires ? 450_000 + (overloadWires - 4) * 300_000 : 0);
       await expect(pending).resolves.toMatchObject({
         type: 'result',
       });
@@ -1220,14 +1225,15 @@ describe('loss-tolerant maintenance through production invocation and persistenc
     expect(f.terminal).not.toHaveBeenCalled();
   });
 
-  it('summary publication uncertainty after actual overload escapes unchanged before fallback or progress cleanup', async () => {
+  it('summary publication uncertainty after mixed outages escapes unchanged before fallback or progress cleanup', async () => {
     jest.useFakeTimers();
     const f = fixture();
-    const counts = f.script((_kind, ordinal) =>
-      ordinal === 1
+    const counts = f.script((_kind, ordinal) => {
+      if (ordinal > 30) return refusal();
+      return ordinal % 2
         ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 })
-        : refusal(),
-    );
+        : new Response('{}', { status: 504 });
+    });
     const uncertainty = new PublicationOutcomeUnknownError(
       new Error('summary evidence publication'),
     );
@@ -1243,15 +1249,15 @@ describe('loss-tolerant maintenance through production invocation and persistenc
         settled = true;
       },
     );
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(450_000 + 26 * 300_000);
     expect(settled).toBe(false);
     expect(f.fatal).toHaveBeenCalledWith(uncertainty);
     expect(publish).toHaveBeenCalledTimes(1);
-    expect(counts).toEqual({ summary: 2, primary: 0 });
+    expect(counts).toEqual({ summary: 31, primary: 0 });
     expect(f.actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
     expect(f.terminal).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(7_200_000);
-    expect(counts).toEqual({ summary: 2, primary: 0 });
+    expect(counts).toEqual({ summary: 31, primary: 0 });
     expect(jest.getTimerCount()).toBe(0);
   });
 

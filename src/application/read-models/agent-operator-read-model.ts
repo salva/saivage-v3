@@ -114,7 +114,20 @@ export class AgentOperatorReadModelService {
     return AgentDetailResponseSchema.parse({
       session: summary,
       provider_wait: wait
-        ? { purpose: wait.purpose, reason: wait.reason, reevaluate_at: wait.reevaluateAt }
+        ? {
+            purpose: wait.purpose,
+            reason: wait.reason,
+            reevaluate_at: wait.reevaluateAt,
+            outage:
+              wait.outage === null
+                ? null
+                : {
+                    attempts: wait.outage.attempts,
+                    elapsed_ms: wait.outage.elapsedMs,
+                    last_failure: wait.outage.lastFailure,
+                    eligible_at: wait.outage.eligibleAt,
+                  },
+          }
         : null,
     });
   }

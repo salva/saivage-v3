@@ -11,6 +11,7 @@ import {
   ProviderInactivityTimeoutError,
   ProviderRequestDeadlineError,
 } from './llm-request-inactivity.js';
+import { nativeCauseCode, nativeCode } from './llm-native-error.js';
 
 interface ClassifierContext {
   provider: string;
@@ -64,12 +65,8 @@ const CONTENT_POLICY_PHRASES = [
   'cannot assist with this request',
 ];
 const RATE_LIMIT_TOKENS = new Set(['rate_limit', 'rate_limit_exceeded', 'usage_limit_reached']);
-const TRANSIENT_TOKENS = new Set([
-  'server_error',
-  'internal_server_error',
-  'service_unavailable',
-  'temporarily_unavailable',
-]);
+const SERVICE_TOKENS = new Set(['service_unavailable', 'temporarily_unavailable']);
+const TRANSIENT_TOKENS = new Set(['server_error', 'internal_server_error', ...SERVICE_TOKENS]);
 const OVERLOAD_TOKENS = new Set(['overloaded', 'server_is_overloaded']);
 const AUTH_TOKENS = new Set([
   'auth',
@@ -116,7 +113,46 @@ type DirectProviderFailureSource =
       kind: 'opened_response_terminal';
       responseStatus: number;
       embeddedStatus: number | undefined;
+      serviceTerminal?: 'direct_error_event' | 'error_object';
     };
+
+function temporaryService(
+  source: DirectProviderFailureSource,
+  error: Record<string, unknown> | undefined,
+): boolean {
+  let status: number | undefined;
+  if (source.kind === 'non_ok_http_response') {
+    if (source.hasAuthChallenge) return false;
+    status = source.responseStatus;
+  } else {
+    if (!source.serviceTerminal) return false;
+    status = source.embeddedStatus;
+  }
+  if (status !== undefined && (status < 500 || status > 599)) return false;
+  if (error) {
+    if (hasContentPolicyEvidence(error)) return false;
+    for (const key of ['code', 'type']) {
+      if (
+        key === 'type' &&
+        source.kind === 'opened_response_terminal' &&
+        source.serviceTerminal === 'direct_error_event'
+      )
+        continue;
+      const marker = error[key];
+      if (
+        marker != null &&
+        (typeof marker !== 'string' || !TRANSIENT_TOKENS.has(marker.toLowerCase()))
+      )
+        return false;
+    }
+  }
+  return (
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (error !== undefined && directToken(error, SERVICE_TOKENS))
+  );
+}
 
 function isWrappedOverload(error: Record<string, unknown>): boolean {
   if (!Object.hasOwn(error, 'message')) return false;
@@ -190,7 +226,13 @@ export function classifyDirectProviderFailure(args: {
       responseStatus >= 500 ||
       (error !== undefined && directToken(error, TRANSIENT_TOKENS)))
   )
-    return { kind: 'server_transient', provider, status: responseStatus, message: args.message() };
+    return {
+      kind: 'server_transient',
+      provider,
+      status: responseStatus,
+      ...(temporaryService(source, error) ? { outage: 'temporary_service' } : {}),
+      message: args.message(),
+    };
   const contextEligible = source.kind === 'opened_response_terminal' || responseStatus === 400;
   const context =
     contextEligible &&
@@ -366,7 +408,7 @@ function defaultTransportClassifier(
     if (/ETIMEDOUT|ECONNRESET|ESOCKETTIMEDOUT/i.test(message) || /timeout/i.test(message)) {
       return { kind: 'timeout', provider: ctx.provider, message };
     }
-    const errnoCode = (err as Error & { code?: unknown }).code;
+    const errnoCode = nativeCode(err);
     if (
       typeof errnoCode === 'string' &&
       /^(ETIMEDOUT|ECONNRESET|ESOCKETTIMEDOUT)$/i.test(errnoCode)
@@ -375,6 +417,48 @@ function defaultTransportClassifier(
     }
   }
   return undefined;
+}
+
+const NETWORK_CODES = new Set<unknown>([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ESOCKETTIMEDOUT',
+  'EPIPE',
+  'EAI_AGAIN',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+export function mapModelRejection(
+  error: unknown,
+  site: 'fetch' | 'read',
+  ctx: ClassifierContext,
+): unknown {
+  if (
+    error instanceof LlmRequestError ||
+    error instanceof ProviderInactivityTimeoutError ||
+    error instanceof ProviderRequestDeadlineError
+  )
+    return error;
+  const failure = defaultTransportClassifier(error, ctx) ?? {
+    kind: 'unknown' as const,
+    provider: ctx.provider,
+  };
+  if (
+    (failure.kind === 'unknown' || failure.kind === 'timeout') &&
+    (NETWORK_CODES.has(nativeCode(error)) || NETWORK_CODES.has(nativeCauseCode(error)))
+  )
+    return new LlmRequestError({
+      ...failure,
+      outage: 'transient_network',
+      message:
+        site === 'fetch' ? 'Provider request dispatch failed.' : 'Provider response read failed.',
+    });
+  return site === 'fetch'
+    ? new LlmRequestError({ ...failure, message: 'Provider request dispatch failed.' })
+    : error;
 }
 
 export function classifyTransportFailure(

@@ -197,7 +197,9 @@ describe('Agent membership authority races', () => {
     };
     const currentA = { ...currentCardSession, started_at: '2026-09-09T11:00:00.000Z' };
     const currentB = { ...cardBSession, started_at: '2026-09-09T11:00:01.000Z' };
-    const wait = { purpose: 'internal-summary', reason: 'overload', reevaluate_at: '2026-09-09T10:01:00.000Z' } satisfies AgentProviderWait;
+    const reevaluate_at = '2026-09-09T10:01:00.000Z';
+    const wait = { purpose: 'internal-summary', reason: 'outage', reevaluate_at,
+      outage: { attempts: 2, elapsed_ms: 30500, last_failure: 'temporary_service', eligible_at: reevaluate_at } } satisfies AgentProviderWait;
     vi.mocked(getAgentSession)
       .mockResolvedValueOnce({ session: compactingA, provider_wait: wait })
       .mockResolvedValueOnce({ session: currentA, provider_wait: null });

@@ -126,8 +126,11 @@ test('direct Cockpit reads live provider waits and requires fresh acknowledged d
   const switched = `agent:reviewer:${smokeCardId}`;
   const switchedPath = `/api/agents/${encodeURIComponent(switched)}`;
   const reevaluateAt = '2026-09-09T12:01:00.000Z';
-  const primary = { purpose: 'primary', reason: 'rate_limit', reevaluate_at: reevaluateAt } as const;
-  const summary = { purpose: 'internal-summary', reason: 'availability', reevaluate_at: reevaluateAt } as const;
+  const eligibleAt = '2026-09-09T12:02:00.000Z';
+  const primary = { purpose: 'primary', reason: 'rate_limit', reevaluate_at: reevaluateAt,
+    outage: { attempts: 3, elapsed_ms: 90000, last_failure: 'body_read_error', eligible_at: eligibleAt } } as const;
+  const summary = { purpose: 'internal-summary', reason: 'outage', reevaluate_at: reevaluateAt,
+    outage: { attempts: 2, elapsed_ms: 150250, last_failure: 'inactivity', eligible_at: reevaluateAt } } as const;
   let authoritativeWait: Detail['provider_wait'] = primary;
   let held: ReturnType<typeof gate> | null = null;
   let detailReads = 0;
@@ -181,13 +184,19 @@ test('direct Cockpit reads live provider waits and requires fresh acknowledged d
     await expect(wait).toContainText('Waiting for provider');
     await expect(wait).toContainText(`Source session ${analyst} · Global session`);
     await expect(wait).toContainText('Ordinary request · Provider rate limit');
-    await expect(wait.locator('time')).toHaveAttribute('datetime', reevaluateAt);
+    await expect(wait.locator('time').first()).toHaveAttribute('datetime', reevaluateAt);
+    await expect(wait.locator('time').last()).toHaveAttribute('datetime', eligibleAt);
+    await expect(wait).toContainText(`Outage eligibility check: ${eligibleAt}`);
+    await expect(wait).toContainText('Latest failure: Response read failed');
     await expect(wait).toContainText(`Scheduled reevaluation: ${reevaluateAt}`);
     expect(detailReads).toBe(2);
 
     authoritativeWait = summary;
     await hint();
-    await expect(wait).toContainText('Compacting history · No eligible provider available');
+    await expect(wait).toContainText('Compacting history · Provider outage');
+    await expect(wait).toContainText('Latest failure: Request inactivity');
+    await expect(wait).toContainText('Consecutive failed attempts: 2');
+    await expect(wait).toContainText('Elapsed at observation: 150.25 s');
     await expect(progress).toContainText('2 summary calls completed');
     await expect(progress).toContainText('Logical summary call waiting for provider');
     await expect(progress).not.toContainText('Summary call in flight');
@@ -209,7 +218,8 @@ test('direct Cockpit reads live provider waits and requires fresh acknowledged d
     await acknowledge(page, replacement);
     await expect.poll(() => heldReads).toBe(1);
     await expect(wait).toContainText('Last-known provider wait');
-    await expect(wait).toContainText('Compacting history · No eligible provider available');
+    await expect(wait).toContainText('Compacting history · Provider outage');
+    await expect(wait).toContainText('Elapsed at observation: 150.25 s');
     freshBaseline.release();
     await expect(wait).toHaveCount(0);
     await expect(progress).toHaveCount(0);
@@ -311,6 +321,7 @@ test('Participants reads and clears selected wait while unrelated inventory and 
   let authoritativeCompaction: typeof compacting | null = compacting;
   let authoritativeWait: Detail['provider_wait'] = {
     purpose: 'internal-summary', reason: 'overload', reevaluate_at: '2026-09-09T12:01:00.000Z',
+    outage: { attempts: 1, elapsed_ms: 0, last_failure: 'server_overloaded', eligible_at: '2026-09-09T12:01:00.000Z' },
   };
   const conversationPath = `/api/agents/${encodeURIComponent(progressSessionA)}/conversation`;
 
@@ -386,6 +397,7 @@ test('Participants reads and clears selected wait while unrelated inventory and 
     await expect(waitBanner).toContainText('Waiting for provider');
     await expect(waitBanner).toContainText(progressSessionA);
     await expect(waitBanner).toContainText('Compacting history · Provider overloaded');
+    await expect(waitBanner).toContainText('Elapsed at observation: 0 s');
     await expect(banner).toContainText('Compacting history — 2 summary calls completed');
     await expect(banner).toContainText('Logical summary call waiting for provider');
     await expect(banner).not.toContainText('Summary call in flight');

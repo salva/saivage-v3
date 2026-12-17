@@ -588,7 +588,7 @@ describe('disposable production-composition smoke', () => {
     }
   }, 60_000);
 
-  it.each(['stop', 'wake'] as const)('observes real card provider sleep through production %s', async (transition) => {
+  it.each(['stop', 'wake', 'close'] as const)('observes real card provider sleep through production %s', async (transition) => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-provider-wait-e2e-'));
     roots.push(root);
     const appPort = await unusedPort();
@@ -607,10 +607,10 @@ describe('disposable production-composition smoke', () => {
           expectedSettlement(body, root, 'agent:analyst:global', 'call-1', 'start_project', {});
           finalMessage(response);
         } else {
-          expect(transition).toBe('stop');
+          expect(transition).not.toBe('wake');
           if (analystCalls === 3) {
             response.writeHead(503, { 'content-type': 'application/json' });
-            response.end(JSON.stringify({ error: { code: 'server_is_overloaded' } }));
+            response.end('{}');
           } else {
             expect(analystCalls).toBe(4);
             finalMessage(response);
@@ -637,9 +637,15 @@ describe('disposable production-composition smoke', () => {
       runtime.mockClear();
       const first = plannerResponses[0]!;
       first.writeHead(503, { 'content-type': 'application/json' });
-      first.end(JSON.stringify({ error: { code: 'server_is_overloaded' } }));
+      first.end(transition === 'wake' ? JSON.stringify({ error: { code: 'server_is_overloaded' } }) : '{}');
       const asleep = await observedProviderWait(app, planner);
-      expect(asleep.provider_wait).toMatchObject({ purpose: 'primary', reason: 'overload' });
+      expect(asleep.provider_wait).toMatchObject({
+        purpose: 'primary', reason: transition === 'wake' ? 'overload' : 'outage',
+        outage: {
+          attempts: 1, elapsed_ms: expect.any(Number), eligible_at: asleep.provider_wait.reevaluate_at,
+          last_failure: transition === 'wake' ? 'server_overloaded' : 'temporary_service',
+        },
+      });
       const reevaluation = Date.parse(asleep.provider_wait.reevaluate_at);
       expect(reevaluation).toBeGreaterThan(Date.now());
       expect(reevaluation - Date.now()).toBeLessThanOrEqual(30_000);
@@ -649,11 +655,16 @@ describe('disposable production-composition smoke', () => {
 
       membership.mockClear();
       runtime.mockClear();
-      if (transition === 'stop') {
+      if (transition !== 'wake') {
         independentTurn = provider.chat(app, 'Continue this independent conversation.');
         void independentTurn.catch(() => undefined);
         const independent = await observedProviderWait(app, analyst);
-        expect(independent.provider_wait).toMatchObject({ purpose: 'primary', reason: 'overload' });
+        expect(independent.provider_wait).toMatchObject({
+          purpose: 'primary', reason: 'outage',
+          outage: { attempts: 1, elapsed_ms: expect.any(Number), last_failure: 'temporary_service', eligible_at: independent.provider_wait.reevaluate_at },
+        });
+        expect((await api(app, '/api/runtime/pause', { method: 'POST' })).status).toBe(200);
+        expect((await api(app, '/api/runtime/status')).body.runtime).toBe('pausing');
         expect((await agentDetail(app, planner)).provider_wait).toEqual(asleep.provider_wait);
         expect(plannerResponses).toHaveLength(1);
         expect(Date.now()).toBeLessThan(reevaluation);
@@ -668,6 +679,16 @@ describe('disposable production-composition smoke', () => {
         expect((await agentDetail(app, analyst)).provider_wait).toEqual(independent.provider_wait);
         expect(analystCalls).toBe(3);
         expect(runtime).toHaveBeenCalled();
+        if (transition === 'close') {
+          const closing = app;
+          app = null;
+          await stop(closing);
+          await expect(independentTurn).rejects.toThrow();
+          expect(Date.now()).toBeLessThan(reevaluation);
+          expect(analystCalls).toBe(3);
+          expect(plannerResponses).toHaveLength(1);
+          return;
+        }
         await new Promise((resolve) => setTimeout(resolve, reevaluation - Date.now() + 100));
         expect(plannerResponses).toHaveLength(1);
         await independentTurn;
@@ -1451,7 +1472,10 @@ describe('disposable production-composition smoke', () => {
       );
       void urgent.catch(() => undefined);
       const asleep = await observedProviderWait(app, analyst);
-      expect(asleep.provider_wait).toMatchObject({ purpose: 'internal-summary', reason: 'overload' });
+      expect(asleep.provider_wait).toMatchObject({
+        purpose: 'internal-summary', reason: 'overload',
+        outage: { attempts: 1, elapsed_ms: expect.any(Number), last_failure: 'server_overloaded', eligible_at: asleep.provider_wait.reevaluate_at },
+      });
       expect(asleep.session.compaction).toMatchObject({ fold_in_flight: true, folds_done: 0 });
       const reevaluation = Date.parse(asleep.provider_wait.reevaluate_at);
       expect(reevaluation).toBeGreaterThan(Date.now());

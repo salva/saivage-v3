@@ -97,6 +97,7 @@ export const openAIResponsesAdapter: LlmProtocolAdapter = {
       model: candidate.model,
       sourceInputId: options.inputId,
       responseStatus: response.status,
+      hasAuthChallenge: response.headers.has('www-authenticate'),
       suppressBodyPreview: imageBearing,
     };
     const parsed = parseOpenAIResponsesJson(

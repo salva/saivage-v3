@@ -2050,12 +2050,30 @@ The existing operator-session `GET /api/agents/:id` (`agents.detail`) returns
 `{session, provider_wait}`. The nested `session` is the unchanged summary. The
 required response-level `provider_wait` is null when that exact session owns no
 observed sleep in the captured map; otherwise it is exactly
-`{purpose,reason,reevaluate_at}`. `purpose` is `primary` or `internal-summary`;
-`reason` is `standard`, `overload`, `rate_limit`, or `availability`;
+`{purpose,reason,reevaluate_at,outage}`. `purpose` is `primary` or `internal-summary`;
+`reason` is `standard`, `overload`, `outage`, `rate_limit`, or `availability`;
 `reevaluate_at` is an ISO datetime. A non-null wait requires `active`/`busy`,
 and `internal-summary` also requires `session.compaction.fold_in_flight: true`.
 Detail uses the same captured map for both the summary and wait. Lists and
 transcripts do not carry the wait.
+
+`outage` is required and null unless a local outage is pending. Otherwise it
+describes the earliest-due such candidate (route order breaks ties), with
+exactly these fields:
+
+- `attempts`: positive integer count of consecutive outage failures on that
+  candidate in this invocation, not an exchange index, pin offset, route total
+  or OAuth count.
+- `elapsed_ms`: nonnegative integer milliseconds since its first failure,
+  sampled at sleep selection, including intervening time but not the future wait.
+- `last_failure`: `server_overloaded`, `body_read_error`, `transient_network`,
+  `inactivity` or `temporary_service`.
+- `eligible_at`: ISO datetime when this streak is due for reconsideration.
+
+For `overload` or `outage`, detail is mandatory and `eligible_at` equals
+`reevaluate_at`. Only `server_overloaded` gives `overload`; the other four
+causes give `outage`. A finite check can own the reason and reevaluation
+instead, at or before the pending outage's eligibility time.
 
 The wait observes a positive-duration scheduler sleep for the current invoking
 operation. For an internal summary it belongs to the source conversation session,
@@ -2065,6 +2083,16 @@ ordinary abort/rejection, the sleep observation ends before any further selectio
 or send; revoking the operation also hides its wait. Pause alone, provider I/O
 and a logical fold without a scheduler sleep do not establish a wait. A null
 sample establishes neither dispatch nor outcome.
+
+The process log's `outbound_http_retry_wait` describes only the selected sleep
+owner: `retry_reason` uses the same vocabulary, `delay_ms` is the duration and
+`waiting_candidate_ref` identifies the candidate by hash. `request_id` and
+`attempt_index` refer only to known prior HTTP work for that owner, not inferred
+correlation across suspension or shared availability. For `overload` or `outage`
+it includes `outage_attempts`, `outage_elapsed_ms`, `outage_last_failure` and
+`outage_eligible_at` with the above meanings, not `deadline_ms`. Finite waits
+instead carry `deadline_ms` (absolute Unix milliseconds). Streak age is not
+HTTP request elapsed time.
 
 Existing card/global Agent-membership freshness targets prompt authoritative
 rereads after process-local projection changes. An isolated wait change emits
@@ -3549,7 +3577,7 @@ All non-OK refresh decisions finish at headers without consuming the body or ret
 The unchanged admitted-attempt budget and standard cooling apply to a refresh transient.
 Refresh 429 uses the existing candidate-local `BLOCKED_UNTIL` rate-limit policy: positive parsed Retry-After timing determines the deadline, while absent, declined, or zero timing retains the fallback of at least 60 seconds. Healthy admitted alternatives remain immediately eligible; otherwise existing finite rate-limit waits, unavailability deadlines, and failure ceilings bound retry/failover. Refresh owns no wait, success or immediate retry is not guaranteed, and pinned refresh failures retain no recovery. OAuth refresh does not inspect overload bodies or grant overload authority.
 An exhausted invocation record is excluded from the final candidate-availability wait scan and cannot reopen when its process-local cooling entry expires; with no viable alternative, the fourth failed admission terminates immediately as a pre-provider failure with no provider exchanges.
-An available untried admitted alternative is selected before waiting for a standard-cooling retry. Without pending overload, existing ready/rate-limit priorities and standard waits remain; overload eligibility follows the candidate-local selector below. Route membership, mandatory context-failed retry and finite failure/deadline policies remain unchanged. Cooling remains process-local advice for other or future invocations.
+An available untried admitted alternative is selected before waiting for a standard-cooling retry. Refresh never starts a model outage streak. Cooling remains process-local advice for other or future invocations.
 Concurrent refresh is last-completed-write-wins with accepted credential-loss risk and no revision, CAS, lock, or merge. A failed 429 refresh writes nothing, but an independently successful concurrent refresh may still replace the auth file.
 
 ## Provider context and preparation
@@ -4299,7 +4327,9 @@ Failure leaves the preceding committed advance state unchanged. Eligible output/
 Summary exchanges retain the internal evidence ID `internal:compaction-summary:<sha256-of-source-session>` and internal `internal-compaction-summary` label, but are physically stored in the known canonical source session's provider-exchange stream, not in an internal conversation or the app log. They are not configured agents, never enter Agent inventories, and remain separate from primary provider-attempt state.
 Refine calls execute sequentially, with at most one summarizer provider call in flight. One correction is eligible only for empty/tool output, Chat `length`, actual typed provider output-token capacity, a completed fold blocking the next minimum range, or a final no-reduction/residual-capacity obstruction. Actual provider input capacity gains no correction. Exhausted owned result validation, construction capacity/fold limit, actual typed provider output/input capacity, and completed nonreducing/over-hard-ceiling candidates permit a qualifying completed candidate or local omission. The same narrow decision applies at endpoint and final-correction boundaries. Cancellation, transport/auth/rate-limit exhaustion, unknown/parse/protocol, configuration/capability/invariant, strict source/image/projection/freshness, internal-summary admission-integrity and evidence errors permit neither retained success nor omission; capacity-like prose or nested causes grant no eligibility.
 
-The first actual typed summary `content_policy` (including `cyber_policy`), exact `isPromptPolicyRejection` flag, or typed completion `content_filter` ends summary attempts immediately. There is no identical policy retry, correction, prompt change, range search or model/route failover after refusal. `SummaryPolicyRefusalError` carries the exact summary request UUID and original cause; only actual provider-attempt failures and typed completion validation produce it, not prose or recursive cause searches. The summarizer captures the provider outcome separately, publishes its real exchanges exactly once outside refusal/construction catches, then converts eligible refusal. Successful filtered completion retains its actual successful-exchange metadata. `SummaryEvidencePublicationError` retains the exact publisher exception as cause so even a misleadingly typed exception cannot become fallback eligibility; unknown publication escapes unchanged before any follow-up or progress cleanup. Non-overload recoverable failures retain their four-failure budget. Confirmed overload repeats the same packed summary bytes/hash/UUID indefinitely inside one logical call. The shared bound remains 16 logical calls and one correction, not 64 wire attempts. Overload adds no completed fold, correction or omission eligibility. Overload followed by actual refusal permits only existing completed-candidate/local omission; auth, protocol or exhausted finite failure permits no omission. Primary triggering-context exchanges remain separate.
+The first actual typed summary `content_policy` (including `cyber_policy`), exact `isPromptPolicyRejection` flag, or typed completion `content_filter` ends summary attempts immediately. There is no identical policy retry, correction, prompt change, range search or model/route failover after refusal. `SummaryPolicyRefusalError` carries the exact summary request UUID and original cause; only actual provider-attempt failures and typed completion validation produce it, not prose or recursive cause searches. The summarizer captures the provider outcome separately, publishes its real exchanges exactly once outside refusal/construction catches, then converts eligible refusal. Successful filtered completion retains its actual successful-exchange metadata. `SummaryEvidencePublicationError` retains the exact publisher exception as cause so even a misleadingly typed exception cannot become fallback eligibility; unknown publication escapes unchanged before any follow-up or progress cleanup.
+
+The fixed summary candidate uses the ordinary outage schedule and separate four-failure finite budget. Qualifying outages can repeat the same packed summary bytes/hash/UUID indefinitely inside one logical call. The shared bound remains 16 logical calls and one correction, not 64 wire attempts. Outage retries add no completed fold, correction or omission eligibility. An outage followed by actual refusal permits only existing completed-candidate/local omission; auth, protocol or exhausted finite failure permits no omission. Primary triggering-context exchanges remain separate.
 
 When no qualifying fully completed ordinary candidate remains after an eligible outcome, local omission evaluates only the already selected positive preferred endpoint, then the existing distinct furthest endpoint if needed. It accepts the first qualifying local candidate even if furthest would be smaller, performs no provider call, source repacking, image materialization or historical read, and adds zero completed LLM folds. Its fixed code-owned nonempty notice declares that covered compactable narrative and all inherited compactable summary prose were omitted without semantic preservation, establishes no tool effect/completion/approval/authorization, and recommends only ordinary authorized source reads when context is missing. `EMPTY_COVERAGE_SUMMARY` remains distinct. Exact active protected occurrences/extraction coordinates, newest canonical primary refusal/recovery facts, activation input/marker/initial-or-repair continuation, atomic bundles, unmatched call and physical suffix, frozen complete accepted brief/full actual node/static instruction/tools, fresh source and one successor identity remain mandatory. No permanent omission mode or maintenance-refusal slot is added. Prior indexed segment bytes remain unchanged and available only through existing strict historical reads, not automatic active recall.
 
@@ -4351,7 +4381,7 @@ The selected closed protocol adapter then carries its credential requirement int
 The selected adapter directly consumes the successful fetched `Response`; the structured recorder retains status, usage, finish reason and terminal-tool evidence on success, and raw caught error evidence on failure, without buffering or capturing a raw response body.
 
 For every started attempt whose success or error reaches the runner, the runner settles exactly one raw in-process exchange before returning or constructing recovery.
-The HTTP lifecycle records the actual opened response status independently of attempt exchange recording. An error exchange retains the raw caught name and message but takes its optional `response_status` and `error.status` only from the caught typed failure. Codex `body_read_error` carries the actual opened status, including 200. Codex `parse_error` and the request-local inactivity error do not supply a typed status; an absent exchange status does not establish that no response opened.
+The HTTP lifecycle records the actual opened response status independently of attempt exchange recording. An error exchange retains the raw caught name and message but takes its optional `response_status` and `error.status` only from the caught typed failure. Codex `body_read_error` carries the actual opened status, including 200. Codex `parse_error` and both request-local timer errors supply no typed status, even when recovery uses non-OK headers; an absent exchange status does not establish that no response opened.
 An aborted signal relabels a caught in-attempt value as typed cancellation only when that value is identity-equal to `signal.reason`.
 The request scope preserves exact abort-associated reasons across fetch/body APIs. If owner cancellation races with a request timeout before a failed outcome is delivered, the original owner reason wins only for that timeout/abort path; unrelated failures are not relabeled merely because the owner was later aborted.
 The Codex parser rethrows the exact caught effective request-signal reason or any Error/DOMException named `AbortError`. If the request scope does not associate that native abort with its signal, an opened HTTP 200 gets `failed`/`protocol` in the HTTP lifecycle, but the attempt is independently `cancelled`/`abort`, not an owner cancellation or timeout, and is not retried. An unrelated ordinary failure while the signal is aborted stays classified by the operation that failed: `body_read_error` for a rejected read, `parse_error` for a failure processing delivered data.
@@ -4382,7 +4412,21 @@ The same direct classifier handles non-OK HTTP responses from Chat Completions, 
 7. An otherwise unclassified actual HTTP 408 or already-extracted Codex terminal 408 is `server_transient`, using the existing finite transient policy, not the request-local `timeout` category.
 8. Otherwise the path's existing unmatched failure applies.
 
-Thus 503 plus Retry-After uses transient cooling, residual 403 plus timing remains terminal auth, and 408 with valid retry/reset metadata takes the timing-only rate-limit branch if no earlier decision applies. A Codex terminal 408 after HTTP 200 retains response status 200; the embedded 408 is classification and diagnostic evidence, not the transport status.
+Within step 3 only, `temporary_service` qualifies a `server_transient` for
+outage recovery. It requires actual model HTTP 502/503/504, the same unambiguous
+embedded status in a supported Codex terminal, or exact case-insensitive direct
+`code` or `type` of `service_unavailable` or `temporarily_unavailable` on a
+model 5xx or eligible opened failure. A Codex `error` event's discriminator is
+not an error category. `response.failed` requires a failed response with its own
+error object. Status evidence must agree across the owning event, response and
+error slots; stray nested status or a public Responses embedded status cannot
+establish eligibility. A challenge, contradictory 4xx, content-policy evidence
+or incompatible direct marker excludes this refinement without reordering the
+classifier. Other direct markers may be absent, null or compatible transient
+tokens. `server_error` and `internal_server_error` alone, bare 500/529 and
+unclassified failed or cancelled responses do not establish an outage.
+
+Thus bare model 503 plus Retry-After uses outage backoff, residual 403 plus timing remains terminal auth, and 408 with valid retry/reset metadata takes the timing-only rate-limit branch if no earlier decision applies. A Codex terminal 408 after HTTP 200 retains response status 200; the embedded 408 is classification and diagnostic evidence, not the transport status.
 
 Direct provider Fetch rejection is classified locally from the original
 transport evidence. The exchange and terminal failure use a fixed diagnostic
@@ -4390,6 +4434,16 @@ without the native rejection text or cause; cancellation and
 publication-uncertainty precedence remain unchanged. A received response is
 classified separately from its original evidence, with attempt-local exact
 active-credential protection for outward failure displays before clipping.
+
+Only a model fetch rejection or a rejected successful-response body read in
+Chat or public Responses can refine `unknown` or `timeout` to `transient_network`.
+An exact own data `code` on the rejection or its immediate own data `cause`
+must be `ECONNRESET`, `ETIMEDOUT`, `ESOCKETTIMEDOUT`, `EPIPE`, `EAI_AGAIN`,
+`UND_ERR_SOCKET`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or
+`UND_ERR_BODY_TIMEOUT`. No getters, deeper cause search, error prose, generic
+`TypeError` or HTTP `network` observation supplies this proof. Existing typed
+failures, aborts and request clocks retain precedence. Decoder, parser and
+recorder exceptions cannot establish network outages.
 
 On accepted ordinary output the attempt projects visible message text before
 recording and publishing the completion. It matches only the exact nonempty
@@ -4425,9 +4479,29 @@ With image suppression, `providerResponse` is empty and provider body detail is 
 Response mode is protocol-owned.
 Chat Completions and public Responses request and parse one complete JSON response; Codex alone requests SSE and uses the incremental SSE line reader.
 Every ordinary, pinned, and internal-summary provider HTTP request has one application-owned, code-fixed 120,000-ms inactivity window. It starts immediately before fetch, including the preheaders interval; headers alone do not renew it. Chat/public Responses and non-OK provider bodies renew it on each nonempty received body byte chunk. Codex success streams renew it only on a dispatched SSE `data:` output actually consumed, before application JSON handling, including EOF-dispatched data; comments, unknown fields, `event:` alone, and partial framing do not count. Empty `data:` remains malformed JSON and `[DONE]` before valid completion remains truncation.
-Expiry aborts only that request and records the distinct safe `ProviderInactivityTimeoutError` as raw error evidence before classification to existing `timeout`. A separate absolute 900,000-ms HTTP-consumption deadline starts immediately before fetch and never renews; `ProviderRequestDeadlineError` likewise classifies as finite `timeout`. OAuth refresh and model requests have separate bounded scopes. Ordinary timeout retains finite recovery; pinned timeout is terminal. A stalled non-OK body is a timeout, not a fabricated parsed HTTP failure. Owner cancellation remains distinct, and an already-aborted owner prevents fetch.
+A separate absolute 900,000-ms HTTP-consumption deadline starts immediately before fetch and never renews. OAuth refresh and model requests have separate bounded scopes. Expiry aborts only that request. Owner cancellation wins associated races, and an already-aborted owner prevents fetch. Only the exact request-owned timer reason qualifies, not its name or message.
+
+Both clocks preserve factual model timeout evidence: the exchange records
+`ProviderInactivityTimeoutError` or `ProviderRequestDeadlineError`; the single
+HTTP terminal reports `timeout` with `inactivity` or `deadline`, actual status
+if opened and `incomplete` for a stalled body. Private capture, when enabled
+and eligible, retains `timeout` and actual opened status without partial body
+diagnostics. Recovery is decided separately:
+
+- Before headers or during an OK response, inactivity refines `timeout` to the
+  `inactivity` outage cause. Absolute expiry is finite `timeout`.
+- After non-OK headers, either clock uses the same HTTP classifier with the
+  actual status, challenge and timing headers at failure and an empty body.
+  Never reread or use partial bytes, even a plausible wrapper. Rate limits
+  (including 429 and timing-only 408), permanent auth (401/403) and residual
+  protocol rejection keep their normal decisions. Neither clock proves overload.
+- For a resulting `server_transient`, inactivity uses the bare response decision:
+  compatible 502/503/504 give `temporary_service`, not `inactivity`; residual
+  408 and other 5xx are finite. Absolute expiry keeps finite `timeout` even on
+  503. It never grants outage recovery. Neither timer permits a pin retry.
+
 Known successful consumption ends the scope before recorder settlement, with no post-success timeout/signal check: later timeout cannot invalidate a valid completion or create a retry. Recorder and durable evidence publication failures retain their own authority, never provider-timeout classification.
-Inactivity is not semantic progress or a minimum-throughput guarantee: a fragmented SSE event taking over 120,000 ms to dispatch can time out even while bytes arrive. Continuous bytes or valid nonterminal SSE cannot extend an attempt beyond the absolute deadline. Both timers end before recorder/evidence publication and on every exit; neither bounds an entire overload invocation or its recovery waits. Timers are event-loop scheduled, not a hard real-time guarantee. There is no configuration knob.
+Inactivity is not semantic progress or a minimum-throughput guarantee: a fragmented SSE event taking over 120,000 ms to dispatch can time out even while bytes arrive. Continuous bytes or valid nonterminal SSE cannot extend an attempt beyond the absolute deadline. Both timers end before recorder/evidence publication and on every exit; neither bounds an entire invocation or its recovery waits. Timers are event-loop scheduled, not a hard real-time guarantee. There is no configuration knob.
 The Codex line reader's fatal UTF-8 decoder accepts CRLF, standalone LF, standalone CR, and valid mixtures, retaining a pending CR so chunk-split CRLF is one line ending.
 Blank lines dispatch fields; EOF finalizes decoding, commits pending CR and a nonempty unterminated line, and deliberately dispatches one still-accumulated data event.
 Comments and unknown fields are ignored.
@@ -4435,7 +4509,7 @@ The last case-sensitive `event` wins and empty/absent event means `message`; eac
 Only exact normalized `[DONE]` is the sentinel.
 The unchanged joined `dataText` is parsed once and supplies the event evidence for provider-declared `error` and `response.failed`; framing, comments, chunks, and line-ending spelling are not provider failure evidence. Malformed UTF-8 or JSON, invalid events or completions, and truncation remain `parse_error` with fixed parser messages that do not copy input fragments, identifiers or caught messages.
 
-An ordinary rejection of the Codex body reader's `read()` is `body_read_error`, not a parse failure or provider-declared error. It returns no partial candidate. The exchange records the actual opened status and the fixed message `OpenAI Codex response body read interrupted.` even with private capture disabled. The message may append one allowlisted code in parentheses: `UND_ERR_SOCKET`, `UND_ERR_BODY_TIMEOUT`, `ECONNRESET`, `ETIMEDOUT` or `EPIPE`. Only an own data `code` on the rejection or on its immediate own data `cause` qualifies, in that order. This code is not provider evidence, a request-owned timeout or an attribution of responsibility. The failure uses the same ordinary finite retry decision and delay as `parse_error`, without an availability update from that decision.
+An ordinary rejection of the Codex body reader's `read()` is `body_read_error`, not a parse failure or provider-declared error. It returns no partial candidate. The exchange records the actual opened status and the fixed message `OpenAI Codex response body read interrupted.` even with private capture disabled. The message may append one allowlisted code in parentheses: `UND_ERR_SOCKET`, `UND_ERR_BODY_TIMEOUT`, `ECONNRESET`, `ETIMEDOUT` or `EPIPE`. Only an own data `code` on the rejection or on its immediate own data `cause` qualifies, in that order. This code is not provider evidence, a request-owned timeout or an attribution of responsibility. The rejection itself qualifies for outage backoff even without a code. Missing bodies, malformed data, premature EOF and early `[DONE]` are not rejected reads; `parse_error` retains finite standard retry without an availability update.
 
 For an opened HTTP 200, `body_disposition` describes how consumption ended,
 independently of the failure classification. Representative terminal observations:
@@ -4486,7 +4560,7 @@ That error carries required owner-assigned source (`primary_local` or `internal_
 There is no third admission, compaction retry, stale reread, alternate route pass, excluded-candidate bypass, or budget/capability weakening.
 
 Provider-reported `input_context_exhausted` remains separate post-I/O recovery for ordinary admitted execution only, recognized solely from a real ordinary error provider exchange after an admitted request was sent and a valid `AdmittedProviderTurnFailure` transfers the typed suspended execution.
-Ordinary authoritative recovery retains one immutable admitted-candidate membership (frozen from only the `admitted` verdicts of the ordinary admitted object that reached execution, in original route order, with hash) plus one invocation-owned process-local per-candidate state record with explicit `untried`, `temporarily_unavailable`, `retry_waiting`/`retry_ready` (standard, rate-limit or overload), `context_failed`, and `exhausted` kinds. Total evidence attempts are distinct from the four-failure non-overload budget; finite failure count and capped overload backoff survive context suspension.
+Ordinary authoritative recovery retains one immutable admitted-candidate membership (frozen from only the `admitted` verdicts of the ordinary admitted object that reached execution, in original route order, with hash) plus one invocation-owned process-local per-candidate state record with explicit `untried`, `temporarily_unavailable`, `retry_waiting`/`retry_ready` (standard, rate-limit or outage), `context_failed`, and `exhausted` kinds. Total evidence attempts are distinct from the four-failure finite budget. Finite failure counts and pending outage streaks (count, start, latest cause and due time) survive context suspension.
 The actor holds that suspension untouched during the one `authoritative_context_recovery` compaction—custody only, no mutation, scheduling, or exposure—and returns it to the recovery-scoped preparation/resume boundary, which verifies membership/hash, exactly one `context_failed` member matching the real failure, record uniqueness/order, settled-attempt indexing, and unchanged input/prefix/tool/dynamic/capability/deadline bindings before any retry transport; missing, copied, reordered, extra, duplicate, or malformed state fails closed with no fallback to route configuration or provider exchanges.
 The context-failed member must re-admit and is attempted first with the compacted bytes; if it does not re-admit or reports context exhaustion again, recovery is terminal with the preserved real attempts.
 Mandatory-candidate re-admission failure remains `ProviderTurnFailure`: ordinary error/evidence publication and Analyst notice/response leave the Analyst reusable. Another retained candidate's invalid re-admission remains an integrity rejection that poisons. Neither is a primary-local rejected-submission capacity case.
@@ -4502,9 +4576,50 @@ Both `candidate_ineligible` and `projection_too_large` terminate pinned executio
 If and only if preflight admits, its exact retained serialized bytes may repeat only after confirmed overload, through the common invocation loop and capped overload schedule. The pin never consults availability to substitute, widens a route, compacts or suspends. A second actual refusal ends BLOCKED with no third logical policy request or additional safety notice. All other failures—including context exhaustion, cancellation, timeout, protocol failure, rate limit and auth—terminate directly.
 The actor alone combines original refusal attempts followed by pinned attempts once through `combineProviderAttempts()`, overwriting the activation input ID and assigning contiguous attempt indexes; diagnostic indexes include the original-attempt offset. Each wire attempt has a fresh exchange identity, not a fresh source input. Subsequent authorized tool/plaintext-repair continuation uses a fresh UUID and the full original ordinary route. Summary exchanges remain separate.
 
-Confirmed overload retries indefinitely with candidate-local delays of 30, 60, 120, 240, 480, then 600 seconds repeatedly. Neither attempt count nor the ordinary two-hour availability-wait deadline exhausts a candidate whose latest failure is overload. A different failure resets that streak and restores its own finite or terminal policy. Mandatory context retry remains first; available untried admitted alternatives can rescue ordinary work. Ready overload precedes waiting finite work, ready finite work precedes an overload wait, and ready overloads use oldest due time with route-order ties. With no eligible work, wait abortably for the earliest applicable due time/deadline and recompute; expired finite alternatives cannot kill viable overload or cause busy spin.
-Retry reuses each candidate's admitted bytes/hash, membership and source input without rereading history, re-admission, new ingress or compaction. Shared process-local `COOLING/server_overloaded` is advisory, not unlimited authority for another invocation; a fresh invocation needs its own actual overload and starts its own streak. Successful consumption returns once: already settled tools/results never replay on retry. Publication failures never create retry authority; publication uncertainty propagates immediately before follow-up effects.
-Pause is the existing cooperative admission gate, not provider cancellation: an already admitted attempt/backoff continues and `pausing` can remain pending indefinitely. Stop/shutdown cancel active requests and waits with the exact owner reason and retain currentness fencing. Outstanding execution/cooling is not successful progress or proof of bytes in flight. Exchanges accumulate until owning settlement, potentially without durable visibility during a long outage; no retry-progress row, countdown or tool/child/process waiting barrier is invented. Evidence memory can grow indefinitely and interruption can lose it; eventual success is not guaranteed.
+### Admitted outage and finite recovery
+
+Ordinary and internal-summary invocations require a settled `provider_attempt`
+failure with its own error evidence to start or extend an outage. The five
+causes in `provider_wait.outage.last_failure` share one streak per candidate.
+Only `server_overloaded` permits a pin to repeat or publish cooling; every other
+pin failure terminates without an availability update.
+
+Each qualifying failure schedules the next local check from that decision:
+30, 60, 120, 240, then 300 seconds repeatedly. A change among outage causes,
+another candidate's failure, another invocation's success or elapsed time does
+not reset or exhaust the streak. Each decision proposes process-local `COOLING`
+with that cause and due time, without shortening a longer shared block. A fresh
+invocation sees only finite advice. An established streak follows its own due
+time, not another invocation's cooling.
+
+A non-outage failure on that candidate ends its streak without refunding
+earlier finite failures. Standard retries wait 60 seconds. A `rate_limit`
+uses `BLOCKED_UNTIL`: positive Retry-After, otherwise a future reset, otherwise
+at least 60 seconds. The five-minute outage cap never shortens it. Four finite
+failures exhaust that candidate; the original two-hour availability deadline
+is not extended, so a finite wait after an outage can expire immediately.
+Neither limit exhausts a pending outage. Immediate terminal decisions still
+apply even with another outage pending.
+
+The mandatory post-compaction attempt comes first. With outages pending,
+select available untried or ready finite alternatives in route order, then
+ready outages by oldest due time. Otherwise sleep abortably until the earliest
+outage due time, finite eligibility or applicable finite deadline and recompute.
+Select the check and its owner together, breaking ties in route order. Expire
+only finite waiters. Without outages, an available untried alternative precedes
+a standard wait; ready standard retries precede untried alternatives, then
+ready rate-limited retries, rate waits and shared availability waits.
+
+When ordinary recovery after failures runs out of eligible routes or finite
+budget, or reaches the finite availability deadline, the actor reports that
+reason, settled model attempt count, elapsed milliseconds since invocation
+start and last safe failure kind. Pre-provider failures do not count as model
+attempts. `ProviderTurnFailure.exhausted` distinguishes this message from
+initial unavailability and immediate failures; the original failure, phase
+and exchanges remain available. There is no outage exhaustion outcome.
+
+Retry reuses each candidate's admitted bytes/hash, membership and source input without rereading history, re-admission, new ingress or compaction. Only the separate authoritative context recovery can rebuild retained plans. Successful consumption returns once: already settled tools/results never replay on retry. Recorder and publication failures never create retry authority; publication uncertainty propagates immediately before follow-up effects.
+Pause gates the next autonomous provider admission, not an already admitted invocation; `pausing` can remain pending indefinitely. Project Stop interrupts card attempts and waits, not unrelated globals. Application close interrupts its owned work including globals. Cancellation retains the exact owner reason and currentness fencing. Outstanding execution/cooling is not successful progress or proof of bytes in flight. Exchanges accumulate until owning settlement, potentially without durable visibility during a long outage; no retry-progress row, countdown or tool/child/process waiting barrier is invented. Evidence memory can grow indefinitely and interruption can lose it. A false match can stall work indefinitely and repeated requests can incur repeated charges. Neither eventual recovery nor exactly-once remote processing is guaranteed.
 
 A clean `no_smaller_projection` result after successful local or authoritative construction appends no compaction, performs no second provider pass, and produces the existing owning terminal behavior. Preventive may publish a strictly shrinking hard-budget-fitting candidate above the desired trigger; the next genuinely refreshed invocation may compact again, but the same successful result is not rechecked in a loop.
 The normal and corrective prompts target at most 12,000 and 6,000 UTF-8 bytes respectively; neither is an acceptance ceiling. Complete nonempty prose is valid even above target or when it mentions recoverable evidence. The corrective opening distinguishes `SummaryResultValidationError` reasons: blank text (`empty_output`), tool calls (`tool_calls`) and incomplete output (`incomplete_output`). Chat `finish_reason:'length'` takes precedence over result shape and calls for a shorter complete replacement, not a continuation. A typed provider `output_token_limit_exceeded` has a separate explanation and does not imply that any text arrived. A final successful Chat `content_filter` completion is a safe fixed `content_policy` `ProviderTurnFailure` and permits fallback but no regeneration; unknown explicit finish values and `stop`/`tool_calls` result mismatches become safe fixed `provider_protocol_error` failures and permit neither. Null/absent finish metadata uses ordinary result validation. Responses and Codex retain their native completion handling.

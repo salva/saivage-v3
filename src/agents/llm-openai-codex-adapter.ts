@@ -87,6 +87,7 @@ export const openAICodexAdapter: LlmProtocolAdapter = {
         imageBearing,
         consumption.onBodyDisposition,
         presentation,
+        response.headers.has('www-authenticate'),
       ),
     };
   },

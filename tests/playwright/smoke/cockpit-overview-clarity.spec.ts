@@ -215,7 +215,8 @@ async function installClarityFixture(page: Page, sample?: WorkflowSample): Promi
       const session = railSessions.find(({ id }) => path === sessionDetailPath(id))!;
       return json(route, parseOperatorResponse('agents.detail', 200, {
         session,
-        provider_wait: session.id === sessionId ? { purpose: 'primary', reason: 'overload', reevaluate_at: reevaluateAt } : null,
+        provider_wait: session.id === sessionId ? { purpose: 'primary', reason: 'overload', reevaluate_at: reevaluateAt,
+          outage: { attempts: 5, elapsed_ms: 450000, last_failure: 'server_overloaded', eligible_at: reevaluateAt } } : null,
       }));
     }
     if (path === `${sessionDetailPath(sessionId)}/conversation` || path === `${sessionDetailPath(otherSessionId)}/conversation`) {
@@ -635,6 +636,9 @@ test('constrained shared Cockpit keeps exact conversation context and independen
   await expect(wait).toContainText('Waiting for provider');
   await expect(wait).toContainText(`Source session ${sessionId} · ${smokeCardId}`);
   await expect(wait).toContainText('Ordinary request · Provider overloaded');
+  await expect(wait).toContainText('Consecutive failed attempts: 5');
+  await expect(wait).toContainText('Latest failure: Provider overloaded');
+  await expect(wait).toContainText(`Outage eligibility check: ${reevaluateAt}`);
   await expect(wait).toContainText(`Scheduled reevaluation: ${reevaluateAt}`);
   await expect(participantRail.getByTestId('provider-wait')).toHaveCount(0);
   expect(detailReads(fixture)).toEqual([sessionDetailPath(sessionId), sessionDetailPath(sessionId)]);

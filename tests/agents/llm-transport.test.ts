@@ -406,7 +406,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     }
   });
   it.each<[string, () => Promise<Response>, number]>([
-    ['network rejection', () => Promise.reject(new Error('synthetic network failure')), 0],
+    ['network rejection', () => Promise.reject(new Error('synthetic network failure', { cause: { code: 'EPIPE' } })), 0],
     ['HTTP 5xx', () => Promise.resolve(new Response('', { status: 503 })), 503],
     ['HTTP 408', () => Promise.resolve(new Response('unread synthetic refresh body', { status: 408 })), 408],
   ])('classifies %s before provider exchange or stale-token dispatch', async (_label, refreshResult, status) => {
@@ -428,7 +428,9 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const preflight = service.preflightPinnedContentPolicyRequest(request);
     if (preflight.kind !== 'admitted') throw new Error('Expected pinned transport test request to admit.');
 
-    await expect(service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })).rejects.toMatchObject({
+    const rejection = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 });
+    await expect(rejection).rejects.not.toHaveProperty('originalFailure.failure.outage');
+    await expect(rejection).rejects.toMatchObject({
       failure_phase: 'pre_provider',
       provider_exchanges: [],
       originalFailure: {

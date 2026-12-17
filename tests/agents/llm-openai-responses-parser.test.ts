@@ -6,6 +6,13 @@ import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 const CTX = { provider: 'openai', producerAccountId: responsesProducerAccountId({ provider: 'openai', account: null }), model: 'gpt-5.6', sourceInputId: 'input-1', responseStatus: 200 };
 
 describe('OpenAI Responses parser', () => {
+  it('uses only compatible direct service markers on failed public Responses, not embedded status', () => {
+    expect(failureFor({ status: 'failed', error: { code: null, type: 'TEMPORARILY_UNAVAILABLE' } }))
+      .toMatchObject({ kind: 'server_transient', status: 200, outage: 'temporary_service' });
+    for (const error of [{}, { code: 'internal_server_error' }, { code: 'service_unavailable', type: 'authentication_error' }])
+      expect(failureFor({ status: 'failed', http_status: 503, error })).not.toHaveProperty('outage');
+    expect(failureFor({ status: 'cancelled', error: { code: 'service_unavailable' } })).not.toHaveProperty('outage');
+  });
   it.each(['server_is_overloaded', 'overloaded'])('maps exact HTTP-200 failed terminal %s without inventing wire status', code => {
     expect(failureFor({ status: 'failed', error: { code, message: 'busy' } })).toMatchObject({ kind: 'server_overloaded', status: 200 });
   });

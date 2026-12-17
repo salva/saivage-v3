@@ -50,7 +50,8 @@ export async function consumeProviderRequest<T>(
   ownerSignal: AbortSignal | undefined,
   consume: (response: Response, context: LlmResponseConsumption) => Promise<T>,
   observation?: OutboundHttpObservation,
-  mapFetchRejection?: (error: unknown) => Error,
+  mapRejection?: (error: unknown, site: 'fetch' | 'read') => unknown,
+  onTimeout?: (reason: ProviderInactivityTimeoutError | ProviderRequestDeadlineError) => void,
 ): Promise<T> {
   ownerSignal?.throwIfAborted();
   const controller = new AbortController();
@@ -58,6 +59,7 @@ export async function consumeProviderRequest<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let http: ReturnType<typeof beginOutboundHttp> | undefined;
   let awaitingFetch = false;
+  let rejectedRead: { error: unknown } | undefined;
   let responseOk: boolean | undefined;
   let publicationUnknown = false;
   const clear = (): void => {
@@ -90,9 +92,13 @@ export async function consumeProviderRequest<T>(
       http?.body('incomplete');
       const decoder = new TextDecoder();
       let text = '';
+      let reading = false;
       try {
         for (;;) {
-          const { done, value } = await reader.read();
+          reading = true;
+          const chunk = await reader.read();
+          reading = false;
+          const { done, value } = chunk;
           if (done) {
             http?.body('consumed');
             return text + decoder.decode();
@@ -103,6 +109,7 @@ export async function consumeProviderRequest<T>(
       } catch (error) {
         publicationUnknown = error instanceof PublicationOutcomeUnknownError;
         throwIfPublicationOutcomeUnknown(error);
+        if (reading && response.ok) rejectedRead = { error };
         throw error;
       } finally {
         if (!publicationUnknown) reader.releaseLock();
@@ -155,6 +162,7 @@ export async function consumeProviderRequest<T>(
             ? 'inactivity'
             : 'deadline',
       );
+      if (!ownerSignal?.aborted) onTimeout?.(reason);
       throw reason;
     }
     terminal(
@@ -171,7 +179,9 @@ export async function consumeProviderRequest<T>(
             ? 'network'
             : 'protocol',
     );
-    throw awaitingFetch && mapFetchRejection ? mapFetchRejection(error) : error;
+    if (mapRejection && (awaitingFetch || (rejectedRead && rejectedRead.error === error)))
+      throw mapRejection(error, awaitingFetch ? 'fetch' : 'read');
+    throw error;
   } finally {
     if (!publicationUnknown) {
       active = false;

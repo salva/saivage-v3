@@ -15,10 +15,15 @@ import {
   type ProviderAttemptDiagnosticContext,
 } from '../contracts/index.js';
 import { CandidateRequestPlanIntegrityError } from './candidate-request.js';
-import { classifyTransportFailure } from './llm-failure-classifiers.js';
+import { classifyTransportFailure, mapModelRejection } from './llm-failure-classifiers.js';
 import { createProviderExchangeRecorder } from './provider-exchange-recorder.js';
 import { resolveLlmTransportConfig } from './llm-transport.js';
-import { consumeProviderRequest, readBodyTextBestEffort } from './llm-request-inactivity.js';
+import {
+  consumeProviderRequest,
+  ProviderInactivityTimeoutError,
+  ProviderRequestDeadlineError,
+  readBodyTextBestEffort,
+} from './llm-request-inactivity.js';
 import { providerOutcomePresentation } from './provider-outcome-presentation.js';
 import type { FailedProviderRequestDiagnostics } from './failed-provider-request-diagnostics.js';
 import type { OutboundHttpEmitter, OutboundHttpObservation } from '../contracts/index.js';
@@ -102,6 +107,18 @@ export async function executeLlmProviderAttempt(args: {
   let exchangeRecorded = false;
   let enteredTransport = false;
   let httpStatus: number | null = null;
+  let nonOkResponse: Response | undefined;
+  let timeout: ProviderInactivityTimeoutError | ProviderRequestDeadlineError | undefined;
+  const classifyHttp = (response: Response, bodyText: string) =>
+    plan.adapter.classifyHttpFailure(
+      plan.candidate,
+      response,
+      bodyText,
+      plan.request.body,
+      options,
+      plan.request.imageCount > 0,
+      presentation,
+    );
   let submittedAt: string;
   const capture = (
     observation: 'transport_failure' | 'provider_refusal_finish_reason',
@@ -149,16 +166,9 @@ export async function executeLlmProviderAttempt(args: {
       async (response, consumption) => {
         httpStatus = response.status;
         if (!response.ok) {
+          nonOkResponse = response;
           const bodyText = await readBodyTextBestEffort(consumption, response);
-          throw plan.adapter.classifyHttpFailure(
-            plan.candidate,
-            response,
-            bodyText,
-            plan.request.body,
-            options,
-            plan.request.imageCount > 0,
-            presentation,
-          );
+          throw classifyHttp(response, bodyText);
         }
         const parsed = await plan.adapter.parseSuccess(
           plan.candidate,
@@ -181,14 +191,10 @@ export async function executeLlmProviderAttempt(args: {
         return { response, parsed };
       },
       observation,
-      (error) =>
-        new LlmRequestError({
-          ...classifyTransportFailure(error, {
-            provider: plan.candidate.provider,
-            model: plan.candidate.model,
-          }),
-          message: 'Provider request dispatch failed.',
-        }),
+      (error, site) => mapModelRejection(error, site, plan.candidate),
+      (reason) => {
+        timeout = reason;
+      },
     );
     const originalReason = parsed.finishReason;
     const result =
@@ -224,6 +230,25 @@ export async function executeLlmProviderAttempt(args: {
         ? caught
         : presentTransportFailure(caught, plan, presentation);
     if (classifiedFailure) capture('transport_failure', classifiedFailure);
+    // Keep the factual clock failure in both evidence channels, independently of recovery.
+    let originalFailure: unknown = ownerCancelled ? caught : classifiedFailure;
+    if (!ownerCancelled && timeout && caught === timeout) {
+      if (nonOkResponse) {
+        const headers = classifyHttp(nonOkResponse, '');
+        if (
+          timeout instanceof ProviderInactivityTimeoutError ||
+          headers.failure.kind !== 'server_transient'
+        )
+          originalFailure = headers;
+      } else if (timeout instanceof ProviderInactivityTimeoutError) {
+        originalFailure = new LlmRequestError({
+          kind: 'timeout',
+          provider: plan.candidate.provider,
+          message: presentation.text(timeout.message),
+          outage: 'inactivity',
+        });
+      }
+    }
     const evidence = rawErrorEvidence(caught);
     await handle.recordError({
       errorName: presentation.text(evidence.errorName) || 'unknown',
@@ -236,7 +261,7 @@ export async function executeLlmProviderAttempt(args: {
     throw new ProviderTurnFailure({
       failure_phase: 'provider_attempt',
       provider_exchanges: recorder.settledAttempts(),
-      originalFailure: ownerCancelled ? caught : classifiedFailure,
+      originalFailure,
       candidate: plan.candidate,
     });
   }

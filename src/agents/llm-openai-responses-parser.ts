@@ -26,6 +26,7 @@ interface ParserContext {
   model: string;
   sourceInputId: string;
   responseStatus: number;
+  hasAuthChallenge?: boolean;
   suppressBodyPreview?: boolean;
 }
 
@@ -173,6 +174,7 @@ function nonCompletedFailure(
         kind: 'opened_response_terminal',
         responseStatus: ctx.responseStatus,
         embeddedStatus: undefined,
+        serviceTerminal: ctx.hasAuthChallenge ? undefined : 'error_object',
       },
       error: ctx.responseStatus === 200 ? error : undefined,
       allowedContextParams: ['input'],

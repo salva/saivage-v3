@@ -365,15 +365,38 @@ describe('AgentOperatorReadModelService granular resources', () => {
     publishMarker(projectRoot, inactiveSessionId);
     const progress = { strategy: 'local_exact_admission' as const, startedAt: '2026-09-08T10:00:00.000Z', foldsDone: 3, foldInFlight: true };
     const reevaluateAt = '2026-09-08T10:01:00.000Z';
-    const capture = jest.fn(() => executingLlmSnapshots([sessionId], progress, { purpose: 'internal-summary', reason: 'overload', reevaluateAt }));
+    const outage = { attempts: 2, elapsedMs: 30100, lastFailure: 'server_overloaded', eligibleAt: reevaluateAt } as const;
+    const capture = jest.fn(() => executingLlmSnapshots([sessionId], progress, { purpose: 'internal-summary', reason: 'overload', reevaluateAt, outage }));
     const service = new AgentOperatorReadModelService(projectRoot, TEST_WORKFLOWS, capture);
     const detail = service.getSession(sessionId);
     expect(detail.session.compaction).toEqual({ strategy: 'local_exact_admission', started_at: progress.startedAt, folds_done: 3, fold_in_flight: true });
-    expect(detail.provider_wait).toEqual({ purpose: 'internal-summary', reason: 'overload', reevaluate_at: reevaluateAt });
+    expect(detail.provider_wait).toEqual({ purpose: 'internal-summary', reason: 'overload', reevaluate_at: reevaluateAt,
+      outage: { attempts: 2, elapsed_ms: 30100, last_failure: 'server_overloaded', eligible_at: reevaluateAt } });
+    expect(detail.session).not.toHaveProperty('provider_wait');
     expect(capture).toHaveBeenCalledTimes(1);
     expect(service.getSession(inactiveSessionId).provider_wait).toBeNull();
     expect(service.listSessions().sessions.find((session) => session.id === sessionId)).toEqual(detail.session);
     expect(service.listCardSessions('project').sessions.find((session) => session.id === sessionId)).toEqual(detail.session);
+  });
+
+  it('refreshes global outage detail independently of the route check and clears it on wake', () => {
+    const root = createRoot();
+    const id = globalAgentSessionId(TEST_WORKFLOWS.analyst.name);
+    publishMarker(root, id);
+    const eligibleAt = '2026-09-08T10:02:00.000Z';
+    const earlier = '2026-09-08T10:01:00.000Z';
+    const outage = { attempts: 3, elapsedMs: 90000, lastFailure: 'inactivity', eligibleAt } as const;
+    const capture = jest.fn(() => executingLlmSnapshots([id]))
+      .mockReturnValueOnce(executingLlmSnapshots([id], null, { purpose: 'primary', reason: 'standard', reevaluateAt: earlier, outage }))
+      .mockReturnValueOnce(executingLlmSnapshots([id], null, { purpose: 'primary', reason: 'outage', reevaluateAt: eligibleAt,
+        outage: { ...outage, elapsedMs: 150000 } }));
+    const service = new AgentOperatorReadModelService(root, TEST_WORKFLOWS, capture);
+    const projected = { attempts: 3, elapsed_ms: 90000, last_failure: 'inactivity', eligible_at: eligibleAt };
+    expect(service.getSession(id).provider_wait).toEqual({ purpose: 'primary', reason: 'standard', reevaluate_at: earlier, outage: projected });
+    expect(service.getSession(id).provider_wait).toEqual({ purpose: 'primary', reason: 'outage', reevaluate_at: eligibleAt,
+      outage: { ...projected, elapsed_ms: 150000 } });
+    expect(service.getSession(id).provider_wait).toBeNull();
+    expect(capture).toHaveBeenCalledTimes(3);
   });
 
   it('reads each card stream exactly once and no conversation segments during the global list', () => {

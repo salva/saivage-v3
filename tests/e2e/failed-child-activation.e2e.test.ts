@@ -40,6 +40,7 @@ import { projectProviderExchange } from '../../src/agents/execution-api.js';
 
 const roots: string[] = [];
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
@@ -149,6 +150,120 @@ function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
   });
 }
 describe('failed child activation lifecycle E2E', () => {
+  it('keeps one child activation through interrupted finalized Codex tools and their continuation', async () => {
+    jest.useFakeTimers();
+    const root = mkdtempSync(join(tmpdir(), 'saivage-interrupted-child-'));
+    roots.push(root);
+    initProjectTree(root);
+    const cards = new CardService(root);
+    const child = cards.create({
+      type: 'code', parent: 'project', title: 'Interrupted child',
+      bootstrap_content: 'Complete scoped work', created_by: 'planner',
+    });
+    cards.setStatus('project', 'running');
+    const edits = jest.spyOn(cards, 'editRecord');
+    const session = `agent:executor:${child.id}` as const;
+    const candidate = { provider: 'openai-codex', account: null, model: 'test-model' };
+    const registry = invocationProviderRegistry([candidate], {
+      [candidate.provider]: { transportProtocol: 'openai-codex-backend', exclusiveToolChoiceSupport: 'parallel_off' },
+    }, { [candidate.provider]: makeCodexJwt('fixture-account') });
+    const workflows = bindRuntimeWorkflows(TEST_WORKFLOWS, { resolveModels: () => [candidate] }, registry, 0.8, { internalAnalystEnabled: true });
+    const childPort = createInvocationServiceProvider(new InvocationService({
+      projectRoot: root, registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS,
+    }), root);
+    const calls: string[] = [];
+    const event = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const wire = calls.push(String(init!.body));
+      if (wire > 7) return new Response('{}', { status: 400 });
+      const write = wire <= 5;
+      const completed = wire === 5 || wire === 7;
+      const callId = completed ? (write ? 'write-once' : 'finish-once') : `discard-${wire}`;
+      const finalized = event({
+        type: 'response.output_item.done',
+        item: {
+          type: 'function_call', id: `item-${wire}`, call_id: callId, name: write ? 'write' : 'emit_result',
+          arguments: JSON.stringify(write
+            ? { path: `record:///status.md?card=${child.id}`, content: completed ? 'Done once.' : 'Discard this.' }
+            : { outcome: 'done', summary: 'Child complete.' }),
+        },
+      });
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(finalized));
+          if (completed) {
+            controller.enqueue(new TextEncoder().encode(event({ type: 'response.completed', response: { id: `resp-${wire}` } })));
+            controller.close();
+          }
+        },
+        pull(controller) { controller.error(new TypeError('synthetic disconnected read')); },
+      }), { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const statusPath = 'record:///status.md?card=project';
+    const parent = [
+      tool('activate-once', 'activate_card', { card_id: child.id, instructions: 'Complete scoped work with current evidence.' }),
+      tool('status', 'write', { path: statusPath, content: 'Child complete.' }),
+      tool('assess', 'emit_result', { outcome: 'assess_completion', summary: 'Ready for reconciliation.' }),
+      tool('objective', 'write', { path: statusPath, content: 'All scoped work complete. No outstanding acceptance.' }),
+      tool('done', 'emit_result', { outcome: 'complete_direct', summary: 'Project complete.' }),
+    ];
+    const inputs: string[] = [];
+    const supervisor = runtime(root, cards, {
+      ...scriptedAdmissionProvider(async (input: PreparedLlmInvocationInput, signal) => {
+        if (input.sessionId === 'agent:planner:project' && parent.length) return complete(parent.shift()!);
+        if (input.sessionId !== session) throw new Error('Unexpected parent or child session');
+        inputs.push(input.inputId);
+        const admission = await childPort.preparePrimaryRequestAdmission(input, signal);
+        if (admission.kind !== 'admitted') throw new Error('Expected child admission');
+        return childPort.executeAdmittedWithRecovery(admission, signal);
+      }),
+      projectProviderExchanges: (...args) => {
+        if (args[0] === session) childPort.projectProviderExchanges!(...args);
+      },
+    }, undefined, workflows);
+    expect((await supervisor.startProject()).started).toBe(true);
+    const rows = () => readConversation(root, session).sourceRows;
+    await jest.advanceTimersByTimeAsync(449_999);
+    expect(calls).toHaveLength(4);
+    expect(rows().filter(row => row.kind === 'tool_call')).toHaveLength(0);
+    expect(selectLinkedRunningChain(cards).map(card => card.id)).toEqual(['project', child.id]);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(calls).toHaveLength(6);
+    expect(rows().filter(row => row.kind === 'tool_result').map(row => row.tool_call_id)).toEqual(['write-once']);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(supervisor.getStatus().status).toBe('stopped');
+    expect(parent).toHaveLength(0);
+    expect(new Set(inputs).size).toBe(2);
+    expect(inputs).toHaveLength(2);
+    expect(calls).toEqual([...Array(5).fill(calls[0]), calls[5], calls[5]]);
+    expect(calls[5]).not.toBe(calls[0]);
+    for (const id of ['project', child.id]) {
+      expect(cards.read(id)?.lifecycle.status).toBe('done');
+      expect(history(cards, id).filter(change => change.change_reason === 'terminal lifecycle commit')).toHaveLength(1);
+    }
+    expect(cards.readRecordCurrent(child.id, 'status.md')).toMatchObject({
+      kind: 'found', value: { projection: { state: 'closed', accepted: { content: 'Done once.' } } },
+    });
+    expect(edits.mock.calls.filter(([id]) => id === child.id)).toEqual([[child.id, 'status.md', 'Done once.']]);
+    expect(rows().filter(row => row.kind === 'model_issue')).toHaveLength(0);
+    expect(rows().filter(row => row.kind === 'tool_call').map(row => row.tool_call_id)).toEqual(['write-once', 'finish-once']);
+    const results = rows().filter(row => row.kind === 'tool_result');
+    expect(results.map(row => row.tool_call_id)).toEqual(['write-once', 'finish-once']);
+    expect(results.map(row => JSON.parse(row.content).success)).toEqual([true, true]);
+    const activation = readConversation(root, 'agent:planner:project').sourceRows.filter(row => row.tool_call_id === 'activate-once');
+    expect(activation.map(row => row.kind)).toEqual(['tool_call', 'tool_result']);
+    expect(JSON.parse(activation[1]!.content)).toMatchObject({ success: true, data: { card_id: child.id, outcome: 'done' } });
+    expect(readProviderExchangeEntries(root, session).map(entry => entry.data)).toMatchObject(
+      [5, 2].flatMap((length, index) => Array.from({ length }, (_, attempt_index) => ({
+        source_input_id: inputs[index], attempt_index,
+        payload: attempt_index === length - 1
+          ? { status: 'ok', response_status: 200 }
+          : { status: 'error', response_status: 200, error: { message: 'OpenAI Codex response body read interrupted.' } },
+      }))),
+    );
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it.each(['http', 'codex'] as const)('pins one autonomous safety reframing after %s refusal and returns only nested safe parent evidence', async route => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-content-policy-child-'));
     roots.push(projectRoot);

@@ -11,7 +11,8 @@ import type { LlmProtocolAdapter } from '../../src/contracts/index.js';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import { providerOutcomePresentation } from '../../src/agents/provider-outcome-presentation.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
-import { controlledResponse } from '../helpers/provider-inactivity.js';
+import { controlledResponse, pendingHeaders } from '../helpers/provider-inactivity.js';
+import { ProviderInactivityTimeoutError } from '../../src/agents/llm-request-inactivity.js';
 import { capturedHttp } from '../helpers/http-lifecycle.js';
 
 const candidate = { provider: 'test', account: null, model: 'model' } as const;
@@ -364,8 +365,7 @@ describe('shared LLM provider attempt', () => {
   it.each(['openai-chat-completions', 'openai-responses', 'error-body'] as const)('times out partial silent %s bodies without swallowing raw timeout evidence', async protocol => {
     jest.useFakeTimers();
     const owner = new AbortController();
-    const value = fixture();
-    if (protocol !== 'error-body') value.plan.adapter = selectLlmProtocolAdapter(protocol);
+    const value = realFixture(protocol === 'error-body' ? 'openai-chat-completions' : protocol, 'synthetic');
     let stream!: ReturnType<typeof controlledResponse>;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       stream = controlledResponse(init!.signal!, protocol === 'error-body' ? 503 : 200);
@@ -376,7 +376,9 @@ describe('shared LLM provider attempt', () => {
       await jest.advanceTimersByTimeAsync(120000);
       expect(await pending).toMatchObject({
         provider_exchanges: [{ status: 'error', error: { name: 'ProviderInactivityTimeoutError', message: 'Provider request inactive for 120000 ms.' } }],
-        originalFailure: { failure: { kind: 'timeout' } },
+        originalFailure: { failure: protocol === 'error-body'
+          ? { kind: 'server_transient', status: 503, outage: 'temporary_service' }
+          : { kind: 'timeout', outage: 'inactivity' } },
       });
       expect((await pending).provider_exchanges).toHaveLength(1);
       expect(stream.response.body!.locked).toBe(false);
@@ -386,6 +388,111 @@ describe('shared LLM provider attempt', () => {
       stream?.close();
       await pending;
     }
+  });
+
+  const timing = { 'retry-after': '3600' };
+  const reset = '2030-10-01T10:00:00Z';
+  const wrapper = JSON.stringify({ error: { message: 'Upstream HTTP 503: Too many concurrent requests' } });
+  it.each(['openai-responses', 'openai-codex-backend'] as const)('rejects challenged %s service proof even on an opened response', async protocol => {
+    const body = protocol === 'openai-responses'
+      ? '{"status":"failed","error":{"code":"service_unavailable"}}'
+      : 'data: {"type":"error","status":503}\n\n';
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { headers: { 'www-authenticate': '' } }));
+    const result = await executeLlmProviderAttempt({
+      projectRoot: '.', ...realFixture(protocol, 'synthetic'), capabilityRequest, options: options(), attemptContext,
+    }).catch(error => error);
+    expect(result.originalFailure.failure).toMatchObject({ kind: 'server_transient', status: 200 });
+    expect(result.originalFailure.failure).not.toHaveProperty('outage');
+  });
+  it.each<[number, Record<string, string>, string, string, string?]>([
+    [503, timing, 'inactivity', 'server_transient', 'temporary_service'],
+    [503, timing, 'deadline', 'timeout'],
+    [500, {}, 'inactivity', 'server_transient'],
+    [408, {}, 'inactivity', 'server_transient'],
+    [408, timing, 'inactivity', 'rate_limit'],
+    [429, timing, 'deadline', 'rate_limit'],
+    [429, { 'x-ratelimit-reset': reset }, 'inactivity', 'rate_limit'],
+    [403, timing, 'inactivity', 'auth_permanent'],
+    [400, {}, 'deadline', 'provider_protocol_error'],
+    [401, {}, 'inactivity', 'auth_permanent'],
+    [401, { ...timing, 'www-authenticate': 'challenge' }, 'deadline', 'auth_permanent'],
+    [200, {}, 'deadline', 'timeout'],
+  ])('retains only header evidence on %i %j %s', async (status, headers, clock, kind, outage = undefined) => {
+    jest.useFakeTimers();
+    const owner = new AbortController();
+    const http = capturedHttp();
+    const capture = jest.fn();
+    let stream!: ReturnType<typeof controlledResponse>;
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      stream = controlledResponse(init!.signal!, status);
+      for (const [key, value] of Object.entries(headers)) stream.response.headers.set(key, value);
+      stream.send(status === 401 ? wrapper : '{"error":{"code":"server_is_overloaded","message":"partial-marker"}}');
+      return stream.response;
+    });
+    const pending = executeLlmProviderAttempt({
+      projectRoot: '.', ...realFixture('openai-chat-completions'), capabilityRequest, options: options(owner.signal),
+      attemptContext, outboundHttp: http.sink, diagnostics: { capture } as never,
+    }).catch(error => error);
+    try {
+      if (clock === 'deadline') {
+        for (let i = 0; i < 8; i++) {
+          await jest.advanceTimersByTimeAsync(100_000);
+          stream.send(' ');
+        }
+        await jest.advanceTimersByTimeAsync(100_000);
+      } else await jest.advanceTimersByTimeAsync(120_000);
+      const failure = await pending;
+      const effective = failure.originalFailure.failure;
+      expect(effective.kind).toBe(kind);
+      expect(effective.outage).toBe(outage);
+      expect(effective.status).toBe(kind === 'timeout' ? undefined : status);
+      if (kind === 'rate_limit')
+        expect(effective).toMatchObject(headers['retry-after'] ? { retryAfterMs: 3600000 } : { resetsAt: reset });
+      expect(failure.provider_exchanges).toMatchObject([{ status: 'error', error: {
+        name: clock === 'deadline' ? 'ProviderRequestDeadlineError' : 'ProviderInactivityTimeoutError',
+      } }]);
+      expect(failure.provider_exchanges[0].response_status).toBeUndefined();
+      expect(failure.provider_exchanges[0].error).not.toHaveProperty('status');
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(capture.mock.calls[0]![0]).toMatchObject({ failureKind: 'timeout', httpStatus: status, providerCode: null, embeddedStatus: null });
+      expect(http.records.filter(event => event.event === 'outbound_http_terminal')).toMatchObject([
+        { outcome: 'timeout', status, error_code: clock, body_disposition: 'incomplete' },
+      ]);
+      expect(JSON.stringify([effective, failure.provider_exchanges, http.records])).not.toContain('partial-marker');
+      expect(stream.response.body!.locked).toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      owner.abort();
+      stream?.close();
+      await pending;
+    }
+  });
+
+  it('uses a completed wrapper but keeps an owner racing the silent 401 timer authoritative', async () => {
+    jest.useFakeTimers();
+    const owner = new AbortController();
+    const reason = new Error('owner stopped');
+    let stream!: ReturnType<typeof controlledResponse>;
+    const http = capturedHttp();
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(wrapper, { status: 401 }))
+      .mockImplementationOnce(async (_url, init) => {
+        const signal = init!.signal!;
+        stream = controlledResponse(signal, 401);
+        stream.send(wrapper);
+        signal.addEventListener('abort', () => owner.abort(reason), { once: true });
+        return stream.response;
+      });
+    const run = () => executeLlmProviderAttempt({
+      projectRoot: '.', ...realFixture('openai-chat-completions'), capabilityRequest, options: options(owner.signal),
+      attemptContext, outboundHttp: http.sink,
+    }).catch(error => error);
+    expect((await run()).originalFailure.failure.kind).toBe('server_overloaded');
+    const pending = run();
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect((await pending).originalFailure).toBe(reason);
+    expect(http.records.at(-1)).toMatchObject({ outcome: 'cancelled', error_code: 'owner_abort', status: 401 });
+    expect(stream.response.body!.locked).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   it('allows dispatched Codex data over several windows but never re-arms after valid completion', async () => {
@@ -432,7 +539,7 @@ describe('shared LLM provider attempt', () => {
       await jest.advanceTimersByTimeAsync(0);
       for (let i = 0; i < 3; i++) { await jest.advanceTimersByTimeAsync(30000); stream.send(traffic); await jest.advanceTimersByTimeAsync(0); }
       await jest.advanceTimersByTimeAsync(30000);
-      expect(await pending).toMatchObject({ originalFailure: { failure: { kind: 'timeout' } }, provider_exchanges: [{ status: 'error', error: { name: 'ProviderInactivityTimeoutError' } }] });
+      expect(await pending).toMatchObject({ originalFailure: { failure: { kind: 'timeout', outage: 'inactivity' } }, provider_exchanges: [{ status: 'error', error: { name: 'ProviderInactivityTimeoutError' } }] });
       expect(stream.response.body!.locked).toBe(false);
       expect(jest.getTimerCount()).toBe(0);
     } finally {
@@ -615,7 +722,7 @@ describe('shared LLM provider attempt', () => {
     { error: 'socket closed', classification: { kind: 'unknown' } },
     {
       error: Object.assign(new Error('native detail', { cause: new Error('nested detail') }), { code: 'ECONNRESET' }),
-      classification: { kind: 'timeout' },
+      classification: { kind: 'timeout', outage: 'transient_network' },
     },
     {
       error: Object.assign(new Error('native abort detail'), { name: 'AbortError' }),
@@ -632,6 +739,67 @@ describe('shared LLM provider attempt', () => {
     expect(failure.provider_exchanges).toMatchObject([{ status: 'error', error: { name: 'LlmRequestError', message: dispatchMessage } }]);
     expect(failure.originalFailure.failure).toEqual({ ...classification, provider: candidate.provider, message: dispatchMessage });
     expect(failure.originalFailure).not.toHaveProperty('cause');
+  });
+
+  it('recognizes only its actual pre-header inactivity reason', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new ProviderInactivityTimeoutError())
+      .mockImplementationOnce((_url, init) => pendingHeaders(init!.signal!));
+    const run = () => executeLlmProviderAttempt({
+      projectRoot: '.', ...fixture(), capabilityRequest, options: options(), attemptContext,
+    }).catch(error => error);
+    expect((await run()).originalFailure.failure).not.toHaveProperty('outage');
+    const pending = run();
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect((await pending).originalFailure.failure).toMatchObject({ kind: 'timeout', outage: 'inactivity' });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it.each(['openai-chat-completions', 'openai-responses'] as const)('uses only rejected OK %s reads for safe network refinement', async protocol => {
+    const error = new TypeError('private-native-text', { cause: { code: 'UND_ERR_SOCKET' } });
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    fetch.mockImplementation(async (_url, init) => {
+      const stream = controlledResponse(init!.signal!, fetch.mock.calls.length === 1 ? 200 : 429);
+      stream.error(error);
+      return stream.response;
+    });
+    const run = (value = realFixture(protocol, 'synthetic')) => executeLlmProviderAttempt({
+      projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext,
+    }).catch(error => error);
+    const failed = await run();
+    expect(failed.originalFailure.failure).toMatchObject({ kind: 'unknown', outage: 'transient_network', message: 'Provider response read failed.' });
+    expect(failed.originalFailure).not.toHaveProperty('cause');
+    expect(JSON.stringify(failed.provider_exchanges)).not.toContain('private-native-text');
+    expect((await run()).originalFailure.failure.kind).toBe('rate_limit');
+    fetch.mockResolvedValueOnce(new Response(''));
+    expect((await run(fixture({ parseSuccess: async () => { throw error; } }))).originalFailure.failure).not.toHaveProperty('outage');
+  });
+
+  it('bounds native evidence to exact own data codes on dispatch or its immediate cause', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    const run = async (error: unknown) => {
+      fetch.mockRejectedValueOnce(error);
+      const result = await executeLlmProviderAttempt({
+        projectRoot: '.', ...fixture(), capabilityRequest, options: options(), attemptContext,
+      }).catch(error => error);
+      return result.originalFailure.failure;
+    };
+    for (const code of ['ECONNRESET', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'EPIPE', 'EAI_AGAIN', 'UND_ERR_SOCKET',
+      'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']) {
+      expect(await run(new TypeError('private', { cause: { code } }))).toMatchObject({ outage: 'transient_network', message: dispatchMessage });
+    }
+    const getter = jest.fn(() => 'EPIPE');
+    for (const error of [
+      new Error('timeout ECONNRESET'), new TypeError('fetch failed'),
+      ...['epipe', 'ENOTFOUND', 'ECONNREFUSED', 'ERR_TLS_CERT_ALTNAME_INVALID'].map(code => Object.assign(new Error(), { code })),
+      Object.defineProperty(new Error(), 'code', { get: getter }),
+      Object.defineProperty(new Error(), 'cause', { get: getter }),
+      new Error('', { cause: { cause: { code: 'EPIPE' } } }),
+      new Error('', { cause: new Proxy({ code: 'EPIPE' }, { getOwnPropertyDescriptor: () => { throw new Error('proxy inspected'); } }) }),
+      Object.assign(new Error(), { name: 'AbortError', code: 'EPIPE' }),
+    ]) expect(await run(error)).not.toHaveProperty('outage');
+    expect(getter).not.toHaveBeenCalled();
   });
 
   it('records and retains an identity-equal custom owner reason without generic classification', async () => {

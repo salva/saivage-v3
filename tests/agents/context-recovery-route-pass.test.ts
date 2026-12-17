@@ -183,7 +183,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       calls.push(provider);
       if (provider === 'cand-b') {
         bCalls += 1;
-        return bCalls === 1 ? contextExhausted() : serverUnavailable('compact retry unavailable');
+        return bCalls === 1 ? contextExhausted() : new Response('{}', { status: 500 });
       }
       if (provider === 'cand-c') return chatSuccess('c-wins');
       throw new Error(`Unexpected provider ${provider}.`);
@@ -219,7 +219,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       if (provider !== 'cand-b') throw new Error(`Unexpected provider ${provider}.`);
       bCalls += 1;
       if (bCalls === 1) return contextExhausted();
-      if (bCalls === 2) return serverUnavailable('compact retry unavailable');
+      if (bCalls === 2) return new Response('{}', { status: 500 });
       return chatSuccess('b-recovered');
     });
     const value = request([A, B, C]);
@@ -255,14 +255,12 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
   it('excludes an exhausted member from compacted recovery while the context-failed member still retries first', async () => {
     jest.useFakeTimers({ now: 0 });
     const calls: string[] = [];
-    let aCalls = 0;
     let bCalls = 0;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const provider = new URL(String(input)).hostname.split('.')[0]!;
       calls.push(provider);
       if (provider === 'cand-a') {
-        aCalls += 1;
-        return serverUnavailable(`a-failure-${aCalls}`);
+        return new Response('{}', { status: 408 });
       }
       bCalls += 1;
       return bCalls === 1 ? contextExhausted() : chatSuccess('b-recovered');

@@ -16,6 +16,7 @@ import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../helpers/invocation-provider-fixture.js';
 import { makeCodexJwt } from '../helpers/llm-test-helpers.js';
+import { createProviderExchangeRecorder as realRecorder } from '../../src/agents/provider-exchange-recorder.js';
 
 const candidate: Candidate = { provider: 'p', account: null, model: 'm' };
 const alternate: Candidate = { provider: 'alt', account: null, model: 'm-alt' };
@@ -147,7 +148,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       throw new Error('Expected admission');
 
     const waits = jest.fn<ObserveProviderWait>();
-    const wait = { purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() };
+    const wait = { purpose: 'primary', reason: 'overload', outage: { attempts: 1, elapsedMs: 0, lastFailure: 'server_overloaded', eligibleAt: new Date(30_000).toISOString() }, reevaluateAt: new Date(30_000).toISOString() };
     const sentAt: number[] = [];
     const fetch = jest.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(async () => {
@@ -242,10 +243,10 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const sentAt: number[] = [];
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       bodies.push(init!.body as string); sentAt.push(Date.now());
-      const event = bodies.length <= 20
+      const event = bodies.length <= 30
         ? { type: 'error', error: { code: 'server_is_overloaded', message: 'busy' } }
         : { type: 'response.completed', response: { id: 'recovered-response' } };
-      const message = bodies.length <= 20 ? '' : `data: ${JSON.stringify({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'recovered' }] } })}\n\n`;
+      const message = bodies.length <= 30 ? '' : `data: ${JSON.stringify({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'recovered' }] } })}\n\n`;
       return new Response(`${message}data: ${JSON.stringify(event)}\n\n`, { status: 200 });
     });
     const svc = new InvocationService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS, candidateAvailability: availability,
@@ -253,7 +254,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     let settled = false;
     const pending = invoke(svc, request([codex])).then(result => { settled = true; return result; });
     await jest.advanceTimersByTimeAsync(0);
-    const delays = [30_000, 60_000, 120_000, 240_000, 480_000, ...Array<number>(15).fill(600_000)];
+    const delays = [30_000, 60_000, 120_000, 240_000, ...Array<number>(26).fill(300_000)];
     for (const [index, delay] of delays.entries()) {
       expect(settled).toBe(false);
       expect(fetch).toHaveBeenCalledTimes(index + 1);
@@ -265,7 +266,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const completion = await pending;
     expect(Date.now()).toBeGreaterThan(7_200_000);
     expect(completion.result).toMatchObject({ kind: 'message', content: 'recovered' });
-    expect(completion.provider_exchanges).toHaveLength(21);
+    expect(completion.provider_exchanges).toHaveLength(31);
     completion.provider_exchanges.forEach((attempt, index) => expect(attempt).toMatchObject({ source_input_id: request().inputId, attempt_index: index, response_status: 200 }));
     expect(new Set(bodies).size).toBe(1);
     expect(sentAt.slice(1).map((time, index) => time - sentAt[index]!)).toEqual(delays);
@@ -286,7 +287,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       if (outcome === 'success') return chatSuccess('B recovered');
       if (outcome === 'auth') return new Response('{}', { status: 401 });
       if (outcome === 'rate_limit') return new Response('{}', { status: 429, headers: { 'retry-after': '20000' } });
-      return serverUnavailable();
+      return new Response('{}', { status: 500 });
     });
     const pending = invoke(service({ chain: [candidate, alternate] }), request([candidate, alternate]));
     const observed = pending.catch(error => error);
@@ -294,7 +295,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(sent.slice(0, 2)).toEqual(['p', 'alt']);
     if (outcome === 'auth') expect(await observed).toMatchObject({ originalFailure: { failure: { kind: 'auth_permanent' } } });
     else {
-      if (outcome !== 'success') await jest.advanceTimersByTimeAsync(1_530_000);
+      if (outcome !== 'success') await jest.advanceTimersByTimeAsync(1_050_000);
       expect(await observed).toMatchObject({ result: { kind: 'message', content: outcome === 'success' ? 'B recovered' : 'A recovered' } });
       if (outcome === 'transient') expect(sent.filter(p => p === 'alt')).toHaveLength(4);
     }
@@ -317,9 +318,9 @@ describe('InvocationService temporary LLM unavailability wait', () => {
   it('loses overload authority on later finite failures and counts only four finite failures', async () => {
     jest.useFakeTimers({ now: 0 });
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => fetch.mock.calls.length <= 6
-      ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }) : serverUnavailable());
+      ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }) : new Response('{}', { status: 500 }));
     const caught = invoke(service(), request()).catch(error => error);
-    await jest.advanceTimersByTimeAsync(1_710_000);
+    await jest.advanceTimersByTimeAsync(1_230_000);
     expect(await caught).toMatchObject({ originalFailure: { failure: { kind: 'server_transient' } }, provider_exchanges: expect.any(Array) });
     expect(fetch).toHaveBeenCalledTimes(10);
     expect(jest.getTimerCount()).toBe(0);
@@ -328,15 +329,48 @@ describe('InvocationService temporary LLM unavailability wait', () => {
   it.each(['server_transient', 'rate_limit', 'auth_permanent', 'content_policy', 'timeout'] as const)('does not grant a later %s unlimited recovery after the finite wait horizon', async kind => {
     jest.useFakeTimers({ now: 0 });
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      if (fetch.mock.calls.length <= 20) return new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 });
+      if (fetch.mock.calls.length <= 30) return new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 });
       if (kind === 'timeout') throw new Error('ETIMEDOUT');
       return new Response(JSON.stringify({ error: { code: kind === 'content_policy' ? 'content_filter' : 'other' } }),
-        { status: kind === 'rate_limit' ? 429 : kind === 'auth_permanent' ? 401 : kind === 'content_policy' ? 400 : 503 });
+        { status: kind === 'rate_limit' ? 429 : kind === 'auth_permanent' ? 401 : kind === 'content_policy' ? 400 : 500 });
     });
     const caught = invoke(service(), request()).catch(error => error);
-    await jest.advanceTimersByTimeAsync(9_930_000);
-    expect(await caught).toMatchObject({ originalFailure: { failure: { kind } } });
-    expect(fetch).toHaveBeenCalledTimes(21);
+    await jest.advanceTimersByTimeAsync(8_250_000);
+    const result = await caught;
+    const exhausted = kind !== 'auth_permanent' && kind !== 'content_policy';
+    expect(result).toMatchObject({ exhausted, originalFailure: { failure: { kind } } });
+    if (exhausted) expect(result.message).toBe(`Provider recovery exhausted: finite availability deadline reached; model attempts: 31; elapsed: 8250000 ms; last failure: ${kind}.`);
+    expect(fetch).toHaveBeenCalledTimes(31);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('keeps new calls on shared advice and active outages on local time despite unrelated success or a longer block', async () => {
+    jest.useFakeTimers({now: 0});
+    const availability = new MemoryCandidateAvailability();
+    const svc = service({availability});
+    const waits = jest.fn<ObserveProviderWait>();
+    const freshWaits = jest.fn<ObserveProviderWait>();
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(serverUnavailable())
+      .mockResolvedValueOnce(serverUnavailable())
+      .mockImplementation(async () => chatSuccess('done'));
+    const active = invoke(svc, request(), undefined, waits);
+    await jest.advanceTimersByTimeAsync(0);
+    const fresh = invoke(svc, {...request(), inputId: 'other-input'}, undefined, freshWaits);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(freshWaits.mock.calls).toEqual([[{purpose: 'primary', reason: 'availability', reevaluateAt: new Date(30_000).toISOString(), outage: null}]]);
+    availability.markSucceeded(candidate);
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    availability.markFailed(candidate, {state: 'BLOCKED_UNTIL', reason: 'rate_limit', untilMs: 180_000});
+    await jest.advanceTimersByTimeAsync(1);
+    expect(waits.mock.calls.at(-1)).toMatchObject([{outage: {attempts: 2, elapsedMs: 30_000, eligibleAt: new Date(90_000).toISOString()}}]);
+    expect(availability.getEntry(candidate)?.untilMs).toBe(180_000);
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect((await active).provider_exchanges).toHaveLength(3);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await jest.advanceTimersByTimeAsync(90_000);
+    expect((await fresh).provider_exchanges).toMatchObject([{attempt_index: 0, source_input_id: 'other-input'}]);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -349,6 +383,49 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     await jest.advanceTimersByTimeAsync(7_200_000);
     expect(await caught).toBeInstanceOf(ProviderTurnFailure);
     expect(fetch).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('carries a capped outage through mandatory compaction and rejects corrupt handoffs', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const availability = new MemoryCandidateAvailability();
+    availability.markFailed(alternate, {state: 'BLOCKED_UNTIL', reason: 'rate_limit', untilMs: 500_000});
+    const svc = service({chain: [candidate, alternate], availability});
+    const input = request([candidate, alternate]);
+    let a = 0, b = 0;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).includes('alt.example')) return ++b === 1
+        ? Response.json({ error: { code: 'context_length_exceeded' } }, {status: 400})
+        : new Response('{}', {status: 429, headers: {'retry-after': '20000'}});
+      return ++a <= 6 ? serverUnavailable() : chatSuccess('done');
+    });
+    const suspended = invoke(svc, input).catch(error => error);
+    await jest.advanceTimersByTimeAsync(500_000);
+    const { suspension } = await suspended as AdmittedProviderTurnFailure;
+    const [first, second] = suspension.records;
+    if (!first || !second || first.state.kind !== 'retry_waiting' || first.state.wait !== 'outage')
+      throw new Error('Expected retained outage');
+    expect(first.state).toMatchObject({untilMs: 750_000, outage: {count: 5, startedMs: 0, cause: 'temporary_service'}});
+    const streak = first.state.outage;
+    for (const bad of [{ count: 6 }, { count: 0 }, { count: 1.5 }, { startedMs: NaN }, { cause: 'inactivity' }, { cause: 'invalid' }]) {
+      const state = {...first.state, outage: {...streak, ...bad}} as typeof first.state;
+      expect(() => svc.prepareAdmittedRecovery({suspension: {...suspension, records: [{...first, state}, second]}, request: input})).toThrow(/retry accounting/);
+    }
+    const stray = {...second, state: {...second.state, outage: streak}};
+    expect(() => svc.prepareAdmittedRecovery({suspension: {...suspension, records: [first, stray]}, request: input})).toThrow(/retry accounting/);
+    const preparation = svc.prepareAdmittedRecovery({suspension, request: input});
+    expect(preparation.deadlineMs).toBe(7_200_000);
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = svc.resumeAdmittedExecution(preparation, undefined, waits);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(b).toBe(2);
+    expect(waits.mock.calls.at(-1)).toMatchObject([{outage: {attempts: 5, elapsedMs: 500_000, eligibleAt: new Date(750_000).toISOString()}}]);
+    await jest.advanceTimersByTimeAsync(250_000);
+    expect(waits.mock.calls.at(-1)).toMatchObject([{outage: {attempts: 6, elapsedMs: 750_000, eligibleAt: new Date(1_050_000).toISOString()}}]);
+    await jest.advanceTimersByTimeAsync(299_999);
+    expect(fetch).toHaveBeenCalledTimes(8);
+    await jest.advanceTimersByTimeAsync(1);
+    expect((await pending).provider_exchanges.map(attempt => attempt.attempt_index)).toEqual([0,1,2,3,4,5,6,7,8]);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -372,8 +449,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(caught).toBeInstanceOf(AdmittedProviderTurnFailure);
     const suspension = (caught as AdmittedProviderTurnFailure).suspension;
     expect(suspension.records.map(record => record.state)).toMatchObject([
-      { kind: 'retry_waiting', wait: 'overload', attempts: 1, finiteFailures: 0, untilMs: 30_000, overloadDelayMs: 60_000 },
-      { kind: 'context_failed', attempts: 1, finiteFailures: 1, overloadDelayMs: 30_000 },
+      { kind: 'retry_waiting', wait: 'outage', attempts: 1, finiteFailures: 0, untilMs: 30_000, outage: { count: 1, startedMs: 0, cause: 'server_overloaded' } },
+      { kind: 'context_failed', attempts: 1, finiteFailures: 1 },
     ]);
     const preparation = svc.prepareAdmittedRecovery({ suspension, request: request([candidate, alternate]) });
     const waits = jest.fn<ObserveProviderWait>();
@@ -383,9 +460,9 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect((await pending).result).toMatchObject({ kind: 'message', content: 'A recovered' });
     expect(sent).toEqual([['p',0], ['alt',0], ['alt',0], ['p',30_000], ['p',90_000]]);
     expect(waits.mock.calls).toEqual([
-      [{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() }],
+      [{ purpose: 'primary', reason: 'overload', outage: { attempts: 1, elapsedMs: 0, lastFailure: 'server_overloaded', eligibleAt: new Date(30_000).toISOString() }, reevaluateAt: new Date(30_000).toISOString() }],
       [null],
-      [{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(90_000).toISOString() }],
+      [{ purpose: 'primary', reason: 'overload', outage: { attempts: 2, elapsedMs: 30_000, lastFailure: 'server_overloaded', eligibleAt: new Date(90_000).toISOString() }, reevaluateAt: new Date(90_000).toISOString() }],
       [null],
     ]);
   });
@@ -400,13 +477,19 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       const provider = new URL(String(url)).hostname.split('.')[0]!; sent.push([provider, Date.now()]);
       if (provider === 'alt') return new Response('{}', { status: 429, headers: { 'retry-after': '20000' } });
       aCalls++;
-      return aCalls <= 20 ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }) : chatSuccess('A recovered');
+      return aCalls <= 30 ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }) : chatSuccess('A recovered');
     });
-    const pending = invoke(service({ chain: [candidate, alternate], availability }), request([candidate, alternate]));
-    await jest.advanceTimersByTimeAsync(9_930_000);
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = invoke(service({ chain: [candidate, alternate], availability }), request([candidate, alternate]), undefined, waits);
+    await jest.advanceTimersByTimeAsync(7_050_000);
+    expect(waits.mock.calls.at(-1)).toMatchObject([{reason: sharedInitialWait ? 'availability' : 'rate_limit', reevaluateAt: new Date(7_200_000).toISOString(),
+      outage: {elapsedMs: 7_050_000, lastFailure: 'server_overloaded', eligibleAt: new Date(7_350_000).toISOString()}}]);
+    await jest.advanceTimersByTimeAsync(150_000);
+    expect(waits.mock.calls.at(-1)).toMatchObject([{reason: 'overload', reevaluateAt: new Date(7_350_000).toISOString(), outage: {elapsedMs: 7_200_000}}]);
+    await jest.advanceTimersByTimeAsync(1_050_000);
     expect((await pending).result).toMatchObject({ kind: 'message', content: 'A recovered' });
     expect(sent.filter(([provider]) => provider === 'alt')).toEqual(sharedInitialWait ? [] : [['alt',0]]);
-    expect(sent).toHaveLength(sharedInitialWait ? 21 : 22);
+    expect(sent).toHaveLength(sharedInitialWait ? 31 : 32);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -426,7 +509,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const input = request();
     const caught = invoke(service({ availability }), input, controller.signal, waits).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(10_000);
-    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(30_000).toISOString() }]]);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'overload', outage: { attempts: 1, elapsedMs: 0, lastFailure: 'server_overloaded', eligibleAt: new Date(30_000).toISOString() }, reevaluateAt: new Date(30_000).toISOString() }]]);
     const cooling = availability.getEntry(candidate);
     expect(cooling).toMatchObject({ state: 'COOLING', reason: 'server_overloaded', untilMs: 30_000 });
     controller.abort(reason);
@@ -462,7 +545,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     }
     expect(availability.getEntry(candidate)).toMatchObject(status === 503
-      ? { state: 'COOLING', untilMs: 61000, reason: 'server_transient' }
+      ? { state: 'COOLING', untilMs: 31000, reason: 'temporary_service' }
       : status === 403
         ? { state: 'BLOCKED_UNTIL', untilMs: 3601000, reason: 'auth_permanent' }
         : { state: 'BLOCKED_UNTIL', untilMs: 121000, reason: 'rate_limit' });
@@ -689,7 +772,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
 
     const caught = await rejection;
     expect(caught).toBeInstanceOf(ProviderTurnFailure);
-    expect(caught).toMatchObject({ failure_phase: 'pre_provider', provider_exchanges: [] });
+    expect(caught).toMatchObject({ exhausted: true, message: 'Provider recovery exhausted: no remaining eligible route or finite retry budget; model attempts: 0; elapsed: 180000 ms; last failure: server_transient.', failure_phase: 'pre_provider', provider_exchanges: [] });
     expect((caught as ProviderTurnFailure).originalFailure).toBe(failure);
     expect(calls).toBe(4);
     expect(Date.now()).toBe(180_000);
@@ -753,7 +836,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
     availability.markFailed(candidate, { state: 'COOLING', untilMs: 60_000, reason: 'server_transient' });
-    const wait = { purpose: 'primary', reason: 'availability', reevaluateAt: new Date(60_000).toISOString() };
+    const wait = { purpose: 'primary', reason: 'availability', outage: null, reevaluateAt: new Date(60_000).toISOString() };
     const waits = jest.fn<ObserveProviderWait>();
     let release!: (response: Response) => void;
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(() => {
@@ -783,7 +866,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     await jest.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
 
     await rejection;
-    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'availability', reevaluateAt: new Date(7_200_000).toISOString() }], [null]]);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'availability', outage: null, reevaluateAt: new Date(7_200_000).toISOString() }], [null]]);
   });
 
   it('reports the local rate-limit sleep rather than its raw HTTP details', async () => {
@@ -795,7 +878,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const pending = invoke(service(), request(), undefined, waits);
     await jest.advanceTimersByTimeAsync(119_999);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'rate_limit', reevaluateAt: new Date(121_000).toISOString() }]]);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'rate_limit', outage: null, reevaluateAt: new Date(121_000).toISOString() }]]);
     await jest.advanceTimersByTimeAsync(1);
     await expect(pending).resolves.toMatchObject({ provider_exchanges: [{ response_status: 429 }, { response_status: 200 }] });
     expect(waits.mock.calls.slice(1)).toEqual([[null]]);
@@ -870,3 +953,46 @@ function mkdtempRoot(): string {
   roots.push(projectRoot);
   return projectRoot;
 }
+
+it.each([
+  ['recordResponse', 0], ['recordError', 0], ['recordResponse', 1], ['recordError', 1],
+] as const)('does not retry a bare %s rejection after %i prior outages', async (method, prior) => {
+  jest.useFakeTimers({now: 0});
+  const failure = new Error('recorder rejected');
+  let started = 0;
+  jest.resetModules();
+  jest.unstable_mockModule('../../src/agents/provider-exchange-recorder.js', () => ({
+    createProviderExchangeRecorder() {
+      const recorder = realRecorder();
+      return { ...recorder, async beginExchange(meta: Parameters<typeof recorder.beginExchange>[0]) {
+        const handle = await recorder.beginExchange(meta);
+        if (++started <= prior) return handle;
+        return {...handle, [method]: async () => { throw failure; }};
+      }};
+    },
+  }));
+  try {
+    const { InvocationService: Service } = await import('../../src/agents/invocation-service.js');
+    const availability = new MemoryCandidateAvailability();
+    const failed = jest.spyOn(availability, 'markFailed');
+    const succeeded = jest.spyOn(availability, 'markSucceeded');
+    const svc = new Service({projectRoot: mkdtempRoot(), registry: invocationProviderRegistry([candidate]), candidateAvailability: availability, freshness: NO_FRESHNESS_EFFECTS});
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      started <= prior || method === 'recordError' ? serverUnavailable() : chatSuccess('done'));
+    const pending = invoke(svc, request()).catch(error => error);
+    await jest.advanceTimersByTimeAsync(prior * 30_000);
+    expect(jest.getTimerCount()).toBe(0);
+    const result = await pending;
+    if (!prior) expect(result).toBe(failure);
+    else {
+      expect(result.originalFailure).toBe(failure);
+      expect(result.provider_exchanges).toMatchObject([{ attempt_index: 0, status: 'error' }]);
+    }
+    expect(failed).toHaveBeenCalledTimes(prior);
+    expect(succeeded).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(prior + 1);
+  } finally {
+    jest.unstable_unmockModule('../../src/agents/provider-exchange-recorder.js');
+    jest.resetModules();
+  }
+});

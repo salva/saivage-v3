@@ -1,4 +1,4 @@
-import { types } from 'node:util';
+import { nativeCode, nativeCauseCode } from './llm-native-error.js';
 import {
   LlmRequestError,
   PublicationOutcomeUnknownError,
@@ -30,6 +30,7 @@ export async function readOpenAICodexStream(
   suppressBodyPreview = false,
   onBodyDisposition: (value: OutboundBodyDisposition) => void = () => {},
   presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
+  hasAuthChallenge = false,
 ): Promise<LlmCompleteResult> {
   const reader = body.getReader();
   onBodyDisposition('incomplete');
@@ -70,6 +71,7 @@ export async function readOpenAICodexStream(
             onData,
             suppressBodyPreview,
             presentation,
+            hasAuthChallenge,
           )
         ) {
           return completedCodexResult(toolCalls, message, usage);
@@ -88,6 +90,7 @@ export async function readOpenAICodexStream(
           onData,
           suppressBodyPreview,
           presentation,
+          hasAuthChallenge,
         )
       ) {
         onBodyDisposition('cancelled_by_policy');
@@ -104,9 +107,7 @@ export async function readOpenAICodexStream(
       throw err;
     if (err instanceof LlmRequestError) throw err;
     if (reading) {
-      const code =
-        bodyReadCode(ownDataValue(err, 'code')) ??
-        bodyReadCode(ownDataValue(ownDataValue(err, 'cause'), 'code'));
+      const code = bodyReadCode(nativeCode(err)) ?? bodyReadCode(nativeCauseCode(err));
       throw new LlmRequestError({
         kind: 'body_read_error',
         provider: 'openai-codex',
@@ -124,12 +125,6 @@ export async function readOpenAICodexStream(
       reader.releaseLock();
     }
   }
-}
-
-function ownDataValue(value: unknown, key: string): unknown {
-  if (value === null || typeof value !== 'object' || types.isProxy(value)) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(value, key);
-  return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
 }
 
 function bodyReadCode(value: unknown): string | undefined {
@@ -173,6 +168,7 @@ function consumeCodexEvents(
   onData: () => void,
   suppressBodyPreview: boolean,
   presentation: ProviderOutcomePresentation,
+  hasAuthChallenge: boolean,
 ): boolean {
   for (const output of outputs) {
     onData();
@@ -189,6 +185,7 @@ function consumeCodexEvents(
         setUsage,
         suppressBodyPreview,
         presentation,
+        hasAuthChallenge,
       )
     )
       return true;
@@ -206,6 +203,7 @@ export function handleOpenAICodexEvent(
   setUsage: (usage: LlmUsage | undefined) => void,
   suppressBodyPreview = false,
   presentation: ProviderOutcomePresentation = providerOutcomePresentation(),
+  hasAuthChallenge = false,
 ): boolean {
   let event: Record<string, unknown>;
   try {
@@ -282,6 +280,7 @@ export function handleOpenAICodexEvent(
       dataText,
       suppressBodyPreview,
       presentation,
+      hasAuthChallenge,
     );
   } else if (type === 'error') {
     throw createCodexStreamError(
@@ -291,6 +290,7 @@ export function handleOpenAICodexEvent(
       dataText,
       suppressBodyPreview,
       presentation,
+      hasAuthChallenge,
     );
   } else if (type === 'response.completed') {
     const response = directObject(event['response']);
@@ -367,8 +367,10 @@ function createCodexStreamError(
   providerResponse: string,
   suppressBodyPreview: boolean,
   presentation: ProviderOutcomePresentation,
+  hasAuthChallenge: boolean,
 ): LlmRequestError {
-  const error = codexDirectError(payload) ?? payload;
+  const direct = codexDirectError(payload);
+  const error = direct ?? payload;
   const code = typeof error['code'] === 'string' ? error['code'] : '';
   const exactBody = suppressBodyPreview ? '' : providerResponse;
   const rawMessage = error['message'] ?? payload['message'];
@@ -397,7 +399,14 @@ function createCodexStreamError(
   const retryAfterMs = retryAfterMsFromCodexPayload(payload, error);
   const classified = classifyDirectProviderFailure({
     provider: 'openai-codex',
-    source: { kind: 'opened_response_terminal', responseStatus, embeddedStatus },
+    source: {
+      kind: 'opened_response_terminal',
+      responseStatus,
+      embeddedStatus,
+      serviceTerminal: hasAuthChallenge
+        ? undefined
+        : codexServiceTerminal(payload, direct, embeddedStatus),
+    },
     error,
     allowedContextParams: ['input'],
     message,
@@ -423,6 +432,34 @@ function createCodexStreamError(
     },
     diagnostics,
   );
+}
+
+// The recursive diagnostic search alone cannot establish unambiguous service status.
+function codexServiceTerminal(
+  event: Record<string, unknown>,
+  error: Record<string, unknown> | undefined,
+  embeddedStatus: number | undefined,
+): 'direct_error_event' | 'error_object' | undefined {
+  const response = event.type === 'response.failed' ? directObject(event.response) : undefined;
+  if (!error && (event.type !== 'error' || event.error != null)) return undefined;
+  // An error event has no owning response; a second response there is ambiguous.
+  if (event.type === 'error' && event.response != null) return undefined;
+  let directStatus: number | undefined;
+  for (const slot of [event, response, error]) {
+    if (!slot) continue;
+    for (const key of ['status', 'response_status', 'http_status']) {
+      const value = slot[key];
+      if (value == null || (slot === response && key === 'status' && value === 'failed')) continue;
+      if (
+        embeddedStatus === undefined ||
+        (value !== embeddedStatus && value !== String(embeddedStatus))
+      )
+        return undefined;
+      directStatus = embeddedStatus;
+    }
+  }
+  if (directStatus !== embeddedStatus) return undefined;
+  return error ? 'error_object' : 'direct_error_event';
 }
 
 function codexDirectError(payload: Record<string, unknown>): Record<string, unknown> | undefined {

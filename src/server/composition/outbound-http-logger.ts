@@ -25,6 +25,14 @@ export function bindOutboundHttpLogger(logger: FastifyBaseLogger): OutboundHttpE
         body_disposition:
           event.event === 'outbound_http_terminal' ? event.body_disposition : undefined,
         retry_reason: event.event === 'outbound_http_retry_wait' ? event.retry_reason : undefined,
+        outage_attempts:
+          event.event === 'outbound_http_retry_wait' ? event.outage_attempts : undefined,
+        outage_elapsed_ms:
+          event.event === 'outbound_http_retry_wait' ? event.outage_elapsed_ms : undefined,
+        outage_last_failure:
+          event.event === 'outbound_http_retry_wait' ? event.outage_last_failure : undefined,
+        outage_eligible_at:
+          event.event === 'outbound_http_retry_wait' ? event.outage_eligible_at : undefined,
         delay_ms: event.event === 'outbound_http_retry_wait' ? event.delay_ms : undefined,
         deadline_ms: event.event === 'outbound_http_retry_wait' ? event.deadline_ms : undefined,
         waiting_candidate_ref:

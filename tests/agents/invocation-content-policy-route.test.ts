@@ -77,7 +77,7 @@ describe('content-policy route passes', () => {
     const waits = jest.fn<ObserveProviderWait>();
     const pending = createInvocationServiceProvider(svc, '/unused-pinned-execution')
       .executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }, new AbortController().signal, waits).catch(error => error);
-    await jest.advanceTimersByTimeAsync(2_730_000);
+    await jest.advanceTimersByTimeAsync(1_650_000);
     const settled = await pending;
     if (outcome === 'success') expect(settled).toMatchObject({ result: { kind: 'message', content: 'pinned success' } });
     else expect(settled).toMatchObject({ candidate: first, originalFailure: { failure: { kind: { refusal: 'content_policy', rate: 'rate_limit', context: 'input_context_exhausted', auth: 'auth_permanent', timeout: 'timeout' }[outcome] } } });
@@ -86,8 +86,8 @@ describe('content-policy route passes', () => {
     expect(new Set(hosts)).toEqual(new Set(['first.example.test']));
     expect(reads).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(9);
-    expect(waits.mock.calls).toEqual([30_000, 90_000, 210_000, 450_000, 930_000, 1_530_000, 2_130_000, 2_730_000]
-      .flatMap(ms => [[{ purpose: 'primary', reason: 'overload', reevaluateAt: new Date(ms).toISOString() }], [null]]));
+    expect(waits.mock.calls).toEqual([30_000, 90_000, 210_000, 450_000, 750_000, 1_050_000, 1_350_000, 1_650_000]
+      .flatMap((ms, index, times) => [[{ purpose: 'primary', reason: 'overload', outage: { attempts: index + 1, elapsedMs: times[index - 1] ?? 0, lastFailure: 'server_overloaded', eligibleAt: new Date(ms).toISOString() }, reevaluateAt: new Date(ms).toISOString() }], [null]]));
     expect(jest.getTimerCount()).toBe(0);
   });
 

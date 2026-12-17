@@ -8,6 +8,11 @@
     <span>Source session {{ selectedDetail.response.session.id }} · {{ selectedDetail.response.session.card_id ?? 'Global session' }}</span>
     <span>{{ wait.purpose === 'primary' ? 'Ordinary request' : 'Compacting history' }} · {{ reasons[wait.reason] }}</span>
     <span>Scheduled reevaluation: <time :datetime="wait.reevaluate_at">{{ wait.reevaluate_at }}</time></span>
+    <template v-if="wait.outage">
+      <span>Pending outage · Consecutive failed attempts: {{ wait.outage.attempts }} · Elapsed at observation: {{ wait.outage.elapsed_ms / 1000 }} s</span>
+      <span>Latest failure: {{ failures[wait.outage.last_failure] }}</span>
+      <span>Outage eligibility check: <time :datetime="wait.outage.eligible_at">{{ wait.outage.eligible_at }}</time></span>
+    </template>
     <span v-if="!selectedDetail.current">Current wait status unavailable.</span>
   </section>
   <StatusBanner v-else-if="selectedDetail && !selectedDetail.current" tone="stale" message="Last-known session status; current provider wait unavailable." />
@@ -41,8 +46,16 @@ const wait = computed(() => selectedDetail.value?.response.provider_wait);
 const reasons: Record<AgentProviderWait['reason'], string> = {
   standard: 'Retry delay',
   overload: 'Provider overloaded',
+  outage: 'Provider outage',
   rate_limit: 'Provider rate limit',
   availability: 'No eligible provider available',
+};
+const failures: Record<NonNullable<AgentProviderWait['outage']>['last_failure'], string> = {
+  server_overloaded: 'Provider overloaded',
+  body_read_error: 'Response read failed',
+  transient_network: 'Temporary network failure',
+  inactivity: 'Request inactivity',
+  temporary_service: 'Service temporarily unavailable',
 };
 </script>
 

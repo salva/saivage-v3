@@ -1,3 +1,24 @@
+export const LLM_OUTAGE_CAUSES = [
+  'server_overloaded',
+  'body_read_error',
+  'transient_network',
+  'inactivity',
+  'temporary_service',
+] as const;
+export type LlmOutageCause = (typeof LLM_OUTAGE_CAUSES)[number];
+
+export function llmOutageCause(failure: LlmTransportFailure): LlmOutageCause | undefined {
+  switch (failure.kind) {
+    case 'body_read_error':
+    case 'server_overloaded':
+      return failure.kind;
+    case 'unknown':
+    case 'timeout':
+    case 'server_transient':
+      return failure.outage;
+  }
+}
+
 /**
  * Transport-layer LLM failure taxonomy. Contract / envelope-shape violations
  * are no longer modeled as failures — they are first-class values produced by
@@ -16,9 +37,20 @@ export type LlmTransportFailure =
       retryAfterMs?: number;
       resetsAt?: string;
     }
-  | { kind: 'server_transient'; provider: string; message: string; status: number }
+  | {
+      kind: 'server_transient';
+      provider: string;
+      message: string;
+      status: number;
+      outage?: 'temporary_service';
+    }
   | { kind: 'server_overloaded'; provider: string; message: string; status: number }
-  | { kind: 'timeout'; provider: string; message: string }
+  | {
+      kind: 'timeout';
+      provider: string;
+      message: string;
+      outage?: 'transient_network' | 'inactivity';
+    }
   | {
       kind: 'provider_protocol_error';
       provider: string;
@@ -54,7 +86,7 @@ export type LlmTransportFailure =
       model?: string;
       account?: string;
     }
-  | { kind: 'unknown'; provider: string; message: string };
+  | { kind: 'unknown'; provider: string; message: string; outage?: 'transient_network' };
 
 type LocalSetupErrorReason =
   | 'missing_provider'

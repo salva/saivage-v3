@@ -612,8 +612,12 @@ describe('deferred raw invocation entry authority', () => {
 describe('fresh logical bootstrap preparation and retained operation snapshots', () => {
   it('ignores a completed operation observer while a replacement operation owns a wait', async () => {
     const f = actorFixture();
-    const firstWait = { purpose: 'primary', reason: 'overload', reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
-    const secondWait = { ...firstWait, reevaluateAt: '2026-09-08T10:02:30.000Z' };
+    const firstWait = { purpose: 'primary', reason: 'standard', outage: null, reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
+    const reevaluateAt = '2026-09-08T10:02:30.000Z';
+    const secondWait = {
+      purpose: 'primary', reason: 'outage', reevaluateAt,
+      outage: { attempts: 1, elapsedMs: 0, lastFailure: 'body_read_error', eligibleAt: reevaluateAt },
+    } as const;
     const completion = { result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } as const;
     const result = () => ({ ...completion, provider_exchanges: [] });
     f.execute.mockImplementationOnce(async (_admission, _signal, observeWait) => {
@@ -800,7 +804,7 @@ function actorFixture(inputOverride: PreparedLlmInvocationInput = invocation(), 
   };
   const suspension: SuspendedAdmittedExecution = Object.freeze({
     authority: ordinaryAdmittedExecutionAuthority([CANDIDATE]),
-    records: Object.freeze([Object.freeze({ identity: CANDIDATE, routeIndex: 0, state: Object.freeze({ kind: 'context_failed', attempts: 1, finiteFailures: 1, overloadDelayMs: 30_000, failure: firstFailure }) })]),
+    records: Object.freeze([Object.freeze({ identity: CANDIDATE, routeIndex: 0, state: Object.freeze({ kind: 'context_failed', attempts: 1, finiteFailures: 1, failure: firstFailure }) })]),
     contextFailedIdentity: CANDIDATE,
     settledProviderAttempts: Object.freeze([attempt(input.inputId, 'error', 0)]),
     deadlineMs: Number.MAX_SAFE_INTEGER,

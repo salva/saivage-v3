@@ -34,6 +34,19 @@ function classify(
 }
 
 describe('strict HTTP input-context classification', () => {
+  it.each(['chat', 'responses', 'codex'] as const)('requires positive, compatible temporary service evidence on %s', transport => {
+    for (const status of [502, 503, 504])
+      expect(classify(transport, status, 'bad gateway')).toMatchObject({ kind: 'server_transient', status, outage: 'temporary_service' });
+    for (const status of [408, 500, 529])
+      expect(classify(transport, status, '')).not.toHaveProperty('outage');
+    const service = { code: 'SeRvIcE_UnAvAiLaBlE', type: 'server_error' };
+    expect(classify(transport, 500, JSON.stringify({ error: service }))).toHaveProperty('outage', 'temporary_service');
+    expect(classify(transport, 400, JSON.stringify({ error: service }))).not.toHaveProperty('outage');
+    for (const conflict of ['unauthorized', 'invalid_prompt', 'context_length_exceeded', 'content_filter', 'other', 7])
+      expect(classify(transport, 503, JSON.stringify({ error: { ...service, type: conflict } }))).not.toHaveProperty('outage');
+    expect(classify(transport, 503, JSON.stringify({ error: { message: 'content policy' } }))).not.toHaveProperty('outage');
+    expect(classifyHttpFailure(transport, mockResponse(503, { 'www-authenticate': '' }), '', { provider: 'test', model: 'm' }).failure).not.toHaveProperty('outage');
+  });
   it.each<[number, Record<string, unknown>, string]>([
     [503, {}, 'server_transient'],
     [403, {}, 'auth_permanent'],

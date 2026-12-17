@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ImageIdSchema } from './image.js';
 import { providerWaitPurposes, providerWaitReasons } from './provider-turn.js';
+import { LLM_OUTAGE_CAUSES } from './llm-failure.js';
 import { providerExchangePayloadSchema } from './provider-exchange.js';
 import {
   agentMessageSchema,
@@ -231,8 +232,26 @@ export const AgentDetailResponseSchema = z
         purpose: z.enum(providerWaitPurposes),
         reason: z.enum(providerWaitReasons),
         reevaluate_at: z.string().datetime(),
+        outage: z
+          .object({
+            attempts: z.number().int().positive(),
+            elapsed_ms: z.number().int().nonnegative(),
+            last_failure: z.enum(LLM_OUTAGE_CAUSES),
+            eligible_at: z.string().datetime(),
+          })
+          .strict()
+          .nullable(),
       })
       .strict()
+      .refine(({ reason, outage, reevaluate_at }) => {
+        if (reason !== 'outage' && reason !== 'overload')
+          return !outage || Date.parse(reevaluate_at) <= Date.parse(outage.eligible_at);
+        return (
+          outage !== null &&
+          outage.eligible_at === reevaluate_at &&
+          (reason === 'overload') === (outage.last_failure === 'server_overloaded')
+        );
+      }, 'Inconsistent provider wait outage detail.')
       .nullable(),
   })
   .strict()

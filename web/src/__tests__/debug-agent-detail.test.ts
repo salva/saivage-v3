@@ -64,7 +64,9 @@ describe('DebugAgentDetail keyed lifecycle', () => {
   it.each(['null after ack', 'wait after ack', 'null before ack'] as const)(
     'keeps held obsolete detail (%s) and its finally inert across reconnect', async (scenario) => {
       const id = 'agent:executor:project';
-      const wait: AgentProviderWait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-01-01T00:01:00Z' };
+      const reevaluate_at = '2026-01-01T00:01:00Z';
+      const wait: AgentProviderWait = { purpose: 'primary', reason: 'overload', reevaluate_at,
+        outage: { attempts: 1, elapsed_ms: 0, last_failure: 'server_overloaded', eligible_at: reevaluate_at } };
       const session = {
         id, agent_name: 'executor', session_scope: 'card', card_id: 'project', compaction: null,
         started_at: '2026-01-01T00:00:00Z', status: 'active', activity: 'busy',
@@ -107,12 +109,13 @@ describe('DebugAgentDetail keyed lifecycle', () => {
       const current = agents(null, 'replacement-ack');
       expect(api.getAgentSession).toHaveBeenCalledTimes(3);
       if (scenario !== 'null before ack') {
-        releaseObsolete({ session, provider_wait: scenario === 'wait after ack' ? { ...wait, reason: 'availability' } : null });
+        releaseObsolete({ session, provider_wait: scenario === 'wait after ack' ? { ...wait, reason: 'availability', outage: null } : null });
         await held;
       }
       await nextTick();
       expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
       expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Provider overloaded');
+      expect(wrapper.get('[data-testid="provider-wait"]').text()).toContain('Latest failure: Provider overloaded');
       expect(useAgentStore().sessionSummaryRefreshing).toBe(true);
       releaseFresh({ session, provider_wait: null });
       await current;
@@ -125,7 +128,9 @@ describe('DebugAgentDetail keyed lifecycle', () => {
   it('labels failed acknowledged baselines as last-known and discards an old clear on owner switch', async () => {
     const id = 'agent:executor:project';
     const nextId = 'agent:planner:project';
-    const wait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-01-01T00:01:00Z' } satisfies AgentProviderWait;
+    const reevaluate_at = '2026-01-01T00:01:00Z';
+    const wait = { purpose: 'primary', reason: 'outage', reevaluate_at,
+      outage: { attempts: 2, elapsed_ms: 30250, last_failure: 'transient_network', eligible_at: reevaluate_at } } satisfies AgentProviderWait;
     const session = {
       id, agent_name: 'executor', session_scope: 'card', card_id: 'project', compaction: null,
       started_at: '2026-01-01T00:00:00Z', status: 'active', activity: 'busy',
@@ -135,9 +140,10 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     api.getAgentSession.mockReset()
       .mockResolvedValueOnce({ session, provider_wait: wait })
       .mockRejectedValueOnce(new Error('baseline failed'))
-      .mockResolvedValueOnce({ session, provider_wait: wait })
+      .mockResolvedValueOnce({ session, provider_wait: { ...wait, reevaluate_at: '2026-01-01T00:03:00Z',
+        outage: { attempts: 3, elapsed_ms: 90500, last_failure: 'temporary_service', eligible_at: '2026-01-01T00:03:00Z' } } })
       .mockReturnValueOnce(clear)
-      .mockResolvedValueOnce({ session: { ...session, id: nextId, agent_name: 'planner' }, provider_wait: { ...wait, reason: 'standard' } });
+      .mockResolvedValueOnce({ session: { ...session, id: nextId, agent_name: 'planner' }, provider_wait: { ...wait, reason: 'standard', outage: null } });
     live.openConversation.mockImplementation(() => () => {});
     const first = mount(DebugAgentDetail, { props: { sessionId: id, kind: 'conversation' } });
     const hint = live.openAgents.mock.calls[0]![0];
@@ -146,10 +152,16 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     sync.connectionState = 'connected';
     await hint(null, 'reconnected');
     expect(first.get('[data-testid="provider-wait"]').text()).toContain('Last-known provider wait');
+    expect(first.text()).toContain('Latest failure: Temporary network failure');
+    expect(first.text()).toContain('Elapsed at observation: 30.25 s');
     expect(first.text()).toContain('baseline failed');
     const membership = { t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: 'project' } as const;
     await hint(membership, 'reconnected');
     expect(first.get('[data-testid="provider-wait"]').text()).toContain('Waiting for provider');
+    expect(first.text()).toContain('Ordinary request · Provider outage');
+    expect(first.text()).toContain('Latest failure: Service temporarily unavailable');
+    expect(first.text()).toContain('Consecutive failed attempts: 3');
+    expect(first.text()).not.toContain('Temporary network failure');
     expect(first.text()).not.toContain('baseline failed');
 
     const obsolete = hint(membership, 'reconnected');
@@ -162,6 +174,7 @@ describe('DebugAgentDetail keyed lifecycle', () => {
     expect(next.get('[data-testid="provider-wait"]').text()).toContain(`Source session ${nextId}`);
     expect(next.get('[data-testid="provider-wait"]').text()).toContain('Waiting for provider');
     expect(next.get('[data-testid="provider-wait"]').text()).toContain('Retry delay');
+    expect(next.text()).not.toContain('Pending outage');
     next.unmount();
   });
 

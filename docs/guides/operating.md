@@ -150,6 +150,14 @@ scheduled to be checked again, not a dispatch time, evidence of progress, or a
 timing guarantee. Treat **Last-known provider wait** as an earlier observation;
 neither reconnection alone nor the scheduled time passing establishes current status.
 
+**Pending outage** describes the candidate whose retry is due first among
+local outages. **Consecutive failed attempts** counts its failures, not all
+requests across the route. **Elapsed at observation** is the number of seconds
+since the first failure when the wait was scheduled. It does not tick.
+**Latest failure** can change without restarting the count. The route may check
+another candidate before the **Outage eligibility check**. Neither time is an
+estimate of recovery. A fresh status without a wait does not establish success.
+
 Use **Segment history** for an exact retained segment.
 It does not stitch all segments into one transcript. **Activation entries** links
 to markers retained in that segment; absence of a marker or completion is not a

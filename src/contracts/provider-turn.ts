@@ -1,14 +1,27 @@
 import type { ProviderExchangeAttempt } from './provider-exchange.js';
 import type { Candidate } from './provider-candidate.js';
 import type { LlmUsage } from './llm-usage.js';
+import type { LlmOutageCause } from './llm-failure.js';
 
 export const providerWaitPurposes = ['primary', 'internal-summary'] as const;
-export const providerWaitReasons = ['standard', 'overload', 'rate_limit', 'availability'] as const;
+export const providerWaitReasons = [
+  'standard',
+  'overload',
+  'outage',
+  'rate_limit',
+  'availability',
+] as const;
 
 export type ProviderWait = Readonly<{
   purpose: (typeof providerWaitPurposes)[number];
   reason: (typeof providerWaitReasons)[number];
   reevaluateAt: string;
+  outage: Readonly<{
+    attempts: number;
+    elapsedMs: number;
+    lastFailure: LlmOutageCause;
+    eligibleAt: string;
+  }> | null;
 }>;
 
 export type ObserveProviderWait = (wait: ProviderWait | null) => void;
@@ -68,12 +81,14 @@ export class ProviderTurnFailure extends Error {
   readonly provider_exchanges: ProviderExchangeAttempt[];
   readonly originalFailure: unknown;
   readonly candidate: Candidate | null;
+  readonly exhausted: boolean;
 
   constructor(args: {
     failure_phase: 'pre_provider' | 'provider_attempt';
     provider_exchanges: ProviderExchangeAttempt[];
     originalFailure: unknown;
     message?: string;
+    exhausted?: boolean;
     candidate: Candidate | null;
   }) {
     super(
@@ -87,6 +102,7 @@ export class ProviderTurnFailure extends Error {
     this.provider_exchanges = args.provider_exchanges;
     this.originalFailure = args.originalFailure;
     this.candidate = args.candidate;
+    this.exhausted = args.exhausted ?? false;
     this.cause = args.originalFailure;
   }
 }

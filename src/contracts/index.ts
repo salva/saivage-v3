@@ -221,9 +221,11 @@ export {
   localSetupFailure,
   isPromptPolicyRejection,
   unwrapFailure,
+  LLM_OUTAGE_CAUSES,
+  llmOutageCause,
   LlmRequestError,
 } from './llm-failure.js';
-export type { LlmTransportFailure } from './llm-failure.js';
+export type { LlmTransportFailure, LlmOutageCause } from './llm-failure.js';
 export { providerExchangePayloadSchema } from './provider-exchange.js';
 export type {
   ProviderExchangeAttempt,

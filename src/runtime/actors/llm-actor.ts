@@ -1054,7 +1054,9 @@ export class ConversationLLMActor {
           `Provider attempt for '${operation.input.inputId}' failed without provider_exchange envelope.`,
         );
       const message =
-        error.originalFailure instanceof Error ? error.originalFailure.message : error.message;
+        !error.exhausted && error.originalFailure instanceof Error
+          ? error.originalFailure.message
+          : error.message;
       operation.completionPersistenceEntered = true;
       const appended = appendLlmTurnError(this.conversations, operation.input, message);
       this.#projectProviderExchanges(operation.input, error.provider_exchanges, {

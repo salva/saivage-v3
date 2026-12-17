@@ -118,9 +118,16 @@ session in **System > Agent sessions** and open **Conversation**.
 **Waiting for provider** means the named source session was observed sleeping
 before rechecking eligibility. It distinguishes an ordinary
 request from compacting history and shows the scheduler's reason (retry delay,
-overload, rate limit, or no eligible provider) and scheduled reevaluation time.
+overload, other outage, rate limit, or no eligible provider) and scheduled reevaluation time.
 That time is a planned check, not a send time or an estimate of recovery. Do not
 resubmit while the existing invocation is in backoff.
+
+**Pending outage** shows the local outage due first, not totals across the route.
+The count starts at one failed model attempt. Elapsed seconds are measured from
+that candidate's first consecutive outage failure when the sleep was selected.
+The latest failure can change without resetting the count. **Outage eligibility
+check** is that candidate's due time; **Scheduled reevaluation** can be earlier
+for a different candidate or a finite deadline.
 
 **Last-known provider wait** means current status is unavailable. A time that has
 already passed does not clear the observation, and reconnecting does not confirm
@@ -132,10 +139,12 @@ not mean the invocation never backed off.
 Inspect actual configured route/candidate and current-process availability alongside
 the source session's settled provider evidence. Availability starts empty after
 restart and is routing advice, not durable health or a promised next send. A long
-invocation/overload count does not require reopen, restart or another Run.
+outage streak does not require reopen, restart or another Run.
 
-An otherwise unclassified HTTP 408 uses finite transient cooling, as do bare
-503/529 responses. A 408 with valid retry/reset timing and no stronger evidence
+Bare model HTTP 502/503/504 responses qualify as temporary service outages,
+even with Retry-After. Conflicting evidence such as an authentication challenge
+can prevent that classification. Bare 500/529 and otherwise unclassified 408
+use finite transient cooling. A 408 with valid retry/reset timing and no stronger evidence
 uses the rate-limit policy instead. Exact direct `server_is_overloaded` or
 `overloaded` code/type evidence can qualify for overload backoff if it survives
 stronger auth, rate-limit, context and policy decisions.
@@ -161,23 +170,39 @@ terminals, OAuth refresh and operator/control authentication do not use this rul
 
 Other model 401s remain terminal authentication failures. Verify the selected
 provider/account and its credential through authorized auth checks; do not
-expose credentials in diagnostics. For `server_overloaded`, let the existing
-invocation wait rather than resubmitting: its candidate-local, abortable backoff
-lasts 30, 60, 120, 240, 480, then 600 seconds and can repeat indefinitely at the
-cap, even on a false match. The exception does not prove upstream overload or
+expose credentials in diagnostics. The exception does not prove upstream overload or
 that a summary failed for the same reason, and waiting does not guarantee recovery.
+
+For ordinary and summary requests, confirmed overload, a rejected Codex read
+(even without a native code), recognized temporary network failures, qualifying
+inactivity and temporary service failures share one retry schedule per candidate:
+30, 60, 120, 240, then 300 seconds repeatedly. This can continue indefinitely,
+even on a false match, and repeat billable requests. Malformed delivered data
+and premature clean EOF are finite parse failures, not rejected reads.
+`outbound_http_terminal.error_code=network` alone is not proof of a temporary
+network problem; even request construction can fail that way.
+
+Another kind of failure on that candidate ends the streak without restoring
+spent retries. Four finite failures per candidate and the original two-hour
+availability deadline still apply to finite recovery. A finite wait can expire
+immediately after a long outage. **Provider recovery exhausted** distinguishes
+the finite deadline from a lack of eligible routes or retry budget. Read its
+settled model attempt count (not refreshes), total invocation elapsed milliseconds
+and last failure kind together. It does not mean an outage hit a retry limit.
 
 Ordinary work can use a healthy admitted alternative. A compaction summary
 shares process-local availability but has only its fixed `summarizer_candidate`.
-It can wait abortably through temporary cooling and send the same packed request
-if the candidate becomes eligible within the wait bound. It cannot switch
-candidates or inherit another invocation's unlimited overload retries.
+Shared cooling alone permits only a finite availability wait. A new invocation
+cannot inherit another's streak. Once established, a local outage uses its own
+schedule. A content-policy pin repeats only for confirmed overload, not the
+other outage classes.
 If authentication is the only blocker, the summary fails without waiting.
-Recovery does not guarantee success. Stop/close cancel request/backoff promptly;
-cooperative Pause does not cancel an admitted call, so pausing may persist during
-indefinite overload.
+Pause gates the next autonomous provider admission, not an admitted invocation;
+`pausing` may persist indefinitely. Project Stop interrupts card requests and
+waits, not unrelated global sessions. Application close interrupts its owned
+requests and waits, including globals.
 
-Completed tools/results are never replayed because continuation overloads. Settled
+Continuation retries do not replay completed tools or results. Settled
 attempt evidence may appear only at terminal settlement; process memory can grow
 through an outage and interruption may lose it. Execution/compaction/availability
 observations prove neither bytes in flight nor useful progress. No provider countdown
@@ -190,10 +215,19 @@ Provider HTTP consumption has a 120,000 ms inactivity window and a separate
 renew inactivity. Codex renews only on consumed dispatched SSE data events, not comments/partial
 frames/event-only/unknown fields. Chat/public Responses/error bodies renew on
 nonempty chunks. Continuous data cannot extend the absolute deadline; a fragmented
-Codex event can expire despite incoming bytes. Timeout is finite cooling/failover,
-not owner cancellation; known success cannot become late timeout during settlement.
+Codex event can expire despite incoming bytes. Neither timeout is owner
+cancellation; known success cannot become late timeout during settlement.
 Timers end before evidence recording and are not hard real-time/progress guarantees.
 Backoff waits are outside consumption windows; refresh/model each has its own scope.
+
+Before model headers or during an OK response, inactivity qualifies for outage
+backoff; absolute expiry does not. After non-OK headers, either clock can leave
+an `incomplete` HTTP `timeout` with actual status and a raw timer exchange
+without status. Recovery uses the status and headers, never partial body text.
+For example, a 429 with `Retry-After: 3600` can schedule a full hour from failure,
+not a five-minute retry. A 401 terminates as authentication failure because no
+complete wrapper was read. For transient responses, inactivity on a bare 503
+qualifies as temporary service failure; absolute expiry stays finite even there.
 
 Codex and Copilot refresh can fail before the model request is sent. HTTP 408 and
 5xx are finite `server_transient` failures with the actual refresh status;
@@ -308,7 +342,7 @@ original ordinary chain, not another pin.
 
 Each compaction allows at most 16 logical summary calls, including **one correction
 shared across both endpoints and all reasons**. This is not a wire-attempt limit.
-Confirmed overload repeats the packed bytes and summary UUID inside one call;
+Outage recovery repeats the packed bytes and summary UUID inside one call;
 it neither completes a fold nor permits omission.
 
 The corrective request explains why the same source is being summarized again:
@@ -339,8 +373,9 @@ to the active context. Segment history remains available for explicit reading,
 not automatic recall. Auth/transport/protocol/cancellation/source/image/invariant/evidence failures
 authorize no omission. Evidence-publication failure supersedes fallback/settlement.
 
-Successful maintenance returns already-authorized work to ordinary admission/existing
-bounded retry, not task approval; primary may still refuse. Clean no_smaller_projection
+Successful maintenance returns already-authorized work to ordinary admission or
+the single compacted retry, not task approval; primary may still refuse. That
+logical retry can itself wait through outages. Clean no_smaller_projection
 publishes no successor and makes no primary retry. Failed no-candidate refusal keeps
 card BLOCKED/global safe outcome; preventive/local has no primary attempt, authoritative
 retains original primary evidence once. Analyst can accept a later explicit submission;
@@ -380,7 +415,13 @@ coexist with JSON. These are not canonical JSONL, app Events, API or UI Debug da
 | outbound_http_dispatch | Local pre-fetch intent after admission/auth/preabort; not server receipt. Sleeping retry/reused token/rejected admission emits none. |
 | outbound_http_headers | Actual numeric status/elapsed, not headers/success. HTTP200 SSE can still fail. |
 | outbound_http_terminal | Response handling ended, **before** later credentials/evidence/records; not logical completion or remote-effect proof. consumed=EOF; not_consumed=header-only; cancelled_by_policy=bounded/parser policy, not user cancellation; incomplete=unfinished. |
-| outbound_http_retry_wait | Scheduler chose sleep. delay is duration; optional deadline is availability Unix time, not request timeout/next-send promise. Hashed waiting candidate can change on wake. No countdown. |
+| outbound_http_retry_wait | Scheduler chose sleep. `retry_reason` and `delay_ms` describe the scheduled check for `waiting_candidate_ref` (hashed). The candidate can change on wake. No countdown or promised send. |
+
+Only when `overload` or `outage` owns that check does the log include
+`outage_attempts`, `outage_elapsed_ms` (streak age, not request duration),
+`outage_last_failure` and `outage_eligible_at` (ISO time). A finite check
+instead carries `deadline_ms` (availability deadline in Unix milliseconds),
+even when the session also shows a pending outage.
 
 For a Codex HTTP 200, use `error_code` on `outbound_http_terminal` to identify the
 failure class and `body_disposition` to see how far consumption got. Neither

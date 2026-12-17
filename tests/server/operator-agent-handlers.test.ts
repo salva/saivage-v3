@@ -149,11 +149,11 @@ describe('operator Agent exact identity contracts and handlers', () => {
     const root = projectRoot();
     initProjectTree(root);
     populatePlannerConversation(root);
-    const handlers = buildAgentOperatorContractHandlers({ projectRoot: root, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => executingLlmSnapshots(['agent:planner:project'], null, { purpose: 'primary', reason: 'availability', reevaluateAt: timestamp }) });
+    const handlers = buildAgentOperatorContractHandlers({ projectRoot: root, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => executingLlmSnapshots(['agent:planner:project'], null, { purpose: 'primary', reason: 'availability', reevaluateAt: timestamp, outage: null }) });
     const list = await handlers['agents.list']!({} as never);
     const detail = await handlers['agents.detail']!({ params: { id: 'agent:planner:project' } } as never);
     expect(AgentListResponseSchema.parse(list.body).sessions).toContainEqual(expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }));
-    expect(AgentDetailResponseSchema.parse(detail.body)).toEqual({ session: expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }), provider_wait: { purpose: 'primary', reason: 'availability', reevaluate_at: timestamp } });
+    expect(AgentDetailResponseSchema.parse(detail.body)).toEqual({ session: expect.objectContaining({ id: 'agent:planner:project', status: 'active', activity: 'busy' }), provider_wait: { purpose: 'primary', reason: 'availability', reevaluate_at: timestamp, outage: null } });
   });
 
   it.each(variants)('parses correlated success variants for %s', (id, agentName, cardId) => {

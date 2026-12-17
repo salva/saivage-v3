@@ -75,7 +75,8 @@ describe('System participant refresh event boundary', () => {
     const updated = { ...analyst, started_at: '2026-10-01T01:00:00.000Z', status: 'active', activity: 'busy' } as const;
     vi.mocked(getAgentSession).mockResolvedValueOnce({
       session: updated,
-      provider_wait: { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-10-01T01:01:00.000Z' },
+      provider_wait: { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-10-01T01:01:00.000Z',
+        outage: { attempts: 1, elapsed_ms: 0, last_failure: 'server_overloaded', eligible_at: '2026-10-01T01:01:00.000Z' } },
     });
     await openAgents.mock.calls[0][0]({ t: 'invalidate', resource: 'agent-membership', scope: 'global-session', session_id: analyst.id });
     await flushPromises();

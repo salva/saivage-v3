@@ -1,16 +1,23 @@
-import { unwrapFailure, type LlmTransportFailure, type Candidate } from '../contracts/index.js';
+import {
+  llmOutageCause,
+  unwrapFailure,
+  type LlmTransportFailure,
+  type LlmOutageCause,
+} from '../contracts/index.js';
 import type { AvailabilityDecision } from './candidate-availability.js';
 
 interface InvocationFailureContext {
-  candidate: Candidate;
+  now: number;
   recoveryDelayMs: number;
-  overloadDelayMs?: number;
+  modelOutageCount: number | null;
 }
+
+const OUTAGE_DELAYS_MS = [30_000, 60_000, 120_000, 240_000, 300_000];
 
 type InvocationFailureDecision =
   | { kind: 'terminal'; availability?: AvailabilityDecision }
   | { kind: 'retry'; wait: 'rate-limit'; availability: AvailabilityDecision }
-  | { kind: 'retry'; wait: 'overload'; retryDelayMs: number; availability: AvailabilityDecision }
+  | { kind: 'retry'; wait: 'outage'; cause: LlmOutageCause; availability: AvailabilityDecision }
   | { kind: 'retry'; wait: 'standard'; retryDelayMs: number; availability?: AvailabilityDecision };
 
 function assertNever(x: never): never {
@@ -32,34 +39,34 @@ class InvocationRecoveryPolicy {
 
   decideFailure(error: unknown, context: InvocationFailureContext): InvocationFailureDecision {
     const failure = this.classify(error);
+    const { now, modelOutageCount } = context;
+    const cause = llmOutageCause(failure);
+    if (cause && modelOutageCount !== null) {
+      const delay = OUTAGE_DELAYS_MS[Math.min(modelOutageCount, OUTAGE_DELAYS_MS.length - 1)]!;
+      return {
+        kind: 'retry',
+        wait: 'outage',
+        cause,
+        availability: { state: 'COOLING', untilMs: now + delay, reason: cause },
+      };
+    }
 
     switch (failure.kind) {
-      case 'server_overloaded': {
-        const retryDelayMs = context.overloadDelayMs ?? 30_000;
-        return {
-          kind: 'retry',
-          wait: 'overload',
-          retryDelayMs,
-          availability: {
-            state: 'COOLING',
-            untilMs: Date.now() + retryDelayMs,
-            reason: 'server_overloaded',
-          },
-        };
-      }
+      case 'server_overloaded':
+      case 'body_read_error':
+        return { kind: 'terminal' };
       case 'auth_permanent':
         return {
           kind: 'terminal',
           availability: {
             state: 'BLOCKED_UNTIL',
-            untilMs: Date.now() + 3_600_000,
+            untilMs: now + 3_600_000,
             reason: 'auth_permanent',
           },
         };
       case 'capability_mismatch':
         return { kind: 'terminal' };
       case 'rate_limit': {
-        const now = Date.now();
         let untilMs = 0;
         if (typeof failure.retryAfterMs === 'number' && failure.retryAfterMs > 0) {
           untilMs = now + failure.retryAfterMs;
@@ -76,13 +83,14 @@ class InvocationRecoveryPolicy {
       }
       case 'server_transient':
       case 'timeout':
+      case 'unknown':
         return {
           kind: 'retry',
           wait: 'standard',
           retryDelayMs: context.recoveryDelayMs,
           availability: {
             state: 'COOLING',
-            untilMs: Date.now() + Math.max(context.recoveryDelayMs, 5_000),
+            untilMs: now + Math.max(context.recoveryDelayMs, 5_000),
             reason: failure.kind,
           },
         };
@@ -93,21 +101,9 @@ class InvocationRecoveryPolicy {
       case 'local_setup_error':
         return { kind: 'terminal' };
       case 'parse_error':
-      case 'body_read_error':
         return { kind: 'retry', wait: 'standard', retryDelayMs: context.recoveryDelayMs };
       case 'cancelled':
         return { kind: 'terminal' };
-      case 'unknown':
-        return {
-          kind: 'retry',
-          wait: 'standard',
-          retryDelayMs: context.recoveryDelayMs,
-          availability: {
-            state: 'COOLING',
-            untilMs: Date.now() + Math.max(context.recoveryDelayMs, 5_000),
-            reason: 'unknown',
-          },
-        };
       default:
         return assertNever(failure);
     }

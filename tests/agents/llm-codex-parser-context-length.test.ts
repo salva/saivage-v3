@@ -3,6 +3,27 @@ import { handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 
 describe('OpenAI Codex SSE error classification', () => {
+  it('requires an unambiguous owning slot for temporary service without replacing the opened status', () => {
+    for (const event of [
+      { type: 'error', status: 502 },
+      { type: 'error', code: 'SERVICE_UNAVAILABLE' },
+      { type: 'error', error: { response_status: '504', code: 'server_error' } },
+      { type: 'response.failed', http_status: 503, response: { status: 'failed', error: { status: '503' } } },
+      { type: 'response.failed', response: { status: 'failed', error: { type: 'temporarily_unavailable' } } },
+    ]) expect(failureFor(event)).toMatchObject({ kind: 'server_transient', outage: 'temporary_service', status: 200 });
+    for (const event of [
+      { type: 'error', response: { status: 503 } },
+      { type: 'error', status: 503, response: { http_status: 401 } },
+      { type: 'error', error: { response: { status: 503 } } },
+      { type: 'error', status: 503, error: { http_status: 400 } },
+      { type: 'error', status: 503, response_status: 502 },
+      { type: 'error', status: 408, error: { code: 'service_unavailable' } },
+      { type: 'error', status: 503, error: { type: 'error' } },
+      { type: 'response.failed', code: 'service_unavailable' },
+      { type: 'response.failed', response: { status: 503, error: {} } },
+      { type: 'response.failed', status: 503, response: { status: 'failed', response_status: 500, error: {} } },
+    ]) expect(failureFor(event)).not.toHaveProperty('outage');
+  });
   function failureFor(event: Record<string, unknown>, responseStatus = 200) {
     const dataText = JSON.stringify(event);
     try {

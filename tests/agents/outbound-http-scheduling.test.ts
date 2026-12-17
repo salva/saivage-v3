@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvocationService, type InvocationRequest } from '../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
-import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type Candidate } from '../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type Candidate, type ObserveProviderWait } from '../../src/contracts/index.js';
 import { outboundIdentityReference, projectOutboundSource } from '../../src/observability/index.js';
 import { chatSuccess, invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
 import { capturedHttp, assertLifecycles, assertPrivateMetadata } from '../helpers/http-lifecycle.js';
@@ -33,6 +33,48 @@ function invoke(service: InvocationService, value: InvocationRequest, summary = 
 }
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 describe('actual invocation scheduler outbound observations', () => {
+  it.each([10, 30])('keeps rate wait owner and separate pending outage when the first route is due at %i s', async seconds => {
+    jest.useFakeTimers({now: 0});
+    const {service, records} = setup([primary, alternate]);
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', {status: 429, headers: {'retry-after': String(seconds)}}))
+      .mockResolvedValueOnce(new Response('secret-response', {status: 503}))
+      .mockImplementation(async () => chatSuccess('done'));
+    const admission = service.preparePrimaryRequestAdmission(request([primary, alternate]));
+    if (admission.kind !== 'admitted') throw new Error('Expected admission');
+    const waits = jest.fn<ObserveProviderWait>();
+    const pending = service.executeAdmittedWithRecovery(admission, undefined, waits);
+    await jest.advanceTimersByTimeAsync(0);
+    const wait = waits.mock.calls[0]![0]!;
+    expect(Object.isFrozen(wait)).toBe(true);
+    expect(Object.isFrozen(wait.outage)).toBe(true);
+    expect(wait).toEqual({purpose: 'primary', reason: 'rate_limit', reevaluateAt: new Date(seconds * 1000).toISOString(),
+      outage: {attempts: 1, elapsedMs: 0, lastFailure: 'temporary_service', eligibleAt: new Date(30_000).toISOString()}});
+    expect(records.at(-1)).toMatchObject({event: 'outbound_http_retry_wait', retry_reason: 'rate_limit', deadline_ms: 7_200_000,
+      delay_ms: seconds * 1000, attempt_index: 0, request_id: records[0]!.request_id, waiting_candidate_ref: outboundIdentityReference(JSON.stringify(primary))});
+    await jest.advanceTimersByTimeAsync(seconds * 1000);
+    expect((await pending).result).toMatchObject({content: 'done'});
+    expect(fetch.mock.calls[2]![0]).toEqual(fetch.mock.calls[0]![0]);
+    expect(waits.mock.calls.slice(1)).toEqual([[null]]);
+    assertPrivateMetadata(records, ['secret-provider', 'secret-model', 'secret-response']);
+  });
+  it('correlates a changed outage class with its own request and elapsed streak only', async () => {
+    jest.useFakeTimers({now: 0});
+    const {service, records} = setup();
+    jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', {status: 502}))
+      .mockRejectedValueOnce(Object.assign(new Error('secret-native'), {code: 'ECONNRESET'}))
+      .mockImplementation(async () => chatSuccess('done'));
+    const pending = invoke(service, request());
+    await jest.advanceTimersByTimeAsync(90_000);
+    await pending;
+    const terminal = records.filter(record => record.event === 'outbound_http_terminal');
+    expect(records.filter(record => record.event === 'outbound_http_retry_wait')).toMatchObject([
+      {retry_reason: 'outage', request_id: terminal[0]!.request_id, attempt_index: 0, outage_attempts: 1, outage_elapsed_ms: 0, outage_last_failure: 'temporary_service', outage_eligible_at: new Date(30_000).toISOString()},
+      {retry_reason: 'outage', request_id: terminal[1]!.request_id, attempt_index: 1, outage_attempts: 2, outage_elapsed_ms: 30_000, outage_last_failure: 'transient_network', outage_eligible_at: new Date(90_000).toISOString()},
+    ]);
+    assertPrivateMetadata(records, ['secret-native', 'ECONNRESET', 'secret-model', 'secret-provider']);
+  });
   it.each([false, true])('overload waits remain observable before logical completion (ordinary sink throws=%s)', async throwing => {
     jest.useFakeTimers({ now: 0 }); const { service, records } = setup([primary], throwing);
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => fetch.mock.calls.length < 3
@@ -41,6 +83,7 @@ describe('actual invocation scheduler outbound observations', () => {
     for (const [index, delay] of [30000, 60000].entries()) {
       await jest.advanceTimersByTimeAsync(0); expect(settled).toBe(false); expect(fetch).toHaveBeenCalledTimes(index + 1);
       const wait = records.at(-1); expect(wait).toMatchObject({ event: 'outbound_http_retry_wait', retry_reason: 'overload', delay_ms: delay,
+        outage_attempts: index + 1, outage_elapsed_ms: Date.now(), outage_last_failure: 'server_overloaded', outage_eligible_at: new Date(Date.now() + delay).toISOString(),
         attempt_index: index, request_id: records.filter(r => r.event === 'outbound_http_terminal').at(-1)!.request_id,
         waiting_candidate_ref: outboundIdentityReference(JSON.stringify(primary)) });
       await jest.advanceTimersByTimeAsync(delay - 1); expect(fetch).toHaveBeenCalledTimes(index + 1);
@@ -68,11 +111,11 @@ describe('actual invocation scheduler outbound observations', () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => chatSuccess('done'));
     const pending = invoke(svc, request()); await jest.advanceTimersByTimeAsync(0);
     expect(records).toHaveLength(1); expect(records[0]).toMatchObject({ event: 'outbound_http_retry_wait', retry_reason: 'availability', delay_ms: 60000 });
-    expect(records[0]).not.toHaveProperty('request_id'); expect(fetch).not.toHaveBeenCalled();
+    expect(records[0]).not.toHaveProperty('attempt_index'); expect(records[0]).not.toHaveProperty('request_id'); expect(fetch).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(59999); expect(fetch).not.toHaveBeenCalled(); await jest.advanceTimersByTimeAsync(1);
     expect((await pending).result).toMatchObject({ content: 'done' }); assertLifecycles(records, 1);
   });
-  it.each([429, 503])('HTTP %s finite recovery reports the actual wait and four attempts', async status => {
+  it.each([429, 500])('HTTP %s finite recovery reports the actual wait and four attempts', async status => {
     jest.useFakeTimers({ now: 0 }); const { service, records } = setup();
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status, headers: { 'retry-after': '2' } }));
     const pending = invoke(service, request()).catch(e => e); await jest.advanceTimersByTimeAsync(0);
@@ -106,7 +149,7 @@ describe('actual invocation scheduler outbound observations', () => {
   });
   it('internal summary finite retry stays fixed-candidate and retains original source on wait and both dispatches', async () => {
     jest.useFakeTimers({ now: 0 }); const { service, records } = setup();
-    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 503 })).mockImplementation(async () => chatSuccess('summary'));
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 500 })).mockImplementation(async () => chatSuccess('summary'));
     const internal = `internal:compaction-summary:${'b'.repeat(64)}`;
     const pending = invoke(service, { ...request(), sessionId: internal }, true);
     await jest.advanceTimersByTimeAsync(0);

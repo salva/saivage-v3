@@ -1535,7 +1535,7 @@ describe('failed diagnostics through real invocation owners', () => {
           undefined,
           () => {},
         );
-        if (transient) await jest.advanceTimersByTimeAsync(60_000);
+        if (transient) await jest.advanceTimersByTimeAsync(30_000);
         await expect(pending).resolves.toMatchObject({
           type: 'blocked',
           result: { kind: 'content-policy-refusal' },

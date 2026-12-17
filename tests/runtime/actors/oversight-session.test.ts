@@ -515,7 +515,7 @@ describe('OversightSession owned check settlement', () => {
     let check!: OversightSession;
     const snapshots: Array<ReturnType<OversightSession['executingLlmSnapshot']>> = [];
     const changed = jest.fn(() => snapshots.push(check.executingLlmSnapshot()));
-    const wait = { purpose: 'primary', reason: 'standard', reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
+    const wait = { purpose: 'primary', reason: 'standard', outage: null, reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
     const provider: LLMProviderPort = {
       ...scriptedAdmissionProvider(async () => finalMessage()),
       async executeAdmittedWithRecovery(_admitted, _signal, observeWait) {

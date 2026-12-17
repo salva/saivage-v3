@@ -42,7 +42,7 @@ describe('InvocationService internal-summary recovery', () => {
     await jest.advanceTimersByTimeAsync(0);
     if (site === 'wait') {
       expect(jest.getTimerCount()).toBe(1);
-      expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', reevaluateAt: new Date(60_000).toISOString() }]]);
+      expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', outage: null, reevaluateAt: new Date(60_000).toISOString() }]]);
       controller.abort(reason);
     }
     const failure = await pending;
@@ -93,7 +93,7 @@ describe('InvocationService internal-summary recovery', () => {
       : providerFailure(new LlmRequestError({ kind: outcome === 'auth' ? 'auth_permanent' : 'provider_protocol_error', provider: CANDIDATE.provider, status: 200, message: 'terminal' }));
     const service = scriptedService([...Array.from({ length: 65 }, overload), final]);
     const pending = service.executeSummaryWithRecovery(admitted(service)).catch(error => error);
-    await jest.advanceTimersByTimeAsync(930_000 + 60 * 600_000);
+    await jest.advanceTimersByTimeAsync(450_000 + 61 * 300_000);
     const settled = await pending;
     expect(settled.provider_exchanges).toHaveLength(66);
     expect(settled.provider_exchanges.map((attempt: ProviderExchangeAttempt) => attempt.attempt_index)).toEqual(Array.from({ length: 66 }, (_, index) => index));

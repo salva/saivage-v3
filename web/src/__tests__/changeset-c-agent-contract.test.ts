@@ -43,12 +43,18 @@ describe('changeset C browser contracts', () => {
   });
   it('requires an exact nullable wait on detail only', () => {
     const AgentDetailResponseSchema = operatorApiContracts['agents.detail'].success;
-    const wait = { purpose: 'primary', reason: 'overload', reevaluate_at: '2026-07-24T00:01:00.000Z' };
+    const reevaluate_at = '2026-07-24T00:01:00.000Z';
+    const wait = { purpose: 'primary', reason: 'overload', reevaluate_at,
+      outage: { attempts: 1, elapsed_ms: 0, last_failure: 'server_overloaded', eligible_at: reevaluate_at } };
     expect(AgentDetailResponseSchema.safeParse({ session }).success).toBe(false);
     expect(AgentDetailResponseSchema.safeParse({ session, provider_wait: null }).success).toBe(true);
     expect(AgentDetailResponseSchema.safeParse({ session, provider_wait: wait }).success).toBe(true);
     expect(AgentSessionSummarySchema.safeParse({ ...session, provider_wait: wait }).success).toBe(false);
     for (const provider_wait of [
+      { purpose: 'primary', reason: 'standard', reevaluate_at },
+      { ...wait, reason: 'outage' },
+      { ...wait, outage: null },
+      { ...wait, outage: { ...wait.outage, endpoint: 'synthetic' } },
       { ...wait, reason: 'arbitrary upstream message' },
       { ...wait, reevaluate_at: 'soon' },
       { ...wait, endpoint: 'synthetic' },

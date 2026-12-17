@@ -95,7 +95,7 @@ describe('request-local inactivity scope', () => {
     const remove = jest.spyOn(owner.signal, 'removeEventListener');
     const failure = new TypeError('independent failure');
     const mapped = new Error('mapped dispatch failure');
-    const map = jest.fn((_error: unknown) => mapped);
+    const map = jest.fn((_error: unknown, _site: 'fetch' | 'read') => mapped);
     let effective!: AbortSignal;
     let activity: (() => void) | undefined;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -112,7 +112,7 @@ describe('request-local inactivity scope', () => {
     else await expect(pending).rejects.toBe(outcome === 'fetch failure' ? mapped : failure);
     if (outcome === 'fetch failure') {
       expect(map).toHaveBeenCalledTimes(1);
-      expect(map).toHaveBeenCalledWith(failure);
+      expect(map).toHaveBeenCalledWith(failure, 'fetch');
     } else expect(map).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledTimes(1);
     activity?.();
@@ -174,7 +174,7 @@ describe('request-local inactivity scope', () => {
     }));
     const mapped = new Error('mapped dispatch failure');
     const events: OutboundHttpEvent[] = [];
-    const map = jest.fn((_error: unknown) => {
+    const map = jest.fn((_error: unknown, _site: 'fetch' | 'read') => {
       expect(events.at(-1)).toMatchObject({ event: 'outbound_http_terminal', outcome: 'failed', error_code: 'network' });
       return mapped;
     });
@@ -193,7 +193,7 @@ describe('request-local inactivity scope', () => {
       jest.mocked(fetch).mockImplementation(async () => { otherOwner.abort(reason); throw unrelated; });
       await expect(consumeProviderRequest('https://test.invalid', {}, otherOwner.signal, async () => '', observation, map)).rejects.toBe(mapped);
       expect(map).toHaveBeenCalledTimes(1);
-      expect(map).toHaveBeenCalledWith(unrelated);
+      expect(map).toHaveBeenCalledWith(unrelated, 'fetch');
       expect(jest.getTimerCount()).toBe(0);
     } finally {
       owner.abort(new Error('test cleanup'));

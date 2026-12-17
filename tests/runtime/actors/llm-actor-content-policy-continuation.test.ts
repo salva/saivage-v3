@@ -456,7 +456,7 @@ describe('content-policy successful pin continuation ownership', () => {
     const read = jest.spyOn(store, 'readRecordCurrent');
     f.availability.markFailed(SECOND, { state: 'BLOCKED_UNTIL', untilMs: Date.now() + 7_200_000, reason: 'rate_limit' });
     const first = f.actor.turn(f.input, undefined, f.handoff, supplier);
-    await jest.advanceTimersByTimeAsync(2_130_000);
+    await jest.advanceTimersByTimeAsync(1_350_000);
     const outcome = await first;
     if (outcome.type !== 'tool_call') throw new Error('Expected probe call.');
     expect(f.pinned).toHaveBeenCalledTimes(1);
@@ -471,7 +471,7 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(f.projection.mock.calls[0]![3].map(attempt => attempt.attempt_index)).toEqual(Array.from({ length: 9 }, (_, i) => i));
     const execute = jest.fn(() => executedNoneSettlement(toolSucceeded({ once: true })));
     const continuation = f.actor.appendToolResult(outcome.toolCallId, execute());
-    await jest.advanceTimersByTimeAsync(930_000);
+    await jest.advanceTimersByTimeAsync(750_000);
     await expect(continuation).resolves.toMatchObject({ outcome: { type: 'result' } });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(f.rows().filter(row => row.kind === 'tool_call')).toHaveLength(1);
@@ -499,7 +499,7 @@ describe('content-policy successful pin continuation ownership', () => {
     const overload = () => new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 });
     const f = fixture([() => refusal(), ...Array.from({ length: 5 }, () => overload), () => refusal('second refusal')]);
     const pending = f.actor.turn(f.input, undefined, f.handoff);
-    await jest.advanceTimersByTimeAsync(930_000);
+    await jest.advanceTimersByTimeAsync(750_000);
     await expect(pending).resolves.toMatchObject({ type: 'blocked' });
     expect(f.fetch).toHaveBeenCalledTimes(7);
     expect(f.admission).toHaveBeenCalledTimes(1);

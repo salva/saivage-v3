@@ -23,8 +23,9 @@ describe('changeset C contracts', () => {
     activity: 'busy',
   };
   it('keeps wait required and detail-only, rejecting unsafe or impossible observations', () => {
-    const primary = { purpose: 'primary', reason: 'standard', reevaluate_at: summary.started_at };
-    const internal = { ...primary, purpose: 'internal-summary', reason: 'overload' };
+    const primary = { purpose: 'primary', reason: 'standard', reevaluate_at: summary.started_at, outage: null };
+    const outage = { attempts: 1, elapsed_ms: 0, last_failure: 'server_overloaded', eligible_at: summary.started_at };
+    const internal = { ...primary, purpose: 'internal-summary', reason: 'overload', outage };
     const fold = { strategy: 'preventive', started_at: summary.started_at, folds_done: 2, fold_in_flight: true };
     const idle = { ...summary, status: 'inactive', activity: 'idle' };
     for (const [session, provider_wait] of [[idle, null], [summary, primary], [{ ...summary, compaction: fold }, internal]]) {
@@ -41,6 +42,27 @@ describe('changeset C contracts', () => {
       { session: summary, provider_wait: { ...primary, purpose: 'transport-attempt' } },
       { session: summary, provider_wait: { ...primary, reevaluate_at: 'not a datetime' } },
     ]) expect(AgentDetailResponseSchema.safeParse(invalid).success).toBe(false);
+  });
+  it('distinguishes outage-owned sleeps from earlier checks and rejects inconsistent streaks', () => {
+    const later = '2026-07-24T00:02:00.000Z';
+    const outage = { attempts: 3, elapsed_ms: 90000, last_failure: 'body_read_error', eligible_at: later };
+    const wait = { purpose: 'primary', reason: 'outage', reevaluate_at: later, outage };
+    const earlier = { ...wait, reason: 'rate_limit', reevaluate_at: summary.started_at };
+    for (const provider_wait of [wait, earlier]) {
+      expect(AgentDetailResponseSchema.parse({ session: summary, provider_wait }).provider_wait).toEqual(provider_wait);
+    }
+    for (const provider_wait of [
+      { purpose: 'primary', reason: 'standard', reevaluate_at: later },
+      { ...wait, outage: null },
+      { ...wait, reason: 'overload' },
+      { ...wait, reevaluate_at: summary.started_at },
+      { ...earlier, reevaluate_at: later, outage: { ...outage, eligible_at: summary.started_at } },
+      ...[
+        { attempts: 0 }, { attempts: 1.5 }, { elapsed_ms: -1 }, { elapsed_ms: 0.5 },
+        { last_failure: 'server_overloaded' }, { last_failure: 'unknown' },
+        { eligible_at: undefined }, { eligible_at: 'later' }, { code: 'private' },
+      ].map((fields) => ({ ...wait, outage: { ...outage, ...fields } })),
+    ]) expect(AgentDetailResponseSchema.safeParse({ session: summary, provider_wait }).success).toBe(false);
   });
   it('has singular strict live summaries and transcript cursors', () => {
     expect(AgentSessionSummarySchema.parse(summary)).toEqual(summary);

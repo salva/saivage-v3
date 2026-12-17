@@ -189,14 +189,19 @@ describe('executeInternalSummaryTurn byte reuse', () => {
           projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
         },
       }).catch((error: unknown) => error);
-      await jest.advanceTimersByTimeAsync(independent ? 0 : 240_000);
+      await jest.advanceTimersByTimeAsync(independent ? 0 : 210_000);
+      const interruption = new Error('cancel fourth outage wait');
+      if (!independent) {
+        expect(project).not.toHaveBeenCalled();
+        controller.abort(interruption);
+      }
       const final = await settled;
       const count = independent ? 1 : 4;
       const message = independent ? reason.message : 'OpenAI Codex response body read interrupted.';
-      expect(final).toBeInstanceOf(ProviderTurnFailure);
-      expect(final).toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: independent
-        ? { kind: 'cancelled', reason: 'abort' }
-        : { kind: 'body_read_error', status: 200, message } } });
+      if (independent) {
+        expect(final).toBeInstanceOf(ProviderTurnFailure);
+        expect(final).toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'cancelled', reason: 'abort' } } });
+      } else expect(final).toBe(interruption);
       expect(fetch).toHaveBeenCalledTimes(count);
       expect(project).toHaveBeenCalledTimes(1);
       expect(project.mock.calls[0]![3]).toHaveLength(count);
@@ -219,10 +224,10 @@ describe('executeInternalSummaryTurn byte reuse', () => {
         })),
       );
       expect(http.records.filter(record => record.event === 'outbound_http_retry_wait')).toMatchObject(
-        independent ? [] : Array.from({ length: 3 }, () => ({ retry_reason: 'standard', delay_ms: 60_000 })),
+        independent ? [] : [30_000, 60_000, 120_000, 240_000].map(delay_ms => ({ retry_reason: 'outage', delay_ms })),
       );
-      expect(controller.signal.aborted).toBe(false);
-      expect(markFailed).not.toHaveBeenCalled();
+      expect(controller.signal.aborted).toBe(!independent);
+      expect(markFailed).toHaveBeenCalledTimes(independent ? 0 : 4);
       expect(jest.getTimerCount()).toBe(0);
     },
   );
@@ -252,7 +257,7 @@ describe('executeInternalSummaryTurn byte reuse', () => {
     await jest.advanceTimersByTimeAsync(0);
     await waitEntered;
     expect(jest.getTimerCount()).toBe(1);
-    expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', reevaluateAt: new Date(60_000).toISOString() }]]);
+    expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', outage: null, reevaluateAt: new Date(60_000).toISOString() }]]);
     expect(project).not.toHaveBeenCalled();
     controller.abort(reason);
     expect(await pending).toBe(reason);

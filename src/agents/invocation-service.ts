@@ -13,6 +13,7 @@ import {
   internalCompactionSummarySessionId,
   throwIfPublicationOutcomeUnknown,
   LlmRequestError,
+  LLM_OUTAGE_CAUSES,
   AdmittedProviderTurnFailure,
   AdmittedRecoveryIntegrityError,
   AdmissionIntegrityError,
@@ -73,7 +74,7 @@ const MAX_INVOCATION_RECOVERY_RETRIES = 3;
 const LLM_UNAVAILABILITY_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const WAITABLE_UNAVAILABILITY_REASONS = new Set([
   'server_transient',
-  'server_overloaded',
+  ...LLM_OUTAGE_CAUSES,
   'timeout',
   'rate_limit',
   'unknown',
@@ -361,7 +362,7 @@ export class InvocationService {
       records.push({
         identity: verdict.candidate,
         routeIndex,
-        state: { kind: 'untried', attempts: 0, finiteFailures: 0, overloadDelayMs: 30_000 },
+        state: { kind: 'untried', attempts: 0, finiteFailures: 0 },
       });
       plans.set(routeIndex, verdict.plan);
     }
@@ -513,7 +514,7 @@ export class InvocationService {
         {
           identity: preflight.candidate,
           routeIndex: 0,
-          state: { kind: 'untried', attempts: 0, finiteFailures: 0, overloadDelayMs: 30_000 },
+          state: { kind: 'untried', attempts: 0, finiteFailures: 0 },
         },
       ],
       plans: new Map([[0, preflight.plan]]),
@@ -621,7 +622,8 @@ export class InvocationService {
     try {
       for (;;) {
         throwIfAborted(signal);
-        this.refreshRecordStates(run.records, run.deadlineMs, run.mode);
+        const now = Date.now();
+        this.refreshRecordStates(run.records, run.deadlineMs, run.mode, now);
         let record: MutableAdmittedRecord;
         if (run.mandatoryFirst) {
           const mandatory = run.records.find((entry) =>
@@ -634,23 +636,59 @@ export class InvocationService {
           run.mandatoryFirst = null;
           record = mandatory;
         } else {
-          const next = this.nextCandidateState(run.records, run.deadlineMs, run.mode);
-          if (next.kind === 'timeout') {
-            const message = `No LLM candidate became available for agent '${run.bindings.agentName}' within ${LLM_UNAVAILABILITY_TIMEOUT_MS}ms.`;
+          const next = this.nextCandidateState(run.records, run.deadlineMs, run.mode, now);
+          if (next.kind === 'timeout' || next.kind === 'none') {
+            const exhausted = run.lastFailure !== null;
+            const reason =
+              next.kind === 'timeout'
+                ? 'finite availability deadline reached'
+                : 'no remaining eligible route or finite retry budget';
+            const elapsed = Math.max(0, now - (run.deadlineMs - LLM_UNAVAILABILITY_TIMEOUT_MS));
+            const lastKind =
+              run.lastFailure instanceof LlmRequestError ? run.lastFailure.failure.kind : 'unknown';
+            const message = exhausted
+              ? `Provider recovery exhausted: ${reason}; model attempts: ${run.settled.length}; elapsed: ${elapsed} ms; last failure: ${lastKind}.`
+              : next.kind === 'timeout'
+                ? `No LLM candidate became available for agent '${run.bindings.agentName}' within ${LLM_UNAVAILABILITY_TIMEOUT_MS}ms.`
+                : `No healthy candidates available for agent '${run.bindings.agentName}'.`;
             throw new ProviderTurnFailure({
               failure_phase: run.settled.length > 0 ? 'provider_attempt' : 'pre_provider',
               provider_exchanges: run.settled,
               originalFailure: run.lastFailure ?? new Error(message),
               message,
+              exhausted,
               candidate: null,
             });
           }
           if (next.kind === 'wait') {
             throwIfAborted(signal);
+            if (next.waitMs <= 0) continue;
             const waiting = next.record;
-            const state = waiting?.state;
-            const plan = waiting ? run.plans.get(waiting.routeIndex) : undefined;
-            const reason = state?.kind === 'retry_waiting' ? state.wait : 'availability';
+            const state = waiting.state;
+            const plan = run.plans.get(waiting.routeIndex);
+            const outageState = next.outage;
+            const outage = outageState
+              ? Object.freeze({
+                  attempts: outageState.outage.count,
+                  elapsedMs: Math.max(0, now - outageState.outage.startedMs),
+                  lastFailure: outageState.outage.cause,
+                  eligibleAt: new Date(outageState.untilMs).toISOString(),
+                })
+              : null;
+            const reason =
+              state.kind !== 'retry_waiting'
+                ? 'availability'
+                : state.wait !== 'outage'
+                  ? state.wait
+                  : state.outage.cause === 'server_overloaded'
+                    ? 'overload'
+                    : 'outage';
+            const snapshot: ProviderWait = Object.freeze({
+              purpose: run.purpose,
+              reason,
+              reevaluateAt: new Date(now + next.waitMs).toISOString(),
+              outage,
+            });
             emitOutboundHttp(this.outboundHttp, {
               ...projectOutboundSource(run.bindings.sourceSessionId, run.bindings.inputId),
               invocation_session: outboundSessionReference(run.bindings.sessionId),
@@ -665,33 +703,23 @@ export class InvocationService {
                     : 'provider.chat',
               method: 'POST',
               event: 'outbound_http_retry_wait',
-              request_id: waiting?.lastHttpRequestId,
-              attempt_index:
-                waiting?.lastHttpAttemptIndex ?? run.diagnosticOffset + run.settled.length,
+              request_id: reason === 'availability' ? undefined : waiting.lastHttpRequestId,
+              attempt_index: reason === 'availability' ? undefined : waiting.lastHttpAttemptIndex,
               retry_reason: reason,
               delay_ms: next.waitMs,
-              ...(state?.kind === 'retry_waiting' && state.wait === 'overload'
-                ? {}
-                : { deadline_ms: run.deadlineMs }),
-              // This is the selected wait owner, not a promise of the next dispatch:
-              // the existing scheduler recomputes route eligibility after waking.
-              ...(waiting
+              ...(outage && (reason === 'outage' || reason === 'overload')
                 ? {
-                    waiting_candidate_ref: outboundIdentityReference(
-                      JSON.stringify(waiting.identity),
-                    ),
+                    outage_attempts: outage.attempts,
+                    outage_elapsed_ms: outage.elapsedMs,
+                    outage_last_failure: outage.lastFailure,
+                    outage_eligible_at: outage.eligibleAt,
                   }
-                : {}),
+                : { deadline_ms: run.deadlineMs }),
+              waiting_candidate_ref: outboundIdentityReference(JSON.stringify(waiting.identity)),
             });
-            const observeWait = next.waitMs > 0 ? run.observeWait : undefined;
+            const observeWait = run.observeWait;
             const sleeping = delayWithAbort(next.waitMs, signal);
-            observeWait?.(
-              Object.freeze({
-                purpose: run.purpose,
-                reason,
-                reevaluateAt: new Date(Date.now() + next.waitMs).toISOString(),
-              }),
-            );
+            observeWait?.(snapshot);
             try {
               await sleeping;
             } catch (error) {
@@ -702,21 +730,10 @@ export class InvocationService {
             observeWait?.(null);
             continue;
           }
-          if (next.kind === 'none') {
-            const originalFailure =
-              run.lastFailure ??
-              new Error(`No healthy candidates available for agent '${run.bindings.agentName}'.`);
-            throw new ProviderTurnFailure({
-              failure_phase: run.settled.length > 0 ? 'provider_attempt' : 'pre_provider',
-              provider_exchanges: run.settled,
-              originalFailure,
-              candidate: null,
-            });
-          }
           record = next.record;
           if (
             run.mode === 'ordinary' &&
-            !isLocalOverload(record.state) &&
+            !isLocalOutage(record.state) &&
             !this.candidateAvailability.isAvailable(record.identity)
           ) {
             const entry = this.candidateAvailability.getEntry(record.identity);
@@ -730,7 +747,6 @@ export class InvocationService {
               record.state = {
                 kind: 'temporarily_unavailable',
                 finiteFailures: record.state.finiteFailures,
-                overloadDelayMs: record.state.overloadDelayMs,
                 attempts,
                 untilMs: entry.untilMs,
                 reason: entry.reason,
@@ -739,7 +755,6 @@ export class InvocationService {
               record.state = {
                 kind: 'exhausted',
                 finiteFailures: record.state.finiteFailures,
-                overloadDelayMs: record.state.overloadDelayMs,
                 attempts,
                 lastFailure: lastFailureOf(record.state),
               };
@@ -752,8 +767,11 @@ export class InvocationService {
           throw new AdmittedRecoveryIntegrityError(
             `No admitted plan is retained for route index ${record.routeIndex}.`,
           );
+        record.lastHttpRequestId = undefined;
+        record.lastHttpAttemptIndex = undefined;
+        let result: ProviderTurnCompletion;
         try {
-          const result = await this.executeAdmittedPlan(
+          result = await this.executeAdmittedPlan(
             plan,
             { ...run.execution.options, signal },
             run.execution.capabilityRequest,
@@ -769,24 +787,25 @@ export class InvocationService {
               record.lastHttpAttemptIndex = run.diagnosticOffset + run.settled.length;
             },
           );
-          run.settled.push(
-            ...indexProviderExchangeAttempts(
-              run.bindings.inputId,
-              run.settled.length,
-              result.provider_exchanges,
-            ),
-          );
-          if (!signal?.aborted) this.candidateAvailability.markSucceeded(record.identity);
-          return {
-            result: result.result,
-            provider_exchanges: run.settled,
-            chatFinishControl: result.chatFinishControl,
-            provider_private_context: result.provider_private_context,
-          };
         } catch (err) {
           const outcome = this.handleAdmittedAttemptFailure(run, record, err);
           if (outcome !== null) throw outcome;
+          continue;
         }
+        run.settled.push(
+          ...indexProviderExchangeAttempts(
+            run.bindings.inputId,
+            run.settled.length,
+            result.provider_exchanges,
+          ),
+        );
+        if (!signal?.aborted) this.candidateAvailability.markSucceeded(record.identity);
+        return {
+          result: result.result,
+          provider_exchanges: run.settled,
+          chatFinishControl: result.chatFinishControl,
+          provider_private_context: result.provider_private_context,
+        };
       }
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
@@ -811,8 +830,13 @@ export class InvocationService {
     if (err instanceof CandidateRequestPlanIntegrityError || err instanceof AdmissionIntegrityError)
       return err;
     const originalFailure = err instanceof ProviderTurnFailure ? err.originalFailure : err;
-    if (err instanceof ProviderTurnFailure && err.failure_phase === 'provider_attempt') {
-      if (err.provider_exchanges.length === 0)
+    const modelAttempt =
+      err instanceof ProviderTurnFailure && err.failure_phase === 'provider_attempt';
+    if (modelAttempt) {
+      if (
+        err.provider_exchanges.length === 0 ||
+        err.provider_exchanges.some((attempt) => attempt.status !== 'error')
+      )
         return new Error(
           `Provider attempt for input '${run.bindings.inputId}' settled without a provider_exchange envelope.`,
         );
@@ -824,10 +848,15 @@ export class InvocationService {
         ),
       );
     }
-    // Once aborted, retain the actual failure and all settled evidence, without
-    // handing a distinct failure to recovery (which could substitute cancellation).
-    if (signal?.aborted) {
-      if (run.settled.length === 0) return err;
+    // Neither a recorder rejection nor a prior settled exchange grants retry authority.
+    // On abort keep a distinct racing failure instead of substituting cancellation.
+    const setupFailure =
+      originalFailure instanceof LlmRequestError &&
+      ['local_setup_error', 'auth_permanent', 'server_transient', 'rate_limit'].includes(
+        originalFailure.failure.kind,
+      );
+    if (signal?.aborted || (!modelAttempt && !setupFailure)) {
+      if (run.settled.length === 0) throw err;
       return new ProviderTurnFailure({
         failure_phase: 'provider_attempt',
         provider_exchanges: run.settled,
@@ -836,26 +865,21 @@ export class InvocationService {
       });
     }
     const attempts = attemptsOf(record.state) + 1;
+    const previous = isLocalOutage(record.state) ? record.state.outage : null;
+    const now = Date.now();
     const decision = defaultInvocationRecoveryPolicy.decideFailure(originalFailure, {
-      candidate: record.identity,
+      now,
       recoveryDelayMs: this.recoveryDelayMs,
-      overloadDelayMs: record.state.overloadDelayMs,
+      modelOutageCount: modelAttempt ? (previous?.count ?? 0) : null,
     });
-    if (
-      decision.availability &&
-      (run.mode === 'ordinary' || (decision.kind === 'retry' && decision.wait === 'overload'))
-    ) {
+    const outage = decision.kind === 'retry' && decision.wait === 'outage';
+    const repeatPin = outage && decision.cause === 'server_overloaded';
+    if (decision.availability && (run.mode === 'ordinary' || repeatPin))
       this.candidateAvailability.markFailed(record.identity, decision.availability);
-    }
-    const overloaded = decision.kind === 'retry' && decision.wait === 'overload';
-    const finiteFailures = record.state.finiteFailures + (overloaded ? 0 : 1);
-    const overloadDelayMs = overloaded
-      ? Math.min(600_000, record.state.overloadDelayMs * 2)
-      : 30_000;
-    const accounting = { attempts, finiteFailures, overloadDelayMs };
+    const finiteFailures = record.state.finiteFailures + (outage ? 0 : 1);
+    const accounting = { attempts, finiteFailures };
     const contextExhausted =
-      err instanceof ProviderTurnFailure &&
-      err.failure_phase === 'provider_attempt' &&
+      modelAttempt &&
       originalFailure instanceof LlmRequestError &&
       originalFailure.failure.kind === 'input_context_exhausted';
     if (contextExhausted && !run.recoveryMode && run.mode === 'ordinary') {
@@ -886,7 +910,7 @@ export class InvocationService {
         }),
       );
     }
-    if (decision.kind === 'terminal' || (run.mode === 'pinned' && !overloaded)) {
+    if (decision.kind === 'terminal' || (run.mode === 'pinned' && !repeatPin)) {
       if (contextExhausted && run.recoveryMode) {
         const failure = originalFailure as LlmRequestError;
         return new ProviderTurnFailure({
@@ -907,25 +931,30 @@ export class InvocationService {
       });
     }
     run.lastFailure = originalFailure;
-    const hasBudget = overloaded || finiteFailures < 1 + this.maxRecoveryRetries;
-    if (!hasBudget) {
-      record.state = { kind: 'exhausted', ...accounting, lastFailure: originalFailure };
-      return null;
-    }
-    if (decision.wait === 'rate-limit') {
+    if (outage) {
       record.state = {
         kind: 'retry_waiting',
-        wait: 'rate_limit',
+        wait: 'outage',
         ...accounting,
         untilMs: decision.availability.untilMs,
         lastFailure: originalFailure,
+        outage: Object.freeze({
+          count: (previous?.count ?? 0) + 1,
+          startedMs: previous?.startedMs ?? now,
+          cause: decision.cause,
+        }),
       };
+    } else if (finiteFailures >= 1 + this.maxRecoveryRetries) {
+      record.state = { kind: 'exhausted', ...accounting, lastFailure: originalFailure };
     } else {
       record.state = {
         kind: 'retry_waiting',
-        wait: decision.wait === 'overload' ? 'overload' : 'standard',
         ...accounting,
-        untilMs: Date.now() + decision.retryDelayMs,
+        wait: decision.wait === 'rate-limit' ? 'rate_limit' : 'standard',
+        untilMs:
+          decision.wait === 'rate-limit'
+            ? decision.availability.untilMs
+            : now + decision.retryDelayMs,
         lastFailure: originalFailure,
       };
     }
@@ -936,62 +965,54 @@ export class InvocationService {
     records: MutableAdmittedRecord[],
     deadlineMs: number,
     mode: 'ordinary' | 'pinned',
+    now: number,
   ):
     | { kind: 'attempt'; record: MutableAdmittedRecord }
-    | { kind: 'wait'; waitMs: number; record?: MutableAdmittedRecord }
+    | { kind: 'wait'; waitMs: number; record: MutableAdmittedRecord; outage?: OutageState }
     | { kind: 'timeout' }
     | { kind: 'none' } {
-    const now = Date.now();
     if (mode === 'pinned') {
       const record = records[0]!;
-      if (record.state.kind === 'retry_waiting')
-        return { kind: 'wait', waitMs: Math.max(0, record.state.untilMs - now), record };
+      if (isLocalOutage(record.state) && record.state.kind === 'retry_waiting')
+        return { kind: 'wait', waitMs: record.state.untilMs - now, record, outage: record.state };
       return { kind: 'attempt', record };
     }
-    const overloads = records.filter((record) => isLocalOverload(record.state));
-    if (overloads.length > 0) {
-      const finiteReady = records.find(
-        (record) =>
-          !isLocalOverload(record.state) &&
-          (record.state.kind === 'untried' || record.state.kind === 'retry_ready') &&
-          this.candidateAvailability.isAvailable(record.identity),
-      );
-      if (finiteReady) return { kind: 'attempt', record: finiteReady };
-      const overloadReady = overloads
-        .filter((record) => record.state.kind === 'retry_ready')
-        .sort(
-          (a, b) => retryDueTime(a.state) - retryDueTime(b.state) || a.routeIndex - b.routeIndex,
-        );
-      if (overloadReady[0]) return { kind: 'attempt', record: overloadReady[0] };
-      const dueTimes: number[] = overloads.map((record) => retryDueTime(record.state));
+    // Records are in route order, so equal due times keep the first owner.
+    let earliest: { record: MutableAdmittedRecord; state: OutageState } | undefined;
+    for (const record of records) {
+      const state = record.state;
+      if (isLocalOutage(state) && (!earliest || state.untilMs < earliest.state.untilMs))
+        earliest = { record, state };
+    }
+    if (earliest) {
+      let owner = earliest.record;
+      let due = earliest.state.untilMs;
       for (const record of records) {
-        if (isLocalOverload(record.state) || record.state.kind === 'exhausted') continue;
-        if (
-          record.state.kind === 'retry_waiting' ||
-          record.state.kind === 'temporarily_unavailable'
-        ) {
-          dueTimes.push(Math.min(record.state.untilMs, deadlineMs));
-        } else if (record.state.kind === 'untried' || record.state.kind === 'retry_ready') {
+        const state = record.state;
+        if (isLocalOutage(state) || state.kind === 'exhausted' || state.kind === 'context_failed')
+          continue;
+        let until: number;
+        if (state.kind === 'untried' || state.kind === 'retry_ready') {
+          if (this.candidateAvailability.isAvailable(record.identity))
+            return { kind: 'attempt', record };
           const entry = this.candidateAvailability.getEntry(record.identity);
           if (
-            entry?.reason &&
-            WAITABLE_UNAVAILABILITY_REASONS.has(entry.reason) &&
-            now < deadlineMs
+            !entry?.reason ||
+            !WAITABLE_UNAVAILABILITY_REASONS.has(entry.reason) ||
+            now >= deadlineMs
           )
-            dueTimes.push(Math.min(entry.untilMs, deadlineMs));
+            continue;
+          until = entry.untilMs;
+        } else until = state.untilMs;
+        const check = Math.min(until, deadlineMs);
+        if (check < due || (check === due && record.routeIndex < owner.routeIndex)) {
+          owner = record;
+          due = check;
         }
       }
-      const due = Math.min(...dueTimes);
-      return {
-        kind: 'wait',
-        waitMs: Math.max(0, due - now),
-        record: records.find(
-          (record) =>
-            (record.state.kind === 'retry_waiting' ||
-              record.state.kind === 'temporarily_unavailable') &&
-            record.state.untilMs === due,
-        ),
-      };
+      if (earliest.state.kind === 'retry_ready')
+        return { kind: 'attempt', record: earliest.record };
+      return { kind: 'wait', waitMs: due - now, record: owner, outage: earliest.state };
     }
     const untried = records.find(
       (record) =>
@@ -1013,23 +1034,14 @@ export class InvocationService {
       (record) => record.state.kind === 'retry_ready' && record.state.wait === 'rate_limit',
     );
     if (rateReady) return { kind: 'attempt', record: rateReady };
-    const rateWaiting = records
-      .map((record) =>
-        record.state.kind === 'retry_waiting' && record.state.wait === 'rate_limit'
-          ? record.state.untilMs
-          : undefined,
-      )
-      .filter((untilMs): untilMs is number => untilMs !== undefined)
-      .sort((a, b) => a - b)[0];
-    if (rateWaiting !== undefined)
-      return waitUntil(
-        rateWaiting,
-        now,
-        deadlineMs,
-        records.find(
-          (record) => record.state.kind === 'retry_waiting' && record.state.untilMs === rateWaiting,
-        ),
-      );
+    let rateWaiting: { record: MutableAdmittedRecord; due: number } | undefined;
+    for (const record of records) {
+      const state = record.state;
+      if (state.kind !== 'retry_waiting' || state.wait !== 'rate_limit') continue;
+      const due = Math.min(state.untilMs, deadlineMs);
+      if (!rateWaiting || due < rateWaiting.due) rateWaiting = { record, due };
+    }
+    if (rateWaiting) return waitUntil(rateWaiting.due, now, deadlineMs, rateWaiting.record);
     for (const record of records) {
       if (record.state.kind === 'exhausted') continue;
       const entry = this.candidateAvailability.getEntry(record.identity);
@@ -1044,8 +1056,8 @@ export class InvocationService {
     records: MutableAdmittedRecord[],
     deadlineMs: number,
     mode: 'ordinary' | 'pinned',
+    now: number,
   ): void {
-    const now = Date.now();
     for (const record of records) {
       if (mode === 'ordinary' && record.state.kind === 'untried') {
         const entry = this.candidateAvailability.getEntry(record.identity);
@@ -1066,7 +1078,7 @@ export class InvocationService {
       const state = record.state;
       if (
         now >= deadlineMs &&
-        !isLocalOverload(state) &&
+        !isLocalOutage(state) &&
         (state.kind === 'retry_waiting' ||
           state.kind === 'retry_ready' ||
           state.kind === 'temporarily_unavailable')
@@ -1075,7 +1087,6 @@ export class InvocationService {
           kind: 'exhausted',
           attempts: state.attempts,
           finiteFailures: state.finiteFailures,
-          overloadDelayMs: state.overloadDelayMs,
           lastFailure: lastFailureOf(state),
         };
         continue;
@@ -1084,9 +1095,6 @@ export class InvocationService {
         record.state = {
           ...state,
           kind: 'retry_ready',
-          wait: state.wait,
-          attempts: state.attempts,
-          lastFailure: state.lastFailure,
         };
       else if (state.kind === 'temporarily_unavailable') {
         const entry = this.candidateAvailability.getEntry(record.identity);
@@ -1094,7 +1102,6 @@ export class InvocationService {
           record.state = {
             kind: 'retry_ready',
             finiteFailures: state.finiteFailures,
-            overloadDelayMs: state.overloadDelayMs,
             untilMs: state.untilMs,
             wait: 'standard',
             attempts: state.attempts,
@@ -1104,7 +1111,6 @@ export class InvocationService {
           record.state = {
             kind: 'temporarily_unavailable',
             finiteFailures: state.finiteFailures,
-            overloadDelayMs: state.overloadDelayMs,
             attempts: state.attempts,
             untilMs: entry.untilMs,
             reason: entry.reason,
@@ -1114,16 +1120,12 @@ export class InvocationService {
   }
 }
 
-function isLocalOverload(state: AdmittedCandidateAttemptState): boolean {
-  return (
-    (state.kind === 'retry_waiting' || state.kind === 'retry_ready') && state.wait === 'overload'
-  );
-}
+type OutageState = Extract<AdmittedCandidateAttemptState, { wait: 'outage' }>;
 
-function retryDueTime(state: AdmittedCandidateAttemptState): number {
-  if (state.kind !== 'retry_waiting' && state.kind !== 'retry_ready')
-    throw new Error('Retry due time requires a retry record.');
-  return state.untilMs;
+function isLocalOutage(state: AdmittedCandidateAttemptState): state is OutageState {
+  return (
+    (state.kind === 'retry_waiting' || state.kind === 'retry_ready') && state.wait === 'outage'
+  );
 }
 
 function attemptsOf(state: AdmittedCandidateAttemptState): number {
@@ -1269,8 +1271,8 @@ function waitUntil(
   untilMs: number,
   now: number,
   deadlineMs: number,
-  record?: MutableAdmittedRecord,
-): { kind: 'wait'; waitMs: number; record?: MutableAdmittedRecord } | { kind: 'timeout' } {
+  record: MutableAdmittedRecord,
+): { kind: 'wait'; waitMs: number; record: MutableAdmittedRecord } | { kind: 'timeout' } {
   const remainingMs = deadlineMs - now;
   if (remainingMs <= 0) return { kind: 'timeout' };
   return { kind: 'wait', waitMs: Math.min(Math.max(0, untilMs - now), remainingMs), record };

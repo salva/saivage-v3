@@ -365,7 +365,7 @@ additional work, but needed old-mtime files or files referenced only by excluded
 shell syntax can disappear. Actions and presentation are unchanged; no new UI
 control is added.
 
-Outstanding named-agent execution includes overload/backoff, not just wire
+Outstanding named-agent execution includes outage backoff, not just wire
 consumption. Provider availability shows advisory cooling/reason/deadline, not
 whether a particular operation is sleeping. A provider wait is not the exact
 tool/child/process barrier. Exchanges may appear only at settlement. Pause can
@@ -1085,9 +1085,21 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   about that segment.
   The purpose is **Ordinary request** (`primary`) or **Compacting history**
   (`internal-summary`). The fixed reason labels are **Retry delay** (`standard`),
-  **Provider overloaded** (`overload`), **Provider rate limit** (`rate_limit`), and
+  **Provider overloaded** (`overload`), **Provider outage** (`outage`),
+  **Provider rate limit** (`rate_limit`), and
   **No eligible provider available** (`availability`). **Scheduled reevaluation**
   shows `reevaluate_at`, not a countdown or the time of a promised send.
+  Show **Pending outage** only for non-null `provider_wait.outage`. It describes
+  the earliest-due local candidate streak (route order breaks ties), even if
+  another candidate causes an earlier scheduled reevaluation. **Consecutive failed
+  attempts** is `attempts` for that streak, starting at one. **Elapsed at
+  observation** shows `elapsed_ms / 1000` in seconds (`s`) since its first
+  failure, frozen at sleep selection. **Latest failure** maps `server_overloaded`
+  to **Provider overloaded**, `body_read_error` to **Response read failed**,
+  `transient_network` to **Temporary network failure**, `inactivity` to
+  **Request inactivity**, and `temporary_service` to **Service temporarily
+  unavailable**. **Outage eligibility check** shows `eligible_at`. These details
+  share the wait's freshness and do not indicate progress or recovery time.
 - Status becomes current only on accepted detail success for the selected session
   in the current acknowledged Agents lease interval. Disconnect or refresh failure
   makes retained status last-known; a retained wait is labeled **Last-known provider

@@ -198,7 +198,8 @@ describe('cockpit acceptance fixtures', () => {
     }));
     api.getAgentSession.mockImplementation(async (id: string) => parseOperatorResponse('agents.detail', 200, {
       session: sessions.find((session) => session.id === id),
-      provider_wait: id === waiting.id ? { purpose: 'primary', reason: 'overload', reevaluate_at: reevaluateAt } : null,
+      provider_wait: id === waiting.id ? { purpose: 'primary', reason: 'rate_limit', reevaluate_at: reevaluateAt,
+        outage: { attempts: 4, elapsed_ms: 210000, last_failure: 'body_read_error', eligible_at: '2026-09-24T12:06:00.000Z' } } : null,
     }));
     const { wrapper, router } = await mountAt(`/cards/${cardId}`, pinia);
     const overview = wrapper.get('[data-testid="facet-overview"]');
@@ -241,7 +242,11 @@ describe('cockpit acceptance fixtures', () => {
     const wait = reader().get(waitSelector);
     expect(wait.text()).toContain('Waiting for provider');
     expect(wait.text()).toContain(`Source session ${waiting.id} · ${cardId}`);
-    expect(wait.text()).toContain('Ordinary request · Provider overloaded');
+    expect(wait.text()).toContain('Ordinary request · Provider rate limit');
+    expect(wait.text()).toContain('Consecutive failed attempts: 4');
+    expect(wait.text()).toContain('Latest failure: Response read failed');
+    expect(wait.text()).toContain('Elapsed at observation: 210 s');
+    expect(wait.text()).toContain('Outage eligibility check: 2026-09-24T12:06:00.000Z');
     expect(wait.text()).toContain(`Scheduled reevaluation: ${reevaluateAt}`);
     expect(wait.get('time').attributes('datetime')).toBe(reevaluateAt);
     expect(wrapper.get('.participant-rail').find(waitSelector).exists()).toBe(false);

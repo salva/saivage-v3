@@ -1,3 +1,6 @@
+import type { ProviderWait } from './provider-turn.js';
+import type { LlmOutageCause } from './llm-failure.js';
+
 /** Process observations only; never canonical persistence or transport authority. */
 export interface OutboundObservationSource {
   readonly source_session?: string;
@@ -68,7 +71,11 @@ export type OutboundHttpEvent =
   | (OutboundHttpContext & {
       readonly event: 'outbound_http_retry_wait';
       readonly request_id?: string;
-      readonly retry_reason: 'standard' | 'overload' | 'rate_limit' | 'availability';
+      readonly retry_reason: ProviderWait['reason'];
+      readonly outage_attempts?: number;
+      readonly outage_elapsed_ms?: number;
+      readonly outage_last_failure?: LlmOutageCause;
+      readonly outage_eligible_at?: string;
       readonly delay_ms: number;
       readonly deadline_ms?: number;
       readonly waiting_candidate_ref?: string;

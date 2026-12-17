@@ -23,7 +23,11 @@ import { deterministicSummarySerialization } from '../../helpers/summary-seriali
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../../helpers/row-policy-fixtures.js';
 
 const compactionConfig: AutonomousCompactionPolicy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' };
-const summaryWait = { purpose: 'internal-summary', reason: 'overload', reevaluateAt: '2026-07-16T00:00:30.000Z' } as const;
+const reevaluateAt = '2026-07-16T00:00:30.000Z';
+const summaryWait = {
+  purpose: 'internal-summary', reason: 'overload', reevaluateAt,
+  outage: { attempts: 1, elapsedMs: 0, lastFailure: 'server_overloaded', eligibleAt: reevaluateAt },
+} as const;
 
 describe('ConversationLLMActor compaction ownership', () => {
   it('passes no root/session aliases and sends compact returned projection directly to the provider', async () => {

@@ -8,18 +8,18 @@ import { classifyHttpFailure, classifyDirectProviderFailure } from '../../src/ag
 
 const candidate: Candidate = { provider: 'openai-compatible', account: 'primary', model: 'gpt-test' };
 const policy = defaultInvocationRecoveryPolicy;
-const baseContext = { candidate, recoveryDelayMs: 25 };
+const baseContext = { now: 1_000, modelOutageCount: 0, recoveryDelayMs: 25 };
 
 describe('InvocationRecoveryPolicy', () => {
   it.each([503, 403, 429])('applies actual recovery effects for HTTP/opened %s plus timing', (status) => {
     jest.useFakeTimers({ now: 1_000 });
     try {
       const http = classifyHttpFailure('chat', new Response('', { status, headers: { 'retry-after': '120' } }), '{}', { provider: candidate.provider, model: candidate.model });
-      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status }, error: {}, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '{}', retryAfterMs: 120_000 })!;
+      const terminal = classifyDirectProviderFailure({ provider: candidate.provider, source: { kind: 'opened_response_terminal', responseStatus: 200, embeddedStatus: status, serviceTerminal: 'error_object' }, error: {}, allowedContextParams: ['input'], message: () => 'failed', refusalMessage: () => 'refused', providerResponse: '{}', retryAfterMs: 120_000 })!;
       for (const failure of [http, new LlmRequestError(terminal)]) {
         const effect = policy.decideFailure(failure, baseContext);
         expect(effect).toEqual(status === 503
-          ? { kind: 'retry', wait: 'standard', retryDelayMs: 25, availability: { state: 'COOLING', untilMs: 6_000, reason: 'server_transient' } }
+          ? { kind: 'retry', wait: 'outage', cause: 'temporary_service', availability: { state: 'COOLING', untilMs: 31_000, reason: 'temporary_service' } }
           : status === 403
             ? { kind: 'terminal', availability: { state: 'BLOCKED_UNTIL', untilMs: 3_601_000, reason: 'auth_permanent' } }
             : { kind: 'retry', wait: 'rate-limit', availability: { state: 'BLOCKED_UNTIL', untilMs: 121_000, reason: 'rate_limit' } });
@@ -81,7 +81,15 @@ describe('InvocationRecoveryPolicy', () => {
     expect(parse).toEqual({ kind: 'retry', wait: 'standard', retryDelayMs: 25 });
     expect(policy.decideFailure(new LlmRequestError({
       kind: 'body_read_error', provider: 'openai-codex', status: 200, message: 'read interrupted',
-    }), baseContext)).toEqual(parse);
+    }), baseContext)).toEqual({ kind: 'retry', wait: 'outage', cause: 'body_read_error', availability: { state: 'COOLING', untilMs: 31_000, reason: 'body_read_error' } });
+  });
+
+  it('requires settled model authority and positive evidence, not just status', () => {
+    const failure = new LlmRequestError({ kind: 'server_transient', provider: 'p', status: 503, outage: 'temporary_service', message: 'down' });
+    expect(policy.decideFailure(failure, { ...baseContext, modelOutageCount: null })).toMatchObject({ wait: 'standard' });
+    expect(policy.decideFailure(new LlmRequestError({ kind: 'server_transient', provider: 'p', status: 503, message: 'down' }), baseContext)).toMatchObject({ wait: 'standard' });
+    expect(policy.decideFailure(failure, { ...baseContext, modelOutageCount: 50 })).toMatchObject({ wait: 'outage', availability: { untilMs: 301_000 } });
+    expect(policy.decideFailure(new LlmRequestError({kind: 'rate_limit', provider: 'p', status: 429, message: 'later', resetsAt: new Date(901_000).toISOString()}), baseContext)).toMatchObject({ wait: 'rate-limit', availability: { untilMs: 901_000 } });
   });
 
   it('terminates typed prompt-policy rejection without identical retry', () => {
