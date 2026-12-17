@@ -767,8 +767,17 @@ citation even if the system summary omits it. An accepted version supplies
 record content, not a transcript. Neither task calls for reconstructing lost
 submissions or guessing a version number.
 
-The default `test-verify` node owns acceptance on the stable integrated input.
-It uses the handoff or earlier applicable evidence by reference and finishes
+The default `classic-typed` node `test-verify` defines the input for acceptance:
+the complete, stable combined candidate on the designated base under the accepted
+brief, current criteria and applicable parent direction. Findings and repairs
+are assessed together on that candidate, not on an obsolete failing target
+with a proposed fix considered separately. Pre-landing review can finish before
+landing; approval neither proves nor authorizes landing. An assignment to review
+the landed result requires assessing what actually landed, not a private substitute.
+
+The shared Executor prompt governs evidence reuse. The `test-to-verify` handoff
+reports a prior focused pass, not proof of fresh execution or independent approval.
+`test-verify` uses applicable handoff or earlier evidence by reference and finishes
 the affected suite, source/control/caller review, integration checks and other
 assigned acceptance work. Its `status.md` explains the conclusions, exact input
 and provenance, actual results, reuse and limits. A missing disposable log
