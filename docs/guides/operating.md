@@ -263,12 +263,9 @@ rule out effects; [diagnose the symptom](../runbook/diagnosis.md).
 
 ## Supply context and steer while running
 
-Counting across days would change the single-run brief. For a new requirement,
-agree on the change with the Analyst and verify the accepted assignment.
-A message alone doesn't amend it.
-
-By contrast, the repeat test is already required. If the active team needs
-a reminder, check the actual recipient first. Here's an example for `card-a`:
+**Missing repeat test?** The brief already requires it. A normal reminder
+can queue for an eligible recipient while the team works, without Pause.
+Check the recipient first. Here's an example for `card-a`:
 
 > Only if `card-a` is still active on the attendance tests under the
 > accepted single-run brief, send it one normal notification: “Keep all
@@ -277,11 +274,38 @@ a reminder, check the actual recipient first. Here's an example for `card-a`:
 > Leave records and execution alone. Report skipped, queued, failed or
 > uncertain. Don't assume delivery or retry.
 
-Normal context can queue. Urgent intervention can interrupt work; use it
-only when that's intended. Neither queueing, partial propagation nor a chat
-acknowledgment proves delivery or action. A notification doesn't dispatch a
-child. If a record edit is refused, don't write around it. [Check steering
-and cancellation](../runbook/runtime-control.md#steering-and-cancellation).
+Urgent intervention can interrupt work; use it only when that's intended.
+Neither queueing, partial propagation nor a chat acknowledgment proves
+delivery or action. A notification doesn't dispatch a child.
+
+**Counting across days?** That's new scope. You can discuss it now. Agree
+with the owner on what counts and update the original specification and
+its checks together, rather than creating a competing copy. Chat,
+notifications and file changes don't amend accepted briefs.
+
+Before asking the Analyst to change a brief, check the runtime, not the
+card status. Confirm execution is stopped or, if authorized, request
+[Pause](../runbook/runtime-control.md#run-and-pause) and wait for `paused`,
+not `pausing`. Pause gates autonomous provider calls, not commands.
+The Run may finish instead, leaving execution stopped.
+
+Ask the Analyst to reconcile the root brief and each affected child's
+brief with both the specification and the development guidelines. Each
+authorized edit needs the current record on a linked card, the right tool,
+scope and write permission, an eligible card status and no open workflow
+draft. An accepted edit can reopen resting work, but propagation doesn't
+rewrite other briefs.
+
+**If publication is uncertain, stop immediately, before any follow-up,
+even verification.** Otherwise check the latest accepted versions and
+what actually changed. On refusal, partial propagation or unclear effects,
+withhold continuation. Don't bypass a refusal or retry blindly. See
+[steering and cancellation](../runbook/runtime-control.md#steering-and-cancellation).
+
+Once the changes are verified, decide separately whether to continue.
+Ask the Analyst to Resume the same Run only if it's still `paused`.
+For a new Run, freshly confirm stopped execution and project eligibility
+before asking the Analyst to start it.
 
 With **external-only Analyst**, you can read internal history but can't
 submit chat. Use the [configured external client](../runbook/mcp.md#external-client-to-analyst)

@@ -17,7 +17,9 @@ want door traffic or attendance?
 Saivage, write a specification for what to build and development guidelines
 for how to build and verify it. A trusted external coding assistant helps
 prepare the project from those documents. After startup, ask the built-in
-Analyst to read both and record the assignment. Check it before choosing Run.
+Analyst to read both and record the assignment. Compare the latest accepted
+brief with both originals. When you're ready to begin,
+[ask the Analyst in a separate chat message to start the project](docs/guides/getting-started.md#start-this-task).
 
 Provide external isolation, normally an LXC container. Saivage supplies none:
 agents can run commands even as root and use reachable resources. No model

@@ -35,8 +35,9 @@ handoffs:
    brief with both originals: is the repeat test required? Are packages still
    excluded? A draft or a chat promise doesn't count.
 
-Starting the server leaves execution stopped. Choose **Run** separately
-when the assignment is right and you want autonomous work to begin.
+Starting the server leaves execution stopped. When the assignment is right
+and you want autonomous work to begin,
+[ask the Analyst in a separate chat message to start the project](guides/getting-started.md#start-this-task).
 
 ## Execution and review
 
@@ -87,7 +88,9 @@ isn't a complete change log or proof of what a model saw.
 
 ## Observe and steer
 
-Work can stall or fail. If you now want counts across days,
+Work can stall or fail. You can discuss counting across days with the
+Analyst while the team works, but the Analyst can amend accepted briefs
+only when execution is stopped or fully paused. First
 [distinguish new scope from a correction](guides/operating.md#supply-context-and-steer-while-running).
 Changing the original documents doesn't update briefs or loaded guidance.
 Reconcile affected briefs explicitly. Changes to [role guidance](architecture/prompts.md#project-specific-guidance-hooks)

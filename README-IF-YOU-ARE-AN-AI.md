@@ -333,17 +333,28 @@ available negative probes, root/current records and configured session readabili
 and absence of a current restart-required error. Apply Stage 5 failure handling
 if restart or verification fails; never claim durable confinement on partial evidence.
 
-With actual provider-call authorization, require one benign real Analyst interaction
-to distinguish working credentials from offline validation. Teach
+After successful verification, **before sending anything to the Analyst**, open
+**Currently configured instructions** in Analyst chat on the verified server
+or select **Refresh** if already open. Compare the selected Analyst's loaded
+guidance with the reviewed working rules for that role. Do the same for each
+other available role. Check future roles as their sessions become available;
+you needn't wait for a child card.
+
+If required guidance is missing, unreadable or conflicting, report the gap as
+pending. Send nothing, not even the benign probe. Withhold brief changes and
+Run. The gap does not authorize edits or a restart.
+
+Once the rules match, make one benign real Analyst probe only with actual
+provider-call authorization. Otherwise leave the probe pending. Neither loaded
+instructions nor readiness proves provider success. Teach
 [Cockpit, Files, System and the five card facets](docs/guides/operating.md), exact
 records/conversations/evidence and `/docs/`. Explain that bundled Oversight is
 read-only apart from notifications and waits a full configured interval after Run;
 its absence before a first check is not a failed provider probe.
 
-Compare **Currently configured instructions** for available roles with
-the intended guidance. Loaded rules aren't an accepted assignment. Inspect
-existing project authority and ask only unresolved questions. Neither setup
-nor a provider check authorizes changing the objective or requesting Run.
+Inspect existing project authority and ask only unresolved questions. Neither
+loaded rules nor a successful probe establishes an accepted assignment or
+authorizes further action.
 
 Only with authorization for the interaction, ask the Analyst to read both
 reviewed inputs in full by their actual project paths. Require a stopped
@@ -359,8 +370,8 @@ approval. A chat reply or draft isn't acceptance.
 actual provider result, loaded guidance, accepted assignment and owner approval.
 Report missing authority, evidence or unresolved gaps as pending. Withhold Run
 until the assignment is confirmed and approved, execution is freshly verified
-stopped, no draft remains and all other Run conditions hold. If already
-specifically authorized, perform Run as a separate action and report its
+stopped, no draft remains and all other Run conditions hold. If specifically
+authorized, ask the Analyst separately to start the project and report the
 actual result; otherwise leave that decision to the owner.
 
 ## Stage 7 — Hand off and separate later operations

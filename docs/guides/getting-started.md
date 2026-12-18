@@ -533,7 +533,8 @@ whether the correction worked?
    a fresh pass. Missing evidence is inconclusive, even with root DONE.
 
 The documents, role guidance and accepted briefs can drift apart. Editing
-the originals updates neither handoff. Reconcile affected briefs explicitly;
+the originals updates neither handoff.
+[Reconcile affected briefs explicitly](operating.md#supply-context-and-steer-while-running);
 changing loaded guidance needs separately authorized
 [stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts)
 and a new process, not re-init, Run or a browser refresh.

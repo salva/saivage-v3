@@ -89,19 +89,25 @@ owns dependency direction.
 ## Trace autonomous work first
 
 The [work loop](../overview.md#execution-and-review) spans distinct owners, not one
-agent that does everything. The accepted root brief supplies objective context;
-bundled Planner policy owns decomposition and correction through direct children;
-Executor nodes own scoped implementation and verification. Configured Reviewer
-nodes assess evidence rather than dispatch work. Root completion assessment is
-separate from a child's success or an approved review.
+agent that does everything. The accepted root brief supplies objective context.
+In the default `classic-typed` workflow, the Planner divides work among direct
+children and coordinates corrections. Executor nodes implement and verify
+their assignments. Reviewer nodes assess evidence rather than dispatch work.
+For this profile, `classic-shared.ts::projectCompletion` routes approved
+project review back to the Planner for completion assessment. Neither a
+child's success nor review approval alone decides project completion.
+
+Compare [Lean projects and goals](../reference/configuration.md#lean-record-permissions).
+The Planner handles design and replanning. The Manager
+dispatches children and coordinates repairs. Follow the review edges:
+`repair` leads to `manage`, while `replan` leads to `plan`.
 
 For an implementation change, follow [activation and node execution](../architecture/system-architecture.md#activation-and-node-execution):
 `SupervisorRuntimeApi` owns dispatch/activation lifetimes, `CardProcessActor` owns
 graph progression, and `NodeExecution` owns shared acceptance while `AgentExecutor`
-runs agent nodes. `classic-shared.ts::projectCompletion` declares the bundled root
-assessment routes; it is not a deterministic software-quality checker. Accepted
-records and actual work/test evidence support conclusions, not a blanket delivery
-guarantee. The [question-to-owner map](../reference/agent-navigation.md#autonomous-work-and-completion)
+runs agent nodes. Completion assessment isn't a deterministic software-quality
+check. Accepted records and actual work/test evidence support conclusions, not
+a blanket delivery guarantee. The [question-to-owner map](../reference/agent-navigation.md#autonomous-work-and-completion)
 connects these responsibilities to their exact contracts and source paths.
 
 Backend/source code is TypeScript ESM; root and `web/` have separate package

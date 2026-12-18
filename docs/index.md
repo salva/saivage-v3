@@ -31,9 +31,11 @@ the specification and you could get three attendees when only two came.
 In the [first project](guides/getting-started.md), decide what to build and
 how to check it outside Saivage. A trusted external coding assistant prepares
 the project from your specification and development guidelines. After startup,
-ask the built-in Analyst to record the assignment from both. Check it before
-choosing Run. You can then step in for decisions or blockers and judge the
-result without directing each task.
+ask the built-in Analyst to record the assignment from both. Compare the
+latest accepted brief with both originals. When you're ready to begin,
+[ask the Analyst in a separate chat message to start the project](guides/getting-started.md#start-this-task).
+You can then step in for decisions or blockers and judge the result without
+directing each task.
 
 Use an externally isolated workspace. Agents can run commands even as root,
 and model calls can cost money.
