@@ -44,6 +44,7 @@ import type { CardActivationInput, CardActivationOwner } from '../../../src/runt
 import { ProviderTurnFailure } from '../../../src/contracts/index.js';
 import { LlmRequestError } from '../../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../../src/contracts/provider-exchange.js';
+import type { Candidate } from '../../../src/contracts/provider-candidate.js';
 import {
   readConversation,
   type ConversationFileContext,
@@ -331,15 +332,16 @@ function unverifiableProcessPlatform(): ManagedProcessPlatform {
 }
 
 const candidate = { provider: 'test', account: null, model: 'test-model' } as const;
-function refusal(inputId: string, raw: string): ProviderTurnFailure {
+function refusal(inputId: string, attempt_index: number, candidate: Candidate, raw: string): ProviderTurnFailure {
   const attempt: ProviderExchangeAttempt = {
     contract_id: 'test.v1',
     contract_name: 'test',
     transport: 'generic',
-    provider: 'test',
-    model: 'test-model',
+    provider: candidate.provider,
+    model: candidate.model,
+    ...(candidate.account === null ? {} : { account: candidate.account }),
     source_input_id: inputId,
-    attempt_index: 0,
+    attempt_index,
     request_params: {
       endpoint: 'https://example.invalid',
       method: 'POST',
@@ -360,7 +362,7 @@ function refusal(inputId: string, raw: string): ProviderTurnFailure {
     candidate,
     originalFailure: new LlmRequestError({
       kind: 'content_policy',
-      provider: 'test',
+      provider: candidate.provider,
       message: 'refused',
       providerResponse: raw,
     }),
@@ -398,8 +400,8 @@ describe('Supervisor notification admission at terminal ownership', () => {
           const plan = buildCandidateRequest({ candidate, capabilities, adapter: selectLlmProtocolAdapter(capabilities.transportProtocol), systemPrompt: input.systemPrompt, providerConversation: input.providerConversation, options: buildLlmOptions(input.agentName, [], [], { temperature: 0, max_tokens: 2000 }, undefined, input.inputId, { projectRoot, sessionId: input.sessionId }) });
           return { serializedRequest: plan.request.serializedBody, requestSha256: plan.request.requestHash, imageCount: plan.request.imageCount, estimatedInputTokens: plan.request.estimatedWireInputTokens };
         },
-        completeTurn: (input, admitted, signal) => executeInternalSummaryTurn(service, input, signal, admitted),
-        projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
+        completeTurn: (...args) => executeInternalSummaryTurn(service, ...args),
+        projectProviderExchange: (...args) => service.projectProviderExchange(...args),
       };
     });
     goalId = h.cards.create({ type: 'goal', parent: 'project', title: 'Goal', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
@@ -438,7 +440,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       await replacement.promise;
       expect(stopped).toEqual(expected);
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(readProviderExchangeEntries(h.projectRoot, session)[0]!.data).toMatchObject({ attempt_index: 0, session_id: expect.stringMatching(/^internal:/), payload: { status: 'error' } });
+      expect(readProviderExchangeEntries(h.projectRoot, session)[0]!.data).toMatchObject({ attempt_index: 0, session_id: expect.stringMatching(/^internal:/), payload: { status: 'error', terminal_conversation_output_id: null } });
       expect(readConversation(h.projectRoot, session).unmatchedCall).toBeNull();
       const owners = (h.supervisor as unknown as { activationOwners: Map<string, CardActivationOwner> }).activationOwners;
       expect([...owners.keys()]).toEqual(['project']);
@@ -4553,16 +4555,17 @@ describe('Supervisor notification admission at terminal ownership', () => {
     const observedInputs: string[] = [];
     let turn = 0;
     const provider = {
-      ...scriptedAdmissionProvider(async (input) => {
+      ...scriptedAdmissionProvider(async (input, _signal, _publish, attemptIndex) => {
         observedInputs.push(JSON.stringify(input));
         turn += 1;
         if (turn === 1) {
           providerEntered.resolve();
           await release.promise;
         }
-        throw refusal(input.inputId, turn === 1 ? 'first refusal' : 'second refusal');
+        const selected = input.routePass.kind === 'ordinary' ? input.routePass.candidateChain[0]! : input.routePass.candidate;
+        throw refusal(input.inputId, attemptIndex, selected, turn === 1 ? 'first refusal' : 'second refusal');
       }),
-      projectProviderExchanges() {},
+      projectProviderExchange() {},
     };
     const h = harness(provider);
     const started = await h.supervisor.startProject();

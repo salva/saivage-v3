@@ -216,7 +216,7 @@ export async function executeLlmProviderAttempt(args: {
     return {
       result,
       chatFinishControl,
-      provider_exchanges: recorder.settledAttempts(),
+      provider_exchanges: [recorder.settledAttempt()],
       ...(parsed.privateContext ? { provider_private_context: parsed.privateContext } : {}),
     };
   } catch (caught) {
@@ -260,7 +260,7 @@ export async function executeLlmProviderAttempt(args: {
     });
     throw new ProviderTurnFailure({
       failure_phase: 'provider_attempt',
-      provider_exchanges: recorder.settledAttempts(),
+      provider_exchanges: [recorder.settledAttempt()],
       originalFailure,
       candidate: plan.candidate,
     });

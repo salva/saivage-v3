@@ -404,7 +404,7 @@ describe('ordinary primary-request local admission', () => {
     expect(plan.estimatedWireInputTokens).toBe(estimate);
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
       .mockResolvedValueOnce(scriptedResponses('done'));
-    await svc.executeAdmittedWithRecovery(admission);
+    await svc.executeAdmittedWithRecovery(admission, jest.fn());
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]![1]!.body === expected).toBe(true);
   });
@@ -420,7 +420,7 @@ describe('ordinary primary-request local admission', () => {
     if (admission.kind !== 'admitted') throw new Error('Expected admission');
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
       .mockResolvedValueOnce(Response.json({ error: { message: 'Unsupported reasoning.effort', param: 'reasoning.effort' } }, { status: 400 }));
-    await expect(svc.executeAdmittedWithRecovery(admission)).rejects.toMatchObject({
+    await expect(svc.executeAdmittedWithRecovery(admission, jest.fn())).rejects.toMatchObject({
       candidate: A, originalFailure: { failure: { kind: 'provider_protocol_error' } },
     });
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -450,7 +450,7 @@ describe('ordinary primary-request local admission', () => {
     const admission = svc.preparePrimaryRequestAdmission(invocation);
     if (admission.kind !== 'admitted') throw new Error('Expected custom Chat admission.');
     expect(admission.executionAuthority.admittedCandidateIdentities).toEqual([selected]);
-    const completion = await svc.executeAdmittedWithRecovery(admission);
+    const completion = await svc.executeAdmittedWithRecovery(admission, jest.fn());
     expect(completion.result).toMatchObject({ kind: 'message', content: 'settled text' });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
@@ -460,7 +460,7 @@ describe('ordinary primary-request local admission', () => {
     if (withTools) expect(wire.tools).toEqual([TOOL]);
     else expect(wire).not.toHaveProperty('tools');
 
-    svc.projectProviderExchanges(SESSION, 'primary', invocation.inputId, completion.provider_exchanges, {
+    svc.projectProviderExchange(SESSION, 'primary', invocation.inputId, completion.provider_exchanges[0]!, {
       assistantOutputIds: [], terminalConversationOutputId: null,
     });
     const entries = readProviderExchangeEntries(projectRoot, SESSION);
@@ -614,12 +614,16 @@ describe('ordinary primary-request local admission', () => {
     if (admission.kind !== 'admitted') throw new Error('unreachable');
     expect(admission.executionAuthority.admittedCandidateIdentities).toEqual([A, C]);
     expect(admission.executionAuthority.admittedCandidateIdentitiesSha256).toHaveLength(64);
-    const pending = svc.executeAdmittedWithRecovery(admission);
+    const pending = svc.executeAdmittedWithRecovery(admission, attempt => {
+      expect(calls).toEqual(['cand-a']);
+      expect(attempt).toMatchObject({ provider: A.provider, attempt_index: 0, status: 'error' });
+      calls.push('published');
+    });
     await jest.advanceTimersByTimeAsync(0);
     const completion = await pending;
     expect(completion.result).toMatchObject({ kind: 'message', content: 'c-wins' });
-    expect(calls).toEqual(['cand-a', 'cand-c']);
-    expect(completion.provider_exchanges.map((attempt) => attempt.attempt_index)).toEqual([0, 1]);
+    expect(calls).toEqual(['cand-a', 'published', 'cand-c']);
+    expect(completion.provider_exchanges).toMatchObject([{ provider: C.provider, attempt_index: 1 }]);
   });
 
   it('projects bounded diagnostics capped at 32 candidates with 128-byte previews and no account values', () => {

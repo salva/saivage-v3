@@ -8,7 +8,7 @@ import {
 } from '../contracts/index.js';
 import type { LLMProviderPort, AdmittedSummaryRequest } from '../runtime/runtime-api.js';
 import type { LlmInvocationInput } from '../runtime/runtime-api.js';
-import type { ObserveProviderWait, ProviderTurnCompletion } from '../contracts/index.js';
+import type { ObserveProviderWait, ProviderTurnCompletion, PublishIntermediateFailure } from '../contracts/index.js';
 import { materializeProviderConversation } from './conversation-image-materialization.js';
 
 export function createInvocationServiceProvider(
@@ -27,8 +27,8 @@ export function createInvocationServiceProvider(
         invocationRequest({ ...input, providerConversation }),
       );
     },
-    executeAdmittedWithRecovery: (admission, signal, observeWait) =>
-      invocationService.executeAdmittedWithRecovery(admission, signal, observeWait),
+    executeAdmittedWithRecovery: (admission, publish, signal, observeWait) =>
+      invocationService.executeAdmittedWithRecovery(admission, publish, signal, observeWait),
     prepareAdmittedRecovery: async ({ suspension, input, signal }) => {
       const providerConversation = await materializeProviderConversation(
         projectRoot,
@@ -41,8 +41,8 @@ export function createInvocationServiceProvider(
         request: invocationRequest({ ...input, providerConversation }),
       });
     },
-    resumeAdmittedExecution: (preparation, signal, observeWait) =>
-      invocationService.resumeAdmittedExecution(preparation, signal, observeWait),
+    resumeAdmittedExecution: (preparation, publish, signal, observeWait) =>
+      invocationService.resumeAdmittedExecution(preparation, publish, signal, observeWait),
     preflightPinnedContentPolicyRequest: async (input, signal) => {
       const providerConversation = await materializeProviderConversation(
         projectRoot,
@@ -54,19 +54,20 @@ export function createInvocationServiceProvider(
         invocationRequest({ ...input, providerConversation }),
       );
     },
-    executePinnedContentPolicyRequest: (preflight, diagnosticContext, signal, observeWait) =>
+    executePinnedContentPolicyRequest: (preflight, diagnosticContext, publish, signal, observeWait) =>
       invocationService.executePinnedContentPolicyRequest(
         preflight,
         diagnosticContext,
+        publish,
         signal,
         observeWait,
       ),
-    projectProviderExchanges: (sessionId, purpose, sourceInputId, attempts, context) =>
-      invocationService.projectProviderExchanges(
+    projectProviderExchange: (sessionId, purpose, sourceInputId, attempt, context) =>
+      invocationService.projectProviderExchange(
         sessionId,
         purpose,
         sourceInputId,
-        attempts,
+        attempt,
         context,
       ),
   };
@@ -75,8 +76,9 @@ export function createInvocationServiceProvider(
 export async function executeInternalSummaryTurn(
   service: InvocationService,
   input: LlmInvocationInput,
-  signal: AbortSignal,
   packed: AdmittedSummaryRequest,
+  publish: PublishIntermediateFailure,
+  signal: AbortSignal,
   observeWait?: ObserveProviderWait,
 ): Promise<ProviderTurnCompletion> {
   const admission = service.preparePrimaryRequestAdmission({
@@ -100,7 +102,7 @@ export async function executeInternalSummaryTurn(
       'Summary request bytes changed between measured admission and provider send.',
     );
   try {
-    return await service.executeSummaryWithRecovery(admission, signal, observeWait);
+    return await service.executeSummaryWithRecovery(admission, publish, signal, observeWait);
   } catch (error) {
     if (error instanceof AdmittedProviderTurnFailure) throw error.turnFailure;
     throw error;

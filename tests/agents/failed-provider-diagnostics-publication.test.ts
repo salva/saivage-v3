@@ -181,13 +181,13 @@ describe('diagnostic publication uses existing fatal primitive boundary', () => 
       phase = value;
       armed = true;
       const failure = await f.service
-        .executePinnedContentPolicyRequest(f.preflight, { attemptIndex: 1 })
+        .executePinnedContentPolicyRequest(f.preflight, { attemptIndex: 1 }, jest.fn())
         .catch((error) => error);
       armed = false;
       fired = false;
       expect(failure).toMatchObject({
         originalFailure: { failure: { kind: 'content_policy', status: 400 } },
-        provider_exchanges: [{ attempt_index: 0, status: 'error' }],
+        provider_exchanges: [{ attempt_index: 1, status: 'error' }],
       });
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(attempts).toEqual([value]);
@@ -337,7 +337,7 @@ describe('diagnostic publication uses existing fatal primitive boundary', () => 
           timestamp: '2026-10-09T00:00:00.000Z',
         }),
       ]);
-      const projected = jest.spyOn(f.service, 'projectProviderExchanges');
+      const projected = jest.spyOn(f.service, 'projectProviderExchange');
       const availability = jest.spyOn(f.availability, 'markFailed');
       const controller = new AbortController();
       abortOnFault = racingCancellation ? controller : undefined;

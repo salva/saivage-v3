@@ -50,6 +50,7 @@ import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.j
 import { compileProjectWorkflows, bindRuntimeWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
+import { InvocationService } from '../../src/agents/invocation-service.js';
 import { CardService as ProductionCardService } from '../../src/cards/card-service.js';
 import { ExternalAnalystOperations } from '../../src/application/external-analyst-operations.js';
 
@@ -486,13 +487,13 @@ if (mode === 'card-node-task' || mode === 'card-node-task-late') {
   mark('after-uncertainty');
 }
 
-if (mode === 'llm-conversation' || mode === 'llm-segment-compaction') {
+if (mode === 'llm-conversation' || mode === 'llm-segment-compaction' || mode?.startsWith('llm-evidence-')) {
   if (!path) throw new Error('marker path required');
   appendFileSync(path, 'entered');
-  const root = mode === 'llm-segment-compaction' ? dirname(path) : mkdtempSync(join(tmpdir(), 'publication-llm-owner-'));
+  const root = dirname(path);
   initProjectTree(root);
   const sessionId = 'agent:planner:project' as const;
-  const actualPublication = mode === 'llm-segment-compaction';
+  const actualPublication = mode === 'llm-segment-compaction' || mode === 'llm-evidence-summary';
   let uncertain = false;
   if (actualPublication) {
     const rows: AgentMessage[] = [1, 2, 3].flatMap((ordinal) => {
@@ -513,12 +514,50 @@ if (mode === 'llm-conversation' || mode === 'llm-segment-compaction') {
       throw new Error('segment rename uncertain');
     },
   };
-  const actor = new ConversationLLMActor({
+  const evidence = (source_input_id: string) => ({
+    contract_id: 'test.v1', contract_name: 'test', transport: 'generic', provider: 'test', model: 'test-model',
+    source_input_id, attempt_index: 0, terminal_tool_fired: null,
+    request_params: { endpoint: 'https://example.invalid/v1', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 10 },
+    started_at: '2026-08-18T00:04:00.000Z', completed_at: '2026-08-18T00:04:01.000Z',
+  } as const);
+  const failEvidence = (): never => {
+    uncertain = true;
+    throw new PublicationOutcomeUnknownError(new Error(mode));
+  };
+  const publisher = new InvocationService({
+    projectRoot: root, registry: {} as never, candidateAvailability: {} as never,
+    freshness: {
+      llmExchangeChanged() {
+        if (mode === 'llm-evidence-intermediate') actor.dispose(new Error('revoke in observer'));
+        failEvidence();
+      },
+    },
+  });
+  const actor: ConversationLLMActor = new ConversationLLMActor({
     purpose:{kind:'autonomous-card',cardId:'project'},
     gate: new RuntimeGate(),
     fatalPort,
     agentId: 'agent:planner:project',
-    provider: scriptedAdmissionProvider(async () => { if (actualPublication) appendFileSync(path, 'provider'); throw new PublicationOutcomeUnknownError(); }),
+    provider: {
+      ...scriptedAdmissionProvider(async (input, _signal, publish) => {
+        if (actualPublication) appendFileSync(path, 'provider');
+        if (mode === 'llm-evidence-revoked') {
+          actor.dispose(new Error('revoke raw work'));
+          await new Promise<void>(resolve => setImmediate(resolve));
+          return failEvidence();
+        }
+        if (mode === 'llm-evidence-intermediate') {
+          publish({ ...evidence(input.inputId), status: 'error', error: { name: 'Error', message: 'unavailable' } });
+          appendFileSync(path, 'retry');
+        }
+        if (mode === 'llm-evidence-terminal') return {
+          result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent',
+          provider_exchanges: [{ ...evidence(input.inputId), status: 'ok' }],
+        };
+        throw new PublicationOutcomeUnknownError();
+      }),
+      projectProviderExchange: (...args) => publisher.projectProviderExchange(...args),
+    },
     conversations: { projectRoot: root, changes: { conversationChanged() { if (uncertain) appendFileSync(path, 'hint'); }, agentMembershipChanged() { if (uncertain) appendFileSync(path, 'membership'); } } },
     runtimeProjectionChanged() { if (uncertain) appendFileSync(path, 'progress-clear'); },
     compactor: {
@@ -528,11 +567,27 @@ if (mode === 'llm-conversation' || mode === 'llm-segment-compaction') {
         publishHeadFile: () => { appendFileSync(path, 'index'); throw new Error('not reached'); },
       } } }),
     },
-    summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion), projectProviderExchanges() { if (uncertain) appendFileSync(path, 'summary'); } },
+    summarizerProvider: {
+      materializeImage: async () => { throw new Error('Unexpected image.'); },
+      candidate: { provider: 'test', account: null, model: 'test-model' },
+      contextWindowTokens: 100_000, maxOutputTokens: 10_000,
+      serializeSummaryRequest: deterministicSummarySerialization,
+      completeTurn: async input => ({
+        result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent',
+        provider_exchanges: [{ ...evidence(input.inputId), status: 'ok' }],
+      }),
+      projectProviderExchange() {
+        if (uncertain) appendFileSync(path, 'summary');
+        if (mode === 'llm-evidence-summary') failEvidence();
+      },
+    },
   });
   const policy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' as const };
   const preparedCompaction = prepareCompaction(policy, 'system', [], 8_000, 2_000);
-   void actor.turn({ inputId: '00000000-0000-4000-8000-000000000001', agentId: 'agent:planner:project', agentName: 'planner', sessionId: 'agent:planner:project', systemPrompt: 'system', providerConversation: actualPublication ? providerConversationProjection(readConversation(root, sessionId), []) : { sourceSessionId: 'agent:planner:project', messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {},routePass:{kind:'ordinary',candidateChain:[{provider:'test',account:null,model:'test-model'}]} }, undefined, () => { appendFileSync(path, 'terminal'); }).then(() => appendFileSync(path, 'after'));
+   void actor.turn({ inputId: '00000000-0000-4000-8000-000000000001', agentId: 'agent:planner:project', agentName: 'planner', sessionId: 'agent:planner:project', systemPrompt: 'system', providerConversation: actualPublication ? providerConversationProjection(readConversation(root, sessionId), []) : { sourceSessionId: 'agent:planner:project', messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {},routePass:{kind:'ordinary',candidateChain:[{provider:'test',account:null,model:'test-model'}]} }, undefined, () => { appendFileSync(path, 'terminal'); }).then(
+     () => appendFileSync(path, 'after'),
+     () => { if (uncertain || mode !== 'llm-evidence-revoked') appendFileSync(path, 'rejected'); },
+   );
 }
 
 if (mode === 'process-chunk') {

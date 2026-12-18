@@ -34,7 +34,8 @@ describe('InvocationService internal-summary recovery', () => {
     const first = site === 'loop' ? providerFailure(new LlmRequestError({ kind: 'server_overloaded', provider: CANDIDATE.provider, status: 503, message: 'busy' })) : parseFailure();
     const service = scriptedService([first, success('never')], availability);
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeSummaryWithRecovery(admitted(service), controller.signal, waits).catch(error => error);
+    const publish = jest.fn();
+    const pending = service.executeSummaryWithRecovery(admitted(service), publish, controller.signal, waits).catch(error => error);
     if (site === 'loop') {
       const failed = jest.spyOn(availability, 'markFailed');
       failed.mockImplementation(() => controller.abort(reason));
@@ -49,7 +50,9 @@ describe('InvocationService internal-summary recovery', () => {
     expect(failure).toBeInstanceOf(ProviderTurnFailure);
     expect(failure.originalFailure).toBe(reason);
     expect(failure.candidate).toBeNull();
-    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: INPUT_ID }]);
+    const evidence = [{ attempt_index: 0, source_input_id: INPUT_ID }];
+    expect(failure.provider_exchanges).toMatchObject(site === 'wait' ? [] : evidence);
+    expect(publish.mock.calls).toMatchObject(site === 'wait' ? [evidence] : []);
     expect(service.sentBodies).toHaveLength(1);
     if (site === 'wait') expect(waits.mock.calls.slice(1)).toEqual([[null]]);
     else expect(waits).not.toHaveBeenCalled();
@@ -61,7 +64,7 @@ describe('InvocationService internal-summary recovery', () => {
     const reason = new Error('before send');
     controller.abort(reason);
     const service = scriptedService([]);
-    await expect(service.executeSummaryWithRecovery(admitted(service), controller.signal)).rejects.toBe(reason);
+    await expect(service.executeSummaryWithRecovery(admitted(service), jest.fn(), controller.signal)).rejects.toBe(reason);
     expect(service.sentBodies).toHaveLength(0);
   });
 
@@ -79,7 +82,7 @@ describe('InvocationService internal-summary recovery', () => {
     const failed = jest.spyOn(availability, 'markFailed');
     const service = scriptedService([() => { controller.abort(reason); throw providerFailure(actual); }], availability);
     const admission = admitted(service);
-    const pending = purpose === 'summary' ? service.executeSummaryWithRecovery(admission, controller.signal) : service.executeAdmittedWithRecovery(admission, controller.signal);
+    const pending = purpose === 'summary' ? service.executeSummaryWithRecovery(admission, jest.fn(), controller.signal) : service.executeAdmittedWithRecovery(admission, jest.fn(), controller.signal);
     const failure = await pending.catch(error => error);
     expect(failure.originalFailure).toBe(actual);
     expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: INPUT_ID }]);
@@ -92,11 +95,12 @@ describe('InvocationService internal-summary recovery', () => {
     const final = outcome === 'success' ? success('summary recovered') : outcome === 'refusal' ? promptPolicyFailure()
       : providerFailure(new LlmRequestError({ kind: outcome === 'auth' ? 'auth_permanent' : 'provider_protocol_error', provider: CANDIDATE.provider, status: 200, message: 'terminal' }));
     const service = scriptedService([...Array.from({ length: 65 }, overload), final]);
-    const pending = service.executeSummaryWithRecovery(admitted(service)).catch(error => error);
+    const published: ProviderExchangeAttempt[] = [];
+    const pending = service.executeSummaryWithRecovery(admitted(service), attempt => published.push(attempt)).catch(error => error);
     await jest.advanceTimersByTimeAsync(450_000 + 61 * 300_000);
     const settled = await pending;
-    expect(settled.provider_exchanges).toHaveLength(66);
-    expect(settled.provider_exchanges.map((attempt: ProviderExchangeAttempt) => attempt.attempt_index)).toEqual(Array.from({ length: 66 }, (_, index) => index));
+    expect(settled.provider_exchanges).toMatchObject([{ attempt_index: 65, status: outcome === 'success' ? 'ok' : 'error' }]);
+    expect(published).toMatchObject(Array.from({ length: 65 }, (_, attempt_index) => ({ attempt_index, source_input_id: INPUT_ID, status: 'error' })));
     expect(new Set(service.sentBodies).size).toBe(1);
     expect(new Set(service.sentRequestHashes).size).toBe(1);
     expect(new Set(service.sentInputIds)).toEqual(new Set([INPUT_ID]));
@@ -113,7 +117,7 @@ describe('InvocationService internal-summary recovery', () => {
     const service = scriptedService([original, success('summary')], availability);
     const admission = admitted(service);
 
-    await expect(service.executeSummaryWithRecovery(admission)).rejects.toMatchObject({
+    await expect(service.executeSummaryWithRecovery(admission, jest.fn())).rejects.toMatchObject({
       originalFailure: original.originalFailure,
       provider_exchanges: [
         { source_input_id: INPUT_ID, attempt_index: 0, status: 'error' },
@@ -131,7 +135,7 @@ describe('InvocationService internal-summary recovery', () => {
     const markFailed = jest.spyOn(availability, 'markFailed');
     const service = scriptedService([promptPolicyFailure(), promptPolicyFailure()], availability);
 
-    const failure = await service.executeSummaryWithRecovery(admitted(service)).catch((error: unknown) => error);
+    const failure = await service.executeSummaryWithRecovery(admitted(service), jest.fn()).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ProviderTurnFailure);
     expect(failure).toMatchObject({
       provider_exchanges: [
@@ -145,7 +149,7 @@ describe('InvocationService internal-summary recovery', () => {
 
   it('keeps the same typed flag terminal for primary execution', async () => {
     const service = scriptedService([promptPolicyFailure()]);
-    const failure = await service.executeAdmittedWithRecovery(admitted(service)).catch((error: unknown) => error);
+    const failure = await service.executeAdmittedWithRecovery(admitted(service), jest.fn()).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ProviderTurnFailure);
     expect((failure as ProviderTurnFailure).provider_exchanges).toHaveLength(1);
     expect(service.sentBodies).toHaveLength(1);
@@ -154,11 +158,13 @@ describe('InvocationService internal-summary recovery', () => {
   it('does not exceed four calls when a typed flag arrives after three ordinary retryable failures', async () => {
     jest.useFakeTimers({ now: 0 });
     const service = scriptedService([parseFailure(), parseFailure(), parseFailure(), promptPolicyFailure()]);
-    const pending = service.executeSummaryWithRecovery(admitted(service)).catch((error: unknown) => error);
+    const publish = jest.fn();
+    const pending = service.executeSummaryWithRecovery(admitted(service), publish).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(3 * 60_000);
     const failure = await pending;
     expect(failure).toBeInstanceOf(ProviderTurnFailure);
-    expect((failure as ProviderTurnFailure).provider_exchanges.map((attempt) => attempt.attempt_index)).toEqual([0, 1, 2, 3]);
+    expect(publish.mock.calls).toMatchObject([0, 1, 2].map(attempt_index => [{ attempt_index }]));
+    expect((failure as ProviderTurnFailure).provider_exchanges.map((attempt) => attempt.attempt_index)).toEqual([3]);
     expect(service.sentBodies).toHaveLength(4);
   });
 });
@@ -254,7 +260,7 @@ function success(content: string): ProviderTurnCompletion {
 function attempt(status: 'ok' | 'error'): ProviderExchangeAttempt {
   const common = {
     contract_id: 'summary.v1', contract_name: 'summary', transport: 'generic' as const, provider: CANDIDATE.provider, model: CANDIDATE.model,
-    source_input_id: 'provider-local', attempt_index: 99,
+    source_input_id: INPUT_ID,
     request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: true, offered_tools_count: 0, temperature: 0, max_tokens: 2_000 },
     started_at: '2026-09-21T00:00:00.000Z', completed_at: '2026-09-21T00:00:01.000Z',
     terminal_tool_fired: null,

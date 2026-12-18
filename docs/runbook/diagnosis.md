@@ -189,6 +189,10 @@ immediately after a long outage. **Provider recovery exhausted** distinguishes
 the finite deadline from a lack of eligible routes or retry budget. Read its
 settled model attempt count (not refreshes), total invocation elapsed milliseconds
 and last failure kind together. It does not mean an outage hit a retry limit.
+Immediate exhaustion can link the last failure to the conversation error.
+Expiry during a wait adds no attempt and leaves the earlier failure unlinked.
+The count measures recorder settlements, not HTTP sends: cancellation as the
+recorder opens can leave an error without a send or private diagnostic capture.
 
 Ordinary work can use a healthy admitted alternative. A compaction summary
 shares process-local availability but has only its fixed `summarizer_candidate`.
@@ -202,11 +206,17 @@ Pause gates the next autonomous provider admission, not an admitted invocation;
 waits, not unrelated global sessions. Application close interrupts its owned
 requests and waits, including globals.
 
-Continuation retries do not replay completed tools or results. Settled
-attempt evidence may appear only at terminal settlement; process memory can grow
-through an outage and interruption may lose it. Execution/compaction/availability
-observations prove neither bytes in flight nor useful progress. No provider countdown
-or tool/child/process wait barrier is implied.
+Check **Provider exchange metadata** alongside the wait. A primary failure is
+recorded before backoff or fallback, so it can appear while the invocation
+sleeps. **none** means no terminal link on that attempt, not a final outcome.
+Interruption can leave incomplete evidence. Neither an exchange nor its absence
+proves provider receipt, useful progress or permission to resend. Continuation
+retries do not replay completed tools or results.
+
+Repeated failures keep growing the session evidence file on disk. Startup,
+init and each latest-exchange read validate the full selected stream; frequent
+refreshes can become expensive. A provider wait implies neither a countdown
+nor a tool/child/process wait barrier.
 
 ### Request deadlines and credential refresh
 
@@ -267,7 +277,11 @@ in its exact `provider-exchange.jsonl`, with invocation identity
 `internal:compaction-summary:<source-session-sha256>` and summary UUID; no separate
 internal conversation/app log or session scan. Card paths are under that card's
 `conversations/<agent>/`; globals under `.saivage/agents/conversations/<agent>/`.
-Use authorized exact evidence, never a directory inventory.
+Use authorized exact evidence, never a directory inventory. Summary attempts
+are recorded individually, without conversation links, and never appear as
+the latest primary exchange. The triggering primary context failure is recorded
+before authoritative compaction. It stays unlinked even if the summary fails
+or no smaller request can be sent.
 
 ### Capacity and accounting
 
@@ -332,7 +346,12 @@ parser-selected second response privately (empty under image suppression), with
 no copy for display. An inherited notice after compaction is not original marker
 metadata.
 
-Use linked provider exchanges for independent attempt evidence. Newly classified
+The first refusal that triggers a pin is recorded without a link before the
+retry notice. Rejected preflight adds no attempt. Only the new same-candidate
+refusal links to the marker; intervening overloads stay unlinked. A refusal
+on resumed context recovery does not start a pin.
+
+Use provider exchanges for independent attempt evidence. Newly classified
 refusals retain actual status and attribution: non-OK HTTP can show a bounded
 direct `error.message`; Codex can show the terminal prefix, code and direct string
 message; Responses can show its fixed prefix and direct error message. Missing

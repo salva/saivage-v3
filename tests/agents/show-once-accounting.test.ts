@@ -292,7 +292,7 @@ async function runRefine(protocol: Protocol, rows: AgentMessage[], pieces: Piece
   const provider: SummarizerProviderPort = {
     candidate, contextWindowTokens, maxOutputTokens: 2_000,
     materializeImage: async () => image,
-    projectProviderExchanges() {},
+    projectProviderExchange() {},
     serializeSummaryRequest(input) {
       const wire = serialize(protocol, input, contextWindowTokens);
       probes.set(input, wire);

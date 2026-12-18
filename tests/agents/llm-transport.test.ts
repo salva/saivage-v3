@@ -78,7 +78,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const service = new InvocationService({ projectRoot: fixture.projectRoot, registry: fixture.registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS, outboundHttp: capture.sink });
     const request: InvocationRequest = { ...invocationRequest(fixture.candidate), inputId: '11111111-1111-4111-8111-111111111111', sessionId: 'agent:planner:card-a', providerConversation: { sourceSessionId: 'agent:planner:card-a', messages: [] }, routePass: { kind: 'ordinary', candidateChain: [fixture.candidate] } };
     const admission = service.preparePrimaryRequestAdmission(request); if (admission.kind !== 'admitted') throw new Error('Expected admission');
-    const pending = service.executeAdmittedWithRecovery(admission).catch(e => e);
+    const pending = service.executeAdmittedWithRecovery(admission, jest.fn()).catch(e => e);
     await jest.advanceTimersByTimeAsync(0);
     expect(capture.records.at(-1)).toMatchObject({ event: 'outbound_http_retry_wait', delay_ms: 60000, attempt_index: 0 });
     expect(capture.records.filter(r => r.event === 'outbound_http_dispatch')).toHaveLength(1);
@@ -128,7 +128,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const service = new InvocationService({ projectRoot: fixture.projectRoot, registry: fixture.registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS });
     const admission = service.preflightPinnedContentPolicyRequest(invocationRequest(fixture.candidate));
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    const pending = service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, owner.signal).catch(error => error);
+    const pending = service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, jest.fn(), owner.signal).catch(error => error);
     try {
       await jest.advanceTimersByTimeAsync(120000);
       expect(await pending).toMatchObject({ failure_phase: 'pre_provider', provider_exchanges: [], originalFailure: { failure: { kind: 'server_transient', provider, status: 0 } } });
@@ -158,7 +158,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const service = new InvocationService({ projectRoot: fixture.projectRoot, registry: fixture.registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS });
     const admission = service.preflightPinnedContentPolicyRequest(invocationRequest(fixture.candidate));
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    const pending = service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, owner.signal).catch(error => error);
+    const pending = service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, jest.fn(), owner.signal).catch(error => error);
     try {
       await jest.advanceTimersByTimeAsync(119000);
       refreshStream.send(await refreshSuccess(provider, replacement).text()); refreshStream.close();
@@ -186,7 +186,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const service = new InvocationService({ projectRoot: fixture.projectRoot, registry: fixture.registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS });
     const admission = service.preflightPinnedContentPolicyRequest(invocationRequest(fixture.candidate));
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    await expect(service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 })).rejects.toMatchObject({
+    await expect(service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, jest.fn())).rejects.toMatchObject({
       failure_phase: 'pre_provider',
       provider_exchanges: [],
       originalFailure: { failure: {
@@ -220,7 +220,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const admission = service.preparePrimaryRequestAdmission(request);
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
     let settled = false;
-    const pending = service.executeAdmittedWithRecovery(admission).then((completion) => { settled = true; return completion; });
+    const pending = service.executeAdmittedWithRecovery(admission, jest.fn()).then((completion) => { settled = true; return completion; });
     await jest.advanceTimersByTimeAsync(0);
     expect(settled).toBe(true);
     const completion = await pending;
@@ -244,7 +244,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const admission = service.preparePrimaryRequestAdmission({ ...invocationRequest(fixture.candidate), routePass: { kind: 'ordinary', candidateChain: [fixture.candidate] } });
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
     let settled = false;
-    const pending = service.executeAdmittedWithRecovery(admission).then(
+    const pending = service.executeAdmittedWithRecovery(admission, jest.fn()).then(
       () => { throw new Error('Expected exhausted refresh attempts to reject'); },
       (error: unknown) => { settled = true; return error; },
     );
@@ -279,7 +279,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const request: InvocationRequest = { ...invocationRequest(fixture.candidate), routePass: { kind: 'ordinary', candidateChain: [fixture.candidate, alternate] } };
     const admission = service.preparePrimaryRequestAdmission(request);
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    await expect(service.executeAdmittedWithRecovery(admission)).rejects.toMatchObject({
+    await expect(service.executeAdmittedWithRecovery(admission, jest.fn())).rejects.toMatchObject({
       failure_phase: 'provider_attempt',
       provider_exchanges: [{ provider, source_input_id: request.inputId, attempt_index: 0, status: 'error', response_status: 401 }],
       originalFailure: { failure: { kind: 'auth_permanent', provider, status: 401 } },
@@ -370,7 +370,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const admission = service.preparePrimaryRequestAdmission(request);
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
     let settled = false;
-    const pending = service.executeAdmittedWithRecovery(admission).then((completion) => { settled = true; return completion; });
+    const pending = service.executeAdmittedWithRecovery(admission, jest.fn()).then((completion) => { settled = true; return completion; });
     await jest.advanceTimersByTimeAsync(0);
     expect(settled).toBe(true);
     const completion = await pending;
@@ -397,7 +397,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const service = new InvocationService({ projectRoot: fixture.projectRoot, registry: fixture.registry, candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS });
     const preflight = service.preflightPinnedContentPolicyRequest(invocationRequest(fixture.candidate));
     if (preflight.kind !== 'admitted') throw new Error('fixture must admit');
-    await service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 });
+    await service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn());
     expect(headers).toHaveLength(2);
     const identity = { 'User-Agent': 'GitHubCopilotChat/0.35.0', 'Editor-Version': 'vscode/1.107.0', 'Editor-Plugin-Version': 'copilot-chat/0.35.0', 'Copilot-Integration-Id': 'vscode-chat' };
     for (const [key, value] of Object.entries(identity)) {
@@ -428,7 +428,7 @@ describe.each<RefreshProvider>(['openai-codex', 'github-copilot'])('%s OAuth ref
     const preflight = service.preflightPinnedContentPolicyRequest(request);
     if (preflight.kind !== 'admitted') throw new Error('Expected pinned transport test request to admit.');
 
-    const rejection = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 });
+    const rejection = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn());
     await expect(rejection).rejects.not.toHaveProperty('originalFailure.failure.outage');
     await expect(rejection).rejects.toMatchObject({
       failure_phase: 'pre_provider',

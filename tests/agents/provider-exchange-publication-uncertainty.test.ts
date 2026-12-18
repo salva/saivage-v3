@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 const roots: string[] = [];
 let target = '';
-let phase: 'first' | 'append' | null = null;
+let phase: 'first' | 'append' | 'open-first' | 'open-append' | null = null;
 let publicationFailure: Error;
 let faultFired = false;
 let observing = false;
@@ -19,6 +19,12 @@ function record(operation: string, path: unknown): void { if (observing && fault
 
 const openSync = ((...args: Parameters<typeof realFs.openSync>) => {
   record('open', args[0]);
+  if (observing && relevant(args[0]) &&
+    ((phase === 'open-first' && (Number(args[1]) & realFs.constants.O_EXCL)) ||
+     (phase === 'open-append' && args[0] === target && (Number(args[1]) & realFs.constants.O_APPEND)))) {
+    attemptedWrites.push('open');
+    throw publicationFailure;
+  }
   const descriptor = realFs.openSync(...args);
   if (relevant(args[0])) evidenceDescriptors.add(descriptor);
   if (observing && args[0] === target && phase === 'append' && (Number(args[1]) & realFs.constants.O_APPEND)) appendDescriptor = descriptor;
@@ -56,6 +62,7 @@ jest.unstable_mockModule('node:fs', () => ({ ...realFs, openSync, readFileSync, 
 
 const { InvocationService } = await import('../../src/agents/invocation-service.js');
 const { providerExchangeFile } = await import('../../src/persistence/layout.js');
+const { readProviderExchangeEntries } = await import('../../src/persistence/provider-exchange-log.js');
 const { PublicationOutcomeUnknownError, throwIfPublicationOutcomeUnknown } = await import('../../src/contracts/publication-outcome.js');
 
 const owner = 'agent:planner:project' as const;
@@ -75,6 +82,31 @@ afterEach(() => {
 });
 
 describe('provider evidence publication uncertainty', () => {
+  it.each(['open-first', 'open-append'] as const)('leaves the known prefix and emits no hint on %s failure', stage => {
+    const root = realFs.mkdtempSync(join(tmpdir(), 'saivage-evidence-open-'));
+    roots.push(root);
+    target = providerExchangeFile(root, owner);
+    realFs.mkdirSync(dirname(target), { recursive: true });
+    const hint = jest.fn();
+    const service = new InvocationService({ projectRoot: root, freshness: { llmExchangeChanged: hint }, registry: {} as never, candidateAvailability: {} as never });
+    if (stage === 'open-append') service.projectProviderExchange(owner, 'primary', 'seed', attempt('seed', 0), noOutputs);
+    hint.mockClear();
+    const prefix = readProviderExchangeEntries(root, owner);
+    publicationFailure = new Error('ordinary evidence open failure');
+    attemptedWrites.length = 0;
+    phase = stage;
+    faultFired = false;
+    observing = true;
+    let caught: unknown;
+    try { service.projectProviderExchange(owner, 'primary', 'failing', attempt('failing', 0), noOutputs); }
+    catch (error) { caught = error; }
+    observing = false;
+    expect(caught).toBe(publicationFailure);
+    expect(attemptedWrites).toEqual(['open']);
+    expect(hint).not.toHaveBeenCalled();
+    expect(readProviderExchangeEntries(root, owner)).toEqual(prefix);
+  });
+
   it.each(['first', 'append'] as const)('propagates the identical fatal boundary after %s publication without follow-up', (stage) => {
     const root = realFs.mkdtempSync(join(tmpdir(), 'saivage-evidence-uncertainty-'));
     roots.push(root);
@@ -82,7 +114,7 @@ describe('provider evidence publication uncertainty', () => {
     realFs.mkdirSync(dirname(target), { recursive: true });
     const hint = jest.fn();
     const service = new InvocationService({ projectRoot: root, freshness: { llmExchangeChanged: hint }, registry: {} as never, candidateAvailability: {} as never });
-    if (stage === 'append') service.projectProviderExchanges(owner, 'primary', 'seed', [attempt('seed', 0)], noOutputs);
+    if (stage === 'append') service.projectProviderExchange(owner, 'primary', 'seed', attempt('seed', 0), noOutputs);
     hint.mockClear();
     publicationFailure = new Error(`injected ${stage} syscall failure`);
     phase = stage;
@@ -93,7 +125,7 @@ describe('provider evidence publication uncertainty', () => {
     observing = true;
 
     let caught: unknown;
-    try { service.projectProviderExchanges(owner, 'primary', 'failing', [attempt('failing', 0), attempt('failing', 1)], noOutputs); }
+    try { service.projectProviderExchange(owner, 'primary', 'failing', attempt('failing', 0), noOutputs); }
     catch (error) { caught = error; }
     observing = false;
 

@@ -39,6 +39,15 @@ const compact = (args: Omit<CompactArgs, 'progress'>): Promise<CompactionResult>
 
 const SESSION = 'agent:planner:project' as const;
 const CANDIDATE = { provider: 'test', account: null, model: 'test' } as const;
+
+function summaryExchange(inputId: string) {
+  return {
+    contract_id: 'summary', contract_name: 'summary', transport: 'generic',
+    provider: CANDIDATE.provider, model: CANDIDATE.model, source_input_id: inputId,
+    attempt_index: 0, request_params: {}, terminal_tool_fired: null,
+    started_at: '2026-07-17T00:00:00.000Z', completed_at: '2026-07-17T00:00:00.001Z',
+  } as const;
+}
 const POLICY: AutonomousCompactionPolicy = { context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' };
 const BIG = 'x'.repeat(12_000);
 
@@ -71,7 +80,7 @@ function recordingSummarizer(calls: SummaryCall[], scriptedResult?: string) {
       calls.push({ systemPrompt: input.systemPrompt, roles: input.providerConversation.messages.map(row => row.role), contents: input.providerConversation.messages.map((row) => row.content), result });
       return { result: { kind: 'message' as const, content: result }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
-    projectProviderExchanges: jest.fn(),
+    projectProviderExchange: jest.fn(),
   };
 }
 
@@ -379,20 +388,26 @@ describe('accumulated compaction history generations', () => {
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       const conversation = readConversation(root, SESSION);
-      const failure = new ProviderTurnFailure({
-        failure_phase: 'provider_attempt', provider_exchanges: [], candidate: CANDIDATE,
-        originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 503, message: 'summary provider failed' }),
-      });
-      const failing = {
+      let failure: ProviderTurnFailure;
+      const failing: SummarizerProviderPort = {
         candidate: CANDIDATE,
         contextWindowTokens: 100_000,
         maxOutputTokens: 10_000,
         materializeImage: async () => { throw new Error('Unexpected image.'); },
         serializeSummaryRequest: deterministicSummarySerialization,
-        completeTurn: async () => { throw failure; },
-        projectProviderExchanges: jest.fn(),
+        completeTurn: async input => {
+          const error = { name: 'LlmRequestError', status: 503, message: 'summary provider failed' };
+          failure = new ProviderTurnFailure({
+            failure_phase: 'provider_attempt', candidate: CANDIDATE,
+            provider_exchanges: [{ ...summaryExchange(input.inputId), status: 'error', response_status: error.status, error }],
+            originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: error.status, message: error.message }),
+          });
+          throw failure;
+        },
+        projectProviderExchange: jest.fn(),
       };
-      await expect(compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation), summarizerProvider: failing, signal: new AbortController().signal })).rejects.toBe(failure);
+      const rejection = await compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation), summarizerProvider: failing, signal: new AbortController().signal }).catch(error => error);
+      expect(rejection).toBe(failure!);
       expect(readConversationCatalog(root, SESSION).versions.map(({ version }) => version)).toEqual([1]);
       const segment = readCurrentConversationSegment(root, SESSION)!;
       expect(segment.genesis.kind).toBe('ordinary_segment_genesis');
@@ -413,7 +428,7 @@ describe('accumulated compaction history generations', () => {
       const completeTurn = jest.fn(async () => ({ result: malformedResult, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const operation = compact({ summaryRefusal: null,
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
-        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn, projectProviderExchanges: jest.fn() },
+        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn, projectProviderExchange: jest.fn() },
         signal: new AbortController().signal,
       });
       await expect(operation).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: null });
@@ -435,7 +450,7 @@ describe('accumulated compaction history generations', () => {
       const neverCalled = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unused' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       await expect(compact({ summaryRefusal: null,
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
-        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: neverCalled, projectProviderExchanges: jest.fn() }, signal: controller.signal,
+        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: neverCalled, projectProviderExchange: jest.fn() }, signal: controller.signal,
       })).rejects.toBe(abortReason);
       expect(neverCalled).not.toHaveBeenCalled();
 
@@ -444,8 +459,8 @@ describe('accumulated compaction history generations', () => {
         strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(conversation),
         summarizerProvider: {
           materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization,
-          completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion),
-          projectProviderExchanges: () => { throw publicationFailure; },
+          completeTurn: async input => ({ result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [{ ...summaryExchange(input.inputId), status: 'ok' }] } satisfies ProviderTurnCompletion),
+          projectProviderExchange: () => { throw publicationFailure; },
         }, signal: new AbortController().signal,
       })).rejects.toMatchObject({ name: 'SummaryEvidencePublicationError', cause: publicationFailure });
       expect(readConversationCatalog(root, SESSION).versions.map(({ version }) => version)).toEqual([1]);

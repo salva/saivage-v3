@@ -232,7 +232,7 @@ describe('Analyst project context', () => {
           }, null, 2));
           return { result: { kind: 'message', content: 'Inspection complete.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         },
-        projectProviderExchanges: () => {},
+        projectProviderExchange: () => {},
       } : unusedSummarizerProvider,
       cardStore: store,
       runtimeCurrent,

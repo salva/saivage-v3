@@ -152,8 +152,8 @@ await sharp(pixels,{raw:{width:2048,height:1024,channels:3}}).png().toFile('scre
           const plan = buildCandidateRequest({ candidate, capabilities: registry.getEffectiveCapabilities(candidate), adapter: selectLlmProtocolAdapter(protocol), systemPrompt: input.systemPrompt, providerConversation: input.providerConversation, options: buildLlmOptions(input.agentName, input.tools, input.terminalToolNames, { temperature: input.modelParams.temperature, max_tokens: input.modelParams.maxTokens! }, undefined, input.inputId, { projectRoot, sessionId: input.sessionId }) });
           return { serializedRequest: plan.request.serializedBody, requestSha256: plan.request.requestHash, estimatedInputTokens: plan.request.estimatedWireInputTokens, imageCount: plan.request.imageCount };
         },
-        completeTurn: (input, admitted, signal) => executeInternalSummaryTurn(service, input, signal, admitted),
-        projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
+        completeTurn: (...args) => executeInternalSummaryTurn(service, ...args),
+        projectProviderExchange: (...args) => service.projectProviderExchange(...args),
       };
       return { provider, summaryProvider };
     };

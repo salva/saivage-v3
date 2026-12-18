@@ -320,7 +320,7 @@ test.each(['repeat', 'ordinary-publication-failure', 'stop-after-publication', '
         completeTurn:async(input:Parameters<typeof testAutonomousCompaction.summarizerProvider.completeTurn>[0])=>{
           preparedRenders.push({kind:'summary',input});
           return {result:{kind:'message' as const,content:'Historical diagnostic said ready/done/replan/source_ready, but correction stopped with partial work preserved. Diagnostic observations are historical evidence, not acceptance. Original c2 remains to reconstruct alongside parent-only changes.'},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;
-        },projectProviderExchanges:()=>{}},
+        },projectProviderExchange:()=>{}},
     }:{}),
     workflows: f.workflows,
     retrieval: createObservedCollections(f.root),

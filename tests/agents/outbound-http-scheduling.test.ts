@@ -9,7 +9,10 @@ import { outboundIdentityReference, projectOutboundSource } from '../../src/obse
 import { chatSuccess, invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
 import { capturedHttp, assertLifecycles, assertPrivateMetadata } from '../helpers/http-lifecycle.js';
 import { makeCodexJwt } from '../helpers/llm-test-helpers.js';
+import type { PublishIntermediateFailure } from '../../src/contracts/index.js';
 
+const publish = jest.fn<PublishIntermediateFailure>();
+afterEach(() => { publish.mockClear(); });
 const primary = { provider: 'secret-provider', account: null, model: 'secret-model' };
 const alternate = { provider: 'other', account: null, model: 'other-model' };
 const inputId = '11111111-1111-4111-8111-111111111111';
@@ -29,10 +32,34 @@ function setup(chain = [primary], throwing = false) {
 function invoke(service: InvocationService, value: InvocationRequest, summary = false, signal?: AbortSignal) {
   const admission = service.preparePrimaryRequestAdmission(value);
   if (admission.kind !== 'admitted') throw new Error('Expected admission');
-  return summary ? service.executeSummaryWithRecovery(admission, signal) : service.executeAdmittedWithRecovery(admission, signal);
+  return summary ? service.executeSummaryWithRecovery(admission, publish, signal) : service.executeAdmittedWithRecovery(admission, publish, signal);
 }
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 describe('actual invocation scheduler outbound observations', () => {
+  it.each(['abort', 'reject', 'uncertain'] as const)('settles publication %s before a retry wait can become observable', async mode => {
+    jest.useFakeTimers({ now: 0 });
+    const { service, records } = setup();
+    const admission = service.preparePrimaryRequestAdmission(request());
+    if (admission.kind !== 'admitted') throw new Error('Expected admission');
+    const owner = new AbortController();
+    const waits = jest.fn();
+    const reason = new Error('cancelled');
+    const failure = mode === 'uncertain' ? new PublicationOutcomeUnknownError() : new Error('publication stopped');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 503 }));
+    const pending = service.executeAdmittedWithRecovery(admission, attempt => {
+      publish(attempt);
+      owner.abort(reason);
+      if (mode !== 'abort') throw failure;
+    }, owner.signal, waits);
+    if (mode === 'abort')
+      await expect(pending).rejects.toMatchObject({ originalFailure: reason, provider_exchanges: [] });
+    else await expect(pending).rejects.toBe(failure);
+    expect(publish.mock.calls).toMatchObject([[{ attempt_index: 0, status: 'error' }]]);
+    expect(waits).not.toHaveBeenCalled();
+    expect(records.map(r => r.event)).not.toContain('outbound_http_retry_wait');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
   it.each([10, 30])('keeps rate wait owner and separate pending outage when the first route is due at %i s', async seconds => {
     jest.useFakeTimers({now: 0});
     const {service, records} = setup([primary, alternate]);
@@ -43,7 +70,7 @@ describe('actual invocation scheduler outbound observations', () => {
     const admission = service.preparePrimaryRequestAdmission(request([primary, alternate]));
     if (admission.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeAdmittedWithRecovery(admission, undefined, waits);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, undefined, waits);
     await jest.advanceTimersByTimeAsync(0);
     const wait = waits.mock.calls[0]![0]!;
     expect(Object.isFrozen(wait)).toBe(true);
@@ -132,14 +159,15 @@ describe('actual invocation scheduler outbound observations', () => {
     expect(records.at(-1)!.event).toBe('outbound_http_retry_wait'); owner.abort(reason);
     const failure = await pending;
     expect(failure.originalFailure).toBe(reason);
-    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: inputId }]);
+    expect(publish.mock.calls).toMatchObject([[{ attempt_index: 0, source_input_id: inputId }]]);
+    expect(failure.provider_exchanges).toEqual([]);
     const count = records.length; await jest.advanceTimersByTimeAsync(600000); expect(records).toHaveLength(count); expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('pinned and internal summary keep actual indexes and original source, not synthetic owner', async () => {
     const { service, records } = setup(); jest.spyOn(globalThis, 'fetch').mockImplementation(async () => chatSuccess('done'));
     const pinned = service.preflightPinnedContentPolicyRequest({ ...request(), routePass: { kind: 'pinned-content-policy-retry', candidate: primary } });
     if (pinned.kind !== 'admitted') throw new Error('Expected pinned');
-    await service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 7 });
+    await service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 7 }, publish);
     const internal = `internal:compaction-summary:${'a'.repeat(64)}`;
     await invoke(service, { ...request(), sessionId: internal }, true);
     const dispatches = records.filter(r => r.event === 'outbound_http_dispatch');
@@ -172,7 +200,7 @@ describe('actual invocation scheduler outbound observations', () => {
     const preflight = service.preflightPinnedContentPolicyRequest({ ...request([codex]), routePass: { kind: 'pinned-content-policy-retry', candidate: codex } });
     if (preflight.kind !== 'admitted') throw new Error('Expected admission');
     const owner = new AbortController();
-    const pending = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, owner.signal).catch(e => e);
+    const pending = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, publish, owner.signal).catch(e => e);
     await jest.advanceTimersByTimeAsync(0);
     expect(capture.records.filter(r => r.event === 'outbound_http_terminal').at(-1)).toMatchObject({ status: 200, outcome: 'failed' });
     owner.abort(new Error('test stop')); expect(await pending).toBeDefined(); assertLifecycles(capture.records, 1);

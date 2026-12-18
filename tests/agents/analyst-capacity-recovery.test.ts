@@ -1,6 +1,6 @@
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -12,7 +12,7 @@ import { createInvocationServiceProvider, executeInternalSummaryTurn } from '../
 import { InvocationService } from '../../src/agents/invocation-service.js';
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { invocationProviderRegistry, contextExhausted, chatSuccess } from '../helpers/invocation-provider-fixture.js';
-import { providerExchangeFile } from '../../src/persistence/layout.js';
+import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import type { CompactorPort, LLMProviderPort } from '../../src/runtime/actors/llm-actor.js';
 import { CompactionSummaryConstructionError } from '../../src/runtime/actors/compaction/compactor.js';
 import { buildSummaryRequestInput } from '../../src/runtime/actors/compaction/summarizer.js';
@@ -163,7 +163,7 @@ describe('ineligible summary and configuration failures retain Analyst poison', 
         items: [{ label: 'source', role: 'user', content: 'Controlled summary material.' }],
       });
       try {
-        await executeInternalSummaryTurn(service, summaryInput, signal, { kind: 'admitted', imageCount: 0, contextUtilizationFraction: .8, requestSha256: '0'.repeat(64), serializedRequest: '{}', estimatedInputTokens: 1, usableInputTokens: 100 });
+        await executeInternalSummaryTurn(service, summaryInput, { kind: 'admitted', imageCount: 0, contextUtilizationFraction: .8, requestSha256: '0'.repeat(64), serializedRequest: '{}', estimatedInputTokens: 1, usableInputTokens: 100 }, jest.fn(), signal);
       } catch (error) { original = error; throw error; }
       throw new Error('summary must reject');
     });
@@ -224,18 +224,29 @@ describe('authoritative re-admission remains separate from local capacity', () =
       catch (error) { original = error; throw error; }
     });
     const render = jest.fn(() => ({ text: 'Analyst' }));
-    const compact = jest.fn<CompactorPort['compact']>(async ({ input }) => ({ kind: 'compacted', summaryRefusal: null, providerConversation: { sourceSessionId: input.sessionId, messages: [{ kind: 'synthetic_context', origin: 'dynamic', block_identity: 'controlled-recovery', role: 'system', content: 'x'.repeat(40000) }] }, estimatedProviderMessageTokens: 10000 }));
+    const compact = jest.fn<CompactorPort['compact']>(async ({ input }) => {
+      expect(readProviderExchangeEntries(projectRoot, 'agent:analyst:global').map(entry => entry.data)).toMatchObject([{
+        source_input_id: input.inputId, attempt_index: 0,
+        payload: { status: 'error', terminal_conversation_output_id: null },
+      }]);
+      return {
+        kind: 'compacted', summaryRefusal: null,
+        providerConversation: {
+          sourceSessionId: input.sessionId,
+          messages: [{ kind: 'synthetic_context', origin: 'dynamic', block_identity: 'controlled-recovery', role: 'system', content: 'x'.repeat(40000) }],
+        },
+        estimatedProviderMessageTokens: 10000,
+      };
+    });
     const { session } = analystCapacityFixture(projectRoot, { candidateChain: chain, render, provider: { ...provider, prepareAdmittedRecovery: prepareRecovery }, compactor: { shouldCompact: () => false, compact } });
     if (mode === 'mandatory') {
       await expect(session.submit({ userContent: 'first authoritative send' })).resolves.toMatchObject({ sessionId: 'agent:analyst:global' });
       expect(original).toBeInstanceOf(ProviderTurnFailure);
       expect(original).not.toBeInstanceOf(LocalExactAdmissionError);
-      expect((original as ProviderTurnFailure).provider_exchanges).toHaveLength(1);
+      expect((original as ProviderTurnFailure).provider_exchanges).toEqual([]);
       const rows = readConversation(projectRoot, 'agent:analyst:global').sourceRows;
       expect(rows.filter((row) => row.kind === 'model_issue')).toHaveLength(1);
       expect(rows.some((row) => row.content.startsWith('Analyst LLM unavailable:'))).toBe(true);
-      const evidence = readFileSync(providerExchangeFile(projectRoot, 'agent:analyst:global'), 'utf8').trim().split('\n').flatMap((line) => (JSON.parse(line) as { rows: Array<{ type: string }> }).rows).filter((row) => row.type === 'provider_exchange');
-      expect(evidence).toHaveLength(1);
       await expect(session.submit({ userContent: 'fresh authoritative send' })).resolves.toMatchObject({ sessionId: 'agent:analyst:global' });
       expect(render).toHaveBeenCalledTimes(2);
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -252,5 +263,11 @@ describe('authoritative re-admission remains separate from local capacity', () =
     expect(prepareRecovery).toHaveBeenCalledTimes(1);
     expect(compact).toHaveBeenCalledTimes(1);
     expect(compact.mock.calls[0]![0].strategy).toBe('authoritative_context_recovery');
+    const evidence = readProviderExchangeEntries(projectRoot, 'agent:analyst:global');
+    expect(evidence).toHaveLength(mode === 'mandatory' ? 2 : 1);
+    expect(evidence[0]!.data).toMatchObject({
+      source_input_id: compact.mock.calls[0]![0].input.inputId, attempt_index: 0,
+      payload: { status: 'error', terminal_conversation_output_id: null },
+    });
   });
 });

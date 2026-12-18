@@ -1865,8 +1865,11 @@ creates a fresh head UUID including queues/drafts/discard/restoration.
 
 Growing JSONL append is one newline physical strict versioned envelope with nonempty
 ordered rows. Plain append-open missing alone permits owner's first publication.
-Clean app/provider tail admission validates final envelope; ordinary reads validate
-complete stream semantics. Torn tail requires full retained-prefix validation then
+For clean app and provider appends, `admitGrowingFileTail` reads backwards in
+64 KiB chunks to the preceding LF or byte zero, then decodes and validates the
+assembled final envelope. Read cost depends on that envelope plus at most one
+chunk, not file age. This is not a line-size limit or a full integrity check.
+Ordinary reads validate complete stream semantics. A torn tail requires full retained-prefix validation then
 exact ftruncate/fsync/close, returning validated projection without reread. Complete
 malformed data, empty/no-valid-prefix and immutable old segments fail unchanged.
 Conversation writer already consumes current and validates incoming batch/session
@@ -2290,7 +2293,13 @@ again. Rejection consumes the correction without a send. Protocol, infrastructur
 invariant, cancellation and evidence failures do not become size rejections.
 A qualifying completed candidate precedes eligible declared omission.
 
-First real summary policy refusal publishes source-session exchange evidence once,
+`sendAdmittedSummaryRequest` binds publication to the compaction owner, canonical
+source session, derived internal session and fresh summary input. Each logical
+call starts at index zero. It publishes intermediate errors before continuing
+and the remaining settlement, if any, before cancellation or refusal conversion
+and completion validation. Summary rows have no conversation links and emit
+no primary hint. A filtered successful completion stays recorded as success.
+The first real summary policy refusal leaves its source-session evidence intact,
 then forbids more summary calls for that invocation. Without ordinary candidate,
 eligible local declared omission may discard inherited compactable prose/covered
 narrative at the same strict endpoints, retaining protections/facts/context/
@@ -2420,34 +2429,67 @@ longer failed horizons. Other invocations inherit no streak; established local
 outages use their own due times.
 
 Context suspension preserves streak starts, counts, causes and due times
-alongside the original deadline, membership and indexed attempts;
+alongside the original deadline, membership and next settlement index;
 `pendingOutageCount` counts those outage records. After the mandatory compacted
 retry, available untried or ready finite alternatives precede ready outages,
 which run oldest due first. The scheduler selects the earliest applicable check
 and its owner together, breaking ties in route order. Finite expiry cannot
 exhaust an outage or revive an exhausted candidate. Summary calls use the same
 loop with one fixed candidate; retries are not new folds or corrections.
+The actor checks the one `context_failed` record against the handoff and
+publishes that error unlinked before authoritative compaction. The frozen
+suspension carries that failure, not a batch to republish. Preparation must
+return the same next index. Failed compaction or mandatory re-admission adds
+no primary attempt; a resumed refusal is terminal, not a new pin authorization.
+
+For an eligible autonomous refusal the actor publishes the error unlinked
+before the retry notice, conversation reread and single-candidate preflight.
 The pinned autonomous content-policy pass retries only that refusing
 candidate/byte-identical plan after overload; it cannot failover/compact/suspend or
 gain a third policy pass. Continuation returns to original ordinary route with fresh
-input, never replays completed tool/effect/result. Second refusal appends marker
-first, links real error attempts and delivers safe BLOCKED through normal owners.
+input, never replays completed tool/effect/result. A new refusal from the same
+pinned candidate appends the marker first, links only that refusal to it and
+delivers safe BLOCKED through normal owners.
 
-Recorder owns actual started attempts once. Owner cancellation is exact reason
+`InvocationService` indexes each recorder settlement once from zero per input.
+An abort across `beginExchange` can settle an error before HTTP dispatch.
+Setup and sleep do not advance the index. Resume continues the primary count;
+the pin starts at the next primary index but counts only its own settlements.
+The iterative scheduler retains admitted plans, per-candidate state, counters,
+latest necessary failures and the current settlement, not a growing attempt list.
+
+A retryable error stays pending through the next synchronous route decision.
+Immediate exhaustion returns it for terminal publication. Selecting a wait or
+alternative invokes `PublishIntermediateFailure` synchronously, then rechecks
+cancellation, time and eligibility before wait observation or dispatch.
+`provider_exchanges` returns only the unpublished current attempt or an empty
+array. The exact actor operation checks input, status and index with
+`provider-settlement.ts` and advances its expected index after publication.
+Intermediate publication neither claims terminal persistence nor adds retry
+progress to the conversation. Terminal persistence claims the operation,
+publishes the conversation and finishes writer observers, then publishes any
+current exchange before handoff. Without a new settlement there is no exchange
+append or exchange hint.
+
+Owner cancellation is exact reason
 identity; unrelated racing error retains actual failure. Known success survives
 abort as facts but cannot update availability after abort. Lease revocation fences
 late raw work from canonical publication/hints/delivery; wrapper rejection alone
 does not prove raw work stopped. Summary evidence publishes under canonical source
-session with internal-summary identity, not triggering primary input. Errors link
-terminal_conversation_output_id; successes link assistant_output_ids. Provider-
+session with internal-summary identity, not triggering primary input. Intermediate
+errors keep `terminal_conversation_output_id: null`; terminal primary errors link
+the actual issue or marker. Primary successes use `assistant_output_ids`. Provider-
 reported five-counter usage preserves zero versus unknown, never sums subsets or
 estimates billing. Latest-primary reader validates summary rows but excludes them
 from latest competition.
 Recorder failures grant no resend. `ProviderTurnFailure.exhausted` lets the
 actor report the scheduler's finite exhaustion message without discarding the
 original failure. Outage refinements and retry records are in memory only;
-neither exchange nor private diagnostic formats change. Unpublished attempts
-can accumulate without bound until settlement and be lost on interruption.
+neither exchange nor private diagnostic formats change. Evidence can grow
+indefinitely on disk; startup, init and each latest read still consume the full
+selected stream. Interruption can leave incomplete evidence. Publication
+failure stops continuation without a provider retry; uncertainty reaches the fatal
+boundary before progress cleanup or any other follow-up.
 
 Request consumption owns 120000 ms inactivity and 900000 ms absolute timers before fetch;
 headers do not renew, actual body bytes/SSE data outputs do. Comments/partial frames

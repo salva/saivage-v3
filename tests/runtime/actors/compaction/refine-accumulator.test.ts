@@ -32,6 +32,14 @@ const createSequentialRefineAccumulator = (args: Omit<Parameters<typeof createAc
 
 const SESSION: ConversationSessionId = 'agent:planner:project';
 const CANDIDATE = { provider: 'test', account: null, model: 'summary' } as const;
+function summaryAttempt(source_input_id: string) {
+  return {
+    source_input_id, attempt_index: 0, terminal_tool_fired: null,
+    contract_id: 'test.v1', contract_name: 'test', transport: 'generic', provider: CANDIDATE.provider, model: CANDIDATE.model,
+    request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 2000 },
+    started_at: '2026-08-10T00:00:00.000Z', completed_at: '2026-08-10T00:00:01.000Z',
+  } as const;
+}
 const BUDGET = { contextUtilizationFraction: 0.8 };
 type SummaryInput = Parameters<SummarizerProviderPort['completeTurn']>[0];
 type ParsedSummaryMessage = Readonly<{ label: string; body: string }>;
@@ -1238,23 +1246,28 @@ describe('sequential contextual refine accumulator', () => {
 
   it('regenerates once on typed provider output pressure and propagates the second failure unchanged', async () => {
     const inputs: SummaryInput[] = [];
-    const failure = () => new ProviderTurnFailure({
-      failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [],
+    const failure = (input: SummaryInput) => new ProviderTurnFailure({
+      failure_phase: 'provider_attempt', candidate: CANDIDATE,
+      provider_exchanges: [{ ...summaryAttempt(input.inputId), status: 'error', error: { name: 'LlmRequestError', message: 'REJECTED_SENTINEL provider detail' } }],
       originalFailure: new LlmRequestError({
         kind: 'output_token_limit_exceeded', provider: 'test', status: 400, message: 'REJECTED_SENTINEL provider detail',
       }),
     });
-    const second = failure();
+    let second!: ProviderTurnFailure;
     const provider = recordingProvider({
       contextWindowTokens: 10_000,
       completeTurn: async input => {
         inputs.push(input);
-        throw inputs.length === 1 ? failure() : second;
+        if (inputs.length === 1) throw failure(input);
+        second = failure(input);
+        throw second;
       },
     });
     const rows = [activation(), text('source', 'exact source')];
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
-    await expect(accumulator.materializeThrough(rows.length)).rejects.toBe(second);
+    const rejection = await accumulator.materializeThrough(rows.length).catch(error => error);
+    expect(rejection).toBeInstanceOf(ProviderTurnFailure);
+    expect(rejection).toBe(second);
     expect(inputs).toHaveLength(2);
     expect(accumulator.correctionCount).toBe(1);
     expectCorrection(inputs[0]!, inputs[1]!, 'Provider output token limit exceeded.');
@@ -1390,7 +1403,7 @@ describe('sequential contextual refine accumulator', () => {
     controller.abort(reason);
     const serializeSummaryRequest = jest.fn((input: SummaryInput) => serialization(input, 10_000));
     const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
-    const projectProviderExchanges = jest.fn();
+    const projectProviderExchange = jest.fn();
     const foldStarted = jest.fn();
     const foldCompleted = jest.fn();
     const rows = [activation(), text('source', 'valid nonempty source')];
@@ -1398,7 +1411,7 @@ describe('sequential contextual refine accumulator', () => {
       conversation: validateConversation(SESSION, rows),
       inheritedHistory: null,
       preparedBlocks: [],
-      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges },
+      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange },
       budget: BUDGET,
       signal: controller.signal,
       progress: { foldStarted, foldCompleted, foldFailed: jest.fn() },
@@ -1407,7 +1420,7 @@ describe('sequential contextual refine accumulator', () => {
     await expect(accumulator.materializeThrough(rows.length)).rejects.toBe(reason);
     expect(serializeSummaryRequest).not.toHaveBeenCalled();
     expect(completeTurn).not.toHaveBeenCalled();
-    expect(projectProviderExchanges).not.toHaveBeenCalled();
+    expect(projectProviderExchange).not.toHaveBeenCalled();
     expect(foldStarted).not.toHaveBeenCalled();
     expect(foldCompleted).not.toHaveBeenCalled();
     expect(accumulator.materializedThrough).toBe(0);
@@ -1453,8 +1466,8 @@ describe('sequential contextual refine accumulator', () => {
       input,
       capacityFailureEnabled || sourceByteCount(input) > 1 ? 10_000 : 1,
     ));
-    const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'first summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
-    const projectProviderExchanges = jest.fn();
+    const completeTurn = jest.fn(async (input: SummaryInput) => ({ result: { kind: 'message' as const, content: 'first summary' }, chatFinishControl: 'absent', provider_exchanges: [{ ...summaryAttempt(input.inputId), status: 'ok' }] } satisfies ProviderTurnCompletion));
+    const projectProviderExchange = jest.fn();
     const foldStarted = jest.fn();
     let serializationCountAtAbort = -1;
     const foldCompleted = jest.fn(() => {
@@ -1467,7 +1480,7 @@ describe('sequential contextual refine accumulator', () => {
       conversation: validateConversation(SESSION, rows),
       inheritedHistory: null,
       preparedBlocks: [],
-      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges },
+      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange },
       budget: BUDGET,
       signal: controller.signal,
       progress: { foldStarted, foldCompleted, foldFailed: jest.fn() },
@@ -1477,7 +1490,7 @@ describe('sequential contextual refine accumulator', () => {
     expect(foldStarted).toHaveBeenCalledTimes(1);
     expect(foldCompleted).toHaveBeenCalledTimes(1);
     expect(completeTurn).toHaveBeenCalledTimes(1);
-    expect(projectProviderExchanges).toHaveBeenCalledTimes(1);
+    expect(projectProviderExchange).toHaveBeenCalledTimes(1);
     expect(serializationCountAtAbort).toBeGreaterThan(0);
     expect(serializeSummaryRequest).toHaveBeenCalledTimes(serializationCountAtAbort);
     expect(accumulator.materializedThrough).toBe(0);
@@ -1489,10 +1502,10 @@ describe('sequential contextual refine accumulator', () => {
     const controller = new AbortController();
     const serializeSummaryRequest = jest.fn((input: SummaryInput) => serialization(input, sourceByteCount(input) > 1 ? 10_000 : 1));
     let settleProvider!: () => void;
-    const completeTurn = jest.fn(() => new Promise<Awaited<ReturnType<SummarizerProviderPort['completeTurn']>>>((resolve) => {
-      settleProvider = () => resolve({ result: { kind: 'message' as const, content: 'settled summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion);
+    const completeTurn = jest.fn((input: SummaryInput) => new Promise<Awaited<ReturnType<SummarizerProviderPort['completeTurn']>>>((resolve) => {
+      settleProvider = () => resolve({ result: { kind: 'message' as const, content: 'settled summary' }, chatFinishControl: 'absent', provider_exchanges: [{ ...summaryAttempt(input.inputId), status: 'ok' }] } satisfies ProviderTurnCompletion);
     }));
-    const projectProviderExchanges = jest.fn();
+    const projectProviderExchange = jest.fn();
     const foldStarted = jest.fn();
     const foldCompleted = jest.fn();
     const rows = [activation(), text('source', 'ab')];
@@ -1500,7 +1513,7 @@ describe('sequential contextual refine accumulator', () => {
       conversation: validateConversation(SESSION, rows),
       inheritedHistory: null,
       preparedBlocks: [],
-      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges },
+      summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 10_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange },
       budget: BUDGET,
       signal: controller.signal,
       progress: { foldStarted, foldCompleted, foldFailed: jest.fn() },
@@ -1516,7 +1529,7 @@ describe('sequential contextual refine accumulator', () => {
     expect(foldStarted).toHaveBeenCalledTimes(1);
     expect(foldCompleted).not.toHaveBeenCalled();
     expect(completeTurn).toHaveBeenCalledTimes(1);
-    expect(projectProviderExchanges).toHaveBeenCalledTimes(1);
+    expect(projectProviderExchange).toHaveBeenCalledTimes(1);
     expect(serializeSummaryRequest).toHaveBeenCalledTimes(serializationCountAtAbort);
     expect(accumulator.materializedThrough).toBe(0);
     expect(accumulator.invocationCount).toBe(1);
@@ -1558,7 +1571,7 @@ function recordingProvider(args: {
     materializeImage: async () => { throw new Error('Unexpected image materialization.'); },
     serializeSummaryRequest: args.serialize ?? ((input) => serialization(input, Buffer.byteLength(JSON.stringify(input.providerConversation.messages), 'utf8') / 4)),
     completeTurn: args.completeTurn ?? (async (input) => ({ result: { kind: 'message' as const, content: await args.complete!(input) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)),
-    projectProviderExchanges: jest.fn(),
+    projectProviderExchange: jest.fn(),
   };
 }
 

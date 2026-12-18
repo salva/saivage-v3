@@ -417,7 +417,7 @@ function summaryProvider(
           for (const block of item.contentBlocks ?? []) if (block.type === 'image') seen.push(block.image.dataUrl);
       return { result: { kind: 'message', content: output }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     },
-    projectProviderExchanges: jest.fn(),
+    projectProviderExchange: jest.fn(),
   };
 }
 
@@ -449,8 +449,8 @@ it.each(['local_exact_admission', 'preventive', 'authoritative_context_recovery'
     let folds = 0;
     const provider: SummarizerProviderPort = {
       ...base,
-      async completeTurn(input, admitted, signal) {
-        const completion = await base.completeTurn(input, admitted, signal);
+      async completeTurn(input, admitted, publish, signal, observeWait) {
+        const completion = await base.completeTurn(input, admitted, publish, signal, observeWait);
         return {
           ...completion,
           result: {
@@ -1148,10 +1148,18 @@ it.each(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'])(
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response('{}', { status: 503 }))
       .mockImplementation(async () => success());
+    const publish = jest.fn<Parameters<typeof provider.executeAdmittedWithRecovery>[1]>();
     const completion = await provider.executeAdmittedWithRecovery(
       admission,
+      publish,
       new AbortController().signal,
     );
+    expect(publish.mock.calls).toMatchObject([[{ status: 'error', attempt_index: 0 }]]);
+    const evidence = projectProviderExchangeForPublication(publish.mock.calls[0]![0], {
+      assistantOutputIds: [], terminalConversationOutputId: null,
+    });
+    expect(JSON.stringify(evidence)).not.toMatch(/data:image|base64|\/images\//);
+    expect(completion.provider_exchanges).toMatchObject([{ status: 'ok', attempt_index: 1 }]);
     expect(completion.result.kind).toBe('message');
     expect(fetch).toHaveBeenCalledTimes(2);
     for (const [index, verdict] of admission.candidates.entries()) {
@@ -1264,7 +1272,7 @@ it('captures failed real image wire bytes by hash but omits pixels before privat
   const admitted = await provider.preflightPinnedContentPolicyRequest({ ...invocation(f.projection), routePass: { kind: 'pinned-content-policy-retry', candidate: selected } }, signal);
   if (admitted.kind !== 'admitted') throw new Error('Expected image admission.');
   const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"error":{"code":"content_filter","message":"synthetic refusal"}}', { status: 400 }));
-  await expect(provider.executePinnedContentPolicyRequest(admitted, { attemptIndex: 1 }, signal)).rejects.toMatchObject({ originalFailure: { failure: { kind: 'content_policy' } } });
+  await expect(provider.executePinnedContentPolicyRequest(admitted, { attemptIndex: 1 }, jest.fn(), signal)).rejects.toMatchObject({ originalFailure: { failure: { kind: 'content_policy' } } });
   const raw = String(fetch.mock.calls[0]![1]!.body);
   expect(raw).toBe(admitted.plan.request.serializedBody); expect(raw).toContain('data:image/png;base64,');
   const directory = join(f.projectRoot, '.saivage/diagnostics/failed-provider-requests', activation);
@@ -1291,7 +1299,7 @@ it('prepares a pinned image retry once and dispatches its exact admitted bytes a
   expect(admitted.plan.request.imageCount).toBe(1);
   unlinkSync(conversationImageFile(f.projectRoot, SESSION, f.descriptor.id));
   const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'answer' }] }] }), { status: 200 }));
-  await provider.executePinnedContentPolicyRequest(admitted, { attemptIndex: 0 }, signal);
+  await provider.executePinnedContentPolicyRequest(admitted, { attemptIndex: 0 }, jest.fn(), signal);
   expect(fetch.mock.calls[0]![1]!.body).toBe(admitted.plan.request.serializedBody);
   const output = (JSON.parse(String(fetch.mock.calls[0]![1]!.body)).input as Array<Record<string, unknown>>).find(item => item.type === 'function_call_output')!;
   const image = (output.output as Array<Record<string, unknown>>)[1]!;

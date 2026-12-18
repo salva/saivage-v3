@@ -64,6 +64,17 @@ import { prepareRecordPromptContent } from '../../src/runtime/records/record-pro
 
 const SESSION = 'agent:planner:project' as const;
 const CANDIDATE = { provider: 'test', account: null, model: 'test' } as const;
+
+function refusalAttempt(inputId: string) {
+  return {
+    contract_id: 'summary', contract_name: 'summary', transport: 'generic',
+    provider: CANDIDATE.provider, model: CANDIDATE.model, source_input_id: inputId,
+    attempt_index: 0, request_params: {}, terminal_tool_fired: null,
+    started_at: '2026-07-17T00:00:00.000Z', completed_at: '2026-07-17T00:00:00.001Z',
+    status: 'error', response_status: 400,
+    error: { name: 'LlmRequestError', message: 'synthetic refusal', status: 400 },
+  } as const;
+}
 const POLICY: AutonomousCompactionPolicy = {
   context_utilization_fraction: 0.8,
   trigger_fraction: 0.8,
@@ -160,7 +171,7 @@ describe('conversation compaction file persistence', () => {
             contextWindowTokens: 100_000,
             maxOutputTokens: 10_000,
             serializeSummaryRequest: deterministicSummarySerialization,
-            projectProviderExchanges: jest.fn(),
+            projectProviderExchange: jest.fn(),
             completeTurn: async (request) => {
               summaries++;
               expect(JSON.stringify(request.providerConversation)).toContain(
@@ -170,7 +181,7 @@ describe('conversation compaction file persistence', () => {
                 throw new ProviderTurnFailure({
                   failure_phase: 'provider_attempt',
                   candidate: CANDIDATE,
-                  provider_exchanges: [],
+                  provider_exchanges: [refusalAttempt(request.inputId)],
                   originalFailure: new LlmRequestError({
                     kind: 'content_policy',
                     provider: 'test',
@@ -283,7 +294,7 @@ describe('conversation compaction file persistence', () => {
         const controller = new AbortController();
         const cancellation = new Error('cancel excerpt compaction');
         if (mode === 'cancelled') controller.abort(cancellation);
-        const completeTurn = jest.fn(async (request: Parameters<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['completeTurn']>[0]) => {
+        const completeTurn = jest.fn<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['completeTurn']>(async request => {
           const composed = JSON.stringify(request.providerConversation);
           expect(composed).not.toContain('kind=record_selection_facts');
           expect(composed).not.toContain('source=latest-record-observations');
@@ -292,10 +303,10 @@ describe('conversation compaction file persistence', () => {
           expect(composed).toContain('Oversized record preview:');
           expect(composed).not.toContain('OMITTED REQUIREMENT');
           if (mode === 'local_omission') throw new ProviderTurnFailure({
-            failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [],
+            failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [refusalAttempt(request.inputId)],
             originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', message: 'synthetic refusal', status: 400, providerResponse: 'synthetic' }),
           });
-          return { result: { kind: 'message' as const, content: 'Replacement historical summary' }, provider_exchanges: [], chatFinishControl: 'absent' as const };
+          return { result: { kind: 'message', content: 'Replacement historical summary' }, provider_exchanges: [], chatFinishControl: 'absent' };
         });
         const operation = compact({
           summaryRefusal: null,
@@ -311,7 +322,7 @@ describe('conversation compaction file persistence', () => {
             maxOutputTokens: 10_000,
             serializeSummaryRequest: deterministicSummarySerialization,
             completeTurn,
-            projectProviderExchanges: jest.fn(),
+            projectProviderExchange: jest.fn(),
           },
           signal: controller.signal,
           progress: noCompactionProgress,
@@ -381,7 +392,7 @@ describe('conversation compaction file persistence', () => {
             provider_exchanges: [],
             chatFinishControl: 'absent',
           }),
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         },
         signal: new AbortController().signal,
         progress: noCompactionProgress,
@@ -468,7 +479,7 @@ describe('conversation compaction file persistence', () => {
               chatFinishControl: 'absent',
             };
           },
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         },
         signal: new AbortController().signal,
         progress: noCompactionProgress,
@@ -534,7 +545,7 @@ describe('conversation compaction file persistence', () => {
             provider_exchanges: [],
             chatFinishControl: 'absent',
           }),
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         },
         signal: new AbortController().signal,
         progress: noCompactionProgress,
@@ -683,7 +694,7 @@ describe('conversation compaction file persistence', () => {
             provider_exchanges: [],
             chatFinishControl: 'absent',
           }),
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         },
         signal: new AbortController().signal,
         progress: noCompactionProgress,

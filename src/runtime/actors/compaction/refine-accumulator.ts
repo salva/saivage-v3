@@ -158,6 +158,7 @@ export function createSequentialRefineAccumulator(args: {
   budget: RefinePolicy;
   signal: AbortSignal;
   progress: CompactionProgressCallbacks;
+  assertEvidenceOwner?: () => void;
   observeWait?: ObserveProviderWait;
   protectedPrompts?: readonly ProtectedPrompt[];
   releasedInheritedMessages?: readonly AgentMessage[];
@@ -357,6 +358,7 @@ export function createSequentialRefineAccumulator(args: {
         summarizerProvider: args.summarizerProvider,
         signal: args.signal,
         observeWait: args.observeWait,
+        assertEvidenceOwner: args.assertEvidenceOwner,
       });
     } catch (error) {
       if (!(error instanceof PublicationOutcomeUnknownError)) args.progress.foldFailed();
@@ -637,6 +639,7 @@ function outputCorrectionReason(error: unknown): OutputReason | null {
   if (
     error instanceof ProviderTurnFailure &&
     error.failure_phase === 'provider_attempt' &&
+    error.provider_exchanges[0]?.status === 'error' &&
     error.originalFailure instanceof LlmRequestError &&
     error.originalFailure.failure.kind === 'output_token_limit_exceeded'
   )

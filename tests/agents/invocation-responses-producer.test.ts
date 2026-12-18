@@ -47,7 +47,11 @@ describe('Responses producer through real ordinary invocation', () => {
     const durableBefore = readFileSync(currentConversationSegmentPath(root, SESSION));
     const appLogBefore = readAppLogEntries(root);
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 503 })).mockResolvedValueOnce(success());
-    const completion = await service.executeAdmittedWithRecovery(admission);
+    const completion = await service.executeAdmittedWithRecovery(admission, attempt => {
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(attempt).toMatchObject({ account: 'a', response_status: 503, attempt_index: 0 });
+      service.projectProviderExchange(SESSION, 'primary', INPUT, attempt, { assistantOutputIds: [], terminalConversationOutputId: null });
+    });
     expect(fetch).toHaveBeenCalledTimes(2);
     const ownerKey = sha256Hex(JSON.stringify(['saivage-provider-session', root, SESSION]));
     expect(admission.execution.options.providerSessionId).toBe(ownerKey);
@@ -72,7 +76,7 @@ describe('Responses producer through real ordinary invocation', () => {
       }
     }
     expect(completion.provider_private_context?.producer_account_id).toBe(responsesProducerAccountId(RESPONSES_B));
-    expect(completion.provider_exchanges).toMatchObject([{ account: 'a', response_status: 503 }, { account: 'b', status: 'ok' }]);
+    expect(completion.provider_exchanges).toMatchObject([{ account: 'b', status: 'ok', attempt_index: 1 }]);
     expect(JSON.stringify(completion.provider_exchanges)).not.toContain('producer_account_id');
     expect(JSON.stringify(completion.provider_exchanges)).not.toContain(ownerKey);
     expect(JSON.stringify(completion.provider_exchanges)).not.toContain(root);
@@ -100,9 +104,10 @@ describe('Responses producer through real ordinary invocation', () => {
       const selected = candidate.plan.candidate.account === 'b' ? native : native.slice(1);
       expect(replay.slice(-selected.length)).toEqual(selected);
     }
-    service.projectProviderExchanges(SESSION, 'primary', INPUT, completion.provider_exchanges, { assistantOutputIds: [`${INPUT}:message`], terminalConversationOutputId: null });
+    service.projectProviderExchange(SESSION, 'primary', INPUT, completion.provider_exchanges[0]!, { assistantOutputIds: [`${INPUT}:message`], terminalConversationOutputId: null });
     const evidence = readProviderExchangeEntries(root, SESSION);
     expect(evidence).toHaveLength(2);
+    expect(evidence[0]!.data).toMatchObject({ payload: { status: 'error', account: 'a', terminal_conversation_output_id: null } });
     expect(evidence[1]!.data).toMatchObject({ payload: { status: 'ok', account: 'b' } });
     for (const data of [evidence, readAppLogEntries(root)]) {
       expect(JSON.stringify(data)).not.toContain(ownerKey);
@@ -119,7 +124,7 @@ describe('Responses producer through real ordinary invocation', () => {
     const before = readFileSync(currentConversationSegmentPath(root, SESSION));
     const body = String.raw`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"native text"}],"annotation":"test-\u0062"},{"type":"function_call","id":"item","call_id":"call","name":"done","arguments":"{}"}]}`;
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body));
-    const result = await service.executeAdmittedWithRecovery(admission).catch((error: unknown) => {
+    const result = await service.executeAdmittedWithRecovery(admission, jest.fn()).catch((error: unknown) => {
       if (error instanceof PublicationOutcomeUnknownError) {
         roots.splice(roots.indexOf(root), 1);
         throw error;
@@ -139,7 +144,7 @@ describe('Responses producer through real ordinary invocation', () => {
     const { root, service, admission } = fixture([RESPONSES_A, RESPONSES_B]);
     const before = readFileSync(currentConversationSegmentPath(root, SESSION));
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: { code: 'invalid_encrypted_content', message: 'invalid encrypted content' } }), { status: 400 }));
-    await expect(service.executeAdmittedWithRecovery(admission)).rejects.toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error', status: 400 } } });
+    await expect(service.executeAdmittedWithRecovery(admission, jest.fn())).rejects.toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error', status: 400 } } });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]![1]!.body).toContain(`ciphertext-${SOURCE}`);
     expect(readFileSync(currentConversationSegmentPath(root, SESSION))).toEqual(before);
@@ -149,9 +154,11 @@ describe('Responses producer through real ordinary invocation', () => {
     jest.useFakeTimers();
     const { service, admission } = fixture([RESPONSES_B]);
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 503 })).mockResolvedValueOnce(success());
-    const pending = service.executeAdmittedWithRecovery(admission);
+    const publish = jest.fn();
+    const pending = service.executeAdmittedWithRecovery(admission, publish);
     await jest.advanceTimersByTimeAsync(60_000);
-    await pending;
+    expect((await pending).provider_exchanges).toMatchObject([{ status: 'ok', attempt_index: 1 }]);
+    expect(publish.mock.calls).toMatchObject([[{ status: 'error', attempt_index: 0, account: 'b' }]]);
     expect(fetch).toHaveBeenCalledTimes(2);
     const bodies = fetch.mock.calls.map(call => call[1]!.body);
     expect(bodies[1]).toBe(bodies[0]);

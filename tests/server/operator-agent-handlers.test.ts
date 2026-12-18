@@ -18,6 +18,7 @@ import { providerExchangeFile } from '../../src/persistence/layout.js';
 import { appendProviderExchangeEntry } from '../../src/persistence/provider-exchange-log.js';
 import { serializeGrowingEnvelope } from '../../src/persistence/growing-file.js';
 import type { ProviderExchangePayload } from '../../src/contracts/provider-exchange.js';
+import { internalCompactionSummarySessionId } from '../../src/contracts/provider-exchange-log.js';
 import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
@@ -322,6 +323,12 @@ describe('operator Agent exact identity contracts and handlers', () => {
           payload,
         }),
       );
+      const summary = { ...payload, source_input_id: 'summary-private-sentinel', completed_at: '2026-07-18T00:00:00.000Z' };
+      appendProviderExchangeEntry(root, 'agent:planner:project', providerExchangeEntry({
+        session_id: internalCompactionSummarySessionId('agent:planner:project'),
+        source_input_id: summary.source_input_id, attempt_index: summary.attempt_index,
+        timestamp: summary.completed_at, payload: summary,
+      }));
       const before = readFileSync(providerExchangeFile(root, 'agent:planner:project'), 'utf8');
       const request = { log: { error: jest.fn() } };
       const handlers = buildAgentOperatorContractHandlers({
@@ -338,6 +345,7 @@ describe('operator Agent exact identity contracts and handlers', () => {
       expect(result.statusCode).toBeUndefined();
       const response = AgentLlmExchangeResponseSchema.parse(result.body);
       const serialized = JSON.stringify(response);
+      expect(serialized).not.toContain('summary-private-sentinel');
       for (const secret of operatorClassifiedSecrets[status])
         expect(serialized).not.toContain(secret);
       for (const identity of operatorStructuralIdentities[status])

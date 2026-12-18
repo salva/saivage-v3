@@ -1,4 +1,4 @@
-import type { LlmCompleteOptions } from '../../src/contracts/index.js';
+import type { Candidate, LlmCompleteOptions, ObserveProviderWait, PublishIntermediateFailure } from '../../src/contracts/index.js';
 import type { LlmCompleteResult, ProviderTurnCompletion, ToolCall } from '../../src/contracts/index.js';
 import { compact, shouldCompact, type AutonomousCompactionPolicy } from '../../src/runtime/actors/compaction/compactor.js';
 import type { CompactorPort, LLMProviderPort } from '../../src/runtime/actors/llm-actor.js';
@@ -26,66 +26,63 @@ export const testCompactionPolicy: AutonomousCompactionPolicy = {
 
 const scriptedCandidate = { provider: 'test', account: null, model: 'test-model' } as const;
 
-function scriptedPlan(): CandidateRequestPlan {
+function scriptedPlan(candidate: Candidate): CandidateRequestPlan {
   return {
-    candidate: scriptedCandidate,
+    candidate,
     capabilities: { transportProtocol: 'openai-chat-completions', imageInput: false, toolsMode: 'native', exclusiveToolChoiceSupport: 'native', quirks: [] },
     adapter: selectLlmProtocolAdapter('openai-chat-completions'),
     request: { body: {}, serializedBody: '{}', imageCount: 0, estimatedWireInputTokens: 1, requestHash: '0'.repeat(64) },
   };
 }
 
-function scriptedAdmission(): OrdinaryAdmittedExecution {
-  const authority: OrdinaryAdmittedExecutionAuthority = ordinaryAdmittedExecutionAuthority([scriptedCandidate]);
-  const plan = scriptedPlan();
+export function scriptedOrdinaryAdmission(input?: LlmInvocationInput): OrdinaryAdmittedExecution {
+  const candidate = input?.routePass.kind === 'ordinary' ? input.routePass.candidateChain[0]! : scriptedCandidate;
+  const authority: OrdinaryAdmittedExecutionAuthority = ordinaryAdmittedExecutionAuthority([candidate]);
+  const plan = scriptedPlan(candidate);
   return Object.freeze({
     kind: 'admitted',
-    routePass: { kind: 'ordinary' as const, candidateChain: [scriptedCandidate] },
-    candidates: Object.freeze([Object.freeze({ kind: 'admitted', plan, candidate: scriptedCandidate, capabilityRequest: Object.freeze({}), capabilityRequestSha256: '0'.repeat(64) })]),
+    routePass: { kind: 'ordinary' as const, candidateChain: [candidate] },
+    candidates: Object.freeze([Object.freeze({ kind: 'admitted', plan, candidate, capabilityRequest: Object.freeze({}), capabilityRequestSha256: '0'.repeat(64) })]),
     executionAuthority: authority,
-    bindings: scriptedBindings(),
+    bindings: scriptedBindings(input),
     execution: Object.freeze({ capabilityRequest: Object.freeze({}), options: toolsOpts() }),
   });
 }
 
-export function scriptedBindings() {
+export function scriptedBindings(input?: LlmInvocationInput) {
   return Object.freeze({
-    inputId: 'scripted', sessionId: 'agent:planner:project', agentName: 'planner' as never, sourceSessionId: 'agent:planner:project',
+    inputId: input?.inputId ?? 'scripted', sessionId: input?.sessionId ?? 'agent:planner:project',
+    agentName: input?.agentName ?? 'planner' as const,
+    sourceSessionId: input ? input.providerConversation.sourceSessionId : 'agent:planner:project',
     systemPromptSha256: '0'.repeat(64), toolsSha256: '0'.repeat(64), terminalToolNamesSha256: '0'.repeat(64),
     capabilityRequest: Object.freeze({}), capabilityRequestSha256: '0'.repeat(64), temperature: 0,
     requestedCompletionTokens: 1, contextUtilizationFraction: null, preparedCompactionSha256: '0'.repeat(64),
   });
 }
 
-export function scriptedOrdinaryAdmission(): OrdinaryAdmittedExecution {
-  return scriptedAdmission();
+export function scriptedPinnedAdmittedPreflight(input: LlmInvocationInput): PinnedAdmittedContentPolicyRequest {
+  if (input.routePass.kind !== 'pinned-content-policy-retry') throw new Error('Expected pinned input.');
+  const { candidate } = input.routePass;
+  return Object.freeze({ kind: 'admitted', plan: scriptedPlan(candidate), candidate, capabilityRequest: Object.freeze({}), inputId: input.inputId, options: toolsOpts(), sourceSessionId: input.providerConversation.sourceSessionId, invocationSessionId: input.sessionId });
 }
 
-export function scriptedPinnedAdmittedPreflight(): PinnedAdmittedContentPolicyRequest {
-  return scriptedPinnedPreflight();
-}
-
-function scriptedPinnedPreflight(): PinnedAdmittedContentPolicyRequest {
-  return Object.freeze({ kind: 'admitted', plan: scriptedPlan(), candidate: scriptedCandidate, capabilityRequest: Object.freeze({}), inputId: 'scripted', options: toolsOpts(), sourceSessionId: 'agent:planner:project', invocationSessionId: 'agent:planner:project' });
-}
-
-export function scriptedAdmissionProvider<S extends LlmInvocationInput>(script: (input: S, signal: AbortSignal) => Promise<ProviderTurnCompletion>): LLMProviderPort {
+export function scriptedAdmissionProvider<S extends LlmInvocationInput>(script: (
+  input: S, signal: AbortSignal, publish: PublishIntermediateFailure, attemptIndex: number, observeWait?: ObserveProviderWait,
+) => Promise<ProviderTurnCompletion>): LLMProviderPort {
   let ordinaryInput: PreparedLlmInvocationInput | undefined;
   let pinnedInput: LlmInvocationInput | undefined;
-  const admission = scriptedAdmission();
-  const pinned = scriptedPinnedPreflight();
   return {
-    preparePrimaryRequestAdmission: async (input) => { ordinaryInput = input; return admission; },
-    executeAdmittedWithRecovery: (_admission, signal) => {
+    preparePrimaryRequestAdmission: async (input) => { ordinaryInput = input; return scriptedOrdinaryAdmission(input); },
+    executeAdmittedWithRecovery: (_admission, publish, signal, observeWait) => {
       if (!ordinaryInput) return Promise.reject(new Error('Scripted provider executed an ordinary turn before admission.'));
-      return script(ordinaryInput as S, signal);
+      return script(ordinaryInput as S, signal, publish, 0, observeWait);
     },
     prepareAdmittedRecovery: () => { throw new Error('Unexpected admitted recovery preparation in scripted provider.'); },
     resumeAdmittedExecution: () => Promise.reject(new Error('Unexpected admitted recovery resume in scripted provider.')),
-    preflightPinnedContentPolicyRequest: async (input) => { pinnedInput = input; return pinned; },
-    executePinnedContentPolicyRequest: (_preflight, _diagnosticContext, signal) => {
+    preflightPinnedContentPolicyRequest: async (input) => { pinnedInput = input; return scriptedPinnedAdmittedPreflight(input); },
+    executePinnedContentPolicyRequest: (_preflight, { attemptIndex }, publish, signal, observeWait) => {
       if (!pinnedInput) return Promise.reject(new Error('Scripted provider executed a pinned turn before preflight.'));
-      return script(pinnedInput as S, signal);
+      return script(pinnedInput as S, signal, publish, attemptIndex, observeWait);
     },
   };
 }
@@ -98,7 +95,7 @@ export const unusedSummarizerProvider: SummarizerProviderPort = {
   maxOutputTokens: 10_000,
   serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); },
   completeTurn: () => Promise.reject(new Error('Unexpected summarizer call in test.')),
-  projectProviderExchanges: () => { throw new Error('Unexpected summarizer exchange projection in test.'); },
+  projectProviderExchange: () => { throw new Error('Unexpected summarizer exchange projection in test.'); },
 };
 export const unusedMcpToolInvocation: McpToolInvocationPort = {
   registerServer: () => { throw new Error('Unexpected MCP register'); },

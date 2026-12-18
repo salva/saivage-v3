@@ -161,6 +161,14 @@ disclosure. It is neither historical request reconstruction nor the actual in-fl
 provider request. **Technical details** separately reads latest session-scoped primary
 exchange metadata, not the selected historical segment's request.
 
+An error can appear during retry sleep. **none** means this attempt has no
+terminal conversation link, even if the turn later ends in error. Internal
+summary attempts never replace the displayed primary attempt. Refresh reads
+the whole session evidence stream, including summaries, so repeated refreshes
+can be expensive after a long outage. This is metadata, not a private diagnostic
+capture or a complete delivery record. Neither a row nor a gap proves progress
+or authorizes resending the request.
+
 Preparation, admission, turn-start, cancellation and exchange outcome do not prove
 provider receipt, attention, interpretation or obedience. Static role/node/tools
 and same-read current-record snapshots contribute to request preparation; source

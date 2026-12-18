@@ -8,8 +8,7 @@ import { z } from 'zod';
 
 import { AnalystRuntime, AnalystSession } from '../../src/runtime/actors/analyst-session.js';
 import { ConversationLLMActor } from '../../src/runtime/actors/llm-actor.js';
-import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../src/contracts/index.js';
-import type { InvocationJoinOutcome } from '../../src/runtime/actors/invocation-lifecycle.js';
+import { ProviderTurnFailure, type ProviderTurnCompletion, type PublishIntermediateFailure } from '../../src/contracts/index.js';
 import type { LlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import type { RestartPort } from '../../src/contracts/index.js';
 import { readConversation, type ConversationFileContext } from '../../src/persistence/conversation-file.js';
@@ -21,7 +20,6 @@ import { testApplicationFatalPort } from '../helpers/test-application-fatal-port
 import { scriptedAdmissionProvider, testCompactionPolicy, unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
-import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
 import { cardInspectionToolBinders } from '../../src/tools/card-inspection-provider.js';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
@@ -37,6 +35,61 @@ afterEach(() => {
 });
 
 describe('Analyst application-disposal ownership boundaries', () => {
+  it.each(['intermediate', 'terminal', 'racing-disposal'] as const)('does not reclassify or repeat evidence after a throwing %s hint', async stage => {
+    const reason = new Error('disposed by observer');
+    const fault = providerFailure('observer');
+    let fixture!: ReturnType<typeof createFixture>;
+    let caught: unknown;
+    const hint = jest.fn(() => {
+      if (stage === 'racing-disposal') fixture.startDisposal(reason);
+      throw fault;
+    });
+    const continued = jest.fn();
+    fixture = createFixture({
+      hint,
+      completeTurn: async (input, _signal, publish) => {
+        if (stage === 'terminal') throw providerFailure(input.inputId);
+        try { publish(failedAttempt(input.inputId)); }
+        catch (error) { caught = error; throw error; }
+        continued();
+        throw new Error('unexpected continuation');
+      },
+    });
+    const rejection = await fixture.runtime.submit({ userContent: 'observe publication' }).catch(error => error);
+    if (stage === 'terminal') expect(rejection).toBe(fault);
+    else {
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).cause).toBe(fault);
+      expect(rejection).toBe(caught);
+    }
+    expect(continued).not.toHaveBeenCalled();
+    expect(hint).toHaveBeenCalledTimes(1);
+    const rows = readConversation(fixture.projectRoot, sessionId).sourceRows;
+    const issues = rows.filter(row => row.kind === 'model_issue');
+    expect(issues).toHaveLength(stage === 'terminal' ? 1 : 0);
+    expect(rows.some(row => row.content.startsWith('Analyst LLM unavailable:'))).toBe(false);
+    expect(readProviderExchangeEntries(fixture.projectRoot, sessionId).map(row => row.data.payload)).toMatchObject([
+      { attempt_index: 0, status: 'error', terminal_conversation_output_id: issues[0]?.id ?? null },
+    ]);
+    if (stage === 'racing-disposal') await fixture.expectDisposedAndCleaned({ joinFailure: caught });
+  });
+
+  it('fences a late intermediate publisher after graceful cancellation settles the invocation', async () => {
+    let late!: () => void;
+    let fixture!: ReturnType<typeof createFixture>;
+    fixture = createFixture({
+      completeTurn: async (input, signal, publish) => {
+        late = () => publish(failedAttempt(input.inputId));
+        fixture.startDisposal(new Error('revoke before publication'));
+        throw signal.reason;
+      },
+    });
+    await expect(fixture.runtime.submit({ userContent: 'revoke' })).rejects.toThrow('revoke before publication');
+    expect(late).toThrow();
+    expect(readProviderExchangeEntries(fixture.projectRoot, sessionId)).toEqual([]);
+    await fixture.expectDisposedAndCleaned();
+  });
+
   it('settles a real initial provider tool call when disposal wins at publication', async () => {
     const reason = new Error('application disposed after initial tool publication');
     let executions = 0;
@@ -269,7 +322,8 @@ function createFixture(options: {
   toolResult?: ToolActionOutcome;
   beforeToolReturns?: () => void;
   schedule?: () => void;
-  completeTurn?: (input: LlmInvocationInput) => Promise<ProviderTurnCompletion>;
+  completeTurn?: (input: LlmInvocationInput, signal: AbortSignal, publish: PublishIntermediateFailure) => Promise<ProviderTurnCompletion>;
+  hint?: () => void;
   projectRoot?: string;
   surface?: InvocationSurface;
 } = {}) {
@@ -309,7 +363,7 @@ function createFixture(options: {
   }));
   const providerExchangeOwner = new InvocationService({
     projectRoot,
-    freshness: { llmExchangeChanged() {} },
+    freshness: { llmExchangeChanged() { options.hint?.(); } },
     registry: {} as never,
     candidateAvailability: {} as never,
   });
@@ -330,8 +384,7 @@ function createFixture(options: {
     restartCapability: { available: true, port: restartPort },
     provider: {
       ...scriptedAdmissionProvider(completeTurn),
-      projectProviderExchanges: (projectedSessionId, purpose, sourceInputId, attempts, context) =>
-        providerExchangeOwner.projectProviderExchanges(projectedSessionId, purpose, sourceInputId, attempts, context),
+      projectProviderExchange: (...args) => providerExchangeOwner.projectProviderExchange(...args),
     },
     conversations,
     compactionPolicy: testCompactionPolicy,
@@ -344,10 +397,9 @@ function createFixture(options: {
     shutdownProcesses,
   });
   const runtime = new AnalystRuntime({ assertIngressAllowed() {}, internalEnabled: true, createSession: () => session, getAvailableToolNames: () => [], terminateRoot });
-  let cleanup: Promise<void> | null = null;
-  let joins: Promise<readonly InvocationJoinOutcome[]> | null = null;
+  const observeDisposal = () => Promise.allSettled([runtime.cleanupForApplicationStop(), session.joinSession()]);
+  let disposal: ReturnType<typeof observeDisposal> | undefined;
   let disposalReason: unknown;
-  let disposalStarted = false;
 
   return {
     projectRoot,
@@ -356,20 +408,25 @@ function createFixture(options: {
     restartPort,
     runtime,
     startDisposal(reason: unknown) {
-      if (cleanup || joins) throw new Error('Fixture disposal already started.');
-      disposalStarted = true;
+      if (disposal) throw new Error('Fixture disposal already started.');
       disposalReason = reason;
       session.disposeSession(reason);
-      cleanup = runtime.cleanupForApplicationStop();
-      joins = session.joinSession();
+      disposal = observeDisposal();
     },
-    async expectDisposedAndCleaned(expectedJoinCount = 2) {
+    async expectDisposedAndCleaned(expected: number | { joinFailure: unknown } = 2) {
       const durableConversation = readFileSync(currentConversationSegmentPath(projectRoot, sessionId), 'utf8');
       await expect(runtime.submit({ userContent: 'later' })).rejects.toThrow('Analyst admission is closed.');
-      if (!cleanup || !joins || !disposalStarted) throw new Error('Fixture disposal did not start.');
+      if (!disposal) throw new Error('Fixture disposal did not start.');
       await expect(session.submit({ userContent: 'later through session' })).rejects.toBe(disposalReason);
-      await expect(joins).resolves.toEqual(Array.from({ length: expectedJoinCount }, () => ({ status: 'joined' })));
-      await expect(cleanup).resolves.toBeUndefined();
+      const [cleanup, joins] = await disposal;
+      if (typeof expected === 'number') {
+        expect(joins).toEqual({ status: 'fulfilled', value: Array.from({ length: expected }, () => ({ status: 'joined' })) });
+        expect(cleanup).toEqual({ status: 'fulfilled', value: undefined });
+      } else {
+        if (joins.status !== 'rejected') throw new Error('Expected the active invocation join to fail.');
+        expect(joins.reason).toBe(expected.joinFailure);
+        expect(cleanup).toEqual({ status: 'rejected', reason: new Error('Analyst application cleanup failed.') });
+      }
       expect(shutdownProcesses).toHaveBeenCalledTimes(1);
       expect(terminateRoot).toHaveBeenCalledTimes(1);
       expect(readFileSync(currentConversationSegmentPath(projectRoot, sessionId), 'utf8')).toBe(durableConversation);
@@ -381,14 +438,17 @@ function toolCall(id: string, name: string): ProviderTurnCompletion {
   return { result: { kind: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name, arguments: '{}' } }] }, chatFinishControl: 'absent', provider_exchanges: [] };
 }
 
-function providerFailure(inputId: string): ProviderTurnFailure {
-  const attempt: ProviderExchangeAttempt = {
+function failedAttempt(inputId: string): Parameters<PublishIntermediateFailure>[0] {
+  return {
     contract_id: 'test.v1', contract_name: 'test', transport: 'generic', provider: 'test', model: 'test-model', source_input_id: inputId, attempt_index: 0,
     request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 1, temperature: 0, max_tokens: 1000 },
     started_at: '2026-09-14T00:00:00.000Z', completed_at: '2026-09-14T00:00:01.000Z', status: 'error', terminal_tool_fired: null,
     error: { name: 'LlmRequestError', message: 'terminal provider failure' },
   };
-  return new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [attempt], candidate: { provider: 'test', account: null, model: 'test-model' }, originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 503, message: 'terminal provider failure' }) });
+}
+
+function providerFailure(inputId: string): ProviderTurnFailure {
+  return new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [failedAttempt(inputId)], candidate: { provider: 'test', account: null, model: 'test-model' }, originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 503, message: 'terminal provider failure' }) });
 }
 
 function publicationObserver() {

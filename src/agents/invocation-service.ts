@@ -28,6 +28,7 @@ import {
   type ProviderConversationProjection,
   type ProviderTurnCompletion,
   type ObserveProviderWait,
+  type PublishIntermediateFailure,
   type ProviderWait,
   type ToolDefinition,
   type ProviderExchangeAttempt,
@@ -132,14 +133,15 @@ type AdmittedExecutionRun = {
   records: MutableAdmittedRecord[];
   plans: Map<number, CandidateRequestPlan>;
   execution: OrdinaryAdmittedExecutionInputs;
-  settled: ProviderExchangeAttempt[];
+  nextAttemptIndex: number;
+  startIndex: number;
+  publishIntermediateFailure: PublishIntermediateFailure;
   deadlineMs: number;
   lastFailure: unknown;
   mandatoryFirst: Candidate | null;
   recoveryMode: boolean;
   signal?: AbortSignal;
   observeWait?: ObserveProviderWait;
-  diagnosticOffset: number;
 } & (
   | {
       mode: 'ordinary';
@@ -319,14 +321,22 @@ export class InvocationService {
 
   async executeAdmittedWithRecovery(
     admission: OrdinaryAdmittedExecution,
+    publishIntermediateFailure: PublishIntermediateFailure,
     signal?: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
-    return this.executeWithRecovery(admission, 'primary', signal, observeWait);
+    return this.executeWithRecovery(
+      admission,
+      'primary',
+      publishIntermediateFailure,
+      signal,
+      observeWait,
+    );
   }
 
   async executeSummaryWithRecovery(
     admission: OrdinaryAdmittedExecution,
+    publishIntermediateFailure: PublishIntermediateFailure,
     signal?: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
@@ -342,12 +352,19 @@ export class InvocationService {
       throw new AdmissionIntegrityError(
         'Internal-summary execution requires exactly one admitted candidate.',
       );
-    return this.executeWithRecovery(admission, 'internal-summary', signal, observeWait);
+    return this.executeWithRecovery(
+      admission,
+      'internal-summary',
+      publishIntermediateFailure,
+      signal,
+      observeWait,
+    );
   }
 
   private async executeWithRecovery(
     admission: OrdinaryAdmittedExecution,
     purpose: ProviderWait['purpose'],
+    publishIntermediateFailure: PublishIntermediateFailure,
     signal?: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
@@ -372,14 +389,15 @@ export class InvocationService {
       );
     return this.runAdmittedExecution({
       mode: 'ordinary',
-      diagnosticOffset: 0,
+      startIndex: 0,
+      publishIntermediateFailure,
       purpose,
       authority: admission.executionAuthority,
       records,
       plans,
       execution: admission.execution,
       bindings: admission.bindings,
-      settled: [],
+      nextAttemptIndex: 0,
       deadlineMs: Date.now() + LLM_UNAVAILABILITY_TIMEOUT_MS,
       lastFailure: null,
       mandatoryFirst: null,
@@ -431,7 +449,7 @@ export class InvocationService {
         if (verdict.kind !== 'admitted')
           throw new ProviderTurnFailure({
             failure_phase: 'provider_attempt',
-            provider_exchanges: [...suspension.settledProviderAttempts],
+            provider_exchanges: [],
             originalFailure: recoveryTerminalFailure(
               suspension,
               `the mandatory context-failed candidate did not re-admit for the compacted projection (verdict=${verdict.kind})`,
@@ -451,16 +469,10 @@ export class InvocationService {
       kind: 'recovery_prepared',
       authority: suspension.authority,
       bindings,
-      records: suspension.records.map((record) =>
-        Object.freeze({
-          identity: record.identity,
-          routeIndex: record.routeIndex,
-          state: Object.freeze({ ...record.state }),
-        }),
-      ),
+      records: suspension.records,
       plans: Object.freeze(plans),
       mandatoryFirstIdentity: suspension.contextFailedIdentity,
-      settledProviderAttempts: suspension.settledProviderAttempts,
+      nextAttemptIndex: suspension.nextAttemptIndex,
       deadlineMs: suspension.deadlineMs,
       execution: Object.freeze({ capabilityRequest, options }),
     });
@@ -468,6 +480,7 @@ export class InvocationService {
 
   async resumeAdmittedExecution(
     preparation: AdmittedRecoveryPreparation,
+    publishIntermediateFailure: PublishIntermediateFailure,
     signal?: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
@@ -483,14 +496,15 @@ export class InvocationService {
     const plans = new Map(preparation.plans.map((entry) => [entry.routeIndex, entry.plan]));
     return this.runAdmittedExecution({
       mode: 'ordinary',
-      diagnosticOffset: 0,
+      startIndex: 0,
+      publishIntermediateFailure,
       purpose: 'primary',
       authority: preparation.authority,
       records,
       plans,
       execution: preparation.execution,
       bindings: preparation.bindings,
-      settled: [...preparation.settledProviderAttempts],
+      nextAttemptIndex: preparation.nextAttemptIndex,
       deadlineMs: preparation.deadlineMs,
       lastFailure: null,
       mandatoryFirst: preparation.mandatoryFirstIdentity,
@@ -503,13 +517,15 @@ export class InvocationService {
   async executePinnedContentPolicyRequest(
     preflight: PinnedAdmittedContentPolicyRequest,
     diagnosticContext: { attemptIndex: number },
+    publishIntermediateFailure: PublishIntermediateFailure,
     signal?: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion> {
     return this.runAdmittedExecution({
       mode: 'pinned',
       purpose: 'primary',
-      diagnosticOffset: diagnosticContext.attemptIndex,
+      startIndex: diagnosticContext.attemptIndex,
+      publishIntermediateFailure,
       records: [
         {
           identity: preflight.candidate,
@@ -524,7 +540,7 @@ export class InvocationService {
         sessionId: preflight.invocationSessionId,
         sourceSessionId: preflight.sourceSessionId,
       },
-      settled: [],
+      nextAttemptIndex: diagnosticContext.attemptIndex,
       deadlineMs: Date.now() + LLM_UNAVAILABILITY_TIMEOUT_MS,
       lastFailure: null,
       mandatoryFirst: null,
@@ -534,50 +550,48 @@ export class InvocationService {
     });
   }
 
-  projectProviderExchanges(
+  projectProviderExchange(
     ownerSessionId: ConversationSessionId,
     purpose: 'primary' | 'internal-summary',
     sourceInputId: string,
-    attempts: ProviderExchangeAttempt[],
+    attempt: ProviderExchangeAttempt,
     context: ProviderExchangePublicationContext,
   ): void {
-    const hasOk = attempts.some((attempt) => attempt.status === 'ok');
-    if (context.terminalConversationOutputId !== null && hasOk)
+    if (context.terminalConversationOutputId !== null && attempt.status === 'ok')
       throw new Error(
         'A terminal conversation output id cannot be published with a successful provider attempt.',
       );
-    if (context.assistantOutputIds.length > 0 && !hasOk)
+    if (context.assistantOutputIds.length > 0 && attempt.status !== 'ok')
       throw new Error('Assistant output ids require a successful provider attempt.');
+    if (
+      purpose === 'internal-summary' &&
+      (context.assistantOutputIds.length || context.terminalConversationOutputId !== null)
+    )
+      throw new Error('Internal summary attempts cannot reference conversation outputs.');
     const sessionId =
       purpose === 'primary' ? ownerSessionId : internalCompactionSummarySessionId(ownerSessionId);
-    for (const attempt of attempts) {
-      if (attempt.attempt_index === undefined)
-        throw new Error(`Provider exchange for '${sourceInputId}' is missing attempt_index.`);
-      if (attempt.source_input_id !== sourceInputId)
-        throw new Error(
-          `Provider exchange source_input_id '${attempt.source_input_id}' does not match '${sourceInputId}'.`,
-        );
-      const payload = projectProviderExchangeForPublication(
-        attempt as ProviderExchangeAttempt & { attempt_index: number },
-        attempt.status === 'ok'
-          ? { assistantOutputIds: context.assistantOutputIds, terminalConversationOutputId: null }
-          : {
-              assistantOutputIds: [],
-              terminalConversationOutputId: hasOk ? null : context.terminalConversationOutputId,
-            },
+    const index = attempt.attempt_index;
+    if (index === undefined || !Number.isSafeInteger(index) || index < 0)
+      throw new Error(`Provider exchange for '${sourceInputId}' has invalid attempt_index.`);
+    if (attempt.source_input_id !== sourceInputId)
+      throw new Error(
+        `Provider exchange source_input_id '${attempt.source_input_id}' does not match '${sourceInputId}'.`,
       );
-      appendProviderExchangeEntry(this.projectRoot, ownerSessionId, {
-        type: 'provider_exchange' as const,
-        data: {
-          session_id: sessionId,
-          source_input_id: sourceInputId,
-          attempt_index: attempt.attempt_index,
-          timestamp: attempt.completed_at,
-          payload,
-        },
-      });
-      if (purpose === 'primary') this.freshness.llmExchangeChanged(ownerSessionId);
-    }
+    const payload = projectProviderExchangeForPublication(
+      { ...attempt, attempt_index: index },
+      context,
+    );
+    appendProviderExchangeEntry(this.projectRoot, ownerSessionId, {
+      type: 'provider_exchange',
+      data: {
+        session_id: sessionId,
+        source_input_id: sourceInputId,
+        attempt_index: index,
+        timestamp: attempt.completed_at,
+        payload,
+      },
+    });
+    if (purpose === 'primary') this.freshness.llmExchangeChanged(ownerSessionId);
   }
 
   protected async executeAdmittedPlan(
@@ -619,6 +633,7 @@ export class InvocationService {
 
   private async runAdmittedExecution(run: AdmittedExecutionRun): Promise<ProviderTurnCompletion> {
     const { signal } = run;
+    let pending: Parameters<PublishIntermediateFailure>[0] | undefined;
     try {
       for (;;) {
         throwIfAborted(signal);
@@ -647,18 +662,25 @@ export class InvocationService {
             const lastKind =
               run.lastFailure instanceof LlmRequestError ? run.lastFailure.failure.kind : 'unknown';
             const message = exhausted
-              ? `Provider recovery exhausted: ${reason}; model attempts: ${run.settled.length}; elapsed: ${elapsed} ms; last failure: ${lastKind}.`
+              ? `Provider recovery exhausted: ${reason}; model attempts: ${run.nextAttemptIndex - run.startIndex}; elapsed: ${elapsed} ms; last failure: ${lastKind}.`
               : next.kind === 'timeout'
                 ? `No LLM candidate became available for agent '${run.bindings.agentName}' within ${LLM_UNAVAILABILITY_TIMEOUT_MS}ms.`
                 : `No healthy candidates available for agent '${run.bindings.agentName}'.`;
             throw new ProviderTurnFailure({
-              failure_phase: run.settled.length > 0 ? 'provider_attempt' : 'pre_provider',
-              provider_exchanges: run.settled,
+              failure_phase: run.nextAttemptIndex > run.startIndex ? 'provider_attempt' : 'pre_provider',
+              provider_exchanges: pending ? [pending] : [],
               originalFailure: run.lastFailure ?? new Error(message),
               message,
               exhausted,
               candidate: null,
             });
+          }
+          if (pending) {
+            const attempt = pending;
+            pending = undefined;
+            run.publishIntermediateFailure(attempt);
+            // Publication and its observers may advance the clock or cancel this run.
+            continue;
           }
           if (next.kind === 'wait') {
             throwIfAborted(signal);
@@ -769,6 +791,13 @@ export class InvocationService {
           );
         record.lastHttpRequestId = undefined;
         record.lastHttpAttemptIndex = undefined;
+        const attemptIndex = run.nextAttemptIndex;
+        if (
+          !Number.isSafeInteger(attemptIndex) ||
+          attemptIndex < 0 ||
+          attemptIndex === Number.MAX_SAFE_INTEGER
+        )
+          throw new AdmissionIntegrityError('Provider settlement index is out of range.');
         let result: ProviderTurnCompletion;
         try {
           result = await this.executeAdmittedPlan(
@@ -780,39 +809,32 @@ export class InvocationService {
               invocationSessionId: run.bindings.sessionId,
               inputId: run.bindings.inputId,
               purpose: run.purpose,
-              attemptIndex: run.diagnosticOffset + run.settled.length,
+              attemptIndex,
             },
             (requestId) => {
               record.lastHttpRequestId = requestId;
-              record.lastHttpAttemptIndex = run.diagnosticOffset + run.settled.length;
+              record.lastHttpAttemptIndex = attemptIndex;
             },
           );
         } catch (err) {
-          const outcome = this.handleAdmittedAttemptFailure(run, record, err);
-          if (outcome !== null) throw outcome;
+          pending = this.handleAdmittedAttemptFailure(run, record, err);
           continue;
         }
-        run.settled.push(
-          ...indexProviderExchangeAttempts(
-            run.bindings.inputId,
-            run.settled.length,
-            result.provider_exchanges,
-          ),
-        );
+        const success = indexSettlement(run, record, result.provider_exchanges, 'ok');
         if (!signal?.aborted) this.candidateAvailability.markSucceeded(record.identity);
         return {
           result: result.result,
-          provider_exchanges: run.settled,
+          provider_exchanges: [success],
           chatFinishControl: result.chatFinishControl,
           provider_private_context: result.provider_private_context,
         };
       }
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
-      if (isAbortFromSignal(error, signal) && run.settled.length > 0)
+      if (isAbortFromSignal(error, signal) && run.nextAttemptIndex > run.startIndex)
         throw new ProviderTurnFailure({
           failure_phase: 'provider_attempt',
-          provider_exchanges: run.settled,
+          provider_exchanges: pending ? [pending] : [],
           originalFailure: error,
           candidate: null,
         });
@@ -824,30 +846,20 @@ export class InvocationService {
     run: AdmittedExecutionRun,
     record: MutableAdmittedRecord,
     err: unknown,
-  ): unknown {
+  ): Parameters<PublishIntermediateFailure>[0] | undefined {
     const signal = run.signal;
     throwIfPublicationOutcomeUnknown(err);
     if (err instanceof CandidateRequestPlanIntegrityError || err instanceof AdmissionIntegrityError)
-      return err;
+      throw err;
     const originalFailure = err instanceof ProviderTurnFailure ? err.originalFailure : err;
     const modelAttempt =
       err instanceof ProviderTurnFailure && err.failure_phase === 'provider_attempt';
-    if (modelAttempt) {
-      if (
-        err.provider_exchanges.length === 0 ||
-        err.provider_exchanges.some((attempt) => attempt.status !== 'error')
-      )
-        return new Error(
-          `Provider attempt for input '${run.bindings.inputId}' settled without a provider_exchange envelope.`,
-        );
-      run.settled.push(
-        ...indexProviderExchangeAttempts(
-          run.bindings.inputId,
-          run.settled.length,
-          err.provider_exchanges,
-        ),
-      );
-    }
+    if (modelAttempt && (!err.candidate || !candidatesEqual(err.candidate, record.identity)))
+      throw new AdmissionIntegrityError('Provider failure does not match the admitted candidate.');
+    const current = modelAttempt
+      ? indexSettlement(run, record, err.provider_exchanges, 'error')
+      : undefined;
+    const exchanges: ProviderTurnFailure['provider_exchanges'] = current ? [current] : [];
     // Neither a recorder rejection nor a prior settled exchange grants retry authority.
     // On abort keep a distinct racing failure instead of substituting cancellation.
     const setupFailure =
@@ -856,10 +868,10 @@ export class InvocationService {
         originalFailure.failure.kind,
       );
     if (signal?.aborted || (!modelAttempt && !setupFailure)) {
-      if (run.settled.length === 0) throw err;
-      return new ProviderTurnFailure({
+      if (run.nextAttemptIndex === run.startIndex) throw err;
+      throw new ProviderTurnFailure({
         failure_phase: 'provider_attempt',
-        provider_exchanges: run.settled,
+        provider_exchanges: exchanges,
         originalFailure,
         candidate: record.identity,
       });
@@ -883,14 +895,14 @@ export class InvocationService {
       originalFailure instanceof LlmRequestError &&
       originalFailure.failure.kind === 'input_context_exhausted';
     if (contextExhausted && !run.recoveryMode && run.mode === 'ordinary') {
-      record.state = Object.freeze({ kind: 'context_failed', ...accounting, failure: err });
       const turnFailure = new ProviderTurnFailure({
         failure_phase: 'provider_attempt',
-        provider_exchanges: run.settled,
+        provider_exchanges: exchanges,
         originalFailure,
         candidate: record.identity,
       });
-      return new AdmittedProviderTurnFailure(
+      record.state = Object.freeze({ kind: 'context_failed', ...accounting, failure: turnFailure });
+      throw new AdmittedProviderTurnFailure(
         turnFailure,
         Object.freeze({
           authority: run.authority,
@@ -904,7 +916,7 @@ export class InvocationService {
             ),
           ),
           contextFailedIdentity: record.identity,
-          settledProviderAttempts: Object.freeze([...run.settled]),
+          nextAttemptIndex: run.nextAttemptIndex,
           deadlineMs: run.deadlineMs,
           bindings: run.bindings,
         }),
@@ -913,9 +925,9 @@ export class InvocationService {
     if (decision.kind === 'terminal' || (run.mode === 'pinned' && !repeatPin)) {
       if (contextExhausted && run.recoveryMode) {
         const failure = originalFailure as LlmRequestError;
-        return new ProviderTurnFailure({
+        throw new ProviderTurnFailure({
           failure_phase: 'provider_attempt',
-          provider_exchanges: run.settled,
+          provider_exchanges: exchanges,
           originalFailure: new LlmRequestError({
             ...failure.failure,
             message: 'Provider input context remained exhausted after one forced compacted retry.',
@@ -923,9 +935,9 @@ export class InvocationService {
           candidate: record.identity,
         });
       }
-      return new ProviderTurnFailure({
-        failure_phase: run.settled.length > 0 ? 'provider_attempt' : 'pre_provider',
-        provider_exchanges: run.settled,
+      throw new ProviderTurnFailure({
+        failure_phase: run.nextAttemptIndex > run.startIndex ? 'provider_attempt' : 'pre_provider',
+        provider_exchanges: exchanges,
         originalFailure,
         candidate: record.identity,
       });
@@ -958,7 +970,7 @@ export class InvocationService {
         lastFailure: originalFailure,
       };
     }
-    return null;
+    return current;
   }
 
   private nextCandidateState(
@@ -1312,14 +1324,26 @@ function isAbortFromSignal(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true && error === signal.reason;
 }
 
-function indexProviderExchangeAttempts(
-  sourceInputId: string,
-  offset: number,
-  attempts: ProviderExchangeAttempt[],
-): ProviderExchangeAttempt[] {
-  return attempts.map((attempt, index) => ({
-    ...attempt,
-    source_input_id: sourceInputId,
-    attempt_index: offset + index,
-  }));
+function indexSettlement<S extends ProviderExchangeAttempt['status']>(
+  run: AdmittedExecutionRun,
+  record: MutableAdmittedRecord,
+  attempts: ProviderTurnCompletion['provider_exchanges'],
+  status: S,
+): Extract<ProviderExchangeAttempt, { status: S }> & { attempt_index: number } {
+  const [attempt] = attempts;
+  if (
+    attempts.length !== 1 ||
+    attempt?.status !== status ||
+    attempt.attempt_index !== undefined ||
+    attempt.source_input_id !== run.bindings.inputId ||
+    !candidatesEqual({ ...attempt, account: attempt.account ?? null }, record.identity) ||
+    (status === 'error' && attempt.terminal_tool_fired !== null)
+  )
+    throw new AdmissionIntegrityError(
+      `Invalid ${status} provider_exchange settlement for input '${run.bindings.inputId}'.`,
+    );
+  return {
+    ...(attempt as Extract<ProviderExchangeAttempt, { status: S }>),
+    attempt_index: run.nextAttemptIndex++,
+  };
 }

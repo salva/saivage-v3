@@ -49,7 +49,8 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     const conversations:ConversationFileContext={projectRoot,changes:{conversationChanged:observer.conversationChanged,agentMembershipChanged:jest.fn()}};
     appendConversationBatch(conversations,[agentMessageSchema.parse({id:'activation',session_id:sessionId,role:'system',kind:'activity',content:JSON.stringify({event:'activation_open',instructions:{kind:'unavailable',reason:'not_recorded'},agent_name:'analyst',input_id:inputId,timestamp}),context_policy:{kind:'structural',behavior:'activation_boundary'},round_id:'r-pre-00000000000000000000000000000000',message_index:0,block_index:0,timestamp})]);
     const providerCall=jest.fn(async()=>{throw new Error('Provider must not be entered after cancellation.');});
-    const actor=new ConversationLLMActor({purpose:{kind:'global-agent'},agentId:sessionId,provider:scriptedAdmissionProvider(providerCall),conversations,compactor:testCompactor,summarizerProvider:unusedSummarizerProvider,fatalPort:testApplicationFatalPort});
+    const projectProviderExchange=jest.fn();
+    const actor=new ConversationLLMActor({purpose:{kind:'global-agent'},agentId:sessionId,provider:{...scriptedAdmissionProvider(providerCall),projectProviderExchange},conversations,compactor:testCompactor,summarizerProvider:unusedSummarizerProvider,fatalPort:testApplicationFatalPort});
     const preparedCompaction=prepareCompaction({context_utilization_fraction:.8,trigger_fraction:.8,tail_fraction:.25,snap:'compact_straddler'},'system',[],8_000,2_000);
     const input={inputId,agentId:sessionId,agentName:'analyst' as const,sessionId,systemPrompt:'system',providerConversation:{sourceSessionId:sessionId,messages:[]},tools:[],compiledToolContracts:[],terminalToolNames:[],modelParams:{temperature:0},preparedCompaction,preparedContext:buildPreparedInvocationContext({instructionText:'system',terminalToolNames:[],compiledTools:[],stableBlocks:[],preparedCompaction}),capabilityRequest:{},routePass:{kind:'ordinary' as const,candidateChain:[{provider:'test',account:null,model:'test-model'}]}};
     const cancellationReason=new Error('controlled cancellation before provider entry');
@@ -59,6 +60,7 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     if(boundary==='graceful cancellation')await expect(turn).resolves.toEqual({type:'error',agentId:sessionId,error:'Invocation cancelled.'});
     else await expect(turn).rejects.toBe(cancellationReason);
     expect(providerCall).not.toHaveBeenCalled();
+    expect(projectProviderExchange).not.toHaveBeenCalled();
     const rows=readConversation(projectRoot,sessionId).sourceRows;
     if(boundary==='graceful cancellation'){
       expect(rows.slice(-2).map((row)=>row.kind)).toEqual(['activity','model_issue']);

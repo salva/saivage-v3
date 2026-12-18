@@ -210,7 +210,7 @@ function fixture(
   });
   const admission = jest.spyOn(service, 'preparePrimaryRequestAdmission');
   const pinned = jest.spyOn(service, 'preflightPinnedContentPolicyRequest');
-  const projection = jest.spyOn(service, 'projectProviderExchanges');
+  const projection = jest.spyOn(service, 'projectProviderExchange');
   const actor = new ConversationLLMActor({
     purpose: { kind: 'autonomous-card', cardId: 'project' },
     gate: new RuntimeGate(),
@@ -395,16 +395,12 @@ function expectFreshOrdinary(f: ReturnType<typeof fixture>) {
     inputId: f.input.inputId,
     routePass: { kind: 'pinned-content-policy-retry', candidate: FIRST },
   });
-  expect(f.projection).toHaveBeenCalledTimes(2);
-  expect(f.projection.mock.calls[0]![3]).toMatchObject([
+  expect(f.projection.mock.calls.map(call => call[3])).toMatchObject([
     { source_input_id: f.input.inputId, attempt_index: 0, status: 'error' },
     { source_input_id: f.input.inputId, attempt_index: 1, status: 'ok' },
-  ]);
-  expect(f.projection.mock.calls[0]![3]).toHaveLength(2);
-  expect(f.projection.mock.calls[1]![3]).toMatchObject([
     { source_input_id: next.inputId, attempt_index: 0, status: 'ok' },
   ]);
-  expect(f.projection.mock.calls[1]![3]).toHaveLength(1);
+  expect(f.projection.mock.invocationCallOrder[0]).toBeLessThan(f.pinned.mock.invocationCallOrder[0]!);
   expect(f.fetch).toHaveBeenCalledTimes(3);
   expect(f.rows().filter((row) => row.kind === 'content_policy_retry')).toHaveLength(1);
   expect(f.rows().filter((row) => row.kind === 'content_policy_refusal')).toHaveLength(0);
@@ -412,22 +408,51 @@ function expectFreshOrdinary(f: ReturnType<typeof fixture>) {
 }
 
 describe('content-policy successful pin continuation ownership', () => {
+  it('does not claim completion or enter the pin after disposal during intermediate publication', async () => {
+    const f = fixture([() => refusal()]);
+    const reason = new Error('disposed during intermediate publication');
+    let disposition: ReturnType<typeof f.actor.dispose> | undefined;
+    f.projection.mockImplementation((...args) => {
+      InvocationService.prototype.projectProviderExchange.call(f.service, ...args);
+      disposition = f.actor.dispose(reason);
+    });
+    await expect(f.actor.turn(f.input, undefined, f.handoff)).rejects.toBe(reason);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    expect(disposition).toBe('revoked_before_owned_completion');
+    expect(f.pinned).not.toHaveBeenCalled();
+    expect(f.handoff).not.toHaveBeenCalled();
+    expect(f.rows().some(row => row.kind === 'content_policy_retry' || row.kind === 'model_issue')).toBe(false);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { attempt_index: 0, payload: { status: 'error', terminal_conversation_output_id: null } } },
+    ]);
+  });
+
   it.each([false, true])('post-overload actor evidence publication retains exact error identity (unknown=%s) and never resends', async unknown => {
     jest.useFakeTimers();
     const failure = unknown ? new PublicationOutcomeUnknownError(new Error('synthetic uncertainty')) : new Error('ordinary evidence publication failure');
-    const fatal = jest.fn((error: PublicationOutcomeUnknownError): never => { throw error; });
+    const delivered = new Error('test fatal boundary reached');
+    const fatal = jest.fn((_error: PublicationOutcomeUnknownError): never => { throw delivered; });
     const f = fixture([() => refusal(), () => new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }), () => chatSuccess('known output')], false, 100_000, { publicationOutcomeUnknown: fatal });
-    f.projection.mockImplementation(() => { throw failure; });
-    let settled = false;
-    const pending = f.actor.turn(f.input, undefined, f.handoff).then(result => { settled = true; return result; }, error => { settled = true; return error; });
+    f.projection.mockImplementation((owner, purpose, id, attempt, context) => {
+      if (attempt.status === 'ok') throw failure;
+      InvocationService.prototype.projectProviderExchange.call(f.service, owner, purpose, id, attempt, context);
+    });
+    const pending = f.actor.turn(f.input, undefined, f.handoff).catch(error => error);
     await jest.advanceTimersByTimeAsync(30_000);
-    if (unknown) expect(settled).toBe(false);
-    else expect(await pending).toBe(failure);
+    expect(await pending).toBe(unknown ? delivered : failure);
     expect(f.fetch).toHaveBeenCalledTimes(3);
-    expect(f.projection).toHaveBeenCalledTimes(1);
+    expect(f.projection).toHaveBeenCalledTimes(3);
     expect(f.handoff).not.toHaveBeenCalled();
     expect(fatal).toHaveBeenCalledTimes(unknown ? 1 : 0);
-    if (unknown) expect(fatal).toHaveBeenCalledWith(failure);
+    if (unknown) {
+      expect(fatal).toHaveBeenCalledWith(failure);
+      return;
+    }
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId).map(entry => entry.data)).toMatchObject([
+      { attempt_index: 0, payload: { terminal_conversation_output_id: null } },
+      { attempt_index: 1, payload: { terminal_conversation_output_id: null } },
+    ]);
     await jest.advanceTimersByTimeAsync(7_200_000);
     expect(f.fetch).toHaveBeenCalledTimes(3);
     expect(jest.getTimerCount()).toBe(0);
@@ -467,8 +492,7 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(JSON.stringify(f.requests.slice(0, 9))).not.toContain('B AFTER PIN ADMISSION');
     expect(f.fetch.mock.calls.slice(1, 9).map(call => call[1]?.body)).toEqual(Array(8).fill(f.fetch.mock.calls[1]![1]?.body));
     expect(f.rows().filter(row => row.kind === 'content_policy_retry')).toHaveLength(1);
-    expect(f.projection).toHaveBeenCalledTimes(1);
-    expect(f.projection.mock.calls[0]![3].map(attempt => attempt.attempt_index)).toEqual(Array.from({ length: 9 }, (_, i) => i));
+    expect(f.projection.mock.calls.map(call => call[3].attempt_index)).toEqual(Array.from({ length: 9 }, (_, i) => i));
     const execute = jest.fn(() => executedNoneSettlement(toolSucceeded({ once: true })));
     const continuation = f.actor.appendToolResult(outcome.toolCallId, execute());
     await jest.advanceTimersByTimeAsync(750_000);
@@ -487,9 +511,9 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(JSON.stringify(f.requests.slice(9))).not.toContain('C AFTER CONTINUATION ADMISSION');
     expect(f.fetch.mock.calls.slice(9).map(call => call[1]?.body)).toEqual(Array(6).fill(f.fetch.mock.calls[9]![1]?.body));
     expect(f.requests.slice(9)).toEqual(Array(6).fill(f.requests[9]));
-    expect(f.projection).toHaveBeenCalledTimes(2);
-    expect(f.projection.mock.calls[1]![3]).toHaveLength(6);
-    expect(new Set(f.projection.mock.calls[1]![3].map(attempt => attempt.source_input_id))).toEqual(new Set([next.inputId]));
+    expect(f.projection.mock.calls.slice(9).map(call => call[3])).toMatchObject(
+      Array.from({ length: 6 }, (_, attempt_index) => ({ source_input_id: next.inputId, attempt_index })),
+    );
     expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toHaveLength(15);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -506,8 +530,14 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(f.pinned).toHaveBeenCalledTimes(1);
     expect(f.rows().filter(row => row.kind === 'content_policy_retry')).toHaveLength(1);
     expect(f.rows().filter(row => row.kind === 'content_policy_refusal')).toHaveLength(1);
-    expect(f.projection).toHaveBeenCalledTimes(1);
-    expect(readProviderExchangeEntries(f.root, f.input.sessionId).map(entry => entry.data.attempt_index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(f.projection).toHaveBeenCalledTimes(7);
+    const marker = f.rows().find(row => row.kind === 'content_policy_refusal')!;
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId).map(entry => entry.data)).toMatchObject(
+      Array.from({ length: 7 }, (_, attempt_index) => ({
+        attempt_index, source_input_id: f.input.inputId,
+        payload: { status: 'error', terminal_conversation_output_id: attempt_index === 6 ? marker.id : null },
+      })),
+    );
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -565,7 +595,7 @@ describe('content-policy successful pin continuation ownership', () => {
       },
     ]);
     expect(evidence).toHaveLength(3);
-    expect(f.projection.mock.calls[0]![4]).toMatchObject({
+    expect(f.projection.mock.calls[1]![4]).toMatchObject({
       assistantOutputIds: [`${f.input.inputId}:tool-call:probe-call`],
     });
     expect(next.providerConversation.messages.length).toBeGreaterThan(
@@ -694,8 +724,7 @@ describe('content-policy successful pin continuation ownership', () => {
     );
     expect(f.rows().filter((row) => row.kind === 'tool_call')).toHaveLength(1);
     expect(f.rows().filter((row) => row.kind === 'tool_result')).toHaveLength(1);
-    expect(f.projection).toHaveBeenCalledTimes(1);
-    expect(f.projection.mock.calls[0]![3]).toMatchObject([
+    expect(f.projection.mock.calls.map(call => call[3])).toMatchObject([
       { attempt_index: 0, status: 'error' },
       { attempt_index: 1, status: 'ok' },
     ]);
@@ -740,8 +769,7 @@ describe('content-policy successful pin continuation ownership', () => {
       expect(outcome.type).toBe(kind === 'refusal' ? 'blocked' : 'error');
       expect(f.fetch).toHaveBeenCalledTimes(2);
       expect(f.admission).toHaveBeenCalledTimes(1);
-      expect(f.projection).toHaveBeenCalledTimes(1);
-      expect(f.projection.mock.calls[0]![3]).toMatchObject([
+      expect(f.projection.mock.calls.map(call => call[3])).toMatchObject([
         { attempt_index: 0, status: 'error' },
         { attempt_index: 1, status: 'error' },
       ]);
@@ -793,7 +821,7 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(exchanges).toMatchObject([400, 403].map((status, attempt_index) => ({
       source_input_id: f.input.inputId, attempt_index, payload: {
         status: 'error', provider: FIRST.provider, model: FIRST.model,
-        response_status: status, terminal_conversation_output_id: marker.id,
+        response_status: status, terminal_conversation_output_id: attempt_index === 1 ? marker.id : null,
       },
     })));
     expect(f.http.filter((event) => event.event === 'outbound_http_terminal')).toMatchObject([
@@ -1061,8 +1089,10 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(f.fetch).toHaveBeenCalledTimes(1);
     expect(f.admission).toHaveBeenCalledTimes(1);
     expect(f.projection).toHaveBeenCalledTimes(1);
-    expect(f.projection.mock.calls[0]![3]).toMatchObject([{ attempt_index: 0, status: 'error' }]);
-    expect(f.projection.mock.calls[0]![3]).toHaveLength(1);
+    expect(f.projection.mock.calls[0]![3]).toMatchObject({ attempt_index: 0, status: 'error' });
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { payload: { terminal_conversation_output_id: null } } },
+    ]);
     expect(f.handoff.mock.calls[0]![0].input.routePass.kind).toBe('pinned-content-policy-retry');
     expect(f.rows().filter((row) => row.kind === 'content_policy_refusal')).toHaveLength(0);
     await expect(f.actor.continueAfterPlainText([], undefined, f.handoff)).rejects.toThrow(

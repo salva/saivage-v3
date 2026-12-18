@@ -190,8 +190,8 @@ last-known, not current. A fresh no-wait observation removes the wait indicator
 without implying dispatch or outcome. Neither passing the scheduled time nor
 reconnecting alone resolves the observation. Report observed activity, not an
 invented heartbeat, percentage complete, ETA, or definitive “stuck” classification.
-Attempt evidence may remain unpublished until settlement; its absence proves neither
-idleness nor success.
+The latest primary failure can appear while the invocation sleeps. It does not
+show that another attempt started; missing evidence proves neither idleness nor success.
 
 **F5 — Must — Problems relevant now.** Expose known runtime degradation, retained halt
 error, and current-card blocking/failure evidence from ordinary orientation without
@@ -416,11 +416,13 @@ Check a segment transition and unavailable history: no stitched transcript or lo
 current selection is implied.
 
 **F15 — Should — Provider evidence.** From an exact session, inspect its latest available
-settled provider exchange's safe provider/model/account and settlement/request-parameter
+settled primary exchange's safe provider/model/account and settlement/request-parameter
 metadata, including reported input/output/total, cached-input and reasoning-output token facts.
 Check partial and absent usage: unreported values are unknown, not zero; cached input is
 part of input and reasoning output part of output, not additional totals. Check no
-exchange and failed refresh separately. Latest-only scope remains unchanged;
+exchange and failed refresh separately. A terminal link of **none** means only
+that this attempt has no link, not that the turn has no outcome.
+Latest-only scope remains unchanged;
 the resource is not a raw HTTP body, prompt viewer, or all-exchanges history.
 
 **F16 — Should — Global activity with purpose.** In **System > Agent sessions**,

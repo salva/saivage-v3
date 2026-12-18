@@ -592,7 +592,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const compacted = await compact({ strategy: 'preventive', summaryRefusal: null, conversations: { projectRoot: f.root }, input,
       summarizerProvider: { candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
         materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: deterministicSummarySerialization,
-        completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Historical narrative summarized. Read actual accepted evidence for objective reconciliation.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; }, projectProviderExchanges: () => undefined },
+        completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Historical narrative summarized. Read actual accepted evidence for objective reconciliation.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; }, projectProviderExchange: () => undefined },
       signal: new AbortController().signal, progress: noCompactionProgress });
     expect(compacted.kind).toBe('compacted');
     const successor = readCurrentConversationSegment(f.root, session)!;

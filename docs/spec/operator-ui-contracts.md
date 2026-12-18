@@ -368,7 +368,8 @@ control is added.
 Outstanding named-agent execution includes outage backoff, not just wire
 consumption. Provider availability shows advisory cooling/reason/deadline, not
 whether a particular operation is sleeping. A provider wait is not the exact
-tool/child/process barrier. Exchanges may appear only at settlement. Pause can
+tool/child/process barrier. The latest primary exchange can show a failed
+attempt during backoff, before the invocation settles. Pause can
 remain `pausing` while admitted work continues; Stop is containment, not evidence
 that every effect was undone.
 
@@ -1287,7 +1288,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   on exact targeting. Refusal and uncertainty remain visible without expansion. This
   changes no runtime repair/recovery behavior.
 - **Technical details** is initially closed and lazily fetches existing session-scoped
-  latest recorded exchange metadata, with Refresh; it is not historical-segment metadata
+  latest recorded primary exchange metadata, with Refresh; it is not historical-segment metadata
   or an exact request. The transcript marker remains visible as **Activation entry
   recorded**. A prepared marker shows its recorded time even when all disclosures
   are closed; raw provenance (including identities and time) and JSON are available
@@ -1767,7 +1768,10 @@ honesty-rule changes. Owners: `web/src/utils/legibility.ts` and
   exchanges explain that unreported values are unknown, not zero; cached input is part
   of input and reasoning output part of output. An `ok` exchange without usage shows
   **Token usage not reported**. Error and no-exchange states remain distinct. This is
-  latest-attempt metadata, not accounting, aggregation, or a history dashboard.
+  metadata for the latest primary attempt, not accounting, aggregation, or a history dashboard.
+  For an error, **Terminal conversation output: none** means no link on
+  this attempt. It says nothing about the turn's eventual disposition. Internal
+  summary attempts do not replace the latest primary exchange.
 - Record diffs carry a "Changes from previous version" label; card-version
   diffs carry explicit Before/After columns; EventsPanel coverage counts
   derive from returned data, never the request limit.

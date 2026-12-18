@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getEventListeners } from 'node:events';
 
 import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
@@ -17,6 +18,7 @@ import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../helpers/invocation-provider-fixture.js';
 import { makeCodexJwt } from '../helpers/llm-test-helpers.js';
 import { createProviderExchangeRecorder as realRecorder } from '../../src/agents/provider-exchange-recorder.js';
+import type { LlmCompleteOptions, ProviderAttemptDiagnosticContext, PublishIntermediateFailure } from '../../src/contracts/index.js';
 
 const candidate: Candidate = { provider: 'p', account: null, model: 'm' };
 const alternate: Candidate = { provider: 'alt', account: null, model: 'm-alt' };
@@ -52,14 +54,16 @@ function request(chain: Candidate[] = [candidate]): InvocationRequest {
 }
 
 const roots: string[] = [];
+const published: Parameters<PublishIntermediateFailure>[0][] = [];
+const publish: PublishIntermediateFailure = attempt => published.push(attempt);
 
 async function invoke(service: InvocationService, value: InvocationRequest, signal?: AbortSignal, observeWait?: ObserveProviderWait): Promise<ProviderTurnCompletion> {
   const admission = service.preparePrimaryRequestAdmission(value);
   if (admission.kind !== 'admitted') throw new Error('Unexpected local admission failure in unavailability-wait test.');
   if (observeWait)
     return createInvocationServiceProvider(service, '/unused-execution-only')
-      .executeAdmittedWithRecovery(admission, signal ?? new AbortController().signal, observeWait);
-  return service.executeAdmittedWithRecovery(admission, signal);
+      .executeAdmittedWithRecovery(admission, publish, signal ?? new AbortController().signal, observeWait);
+  return service.executeAdmittedWithRecovery(admission, publish, signal);
 }
 
 function service(args: { chain?: Candidate[]; availability?: MemoryCandidateAvailability } = {}): InvocationService {
@@ -75,12 +79,122 @@ function service(args: { chain?: Candidate[]; availability?: MemoryCandidateAvai
 }
 
 afterEach(() => {
+  published.length = 0;
   jest.useRealTimers();
   jest.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
 describe('InvocationService temporary LLM unavailability wait', () => {
+  it.each(['ordinary', 'summary', 'pin'] as const)('bounds reachable %s state through long outage sleeps and settlement', async route => {
+    jest.useFakeTimers({ now: 0 });
+    const owner = new AbortController();
+    const start = route === 'pin' ? 12 : 0;
+    const indexes: number[] = [];
+    const bodies = new Set<string>();
+    class ScriptedService extends InvocationService {
+      override async executeAdmittedPlan(
+        plan: CandidateRequestPlan,
+        options: LlmCompleteOptions,
+        _capability: object,
+        context: ProviderAttemptDiagnosticContext,
+      ): Promise<ProviderTurnCompletion> {
+        const n = indexes.length;
+        indexes.push(context.attemptIndex);
+        bodies.add(plan.request.serializedBody);
+        if (n === (route === 'ordinary' ? 66 : 65))
+          return { result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [exchange('ok')] };
+        const originalFailure = new LlmRequestError(n === 65
+          ? { kind: 'input_context_exhausted', message: 'context', provider: candidate.provider, status: 400 }
+          : { kind: 'server_overloaded', message: 'busy', provider: candidate.provider, status: 503 });
+        Object.defineProperty(originalFailure, 'cause', { value: { marker: `past-${n}` } });
+        const attempt = { ...exchange('error'), source_input_id: options.inputId, request_params: { marker: `past-${n}` } };
+        throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', originalFailure, candidate, provider_exchanges: [attempt] });
+      }
+    }
+    const svc = new ScriptedService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS,
+      registry: invocationProviderRegistry([candidate]), candidateAvailability: new MemoryCandidateAvailability() });
+    // Intercept without a spy's call history; inspect only the current run.
+    let live: unknown;
+    const target = svc as unknown as { handleAdmittedAttemptFailure: (run: unknown, ...args: unknown[]) => unknown };
+    const handle = target.handleAdmittedAttemptFailure;
+    target.handleAdmittedAttemptFailure = function (run, ...args) {
+      live = run;
+      return handle.call(this, run, ...args);
+    };
+    const input = request();
+    const admitted = svc.preparePrimaryRequestAdmission(input);
+    const pinned = svc.preflightPinnedContentPolicyRequest({ ...input, routePass: { kind: 'pinned-content-policy-retry', candidate } });
+    if (admitted.kind !== 'admitted' || pinned.kind !== 'admitted') throw new Error('Expected admission');
+    const pending = (route === 'ordinary'
+      ? svc.executeAdmittedWithRecovery(admitted, publish, owner.signal)
+      : route === 'summary'
+        ? svc.executeSummaryWithRecovery(admitted, publish, owner.signal)
+        : svc.executePinnedContentPolicyRequest(pinned, { attemptIndex: start }, publish, owner.signal)
+    ).catch(error => {
+      if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
+      return error;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    const early = retainedState(live);
+    expect(early.markers).toEqual(['past-0']);
+    expect(live).toMatchObject({ nextAttemptIndex: start + 1, records: [{ state: { attempts: 1 } }] });
+    expect(getEventListeners(owner.signal, 'abort')).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(450_000 + 60 * 300_000);
+    expect(retainedState(live)).toEqual({ ...early, markers: ['past-64'] });
+    expect(getEventListeners(owner.signal, 'abort')).toHaveLength(1);
+    expect(published).toMatchObject(Array.from({ length: 65 }, (_, i) => ({
+      source_input_id: input.inputId, attempt_index: start + i, status: 'error', provider: candidate.provider,
+      request_params: { marker: `past-${i}` },
+    })));
+    await jest.advanceTimersByTimeAsync(300_000);
+    let result = await pending;
+    if (route === 'ordinary') {
+      if (!(result instanceof AdmittedProviderTurnFailure)) throw new Error('Expected context suspension');
+      expect(result.turnFailure.provider_exchanges).toMatchObject([{ attempt_index: 65 }]);
+      const { suspension } = result;
+      const preparation = svc.prepareAdmittedRecovery({ suspension, request: input });
+      for (const value of [suspension, preparation]) {
+        expect(value.nextAttemptIndex).toBe(66);
+        expect(value.records).toHaveLength(1);
+        expect(retainedState(value).markers).toEqual(['past-65']);
+      }
+      result = await svc.resumeAdmittedExecution(preparation, publish, owner.signal);
+    }
+    const last = start + (route === 'ordinary' ? 66 : 65);
+    expect(result).toMatchObject({ provider_exchanges: [{ status: 'ok', attempt_index: last }] });
+    expect(retainedState(result).markers).toEqual([]);
+    expect(indexes).toEqual(Array.from({ length: last - start + 1 }, (_, i) => start + i));
+    expect(bodies.size).toBe(1);
+    expect(getEventListeners(owner.signal, 'abort')).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('does not republish a rate limit on expiry and charges synchronous publication time only once', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const svc = service();
+    const admission = svc.preparePrimaryRequestAdmission(request());
+    if (admission.kind !== 'admitted') throw new Error('Expected admission');
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 429, headers: { 'retry-after': '20000' } }));
+    let sleeping!: () => void;
+    const observed = new Promise<void>(resolve => { sleeping = resolve; });
+    const waits = jest.fn<ObserveProviderWait>(() => sleeping());
+    const pending = svc.executeAdmittedWithRecovery(admission, attempt => {
+      publish(attempt);
+      jest.setSystemTime(10_000);
+    }, undefined, waits).catch(error => error);
+    await observed;
+    expect(published).toMatchObject([{ attempt_index: 0, response_status: 429 }]);
+    expect(waits.mock.calls).toMatchObject([[{ reason: 'rate_limit', reevaluateAt: new Date(7_200_000).toISOString() }]]);
+    await jest.advanceTimersByTimeAsync(7_190_000);
+    expect(await pending).toMatchObject({
+      failure_phase: 'provider_attempt', exhausted: true, provider_exchanges: [],
+      message: 'Provider recovery exhausted: finite availability deadline reached; model attempts: 1; elapsed: 7200000 ms; last failure: rate_limit.',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(published).toHaveLength(1);
+  });
+
   it.each(['success', 'exhaustion'] as const)('uses finite cooling and frozen request bytes for actual HTTP 408: %s', async mode => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
@@ -97,7 +211,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
         : new Response('request timed out', { status: 408 });
     });
     let settled = false;
-    const pending = svc.executeAdmittedWithRecovery(admission).catch((error: unknown) => error)
+    const pending = svc.executeAdmittedWithRecovery(admission, publish).catch((error: unknown) => error)
       .then(result => { settled = true; return result; });
     await jest.advanceTimersByTimeAsync(0);
     const attempts = mode === 'success' ? 2 : 4;
@@ -117,13 +231,14 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       return { source_input_id: input.inputId, attempt_index, response_status: succeeded ? 200 : 408,
         status: succeeded ? 'ok' : 'error' };
     });
+    expect(published).toMatchObject(exchanges.slice(0, -1));
     if (mode === 'success') {
-      expect(await pending).toMatchObject({ result: { kind: 'message', content: 'recovered' }, provider_exchanges: exchanges });
+      expect(await pending).toMatchObject({ result: { kind: 'message', content: 'recovered' }, provider_exchanges: exchanges.slice(-1) });
     } else {
       expect(await pending).toMatchObject({
         failure_phase: 'provider_attempt',
         originalFailure: { failure: { kind: 'server_transient', status: 408 } },
-        provider_exchanges: exchanges,
+        provider_exchanges: exchanges.slice(-1),
       });
     }
     await jest.advanceTimersByTimeAsync(120_000);
@@ -162,7 +277,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       })
       .mockRejectedValue(new Error('Unexpected extra provider attempt'));
     const pending = createInvocationServiceProvider(svc, '/unused-execution-only')
-      .executeAdmittedWithRecovery(admission, new AbortController().signal, waits)
+      .executeAdmittedWithRecovery(admission, publish, new AbortController().signal, waits)
       .catch((failure: unknown) => failure);
 
     await jest.advanceTimersByTimeAsync(0);
@@ -176,13 +291,13 @@ describe('InvocationService temporary LLM unavailability wait', () => {
 
     await jest.advanceTimersByTimeAsync(1);
     expect(fetch).toHaveBeenCalledTimes(2);
+    expect(published).toMatchObject([{
+      source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider, model: candidate.model,
+      status: 'error', response_status: 401, error: { status: 401 },
+    }]);
     expect(await pending).toMatchObject({
       result: { kind: 'message', content: 'recovered' },
       provider_exchanges: [
-        {
-          source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider, model: candidate.model,
-          status: 'error', response_status: 401, error: { status: 401 },
-        },
         {
           source_input_id: input.inputId, attempt_index: 1, provider: candidate.provider, model: candidate.model,
           status: 'ok', response_status: 200,
@@ -266,8 +381,9 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const completion = await pending;
     expect(Date.now()).toBeGreaterThan(7_200_000);
     expect(completion.result).toMatchObject({ kind: 'message', content: 'recovered' });
-    expect(completion.provider_exchanges).toHaveLength(31);
-    completion.provider_exchanges.forEach((attempt, index) => expect(attempt).toMatchObject({ source_input_id: request().inputId, attempt_index: index, response_status: 200 }));
+    expect(completion.provider_exchanges).toHaveLength(1);
+    expect(published).toHaveLength(30);
+    [...published, ...completion.provider_exchanges].forEach((attempt, index) => expect(attempt).toMatchObject({ source_input_id: request().inputId, attempt_index: index, response_status: 200 }));
     expect(new Set(bodies).size).toBe(1);
     expect(sentAt.slice(1).map((time, index) => time - sentAt[index]!)).toEqual(delays);
     expect(jest.getTimerCount()).toBe(0);
@@ -321,7 +437,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       ? new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 }) : new Response('{}', { status: 500 }));
     const caught = invoke(service(), request()).catch(error => error);
     await jest.advanceTimersByTimeAsync(1_230_000);
-    expect(await caught).toMatchObject({ originalFailure: { failure: { kind: 'server_transient' } }, provider_exchanges: expect.any(Array) });
+    expect(await caught).toMatchObject({ originalFailure: { failure: { kind: 'server_transient' } }, provider_exchanges: [{ attempt_index: 9 }] });
+    expect(published).toHaveLength(9);
     expect(fetch).toHaveBeenCalledTimes(10);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -338,7 +455,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     await jest.advanceTimersByTimeAsync(8_250_000);
     const result = await caught;
     const exhausted = kind !== 'auth_permanent' && kind !== 'content_policy';
-    expect(result).toMatchObject({ exhausted, originalFailure: { failure: { kind } } });
+    expect(result).toMatchObject({ exhausted, originalFailure: { failure: { kind } }, provider_exchanges: [{ attempt_index: 30 }] });
+    expect(published).toHaveLength(30);
     if (exhausted) expect(result.message).toBe(`Provider recovery exhausted: finite availability deadline reached; model attempts: 31; elapsed: 8250000 ms; last failure: ${kind}.`);
     expect(fetch).toHaveBeenCalledTimes(31);
     expect(jest.getTimerCount()).toBe(0);
@@ -367,7 +485,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(waits.mock.calls.at(-1)).toMatchObject([{outage: {attempts: 2, elapsedMs: 30_000, eligibleAt: new Date(90_000).toISOString()}}]);
     expect(availability.getEntry(candidate)?.untilMs).toBe(180_000);
     await jest.advanceTimersByTimeAsync(60_000);
-    expect((await active).provider_exchanges).toHaveLength(3);
+    expect((await active).provider_exchanges).toMatchObject([{ attempt_index: 2 }]);
+    expect(published.map(a => a.attempt_index)).toEqual([0, 1]);
     expect(fetch).toHaveBeenCalledTimes(3);
     await jest.advanceTimersByTimeAsync(90_000);
     expect((await fresh).provider_exchanges).toMatchObject([{attempt_index: 0, source_input_id: 'other-input'}]);
@@ -401,7 +520,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     });
     const suspended = invoke(svc, input).catch(error => error);
     await jest.advanceTimersByTimeAsync(500_000);
-    const { suspension } = await suspended as AdmittedProviderTurnFailure;
+    const { suspension, turnFailure } = await suspended as AdmittedProviderTurnFailure;
+    expect(turnFailure.provider_exchanges).toMatchObject([{ attempt_index: 5, provider: alternate.provider }]);
     const [first, second] = suspension.records;
     if (!first || !second || first.state.kind !== 'retry_waiting' || first.state.wait !== 'outage')
       throw new Error('Expected retained outage');
@@ -416,7 +536,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const preparation = svc.prepareAdmittedRecovery({suspension, request: input});
     expect(preparation.deadlineMs).toBe(7_200_000);
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = svc.resumeAdmittedExecution(preparation, undefined, waits);
+    const pending = svc.resumeAdmittedExecution(preparation, publish, undefined, waits);
     await jest.advanceTimersByTimeAsync(0);
     expect(b).toBe(2);
     expect(waits.mock.calls.at(-1)).toMatchObject([{outage: {attempts: 5, elapsedMs: 500_000, eligibleAt: new Date(750_000).toISOString()}}]);
@@ -425,7 +545,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     await jest.advanceTimersByTimeAsync(299_999);
     expect(fetch).toHaveBeenCalledTimes(8);
     await jest.advanceTimersByTimeAsync(1);
-    expect((await pending).provider_exchanges.map(attempt => attempt.attempt_index)).toEqual([0,1,2,3,4,5,6,7,8]);
+    expect(published.map(attempt => attempt.attempt_index)).toEqual([0,1,2,3,4,6,7]);
+    expect((await pending).provider_exchanges.map(attempt => attempt.attempt_index)).toEqual([8]);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -455,7 +576,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const preparation = svc.prepareAdmittedRecovery({ suspension, request: request([candidate, alternate]) });
     const waits = jest.fn<ObserveProviderWait>();
     const pending = createInvocationServiceProvider(svc, '/unused-execution-only')
-      .resumeAdmittedExecution(preparation, new AbortController().signal, waits);
+      .resumeAdmittedExecution(preparation, publish, new AbortController().signal, waits);
     await jest.advanceTimersByTimeAsync(90_000);
     expect((await pending).result).toMatchObject({ kind: 'message', content: 'A recovered' });
     expect(sent).toEqual([['p',0], ['alt',0], ['alt',0], ['p',30_000], ['p',90_000]]);
@@ -516,7 +637,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const failure = await caught;
     if (!(failure instanceof ProviderTurnFailure)) throw new Error('Expected provider turn failure');
     expect(failure.originalFailure).toBe(reason);
-    expect(failure.provider_exchanges).toMatchObject([{
+    expect(failure.provider_exchanges).toEqual([]);
+    expect(published).toMatchObject([{
       source_input_id: input.inputId, attempt_index: 0, provider: candidate.provider,
       status: 'error', response_status: status, error: { status },
     }]);
@@ -541,7 +663,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     } else {
       const completion = await invoke(svc, request([candidate, alternate]));
-      expect(completion.provider_exchanges[0]).toMatchObject({ response_status: status });
+      expect(published).toMatchObject([{ response_status: status }]);
+      expect(completion.provider_exchanges).toMatchObject([{ attempt_index: 1, status: 'ok' }]);
       expect(fetch).toHaveBeenCalledTimes(2);
     }
     expect(availability.getEntry(candidate)).toMatchObject(status === 503
@@ -592,8 +715,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     const pending = invoke(service({ chain: [candidate, alternate] }), request([candidate, alternate]));
     await jest.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(2);
+    expect(published).toMatchObject([{ attempt_index: 0, provider: 'p', status: 'error', error: { status: 503 } }]);
     await expect(pending).resolves.toMatchObject({ result: { kind: 'message', content: 'alternate' }, provider_exchanges: [
-      { attempt_index: 0, provider: 'p', status: 'error', error: { status: 503 } },
       { attempt_index: 1, provider: 'alt', status: 'ok' },
     ] });
     expect(Date.now()).toBe(0);
@@ -617,11 +740,11 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       registry: invocationProviderRegistry([codex], { 'openai-codex': { transportProtocol: 'openai-codex-backend', exclusiveToolChoiceSupport: 'parallel_off' } }, { 'openai-codex': makeCodexJwt('test-account') }) });
     const pending = invoke(svc, request([codex]), controller.signal);
     const rejection = expect(pending).rejects.toMatchObject({ originalFailure: reason, provider_exchanges: [
-      { attempt_index: 0, status: 'error', error: { status: 503 } },
       { attempt_index: 1, status: 'error', error: { name: 'Error', message: reason.message } },
     ] });
     await jest.advanceTimersByTimeAsync(60_000);
     await rejection;
+    expect(published).toMatchObject([{ attempt_index: 0, status: 'error', error: { status: 503 } }]);
     expect(body.locked).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(failed).toHaveBeenCalledTimes(1);
@@ -647,15 +770,14 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     else {
       const preflight = svc.preflightPinnedContentPolicyRequest({ ...request([candidate]), routePass: { kind: 'pinned-content-policy-retry', candidate } });
       if (preflight.kind !== 'admitted') throw new Error('Expected admitted pinned request.');
-      pending = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, controller.signal);
+      pending = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, publish, controller.signal);
     }
     await jest.advanceTimersByTimeAsync(route === 'ordinary' ? 60_000 : 0);
     await started;
     controller.abort(new Error('owner stopped'));
     release(new Response(JSON.stringify({ status: 'completed', output }), { status: 200 }));
-    const expectedAttempts = route === 'ordinary'
-      ? [{ source_input_id: 'agent:planner:card:1', attempt_index: 0, status: 'error' }, { source_input_id: 'agent:planner:card:1', attempt_index: 1, status: 'ok' }]
-      : [{ source_input_id: 'agent:planner:card:1', attempt_index: 0, status: 'ok' }];
+    expect(published).toMatchObject(route === 'ordinary' ? [{ source_input_id: request().inputId, attempt_index: 0, status: 'error' }] : []);
+    const expectedAttempts = [{ source_input_id: request().inputId, attempt_index: published.length, status: 'ok' }];
     await expect(pending).resolves.toMatchObject({ result: { kind: 'message', content: 'known' }, provider_private_context: { kind: 'openai_responses', producer_account_id: responsesProducerAccountId(candidate), source_input_id: 'agent:planner:card:1', provider: 'p', model: 'm', output }, provider_exchanges: expectedAttempts });
     expect(fetch).toHaveBeenCalledTimes(route === 'ordinary' ? 2 : 1);
     expect(succeeded).not.toHaveBeenCalled();
@@ -700,12 +822,12 @@ describe('InvocationService temporary LLM unavailability wait', () => {
 
     const rejection = expect(invocation).rejects.toMatchObject({
       provider_exchanges: [
-        { attempt_index: 0, error: { message: expect.stringContaining('try again'), status: 503 } },
         { attempt_index: 1, error: { name: 'Error', message: 'owner stopped' } },
       ],
     });
     await jest.advanceTimersByTimeAsync(60_000);
     await rejection;
+    expect(published).toMatchObject([{ attempt_index: 0, error: { message: expect.stringContaining('try again'), status: 503 } }]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toBe(bodies[0]);
@@ -780,6 +902,53 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('does not count the pin offset as a settlement on setup failure or allow unsafe indexes', async () => {
+    const failure = new LlmRequestError({ kind: 'server_transient', provider: 'p', status: 0, message: 'setup failed' });
+    let calls = 0;
+    class ScriptedService extends InvocationService {
+      override async executeAdmittedPlan(): Promise<ProviderTurnCompletion> {
+        calls++;
+        throw failure;
+      }
+    }
+    const svc = new ScriptedService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate]), candidateAvailability: new MemoryCandidateAvailability() });
+    const pin = svc.preflightPinnedContentPolicyRequest({ ...request(), routePass: { kind: 'pinned-content-policy-retry', candidate } });
+    if (pin.kind !== 'admitted') throw new Error('Expected pin');
+    for (const attemptIndex of [-1, 0.1, Number.MAX_SAFE_INTEGER, 2 ** 53])
+      await expect(svc.executePinnedContentPolicyRequest(pin, { attemptIndex }, publish)).rejects.toThrow(/index/);
+    expect(calls).toBe(0);
+    await expect(svc.executePinnedContentPolicyRequest(pin, { attemptIndex: 7 }, publish)).rejects.toMatchObject({
+      candidate, failure_phase: 'pre_provider', originalFailure: failure, provider_exchanges: [],
+    });
+    expect(calls).toBe(1);
+    expect(published).toEqual([]);
+  });
+
+  it.each(['missing', 'wrong source', 'wrong member', 'indexed', 'fired tool', 'wrong status'] as const)(
+    'rejects a malformed runner settlement (%s) before availability or retry',
+    async defect => {
+      const availability = new MemoryCandidateAvailability();
+      class ScriptedService extends InvocationService {
+        override async executeAdmittedPlan(): Promise<ProviderTurnCompletion> {
+          if (defect === 'missing')
+            return { result: { kind: 'message', content: 'unexpected' }, chatFinishControl: 'absent', provider_exchanges: [] };
+          const raw = exchange(defect === 'wrong status' ? 'ok' : 'error', defect === 'wrong member' ? alternate : candidate);
+          if (defect === 'wrong source') raw.source_input_id = 'other';
+          if (defect === 'indexed') raw.attempt_index = 0;
+          if (defect === 'fired tool') raw.terminal_tool_fired = 'done';
+          throw new ProviderTurnFailure({
+            failure_phase: 'provider_attempt', candidate, provider_exchanges: [raw],
+            originalFailure: new LlmRequestError({ kind: 'server_overloaded', provider: candidate.provider, status: 503, message: 'busy' }),
+          });
+        }
+      }
+      const svc = new ScriptedService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate]), candidateAvailability: availability });
+      await expect(invoke(svc, request())).rejects.toThrow(/provider_exchange settlement/);
+      expect(published).toEqual([]);
+      expect(availability.getAllEntries()).toEqual([]);
+    },
+  );
+
   it('selects an alternative immediately after a primary pre-provider transient and retains only real exchange evidence', async () => {
     jest.useFakeTimers({ now: 0 });
     const availability = new MemoryCandidateAvailability();
@@ -789,7 +958,7 @@ describe('InvocationService temporary LLM unavailability wait', () => {
       override async executeAdmittedPlan(plan: CandidateRequestPlan): Promise<ProviderTurnCompletion> {
         seen.push(plan.candidate);
         if (plan.candidate.provider === candidate.provider) throw failure;
-        return { result: { kind: 'message', content: 'alternative succeeded' }, chatFinishControl: 'absent', provider_exchanges: [exchange('unindexed', 8, 'ok', alternate)] };
+        return { result: { kind: 'message', content: 'alternative succeeded' }, chatFinishControl: 'absent', provider_exchanges: [exchange('ok', alternate)] };
       }
     }
     const scripted = new ScriptedService({ projectRoot: mkdtempRoot(), freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate, alternate]), candidateAvailability: availability });
@@ -818,9 +987,9 @@ describe('InvocationService temporary LLM unavailability wait', () => {
         calls++;
         if (calls === 1) {
           const originalFailure = codexOverloadFailure();
-          throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [exchange('unindexed', 7, 'error')], originalFailure, candidate: plan.candidate });
+          throw new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [exchange('error')], originalFailure, candidate: plan.candidate });
         }
-        return { result: { kind: 'message', content: 'summary recovered' }, chatFinishControl: 'absent', provider_exchanges: [exchange('unindexed', 9, 'ok')] };
+        return { result: { kind: 'message', content: 'summary recovered' }, chatFinishControl: 'absent', provider_exchanges: [exchange('ok')] };
       }
     }
     const scripted = new ScriptedService({ projectRoot, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([candidate]), candidateAvailability: new MemoryCandidateAvailability() });
@@ -828,7 +997,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
 
     await jest.advanceTimersByTimeAsync(60_000);
 
-    await expect(pending).resolves.toMatchObject({ result: { kind: 'message', content: 'summary recovered' }, provider_exchanges: [{ source_input_id: 'agent:planner:card:1', attempt_index: 0, status: 'error' }, { source_input_id: 'agent:planner:card:1', attempt_index: 1, status: 'ok' }] });
+    expect(published).toMatchObject([{ source_input_id: request().inputId, attempt_index: 0, status: 'error' }]);
+    await expect(pending).resolves.toMatchObject({ result: { kind: 'message', content: 'summary recovered' }, provider_exchanges: [{ source_input_id: request().inputId, attempt_index: 1, status: 'ok' }] });
     expect(seen).toEqual([candidate, candidate]);
   });
 
@@ -880,7 +1050,8 @@ describe('InvocationService temporary LLM unavailability wait', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(waits.mock.calls).toEqual([[{ purpose: 'primary', reason: 'rate_limit', outage: null, reevaluateAt: new Date(121_000).toISOString() }]]);
     await jest.advanceTimersByTimeAsync(1);
-    await expect(pending).resolves.toMatchObject({ provider_exchanges: [{ response_status: 429 }, { response_status: 200 }] });
+    expect(published).toMatchObject([{ response_status: 429 }]);
+    await expect(pending).resolves.toMatchObject({ provider_exchanges: [{ response_status: 200 }] });
     expect(waits.mock.calls.slice(1)).toEqual([[null]]);
   });
 
@@ -933,6 +1104,31 @@ describe('InvocationService temporary LLM unavailability wait', () => {
   });
 });
 
+function retainedState(root: unknown) {
+  const seen = new Set<object>();
+  const markers = new Set<string>();
+  let slots = 0;
+  function visit(value: unknown): void {
+    if (typeof value === 'string' && /^past-\d+$/.test(value)) markers.add(value);
+    if (typeof value !== 'object' || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (value instanceof Map) {
+      slots += value.size;
+      for (const [key, item] of value) { visit(key); visit(item); }
+    }
+    if (value instanceof Set) {
+      slots += value.size;
+      for (const item of value) visit(item);
+    }
+    for (const key of Reflect.ownKeys(value)) {
+      slots++;
+      visit(Object.getOwnPropertyDescriptor(value, key)?.value);
+    }
+  }
+  visit(root);
+  return { objects: seen.size, slots, markers: [...markers] };
+}
+
 function codexOverloadFailure(): LlmRequestError {
   try {
     handleOpenAICodexEvent(JSON.stringify({ type: 'error', error: { code: 'server_is_overloaded', message: 'busy' } }), 200, new Map(), new Set(), [], () => { throw new Error('Unexpected completed message.'); }, () => { throw new Error('Unexpected terminal usage.'); });
@@ -943,8 +1139,8 @@ function codexOverloadFailure(): LlmRequestError {
   throw new Error('Expected exact Codex overload event to fail.');
 }
 
-function exchange(source_input_id: string, attempt_index: number, status: 'ok' | 'error', identity: Candidate = candidate): ProviderExchangeAttempt {
-  const common = { contract_id: 'test.v1', contract_name: 'test', transport: 'generic' as const, provider: identity.provider, model: identity.model, source_input_id, attempt_index, request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 10 }, started_at: '2026-08-10T00:00:00.000Z', completed_at: '2026-08-10T00:00:01.000Z', terminal_tool_fired: null };
+function exchange(status: 'ok' | 'error', identity: Candidate = candidate): ProviderExchangeAttempt {
+  const common = { contract_id: 'test.v1', contract_name: 'test', transport: 'generic' as const, provider: identity.provider, model: identity.model, source_input_id: request().inputId, request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 10 }, started_at: '2026-08-10T00:00:00.000Z', completed_at: '2026-08-10T00:00:01.000Z', terminal_tool_fired: null };
   return status === 'ok' ? { ...common, status } : { ...common, status, error: { name: 'LlmRequestError', message: 'busy' } };
 }
 
@@ -986,7 +1182,8 @@ it.each([
     if (!prior) expect(result).toBe(failure);
     else {
       expect(result.originalFailure).toBe(failure);
-      expect(result.provider_exchanges).toMatchObject([{ attempt_index: 0, status: 'error' }]);
+      expect(result.provider_exchanges).toEqual([]);
+      expect(published).toMatchObject([{ attempt_index: 0, status: 'error' }]);
     }
     expect(failed).toHaveBeenCalledTimes(prior);
     expect(succeeded).not.toHaveBeenCalled();

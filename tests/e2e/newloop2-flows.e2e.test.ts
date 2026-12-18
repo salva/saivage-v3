@@ -494,7 +494,7 @@ describe('newloop2 real owner semantic flows', () => {
           summaryRequests.push(request);
           return { result: { kind: 'message', content: 'Historical narrative summarized; exact earlier acceptance must be read for applicability.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
         },
-        projectProviderExchanges: () => undefined,
+        projectProviderExchange: () => undefined,
       },
       signal: new AbortController().signal, progress: noCompactionProgress,
     });
@@ -1636,7 +1636,7 @@ describe('newloop2 real owner semantic flows', () => {
             provider_exchanges: [],
           } satisfies ProviderTurnCompletion;
         },
-        projectProviderExchanges: () => undefined,
+        projectProviderExchange: () => undefined,
       },
       signal: new AbortController().signal,
       progress: noCompactionProgress,

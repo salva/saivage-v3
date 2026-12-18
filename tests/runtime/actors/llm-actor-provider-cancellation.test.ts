@@ -2,43 +2,62 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ConversationLLMActor } from '../../../src/runtime/actors/llm-actor.js';
-import { InvocationService } from '../../../src/agents/invocation-service.js';
-import { MemoryCandidateAvailability } from '../../../src/agents/candidate-availability.js';
-import { createInvocationServiceProvider } from '../../../src/application/invocation-service-provider.js';
-import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError, type ProviderWait } from '../../../src/contracts/index.js';
+import { createProviderExchangeRecorder as realRecorder } from '../../../src/agents/provider-exchange-recorder.js';
+import type { ProviderWait } from '../../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
 import type { OutboundHttpEmitter } from '../../../src/contracts/outbound-http.js';
-import { appendConversationBatch, readConversation } from '../../../src/persistence/conversation-file.js';
-import { providerExchangeFile } from '../../../src/persistence/layout.js';
-import { readProviderExchangeEntries } from '../../../src/persistence/provider-exchange-log.js';
-import { agentMessageSchema } from '../../../src/schemas/index.js';
-import { prepareCompaction } from '../../../src/runtime/actors/compaction/compactor.js';
-import { buildPreparedInvocationContext } from '../../../src/runtime/actors/context/context-blocks.js';
-import { initProjectTree } from '../../helpers/canonical-project.js';
-import { testCompactor, unusedSummarizerProvider } from '../../helpers/llm-test-helpers.js';
-import { chatSuccess, invocationProviderRegistry } from '../../helpers/invocation-provider-fixture.js';
 
 const roots: string[] = [];
-afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
+let holdRecorder: (() => Promise<void>) | undefined;
+jest.unstable_mockModule('../../../src/agents/provider-exchange-recorder.js', () => ({
+  createProviderExchangeRecorder() {
+    const recorder = realRecorder();
+    if (!holdRecorder) return recorder;
+    const hold = holdRecorder;
+    return { ...recorder, async beginExchange(meta: Parameters<typeof recorder.beginExchange>[0]) {
+      const handle = await recorder.beginExchange(meta);
+      await hold();
+      return handle;
+    } };
+  },
+}));
+// Load the runner with the recorder interception installed before the actor
+// and project fixtures can transitively import it.
+const { InvocationService } = await import('../../../src/agents/invocation-service.js');
+const { MemoryCandidateAvailability } = await import('../../../src/agents/candidate-availability.js');
+const { ConversationLLMActor } = await import('../../../src/runtime/actors/llm-actor.js');
+const { createInvocationServiceProvider } = await import('../../../src/application/invocation-service-provider.js');
+const { appendConversationBatch, readConversation } = await import('../../../src/persistence/conversation-file.js');
+const { providerExchangeFile } = await import('../../../src/persistence/layout.js');
+const { readProviderExchangeEntries } = await import('../../../src/persistence/provider-exchange-log.js');
+const { agentMessageSchema } = await import('../../../src/schemas/index.js');
+const { prepareCompaction } = await import('../../../src/runtime/actors/compaction/compactor.js');
+const { buildPreparedInvocationContext } = await import('../../../src/runtime/actors/context/context-blocks.js');
+const { initProjectTree } = await import('../../helpers/canonical-project.js');
+const { testCompactor, unusedSummarizerProvider } = await import('../../helpers/llm-test-helpers.js');
+const { chatSuccess, invocationProviderRegistry } = await import('../../helpers/invocation-provider-fixture.js');
+afterEach(() => { holdRecorder = undefined; jest.useRealTimers(); jest.restoreAllMocks(); while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
-function fixture(outboundHttp?: OutboundHttpEmitter) {
+function fixture(outboundHttp?: OutboundHttpEmitter, fallback = false) {
   const root = mkdtempSync(join(tmpdir(), 'llm-real-provider-cancel-')); roots.push(root); initProjectTree(root);
   const sessionId = 'agent:analyst:global' as const;
   const inputId = '00000000-0000-4000-8000-000000000001';
   const candidate = { provider: 'test', account: null, model: 'test-model' };
+  const candidates = [candidate];
+  if (fallback) candidates.push({ ...candidate, provider: 'alternate' });
   const conversationChanged = jest.fn();
   const exchangeChanged = jest.fn();
   const conversations = { projectRoot: root, changes: { conversationChanged, agentMembershipChanged: jest.fn() } };
   appendConversationBatch(conversations, [agentMessageSchema.parse({ id: 'activation', session_id: sessionId, role: 'system', kind: 'activity', content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'analyst', input_id: inputId, timestamp: '2026-10-01T00:00:00.000Z' }), context_policy: { kind: 'structural', behavior: 'activation_boundary' }, round_id: 'r-pre-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-10-01T00:00:00.000Z' })]);
   const availability = new MemoryCandidateAvailability();
-  const service = new InvocationService({ projectRoot: root, registry: invocationProviderRegistry([candidate]), candidateAvailability: availability, outboundHttp, freshness: { ...NO_FRESHNESS_EFFECTS, llmExchangeChanged: exchangeChanged } });
+  const service = new InvocationService({ projectRoot: root, registry: invocationProviderRegistry(candidates), candidateAvailability: availability, outboundHttp, freshness: { ...NO_FRESHNESS_EFFECTS, llmExchangeChanged: exchangeChanged } });
   let fatalEntered!: (error: PublicationOutcomeUnknownError) => void;
   const fatalDelivery = new Promise<PublicationOutcomeUnknownError>((resolve) => { fatalEntered = resolve; });
   const fatal = jest.fn((error: PublicationOutcomeUnknownError): never => { fatalEntered(error); throw error; });
   const projections: { change: 'wait-only' | undefined; wait: ProviderWait | null }[] = [];
   const actor = new ConversationLLMActor({ purpose: { kind: 'global-agent' }, agentId: sessionId, provider: createInvocationServiceProvider(service, root), conversations, compactor: testCompactor, summarizerProvider: unusedSummarizerProvider, fatalPort: { publicationOutcomeUnknown: fatal }, runtimeProjectionChanged: change => { projections.push({ change, wait: actor.providerWait() }); } });
   const preparedCompaction = prepareCompaction({ context_utilization_fraction: .8, trigger_fraction: .8, tail_fraction: .25, snap: 'compact_straddler' }, 'system', [], 8_000, 2_000);
-  const input = { inputId, agentId: sessionId, agentName: 'analyst' as const, sessionId, systemPrompt: 'system', providerConversation: { sourceSessionId: sessionId, messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {}, routePass: { kind: 'ordinary' as const, candidateChain: [candidate] } };
+  const input = { inputId, agentId: sessionId, agentName: 'analyst' as const, sessionId, systemPrompt: 'system', providerConversation: { sourceSessionId: sessionId, messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0 }, preparedCompaction, preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }), capabilityRequest: {}, routePass: { kind: 'ordinary' as const, candidateChain: candidates } };
   let release!: (response: Response) => void;
   let entered!: () => void;
   const started = new Promise<void>((resolve) => { entered = resolve; });
@@ -46,7 +65,97 @@ function fixture(outboundHttp?: OutboundHttpEmitter) {
   return { root, actor, input, service, availability, fatal, fatalDelivery, conversationChanged, exchangeChanged, projections, fetch, started, release: (response: Response) => release(response) };
 }
 
-describe('real InvocationService successful-return cancellation ownership', () => {
+describe('real InvocationService actor settlement ownership', () => {
+  it('publishes the unlinked failure before fallback dispatch and the assistant link before handoff', async () => {
+    const f = fixture(undefined, true);
+    const terminal = jest.fn();
+    const turn = f.actor.turn(f.input, undefined, terminal);
+    await f.started;
+    const before = readConversation(f.root, f.input.sessionId).physicalRows;
+    let dispatched!: () => void;
+    const fallback = new Promise<void>(resolve => { dispatched = resolve; });
+    let complete!: (response: Response) => void;
+    f.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; dispatched(); }));
+    f.release(new Response('{}', { status: 408 }));
+    await fallback;
+    expect(readConversation(f.root, f.input.sessionId).physicalRows).toEqual(before);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { attempt_index: 0, payload: { provider: 'test', status: 'error', terminal_conversation_output_id: null } } },
+    ]);
+    complete(chatSuccess('fallback result'));
+    await expect(turn).resolves.toMatchObject({ type: 'result' });
+    const assistant = readConversation(f.root, f.input.sessionId).sourceRows.find(row => row.role === 'assistant')!;
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { attempt_index: 0, payload: { terminal_conversation_output_id: null } } },
+      { data: { attempt_index: 1, payload: { provider: 'alternate', status: 'ok', assistant_output_ids: [assistant.id] } } },
+    ]);
+    expect(f.exchangeChanged.mock.invocationCallOrder[0]).toBeLessThan(f.fetch.mock.invocationCallOrder[1]!);
+    expect(f.exchangeChanged.mock.invocationCallOrder[1]).toBeLessThan(terminal.mock.invocationCallOrder[0]!);
+    f.actor.dispose(new Error('test complete'));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+  });
+
+  it.each(['graceful', 'revoked'] as const)('settles %s cancellation across recorder entry without dispatch', async mode => {
+    const f = fixture();
+    const terminal = jest.fn();
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    holdRecorder = () => { entered(); return held; };
+    const execution = jest.spyOn(f.service, 'executeAdmittedWithRecovery');
+    f.fetch.mockResolvedValue(chatSuccess('unexpected dispatch'));
+    const pending = f.actor.turn(f.input, undefined, terminal);
+    const reason = new Error('cancel during recorder entry');
+    try {
+      await Promise.race([started, pending.then(() => { throw new Error('Turn completed without recorder interception.'); })]);
+      if (mode === 'graceful') f.actor.requestGracefulCancellation(reason);
+      else {
+        f.actor.dispose(reason);
+        await expect(pending).rejects.toBe(reason);
+        await expect(f.actor.join()).resolves.toEqual({ status: 'external_dependency_abandoned', abandonedCount: 1 });
+      }
+    } finally {
+      holdRecorder = undefined;
+      release();
+    }
+    await expect(execution.mock.results[0]!.value).rejects.toMatchObject({
+      originalFailure: reason, provider_exchanges: [{ source_input_id: f.input.inputId, attempt_index: 0, status: 'error' }],
+    });
+    if (mode === 'graceful') {
+      await expect(pending).resolves.toMatchObject({ type: 'error', error: reason.message });
+      expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([{ data: {
+        source_input_id: f.input.inputId, attempt_index: 0,
+        payload: { status: 'error', terminal_conversation_output_id: `${f.input.inputId}:error` },
+      } }]);
+    } else await new Promise<void>(resolve => setImmediate(resolve));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    expect(f.fetch).not.toHaveBeenCalled();
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(mode === 'graceful' ? 1 : 0);
+    expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it('joins terminal ownership when disposal occurs in the assistant observer, before exchange and handoff', async () => {
+    const f = fixture();
+    const terminal = jest.fn();
+    const pending = f.actor.turn(f.input, undefined, terminal);
+    await f.started;
+    const order: string[] = [];
+    f.conversationChanged.mockImplementationOnce(() => {
+      order.push(f.actor.dispose(new Error('dispose during assistant publication')));
+    });
+    f.exchangeChanged.mockImplementation(() => { order.push('exchange'); });
+    terminal.mockImplementation(() => { order.push('handoff'); });
+    f.release(chatSuccess('owned result'));
+    await expect(pending).resolves.toMatchObject({ type: 'result' });
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    expect(order).toEqual(['joining_owned_completion', 'exchange', 'handoff']);
+    const output = readConversation(f.root, f.input.sessionId).sourceRows.find(row => row.role === 'assistant')!;
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { payload: { status: 'ok', assistant_output_ids: [output.id] } } },
+    ]);
+  });
+
   it('retains the wait through graceful cancellation until the owning delay aborts', async () => {
     jest.useFakeTimers({ now: Date.UTC(2026, 9, 1, 0, 0, 1) });
     const f = fixture();
@@ -54,6 +163,7 @@ describe('real InvocationService successful-return cancellation ownership', () =
     const turn = f.actor.turn(f.input, undefined, terminal);
     await f.started;
     expect(f.actor.providerWait()).toBeNull();
+    const before = readConversation(f.root, f.input.sessionId).physicalRows;
     f.release(new Response('{"error":{"code":"server_is_overloaded"}}', { status: 503 }));
     await jest.advanceTimersByTimeAsync(0);
     const wait = f.actor.providerWait();
@@ -62,6 +172,13 @@ describe('real InvocationService successful-return cancellation ownership', () =
       purpose: 'primary', reason: 'overload', reevaluateAt,
       outage: { attempts: 1, elapsedMs: 0, lastFailure: 'server_overloaded', eligibleAt: reevaluateAt },
     });
+    expect(readConversation(f.root, f.input.sessionId).physicalRows).toEqual(before);
+    const prefix = readProviderExchangeEntries(f.root, f.input.sessionId);
+    expect(prefix).toMatchObject([{ data: {
+      source_input_id: f.input.inputId, attempt_index: 0,
+      payload: { status: 'error', response_status: 503, terminal_conversation_output_id: null },
+    } }]);
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(1);
     const reason = new Error('cancel during the provider sleep');
     f.actor.requestGracefulCancellation(reason);
     expect(f.actor.providerWait()).toBe(wait);
@@ -73,6 +190,8 @@ describe('real InvocationService successful-return cancellation ownership', () =
     ]);
     await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
     await jest.advanceTimersByTimeAsync(30_001);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toEqual(prefix);
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(1);
     expect(f.fetch).toHaveBeenCalledTimes(1);
     expect(terminal).not.toHaveBeenCalled();
   });
@@ -87,6 +206,9 @@ describe('real InvocationService successful-return cancellation ownership', () =
       status, headers: status === 429 ? { 'Retry-After': '10800' } : {},
     }));
     const turn = f.actor.turn(f.input, undefined, terminal);
+    await jest.advanceTimersByTimeAsync(0);
+    const prefix = readProviderExchangeEntries(f.root, f.input.sessionId);
+    expect(prefix).toMatchObject([{ data: { attempt_index: 0, payload: { terminal_conversation_output_id: null } } }]);
     await jest.advanceTimersByTimeAsync(elapsed);
     const message = `Provider recovery exhausted: ${reason}; model attempts: ${attempts}; elapsed: ${elapsed} ms; last failure: ${kind}.`;
     await expect(turn).resolves.toMatchObject({ type: 'error', error: message });
@@ -95,9 +217,11 @@ describe('real InvocationService successful-return cancellation ownership', () =
       .toMatchObject([{ id, content: message }]);
     expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject(
       Array.from({ length: attempts }, (_, attempt_index) => ({
-        data: { attempt_index, payload: { status: 'error', response_status: status, terminal_conversation_output_id: id } },
+        data: { attempt_index, payload: { status: 'error', response_status: status, terminal_conversation_output_id: status === 500 && attempt_index === attempts - 1 ? id : null } },
       })),
     );
+    if (status === 429) expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toEqual(prefix);
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(attempts);
     expect(f.fetch).toHaveBeenCalledTimes(attempts);
     expect(f.actor.providerWait()).toBeNull();
     expect(terminal).toHaveBeenCalledTimes(1);
@@ -172,7 +296,27 @@ describe('real InvocationService successful-return cancellation ownership', () =
     expect(terminal).not.toHaveBeenCalled();
   });
 
-  it('halts at uncertain outage observation before sleep, evidence projection or terminal delivery', async () => {
+  it.each(['projection', 'hint'] as const)('halts on ordinary intermediate %s failure before waiting or issuing', async stage => {
+    const f = fixture();
+    const failure = new Error('cannot publish evidence');
+    const projection = jest.spyOn(f.service, 'projectProviderExchange');
+    const terminal = jest.fn();
+    if (stage === 'hint') f.exchangeChanged.mockImplementation(() => { throw failure; });
+    else projection.mockImplementation(() => { throw failure; });
+    const turn = f.actor.turn(f.input, undefined, terminal);
+    await f.started;
+    const before = readConversation(f.root, f.input.sessionId).physicalRows;
+    f.release(new Response('{}', { status: 503 }));
+    await expect(turn).rejects.toMatchObject({ cause: failure });
+    expect(readConversation(f.root, f.input.sessionId).physicalRows).toEqual(before);
+    if (stage === 'hint') expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toHaveLength(1);
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect(projection).toHaveBeenCalledTimes(1);
+    expect(f.projections.filter(({ change }) => change === 'wait-only')).toHaveLength(0);
+    expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it('halts at uncertain outage observation after projection but before sleep or terminal delivery', async () => {
     jest.useFakeTimers();
     const failure = new PublicationOutcomeUnknownError();
     const events: string[] = [];
@@ -180,7 +324,7 @@ describe('real InvocationService successful-return cancellation ownership', () =
       events.push(record.event);
       if (record.event === 'outbound_http_retry_wait') throw failure;
     });
-    const projection = jest.spyOn(f.service, 'projectProviderExchanges');
+    const projection = jest.spyOn(f.service, 'projectProviderExchange');
     const terminal = jest.fn();
     void f.actor.turn(f.input, undefined, terminal);
     await f.started;
@@ -189,7 +333,7 @@ describe('real InvocationService successful-return cancellation ownership', () =
     expect(events).toEqual(['outbound_http_dispatch', 'outbound_http_headers', 'outbound_http_terminal', 'outbound_http_retry_wait']);
     expect(f.fetch).toHaveBeenCalledTimes(1);
     expect(f.projections.filter(({ change }) => change === 'wait-only')).toHaveLength(0);
-    expect(projection).not.toHaveBeenCalled();
+    expect(projection).toHaveBeenCalledTimes(1);
     expect(terminal).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -197,7 +341,7 @@ describe('real InvocationService successful-return cancellation ownership', () =
   it('hands completion evidence publication uncertainty to fatal ownership without a secondary error append', async () => {
     const f = fixture();
     const failure = new PublicationOutcomeUnknownError();
-    const projection = jest.spyOn(f.service, 'projectProviderExchanges').mockImplementation(() => { throw failure; });
+    const projection = jest.spyOn(f.service, 'projectProviderExchange').mockImplementation(() => { throw failure; });
     const terminal = jest.fn();
     void f.actor.turn(f.input, undefined, terminal);
     await f.started;
@@ -207,9 +351,7 @@ describe('real InvocationService successful-return cancellation ownership', () =
     await expect(f.fatalDelivery).resolves.toBe(failure);
     expect(f.fatal).toHaveBeenCalledWith(failure);
     expect(projection).toHaveBeenCalledTimes(1);
-    const rows = readConversation(f.root, f.input.sessionId).sourceRows;
-    expect(rows.filter((row) => row.content === 'known result')).toHaveLength(1);
-    expect(rows.some((row) => row.kind === 'model_issue' || row.content.includes('llm_turn_error'))).toBe(false);
+    expect(f.conversationChanged.mock.invocationCallOrder.at(-1)).toBeLessThan(projection.mock.invocationCallOrder[0]!);
     expect(terminal).not.toHaveBeenCalled();
   });
 });

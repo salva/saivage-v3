@@ -9,7 +9,11 @@ import { replaceAuthProfiles } from '../../src/auth/index.js';
 import { NO_FRESHNESS_EFFECTS, type Candidate, type ObserveProviderWait, type ProviderTurnFailure } from '../../src/contracts/index.js';
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
 import { controlledResponse } from '../helpers/provider-inactivity.js';
+import type { PublishIntermediateFailure } from '../../src/contracts/index.js';
 
+const published: Parameters<PublishIntermediateFailure>[0][] = [];
+const publish: PublishIntermediateFailure = attempt => published.push(attempt);
+afterEach(() => { published.length = 0; });
 const roots: string[] = [];
 const stalled: Candidate = { provider: 'openai-codex', account: null, model: 'codex-test' };
 const healthy: Candidate = { provider: 'healthy', account: null, model: 'chat-test' };
@@ -18,7 +22,7 @@ afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); while (roots.len
 function fixture() {
   const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-inactivity-')); roots.push(projectRoot);
   const payload = Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'synthetic-account' } })).toString('base64url');
-  replaceAuthProfiles(projectRoot, { version: 1, profiles: { codex: { type: 'oauth', provider: 'openai-codex', accessToken: `synthetic.${payload}.signature`, expiresAt: Date.now() + 10_000_000 } } });
+  replaceAuthProfiles(projectRoot, { version: 1, profiles: { codex: { type: 'oauth', provider: 'openai-codex', accessToken: `synthetic.${payload}.signature`, expiresAt: Date.now() + 30_000_000 } } });
   const registry = new ProviderRegistry({ providers: {
     'openai-codex': { models: [stalled.model], authProfile: 'codex', baseUrl: 'https://codex.test', capabilities: { transportProtocol: 'openai-codex-backend', contextWindowTokens: 100000, maxOutputTokens: 10000 } },
     healthy: { models: [healthy.model], apiKey: 'synthetic-key', baseUrl: 'https://healthy.test', capabilities: { transportProtocol: 'openai-chat-completions', contextWindowTokens: 100000, maxOutputTokens: 10000 } },
@@ -43,7 +47,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     });
     const admission = service.preparePrimaryRequestAdmission(request([stalled, healthy]));
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    const pending = service.executeAdmittedWithRecovery(admission);
+    const pending = service.executeAdmittedWithRecovery(admission, publish);
     await jest.advanceTimersByTimeAsync(0);
     for (let i = 0; i < 14; i++) {
       await jest.advanceTimersByTimeAsync(60_000);
@@ -53,7 +57,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     await jest.advanceTimersByTimeAsync(60_000);
     const completion = await pending;
     expect(completion.result).toEqual({ kind: 'message', content: 'healthy' });
-    expect(completion.provider_exchanges[0]).toMatchObject({ status: 'error',
+    expect(published[0]).toMatchObject({ status: 'error',
       error: { name: 'ProviderRequestDeadlineError', message: 'Provider request exceeded absolute deadline of 900000 ms.' } });
     expect(availability.getEntry(stalled)).toMatchObject({ state: 'COOLING', reason: 'timeout', untilMs: 960_000 });
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -73,16 +77,16 @@ describe('Invocation Service provider inactivity recovery', () => {
     });
     const admission = service.preparePrimaryRequestAdmission(request([stalled, healthy]));
     if (admission.kind !== 'admitted') throw new Error('fixture must admit');
-    const pending = service.executeAdmittedWithRecovery(admission, owner.signal);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, owner.signal);
     try {
       await jest.advanceTimersByTimeAsync(0);
       for (let i = 0; i < 3; i++) { await jest.advanceTimersByTimeAsync(30000); stream.send(': keepalive\n\n'); await jest.advanceTimersByTimeAsync(0); }
       await jest.advanceTimersByTimeAsync(30000);
       const completion = await pending;
       expect(completion.result).toEqual({ kind: 'message', content: 'healthy' });
-      expect(completion.provider_exchanges).toHaveLength(2);
-      expect(completion.provider_exchanges[0]).toMatchObject({ provider: stalled.provider, attempt_index: 0, status: 'error', error: { name: 'ProviderInactivityTimeoutError', message: 'Provider request inactive for 120000 ms.' } });
-      expect(completion.provider_exchanges[1]).toMatchObject({ provider: healthy.provider, attempt_index: 1, status: 'ok' });
+      expect(completion.provider_exchanges).toHaveLength(1);
+      expect(published[0]).toMatchObject({ provider: stalled.provider, attempt_index: 0, status: 'error', error: { name: 'ProviderInactivityTimeoutError', message: 'Provider request inactive for 120000 ms.' } });
+      expect(completion.provider_exchanges[0]).toMatchObject({ provider: healthy.provider, attempt_index: 1, status: 'ok' });
       expect(availability.getEntry(stalled)).toMatchObject({ state: 'COOLING', reason: 'inactivity', untilMs: 151000 });
       expect(availability.getEntry(healthy)).toMatchObject({ state: 'HEALTHY' });
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -113,7 +117,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     const admission = service.preparePrimaryRequestAdmission(request([stalled]));
     if (admission.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeAdmittedWithRecovery(admission, undefined, waits).catch(error => error);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, undefined, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(0);
     if (deadline) for (let i = 0; i < 14; i++) {
       await jest.advanceTimersByTimeAsync(60_000);
@@ -136,7 +140,8 @@ describe('Invocation Service provider inactivity recovery', () => {
       await jest.advanceTimersByTimeAsync(retryAt - Date.now() - 1);
       expect(fetch).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(1);
-      expect(await pending).toMatchObject({ provider_exchanges: [evidence, { attempt_index: 1, status: 'ok' }] });
+      expect(published).toMatchObject([evidence]);
+      expect(await pending).toMatchObject({ provider_exchanges: [{ attempt_index: 1, status: 'ok' }] });
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(waits.mock.calls.slice(1)).toEqual([[null]]);
     }
@@ -157,13 +162,15 @@ describe('Invocation Service provider inactivity recovery', () => {
     const admission = service.preparePrimaryRequestAdmission(request([stalled]));
     if (admission.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeAdmittedWithRecovery(admission, undefined, waits).catch(error => error);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, undefined, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(210_000);
     expect(availability.getEntry(stalled)).toMatchObject({reason: 'rate_limit', untilMs: 3_810_000});
     expect(waits.mock.calls.at(-1)).toMatchObject([{reason: 'rate_limit', outage: null}]);
     await jest.advanceTimersByTimeAsync(3_600_000);
     expect(waits.mock.calls.at(-1)).toMatchObject([{reason: 'outage', outage: {attempts: 1, elapsedMs: 0, eligibleAt: new Date(3_840_000).toISOString()}}]);
     await jest.advanceTimersByTimeAsync(90_000);
+    expect(published.map(a => a.attempt_index)).toEqual([0, 1, 2, 3, 4]);
+    expect((await pending).provider_exchanges).toMatchObject([{ attempt_index: 5, status: 'error' }]);
     expect(await pending).toMatchObject({ exhausted: true, message: 'Provider recovery exhausted: no remaining eligible route or finite retry budget; model attempts: 6; elapsed: 3900000 ms; last failure: server_transient.' });
     expect(fetch).toHaveBeenCalledTimes(6);
     expect(jest.getTimerCount()).toBe(0);
@@ -184,12 +191,13 @@ describe('Invocation Service provider inactivity recovery', () => {
     const admission = service.preparePrimaryRequestAdmission(request(site === 'rate sleep' ? [stalled] : [stalled, healthy]));
     if (admission.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeAdmittedWithRecovery(admission, owner.signal, waits).catch(error => error);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, owner.signal, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(site === 'read' ? 1 : 120_000);
     if (site !== 'timer race') owner.abort(reason);
     const failure = await pending;
     expect(failure.originalFailure).toBe(reason);
-    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, status: 'error' }]);
+    expect(failure.provider_exchanges).toHaveLength(site === 'rate sleep' ? 0 : 1);
+    expect([...published, ...failure.provider_exchanges]).toMatchObject([{ attempt_index: 0, status: 'error' }]);
     if (site === 'rate sleep') {
       expect(availability.getEntry(stalled)).toMatchObject({reason: 'rate_limit', untilMs: 3_720_000});
       expect(waits.mock.calls).toMatchObject([[{ reason: 'rate_limit', outage: null }], [null]]);
@@ -211,7 +219,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     const read = 'body_read_error';
     const cycle = [read, 'transient_network', 'temporary_service', 'inactivity', 'server_overloaded'];
     const causes = mode === 'incident' ? [read, 'transient_network', read, read] : mode === 'four reads' ? Array(4).fill(read)
-      : mode === 'trailing inactivity' ? [read, read, read, 'inactivity'] : Array.from({length: mode === 'mixed' ? 30 : 5}, (_, i) => cycle[i % 5]);
+      : mode === 'trailing inactivity' ? [read, read, read, 'inactivity'] : Array.from({length: mode === 'mixed' ? 65 : 5}, (_, i) => cycle[i % 5]);
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
       const cause = causes[fetch.mock.calls.length - 1];
       if (!cause) return codexSuccess();
@@ -226,11 +234,12 @@ describe('Invocation Service provider inactivity recovery', () => {
     const verdict = admission.candidates[0];
     if (admission.kind !== 'admitted' || verdict?.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executeAdmittedWithRecovery(admission, owner.signal, waits).catch(error => error);
+    const pending = service.executeAdmittedWithRecovery(admission, publish, owner.signal, waits).catch(error => error);
     for (const [index, cause] of causes.entries()) {
       await jest.advanceTimersByTimeAsync(cause === 'inactivity' ? 120_000 : 0);
       const delay = [30_000, 60_000, 120_000, 240_000][index] ?? 300_000;
       const due = Date.now() + delay;
+      expect(published).toHaveLength(index + 1);
       expect(availability.getEntry(stalled)).toMatchObject({state: 'COOLING', reason: cause, untilMs: due});
       expect(waits.mock.calls.at(-1)).toMatchObject([{ reason: cause === 'server_overloaded' ? 'overload' : 'outage', outage: { attempts: index + 1, elapsedMs: Date.now(), lastFailure: cause, eligibleAt: new Date(due).toISOString() } }]);
       await jest.advanceTimersByTimeAsync(delay - 1);
@@ -247,8 +256,9 @@ describe('Invocation Service provider inactivity recovery', () => {
     const count = causes.length + (mode === 'cancel capped' ? 0 : 1);
     expect(fetch).toHaveBeenCalledTimes(count);
     expect(fetch.mock.calls.map(([, init]) => init!.body)).toEqual(Array(count).fill(verdict.plan.request.serializedBody));
-    expect(result.provider_exchanges).toMatchObject(Array.from({length: count}, (_, attempt_index) => ({attempt_index, status: attempt_index === causes.length ? 'ok' : 'error', source_input_id: 'inactivity-input'})));
-    expect(JSON.stringify(result.provider_exchanges)).not.toContain('private-');
+    const evidence = [...published, ...result.provider_exchanges];
+    expect(evidence).toMatchObject(Array.from({length: count}, (_, attempt_index) => ({attempt_index, status: attempt_index === causes.length ? 'ok' : 'error', source_input_id: 'inactivity-input'})));
+    expect(JSON.stringify(evidence)).not.toContain('private-');
     expect(waits.mock.calls.at(-1)).toEqual([null]);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -264,7 +274,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     const pinned = service.preflightPinnedContentPolicyRequest({ ...request([stalled]), routePass: { kind: 'pinned-content-policy-retry', candidate: stalled } });
     if (pinned.kind !== 'admitted') throw new Error('Expected admission');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 3 }, undefined, waits).catch(error => error);
+    const pending = service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 3 }, publish, undefined, waits).catch(error => error);
     await jest.advanceTimersByTimeAsync(0);
     expect(jest.getTimerCount()).toBe(0);
     expect((await pending).originalFailure.failure).toMatchObject(cause === 'body_read_error' ? {kind: cause} : {outage: cause});
@@ -282,7 +292,7 @@ describe('Invocation Service provider inactivity recovery', () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => { stream = controlledResponse(init!.signal!); return stream.response; });
     const pinned = service.preflightPinnedContentPolicyRequest({ ...request([stalled]), routePass: { kind: 'pinned-content-policy-retry', candidate: stalled } });
     if (pinned.kind !== 'admitted') throw new Error('fixture must admit');
-    const pending = service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 0 }, owner.signal).catch(error => error);
+    const pending = service.executePinnedContentPolicyRequest(pinned, { attemptIndex: 0 }, publish, owner.signal).catch(error => error);
     try {
       await jest.advanceTimersByTimeAsync(120000);
       expect(await pending).toMatchObject({ originalFailure: { failure: { kind: 'timeout' } }, provider_exchanges: [{ status: 'error', error: { name: 'ProviderInactivityTimeoutError' } }] });
@@ -296,7 +306,7 @@ describe('Invocation Service provider inactivity recovery', () => {
       });
       const ordinary = service.preparePrimaryRequestAdmission(request([stalled, healthy]));
       if (ordinary.kind !== 'admitted') throw new Error('fixture must admit');
-      cancelled = service.executeAdmittedWithRecovery(ordinary, owner.signal).catch(error => error);
+      cancelled = service.executeAdmittedWithRecovery(ordinary, publish, owner.signal).catch(error => error);
       await jest.advanceTimersByTimeAsync(120000);
       const failure = await cancelled as ProviderTurnFailure;
       expect(failure.originalFailure).toBe(reason);

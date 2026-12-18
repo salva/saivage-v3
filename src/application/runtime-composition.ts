@@ -213,14 +213,14 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     contextWindowTokens: summarizerCapabilities.contextWindowTokens,
     maxOutputTokens: summarizerCapabilities.maxOutputTokens,
     serializeSummaryRequest: summarizerSerializeRequest,
-    completeTurn: (input, admitted, signal, observeWait) =>
-      executeInternalSummaryTurn(invocationService, input, signal, admitted, observeWait),
-    projectProviderExchanges: (sessionId, purpose, sourceInputId, attempts, context) =>
-      invocationService.projectProviderExchanges(
+    completeTurn: (input, admitted, publish, signal, observeWait) =>
+      executeInternalSummaryTurn(invocationService, input, admitted, publish, signal, observeWait),
+    projectProviderExchange: (sessionId, purpose, sourceInputId, attempt, context) =>
+      invocationService.projectProviderExchange(
         sessionId,
         purpose,
         sourceInputId,
-        attempts,
+        attempt,
         context,
       ),
   };

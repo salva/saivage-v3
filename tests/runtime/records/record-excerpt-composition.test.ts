@@ -68,7 +68,7 @@ describe('bundled record excerpt composition', () => {
           completeTurn: async request => {
             expect(request.providerConversation.messages.some(m => m.content.includes(occurrence.content))).toBe(true);
             return { result: { kind: 'message' as const, content: 'Earlier progress.' }, provider_exchanges: [], chatFinishControl: 'absent' };
-          }, projectProviderExchanges: () => [],
+          }, projectProviderExchange: () => [],
         },
       });
       if (compacted.kind !== 'compacted') throw new Error('Expected smaller successor');
@@ -135,7 +135,7 @@ describe('bundled record excerpt composition', () => {
           completeTurn: async request => {
             summaries.push(request.providerConversation.messages.map(message => message.content).join('\n'));
             return { result: { kind: 'message' as const, content: 'Earlier work remains subject to accepted requirements.' }, provider_exchanges: [], chatFinishControl: 'absent' };
-          }, projectProviderExchanges: () => [],
+          }, projectProviderExchange: () => [],
         },
       });
       expect(result.kind).toBe('compacted');

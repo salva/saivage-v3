@@ -74,7 +74,8 @@ describe('shared LLM provider attempt', () => {
       : usage && 'prompt_tokens_details' in usage ? { cached_input_tokens: 0 } : undefined;
     expect(completion.result.kind).toBe('tool_calls');
     expect(completion.result.usage).toEqual(expected);
-    expect(completion.provider_exchanges[0]).toMatchObject({ status: 'ok' });
+    expect(completion.provider_exchanges).toMatchObject([{ status: 'ok', source_input_id: options().inputId }]);
+    expect(completion.provider_exchanges[0]).not.toHaveProperty('attempt_index');
     const evidence = completion.provider_exchanges[0]!;
     if (evidence.status !== 'ok') throw new Error('Expected successful exchange');
     expect(evidence.token_usage).toEqual(expected);
@@ -99,7 +100,8 @@ describe('shared LLM provider attempt', () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 'private-secret' } })));
     const failure = await executeLlmProviderAttempt({ projectRoot: '.', registry: value.registry, plan: value.plan, capabilityRequest, options: options(), attemptContext }).catch(error => error);
     expect(failure.originalFailure.failure).toEqual({ kind: 'parse_error', provider: 'test', message: 'Invalid provider token usage at usage.prompt_tokens.' });
-    expect(failure.provider_exchanges[0].status).toBe('error');
+    expect(failure.provider_exchanges).toMatchObject([{ status: 'error', terminal_tool_fired: null }]);
+    expect(failure.provider_exchanges[0]).not.toHaveProperty('attempt_index');
     expect(failure.provider_exchanges[0]).not.toHaveProperty('token_usage');
     expect(JSON.stringify(failure.provider_exchanges)).not.toContain('private-secret');
   });

@@ -49,7 +49,7 @@ describe('content-policy route passes', () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
       .mockResolvedValueOnce(Response.json({ error: { code: 'overloaded' } }, { status: 503 }))
       .mockResolvedValueOnce(scriptedResponses('done'));
-    const completion = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, new AbortController().signal);
+    const completion = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn(), new AbortController().signal);
     await jest.advanceTimersByTimeAsync(30_000);
     await completion;
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -64,7 +64,7 @@ describe('content-policy route passes', () => {
     const hosts: string[] = [];
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       bodies.push(init!.body as string); hosts.push(new URL(String(url)).hostname);
-      if (bodies.length <= 8) return new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 });
+      if (bodies.length <= 65) return new Response(JSON.stringify({ error: { code: 'overloaded' } }), { status: 503 });
       if (outcome === 'success') return chatSuccess('pinned success');
       if (outcome === 'refusal') return refusal();
       if (outcome === 'context') return contextExhausted();
@@ -75,18 +75,21 @@ describe('content-policy route passes', () => {
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected pinned admission.');
     const waits = jest.fn<ObserveProviderWait>();
+    const publish = jest.fn();
     const pending = createInvocationServiceProvider(svc, '/unused-pinned-execution')
-      .executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }, new AbortController().signal, waits).catch(error => error);
-    await jest.advanceTimersByTimeAsync(1_650_000);
+      .executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }, publish, new AbortController().signal, waits).catch(error => error);
+    const due = [30_000, 90_000, 210_000, 450_000, ...Array.from({ length: 61 }, (_, i) => 750_000 + i * 300_000)];
+    await jest.advanceTimersByTimeAsync(due.at(-1)!);
     const settled = await pending;
     if (outcome === 'success') expect(settled).toMatchObject({ result: { kind: 'message', content: 'pinned success' } });
     else expect(settled).toMatchObject({ candidate: first, originalFailure: { failure: { kind: { refusal: 'content_policy', rate: 'rate_limit', context: 'input_context_exhausted', auth: 'auth_permanent', timeout: 'timeout' }[outcome] } } });
-    expect(settled.provider_exchanges.map((attempt: { attempt_index: number }) => attempt.attempt_index)).toEqual([0,1,2,3,4,5,6,7,8]);
-    expect(new Set(bodies).size).toBe(1);
+    expect(publish.mock.calls).toMatchObject(due.map((_, i) => [{ attempt_index: 3 + i, provider: first.provider, status: 'error' }]));
+    expect(settled.provider_exchanges).toMatchObject([{ attempt_index: 68, provider: first.provider }]);
+    expect(new Set(bodies)).toEqual(new Set([preflight.plan.request.serializedBody]));
     expect(new Set(hosts)).toEqual(new Set(['first.example.test']));
     expect(reads).not.toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(9);
-    expect(waits.mock.calls).toEqual([30_000, 90_000, 210_000, 450_000, 750_000, 1_050_000, 1_350_000, 1_650_000]
+    expect(fetch).toHaveBeenCalledTimes(66);
+    expect(waits.mock.calls).toEqual(due
       .flatMap((ms, index, times) => [[{ purpose: 'primary', reason: 'overload', outage: { attempts: index + 1, elapsedMs: times[index - 1] ?? 0, lastFailure: 'server_overloaded', eligibleAt: new Date(ms).toISOString() }, reevaluateAt: new Date(ms).toISOString() }], [null]]));
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -104,7 +107,7 @@ describe('content-policy route passes', () => {
     const svc = service(availability);
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected pinned admission.');
-    const pending = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, controller.signal);
+    const pending = svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn(), controller.signal);
     await entered;
     controller.abort(new Error('owner stopped'));
     release(chatSuccess('retained'));
@@ -124,7 +127,7 @@ describe('content-policy route passes', () => {
     const svc = service(availability);
     const admission = svc.preparePrimaryRequestAdmission(request({ kind: 'ordinary', candidateChain: [first, second] }));
     if (admission.kind !== 'admitted') throw new Error(`Expected admitted route pass, got ${admission.kind}.`);
-    await expect(svc.executeAdmittedWithRecovery(admission)).rejects.toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'content_policy' } }, candidate: first });
+    await expect(svc.executeAdmittedWithRecovery(admission, jest.fn())).rejects.toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'content_policy' } }, candidate: first });
     expect(calls).toEqual(['first.example.test']);
     expect(isAvailable).toHaveBeenCalled();
     expect(markFailed).not.toHaveBeenCalled();
@@ -162,7 +165,7 @@ describe('content-policy route passes', () => {
     const svc = service(availability);
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected admitted pinned preflight.');
-    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 })).rejects.toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'content_policy' } }, candidate: first, provider_exchanges: [{ attempt_index: 0 }] });
+    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 }, jest.fn())).rejects.toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'content_policy' } }, candidate: first, provider_exchanges: [{ attempt_index: 1 }] });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(reads).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
@@ -174,10 +177,10 @@ describe('content-policy route passes', () => {
     const svc = service();
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected admitted pinned preflight.');
-    const completion = await svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 });
+    const completion = await svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 }, jest.fn());
     expect(completion.result).toMatchObject({ kind: 'message', content: 'safe answer' });
     expect(completion.provider_exchanges).toHaveLength(1);
-    expect(completion.provider_exchanges[0]).toMatchObject({ attempt_index: 0, status: 'ok' });
+    expect(completion.provider_exchanges[0]).toMatchObject({ attempt_index: 1, status: 'ok' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -190,7 +193,7 @@ describe('content-policy route passes', () => {
     const svc = service();
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected admitted pinned preflight.');
-    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })).rejects.toMatchObject({ failure_phase: 'provider_attempt', provider_exchanges: [{ attempt_index: 0, status: 'error' }] });
+    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn())).rejects.toMatchObject({ failure_phase: 'provider_attempt', provider_exchanges: [{ attempt_index: 0, status: 'error' }] });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -201,7 +204,7 @@ describe('content-policy route passes', () => {
     const svc = service();
     const preflight = svc.preflightPinnedContentPolicyRequest(request({ kind: 'pinned-content-policy-retry', candidate: first }));
     if (preflight.kind !== 'admitted') throw new Error('Expected admitted pinned preflight.');
-    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, controller.signal)).rejects.toBe(controller.signal.reason);
+    await expect(svc.executePinnedContentPolicyRequest(preflight, { attemptIndex: 7 }, jest.fn(), controller.signal)).rejects.toBe(controller.signal.reason);
     expect(fetch).not.toHaveBeenCalled();
   });
 

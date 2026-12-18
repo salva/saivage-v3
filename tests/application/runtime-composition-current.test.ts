@@ -220,11 +220,11 @@ describe('current runtime composition', () => {
       bindings: {} as never,
       execution: {} as never,
     }));
-    const projectProviderExchanges = jest.fn<InvocationService['projectProviderExchanges']>();
+    const projectProviderExchange = jest.fn<InvocationService['projectProviderExchange']>();
     const service = {
       preparePrimaryRequestAdmission: prepareAdmission,
       executeAdmittedWithRecovery: admittedExecution,
-      projectProviderExchanges,
+      projectProviderExchange,
     } as unknown as InvocationService;
     const provider = createInvocationServiceProvider(service, '/unused-text-only');
     const signal = new AbortController().signal;
@@ -248,15 +248,23 @@ describe('current runtime composition', () => {
     expect(request.routePass).toEqual({ kind: 'ordinary', candidateChain });
     expect(request.routePass).not.toBe(input.routePass);
     if (admission.kind !== 'admitted') throw new Error('Expected admitted primary request');
-    await provider.executeAdmittedWithRecovery(admission, signal);
-    expect(admittedExecution).toHaveBeenCalledWith(admission, signal, undefined);
+    const publish = jest.fn();
+    await provider.executeAdmittedWithRecovery(admission, publish, signal);
+    expect(admittedExecution).toHaveBeenCalledWith(admission, publish, signal, undefined);
     const context = { assistantOutputIds: [], terminalConversationOutputId: null };
-    provider.projectProviderExchanges!('agent:planner:project', 'primary', 'turn', [], context);
-    expect(projectProviderExchanges).toHaveBeenCalledWith(
+    const attempt = {
+      source_input_id: 'turn', attempt_index: 0, status: 'error', terminal_tool_fired: null,
+      contract_id: 'test.v1', contract_name: 'test', transport: 'generic', provider: 'test', model: 'test-model',
+      started_at: '2026-09-09T00:00:00.000Z', completed_at: '2026-09-09T00:00:01.000Z',
+      request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 10 },
+      error: { name: 'Error', message: 'transient' },
+    } as const;
+    provider.projectProviderExchange!('agent:planner:project', 'primary', 'turn', attempt, context);
+    expect(projectProviderExchange).toHaveBeenCalledWith(
       'agent:planner:project',
       'primary',
       'turn',
-      [],
+      attempt,
       context,
     );
   });

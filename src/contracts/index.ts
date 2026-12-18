@@ -80,6 +80,7 @@ export type {
   ProviderTurnCompletion,
   ProviderWait,
   ObserveProviderWait,
+  PublishIntermediateFailure,
 } from './provider-turn.js';
 export type {
   TransportProtocol,

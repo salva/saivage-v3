@@ -10,6 +10,72 @@ import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.resetModules(); });
 
+it('counts cancellation across beginExchange once on a pin without starting transport', async () => {
+  const capture = jest.fn();
+  const recorded = jest.fn();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  jest.unstable_mockModule('../../src/agents/failed-provider-request-diagnostics.js', () => ({
+    FailedProviderRequestDiagnostics: class { capture = capture; },
+  }));
+  jest.unstable_mockModule('../../src/agents/provider-exchange-recorder.js', () => ({
+    createProviderExchangeRecorder() {
+      const recorder = realRecorder();
+      return { ...recorder, async beginExchange(meta: Parameters<typeof recorder.beginExchange>[0]) {
+        const handle = await recorder.beginExchange(meta);
+        entered();
+        await held;
+        return { ...handle, async recordError(...args: Parameters<typeof handle.recordError>) {
+          recorded(...args);
+          await handle.recordError(...args);
+        } };
+      } };
+    },
+  }));
+  try {
+    const { InvocationService } = await import('../../src/agents/invocation-service.js');
+    const { MemoryCandidateAvailability } = await import('../../src/agents/candidate-availability.js');
+    const candidate = { provider: 'test', account: null, model: 'model' };
+    const availability = new MemoryCandidateAvailability();
+    const outboundHttp = jest.fn();
+    const service = new InvocationService({
+      projectRoot: '.', registry: invocationProviderRegistry([candidate]), candidateAvailability: availability,
+      freshness: NO_FRESHNESS_EFFECTS, failedProviderDiagnostics: 'synthetic', outboundHttp,
+    });
+    const preflight = service.preflightPinnedContentPolicyRequest({
+      inputId: 'settlement', agentName: 'planner', sessionId: 'agent:planner:project', systemPrompt: 'system',
+      providerConversation: { sourceSessionId: 'agent:planner:project', messages: [] },
+      tools: [], terminalToolNames: [], capabilityRequest: {}, modelParams: { temperature: 0, maxTokens: 100 },
+      routePass: { kind: 'pinned-content-policy-retry', candidate },
+    });
+    if (preflight.kind !== 'admitted') throw new Error('Expected admitted pin');
+    const owner = new AbortController();
+    const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected send'));
+    const publish = jest.fn();
+    const pending = service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 7 }, publish, owner.signal).catch(error => error);
+    await started;
+    owner.abort(new Error('stopped while opening'));
+    release();
+    const failure = await pending;
+    expect(failure.originalFailure).toBe(owner.signal.reason);
+    expect(failure).toMatchObject({ candidate, failure_phase: 'provider_attempt', provider_exchanges: [
+      { attempt_index: 7, source_input_id: 'settlement', status: 'error', terminal_tool_fired: null, error: { message: 'stopped while opening' } },
+    ] });
+    expect(recorded).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    expect(outboundHttp).not.toHaveBeenCalled();
+    expect(availability.getAllEntries()).toEqual([]);
+  } finally {
+    release();
+    jest.unstable_unmockModule('../../src/agents/failed-provider-request-diagnostics.js');
+    jest.unstable_unmockModule('../../src/agents/provider-exchange-recorder.js');
+  }
+});
+
 it('retains the exact cancelled owner inside its envelope only after real recorder settlement', async () => {
   let enter!: () => void;
   const recording = new Promise<void>(resolve => { enter = resolve; });
@@ -85,8 +151,14 @@ it.each([0, 1])('actual summary invocation preserves recorder rejection racing a
   const reason = new Error('same message');
   const actual = new Error(reason.message);
   const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('not JSON', { status: 200 }));
-  const project = jest.fn<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['projectProviderExchanges']>();
-  const pending = invokeSummaryRequest({ input, admitted: packed, signal: controller.signal, summarizerProvider: { candidate, contextWindowTokens: 100_000, maxOutputTokens: 10_000, materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: () => { throw new Error('Already admitted'); }, completeTurn: () => service.executeSummaryWithRecovery(admission, controller.signal), projectProviderExchanges: project } }).catch(error => error);
+  const project = jest.fn<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['projectProviderExchange']>();
+  const pending = invokeSummaryRequest({ input, admitted: packed, signal: controller.signal, summarizerProvider: {
+    candidate, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
+    materializeImage: async () => { throw new Error('No images'); },
+    serializeSummaryRequest: () => { throw new Error('Already admitted'); },
+    completeTurn: (_input, _packed, publish, signal) => service.executeSummaryWithRecovery(admission, publish, signal),
+    projectProviderExchange: project,
+  } }).catch(error => error);
   await jest.advanceTimersByTimeAsync(prior * 60_000);
   await recording;
   const mutationsBeforeAbort = markFailed.mock.calls.length;
@@ -99,9 +171,9 @@ it.each([0, 1])('actual summary invocation preserves recorder rejection racing a
   } else {
     expect(failure).toBeInstanceOf(ProviderTurnFailure);
     expect(failure.originalFailure).toBe(actual);
-    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: input.inputId }]);
+    expect(failure.provider_exchanges).toEqual([]);
     expect(project).toHaveBeenCalledTimes(1);
-    expect(project.mock.calls[0]![3]).toHaveLength(1);
+    expect(project.mock.calls[0]![3]).toMatchObject({ attempt_index: 0, source_input_id: input.inputId });
   }
   expect(fetch).toHaveBeenCalledTimes(prior + 1);
   expect(markFailed).toHaveBeenCalledTimes(mutationsBeforeAbort);
@@ -114,7 +186,7 @@ it.each([false, true])('runner overload recorder failure keeps exact identity be
   const recordError = jest.fn(async () => { throw failure; });
   const settled = jest.fn(() => []);
   jest.unstable_mockModule('../../src/agents/provider-exchange-recorder.js', () => ({
-    createProviderExchangeRecorder: () => ({ beginExchange: async () => ({ recordError }), settledAttempts: settled }),
+    createProviderExchangeRecorder: () => ({ beginExchange: async () => ({ recordError }), settledAttempt: settled }),
   }));
   const { executeLlmProviderAttempt } = await import('../../src/agents/llm-provider-attempt.js');
   const candidate = { provider: 'test', account: null, model: 'model' };

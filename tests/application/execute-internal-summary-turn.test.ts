@@ -66,13 +66,17 @@ describe('executeInternalSummaryTurn byte reuse', () => {
       .mockResolvedValueOnce(new Response('synthetic failure', { status }));
     if (mode !== 'auth') fetch.mockResolvedValueOnce(chatSuccess('ordinary alternate'));
     if (mode === 'resume') fetch.mockResolvedValueOnce(chatSuccess('fixed summary'));
-    const prior = await service.executeAdmittedWithRecovery(ordinaryAdmission).catch((error: unknown) => {
+    const prior = await service.executeAdmittedWithRecovery(ordinaryAdmission, attempt => {
+      service.projectProviderExchange(sourceSessionId, 'primary', ordinary.inputId, attempt, {
+        assistantOutputIds: [], terminalConversationOutputId: null,
+      });
+    }, new AbortController().signal).catch((error: unknown) => {
       if (!(error instanceof ProviderTurnFailure)) throw error;
       return error;
     });
     const priorAttempts = [{ attempt_index: 0, provider: CANDIDATE.provider, response_status: status, status: 'error' },
       ...(mode === 'auth' ? [] : [{ attempt_index: 1, provider: alternate.provider, response_status: 200, status: 'ok' }])];
-    expect(prior.provider_exchanges).toMatchObject(priorAttempts);
+    expect(prior.provider_exchanges).toMatchObject(priorAttempts.slice(-1));
     if (mode === 'auth') {
       expect(prior).toMatchObject({ originalFailure: { failure: { kind: 'auth_permanent', status } } });
       expect(availability.getEntry(CANDIDATE)).toMatchObject({ reason: 'auth_permanent', untilMs: 3_600_000 });
@@ -80,7 +84,7 @@ describe('executeInternalSummaryTurn byte reuse', () => {
       expect(prior).toMatchObject({ result: { kind: 'message', content: 'ordinary alternate' } });
       expect(availability.getEntry(CANDIDATE)).toMatchObject({ reason: 'server_transient', untilMs: 60_000 });
     }
-    service.projectProviderExchanges(sourceSessionId, 'primary', ordinary.inputId, prior.provider_exchanges, {
+    service.projectProviderExchange(sourceSessionId, 'primary', ordinary.inputId, prior.provider_exchanges[0]!, {
       assistantOutputIds: [], terminalConversationOutputId: null,
     });
     const evidence = () => readProviderExchangeEntries(projectRoot, sourceSessionId).map(entry => entry.data);
@@ -98,8 +102,8 @@ describe('executeInternalSummaryTurn byte reuse', () => {
       candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
       materializeImage: async () => { throw new Error('No images'); },
       serializeSummaryRequest: () => { throw new Error('Already admitted'); },
-      completeTurn: (next, packed, signal) => executeInternalSummaryTurn(service, next, signal, packed),
-      projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
+      completeTurn: (...args) => executeInternalSummaryTurn(service, ...args),
+      projectProviderExchange: (...args) => service.projectProviderExchange(...args),
     } }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(0);
     expect(hosts()).toEqual(priorHosts);
@@ -179,20 +183,20 @@ describe('executeInternalSummaryTurn byte reuse', () => {
             stream.error(reason);
           },
         }), { status: 200 }));
-      const project = jest.spyOn(service, 'projectProviderExchanges');
+      const project = jest.spyOn(service, 'projectProviderExchange');
       const settled = invokeSummaryRequest({
         input, admitted, signal: controller.signal, summarizerProvider: {
           candidate, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
           materializeImage: async () => { throw new Error('No images'); },
           serializeSummaryRequest: () => { throw new Error('Already admitted'); },
-          completeTurn: (next, packed, signal) => executeInternalSummaryTurn(service, next, signal, packed),
-          projectProviderExchanges: (...args) => service.projectProviderExchanges(...args),
+          completeTurn: (...args) => executeInternalSummaryTurn(service, ...args),
+          projectProviderExchange: (...args) => service.projectProviderExchange(...args),
         },
       }).catch((error: unknown) => error);
       await jest.advanceTimersByTimeAsync(independent ? 0 : 210_000);
       const interruption = new Error('cancel fourth outage wait');
       if (!independent) {
-        expect(project).not.toHaveBeenCalled();
+        expect(project).toHaveBeenCalledTimes(4);
         controller.abort(interruption);
       }
       const final = await settled;
@@ -203,8 +207,7 @@ describe('executeInternalSummaryTurn byte reuse', () => {
         expect(final).toMatchObject({ failure_phase: 'provider_attempt', originalFailure: { failure: { kind: 'cancelled', reason: 'abort' } } });
       } else expect(final).toBe(interruption);
       expect(fetch).toHaveBeenCalledTimes(count);
-      expect(project).toHaveBeenCalledTimes(1);
-      expect(project.mock.calls[0]![3]).toHaveLength(count);
+      expect(project).toHaveBeenCalledTimes(count);
       expect(readProviderExchangeEntries(projectRoot, 'agent:planner:project').map(entry => entry.data)).toMatchObject(
         Array.from({ length: count }, (_, index) => ({
           session_id: internalCompactionSummarySessionId('agent:planner:project'),
@@ -251,14 +254,20 @@ describe('executeInternalSummaryTurn byte reuse', () => {
     const controller = new AbortController();
     const reason = new Error('urgent during retry delay');
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('not JSON', { status: 200 }));
-    const project = jest.spyOn(service, 'projectProviderExchanges');
+    const project = jest.spyOn(service, 'projectProviderExchange');
     const waits = jest.fn<ObserveProviderWait>();
-    const pending = invokeSummaryRequest({ input, admitted, signal: controller.signal, observeWait: waits, summarizerProvider: { candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: () => { throw new Error('Already admitted'); }, completeTurn: (next, packed, signal, observeWait) => executeInternalSummaryTurn(service, next, signal, packed, observeWait), projectProviderExchanges: (...args) => service.projectProviderExchanges(...args) } }).catch(error => error);
+    const pending = invokeSummaryRequest({ input, admitted, signal: controller.signal, observeWait: waits, summarizerProvider: { candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: () => { throw new Error('Already admitted'); }, completeTurn: (...args) => executeInternalSummaryTurn(service, ...args), projectProviderExchange: (...args) => service.projectProviderExchange(...args) } }).catch(error => error);
     await jest.advanceTimersByTimeAsync(0);
     await waitEntered;
     expect(jest.getTimerCount()).toBe(1);
     expect(waits.mock.calls).toEqual([[{ purpose: 'internal-summary', reason: 'standard', outage: null, reevaluateAt: new Date(60_000).toISOString() }]]);
-    expect(project).not.toHaveBeenCalled();
+    expect(project).toHaveBeenCalledTimes(1);
+    const prefix = readProviderExchangeEntries(projectRoot, 'agent:planner:project');
+    expect(prefix).toMatchObject([{ data: {
+      session_id: internalCompactionSummarySessionId('agent:planner:project'),
+      source_input_id: input.inputId, attempt_index: 0,
+      payload: { status: 'error', terminal_conversation_output_id: null },
+    } }]);
     controller.abort(reason);
     expect(await pending).toBe(reason);
     expect(waits.mock.calls.slice(1)).toEqual([[null]]);
@@ -266,7 +275,7 @@ describe('executeInternalSummaryTurn byte reuse', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]!.data).toMatchObject({ source_input_id: input.inputId, attempt_index: 0, payload: { status: 'error' } });
     expect(project).toHaveBeenCalledTimes(1);
-    expect(project.mock.calls[0]![3]).toHaveLength(1);
+    expect(entries).toEqual(prefix);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -296,14 +305,13 @@ describe('executeInternalSummaryTurn byte reuse', () => {
       if (phase === 'streaming_body') return new Response(new ReadableStream<Uint8Array>({ start(stream) { init!.signal!.addEventListener('abort', () => stream.error(Object.assign(new Error('native body abort'), { name: 'AbortError' })), { once: true }); } }), { status: 200 });
       return await new Promise<never>((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(Object.assign(new Error('native transport abort'), { name: 'AbortError' })), { once: true }));
     });
-    const project = jest.fn<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['projectProviderExchanges']>();
-    const pending = invokeSummaryRequest({ input, admitted, signal: controller.signal, summarizerProvider: { candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: () => { throw new Error('Already admitted'); }, completeTurn: (next, packed, signal) => executeInternalSummaryTurn(service, next, signal, packed), projectProviderExchanges: project } }).catch(error => error);
+    const project = jest.fn<import('../../src/runtime/actors/compaction/summarizer.js').SummarizerProviderPort['projectProviderExchange']>();
+    const pending = invokeSummaryRequest({ input, admitted, signal: controller.signal, summarizerProvider: { candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, materializeImage: async () => { throw new Error('No images'); }, serializeSummaryRequest: () => { throw new Error('Already admitted'); }, completeTurn: (...args) => executeInternalSummaryTurn(service, ...args), projectProviderExchange: project } }).catch(error => error);
     if (phase === 'retry_then_headers') await jest.advanceTimersByTimeAsync(60_000);
     await transportEntered;
     controller.abort(reason);
     expect(await pending).toBe(reason);
-    expect(project).toHaveBeenCalledTimes(1);
-    const projected = project.mock.calls[0]![3];
+    const projected = project.mock.calls.map(call => call[3]);
     const count = phase === 'retry_then_headers' ? 2 : 1;
     expect(projected).toHaveLength(count);
     expect(projected.map(attempt => attempt.attempt_index)).toEqual(Array.from({ length: count }, (_, i) => i));
@@ -334,12 +342,12 @@ describe('executeInternalSummaryTurn byte reuse', () => {
       expect(result.bindings.contextUtilizationFraction).toBe(.9);
       return result;
     });
-    await expect(executeInternalSummaryTurn(service, input, new AbortController().signal, packed)).resolves.toMatchObject({ result: { kind: 'message', content: 'summary' } });
+    await expect(executeInternalSummaryTurn(service, input, packed, jest.fn(), new AbortController().signal)).resolves.toMatchObject({ result: { kind: 'message', content: 'summary' } });
     expect(sent).toEqual([packed.serializedRequest]);
     expect(createHash('sha256').update(sent[0]!).digest('hex')).toBe(packed.requestSha256);
-    await expect(executeInternalSummaryTurn(service, input, new AbortController().signal, pack('different instruction'))).rejects.toBeInstanceOf(AdmissionIntegrityError);
+    await expect(executeInternalSummaryTurn(service, input, pack('different instruction'), jest.fn(), new AbortController().signal)).rejects.toBeInstanceOf(AdmissionIntegrityError);
     const tooLarge = { ...input, systemPrompt: 'x'.repeat(500_000) };
-    const rejected = await executeInternalSummaryTurn(service, tooLarge, new AbortController().signal, packed).catch((error: unknown) => error);
+    const rejected = await executeInternalSummaryTurn(service, tooLarge, packed, jest.fn(), new AbortController().signal).catch((error: unknown) => error);
     expect(rejected).toBeInstanceOf(LocalExactAdmissionError);
     expect(rejected).toMatchObject({ source: 'internal_summary', reason: 'capacity' });
     expect(sent).toHaveLength(1);

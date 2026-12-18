@@ -203,7 +203,7 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
             expect(text.includes('nearest `write`')).toBe(false);
             expect(text.includes(prompt.content)).toBe(cut === 'after');
             return { result: { kind: 'message' as const, content: 'Earlier work summarized.' }, provider_exchanges: [], chatFinishControl: 'absent' as const };
-          }, projectProviderExchanges: () => [],
+          }, projectProviderExchange: () => [],
         },
       });
       if (result.kind !== 'compacted') throw new Error('Expected reduction');

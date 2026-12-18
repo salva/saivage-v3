@@ -118,7 +118,7 @@ describe('Stage-I versioned compaction', () => {
       const summaryInputs: string[] = [];
       const result = await compact({summaryRefusal:null,strategy:'preventive',conversations:{projectRoot:root},input:invocationFor(SESSION, providerConversationProjection(source, []).messages),
         summarizerProvider:{materializeImage:async()=>{throw new Error('Unexpected image.');},candidate:TEST_CANDIDATE,contextWindowTokens:100_000,maxOutputTokens:10_000,
-          serializeSummaryRequest:deterministicSummarySerialization,completeTurn:async(input)=>{summaryInputs.push(...input.providerConversation.messages.map(row=>row.content));return {result:{kind:'message',content:'Summary of externally commissioned work.'},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;},projectProviderExchanges:jest.fn()},
+          serializeSummaryRequest:deterministicSummarySerialization,completeTurn:async(input)=>{summaryInputs.push(...input.providerConversation.messages.map(row=>row.content));return {result:{kind:'message',content:'Summary of externally commissioned work.'},chatFinishControl: 'absent', provider_exchanges:[]} satisfies ProviderTurnCompletion;},projectProviderExchange:jest.fn()},
         signal:new AbortController().signal,progress:noCompactionProgress});
       expect(result.kind).toBe('compacted');
       for (const row of pairs) {
@@ -151,7 +151,7 @@ describe('Stage-I versioned compaction', () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-versioned-compaction-')); initProjectTree(root);
     try {
       for (let ordinal = 1; ordinal <= 7; ordinal++) appendRound(root, ordinal);
-      const before = readConversation(root, SESSION); const result = await compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocationFor(SESSION, providerConversationProjection(before, []).messages), summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion), projectProviderExchanges: jest.fn() }, signal: new AbortController().signal, progress: noCompactionProgress });
+      const before = readConversation(root, SESSION); const result = await compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocationFor(SESSION, providerConversationProjection(before, []).messages), summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async () => ({ result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion), projectProviderExchange: jest.fn() }, signal: new AbortController().signal, progress: noCompactionProgress });
       expect(result.kind).toBe('compacted'); const current = readCurrentConversationSegment(root, SESSION)!;
       expect(current.entry.version).toBe(2); expect(current.genesis.kind).toBe('compacted_segment_genesis'); expect(current.rows.some((row) => row.kind === ('context_compaction' as never))).toBe(false);
       expect(readHistoricalConversationSegment(root, SESSION, 1).genesis.kind).toBe('ordinary_segment_genesis');
@@ -185,7 +185,7 @@ describe('Stage-I versioned compaction', () => {
         requests.push(input);
         return { result: { kind: 'message', content: `accumulated-summary-${requests.length}` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
       },
-      projectProviderExchanges: jest.fn(),
+      projectProviderExchange: jest.fn(),
     };
     const exchange = (ordinal: number): AgentMessage[] => (['user', 'assistant'] as const).map((role, index) => agentMessageSchema.parse({
       id: `exchange-${ordinal}-${role}`, session_id: SESSION, role, kind: 'text', context_policy: TEXT_ROW_POLICY,
@@ -240,7 +240,7 @@ describe('Stage-I versioned compaction', () => {
   it('retains configured instructions across two compactions and releases a replaced key only into the successor summary', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-protected-compaction-')); initProjectTree(root);
     const summaryInputs: string[] = [];
-    const summarizerProvider: SummarizerProviderPort = { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async (input) => { summaryInputs.push(...input.providerConversation.messages.map(({ content }) => content)); return { result: { kind: 'message' as const, content: `summary-${summaryInputs.length}` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; }, projectProviderExchanges: jest.fn() };
+    const summarizerProvider: SummarizerProviderPort = { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: async (input) => { summaryInputs.push(...input.providerConversation.messages.map(({ content }) => content)); return { result: { kind: 'message' as const, content: `summary-${summaryInputs.length}` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; }, projectProviderExchange: jest.fn() };
     const originalFetch = globalThis.fetch;
     try {
       appendProtectedRound(root, 1, 'protected-old', 'EXACT OLD INSTRUCTION', 'workflow.rule');
@@ -305,7 +305,7 @@ describe('Stage-I versioned compaction', () => {
         expect(createHash('sha256').update(sentBody, 'utf8').digest('hex')).toBe(admittedHash);
         return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'post-compaction admitted' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } });
       }) as typeof fetch;
-      await expect(service.executeAdmittedWithRecovery(admission)).resolves.toMatchObject({ result: { kind: 'message', content: 'post-compaction admitted' } });
+      await expect(service.executeAdmittedWithRecovery(admission, jest.fn())).resolves.toMatchObject({ result: { kind: 'message', content: 'post-compaction admitted' } });
       expect(sentBody).toBe(admittedBody);
     } finally { globalThis.fetch = originalFetch; rmSync(root, { recursive: true, force: true }); }
   });
@@ -358,7 +358,7 @@ describe('Stage-I versioned compaction', () => {
           return { result: { kind: 'message', content: summaryRequests.length === 1
             ? `${blocked} Settled check ${effect.resultId} exited successfully; do not replay it.`
             : `${blocked} Later ${success} ${grant} Settled check ${effect.resultId}; do not replay it.` }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
-        }, projectProviderExchanges: jest.fn(),
+        }, projectProviderExchange: jest.fn(),
       };
       for (let generation = 1; generation <= 2; generation++) {
         const source = readConversation(root, SESSION); // Fresh canonical reconstruction, including on re-entry.
@@ -396,7 +396,7 @@ describe('Stage-I versioned compaction', () => {
         expect(body).toContain(grant);
         expect(body).toContain(constraint);
         if (generation === 2) expect(body.indexOf(grant)).toBeLessThan(body.indexOf(revocation));
-        await expect(service.executeAdmittedWithRecovery(admission)).resolves.toMatchObject({ result: { kind: 'message', content: 'scripted no-action response' } });
+        await expect(service.executeAdmittedWithRecovery(admission, jest.fn())).resolves.toMatchObject({ result: { kind: 'message', content: 'scripted no-action response' } });
         expect(primaryBodies.at(-1)).toBe(body);
         expect(readHistoricalConversationSegment(root, SESSION, 1).rows.filter(row => row.id === effect.resultId)).toHaveLength(1);
         expect(selected.rows.filter(row => row.id === effect.resultId)).toHaveLength(0);
@@ -437,7 +437,7 @@ describe('Stage-I versioned compaction', () => {
             activeCalls--;
             return { result: { kind: 'message' as const, content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
           },
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         }, signal: new AbortController().signal, progress: noCompactionProgress,
       });
       expect(result.kind).toBe('compacted');
@@ -471,7 +471,7 @@ describe('Stage-I versioned compaction', () => {
         estimatedInputTokens: 100_000,
       }));
       const completeTurn = jest.fn(async () => ({ result: { kind: 'message' as const, content: 'unexpected' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
-      const projectProviderExchanges = jest.fn();
+      const projectProviderExchange = jest.fn();
       const foldStarted = jest.fn();
       const foldCompleted = jest.fn();
 
@@ -479,14 +479,14 @@ describe('Stage-I versioned compaction', () => {
         strategy: 'preventive',
         conversations: { projectRoot: root },
         input: invocationFor(SESSION, providerConversationProjection(before.conversation, []).messages),
-        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges },
+        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: TEST_CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange },
         signal: controller.signal,
         progress: { foldStarted, foldCompleted, foldFailed: jest.fn() },
       })).rejects.toBe(reason);
 
       expect(serializeSummaryRequest).not.toHaveBeenCalled();
       expect(completeTurn).not.toHaveBeenCalled();
-      expect(projectProviderExchanges).not.toHaveBeenCalled();
+      expect(projectProviderExchange).not.toHaveBeenCalled();
       expect(foldStarted).not.toHaveBeenCalled();
       expect(foldCompleted).not.toHaveBeenCalled();
       expect(readFileSync(indexPath)).toEqual(beforeIndexBytes);
@@ -609,9 +609,9 @@ describe('Stage-I versioned compaction', () => {
       if (!primaryVerdict || primaryVerdict.kind !== 'admitted') throw new Error('Astra primary request was not admitted.');
       expect(primaryVerdict.plan.request.estimatedWireInputTokens).toBeLessThanOrEqual(plannerBinding.routeUsableInputTokens);
       queued = { model: astra.model, body: primaryVerdict.plan.request.serializedBody, hash: primaryVerdict.plan.request.requestHash, response: 'primary transport identity verified' };
-      const primaryCompletion = await primaryService.executeAdmittedWithRecovery(primaryAdmission);
+      const primaryCompletion = await primaryService.executeAdmittedWithRecovery(primaryAdmission, jest.fn());
       expect(primaryCompletion).toMatchObject({ result: { kind: 'message', content: 'primary transport identity verified' } });
-      primaryService.projectProviderExchanges(SESSION, 'primary', input.inputId, primaryCompletion.provider_exchanges, { assistantOutputIds: [], terminalConversationOutputId: null });
+      primaryService.projectProviderExchange(SESSION, 'primary', input.inputId, primaryCompletion.provider_exchanges[0]!, { assistantOutputIds: [], terminalConversationOutputId: null });
       const latestPrimary = readLatestProviderExchangePayload(root, SESSION);
       if (latestPrimary?.status !== 'ok') throw new Error('Expected successful primary provider evidence.');
       expect(latestPrimary.token_usage).toEqual({ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
@@ -890,7 +890,7 @@ function summaryProvider(args: {
     maxOutputTokens: capabilities.maxOutputTokens,
     serializeSummaryRequest,
     materializeImage: async () => { throw new Error('Unexpected image.'); },
-    completeTurn: async (input, admitted, signal) => {
+    completeTurn: async (input, admitted, publish, signal, observeWait) => {
       const winner = probes.find((probe) => probe.input === input);
       expect(winner).toBeDefined();
       expect(admitted).toMatchObject({
@@ -909,11 +909,11 @@ function summaryProvider(args: {
       args.setTransport({ model: args.candidate.model, body: admitted.serializedRequest, hash: admitted.requestSha256, response });
       const ranges = summaryRanges(input);
       const bodies = input.providerConversation.messages.map(summaryMessageBody);
-      const completion = await executeInternalSummaryTurn(service, input, signal, admitted);
+      const completion = await executeInternalSummaryTurn(service, input, admitted, publish, signal, observeWait);
       args.records.push(Object.freeze({ input, body: admitted.serializedRequest, hash: admitted.requestSha256, bytes: Buffer.byteLength(admitted.serializedRequest, 'utf8'), estimated: admitted.estimatedInputTokens, sourceBytes: ranges.reduce((sum, range) => sum + Buffer.byteLength(range.content, 'utf8'), 0), inheritedBytes: Buffer.byteLength(inheritedSummary(input) ?? '', 'utf8'), orientationBytes: input.providerConversation.messages.reduce((sum, message, index) => message.content.includes('[kind=prepared_context ') ? sum + Buffer.byteLength(bodies[index]!, 'utf8') : sum, 0), correction, ranges, returnedSummary: response.trim(), probeCount, probeBytes }));
       return completion;
     },
-    projectProviderExchanges: (sessionId, purpose, sourceInputId, attempts, context) => service.projectProviderExchanges(sessionId, purpose, sourceInputId, attempts, context),
+    projectProviderExchange: (...args) => service.projectProviderExchange(...args),
   };
 }
 

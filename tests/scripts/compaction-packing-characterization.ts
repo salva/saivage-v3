@@ -253,7 +253,7 @@ async function characterize(
         provider_exchanges: [],
       } satisfies ProviderTurnCompletion;
     },
-    projectProviderExchanges() {},
+    projectProviderExchange() {},
   };
   const started = performance.now();
   const cpu = process.cpuUsage();

@@ -95,7 +95,7 @@ export async function requireCompacted(
         provider_exchanges: [],
         chatFinishControl: 'absent',
       }),
-      projectProviderExchanges: () => [],
+      projectProviderExchange: () => { throw new Error('Unexpected fixture exchange.'); },
     },
     signal: new AbortController().signal,
     progress: noCompactionProgress,

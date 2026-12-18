@@ -4,6 +4,7 @@ import {
   ProviderTurnFailure,
   type LlmCompleteResult,
   type ObserveProviderWait,
+  type PublishIntermediateFailure,
   type ProviderTurnCompletion,
 } from '../../../contracts/index.js';
 import { isPromptPolicyRejection, LlmRequestError } from '../../../contracts/index.js';
@@ -15,6 +16,7 @@ import { throwIfPublicationOutcomeUnknown } from '../../../contracts/index.js';
 import type { ConversationSessionId } from '../../../schemas/index.js';
 import { internalCompactionSummarySessionId } from '../../../contracts/index.js';
 import type { LlmInvocationInput } from '../llm-invocation.js';
+import { checkProviderAttempt, currentProviderAttempt } from '../provider-settlement.js';
 import type { Candidate } from '../../../contracts/index.js';
 import type { EffectiveProviderCapabilities } from '../../../contracts/index.js';
 import { usableInputTokens, requestExceedsSizeLimits } from '../../../contracts/index.js';
@@ -46,14 +48,15 @@ export interface SummarizerProviderPort {
   completeTurn(
     input: LlmInvocationInput,
     admitted: AdmittedSummaryRequest,
+    publish: PublishIntermediateFailure,
     signal: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
-  projectProviderExchanges(
+  projectProviderExchange(
     ownerSessionId: ConversationSessionId,
     purpose: 'internal-summary',
     sourceInputId: string,
-    attempts: ProviderExchangeAttempt[],
+    attempt: ProviderExchangeAttempt,
     context: ProviderExchangePublicationContext,
   ): void;
 }
@@ -157,13 +160,16 @@ export function buildSummaryRequestInput(args: {
   };
 }
 
-export async function invokeSummaryRequest(args: {
+type SummaryInvocation = {
   input: LlmInvocationInput;
   admitted: AdmittedSummaryRequest;
   summarizerProvider: SummarizerProviderPort;
   signal: AbortSignal;
   observeWait?: ObserveProviderWait;
-}): Promise<string> {
+  assertEvidenceOwner?: () => void;
+};
+
+export async function invokeSummaryRequest(args: SummaryInvocation): Promise<string> {
   args.signal.throwIfAborted();
   const completion = await sendAdmittedSummaryRequest(args);
   args.signal.throwIfAborted();
@@ -176,13 +182,31 @@ export async function invokeSummaryRequest(args: {
   }
 }
 
-async function sendAdmittedSummaryRequest(args: {
-  input: LlmInvocationInput;
-  admitted: AdmittedSummaryRequest;
-  summarizerProvider: SummarizerProviderPort;
-  signal: AbortSignal;
-  observeWait?: ObserveProviderWait;
-}): Promise<ProviderTurnCompletion> {
+async function sendAdmittedSummaryRequest(args: SummaryInvocation): Promise<ProviderTurnCompletion> {
+  const { input, summarizerProvider: provider } = args;
+  const source = input.providerConversation.sourceSessionId;
+  if (source === null || input.sessionId !== internalCompactionSummarySessionId(source))
+    throw new Error('Summary request has no matching canonical source session.');
+  let nextIndex = 0;
+  const publish = (attempt: ProviderExchangeAttempt): void => {
+    args.assertEvidenceOwner?.();
+    try {
+      provider.projectProviderExchange(source, 'internal-summary', input.inputId, attempt, {
+        assistantOutputIds: [],
+        terminalConversationOutputId: null,
+      });
+    } catch (error) {
+      throwIfPublicationOutcomeUnknown(error);
+      throw new SummaryEvidencePublicationError(error);
+    }
+    nextIndex++;
+    args.assertEvidenceOwner?.();
+  };
+  const intermediate: PublishIntermediateFailure = (attempt) => {
+    checkProviderAttempt(input.inputId, nextIndex, attempt, 'error', provider.candidate);
+    publish(attempt);
+    args.signal.throwIfAborted();
+  };
   let outcome:
     | { kind: 'completed'; completion: ProviderTurnCompletion }
     | { kind: 'failed'; failure: ProviderTurnFailure };
@@ -192,6 +216,7 @@ async function sendAdmittedSummaryRequest(args: {
       completion: await args.summarizerProvider.completeTurn(
         args.input,
         args.admitted,
+        intermediate,
         args.signal,
         args.observeWait,
       ),
@@ -201,23 +226,20 @@ async function sendAdmittedSummaryRequest(args: {
     if (!(error instanceof ProviderTurnFailure)) throw error;
     outcome = { kind: 'failed', failure: error };
   }
+  const current = currentProviderAttempt(
+    input.inputId,
+    nextIndex,
+    outcome.kind === 'failed' ? outcome.failure : outcome.completion,
+    provider.candidate,
+  );
+  if (current) publish(current);
   if (outcome.kind === 'failed') {
-    projectSummaryExchanges(
-      args.summarizerProvider,
-      args.input,
-      outcome.failure.provider_exchanges,
-    );
     if (args.signal.aborted && outcome.failure.originalFailure === args.signal.reason)
       throw args.signal.reason;
     if (isSummaryProviderRefusal(outcome.failure))
       throw new SummaryPolicyRefusalError(args.input.inputId, outcome.failure.originalFailure);
     throw outcome.failure;
   }
-  projectSummaryExchanges(
-    args.summarizerProvider,
-    args.input,
-    outcome.completion.provider_exchanges,
-  );
   return outcome.completion;
 }
 
@@ -225,6 +247,7 @@ function isSummaryProviderRefusal(error: unknown): error is ProviderTurnFailure 
   return (
     error instanceof ProviderTurnFailure &&
     error.failure_phase === 'provider_attempt' &&
+    error.provider_exchanges.length === 1 &&
     ((error.originalFailure instanceof LlmRequestError &&
       error.originalFailure.failure.kind === 'content_policy') ||
       isPromptPolicyRejection(error.originalFailure))
@@ -248,30 +271,6 @@ export class SummaryEvidencePublicationError extends Error {
   constructor(cause: unknown) {
     super('Failed to publish internal-summary provider evidence.', { cause });
     this.name = 'SummaryEvidencePublicationError';
-  }
-}
-
-function projectSummaryExchanges(
-  provider: SummarizerProviderPort,
-  input: LlmInvocationInput,
-  attempts: ProviderExchangeAttempt[],
-): void {
-  if (input.providerConversation.sourceSessionId === null)
-    throw new Error('Summary request has no canonical source session.');
-  try {
-    provider.projectProviderExchanges(
-      input.providerConversation.sourceSessionId,
-      'internal-summary',
-      input.inputId,
-      attempts,
-      {
-        assistantOutputIds: [],
-        terminalConversationOutputId: null,
-      },
-    );
-  } catch (error) {
-    throwIfPublicationOutcomeUnknown(error);
-    throw new SummaryEvidencePublicationError(error);
   }
 }
 

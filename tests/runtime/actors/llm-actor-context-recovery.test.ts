@@ -18,7 +18,7 @@ import { PublicationOutcomeUnknownError } from '../../../src/contracts/index.js'
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../../src/persistence/conversation-file.js';
 import { ConversationLLMActor, LastChanceSummaryProviderUnavailableError, type CompactorPort, type LLMProviderPort, type LlmTerminalHandoff } from '../../../src/runtime/actors/llm-actor.js';
 import { compact, CompactionSummaryConstructionError, prepareCompaction, shouldCompact } from '../../../src/runtime/actors/compaction/compactor.js';
-import { SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../src/runtime/actors/compaction/summarizer.js';
+import { admitSummaryRequest, buildSummaryRequestInput, invokeSummaryRequest, SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../src/runtime/actors/compaction/summarizer.js';
 import { buildPreparedInvocationContext, composedPreparedBlocks, withPreparedRecords } from '../../../src/runtime/actors/context/context-blocks.js';
 import { compileInvocationToolContract } from '../../../src/runtime/actors/context/context-blocks.js';
 import { providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
@@ -64,7 +64,7 @@ describe('ConversationLLMActor last-chance summary publication ownership', () =>
     expect(terminal).toHaveBeenCalledWith({ input: fixture.input, outcome });
     expect(fixture.compact.mock.calls[0]![0].strategy).toBe(strategy);
     expect(readConversation(fixture.root, fixture.input.sessionId).sourceRows.some((row) => row.kind === 'model_issue')).toBe(false);
-    if (strategy === 'authoritative_context_recovery') expect(fixture.plannerProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'primary', fixture.input.inputId, fixture.firstFailure.provider_exchanges, { assistantOutputIds: [], terminalConversationOutputId: null });
+    if (strategy === 'authoritative_context_recovery') expect(fixture.plannerProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'primary', fixture.input.inputId, fixture.firstFailure.provider_exchanges[0]!, { assistantOutputIds: [], terminalConversationOutputId: null });
     else {
       expect(fixture.execute).not.toHaveBeenCalled();
       expect(fixture.plannerProjection).not.toHaveBeenCalled();
@@ -99,15 +99,19 @@ describe('ConversationLLMActor last-chance summary publication ownership', () =>
     await expect(fixture.actor.turn(fixture.input, undefined, terminal)).rejects.toBe(publication);
     expect(fixture.publicationOutcomeUnknown).toHaveBeenCalledWith(publication);
     expect(terminal).not.toHaveBeenCalled();
-    expect(readConversation(fixture.root, fixture.input.sessionId).sourceRows.some((row) => row.kind === 'model_issue')).toBe(false);
+    expect(fixture.compact).not.toHaveBeenCalled();
   });
 
   it('publishes summary and triggering attempts once under separate identities and rejects with the fieldless ownership marker', async () => {
     const fixture = actorFixture();
-    const summaryFailure = providerFailure('summary-input', 'server_transient');
-    fixture.compact.mockImplementation(async ({ summarizerProvider }) => {
-      summarizerProvider.projectProviderExchanges(fixture.input.sessionId, 'internal-summary', 'summary-input', summaryFailure.provider_exchanges, { assistantOutputIds: [], terminalConversationOutputId: null });
-      throw summaryFailure;
+    const input = buildSummaryRequestInput({ candidate: CANDIDATE, sourceSessionId: fixture.input.sessionId, instruction: 'summary', items: [] });
+    const admitted = admitSummaryRequest({ serialization: deterministicSummarySerialization(input), contextUtilizationFraction: .8, contextWindowTokens: 100_000, maxOutputTokens: 10_000 });
+    if (admitted.kind !== 'admitted') throw new Error('Expected summary admission.');
+    const summaryFailure = providerFailure(input.inputId, 'server_transient');
+    fixture.summaryCompletion.mockRejectedValue(summaryFailure);
+    fixture.compact.mockImplementation(async ({ summarizerProvider, signal, assertEvidenceOwner }) => {
+      await invokeSummaryRequest({ input, admitted, summarizerProvider, signal, assertEvidenceOwner });
+      throw new Error('Expected summary failure.');
     });
 
     let rejection: unknown;
@@ -122,9 +126,11 @@ describe('ConversationLLMActor last-chance summary publication ownership', () =>
     expect(rejection).not.toHaveProperty('failure_phase');
     expect(rejection).not.toHaveProperty('candidate');
     expect(fixture.summaryProjection).toHaveBeenCalledTimes(1);
-    expect(fixture.summaryProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'internal-summary', 'summary-input', expect.any(Array), { assistantOutputIds: [], terminalConversationOutputId: null });
+    expect(fixture.plannerProjection.mock.invocationCallOrder[0]).toBeLessThan(fixture.compact.mock.invocationCallOrder[0]!);
+    expect(fixture.compact.mock.invocationCallOrder[0]).toBeLessThan(fixture.summaryProjection.mock.invocationCallOrder[0]!);
+    expect(fixture.summaryProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'internal-summary', input.inputId, summaryFailure.provider_exchanges[0], { assistantOutputIds: [], terminalConversationOutputId: null });
     expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
-    expect(fixture.plannerProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'primary', fixture.input.inputId, expect.arrayContaining([expect.objectContaining({ source_input_id: fixture.input.inputId, attempt_index: 0 })]), { assistantOutputIds: [], terminalConversationOutputId: null });
+    expect(fixture.plannerProjection).toHaveBeenCalledWith(fixture.input.sessionId, 'primary', fixture.input.inputId, expect.objectContaining({ source_input_id: fixture.input.inputId, attempt_index: 0 }), { assistantOutputIds: [], terminalConversationOutputId: null });
     const conversation = readConversation(fixture.root, fixture.input.sessionId);
     expect(conversation.sourceRows.some((row) => row.kind === 'model_issue')).toBe(false);
     expect(conversation.effectiveCompactedHistory).toBeNull();
@@ -135,12 +141,12 @@ describe('ConversationLLMActor last-chance summary publication ownership', () =>
     new PublicationOutcomeUnknownError(),
   ])('keeps triggering-attempt publication failure authoritative instead of creating the marker', async (publicationFailure) => {
     const fixture = actorFixture(invocation(), publicationFailure);
-    const summaryFailure = providerFailure('summary-input', 'server_transient');
-    fixture.compact.mockRejectedValue(summaryFailure);
-
-    await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).rejects.toBe(publicationFailure);
+    const turn = fixture.actor.turn(fixture.input, undefined, jest.fn());
+    if (publicationFailure instanceof PublicationOutcomeUnknownError)
+      await expect(turn).rejects.toBe(publicationFailure);
+    else await expect(turn).rejects.toMatchObject({ cause: publicationFailure });
     expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
-    expect(readConversation(fixture.root, fixture.input.sessionId).sourceRows.some((row) => row.kind === 'model_issue')).toBe(false);
+    expect(fixture.compact).not.toHaveBeenCalled();
     if (publicationFailure instanceof PublicationOutcomeUnknownError)
       expect(fixture.publicationOutcomeUnknown).toHaveBeenCalledWith(publicationFailure);
   });
@@ -211,7 +217,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
         return result;
       },
     };
-    const summaryCompletion = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message' as const, content: 'stable canonical summary '.repeat(8).trim() }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
+    const summaryCompletion = jest.fn<SummarizerProviderPort['completeTurn']>(async request => ({ result: { kind: 'message' as const, content: 'stable canonical summary '.repeat(8).trim() }, chatFinishControl: 'absent', provider_exchanges: [attempt(request.inputId, 'ok', 0)] } satisfies ProviderTurnCompletion));
     const summaryProjection = jest.fn();
     const sentBodies: string[] = [];
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -221,7 +227,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
       return contextExhausted();
     });
     const terminal = jest.fn<LlmTerminalHandoff>();
-    const actor = new ConversationLLMActor({ purpose: { kind: 'autonomous-card', cardId: 'project' }, gate: new RuntimeGate(), agentId: input.sessionId, provider, conversations: { projectRoot: root }, compactor, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: summaryCompletion, projectProviderExchanges: summaryProjection }, fatalPort: { publicationOutcomeUnknown(error): never { throw error; } } });
+    const actor = new ConversationLLMActor({ purpose: { kind: 'autonomous-card', cardId: 'project' }, gate: new RuntimeGate(), agentId: input.sessionId, provider, conversations: { projectRoot: root }, compactor, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: deterministicSummarySerialization, completeTurn: summaryCompletion, projectProviderExchange: summaryProjection }, fatalPort: { publicationOutcomeUnknown(error): never { throw error; } } });
 
     const outcome = await actor.turn(input, undefined, terminal);
 
@@ -273,7 +279,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const fixture = actorFixture();
     const compactedProjection = distinctProjection(fixture.input, 'local-p1');
     fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 });
-    fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission()).mockResolvedValueOnce(scriptedOrdinaryAdmission());
+    fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
     fixture.execute.mockImplementation(async () => ({ result: { kind: 'message' as const, content: 'post-compaction answer' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'ok', 0)] } satisfies ProviderTurnCompletion));
     const terminal = jest.fn<LlmTerminalHandoff>();
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
@@ -305,7 +311,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
 
   it('terminates without compaction when no candidate is size-fixable', async () => {
     const fixture = actorFixture();
-    fixture.prepare.mockResolvedValueOnce({ kind: 'local_admission_failed', routePass: fixture.input.routePass, candidates: [], bindings: scriptedBindings() });
+    fixture.prepare.mockResolvedValueOnce({ kind: 'local_admission_failed', routePass: fixture.input.routePass, candidates: [], bindings: scriptedBindings(fixture.input) });
     await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).rejects.toMatchObject({ name: 'LocalExactAdmissionError', source: 'primary_local', reason: 'configuration', localCompactionAttempted: false });
     expect(fixture.compact).not.toHaveBeenCalled();
     expect(fixture.execute).not.toHaveBeenCalled();
@@ -345,16 +351,15 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const refusal = { summaryInputId: '00000000-0000-4000-8000-000000000099' };
     fixture.shouldCompact.mockReturnValue(true);
     fixture.compact.mockImplementation(async ({ input, summaryRefusal, strategy }) => ({ kind: 'compacted', summaryRefusal: strategy === 'preventive' ? refusal : summaryRefusal, providerConversation: distinctProjection(input, strategy), estimatedProviderMessageTokens: 1 }));
-    fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission()).mockResolvedValueOnce(scriptedOrdinaryAdmission());
-    fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
-    fixture.resume.mockResolvedValue({ result: { kind: 'message', content: 'ordinary benign continuation' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] });
+    fixture.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
+    fixture.resume.mockResolvedValue({ result: { kind: 'message', content: 'ordinary benign continuation' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'ok', 1)] });
     await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).resolves.toMatchObject({ type: 'result', result: { content: 'ordinary benign continuation' } });
     expect(fixture.compact.mock.calls.map(([args]) => [args.strategy, args.summaryRefusal])).toEqual([
       ['preventive', null], ['local_exact_admission', refusal], ['authoritative_context_recovery', refusal],
     ]);
     expect(fixture.summaryCompletion).not.toHaveBeenCalled();
-    expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
-    expect(fixture.plannerProjection.mock.calls[0]![3].map(row => row.attempt_index)).toEqual([0, 1]);
+    expect(fixture.plannerProjection).toHaveBeenCalledTimes(2);
+    expect(fixture.plannerProjection.mock.calls.map(call => call[3].attempt_index)).toEqual([0, 1]);
   });
 
   it('formats owned construction diagnostics without exposing the internal cause and keeps provider exhaustion on the separate handoff', async () => {
@@ -375,8 +380,7 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const compactedProjection = distinctProjection(fixture.input, 'authoritative-p2');
     const compacted = { kind: 'compacted' as const, summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 };
     fixture.compact.mockResolvedValue(compacted);
-    const resumeCompletion = { result: { kind: 'message' as const, content: 'recovered' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)] } satisfies ProviderTurnCompletion;
-    fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
+    const resumeCompletion = { result: { kind: 'message' as const, content: 'recovered' }, chatFinishControl: 'absent', provider_exchanges: [attempt(fixture.input.inputId, 'ok', 1)] } satisfies ProviderTurnCompletion;
     fixture.resume.mockResolvedValue(resumeCompletion);
     const terminal = jest.fn<LlmTerminalHandoff>();
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
@@ -390,10 +394,11 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     expect(recoveryArgs.input).toEqual({ ...fixture.input, providerConversation: compactedProjection });
     expect(recoveryArgs.input.preparedCompaction).toBe(fixture.input.preparedCompaction);
     expect(fixture.resume).toHaveBeenCalledTimes(1);
-    const observeWait = fixture.execute.mock.calls[0]![2];
+    const observeWait = fixture.execute.mock.calls[0]![3];
     expect(observeWait).toEqual(expect.any(Function));
     expect(fixture.compact.mock.calls[0]![0].observeWait).toBe(observeWait);
-    expect(fixture.resume.mock.calls[0]![2]).toBe(observeWait);
+    expect(fixture.resume.mock.calls[0]![3]).toBe(observeWait);
+    expect(fixture.resume.mock.calls[0]![1]).toBe(fixture.execute.mock.calls[0]![1]);
     expect(terminal.mock.calls[0]![0].input).toBe(recoveryArgs.input);
     expect(fixture.pinnedPreflight).not.toHaveBeenCalled();
   });
@@ -402,7 +407,10 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const fixture = actorFixture();
     const compactedProjection = distinctProjection(fixture.input, 'terminal-p2');
     fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 });
-    const terminal = providerFailure(fixture.input.inputId, 'input_context_exhausted');
+    const terminal = new ProviderTurnFailure({
+      failure_phase: 'provider_attempt', provider_exchanges: [], candidate: CANDIDATE,
+      originalFailure: fixture.firstFailure.originalFailure,
+    });
     fixture.prepareRecovery.mockImplementation(() => { throw terminal; });
     const terminalHandoff = jest.fn<LlmTerminalHandoff>();
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminalHandoff);
@@ -413,7 +421,24 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     expect(fixture.resume).not.toHaveBeenCalled();
   });
 
-  it('settles clean no-smaller as one ordinary terminal-linked model issue without summary activity', async () => {
+  it.each(['content_policy', 'input_context_exhausted'] as const)('links a resumed %s failure without another recovery or pin', async kind => {
+    const fixture = actorFixture();
+    fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjectionOf(fixture), estimatedProviderMessageTokens: 1 });
+    fixture.resume.mockRejectedValue(new ProviderTurnFailure({
+      failure_phase: 'provider_attempt', provider_exchanges: [attempt(fixture.input.inputId, 'error', 1)], candidate: CANDIDATE,
+      originalFailure: kind === 'content_policy'
+        ? new LlmRequestError({ kind, provider: 'test', message: kind, providerResponse: 'resumed refusal' })
+        : fixture.firstFailure.originalFailure,
+    }));
+    await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).resolves.toMatchObject({ type: 'error', error: kind });
+    const issue = readConversation(fixture.root, fixture.input.sessionId).sourceRows.find(row => row.kind === 'model_issue')!;
+    expect(fixture.plannerProjection.mock.calls.map(([, , , row, context]) => [row.attempt_index, context.terminalConversationOutputId]))
+      .toEqual([[0, null], [1, issue.id]]);
+    expect(fixture.compact).toHaveBeenCalledTimes(1);
+    expect(fixture.pinnedPreflight).not.toHaveBeenCalled();
+  });
+
+  it('settles clean no-smaller as one model issue without relinking the earlier attempt', async () => {
     const fixture = actorFixture();
     const before = readCurrentConversationSegment(fixture.root, fixture.input.sessionId);
     fixture.compact.mockResolvedValue({ kind: 'no_smaller_projection', rejectedEstimatedProviderMessageTokens: 10, smallestCandidateEstimatedProviderMessageTokens: null });
@@ -441,8 +466,8 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
       fixture.input.sessionId,
       'primary',
       fixture.input.inputId,
-      fixture.firstFailure.provider_exchanges,
-      { assistantOutputIds: [], terminalConversationOutputId: issues[0]!.id },
+      fixture.firstFailure.provider_exchanges[0]!,
+      { assistantOutputIds: [], terminalConversationOutputId: null },
     );
     fixture.actor.suppressContinuation(new Error('test join'));
     await expect(fixture.actor.join()).resolves.toEqual({ status: 'joined' });
@@ -452,9 +477,8 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const fixture = actorFixture(withTool(invocation()));
     const compactedProjection = distinctProjection(fixture.input, 'parked-p2');
     fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjection, estimatedProviderMessageTokens: 1 });
-    fixture.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
     const attempts = [attempt(fixture.input.inputId, 'error', 0), attempt(fixture.input.inputId, 'ok', 1)];
-    fixture.resume.mockResolvedValue({ result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"query":"x"}' } }] }, chatFinishControl: 'absent', provider_exchanges: attempts });
+    fixture.resume.mockResolvedValue({ result: { kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"query":"x"}' } }] }, chatFinishControl: 'absent', provider_exchanges: [attempts[1]!] });
     const terminal = jest.fn<LlmTerminalHandoff>();
 
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
@@ -471,9 +495,9 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     expect(fixture.prepareRecovery.mock.calls[0]![0].suspension).toBe(fixture.capturedSuspension);
     expect(fixture.resume).toHaveBeenCalledTimes(1);
     expect(terminal).not.toHaveBeenCalled();
-    expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
-    expect(fixture.plannerProjection.mock.calls[0]![3]).toEqual(attempts);
-    expect(fixture.plannerProjection.mock.calls[0]![3].map((entry: ProviderExchangeAttempt) => [entry.source_input_id, entry.attempt_index])).toEqual([[fixture.input.inputId, 0], [fixture.input.inputId, 1]]);
+    expect(fixture.plannerProjection).toHaveBeenCalledTimes(2);
+    expect(fixture.plannerProjection.mock.calls.map(call => call[3])).toEqual(attempts);
+    expect(fixture.plannerProjection.mock.calls.map(([, , , entry]) => [entry.source_input_id, entry.attempt_index])).toEqual([[fixture.input.inputId, 0], [fixture.input.inputId, 1]]);
     expect(readConversation(fixture.root, fixture.input.sessionId).sourceRows.filter((row) => row.kind === 'tool_call')).toHaveLength(1);
   });
 
@@ -489,7 +513,7 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const terminal = jest.fn<LlmTerminalHandoff>();
 
     await expect(fixture.actor.turn(fixture.input, controller.signal, terminal)).rejects.toBe(reason);
-    expect(fixture.plannerProjection).not.toHaveBeenCalled();
+    expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
     expect(fixture.summaryProjection).not.toHaveBeenCalled();
     expect(fixture.prepareRecovery).not.toHaveBeenCalled();
     expect(fixture.resume).not.toHaveBeenCalled();
@@ -506,10 +530,13 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     const terminal = jest.fn<LlmTerminalHandoff>();
 
     await expect(fixture.actor.turn(fixture.input, controller.signal, terminal)).rejects.toBe(reason);
-    fixture.actor.suppressContinuation(new Error('test join'));
-    await expect(fixture.actor.join()).resolves.toEqual({ status: 'joined' });
     expect(fixture.publicationOutcomeUnknown).toHaveBeenCalledWith(failure);
-    expect(fixture.plannerProjection).not.toHaveBeenCalled();
+    fixture.actor.suppressContinuation(new Error('test join'));
+    // Abort settles the wrapper independently. Drain the raw rejection and its
+    // abandonment-removal finalizer before requiring a fully joined result.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await expect(fixture.actor.join()).resolves.toEqual({ status: 'joined' });
+    expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
     expect(fixture.summaryProjection).not.toHaveBeenCalled();
     expect(fixture.prepareRecovery).not.toHaveBeenCalled();
     expect(terminal).not.toHaveBeenCalled();
@@ -521,6 +548,16 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
     fixture.resume.mockRejectedValue(new AdmittedProviderTurnFailure(providerFailure(fixture.input.inputId, 'input_context_exhausted'), fixture.capturedSuspension!));
     await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).rejects.toThrow(/cannot suspend a second time/);
   });
+
+  it('refuses a changed recovery offset before resuming or relinking the context failure', async () => {
+    const fixture = actorFixture();
+    fixture.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: compactedProjectionOf(fixture), estimatedProviderMessageTokens: 1 });
+    fixture.prepareRecovery.mockImplementation(async args => ({ ...recoveryPreparation(args), nextAttemptIndex: 0 }));
+    await expect(fixture.actor.turn(fixture.input, undefined, jest.fn())).rejects.toThrow(/changed the next attempt index/);
+    expect(fixture.plannerProjection).toHaveBeenCalledTimes(1);
+    expect(fixture.plannerProjection.mock.calls[0]![4].terminalConversationOutputId).toBeNull();
+    expect(fixture.resume).not.toHaveBeenCalled();
+  });
 });
 
 it.each(['primary', 'recomposed', 'recovery'] as const)('fences a disposed owner returning from asynchronous %s preparation', async mode => {
@@ -530,13 +567,13 @@ it.each(['primary', 'recomposed', 'recovery'] as const)('fences a disposed owner
   let release!: () => void;
   if (mode === 'recovery') {
     f.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: distinctProjection(f.input, 'recovery'), estimatedProviderMessageTokens: 1 });
-    f.prepareRecovery.mockImplementation(() => new Promise(resolve => { release = () => resolve({ kind: 'recovery_prepared' } as never); entered(); }));
+    f.prepareRecovery.mockImplementation(args => new Promise(resolve => { release = () => resolve(recoveryPreparation(args)); entered(); }));
   } else {
     if (mode === 'recomposed') {
       f.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
       f.compact.mockResolvedValue({ kind: 'compacted', summaryRefusal: null, providerConversation: distinctProjection(f.input, 'recomposed'), estimatedProviderMessageTokens: 1 });
     }
-    f.prepare.mockImplementation(() => new Promise(resolve => { release = () => resolve(scriptedOrdinaryAdmission()); entered(); }));
+    f.prepare.mockImplementation(request => new Promise(resolve => { release = () => resolve(scriptedOrdinaryAdmission(request)); entered(); }));
   }
   const terminal = jest.fn<LlmTerminalHandoff>();
   const pending = f.actor.turn(f.input, undefined, terminal);
@@ -619,8 +656,8 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       outage: { attempts: 1, elapsedMs: 0, lastFailure: 'body_read_error', eligibleAt: reevaluateAt },
     } as const;
     const completion = { result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } as const;
-    const result = () => ({ ...completion, provider_exchanges: [] });
-    f.execute.mockImplementationOnce(async (_admission, _signal, observeWait) => {
+    const result = (): ProviderTurnCompletion => ({ ...completion, provider_exchanges: [] });
+    f.execute.mockImplementationOnce(async (_admission, _publish, _signal, observeWait) => {
       observeWait!(firstWait);
       expect(f.actor.providerWait()).toBe(firstWait);
       observeWait!(null);
@@ -628,8 +665,8 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     });
     await expect(f.actor.turn(f.input, undefined, jest.fn())).resolves.toMatchObject({ type: 'result' });
     expect(f.actor.providerWait()).toBeNull();
-    const stale = f.execute.mock.calls[0]![2]!;
-    f.execute.mockImplementationOnce(async (_admission, _signal, observeWait) => {
+    const stale = f.execute.mock.calls[0]![3]!;
+    f.execute.mockImplementationOnce(async (_admission, _publish, _signal, observeWait) => {
       observeWait!(secondWait);
       stale(null);
       stale(firstWait);
@@ -724,8 +761,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     if (strategy === 'local_exact_admission') f.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
     if (strategy !== 'authoritative_context_recovery')
       f.execute.mockResolvedValue({ result: { kind: 'message', content: 'ordinary result' }, chatFinishControl: 'absent', provider_exchanges: [] });
-    f.prepareRecovery.mockResolvedValue({ kind: 'recovery_prepared' } as never);
-    f.resume.mockResolvedValue({ result: { kind: 'message', content: 'recovered result' }, chatFinishControl: 'absent', provider_exchanges: [] });
+    f.resume.mockResolvedValue({ result: { kind: 'message', content: 'recovered result' }, chatFinishControl: 'absent', provider_exchanges: [attempt(f.input.inputId, 'ok', 1)] });
     f.compact.mockImplementation(async ({ input }) => {
       store.acceptRecord('project', 'brief.md', 'LATER B', { kind: 'agent', agent: 'analyst' });
       // Real canonical composition with the operation's exact captured blocks.
@@ -772,13 +808,26 @@ function rejectedCompactionAdmission() {
   return capacityAdmission('local_compaction_required');
 }
 
+function recoveryPreparation({ input, suspension }: Parameters<LLMProviderPort['prepareAdmittedRecovery']>[0]) {
+  const { candidates, bindings, execution } = scriptedOrdinaryAdmission(input);
+  const candidate = candidates[0]!;
+  if (candidate.kind !== 'admitted') throw new Error('Expected scripted recovery admission.');
+  return {
+    kind: 'recovery_prepared' as const, authority: suspension.authority,
+    bindings, execution, records: suspension.records,
+    plans: [{ routeIndex: 0, plan: candidate.plan }],
+    mandatoryFirstIdentity: suspension.contextFailedIdentity,
+    nextAttemptIndex: suspension.nextAttemptIndex, deadlineMs: suspension.deadlineMs,
+  };
+}
+
 function actorFixture(inputOverride: PreparedLlmInvocationInput = invocation(), plannerPublicationFailure?: Error, purpose: 'card' | 'global' = 'card', runtimeProjectionChanged?: () => void) {
   const root = mkdtempSync(join(tmpdir(), 'saivage-last-chance-summary-'));
   roots.push(root);
   initProjectTree(root);
   const input = inputOverride;
   const firstFailure = providerFailure(input.inputId, 'input_context_exhausted');
-  const plannerProjection = jest.fn<NonNullable<LLMProviderPort['projectProviderExchanges']>>(() => {
+  const plannerProjection = jest.fn<NonNullable<LLMProviderPort['projectProviderExchange']>>(() => {
     if (plannerPublicationFailure) throw plannerPublicationFailure;
   });
   const summaryProjection = jest.fn();
@@ -787,9 +836,9 @@ function actorFixture(inputOverride: PreparedLlmInvocationInput = invocation(), 
   const compact = jest.fn<CompactorPort['compact']>();
   const shouldCompactMock = jest.fn(() => false);
   const publicationOutcomeUnknown = jest.fn((_error: PublicationOutcomeUnknownError) => undefined);
-  const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async () => scriptedOrdinaryAdmission());
+  const prepare = jest.fn<LLMProviderPort['preparePrimaryRequestAdmission']>(async request => scriptedOrdinaryAdmission(request));
   const execute = jest.fn<LLMProviderPort['executeAdmittedWithRecovery']>();
-  const prepareRecovery = jest.fn<LLMProviderPort['prepareAdmittedRecovery']>();
+  const prepareRecovery = jest.fn<LLMProviderPort['prepareAdmittedRecovery']>(async args => recoveryPreparation(args));
   const resume = jest.fn<LLMProviderPort['resumeAdmittedExecution']>();
   const pinnedPreflight = jest.fn<LLMProviderPort['preflightPinnedContentPolicyRequest']>();
   let capturedSuspension: SuspendedAdmittedExecution | undefined;
@@ -800,15 +849,15 @@ function actorFixture(inputOverride: PreparedLlmInvocationInput = invocation(), 
     resumeAdmittedExecution: resume,
     preflightPinnedContentPolicyRequest: pinnedPreflight,
     executePinnedContentPolicyRequest: () => Promise.reject(new Error('unexpected pinned execution')),
-    projectProviderExchanges: plannerProjection,
+    projectProviderExchange: plannerProjection,
   };
   const suspension: SuspendedAdmittedExecution = Object.freeze({
     authority: ordinaryAdmittedExecutionAuthority([CANDIDATE]),
     records: Object.freeze([Object.freeze({ identity: CANDIDATE, routeIndex: 0, state: Object.freeze({ kind: 'context_failed', attempts: 1, finiteFailures: 1, failure: firstFailure }) })]),
     contextFailedIdentity: CANDIDATE,
-    settledProviderAttempts: Object.freeze([attempt(input.inputId, 'error', 0)]),
+    nextAttemptIndex: 1,
     deadlineMs: Number.MAX_SAFE_INTEGER,
-    bindings: scriptedBindings(),
+    bindings: scriptedBindings(input),
   });
   capturedSuspension = suspension;
   execute.mockImplementation(async () => { throw new AdmittedProviderTurnFailure(firstFailure, suspension); });
@@ -818,7 +867,7 @@ function actorFixture(inputOverride: PreparedLlmInvocationInput = invocation(), 
     provider,
     conversations: { projectRoot: root },
     compactor: { shouldCompact: shouldCompactMock, compact },
-    summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn: summaryCompletion, projectProviderExchanges: summaryProjection },
+    summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn: summaryCompletion, projectProviderExchange: summaryProjection },
     fatalPort: { publicationOutcomeUnknown: publicationOutcomeUnknown as unknown as (error: PublicationOutcomeUnknownError) => never },
   };
   const actor = purpose === 'card'

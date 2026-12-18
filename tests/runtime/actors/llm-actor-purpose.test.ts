@@ -3,7 +3,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ConversationLLMActor,type LlmTerminalHandoff} from '../../../src/runtime/actors/llm-actor.js';
-import { ProviderTurnFailure } from '../../../src/contracts/index.js';
+import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import {LlmRequestError} from '../../../src/contracts/llm-failure.js';
 import {prepareCompaction} from '../../../src/runtime/actors/compaction/compactor.js';
 import {buildPreparedInvocationContext} from '../../../src/runtime/actors/context/context-blocks.js';
@@ -45,7 +45,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
   it('abandons a retained plain-text turn and returns to idle',async()=>{
     const {projectRoot,input}=cardFixture();
-    const completeTurn=jest.fn(async()=>({result:{kind:'message' as const,content:'plain text'},provider_exchanges:[],chatFinishControl:'absent' as const}));
+    const completeTurn=jest.fn(async():Promise<ProviderTurnCompletion>=>({result:{kind:'message' as const,content:'plain text'},provider_exchanges:[],chatFinishControl:'absent' as const}));
     const actor=cardActor(projectRoot,scriptedAdmissionProvider(completeTurn));
 
     await expect(actor.turn(input,undefined,jest.fn())).resolves.toMatchObject({type:'result',result:{content:'plain text'}});
@@ -57,7 +57,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
   it('publishes one tool-result/correction batch with original call identity before continuation callbacks',async()=>{
     const {projectRoot,input}=cardFixture();
-    const completeTurn=jest.fn(async()=>completeTurn.mock.calls.length===1
+    const completeTurn=jest.fn(async():Promise<ProviderTurnCompletion>=>completeTurn.mock.calls.length===1
       ? {result:{kind:'tool_calls' as const,tool_calls:[{id:'call-1',type:'function' as const,function:{name:'demo',arguments:'{}'}}]},provider_exchanges:[],chatFinishControl:'absent' as const}
       : {result:{kind:'message' as const,content:'accepted'},provider_exchanges:[],chatFinishControl:'absent' as const});
     const effects:string[]=[];
@@ -90,7 +90,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
   it('publishes protected model repair, diagnostics, and ordinary continuation context in one batch',async()=>{
     const {projectRoot,input}=cardFixture();
-    const completeTurn=jest.fn(async()=>({result:{kind:'message' as const,content:completeTurn.mock.calls.length===1?'plain':'accepted'},provider_exchanges:[],chatFinishControl:'absent' as const}));
+    const completeTurn=jest.fn(async():Promise<ProviderTurnCompletion>=>({result:{kind:'message' as const,content:completeTurn.mock.calls.length===1?'plain':'accepted'},provider_exchanges:[],chatFinishControl:'absent' as const}));
     const effects:string[]=[];
     let armed=false;
     const conversations:ConversationFileContext={projectRoot,changes:{conversationChanged:()=>{if(armed){armed=false;effects.push('batch-published');}},agentMembershipChanged:()=>undefined}};
@@ -117,7 +117,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
   it('delivers plain-repair batch uncertainty with its cause before callbacks or continuation',async()=>{
     const {projectRoot,input}=cardFixture();
-    const completeTurn=jest.fn(async()=>({result:{kind:'message' as const,content:'plain'},provider_exchanges:[],chatFinishControl:'absent' as const}));
+    const completeTurn=jest.fn(async():Promise<ProviderTurnCompletion>=>({result:{kind:'message' as const,content:'plain'},provider_exchanges:[],chatFinishControl:'absent' as const}));
     const cause=new Error('uncertain append cause');
     const publication=new PublicationOutcomeUnknownError(cause);
     const delivered=new Error('fatal delivery');
@@ -139,7 +139,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
   it('delivers notification removal uncertainty after append to fatal ownership without continuation or follow-up',async()=>{
     const {projectRoot,input}=cardFixture();
-    const completeTurn=jest.fn(async()=>({result:{kind:'message' as const,content:'plain'},provider_exchanges:[],chatFinishControl:'absent' as const}));
+    const completeTurn=jest.fn(async():Promise<ProviderTurnCompletion>=>({result:{kind:'message' as const,content:'plain'},provider_exchanges:[],chatFinishControl:'absent' as const}));
     const publication=new PublicationOutcomeUnknownError(new Error('uncertain notification removal'));
     const delivered=new Error('fatal delivery');
     const effects:string[]=[];
@@ -169,40 +169,49 @@ describe('ConversationLLMActor purpose authority',()=>{
   it('leaves Analyst content refusal terminal with one ordinary provider call',async()=>{
     const projectRoot=mkdtempSync(join(tmpdir(),'analyst-purpose-'));roots.push(projectRoot);initProjectTree(projectRoot);
     const timestamp='2026-07-26T00:00:00.000Z';appendConversationBatch({projectRoot},[agentMessageSchema.parse({id:'activation',session_id:'agent:analyst:global',role:'system',kind:'activity',content:JSON.stringify({event:'activation_open',instructions:{kind:'unavailable',reason:'not_recorded'},agent_name:'analyst',input_id:'00000000-0000-4000-8000-000000000001',timestamp}),context_policy:{kind:'structural',behavior:'activation_boundary'},round_id:'r-pre-00000000000000000000000000000000',message_index:0,block_index:0,timestamp})]);
-    const completeTurn=jest.fn(async(input:LlmInvocationInput)=>{expect(input.routePass.kind).toBe('ordinary');throw new ProviderTurnFailure({failure_phase:'pre_provider',provider_exchanges:[],candidate:{provider:'test',account:null,model:'test-model'},originalFailure:new LlmRequestError({kind:'content_policy',provider:'test',message:'refused',providerResponse:'raw'})});});
-    const actor=new ConversationLLMActor({...common,provider:scriptedAdmissionProvider(completeTurn),conversations:{projectRoot},agentId:'agent:analyst:global',purpose:{kind:'global-agent'}});
+    const completeTurn=jest.fn(async(input:LlmInvocationInput)=>{expect(input.routePass.kind).toBe('ordinary');throw refusal(input.inputId,'raw');});
+    const projectProviderExchange=jest.fn();
+    const actor=new ConversationLLMActor({...common,provider:{...scriptedAdmissionProvider(completeTurn),projectProviderExchange},conversations:{projectRoot},agentId:'agent:analyst:global',purpose:{kind:'global-agent'}});
     const input=preparedInput('agent:analyst:global' as const,'analyst' as const,'agent:analyst:global' as const,'00000000-0000-4000-8000-000000000001');
     await expect(actor.turn(input,undefined,()=>undefined)).resolves.toMatchObject({type:'error',error:'refused'});
+    const issue=readConversation(projectRoot,input.sessionId).sourceRows.find(row=>row.kind==='model_issue')!;
+    expect(projectProviderExchange).toHaveBeenCalledWith(input.sessionId,'primary',input.inputId,attempt(input.inputId,'error',0),{assistantOutputIds:[],terminalConversationOutputId:issue.id});
     expect(completeTurn).toHaveBeenCalledTimes(1);
   });
 
-  it('retries an autonomous card once and combines the successful publication',async()=>{
+  it('retries an autonomous card once after publishing its first refusal',async()=>{
     const {projectRoot,input}=cardFixture();
-    const projectProviderExchanges=jest.fn();
-    const completeTurn=jest.fn(async(value:LlmInvocationInput)=>{
+    const projectProviderExchange=jest.fn();
+    const completeTurn=jest.fn(async(value:LlmInvocationInput, _signal:AbortSignal, _publish:unknown, index:number):Promise<ProviderTurnCompletion>=>{
       if(completeTurn.mock.calls.length===1)throw refusal(input.inputId,'first-raw');
       expect(value.routePass).toEqual({kind:'pinned-content-policy-retry',candidate:CANDIDATE});
       expect(value.providerConversation.messages.at(-1)).toMatchObject({kind:'synthetic_context',origin:'retry_notice',role:'user',content:CONTENT_POLICY_RETRY_TEXT});
-      return {result:{kind:'message' as const,content:'safe answer'},provider_exchanges:[attempt(input.inputId,'ok',0)],chatFinishControl:'absent' as const};
+      return {result:{kind:'message' as const,content:'safe answer'},provider_exchanges:[attempt(input.inputId,'ok',index)],chatFinishControl:'absent' as const};
     });
-    const actor=cardActor(projectRoot,{...scriptedAdmissionProvider(completeTurn),projectProviderExchanges});
+    const actor=cardActor(projectRoot,{...scriptedAdmissionProvider(completeTurn),projectProviderExchange});
     const handoff=jest.fn<LlmTerminalHandoff>();
     await expect(actor.turn(input,undefined,handoff)).resolves.toMatchObject({type:'result',result:{content:'safe answer'}});
     expect(completeTurn).toHaveBeenCalledTimes(2);
-    expect(projectProviderExchanges).toHaveBeenCalledTimes(1);
-    expect(projectProviderExchanges.mock.calls[0]![3]).toMatchObject([{attempt_index:0,status:'error'},{attempt_index:1,status:'ok'}]);
+    expect(projectProviderExchange.mock.calls.map(call=>call[3])).toMatchObject([{attempt_index:0,status:'error'},{attempt_index:1,status:'ok'}]);
     expect(handoff.mock.calls[0]![0].input.routePass).toEqual({kind:'pinned-content-policy-retry',candidate:CANDIDATE});
     expect(handoff.mock.calls[0]![0].input.providerConversation.messages.at(-1)).toMatchObject({kind:'synthetic_context',origin:'retry_notice'});
     expect(readConversation(projectRoot,input.sessionId).sourceRows.filter(row=>row.kind==='content_policy_retry')).toHaveLength(1);
     expect(readConversation(projectRoot,input.sessionId).sourceRows.filter(row=>row.kind==='content_policy_refusal')).toHaveLength(0);
   });
 
-  it('publishes one terminal marker before one combined refusal projection and hands off BLOCKED',async()=>{
+  it('publishes before the notice, then links only the second refusal after the marker and hands off BLOCKED',async()=>{
     const {projectRoot,input}=cardFixture();
     const effects:string[]=[];
-    const projectProviderExchanges=jest.fn((_session:ConversationSessionId,_purpose:'primary',_source:string,attempts:ProviderExchangeAttempt[],context:unknown)=>{effects.push('exchange');expect(attempts).toMatchObject([{attempt_index:0,status:'error'},{attempt_index:1,status:'error'}]);expect(context).toEqual({assistantOutputIds:[],terminalConversationOutputId:expect.any(String)});});
-    const completeTurn=jest.fn(async(value:LlmInvocationInput)=>{if(completeTurn.mock.calls.length===1)throw refusal(input.inputId,'first-raw');expect(value.routePass.kind).toBe('pinned-content-policy-retry');throw refusal(input.inputId,'second-raw');});
-    const actor=cardActor(projectRoot,{...scriptedAdmissionProvider(completeTurn),projectProviderExchanges});
+    const projectProviderExchange=jest.fn((_session:ConversationSessionId,_purpose:'primary',_source:string,row:ProviderExchangeAttempt,context:unknown)=>{
+      const rows=readConversation(projectRoot,input.sessionId).sourceRows;
+      const marker=rows.find(entry=>entry.kind==='content_policy_refusal');
+      expect(rows.filter(entry=>entry.kind==='content_policy_retry')).toHaveLength(effects.length);
+      expect(row).toMatchObject({attempt_index:effects.length,status:'error'});
+      expect(context).toEqual({assistantOutputIds:[],terminalConversationOutputId:marker?.id ?? null});
+      effects.push(marker ? 'linked' : 'unlinked');
+    });
+    const completeTurn=jest.fn(async(value:LlmInvocationInput,_signal:AbortSignal,_publish:unknown,index:number)=>{if(completeTurn.mock.calls.length===1)throw refusal(input.inputId,'first-raw',index);expect(value.routePass.kind).toBe('pinned-content-policy-retry');throw refusal(input.inputId,'second-raw',index);});
+    const actor=cardActor(projectRoot,{...scriptedAdmissionProvider(completeTurn),projectProviderExchange});
     const handoff=jest.fn<LlmTerminalHandoff>(()=>{effects.push('handoff');});
     const outcome=await actor.turn(input,undefined,handoff);
     expect(outcome).toMatchObject({type:'blocked',result:{kind:'content-policy-refusal',session_id:input.sessionId,marker_id:expect.any(String)}});
@@ -212,7 +221,7 @@ describe('ConversationLLMActor purpose authority',()=>{
     const marker=rows.filter(row=>row.kind==='content_policy_refusal')[0]!;
     expect(parseCanonicalContentPolicyRefusal(marker.content)).toEqual({version:3,type:'content_policy_refusal',source_input_id:input.inputId,candidate:CANDIDATE,provider_response:'second-raw'});
     expect(marker.content).not.toContain('first-raw');
-    expect(effects).toEqual(['exchange','handoff']);
+    expect(effects).toEqual(['unlinked','linked','handoff']);
     expect(handoff).toHaveBeenCalledWith(expect.objectContaining({outcome:expect.objectContaining({type:'blocked'})}));
     expect(handoff.mock.calls[0]![0].input.routePass).toEqual({kind:'pinned-content-policy-retry',candidate:CANDIDATE});
     expect(handoff.mock.calls[0]![0].input.providerConversation.messages.at(-1)).toMatchObject({kind:'synthetic_context',origin:'retry_notice'});
@@ -221,7 +230,7 @@ describe('ConversationLLMActor purpose authority',()=>{
 
 const CANDIDATE={provider:'test',account:null,model:'test-model'} as const;
 function attempt(source_input_id:string,status:'ok'|'error',attempt_index:number):ProviderExchangeAttempt{return status==='ok'?{contract_id:'test.v1',contract_name:'test',transport:'generic',provider:'test',model:'test-model',source_input_id,attempt_index,request_params:{endpoint:'https://example.invalid',method:'POST',stream:false,offered_tools_count:0,temperature:0,max_tokens:10},started_at:'2026-07-26T00:00:00.000Z',completed_at:'2026-07-26T00:00:01.000Z',status:'ok',terminal_tool_fired:null}:{contract_id:'test.v1',contract_name:'test',transport:'generic',provider:'test',model:'test-model',source_input_id,attempt_index,request_params:{endpoint:'https://example.invalid',method:'POST',stream:false,offered_tools_count:0,temperature:0,max_tokens:10},started_at:'2026-07-26T00:00:00.000Z',completed_at:'2026-07-26T00:00:01.000Z',status:'error',terminal_tool_fired:null,error:{name:'LlmRequestError',message:'refused'}};}
-function refusal(inputId:string,raw:string){return new ProviderTurnFailure({failure_phase:'provider_attempt',provider_exchanges:[attempt(inputId,'error',0)],candidate:CANDIDATE,originalFailure:new LlmRequestError({kind:'content_policy',provider:'test',message:'refused',providerResponse:raw})});}
+function refusal(inputId:string,raw:string,index=0){return new ProviderTurnFailure({failure_phase:'provider_attempt',provider_exchanges:[attempt(inputId,'error',index)],candidate:CANDIDATE,originalFailure:new LlmRequestError({kind:'content_policy',provider:'test',message:'refused',providerResponse:raw})});}
 function cardFixture(){const projectRoot=mkdtempSync(join(tmpdir(),'card-purpose-'));roots.push(projectRoot);initProjectTree(projectRoot);const timestamp='2026-07-26T00:00:00.000Z';const inputId='00000000-0000-4000-8000-000000000001';appendConversationBatch({projectRoot},[agentMessageSchema.parse({id:'activation',session_id:'agent:planner:project',role:'system',kind:'activity',content:JSON.stringify({event:'activation_open',instructions:{kind:'unavailable',reason:'not_recorded'},agent_name:'planner',card_id:'project',input_id:inputId,timestamp}),context_policy:{kind:'structural',behavior:'activation_boundary'},round_id:'r-pre-00000000000000000000000000000000',message_index:0,block_index:0,timestamp})]);const input=preparedInput('agent:planner:project','planner','agent:planner:project',inputId);return{projectRoot,input};}
 function preparedInput(agentId:string,agentName:'planner'|'analyst',sessionId:ConversationSessionId,inputId:string){const preparedCompaction=prepareCompaction({context_utilization_fraction:.8,trigger_fraction:.8,tail_fraction:.25,snap:'compact_straddler'},'system',[],8_000,2_000);return{inputId,agentId,agentName,sessionId,systemPrompt:'system',providerConversation:{sourceSessionId:sessionId,messages:[]},tools:[],compiledToolContracts:[],terminalToolNames:[],modelParams:{temperature:0},preparedCompaction,preparedContext:buildPreparedInvocationContext({instructionText:'system',terminalToolNames:[],compiledTools:[],stableBlocks:[],preparedCompaction}),capabilityRequest:{},routePass:{kind:'ordinary' as const,candidateChain:[CANDIDATE]}};}
 function cardActor(projectRoot:string,provider:ConstructorParameters<typeof ConversationLLMActor>[0]['provider']){return new ConversationLLMActor({...common,provider,conversations:{projectRoot},agentId:'agent:planner:project',purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate()});}

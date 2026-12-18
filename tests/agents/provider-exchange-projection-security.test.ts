@@ -33,9 +33,9 @@ describe('provider exchange publication security projection', () => {
     const base = providerAttempts()[1]!;
     if (base.status !== 'ok') throw new Error('Expected successful fixture');
     const token_usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110, cached_input_tokens: 40, reasoning_output_tokens: 5 };
-    service.projectProviderExchanges(sessionId, 'primary', sourceInputId, [{ ...base, token_usage }], noOutputs);
+    service.projectProviderExchange(sessionId, 'primary', sourceInputId, { ...base, token_usage }, noOutputs);
     const primary = readLatestProviderExchangePayload(root, sessionId);
-    service.projectProviderExchanges(sessionId, 'internal-summary', 'summary-usage', [{ ...base, source_input_id: 'summary-usage', completed_at: '2026-07-19T10:00:03.000Z', token_usage: { cached_input_tokens: 0 } }], noOutputs);
+    service.projectProviderExchange(sessionId, 'internal-summary', 'summary-usage', { ...base, source_input_id: 'summary-usage', completed_at: '2026-07-19T10:00:03.000Z', token_usage: { cached_input_tokens: 0 } }, noOutputs);
     expect(primary).toMatchObject({ token_usage });
     expect(readProviderExchangeEntries(root, sessionId)[1]!.data.payload).toMatchObject({ token_usage: { cached_input_tokens: 0 } });
     expect(readLatestProviderExchangePayload(root, sessionId)).toEqual(primary);
@@ -59,24 +59,30 @@ describe('provider exchange publication security projection', () => {
     };
     const service = invocationService(root, freshness);
 
-    service.projectProviderExchanges('agent:planner:project', 'primary', sourceInputId, providerAttempts(), noOutputs);
+    for (const attempt of providerAttempts())
+      service.projectProviderExchange('agent:planner:project', 'primary', sourceInputId, attempt, noOutputs);
     expect(readableCounts).toEqual([1, 2]);
     expect(readProviderExchangeEntries(root, sessionId).map((row) => row.data.attempt_index)).toEqual([0, 1]);
 
     for (const [ordinal, session] of (['agent:analyst:global', 'agent:reviewer:project', 'agent:executor:project'] as const).entries()) {
       const input = `canonical-${ordinal}`;
-      service.projectProviderExchanges(session, 'primary', input, [attemptFor(input, ordinal)], noOutputs);
+      service.projectProviderExchange(session, 'primary', input, attemptFor(input, ordinal), noOutputs);
     }
     expect(readableCounts).toEqual([1, 2, 1, 1, 1]);
 
     for (const ordinal of [0, 1, 2]) {
       const input = `summary-${ordinal}`;
-      service.projectProviderExchanges(sessionId, 'internal-summary', input, [attemptFor(input, ordinal)], noOutputs);
+      service.projectProviderExchange(sessionId, 'internal-summary', input, attemptFor(input, ordinal), noOutputs);
     }
     expect(readProviderExchangeEntries(root, sessionId)).toHaveLength(5);
     expect(readableCounts).toEqual([1, 2, 1, 1, 1]);
 
-    service.projectProviderExchanges('agent:planner:project', 'primary', 'empty', [], noOutputs);
+    const [error, ok] = providerAttempts();
+    expect(() => service.projectProviderExchange(sessionId, 'primary', sourceInputId, error!, { ...noOutputs, assistantOutputIds: ['wrong'] })).toThrow(/Assistant/);
+    expect(() => service.projectProviderExchange(sessionId, 'primary', sourceInputId, ok!, { ...noOutputs, terminalConversationOutputId: 'wrong' })).toThrow(/terminal/);
+    expect(() => service.projectProviderExchange(sessionId, 'primary', 'wrong', ok!, noOutputs)).toThrow(/source_input_id/);
+    for (const attempt_index of [undefined, -1, 0.1, 2 ** 53])
+      expect(() => service.projectProviderExchange(sessionId, 'primary', sourceInputId, { ...ok!, attempt_index }, noOutputs)).toThrow(/attempt_index/);
     expect(readableCounts).toHaveLength(5);
   });
 
@@ -87,9 +93,9 @@ describe('provider exchange publication security projection', () => {
     });
     const changes = { llmExchangeChanged };
     const service = invocationService(root, changes);
-    service.projectProviderExchanges(sessionId, 'primary', sourceInputId, [providerAttempts()[0]!], noOutputs);
+    service.projectProviderExchange(sessionId, 'primary', sourceInputId, providerAttempts()[0]!, noOutputs);
 
-    expect(() => service.projectProviderExchanges(sessionId, 'primary', sourceInputId, providerAttempts(), noOutputs)).toThrow(/duplicate logical id/);
+    expect(() => service.projectProviderExchange(sessionId, 'primary', sourceInputId, providerAttempts()[0]!, noOutputs)).toThrow(/duplicate logical id/);
     const rows = rawProviderRows(root);
     expect(rows.map((row) => providerExchangeLogId(row.data))).toEqual([
       providerExchangeLogId({ session_id: sessionId, source_input_id: sourceInputId, attempt_index: 0 }),
@@ -105,8 +111,8 @@ describe('provider exchange publication security projection', () => {
     const changes = { llmExchangeChanged };
     const service = invocationService(root, changes);
     const attempt = attemptFor('summary-input', 0);
-    service.projectProviderExchanges(sessionId, 'internal-summary', 'summary-input', [attempt], noOutputs);
-    expect(() => service.projectProviderExchanges(sessionId, 'internal-summary', 'summary-input', [attempt], noOutputs)).not.toThrow();
+    service.projectProviderExchange(sessionId, 'internal-summary', 'summary-input', attempt, noOutputs);
+    expect(() => service.projectProviderExchange(sessionId, 'internal-summary', 'summary-input', attempt, noOutputs)).not.toThrow();
     expect(rawProviderRows(root).map((row) => providerExchangeLogId(row.data))).toEqual([
       providerExchangeLogId({ session_id: internalCompactionSummarySessionId(sessionId), source_input_id: 'summary-input', attempt_index: 0 }),
       providerExchangeLogId({ session_id: internalCompactionSummarySessionId(sessionId), source_input_id: 'summary-input', attempt_index: 0 }),
@@ -122,7 +128,8 @@ describe('provider exchange publication security projection', () => {
     const originalAttempts = structuredClone(attempts);
     const assistantOutputIds = ['assistant-output-identity'];
 
-    service.projectProviderExchanges(sessionId, 'primary', sourceInputId, attempts, { assistantOutputIds, terminalConversationOutputId: null });
+    service.projectProviderExchange(sessionId, 'primary', sourceInputId, attempts[0]!, noOutputs);
+    service.projectProviderExchange(sessionId, 'primary', sourceInputId, attempts[1]!, { assistantOutputIds, terminalConversationOutputId: null });
 
     expect(attempts).toEqual(originalAttempts);
     const rows = readProviderExchangeEntries(root, sessionId);
@@ -241,7 +248,7 @@ describe('provider exchange publication security projection', () => {
     const attempt = { ...providerAttempts()[0]!, source_input_id: 'different-source-input' };
 
     let thrown: unknown;
-    try { service.projectProviderExchanges(sessionId, 'primary', sourceInputId, [attempt], noOutputs); } catch (error) { thrown = error; }
+    try { service.projectProviderExchange(sessionId, 'primary', sourceInputId, attempt, noOutputs); } catch (error) { thrown = error; }
     expect(thrown).toEqual(expect.objectContaining({ message: expect.stringMatching(/does not match/) }));
     expect(readProviderExchangeEntries(root, sessionId)).toEqual([]);
   });

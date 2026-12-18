@@ -90,7 +90,7 @@ async function summaryRequest(rows: AgentMessage[], preparedBlocks: ContextBlock
       },
       async completeTurn(input) { captured = input; throw stop; },
       async materializeImage() { throw new Error('Unexpected image'); },
-      projectProviderExchanges() { throw new Error('Unexpected exchange'); },
+      projectProviderExchange() { throw new Error('Unexpected exchange'); },
     },
     budget: { contextUtilizationFraction: 0.8 }, signal: new AbortController().signal, progress: noCompactionProgress,
   });

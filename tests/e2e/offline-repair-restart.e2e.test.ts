@@ -347,7 +347,7 @@ async function compactFixture(root: string) {
         chatFinishControl: 'absent',
         provider_exchanges: [],
       } satisfies ProviderTurnCompletion),
-      projectProviderExchanges: jest.fn(),
+      projectProviderExchange: jest.fn(),
     },
     signal: new AbortController().signal,
     progress: noCompactionProgress,

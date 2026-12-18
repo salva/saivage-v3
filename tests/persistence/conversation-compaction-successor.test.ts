@@ -34,6 +34,15 @@ const BIG = 'x'.repeat(12_000);
 
 type SummaryCall = { sessionId: string; systemPrompt: string; contents: string[] };
 
+function summaryExchange(inputId: string) {
+  return {
+    contract_id: 'summary', contract_name: 'summary', transport: 'generic',
+    provider: CANDIDATE.provider, model: CANDIDATE.model, source_input_id: inputId,
+    attempt_index: 0, request_params: {}, terminal_tool_fired: null,
+    started_at: '2026-07-17T00:00:00.000Z', completed_at: '2026-07-17T00:00:00.001Z',
+  } as const;
+}
+
 function summarizer(args: { calls: SummaryCall[]; summaryOf: (call: SummaryCall) => string }): SummarizerProviderPort {
   return {
     candidate: CANDIDATE,
@@ -44,9 +53,9 @@ function summarizer(args: { calls: SummaryCall[]; summaryOf: (call: SummaryCall)
     completeTurn: async (input) => {
       const call: SummaryCall = { sessionId: input.sessionId, systemPrompt: input.systemPrompt, contents: input.providerConversation.messages.map((row) => row.content) };
       args.calls.push(call);
-      return { result: { kind: 'message' as const, content: args.summaryOf(call) }, provider_exchanges: [], chatFinishControl: 'absent' };
+      return { result: { kind: 'message' as const, content: args.summaryOf(call) }, provider_exchanges: [{ ...summaryExchange(input.inputId), status: 'ok' }], chatFinishControl: 'absent' };
     },
-    projectProviderExchanges: jest.fn(),
+    projectProviderExchange: jest.fn(),
   };
 }
 
@@ -204,14 +213,18 @@ describe('compaction fallback, successor identity, and internal summary identity
       const root = mkdtempSync(join(tmpdir(), 'compaction-narrow-taxonomy-')); initProjectTree(root);
       try {
         appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
-        const failure = new ProviderTurnFailure({ failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [], originalFailure: new LlmRequestError({ kind, provider: 'test', message: 'owning failure', status: 503 }) });
-        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
-          if (completeTurn.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) throw failure;
+        let failure: ProviderTurnFailure;
+        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async input => {
+          if (completeTurn.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) {
+            failure = summaryProviderFailure(kind, input.inputId);
+            throw failure;
+          }
           return { result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
         });
         const preparedCompaction = prepareCompaction({ ...POLICY, trigger_fraction: 0.3, tail_fraction: 0.1 }, 'system', [], 8_000, 2_000);
         const preparedContext = buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction });
-        await expect(compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(readConversation(root, SESSION), { preparedCompaction, preparedContext }), summarizerProvider: { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn }, signal: new AbortController().signal })).rejects.toBe(failure);
+        const rejection = await compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(readConversation(root, SESSION), { preparedCompaction, preparedContext }), summarizerProvider: { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn }, signal: new AbortController().signal }).catch(error => error);
+        expect(rejection).toBe(failure!);
         expect(completeTurn).toHaveBeenCalledTimes(stage === 'endpoint' ? 2 : 3);
         expect(readConversationCatalog(root, SESSION).versions).toHaveLength(1);
       } finally { rmSync(root, { recursive: true, force: true }); }
@@ -219,19 +232,25 @@ describe('compaction fallback, successor identity, and internal summary identity
   });
 
   it.each(['endpoint', 'correction'] as const)('evidence publisher typed capacity/refusal errors cannot authorize fallback at %s', async stage => {
-    for (const misleading of [summaryProviderFailure('input_context_exhausted'), summaryProviderFailure('content_policy')]) {
+    for (const kind of ['input_context_exhausted', 'content_policy'] as const) {
       const root = mkdtempSync(join(tmpdir(), 'compaction-evidence-owner-')); initProjectTree(root);
       try {
         appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
-        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => ({ result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [], chatFinishControl: 'absent' }));
-        const projectProviderExchanges = jest.fn<SummarizerProviderPort['projectProviderExchanges']>(() => {
-          if (projectProviderExchanges.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) throw misleading;
+        const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async input => ({ result: { kind: 'message', content: 'S'.repeat(stage === 'endpoint' ? 6_000 : 40_000) }, provider_exchanges: [{ ...summaryExchange(input.inputId), status: 'ok' }], chatFinishControl: 'absent' }));
+        let misleading: ProviderTurnFailure;
+        const projectProviderExchange = jest.fn<SummarizerProviderPort['projectProviderExchange']>((_source, _purpose, inputId) => {
+          if (projectProviderExchange.mock.calls.length === (stage === 'endpoint' ? 2 : 3)) {
+            misleading = summaryProviderFailure(kind, inputId);
+            throw misleading;
+          }
         });
         const preparedCompaction = prepareCompaction({ ...POLICY, trigger_fraction: 0.3, tail_fraction: 0.1 }, 'system', [], 8_000, 2_000);
         const preparedContext = buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction });
-        await expect(compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(readConversation(root, SESSION), { preparedCompaction, preparedContext }), summarizerProvider: { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn, projectProviderExchanges }, signal: new AbortController().signal })).rejects.toMatchObject({ name: 'SummaryEvidencePublicationError', cause: misleading });
+        const rejection = await compact({ summaryRefusal: null, strategy: 'preventive', conversations: { projectRoot: root }, input: invocation(readConversation(root, SESSION), { preparedCompaction, preparedContext }), summarizerProvider: { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn, projectProviderExchange }, signal: new AbortController().signal }).catch(error => error);
+        expect(rejection.name).toBe('SummaryEvidencePublicationError');
+        expect(rejection.cause).toBe(misleading!);
         expect(completeTurn).toHaveBeenCalledTimes(stage === 'endpoint' ? 2 : 3);
-        expect(projectProviderExchanges).toHaveBeenCalledTimes(stage === 'endpoint' ? 2 : 3);
+        expect(projectProviderExchange).toHaveBeenCalledTimes(stage === 'endpoint' ? 2 : 3);
         expect(readConversationCatalog(root, SESSION).versions).toHaveLength(1);
       } finally { rmSync(root, { recursive: true, force: true }); }
     }
@@ -241,8 +260,8 @@ describe('compaction fallback, successor identity, and internal summary identity
     const root = mkdtempSync(join(tmpdir(), 'compaction-correction-refusal-')); initProjectTree(root);
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
-      const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async () => {
-        if (completeTurn.mock.calls.length === 3) throw summaryProviderFailure('content_policy');
+      const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async input => {
+        if (completeTurn.mock.calls.length === 3) throw summaryProviderFailure('content_policy', input.inputId);
         return { result: { kind: 'message', content: 'S'.repeat(40_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
       });
       await expect(compactOnce(root, 'preventive', { ...summarizer({ calls: [], summaryOf: constantSummary('unused') }), completeTurn }, readConversation(root, SESSION))).resolves.toMatchObject({ kind: 'compacted', summaryRefusal: { summaryInputId: expect.any(String) } });
@@ -483,19 +502,20 @@ describe('compaction fallback, successor identity, and internal summary identity
     try {
       appendConversationBatch({ projectRoot: root }, [activation(1), text('t1', BIG), activation(2), text('t2', BIG), activation(3), text('t3', BIG)]);
       let calls = 0;
-      const failure = summaryProviderFailure(kind);
+      let failure: ProviderTurnFailure;
       const provider: SummarizerProviderPort = {
         candidate: CANDIDATE,
         contextWindowTokens: 100_000,
         maxOutputTokens: 10_000,
         materializeImage: async () => { throw new Error('Unexpected image materialization.'); },
         serializeSummaryRequest: deterministicSummarySerialization,
-        completeTurn: async () => {
+        completeTurn: async input => {
           calls++;
           if (calls === 1) return { result: { kind: 'message' as const, content: 'R'.repeat(6_000) }, provider_exchanges: [], chatFinishControl: 'absent' as const };
+          failure = summaryProviderFailure(kind, input.inputId);
           throw failure;
         },
-        projectProviderExchanges: jest.fn(),
+        projectProviderExchange: jest.fn(),
       };
       const conversation = readConversation(root, SESSION);
       const policy = { ...POLICY, trigger_fraction: 0.3, tail_fraction: 0.1 };
@@ -508,7 +528,8 @@ describe('compaction fallback, successor identity, and internal summary identity
         expect(readConversation(root, SESSION).effectiveCompactedHistory!.summaryText).toBe('R'.repeat(6_000));
         expect(readCurrentConversationSegment(root, SESSION)!.entry.genesis).toMatchObject({ covered_through_message_id: 'activation-3' });
       } else {
-        await expect(operation).rejects.toBe(failure);
+        const rejection = await operation.catch(error => error);
+        expect(rejection).toBe(failure!);
         expect(readConversationCatalog(root, SESSION).versions).toHaveLength(1);
       }
       expect(calls).toBe(kind === 'output_token_limit_exceeded' ? 3 : 2);
@@ -522,7 +543,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       let laterFolds = 0;
       const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async input => {
         if (input.providerConversation.messages.some(row => row.content.includes('kind=new_source source=t3 '))) {
-          if (++laterFolds === 2) throw summaryProviderFailure('content_policy');
+          if (++laterFolds === 2) throw summaryProviderFailure('content_policy', input.inputId);
           return { result: { kind: 'message', content: 'PARTIAL MUST NOT SELECT T3' }, provider_exchanges: [], chatFinishControl: 'absent' };
         }
         return { result: { kind: 'message', content: 'R'.repeat(6_000) }, provider_exchanges: [], chatFinishControl: 'absent' };
@@ -608,7 +629,7 @@ describe('compaction fallback, successor identity, and internal summary identity
       const witness = publicationWitness(phase); const effects: string[] = []; const calls: SummaryCall[] = [];
       const provider = summarizer({ calls, summaryOf: constantSummary('s') });
       const completeTurn = jest.fn<SummarizerProviderPort['completeTurn']>(async (...args) => {
-        if (omission) throw summaryProviderFailure('content_policy');
+        if (omission) throw summaryProviderFailure('content_policy', args[0].inputId);
         return provider.completeTurn(...args);
       });
       let classified: unknown; let segmentAttempts = 0; let indexAttempts = 0; const allocated: string[] = [];
@@ -664,7 +685,7 @@ describe('compaction fallback, successor identity, and internal summary identity
         strategy: 'preventive',
         conversations: { projectRoot: root },
         input,
-        summarizerProvider: { ...provider, projectProviderExchanges: (sessionId) => { projectedSessions.push(sessionId); } },
+        summarizerProvider: { ...provider, projectProviderExchange: (sessionId) => { projectedSessions.push(sessionId); } },
         signal: new AbortController().signal,
       });
       if (result.kind !== 'compacted') throw new Error('expected compacted');
@@ -704,10 +725,16 @@ describe('compaction fallback, successor identity, and internal summary identity
   });
 });
 
-function summaryProviderFailure(kind: 'content_policy' | 'input_context_exhausted' | 'output_token_limit_exceeded' | 'server_transient' | 'provider_protocol_error'): ProviderTurnFailure {
+function summaryProviderFailure(kind: 'content_policy' | 'input_context_exhausted' | 'output_token_limit_exceeded' | 'server_transient' | 'provider_protocol_error' | 'auth_permanent' | 'rate_limit' | 'parse_error' | 'unknown', inputId: string): ProviderTurnFailure {
   const common = { provider: 'test', message: 'SENTINEL PROVIDER DETAIL', status: kind === 'server_transient' ? 503 : 400 };
   let failure: LlmTransportFailure;
   if (kind === 'content_policy') failure = { kind, provider: common.provider, message: common.message, status: common.status, providerResponse: 'SENTINEL RAW RESPONSE' };
   else failure = { kind, ...common };
-  return new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [], originalFailure: new LlmRequestError(failure), candidate: CANDIDATE });
+  return new ProviderTurnFailure({
+    failure_phase: 'provider_attempt', originalFailure: new LlmRequestError(failure), candidate: CANDIDATE,
+    provider_exchanges: [{
+      ...summaryExchange(inputId), status: 'error', response_status: common.status,
+      error: { name: 'LlmRequestError', message: common.message, status: common.status },
+    }],
+  });
 }

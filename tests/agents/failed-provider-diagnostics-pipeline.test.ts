@@ -180,7 +180,7 @@ describe('failed diagnostics through real invocation owners', () => {
         routePass: { kind: 'pinned-content-policy-retry', candidate: f.candidate },
       });
       if (admission.kind !== 'admitted') throw new Error('must admit');
-      const failure = await f.service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 })
+      const failure = await f.service.executePinnedContentPolicyRequest(admission, { attemptIndex: 0 }, jest.fn())
         .catch((error: unknown) => error);
       if (!(failure instanceof ProviderTurnFailure)) throw new Error('Expected failed provider turn');
       expect(failure.originalFailure).toMatchObject({ failure: { kind: failureKind, message } });
@@ -191,7 +191,7 @@ describe('failed diagnostics through real invocation owners', () => {
         http_status: 200, attempt_index: 0,
       }]);
       else expect(f.dumps()).toEqual([]);
-      f.service.projectProviderExchanges(session, 'primary', inputId, failure.provider_exchanges,
+      f.service.projectProviderExchange(session, 'primary', inputId, failure.provider_exchanges[0]!,
         { assistantOutputIds: [], terminalConversationOutputId: null });
       const entries = readProviderExchangeEntries(f.root, session);
       expect(entries.map(entry => entry.data)).toMatchObject([
@@ -221,9 +221,15 @@ describe('failed diagnostics through real invocation owners', () => {
       routePass: { kind: 'pinned-content-policy-retry', candidate: f.candidate },
     });
     if (admission.kind !== 'admitted') throw new Error('must admit');
-    const pending = f.service.executePinnedContentPolicyRequest(admission, { attemptIndex: 4 });
+    const pending = f.service.executePinnedContentPolicyRequest(admission, { attemptIndex: 4 }, attempt =>
+      f.service.projectProviderExchange(session, 'primary', inputId, attempt,
+        { assistantOutputIds: [], terminalConversationOutputId: null }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(readProviderExchangeEntries(f.root, session).map(row => row.data)).toMatchObject([
+      { attempt_index: 4, payload: { status: 'error', terminal_conversation_output_id: null } },
+    ]);
     await jest.advanceTimersByTimeAsync(30_000);
-    await expect(pending).resolves.toMatchObject({ result: { content: 'recovered' } });
+    await expect(pending).resolves.toMatchObject({ result: { content: 'recovered' }, provider_exchanges: [{ attempt_index: 5 }] });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(f.dumps()).toHaveLength(1);
     expect(f.dumps()[0]).toMatchObject({ format_version: 7, privacy_policy: 'failed-provider-request-privacy-5',
@@ -320,7 +326,7 @@ describe('failed diagnostics through real invocation owners', () => {
     if (first.kind !== 'admitted') throw new Error('must admit');
     const completion = await f.service.executePinnedContentPolicyRequest(first, {
       attemptIndex: 0,
-    });
+    }, jest.fn());
     expect(completion.result.kind).toBe('tool_calls');
     if (completion.result.kind !== 'tool_calls') throw new Error('must return call');
     expect(completion.provider_private_context).toMatchObject({
@@ -362,7 +368,7 @@ describe('failed diagnostics through real invocation owners', () => {
     });
     if (next.kind !== 'admitted') throw new Error('must admit replay');
     await expect(
-      f.service.executePinnedContentPolicyRequest(next, { attemptIndex: 2 }),
+      f.service.executePinnedContentPolicyRequest(next, { attemptIndex: 2 }, jest.fn()),
     ).rejects.toMatchObject({ originalFailure: { failure: { kind: 'content_policy' } } });
     expect(fetch).toHaveBeenCalledTimes(2);
     const submitted = String(fetch.mock.calls[1]![1]!.body);
@@ -460,7 +466,7 @@ describe('failed diagnostics through real invocation owners', () => {
       capabilityRequest: {}, routePass: { kind: 'pinned-content-policy-retry', candidate: f.candidate },
     });
     if (preflight.kind !== 'admitted') throw new Error('must admit');
-    await expect(f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }))
+    await expect(f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn()))
       .rejects.toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error' } } });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe(`Bearer ${credential}`);
@@ -534,7 +540,7 @@ describe('failed diagnostics through real invocation owners', () => {
       });
       if (preflight.kind !== 'admitted') throw new Error('must admit');
       await expect(
-        f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }),
+        f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 3 }, jest.fn()),
       ).rejects.toMatchObject({ originalFailure: { failure: { kind: 'content_policy' } } });
       expect(fetch).toHaveBeenCalledTimes(1);
       const submitted = String(fetch.mock.calls[0]![1]!.body);
@@ -611,7 +617,7 @@ describe('failed diagnostics through real invocation owners', () => {
       );
       if (preflight.kind !== 'admitted') throw new Error('must admit');
       await f.service
-        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })
+        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn())
         .catch(() => {});
     }
     expect(fetch).toHaveBeenCalledTimes(17);
@@ -635,7 +641,7 @@ describe('failed diagnostics through real invocation owners', () => {
     const preflight = expired.service.preflightPinnedContentPolicyRequest(request(session));
     if (preflight.kind !== 'admitted') throw new Error('must admit');
     const pending = expired.service
-      .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })
+      .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn())
       .catch((error) => error);
     await started;
     now = 3_600_000;
@@ -781,7 +787,7 @@ describe('failed diagnostics through real invocation owners', () => {
       });
       if (preflight.kind !== 'admitted') throw new Error('must admit');
       await f.service
-        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 })
+        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn())
         .catch(() => {});
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('authorization')).toBe(`Bearer ${credential}`);
@@ -948,7 +954,7 @@ describe('failed diagnostics through real invocation owners', () => {
         });
         if (preflight.kind !== 'admitted') throw new Error('must admit');
         const failure = await f.service
-          .executePinnedContentPolicyRequest(preflight, { attemptIndex: 2 })
+          .executePinnedContentPolicyRequest(preflight, { attemptIndex: 2 }, jest.fn())
           .catch((error) => error);
         expect(failure.originalFailure.failure.kind).toBe(kind);
         outcomes.push(failure.originalFailure.failure);
@@ -1001,7 +1007,7 @@ describe('failed diagnostics through real invocation owners', () => {
     });
     if (preflight.kind !== 'admitted') throw new Error('must admit');
     await expect(
-      f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }),
+      f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn()),
     ).resolves.toMatchObject({
       result: { kind: 'message', content: 'unchanged refusal text' },
       provider_exchanges: [{ status: 'ok', finish_reason: 'content_filter' }],
@@ -1030,21 +1036,17 @@ describe('failed diagnostics through real invocation owners', () => {
     });
   });
 
-  it('observes Chat summary refusal once without changing downstream rejection or canonical success evidence', async () => {
+  it.each(['refusal', 'intermediate-fault', 'terminal-fault'] as const)('records Chat summary waits without reclassifying %s', async mode => {
+    jest.useFakeTimers();
     const f = fixture('openai-chat-completions');
-    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: { content: 'unchanged summary refusal' },
-              finish_reason: 'content_filter',
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
-    );
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        choices: [{
+          message: { content: 'unchanged summary refusal' },
+          finish_reason: 'content_filter',
+        }],
+      }), { status: 200 }));
     const input = buildSummaryRequestInput({
       candidate,
       sourceSessionId: session,
@@ -1080,6 +1082,10 @@ describe('failed diagnostics through real invocation owners', () => {
       maxOutputTokens: 10_000,
     });
     if (admitted.kind !== 'admitted') throw new Error('must admit');
+    const fault = new ProviderTurnFailure({
+      failure_phase: 'pre_provider', provider_exchanges: [], candidate,
+      originalFailure: new Error('summary evidence failure'),
+    });
     const provider: SummarizerProviderPort = {
       candidate,
       contextWindowTokens: 100_000,
@@ -1090,18 +1096,33 @@ describe('failed diagnostics through real invocation owners', () => {
       serializeSummaryRequest: () => {
         throw new Error('already prepared');
       },
-      completeTurn: (value, packed, signal) =>
-        executeInternalSummaryTurn(f.service, value, signal, packed),
-      projectProviderExchanges: (...args) => f.service.projectProviderExchanges(...args),
+      completeTurn: (...args) => executeInternalSummaryTurn(f.service, ...args),
+      projectProviderExchange: (...args) => {
+        if (mode === (args[3].status === 'ok' ? 'terminal-fault' : 'intermediate-fault')) throw fault;
+        f.service.projectProviderExchange(...args);
+      },
     };
-    await expect(
-      invokeSummaryRequest({
-        input,
-        admitted,
-        summarizerProvider: provider,
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toMatchObject({
+    const pending = invokeSummaryRequest({
+      input, admitted, summarizerProvider: provider, signal: new AbortController().signal,
+    }).catch(error => error);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const entries = () => readProviderExchangeEntries(f.root, session).map(entry => entry.data);
+    const intermediate = {
+      session_id: input.sessionId, source_input_id: input.inputId, attempt_index: 0,
+      payload: { status: 'error', terminal_conversation_output_id: null },
+    };
+    expect(entries()).toMatchObject(mode === 'intermediate-fault' ? [] : [intermediate]);
+    await jest.advanceTimersByTimeAsync(30_000);
+    const outcome = await pending;
+    if (mode !== 'refusal') {
+      expect(outcome.name).toBe('SummaryEvidencePublicationError');
+      expect(outcome.cause).toBe(fault);
+      expect(fetch).toHaveBeenCalledTimes(mode === 'intermediate-fault' ? 1 : 2);
+      expect(entries()).toMatchObject(mode === 'intermediate-fault' ? [] : [intermediate]);
+      return;
+    }
+    expect(outcome).toMatchObject({
       name: 'SummaryPolicyRefusalError',
       summaryInputId: input.inputId,
       cause: {
@@ -1111,21 +1132,23 @@ describe('failed diagnostics through real invocation owners', () => {
         },
       },
     });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(f.dumps()).toHaveLength(1);
-    expect(f.dumps()[0]).toMatchObject({
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(f.dumps()).toHaveLength(2);
+    expect(f.dumps()[1]).toMatchObject({
+      attempt_index: 1,
       purpose: 'internal-summary',
       source_session_id: session,
       input_id: input.inputId,
       provider_code: null,
       observation: 'provider_refusal_finish_reason',
-      raw_request_sha256: hash(String(fetch.mock.calls[0]![1]!.body)),
+      raw_request_sha256: hash(String(fetch.mock.calls[1]![1]!.body)),
     });
-    expect(readProviderExchangeEntries(f.root, session)[0]!.data).toMatchObject({
+    expect(entries()).toMatchObject([intermediate, {
+      attempt_index: 1,
       session_id: input.sessionId,
       source_input_id: input.inputId,
       payload: { status: 'ok', finish_reason: 'content_filter' },
-    });
+    }]);
   });
 
   it.each(['stream cancellation', 'inactivity', 'classified then cancellation'] as const)(
@@ -1165,7 +1188,7 @@ describe('failed diagnostics through real invocation owners', () => {
         };
       }
       const pending = f.service
-        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, controller.signal)
+        .executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn(), controller.signal)
         .catch((error) => error);
       await jest.advanceTimersByTimeAsync(0);
       if (mode === 'stream cancellation') controller.abort(new Error('owner stopped'));
@@ -1239,8 +1262,12 @@ describe('failed diagnostics through real invocation owners', () => {
     };
     const admission = f.service.preparePrimaryRequestAdmission(request);
     if (admission.kind !== 'admitted') throw new Error('must admit');
-    const first = await f.service.executeAdmittedWithRecovery(admission).catch((error) => error);
+    const publish = jest.fn();
+    const first = await f.service.executeAdmittedWithRecovery(admission, publish).catch((error) => error);
     expect(first).toBeInstanceOf(AdmittedProviderTurnFailure);
+    expect(first.turnFailure.provider_exchanges).toMatchObject([{ attempt_index: 0, source_input_id: inputId }]);
+    expect(first.suspension.nextAttemptIndex).toBe(1);
+    expect(first.suspension.records[0].state.failure).toBe(first.turnFailure);
     const recovery = f.service.prepareAdmittedRecovery({
       suspension: first.suspension,
       request: {
@@ -1248,10 +1275,10 @@ describe('failed diagnostics through real invocation owners', () => {
         providerConversation: { sourceSessionId: session, messages: [message('compact summary')] },
       },
     });
-    const failure = await f.service.resumeAdmittedExecution(recovery).catch((error) => error);
-    expect(
-      failure.provider_exchanges.map((attempt: { attempt_index: number }) => attempt.attempt_index),
-    ).toEqual([0, 1]);
+    const failure = await f.service.resumeAdmittedExecution(recovery, publish).catch((error) => error);
+    expect(recovery.nextAttemptIndex).toBe(1);
+    expect(failure.provider_exchanges).toMatchObject([{ attempt_index: 1 }]);
+    expect(publish).not.toHaveBeenCalled();
     expect(
       f.dumps().map((dump) => [dump.input_id, dump.attempt_index, dump.raw_request_sha256]),
     ).toEqual(submitted.map((body, index) => [inputId, index, hash(body)]));
@@ -1362,12 +1389,12 @@ describe('failed diagnostics through real invocation owners', () => {
           imageCount: plan.request.imageCount,
         };
       },
-      completeTurn: (value, packed, signal) => {
+      completeTurn: (value, packed, publish, signal, observeWait) => {
         input = value;
         admitted = packed;
-        return executeInternalSummaryTurn(f.service, value, signal, packed);
+        return executeInternalSummaryTurn(f.service, value, packed, publish, signal, observeWait);
       },
-      projectProviderExchanges: (...args) => f.service.projectProviderExchanges(...args),
+      projectProviderExchange: (...args) => f.service.projectProviderExchange(...args),
     };
     const accumulator = createSequentialRefineAccumulator({
       conversation: validateConversation(session, rows),
@@ -1452,7 +1479,7 @@ describe('failed diagnostics through real invocation owners', () => {
   });
 
   it.each([false, true])(
-    'correlates actor-combined pinned indexes after transient=%s and preserves disabled call counts',
+    'correlates incremental pinned indexes after transient=%s and preserves disabled call counts',
     async (transient) => {
       const counts: number[] = [];
       const bodies: string[][] = [];
@@ -1535,13 +1562,25 @@ describe('failed diagnostics through real invocation owners', () => {
           undefined,
           () => {},
         );
-        if (transient) await jest.advanceTimersByTimeAsync(30_000);
+        if (transient) {
+          await jest.advanceTimersByTimeAsync(0);
+          expect(readProviderExchangeEntries(f.root, session).map(entry => entry.data)).toMatchObject([
+            { source_input_id: inputId, attempt_index: 0, payload: { terminal_conversation_output_id: null } },
+          ]);
+          await jest.advanceTimersByTimeAsync(30_000);
+        }
         await expect(pending).resolves.toMatchObject({
           type: 'blocked',
           result: { kind: 'content-policy-refusal' },
         });
         const entries = readProviderExchangeEntries(f.root, session).map((entry) => entry.data);
         expect(entries.map((entry) => entry.attempt_index)).toEqual(transient ? [0, 1, 2] : [0, 1]);
+        const marker = readConversation(f.root, session).physicalRows.find(row => row.kind === 'content_policy_refusal');
+        expect(marker).toBeDefined();
+        expect(entries.map(entry => entry.payload)).toMatchObject(entries.map((_, index) => ({
+          source_input_id: inputId, status: 'error',
+          terminal_conversation_output_id: index === entries.length - 1 ? marker!.id : null,
+        })));
         if (enabled) {
           expect(
             f.dumps().map((dump) => [dump.source_session_id, dump.input_id, dump.attempt_index]),
@@ -1581,7 +1620,7 @@ describe('failed diagnostics through real invocation owners', () => {
     };
     const admission = f.service.preparePrimaryRequestAdmission(request);
     if (admission.kind !== 'admitted') throw new Error('must admit');
-    await f.service.executeAdmittedWithRecovery(admission);
+    await f.service.executeAdmittedWithRecovery(admission, jest.fn());
     expect(
       f.service.preflightPinnedContentPolicyRequest({
         ...request,
@@ -1592,7 +1631,7 @@ describe('failed diagnostics through real invocation owners', () => {
     const abort = new AbortController();
     abort.abort(new Error('stopped'));
     await expect(
-      f.service.executeAdmittedWithRecovery(admission, abort.signal),
+      f.service.executeAdmittedWithRecovery(admission, jest.fn(), abort.signal),
     ).rejects.toBeDefined();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(f.dumps()).toEqual([]);

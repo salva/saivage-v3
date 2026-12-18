@@ -1,10 +1,12 @@
 import {
   constants,
   closeSync,
+  fstatSync,
   fsyncSync,
   ftruncateSync,
   openSync,
   readFileSync,
+  readSync,
   writeSync,
 } from 'node:fs';
 import { z } from 'zod';
@@ -183,24 +185,59 @@ export function consumeGrowingRows<Row, T>(
   );
 }
 
+// A null tail requires full retained-prefix validation before any truncation.
+function readFinalEnvelope(path: string, fd: number): Buffer | null {
+  const { size } = fstatSync(fd);
+  if (!Number.isSafeInteger(size) || size < 0)
+    throw new Error(`Growing file '${path}' has invalid size.`);
+  if (size === 0) throw new Error(`Growing file '${path}' is empty.`);
+
+  const parts: Buffer[] = [];
+  let end = size;
+  while (end > 0) {
+    const start = Math.max(0, end - 64 * 1024);
+    const chunk = Buffer.allocUnsafe(end - start);
+    let offset = 0;
+    while (offset < chunk.length) {
+      const count = readSync(fd, chunk, offset, chunk.length - offset, start + offset);
+      if (count === 0) throw new Error(`Growing file '${path}' tail read made no progress.`);
+      offset += count;
+    }
+    if (end === size && chunk.at(-1) !== 0x0a) return null;
+    const content = end === size ? chunk.subarray(0, -1) : chunk;
+    const newline = content.lastIndexOf(0x0a);
+    parts.push(content.subarray(newline + 1));
+    if (newline !== -1) break;
+    end = start;
+  }
+  return Buffer.concat(parts.reverse());
+}
+
 export function admitGrowingFileTail<Row>(
   path: string,
   rowSchema: z.ZodType<Row>,
   validate: (rows: Row[]) => void,
 ): void {
-  const bytes = readCanonicalBytesOrMissing(path);
-  if (bytes === null) return;
-  if (bytes.byteLength === 0) throw new Error(`Growing file '${path}' is empty.`);
-  if (bytes.at(-1) !== 0x0a) {
-    consumeGrowingRows(path, bytes, rowSchema, validate);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  let tail: Buffer | null;
+  try {
+    tail = readFinalEnvelope(path, fd);
+  } finally {
+    closeSync(fd);
+  }
+  if (tail === null) {
+    consumeGrowingRows(path, readCanonicalBytes(path), rowSchema, validate);
     return;
   }
-  const priorTerminator = bytes.lastIndexOf(0x0a, bytes.byteLength - 2);
   let line: string;
   try {
-    line = new TextDecoder('utf-8', { fatal: true }).decode(
-      bytes.subarray(priorTerminator + 1, -1),
-    );
+    line = new TextDecoder('utf-8', { fatal: true }).decode(tail);
   } catch (error) {
     throw new Error(`Growing file '${path}' final envelope is malformed.`, { cause: error });
   }

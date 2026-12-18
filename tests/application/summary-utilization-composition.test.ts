@@ -15,15 +15,15 @@ import { scriptedResponses } from '../helpers/scripted-responses.js';
 const packedRequests: AdmittedSummaryRequest[] = [];
 const admissions: Array<Extract<ReturnType<InvocationService['preparePrimaryRequestAdmission']>, { kind: 'admitted' }>> = [];
 const observedSummaryTurn: typeof invocationProviders.executeInternalSummaryTurn = (...args) => {
-  packedRequests.push(args[3]);
+  packedRequests.push(args[2]);
   const service = args[0];
   const prepare = service.preparePrimaryRequestAdmission.bind(service);
   const spy = jest.spyOn(service, 'preparePrimaryRequestAdmission').mockImplementation((request) => {
-    expect(request.contextUtilizationFraction).toBe(args[3].contextUtilizationFraction);
+    expect(request.contextUtilizationFraction).toBe(args[2].contextUtilizationFraction);
     const result = prepare(request);
     expect(result.kind).toBe('admitted');
     if (result.kind !== 'admitted') throw new Error('packed summary rejected at send');
-    expect(result.bindings.contextUtilizationFraction).toBe(args[3].contextUtilizationFraction);
+    expect(result.bindings.contextUtilizationFraction).toBe(args[2].contextUtilizationFraction);
     admissions.push(result);
     return result;
   });

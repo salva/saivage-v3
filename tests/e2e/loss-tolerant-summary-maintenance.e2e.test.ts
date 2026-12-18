@@ -260,9 +260,8 @@ function fixture(
         imageCount: plan.request.imageCount,
       };
     },
-    completeTurn: (input, admission, signal) =>
-      executeInternalSummaryTurn(service, input, signal, admission),
-    projectProviderExchanges: (...values) => service.projectProviderExchanges(...values),
+    completeTurn: (...args) => executeInternalSummaryTurn(service, ...args),
+    projectProviderExchange: (...values) => service.projectProviderExchange(...values),
   };
   const prefix = row(session, 'old-narrative', 'P'.repeat(args.prefix ?? 20_000));
   const recent = row(
@@ -1091,14 +1090,25 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       });
       expect(f.completedFolds.every((folds) => folds === 0)).toBe(true);
       expect(f.terminal).not.toHaveBeenCalled();
-      expect(readProviderExchangeEntries(f.root, f.session)).toHaveLength(0);
+      const first = readProviderExchangeEntries(f.root, f.session);
+      expect(first.map(row => row.data)).toMatchObject([
+        { session_id: f.session, source_input_id: INPUT_ID, attempt_index: 0, payload: { status: 'error', terminal_conversation_output_id: null } },
+        { session_id: expect.stringMatching(/^internal:/), attempt_index: 0, payload: { status: 'error', terminal_conversation_output_id: null } },
+      ]);
       expect(
         readConversation(f.root, f.session).sourceRows.filter((row) => row.kind === 'model_issue'),
       ).toHaveLength(0);
       await jest.advanceTimersByTimeAsync(450_000 + 61 * 300_000 - 2);
       expect(counts).toEqual({ summary: 65, primary: 1 });
       expect(f.actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
-      expect(readProviderExchangeEntries(f.root, f.session)).toHaveLength(0);
+      const sleeping = readProviderExchangeEntries(f.root, f.session);
+      expect(sleeping.slice(0, 2)).toEqual(first);
+      expect(sleeping.slice(1).map(row => row.data)).toMatchObject(
+        Array.from({ length: 65 }, (_, attempt_index) => ({
+          session_id: first[1]!.data.session_id, source_input_id: first[1]!.data.source_input_id,
+          attempt_index, payload: { status: 'error', terminal_conversation_output_id: null },
+        })),
+      );
       await jest.advanceTimersByTimeAsync(1);
       const result = await pending;
       const eligible = outcome === 'success' || outcome === 'refusal';
@@ -1112,6 +1122,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       const summaries = f.requests.filter((request) => request.kind === 'summary');
       expect(new Set(summaries.map((request) => request.body)).size).toBe(1);
       const evidence = readProviderExchangeEntries(f.root, f.session);
+      expect(evidence.slice(0, sleeping.length)).toEqual(sleeping);
       const summaryEvidence = evidence.filter((entry) =>
         entry.data.session_id.startsWith('internal:'),
       );
@@ -1148,11 +1159,10 @@ describe('loss-tolerant maintenance through production invocation and persistenc
     expect(primaryMarkers).toHaveLength(1);
     expect(JSON.parse(primaryMarkers[0]!.content).source_input_id).toBe(INPUT_ID);
     const evidence = readProviderExchangeEntries(f.root, f.session);
-    expect(
-      evidence
-        .filter((row) => row.data.session_id === f.session)
-        .map((row) => row.data.attempt_index),
-    ).toEqual([0, 1]);
+    expect(evidence.filter(row => row.data.session_id === f.session).map(row => row.data)).toMatchObject([
+      { attempt_index: 0, payload: { status: 'error', terminal_conversation_output_id: null } },
+      { attempt_index: 1, payload: { status: 'error', terminal_conversation_output_id: primaryMarkers[0]!.id } },
+    ]);
     expect(evidence.filter((row) => row.data.session_id.startsWith('internal:'))).toHaveLength(1);
   });
 
@@ -1213,7 +1223,7 @@ describe('loss-tolerant maintenance through production invocation and persistenc
         providerResponse: '',
       }),
     });
-    jest.spyOn(f.service, 'projectProviderExchanges').mockImplementation(() => {
+    jest.spyOn(f.service, 'projectProviderExchange').mockImplementation(() => {
       throw misleading;
     });
     await expect(f.actor.turn(f.input, undefined, f.terminal)).rejects.toMatchObject({
@@ -1237,8 +1247,10 @@ describe('loss-tolerant maintenance through production invocation and persistenc
     const uncertainty = new PublicationOutcomeUnknownError(
       new Error('summary evidence publication'),
     );
-    const publish = jest.spyOn(f.service, 'projectProviderExchanges').mockImplementation(() => {
-      throw uncertainty;
+    const project = f.service.projectProviderExchange.bind(f.service);
+    const publish = jest.spyOn(f.service, 'projectProviderExchange').mockImplementation((...args) => {
+      if (args[3].attempt_index === 29) throw uncertainty;
+      project(...args);
     });
     let settled = false;
     void f.actor.turn(f.input, undefined, f.terminal).then(
@@ -1252,12 +1264,12 @@ describe('loss-tolerant maintenance through production invocation and persistenc
     await jest.advanceTimersByTimeAsync(450_000 + 26 * 300_000);
     expect(settled).toBe(false);
     expect(f.fatal).toHaveBeenCalledWith(uncertainty);
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(counts).toEqual({ summary: 31, primary: 0 });
+    expect(publish).toHaveBeenCalledTimes(30);
+    expect(counts).toEqual({ summary: 30, primary: 0 });
     expect(f.actor.compactionProgress()).toMatchObject({ foldsDone: 0, foldInFlight: true });
     expect(f.terminal).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(7_200_000);
-    expect(counts).toEqual({ summary: 31, primary: 0 });
+    expect(counts).toEqual({ summary: 30, primary: 0 });
     expect(jest.getTimerCount()).toBe(0);
   });
 

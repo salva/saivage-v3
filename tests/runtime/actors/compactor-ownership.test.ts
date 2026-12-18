@@ -37,19 +37,20 @@ describe('ConversationLLMActor compaction ownership', () => {
       const projection = [agentMessageSchema.parse({ id: 'projected', session_id: 'agent:planner:project', role: 'system', kind: 'text', content: 'canonical compacted projection', context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, round_id: 'r-compacted-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-07-16T00:00:00.000Z' })];
       const compact = jest.fn<CompactorPort['compact']>(async () => ({ kind: 'compacted', summaryRefusal: null, providerConversation: { sourceSessionId: 'agent:planner:project', messages: projection }, compactionMessage: projection[0]!, estimatedProviderMessageTokens: 1 }));
       const compactor: CompactorPort = { shouldCompact: () => true, compact };
-      const providerInput = jest.fn(async (_input: LlmInvocationInput, _signal: AbortSignal): Promise<ProviderTurnCompletion> => ({ result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
+      const providerInput = jest.fn<Parameters<typeof scriptedAdmissionProvider<LlmInvocationInput>>[0]>(async () => ({ result: { kind: 'message', content: 'done' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion));
       const provider = scriptedAdmissionProvider<PreparedLlmInvocationInput>(providerInput);
-      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: ownerRoot }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer((input, _admitted, signal) => providerInput(input, signal)) });
+      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: ownerRoot }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer((input, _admitted, publish, signal, observeWait) => providerInput(input, signal, publish, 0, observeWait)) });
       await actor.turn(input(), undefined, terminalHandoff);
 
       expect(compact).toHaveBeenCalledTimes(1);
       const compactArgs = compact.mock.calls[0]![0];
-      expect(Object.keys(compactArgs).sort()).toEqual(['conversations', 'input', 'observeWait', 'progress', 'signal', 'strategy', 'summarizerProvider', 'summaryRefusal']);
+      expect(Object.keys(compactArgs).sort()).toEqual(['assertEvidenceOwner', 'conversations', 'input', 'observeWait', 'progress', 'signal', 'strategy', 'summarizerProvider', 'summaryRefusal']);
       expect(compactArgs.summaryRefusal).toBeNull();
       expect(compactArgs.strategy).toBe('preventive');
       expect(compactArgs.conversations.projectRoot).toBe(ownerRoot);
       expect(compactArgs.input.sessionId).toBe('agent:planner:project');
-      expect(providerInput).toHaveBeenCalledWith(expect.objectContaining({ providerConversation: { sourceSessionId: 'agent:planner:project', messages: projection } }), expect.any(AbortSignal));
+      expect(providerInput).toHaveBeenCalledWith(expect.objectContaining({ providerConversation: { sourceSessionId: 'agent:planner:project', messages: projection } }), expect.any(AbortSignal), expect.any(Function), 0, expect.any(Function));
+      expect(() => compactArgs.assertEvidenceOwner!()).toThrow(/compaction ownership/);
     } finally {
       rmSync(ownerRoot, { recursive: true, force: true });
     }
@@ -127,10 +128,12 @@ describe('ConversationLLMActor compaction ownership', () => {
       const disposedActor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged: change => { observed.push([change, disposedActor.providerWait()]); }, compactor: { shouldCompact: () => true, compact: async (args) => { args.progress.foldStarted(); args.observeWait!(summaryWait); markStarted(args); await held; args.observeWait!(null); return { kind: 'compacted', summaryRefusal: null, providerConversation: args.input.providerConversation, estimatedProviderMessageTokens: 0 }; } }, summarizerProvider: summarizer(async () => ({ result: { kind: 'message', content: 'summary' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion)) });
       const turn = disposedActor.turn(input(), undefined, terminalHandoff);
       const args = await started;
+      args.assertEvidenceOwner!();
       expect(disposedActor.compactionProgress()?.foldInFlight).toBe(true);
       expect(disposedActor.providerWait()).toBe(summaryWait);
       const reason = new Error('disposed');
       disposedActor.dispose(reason);
+      expect(() => args.assertEvidenceOwner!()).toThrow();
       expect(disposedActor.compactionProgress()).toBeNull();
       expect(disposedActor.providerWait()).toBeNull();
       expect(observed.slice(-2)).toEqual([['wait-only', summaryWait], [undefined, null]]);
@@ -210,7 +213,7 @@ describe('ConversationLLMActor compaction ownership', () => {
     try {
       const compact = jest.fn<CompactorPort['compact']>();
       const providerCall = jest.fn(async (_input: LlmInvocationInput, _signal: AbortSignal) => new Promise<never>(() => undefined));
-      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider: scriptedAdmissionProvider(providerCall), conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact }, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn: (input, _admitted, signal) => providerCall(input, signal), projectProviderExchanges: jest.fn() } });
+      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider: scriptedAdmissionProvider(providerCall), conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact }, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn: (input, _admitted, _publish, signal) => providerCall(input, signal), projectProviderExchange: jest.fn() } });
       const malformed = { ...input(), providerConversation: { sourceSessionId: 'agent:reviewer:project' as const, messages: [] } };
 
       await expect(actor.turn(malformed, undefined, terminalHandoff)).rejects.toThrow(/does not match provider conversation source session/);
@@ -228,7 +231,7 @@ describe('ConversationLLMActor compaction ownership', () => {
     try {
       const compact = jest.fn<CompactorPort['compact']>(async () => ({ kind: 'compacted', summaryRefusal: null, providerConversation: { sourceSessionId: 'agent:reviewer:project', messages: [] }, compactionMessage: agentMessageSchema.parse({ id: 'compaction', session_id: 'agent:reviewer:project', role: 'system', kind: 'text', content: 'x', context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, round_id: 'r-compacted-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-07-16T00:00:00.000Z' }), estimatedProviderMessageTokens: 1 }));
       const providerCall = jest.fn(async (_input: LlmInvocationInput, _signal: AbortSignal) => new Promise<never>(() => undefined));
-      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider: scriptedAdmissionProvider(providerCall), conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact }, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn: (input, _admitted, signal) => providerCall(input, signal), projectProviderExchanges: jest.fn() } });
+      const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider: scriptedAdmissionProvider(providerCall), conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor: { shouldCompact: () => true, compact }, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn: (input, _admitted, _publish, signal) => providerCall(input, signal), projectProviderExchange: jest.fn() } });
       await expect(actor.turn(input(), undefined, terminalHandoff)).rejects.toThrow(/Compaction changed provider conversation source session/);
       expect(providerCall).not.toHaveBeenCalled();
       expect(readConversation(root, 'agent:planner:project').physicalRows).toEqual([]);
@@ -236,9 +239,9 @@ describe('ConversationLLMActor compaction ownership', () => {
   });
 
   it.each([
-    ['an unclassified invariant failure', () => new Error('final correction invariant sentinel'), 1],
-    ['an infrastructure provider failure', () => new ProviderTurnFailure({ failure_phase: 'provider_attempt', provider_exchanges: [], candidate: { provider: 'test', account: null, model: 'test-model' }, originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 503, message: 'infrastructure sentinel' }) }), 2],
-  ] as Array<[string, () => Error, number]>)('rethrows %s unchanged from final-obstruction correction without later effects', async (_label, failureFactory, expectedEvidenceCalls) => {
+    ['an unclassified invariant failure', 1],
+    ['an infrastructure provider failure', 2],
+  ] as const)('rethrows %s unchanged from final-obstruction correction without later effects', async (label, expectedEvidenceCalls) => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-final-correction-owner-'));
     initProjectTree(root);
     try {
@@ -251,14 +254,27 @@ describe('ConversationLLMActor compaction ownership', () => {
         preparedCompaction,
         preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }),
       };
-      const failure = failureFactory();
+      let failure!: Error;
       const serializeSummaryRequest = jest.fn(deterministicSummarySerialization);
-      const completeTurn = jest.fn(async (): Promise<ProviderTurnCompletion> => {
+      const completeTurn = jest.fn(async (request: LlmInvocationInput): Promise<ProviderTurnCompletion> => {
+        const attempt = {
+          source_input_id: request.inputId, attempt_index: 0, terminal_tool_fired: null,
+          contract_id: 'test.v1', contract_name: 'test', transport: 'generic', provider: 'test', model: 'test-model',
+          request_params: { endpoint: 'https://example.invalid', method: 'POST', stream: false, offered_tools_count: 0, temperature: 0, max_tokens: 2000 },
+          started_at: '2026-08-10T00:00:00.000Z', completed_at: '2026-08-10T00:00:01.000Z',
+        } as const;
         if (completeTurn.mock.calls.length === 1)
-          return { result: { kind: 'message', content: 'S'.repeat(11_900) }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+          return { result: { kind: 'message', content: 'S'.repeat(11_900) }, chatFinishControl: 'absent', provider_exchanges: [{ ...attempt, status: 'ok' }] };
+        failure = label === 'an unclassified invariant failure'
+          ? new Error('final correction invariant sentinel')
+          : new ProviderTurnFailure({
+              failure_phase: 'provider_attempt', candidate: { provider: 'test', account: null, model: 'test-model' },
+              provider_exchanges: [{ ...attempt, status: 'error', error: { name: 'LlmRequestError', message: 'infrastructure sentinel' } }],
+              originalFailure: new LlmRequestError({ kind: 'server_transient', provider: 'test', status: 503, message: 'infrastructure sentinel' }),
+            });
         throw failure;
       });
-      const projectProviderExchanges = jest.fn();
+      const projectProviderExchange = jest.fn();
       const foldStarted = jest.fn();
       const foldCompleted = jest.fn();
       const foldFailed = jest.fn();
@@ -267,7 +283,7 @@ describe('ConversationLLMActor compaction ownership', () => {
         strategy: 'preventive',
         conversations: { projectRoot: root },
         input: invocation,
-        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges },
+        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange },
         signal: new AbortController().signal,
         progress: { foldStarted, foldCompleted, foldFailed },
       }).catch((error: unknown) => error);
@@ -276,7 +292,7 @@ describe('ConversationLLMActor compaction ownership', () => {
       expect(rejection).not.toBeInstanceOf(CompactionSummaryConstructionError);
       expect(serializeSummaryRequest.mock.calls.filter(([request]) => request.systemPrompt.includes('6000 UTF-8 bytes'))).toHaveLength(1);
       expect(completeTurn).toHaveBeenCalledTimes(2);
-      expect(projectProviderExchanges).toHaveBeenCalledTimes(expectedEvidenceCalls);
+      expect(projectProviderExchange).toHaveBeenCalledTimes(expectedEvidenceCalls);
       expect(foldStarted).toHaveBeenCalledTimes(2);
       expect(foldCompleted).toHaveBeenCalledTimes(1);
       expect(foldFailed).toHaveBeenCalledTimes(1);
@@ -298,13 +314,8 @@ describe('ConversationLLMActor compaction ownership', () => {
         preparedCompaction,
         preparedContext: buildPreparedInvocationContext({ instructionText: 'system', terminalToolNames: [], compiledTools: [], stableBlocks: [], preparedCompaction }),
       };
-      const providerFailure = new ProviderTurnFailure({
-        failure_phase: 'provider_attempt',
-        provider_exchanges: [],
-        originalFailure: new LlmRequestError({ kind: 'provider_protocol_error', provider: 'test', status: 200, message: 'raw flag', reason: 'prompt_policy_rejection' }),
-        candidate: { provider: 'test', account: null, model: 'test-model' },
-      });
-      const blocked = new SummaryPolicyRefusalError('00000000-0000-4000-8000-000000000099', providerFailure.originalFailure);
+      const blocked = new SummaryPolicyRefusalError('00000000-0000-4000-8000-000000000099',
+        new LlmRequestError({ kind: 'provider_protocol_error', provider: 'test', status: 200, message: 'raw flag', reason: 'prompt_policy_rejection' }));
       const completeTurn = jest.fn(async () => { throw blocked; });
       const serializeSummaryRequest = jest.fn(deterministicSummarySerialization);
 
@@ -312,7 +323,7 @@ describe('ConversationLLMActor compaction ownership', () => {
         strategy: 'preventive',
         conversations: { projectRoot: root },
         input: invocation,
-        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchanges: jest.fn() },
+        summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest, completeTurn, projectProviderExchange: jest.fn() },
         signal: new AbortController().signal,
         progress: { foldStarted: jest.fn(), foldCompleted: jest.fn(), foldFailed: jest.fn() },
       }).catch((error: unknown) => error);
@@ -333,7 +344,7 @@ function input(): PreparedLlmInvocationInput {
 }
 
 function summarizer(completeTurn: SummarizerProviderPort['completeTurn']): SummarizerProviderPort {
-  return { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn, projectProviderExchanges: jest.fn() };
+  return { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate:{provider:'test',account:null,model:'test-model'},contextWindowTokens:100_000,maxOutputTokens:10_000,serializeSummaryRequest: () => { throw new Error('Unexpected summarizer request serialization in test.'); }, completeTurn, projectProviderExchange: jest.fn() };
 }
 
 function appendCompactionRound(root: string): void {

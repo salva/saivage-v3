@@ -145,6 +145,11 @@ describe('publication fatal owner boundaries', () => {
     expectFatalOwner('llm-conversation');
   });
 
+  it.each(['intermediate', 'terminal', 'summary', 'revoked'])('halts %s evidence uncertainty before any further owner action', stage => {
+    const mode = `llm-evidence-${stage}`;
+    expectFatalOwner(mode, diagnosticWithCause(mode));
+  });
+
   it('delivers actual segment rename uncertainty through compactor to LLMActor before progress clear, index, hints, provider, or settlement', () => {
     const root = mkdtempSync(join(tmpdir(), 'publication-llm-segment-')); roots.push(root);
     const marker = join(root, 'marker'); writeFileSync(marker, '');

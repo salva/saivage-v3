@@ -5,7 +5,11 @@ import {
   type ProviderTurnCompletion,
   type ProviderWait,
   type ObserveProviderWait,
+  type PublishIntermediateFailure,
+  type Candidate,
+  candidatesEqual,
 } from '../../contracts/index.js';
+import { checkProviderAttempt, currentProviderAttempt } from './provider-settlement.js';
 import {
   AdmittedProviderTurnFailure,
   LocalExactAdmissionError,
@@ -137,6 +141,7 @@ export interface LLMProviderPort {
   ): Promise<OrdinaryPrimaryRequestAdmission>;
   executeAdmittedWithRecovery(
     admission: OrdinaryAdmittedExecution,
+    publish: PublishIntermediateFailure,
     signal: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
@@ -149,6 +154,7 @@ export interface LLMProviderPort {
   ): Promise<AdmittedRecoveryPreparation>;
   resumeAdmittedExecution(
     preparation: AdmittedRecoveryPreparation,
+    publish: PublishIntermediateFailure,
     signal: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
@@ -159,14 +165,15 @@ export interface LLMProviderPort {
   executePinnedContentPolicyRequest(
     preflight: PinnedAdmittedContentPolicyRequest,
     diagnosticContext: { attemptIndex: number },
+    publish: PublishIntermediateFailure,
     signal: AbortSignal,
     observeWait?: ObserveProviderWait,
   ): Promise<ProviderTurnCompletion>;
-  projectProviderExchanges?(
+  projectProviderExchange?(
     ownerSessionId: ConversationSessionId,
     purpose: 'primary',
     sourceInputId: string,
-    attempts: ProviderExchangeAttempt[],
+    attempt: ProviderExchangeAttempt,
     context: ProviderExchangePublicationContext,
   ): void;
 }
@@ -200,6 +207,8 @@ type Disposition =
   | { kind: 'graceful_cancellation'; reason: unknown }
   | { kind: 'disposed'; reason: unknown };
 type InvocationOperation = {
+  nextAttemptIndex: number;
+  publish: PublishIntermediateFailure;
   summaryRefusal: Readonly<{ summaryInputId: string }> | null;
   providerWait: ProviderWait | null;
   observeWait: ObserveProviderWait;
@@ -719,6 +728,8 @@ export class ConversationLLMActor {
     const settlement = deferred<void>();
     observe(settlement.promise);
     const operation: InvocationOperation = {
+      nextAttemptIndex: 0,
+      publish: (attempt) => this.#publishIntermediate(operation, attempt),
       summaryRefusal: null,
       providerWait: null,
       observeWait: (wait) => {
@@ -758,7 +769,10 @@ export class ConversationLLMActor {
     this.#phase = { kind: 'invoking', operation };
     const raw = this.#invocations.runExternal(lease, (signal) => {
       this.#invocations.assertCurrent(lease);
-      return this.#runProvider(operation, signal);
+      return this.#runProvider(operation, signal).catch((error) => {
+        this.#deliverPublicationFatal(error);
+        throw error;
+      });
     });
     void this.#invocations.trackConsumer(async () => {
       try {
@@ -837,7 +851,7 @@ export class ConversationLLMActor {
       this.#invocations.assertCurrent(operation.lease!);
     if (completion.kind === 'content-policy-blocked') return completion;
     operation.completionPersistenceEntered = true;
-    return this.#persistProviderCompletion(operation.input, completion.completion);
+    return this.#persistProviderCompletion(operation, completion.completion);
   }
 
   async #admitPrimaryRequest(
@@ -1049,17 +1063,19 @@ export class ConversationLLMActor {
         return;
       }
       if (!(error instanceof ProviderTurnFailure)) throw error;
-      if (error.failure_phase === 'provider_attempt' && error.provider_exchanges.length === 0)
-        throw new Error(
-          `Provider attempt for '${operation.input.inputId}' failed without provider_exchange envelope.`,
-        );
+      const current = currentProviderAttempt(
+        operation.input.inputId,
+        operation.nextAttemptIndex,
+        error,
+        pinnedCandidate(operation.input),
+      );
       const message =
         !error.exhausted && error.originalFailure instanceof Error
           ? error.originalFailure.message
           : error.message;
       operation.completionPersistenceEntered = true;
       const appended = appendLlmTurnError(this.conversations, operation.input, message);
-      this.#projectProviderExchanges(operation.input, error.provider_exchanges, {
+      this.#projectProviderExchange(operation, current, {
         assistantOutputIds: [],
         terminalConversationOutputId: appended.id,
       });
@@ -1346,6 +1362,7 @@ export class ConversationLLMActor {
         kind: 'completion',
         completion: await this.provider.executeAdmittedWithRecovery(
           admission,
+          operation.publish,
           signal,
           operation.observeWait,
         ),
@@ -1354,7 +1371,7 @@ export class ConversationLLMActor {
       this.#deliverPublicationFatal(error);
       if (error instanceof AdmittedProviderTurnFailure)
         return this.#recoverAuthoritativeContext(operation, input, signal, error);
-      if (isAuthoritativeContentPolicyFailure(error))
+      if (!signal.aborted && isAuthoritativeContentPolicyFailure(error))
         return this.#recoverContentPolicyRefusal(operation, input, signal, error);
       throw error;
     }
@@ -1379,34 +1396,34 @@ export class ConversationLLMActor {
       throw new Error(
         `Admitted provider turn failure for '${input.inputId}' does not carry authoritative input-context exhaustion.`,
       );
-    const firstAttempts = strictFailureAttempts('Context', firstFailure, input.inputId);
-    signal.throwIfAborted();
+    const { suspension } = handoff;
+    const failed = suspension.records.find((record) => record.state.kind === 'context_failed');
+    if (
+      suspension.nextAttemptIndex !== operation.nextAttemptIndex + 1 ||
+      suspension.bindings.inputId !== input.inputId ||
+      failed?.state.kind !== 'context_failed' ||
+      failed.state.failure !== firstFailure ||
+      !firstFailure.candidate ||
+      !candidatesEqual(firstFailure.candidate, suspension.contextFailedIdentity) ||
+      !candidatesEqual(firstFailure.candidate, failed.identity)
+    )
+      throw new Error(`Context recovery for '${input.inputId}' received an inconsistent handoff.`);
+    const current = requiredFailureAttempt(operation, firstFailure);
+    if (signal.aborted) throw firstFailure;
     if (!input.preparedCompaction)
       throw new Error(`Context recovery for '${input.inputId}' requires prepared compaction.`);
+    operation.publish(current);
     let compaction: CompactionResult;
     try {
       compaction = await this.#compact(operation, 'authoritative_context_recovery', input, signal);
     } catch (error) {
       this.#deliverPublicationFatal(error);
       if (signal.aborted && error === signal.reason) throw error;
-      if (error instanceof SummaryPolicyRefusalError) {
-        this.#projectProviderExchanges(input, firstAttempts, {
-          assistantOutputIds: [],
-          terminalConversationOutputId: null,
-        });
-        throw error;
-      }
-      if (error instanceof ProviderTurnFailure) {
-        this.#projectProviderExchanges(input, firstAttempts, {
-          assistantOutputIds: [],
-          terminalConversationOutputId: null,
-        });
+      if (error instanceof ProviderTurnFailure)
         throw new LastChanceSummaryProviderUnavailableError(error);
-      }
       if (error instanceof CompactionSummaryConstructionError)
         throw normalContextFailure(
           `Provider input context exhausted; last-chance ${error.message} No provider retry was attempted.`,
-          firstAttempts,
           firstFailure.originalFailure,
           error,
         );
@@ -1417,7 +1434,6 @@ export class ConversationLLMActor {
     if (compaction.kind === 'no_smaller_projection')
       throw normalContextFailure(
         'Provider input context exhausted; last-chance compaction found no strictly smaller safe provider projection, so no provider retry was attempted.',
-        firstAttempts,
         firstFailure.originalFailure,
       );
     if (
@@ -1444,9 +1460,12 @@ export class ConversationLLMActor {
       this.#deliverPublicationFatal(error);
       throw error;
     }
+    if (preparation.nextAttemptIndex !== operation.nextAttemptIndex)
+      throw new Error(`Context recovery for '${input.inputId}' changed the next attempt index.`);
     try {
       const completion = await this.provider.resumeAdmittedExecution(
         preparation,
+        operation.publish,
         signal,
         operation.observeWait,
       );
@@ -1461,7 +1480,7 @@ export class ConversationLLMActor {
     }
   }
 
-  async #recoverContentPolicyRefusal(
+  #recoverContentPolicyRefusal(
     operation: InvocationOperation,
     input: CanonicalLlmInvocationInput,
     signal: AbortSignal,
@@ -1484,11 +1503,11 @@ export class ConversationLLMActor {
       throw new Error(
         `Content-policy failure for '${input.inputId}' is missing its refusing candidate.`,
       );
-    const firstAttempts = strictFailureAttempts('Content-policy', firstFailure, input.inputId);
-    signal.throwIfAborted();
+    operation.publish(requiredFailureAttempt(operation, firstFailure));
     appendConversationBatch(this.conversations, [
       buildContentPolicyRetryMessage(input.sessionId, input.inputId),
     ]);
+    signal.throwIfAborted();
     const retryInput: CanonicalLlmInvocationInput = {
       ...input,
       providerConversation: providerConversationProjection(
@@ -1498,17 +1517,29 @@ export class ConversationLLMActor {
       routePass: { kind: 'pinned-content-policy-retry', candidate: firstFailure.candidate },
     };
     operation.input = retryInput;
+    return this.#executePolicyRetry(operation, retryInput, firstFailure.candidate, signal);
+  }
+
+  async #executePolicyRetry(
+    operation: InvocationOperation,
+    retryInput: CanonicalLlmInvocationInput,
+    candidate: Candidate,
+    signal: AbortSignal,
+  ): Promise<
+    | { kind: 'completion'; completion: ProviderTurnCompletion }
+    | Extract<PersistedProviderCompletion, { kind: 'content-policy-blocked' }>
+  > {
     let preflight: PinnedContentPolicyPreflight;
     try {
       preflight = await this.provider.preflightPinnedContentPolicyRequest(retryInput, signal);
     } catch (error) {
       this.#deliverPublicationFatal(error);
-      signal.throwIfAborted();
+      if (signal.aborted && error === signal.reason) throw error;
       throw new ProviderTurnFailure({
         failure_phase: 'provider_attempt',
-        provider_exchanges: firstAttempts,
+        provider_exchanges: [],
         originalFailure: error,
-        candidate: firstFailure.candidate,
+        candidate,
       });
     }
     signal.throwIfAborted();
@@ -1516,79 +1547,67 @@ export class ConversationLLMActor {
     if (preflight.kind === 'rejected') {
       throw new ProviderTurnFailure({
         failure_phase: 'provider_attempt',
-        provider_exchanges: firstAttempts,
-        originalFailure: firstFailure.originalFailure,
-        message: `Pinned content-policy retry for '${input.inputId}' was rejected before transport: ${pinnedPreflightRejection(preflight)}.`,
-        candidate: firstFailure.candidate,
+        provider_exchanges: [],
+        originalFailure: new Error(
+          `Pinned content-policy retry for '${retryInput.inputId}' was rejected before transport: ${pinnedPreflightRejection(preflight)}.`,
+        ),
+        candidate,
       });
     }
+    if (preflight.inputId !== retryInput.inputId || !candidatesEqual(preflight.candidate, candidate))
+      throw new Error('Pinned content-policy preflight changed the input or refusing candidate.');
     try {
       const completion = await this.provider.executePinnedContentPolicyRequest(
         preflight,
-        { attemptIndex: firstAttempts.length },
+        { attemptIndex: operation.nextAttemptIndex },
+        operation.publish,
         signal,
         operation.observeWait,
       );
-      return {
-        kind: 'completion',
-        completion: {
-          ...completion,
-          provider_exchanges: combineProviderAttempts(
-            input.inputId,
-            firstAttempts,
-            completion.provider_exchanges,
-          ),
-        },
-      };
+      return { kind: 'completion', completion };
     } catch (error) {
       this.#deliverPublicationFatal(error);
-      if (!(error instanceof ProviderTurnFailure)) throw error;
-      const combined = combineProviderAttempts(
-        input.inputId,
-        firstAttempts,
-        error.provider_exchanges,
-      );
-      if (!isAuthoritativeContentPolicyFailure(error)) {
-        throw new ProviderTurnFailure({
-          failure_phase: combined.length > 0 ? 'provider_attempt' : error.failure_phase,
-          provider_exchanges: combined,
-          originalFailure: error.originalFailure,
-          message: error.message,
-          candidate: error.candidate,
-        });
-      }
-      strictFailureAttempts('Content-policy', error, input.inputId);
-      if (!error.candidate || !sameCandidate(error.candidate, firstFailure.candidate))
+      if (signal.aborted || !isAuthoritativeContentPolicyFailure(error)) throw error;
+      this.#invocations.assertCurrent(operation.lease!);
+      if (!error.candidate || !candidatesEqual(error.candidate, candidate))
         throw new Error(
-          `Pinned content-policy retry for '${input.inputId}' did not preserve the refusing candidate.`,
+          `Pinned content-policy retry for '${retryInput.inputId}' did not preserve the refusing candidate.`,
         );
+      const current = requiredFailureAttempt(operation, error);
       operation.completionPersistenceEntered = true;
       const marker = buildContentPolicyRefusalMessage({
-        sessionId: input.sessionId,
-        sourceInputId: input.inputId,
-        candidate: firstFailure.candidate,
+        sessionId: retryInput.sessionId,
+        sourceInputId: retryInput.inputId,
+        candidate,
         providerResponse: error.originalFailure.failure.providerResponse,
       });
       appendConversationBatch(this.conversations, [marker]);
-      this.#projectProviderExchanges(input, combined, {
+      this.#projectProviderExchange(operation, current, {
         assistantOutputIds: [],
         terminalConversationOutputId: marker.id,
       });
       const result: ContentPolicyRefusalBlockedResult = {
         kind: 'content-policy-refusal',
         summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
-        session_id: input.sessionId,
+        session_id: retryInput.sessionId,
         marker_id: marker.id,
-        evidence_url: contentPolicyEvidenceUrl(input.sessionId, marker.id),
+        evidence_url: contentPolicyEvidenceUrl(retryInput.sessionId, marker.id),
       };
       return { kind: 'content-policy-blocked', input: retryInput, result, toolCallArguments: null };
     }
   }
 
   #persistProviderCompletion(
-    input: CanonicalLlmInvocationInput,
+    operation: InvocationOperation,
     completion: ProviderTurnCompletion,
   ): PersistedProviderCompletion {
+    const { input, nextAttemptIndex } = operation;
+    const current = currentProviderAttempt(
+      input.inputId,
+      nextAttemptIndex,
+      completion,
+      pinnedCandidate(input),
+    );
     const result = completion.result;
     if (result.kind === 'message') {
       const appended = appendLlmTurnMessageBatch(
@@ -1597,7 +1616,7 @@ export class ConversationLLMActor {
         result.content,
         completion.provider_private_context,
       );
-      this.#projectProviderExchanges(input, completion.provider_exchanges, {
+      this.#projectProviderExchange(operation, current, {
         assistantOutputIds: [appended.id],
         terminalConversationOutputId: null,
       });
@@ -1606,7 +1625,7 @@ export class ConversationLLMActor {
     if (result.tool_calls.length !== 1) {
       const error = `Provider returned ${result.tool_calls.length} tool calls; exactly one supported tool call is required.`;
       const appended = appendLlmTurnError(this.conversations, input, error);
-      this.#projectProviderExchanges(input, completion.provider_exchanges, {
+      this.#projectProviderExchange(operation, current, {
         assistantOutputIds: [appended.id],
         terminalConversationOutputId: null,
       });
@@ -1621,7 +1640,7 @@ export class ConversationLLMActor {
       resultPolicy,
       completion.provider_private_context,
     );
-    this.#projectProviderExchanges(input, completion.provider_exchanges, {
+    this.#projectProviderExchange(operation, current, {
       assistantOutputIds: [appended.id],
       terminalConversationOutputId: null,
     });
@@ -1633,23 +1652,65 @@ export class ConversationLLMActor {
       resultPolicy,
     };
   }
-  #projectProviderExchanges(
-    input: CanonicalLlmInvocationInput,
-    attempts: ProviderExchangeAttempt[],
+  #assertEvidenceOwner(operation: InvocationOperation): AbortSignal {
+    if (
+      this.#phase.kind !== 'invoking' ||
+      this.#phase.operation !== operation ||
+      !operation.lease ||
+      operation.completionPersistenceEntered
+    )
+      throw new Error('Provider evidence lost invocation ownership.');
+    const signal = this.#invocations.signal(operation.lease);
+    if (operation.disposition.kind !== 'graceful_cancellation') signal.throwIfAborted();
+    return signal;
+  }
+
+  #publishIntermediate(
+    operation: InvocationOperation,
+    attempt: Parameters<PublishIntermediateFailure>[0],
+  ): void {
+    this.#assertEvidenceOwner(operation);
+    checkProviderAttempt(
+      operation.input.inputId,
+      operation.nextAttemptIndex,
+      attempt,
+      'error',
+      pinnedCandidate(operation.input),
+    );
+    try {
+      this.#projectProviderExchange(operation, attempt, {
+        assistantOutputIds: [],
+        terminalConversationOutputId: null,
+      });
+    } catch (error) {
+      if (error instanceof PublicationOutcomeUnknownError) {
+        this.#fatalPort.publicationOutcomeUnknown(error);
+        throw error;
+      }
+      throw new Error('Failed to publish intermediate provider evidence.', { cause: error });
+    }
+    this.#assertEvidenceOwner(operation).throwIfAborted();
+  }
+
+  #projectProviderExchange(
+    operation: InvocationOperation,
+    attempt: ProviderExchangeAttempt | undefined,
     context: ProviderExchangePublicationContext,
   ): void {
-    if (attempts.length === 0) return;
-    if (!this.provider.projectProviderExchanges)
+    if (!attempt) return;
+    const { input } = operation;
+    if (!this.provider.projectProviderExchange)
       throw new Error(
         `Provider for '${input.inputId}' returned provider exchanges without a projection capability.`,
       );
-    this.provider.projectProviderExchanges(
+    this.provider.projectProviderExchange(
       input.sessionId,
       'primary',
       input.inputId,
-      attempts,
+      attempt,
       context,
     );
+    operation.nextAttemptIndex++;
   }
   async #compact(
     operation: InvocationOperation,
@@ -1681,6 +1742,7 @@ export class ConversationLLMActor {
       this.#phase.operation === operation &&
       operation.lease !== null;
     try {
+      signal.throwIfAborted();
       const result = await this.compactor.compact({
         strategy,
         summaryRefusal: operation.summaryRefusal,
@@ -1689,6 +1751,11 @@ export class ConversationLLMActor {
         summarizerProvider: this.summarizerProvider,
         signal,
         observeWait: operation.observeWait,
+        assertEvidenceOwner: () => {
+          if (this.#compactionOwner !== operation)
+            throw new Error('Summary evidence lost compaction ownership.');
+          this.#assertEvidenceOwner(operation);
+        },
         progress: {
           foldStarted: () => {
             if (!current()) return;
@@ -1798,6 +1865,8 @@ function isAuthoritativeContentPolicyFailure(
 ): error is AuthoritativeContentPolicyFailure {
   return (
     error instanceof ProviderTurnFailure &&
+    error.failure_phase === 'provider_attempt' &&
+    error.provider_exchanges[0]?.status === 'error' &&
     error.originalFailure instanceof LlmRequestError &&
     error.originalFailure.failure.kind === 'content_policy'
   );
@@ -1810,45 +1879,24 @@ function pinnedPreflightRejection(
     return `candidate_ineligible(${verdict.reason.kind}${verdict.reason.kind === 'capability_mismatch' ? `: ${verdict.reason.reasons.join(', ')}` : ''}) for ${preflight.candidate.provider}/${preflight.candidate.account ?? '_implicit'}/${preflight.candidate.model}`;
   return `projection_too_large(estimated_input_tokens=${verdict.estimatedInputTokens}, requested_completion_tokens=${verdict.requestedCompletionTokens}, usable_input_tokens=${verdict.usableInputTokens}, context_window_tokens=${verdict.contextWindowTokens}) for ${preflight.candidate.provider}/${preflight.candidate.account ?? '_implicit'}/${preflight.candidate.model}`;
 }
-function strictFailureAttempts(
-  label: 'Context' | 'Content-policy',
+function requiredFailureAttempt(
+  operation: InvocationOperation,
   error: ProviderTurnFailure,
-  inputId: string,
-): ProviderExchangeAttempt[] {
-  if (error.failure_phase !== 'provider_attempt' || error.provider_exchanges.length === 0)
-    throw new Error(`${label} failure for '${inputId}' carried no provider exchange.`);
-  return error.provider_exchanges.map((attempt, index) => {
-    if (
-      attempt.status !== 'error' ||
-      attempt.terminal_tool_fired !== null ||
-      attempt.source_input_id !== inputId ||
-      attempt.attempt_index !== index
-    )
-      throw new Error(
-        `${label} failure for '${inputId}' carried contradictory provider-exchange metadata.`,
-      );
-    return attempt;
-  });
-}
-function sameCandidate(
-  left: import('../../contracts/provider-candidate.js').Candidate,
-  right: import('../../contracts/provider-candidate.js').Candidate,
-): boolean {
-  return (
-    left.provider === right.provider && left.account === right.account && left.model === right.model
+): Parameters<PublishIntermediateFailure>[0] {
+  const attempt = currentProviderAttempt(
+    operation.input.inputId,
+    operation.nextAttemptIndex,
+    error,
   );
+  if (attempt?.status !== 'error')
+    throw new Error(`Provider recovery for '${operation.input.inputId}' requires a current error.`);
+  return attempt;
 }
-function combineProviderAttempts(
-  inputId: string,
-  ...passes: ProviderExchangeAttempt[][]
-): ProviderExchangeAttempt[] {
-  return passes
-    .flat()
-    .map((attempt, attempt_index) => ({ ...attempt, source_input_id: inputId, attempt_index }));
+function pinnedCandidate(input: LlmInvocationInput): Candidate | undefined {
+  return input.routePass.kind === 'pinned-content-policy-retry' ? input.routePass.candidate : undefined;
 }
 function normalContextFailure(
   message: string,
-  attempts: ProviderExchangeAttempt[],
   classifiedFailure: LlmRequestError,
   cause?: unknown,
 ): ProviderTurnFailure {
@@ -1856,7 +1904,7 @@ function normalContextFailure(
   if (cause !== undefined) originalFailure.cause = cause;
   return new ProviderTurnFailure({
     failure_phase: 'provider_attempt',
-    provider_exchanges: attempts,
+    provider_exchanges: [],
     originalFailure,
     candidate: null,
   });

@@ -16,14 +16,13 @@ import type {
   LlmCompleteOptions,
   LlmModelParams,
 } from './provider-request.js';
-import type { ProviderTurnFailure } from './provider-turn.js';
+import { ProviderTurnFailure } from './provider-turn.js';
 import {
   LLM_OUTAGE_CAUSES,
   LlmRequestError,
   llmOutageCause,
   type LlmOutageCause,
 } from './llm-failure.js';
-import type { ProviderExchangeAttempt } from './provider-exchange.js';
 import type { InvocationRoutePass } from './prepared-invocation.js';
 import { utf8SafeSlice } from '../utils/index.js';
 import { usableInputTokens, requestExceedsSizeLimits } from './context-budget.js';
@@ -248,7 +247,7 @@ export type SuspendedAdmittedExecution = Readonly<{
   authority: OrdinaryAdmittedExecutionAuthority;
   records: readonly Readonly<AdmittedCandidateExecutionRecord>[];
   contextFailedIdentity: CandidateIdentity;
-  settledProviderAttempts: readonly ProviderExchangeAttempt[];
+  nextAttemptIndex: number;
   deadlineMs: number;
   bindings: AdmittedExecutionBindings;
 }>;
@@ -260,7 +259,7 @@ export type AdmittedRecoveryPreparation = Readonly<{
   records: readonly Readonly<AdmittedCandidateExecutionRecord>[];
   plans: readonly { routeIndex: number; plan: CandidateRequestPlan }[];
   mandatoryFirstIdentity: CandidateIdentity;
-  settledProviderAttempts: readonly ProviderExchangeAttempt[];
+  nextAttemptIndex: number;
   deadlineMs: number;
   execution: OrdinaryAdmittedExecutionInputs;
 }>;
@@ -541,20 +540,45 @@ export function verifySuspendedAdmittedExecution(suspension: SuspendedAdmittedEx
       'Suspended admitted execution context-failed identity does not match its record.',
     );
   const failure = contextFailedRecord.state.failure;
-  if (failure.failure_phase !== 'provider_attempt' || !(failure.originalFailure instanceof Error))
+  const { nextAttemptIndex, records } = suspension;
+  const total = records.reduce((sum, record) => sum + record.state.attempts, 0);
+  const outages = records.reduce(
+    (sum, record) => sum + record.state.attempts - record.state.finiteFailures,
+    0,
+  );
+  if (
+    !Number.isSafeInteger(total) ||
+    !Number.isSafeInteger(nextAttemptIndex) ||
+    nextAttemptIndex <= outages ||
+    nextAttemptIndex > total ||
+    contextFailedRecord.state.finiteFailures < 1
+  )
+    throw new AdmittedRecoveryIntegrityError(
+      'Suspended admitted execution carries an invalid next attempt index.',
+    );
+  if (
+    !(failure instanceof ProviderTurnFailure) ||
+    failure.failure_phase !== 'provider_attempt' ||
+    !(failure.originalFailure instanceof LlmRequestError) ||
+    failure.originalFailure.failure.kind !== 'input_context_exhausted' ||
+    !failure.candidate ||
+    !candidatesEqual(failure.candidate, contextFailedRecord.identity)
+  )
     throw new AdmittedRecoveryIntegrityError(
       'Suspended admitted execution context-failed record carries no authoritative provider failure.',
     );
-  for (const [index, attempt] of suspension.settledProviderAttempts.entries()) {
-    if (attempt.source_input_id !== suspension.bindings.inputId)
-      throw new AdmittedRecoveryIntegrityError(
-        `Suspended settled provider attempt ${index} is not indexed under input '${suspension.bindings.inputId}'.`,
-      );
-    if (attempt.attempt_index !== index)
-      throw new AdmittedRecoveryIntegrityError(
-        `Suspended settled provider attempt ${index} carries attempt_index ${attempt.attempt_index}.`,
-      );
-  }
+  const [attempt] = failure.provider_exchanges;
+  if (
+    failure.provider_exchanges.length !== 1 ||
+    attempt?.status !== 'error' ||
+    attempt.terminal_tool_fired !== null ||
+    attempt.source_input_id !== suspension.bindings.inputId ||
+    attempt.attempt_index !== nextAttemptIndex - 1 ||
+    !candidatesEqual({ ...attempt, account: attempt.account ?? null }, contextFailedRecord.identity)
+  )
+    throw new AdmittedRecoveryIntegrityError(
+      'Suspended admitted execution carries an inconsistent context failure settlement.',
+    );
   if (!Number.isFinite(suspension.deadlineMs) || suspension.deadlineMs <= 0)
     throw new AdmittedRecoveryIntegrityError(
       'Suspended admitted execution carries an invalid unavailability deadline.',

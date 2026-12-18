@@ -25,6 +25,9 @@ export type ProviderWait = Readonly<{
 }>;
 
 export type ObserveProviderWait = (wait: ProviderWait | null) => void;
+export type PublishIntermediateFailure = (
+  attempt: Extract<ProviderExchangeAttempt, { status: 'error' }> & { attempt_index: number },
+) => void;
 
 interface ToolFunctionDefinition {
   name: string;
@@ -71,21 +74,21 @@ export type ChatFinishControl =
 
 export interface ProviderTurnCompletion {
   result: LlmCompleteResult;
-  provider_exchanges: ProviderExchangeAttempt[];
+  provider_exchanges: [] | [ProviderExchangeAttempt];
   chatFinishControl: ChatFinishControl;
   provider_private_context?: ProviderPrivateContext;
 }
 
 export class ProviderTurnFailure extends Error {
   readonly failure_phase: 'pre_provider' | 'provider_attempt';
-  readonly provider_exchanges: ProviderExchangeAttempt[];
+  readonly provider_exchanges: [] | [ProviderExchangeAttempt];
   readonly originalFailure: unknown;
   readonly candidate: Candidate | null;
   readonly exhausted: boolean;
 
   constructor(args: {
     failure_phase: 'pre_provider' | 'provider_attempt';
-    provider_exchanges: ProviderExchangeAttempt[];
+    provider_exchanges: [] | [ProviderExchangeAttempt];
     originalFailure: unknown;
     message?: string;
     exhausted?: boolean;

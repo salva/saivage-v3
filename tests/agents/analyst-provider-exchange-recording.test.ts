@@ -1,6 +1,12 @@
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import Fastify from 'fastify';
+import { agentOperatorApiContracts } from '../../src/contracts/operator-api-agents.js';
+import { providerExchangeFile } from '../../src/persistence/layout.js';
+import { AuthPolicy } from '../../src/server/auth-policy.js';
+import { ContractRuntime } from '../../src/server/contract-runtime.js';
+import { buildAgentOperatorContractHandlers } from '../../src/server/routes/operator-agent-handlers.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WebSocket } from 'ws';
@@ -63,9 +69,7 @@ function fakeSocket(): WebSocket {
 }
 
 describe('production-composed Analyst provider-exchange recording', () => {
-  it('records a successful invalid-tool-count continuation against its assistant model issue', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-07-26T12:00:00.000Z'));
+  it.each(['recover', 'cancel', 'expire', 'exhaust'] as const)('publishes while asleep and preserves exact terminal joins: %s', async mode => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-provider-exchange-recording-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -74,6 +78,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
     const live = new LiveSyncSocket();
     live.add(socket);
     const hub = new SyncHub(live, 10);
+    const http = Fastify({ logger: false });
 
     try {
       createEventLog(projectRoot).appendEvent({
@@ -111,6 +116,19 @@ describe('production-composed Analyst provider-exchange recording', () => {
         registry,
         config.compaction.context_utilization_fraction, { internalAnalystEnabled: true },
       );
+      const handlers = buildAgentOperatorContractHandlers({ projectRoot, workflows, captureExecutingLlmSnapshots: () => new Map() });
+      new ContractRuntime({
+        authPolicy: new AuthPolicy({ apiToken: 'fixture-token' }),
+        eventLogger: createEventLog(projectRoot), fatalPort: testApplicationFatalPort,
+      }).mount(http, { 'agents.llmExchange': agentOperatorApiContracts['agents.llmExchange'] },
+        { 'agents.llmExchange': handlers['agents.llmExchange']! });
+      await http.ready();
+
+      // Keep Fastify's lifecycle and injection queues independent of the provider retry clock.
+      jest.useFakeTimers({
+        now: new Date('2026-07-26T12:00:00.000Z'),
+        doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate'],
+      });
       const processRegistry = new ManagedProcessGroupRegistry();
       const runtimeProcessRootScope = processRegistry.createContainerScope(processRegistry.rootScope, 'runtime');
       const analystProcessRootScope = processRegistry.createContainerScope(processRegistry.rootScope, 'analyst');
@@ -149,16 +167,85 @@ describe('production-composed Analyst provider-exchange recording', () => {
       }));
       jest.mocked(socket.send).mockClear();
 
-      const fetch = jest.spyOn(globalThis, 'fetch')
+      const url = `/api/agents/${encodeURIComponent(app.analystSessionId)}/llm-exchange`;
+      const latest = async () => {
+        const denied = await http.inject({ method: 'GET', url });
+        expect(denied.statusCode).toBe(401);
+        const allowed = await http.inject({ method: 'GET', url, headers: { authorization: 'Bearer fixture-token' } });
+        expect(allowed.statusCode).toBe(200);
+        expect(allowed.body).not.toMatch(/must-not-escape|synthetic-test-key/);
+        return allowed.json().exchange;
+      };
+      const refresh = JSON.stringify({ t: 'invalidate', resource: 'llm-exchange', id: app.analystSessionId });
+      const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected extra request'));
+      const unavailable = () => new Response('synthetic-test-key', { status: 408 });
+      if (mode === 'exhaust') fetch.mockImplementation(async () => unavailable());
+      else fetch
+        .mockResolvedValueOnce(mode === 'expire'
+          ? new Response('{}', { status: 429, headers: { 'retry-after': '20000' } })
+          : unavailable())
         .mockResolvedValueOnce(toolCalls({ id: 'list-project', name: 'list_cards' }))
         .mockResolvedValueOnce(toolCalls(
           { id: 'unsupported-second-a', name: 'list_cards' },
           { id: 'unsupported-second-b', name: 'list_cards' },
         ));
 
-      const response = await app.analystRuntime.submit({ userContent: 'List the project cards.' });
+      const pending = app.analystRuntime.submit({ userContent: 'List the project cards.' });
+      await jest.advanceTimersByTimeAsync(10);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(app.analystRuntime.executingLlmSnapshot()?.providerWait).toBeTruthy();
+      const path = providerExchangeFile(projectRoot, app.analystSessionId);
+      const prefix = readFileSync(path);
+      const initial = readProviderExchangeEntries(projectRoot, app.analystSessionId);
+      expect(initial).toHaveLength(1);
+      const source = initial[0]!.data.source_input_id;
+      const unlinked = { source_input_id: source, attempt_index: 0, status: 'error', terminal_conversation_output_id: null };
+      expect(initial[0]!.data.payload).toMatchObject(unlinked);
+      expect(socket.send).toHaveBeenCalledWith(refresh);
+      expect(await latest()).toMatchObject(unlinked);
+      jest.mocked(socket.send).mockClear();
+      const before = readConversation(projectRoot, app.analystSessionId).physicalRows;
+      expect(before.filter(row => row.role === 'user')).toHaveLength(1);
+      expect(before.some(row => row.kind === 'model_issue')).toBe(false);
+      if (mode === 'cancel' || mode === 'expire') {
+        if (mode === 'cancel') {
+          app.analystRuntime.closeAdmission();
+          await expect(pending).rejects.toThrow('Application stopping.');
+        } else {
+          await jest.advanceTimersByTimeAsync(7_200_000);
+          await pending;
+          expect(readConversation(projectRoot, app.analystSessionId).physicalRows.filter(row => row.kind === 'model_issue')).toHaveLength(1);
+        }
+        await jest.advanceTimersByTimeAsync(10);
+        expect(readFileSync(path)).toEqual(prefix);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(socket.send).not.toHaveBeenCalledWith(refresh);
+        expect(await latest()).toMatchObject(unlinked);
+        return;
+      }
+      if (mode === 'exhaust') {
+        await jest.advanceTimersByTimeAsync(120_000);
+        expect(readConversation(projectRoot, app.analystSessionId).physicalRows).toEqual(before);
+        expect(readProviderExchangeEntries(projectRoot, app.analystSessionId)).toHaveLength(3);
+        jest.mocked(socket.send).mockClear();
+        await jest.advanceTimersByTimeAsync(60_010);
+        await pending;
+        const issues = readConversation(projectRoot, app.analystSessionId).physicalRows.filter(row => row.kind === 'model_issue');
+        expect(issues).toHaveLength(1);
+        const expected = [0, 1, 2, 3].map(attempt_index => ({
+          ...unlinked, attempt_index, terminal_conversation_output_id: attempt_index === 3 ? issues[0]!.id : null,
+        }));
+        expect(readProviderExchangeEntries(projectRoot, app.analystSessionId).map(row => row.data.payload)).toMatchObject(expected);
+        expect(fetch).toHaveBeenCalledTimes(4);
+        expect(socket.send).toHaveBeenCalledWith(refresh);
+        expect(await latest()).toMatchObject(expected[3]!);
+        return;
+      }
+      await jest.advanceTimersByTimeAsync(59_990);
+      const response = await pending;
 
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch.mock.calls[0]![1]!.body).toEqual(fetch.mock.calls[1]![1]!.body);
       expect(response.toolInvocations).toMatchObject([
         {
           tool: 'list_cards',
@@ -191,19 +278,22 @@ describe('production-composed Analyst provider-exchange recording', () => {
 
       const appLog = readAppLogEntries(projectRoot);
       expect(appLog).toContainEqual(expect.objectContaining({ type: 'event', data: expect.objectContaining({ id: 'seed-current-app-log-event' }) }));
-      const exchanges = readProviderExchangeEntries(projectRoot, app.analystSessionId);
+      expect(readFileSync(path).subarray(0, prefix.length)).toEqual(prefix);
+      const exchanges = readProviderExchangeEntries(projectRoot, app.analystSessionId).slice(1);
       expect(exchanges).toHaveLength(2);
       for (const exchange of exchanges) expect(exchange.data.payload).toMatchObject({ token_usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110, cached_input_tokens: 40, reasoning_output_tokens: 5 } });
       expect(JSON.stringify(exchanges)).not.toContain('must-not-escape');
       const toolCallRow = rows[firstToolCall]!;
       const issueRow = rows[continuationIssue]!;
       expect(exchanges[0]!.data.payload).toMatchObject({
+        attempt_index: 1,
         status: 'ok',
         source_input_id: toolCallRow.id.slice(0, toolCallRow.id.indexOf(':tool-call:')),
         assistant_output_ids: [toolCallRow.id],
       });
       expect(exchanges[0]!.data.payload).not.toHaveProperty('terminal_conversation_output_id');
       expect(exchanges[1]!.data.payload).toMatchObject({
+        attempt_index: 0,
         status: 'ok',
         source_input_id: issueRow.id.slice(0, -':error'.length),
         assistant_output_ids: [issueRow.id],
@@ -214,12 +304,11 @@ describe('production-composed Analyst provider-exchange recording', () => {
       jest.advanceTimersByTime(10);
       const frames = jest.mocked(socket.send).mock.calls.map(([payload]) => JSON.parse(payload as string) as LiveSyncInvalidateFrame);
       expect(frames).toContainEqual({ t: 'invalidate', resource: 'llm-exchange', id: app.analystSessionId });
+      expect(await latest()).toMatchObject({ status: 'ok', source_input_id: source, attempt_index: 1 });
     } finally {
-      jest.advanceTimersByTime(10);
       hub.dispose();
       jest.useRealTimers();
-      rmSync(projectRoot, { recursive: true, force: true });
-      roots.splice(roots.indexOf(projectRoot), 1);
+      await http.close();
     }
   });
 });

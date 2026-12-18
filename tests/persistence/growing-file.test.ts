@@ -125,6 +125,19 @@ describe('exact growing-file boundaries', () => {
     const before = readFileSync(path); expect(() => admitGrowingFileTail(path, row, validate)).toThrow(/malformed/); expect(readFileSync(path)).toEqual(before);
   });
 
+  it('reads a large first envelope to byte zero and refuses empty or owner-invalid complete tails', () => {
+    const path = target();
+    const text = 'λ'.repeat(100_000);
+    writeFileSync(path, serializeGrowingEnvelope([text]));
+    admitGrowingFileTail(path, z.literal(text), () => { throw new Error('unexpected full validation'); });
+    for (const content of [Buffer.alloc(0), Buffer.from('\n'), Buffer.concat([bytes(), Buffer.from('\n')]),
+      Buffer.concat([bytes(), serializeGrowingEnvelope([{ value: 'wrong' }])])]) {
+      writeFileSync(path, content);
+      expect(() => admitGrowingFileTail(path, row, () => {})).toThrow(/empty|malformed/);
+      expect(readFileSync(path)).toEqual(content);
+    }
+  });
+
   it('reads and appends exact paths without symlink proofs, but refuses first publication over any existing target', () => {
     const path = target(); const referent = join(path, '..', 'referent'); writeFileSync(referent, bytes(1)); symlinkSync(referent, path);
     expect(read(path)).toEqual([{ value: 1 }]); appendRequiredEnvelope(path, bytes()); expect(read(referent)).toHaveLength(2);

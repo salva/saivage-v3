@@ -172,8 +172,9 @@ inside the isolated deployment. It separates these decisions:
 2. **Configure** providers, all required model routes and the fixed summarizer.
    Bundled templates ship no provider. Use the [configuration tasks](docs/guides/configuration.md)
    and [exact field lookup](docs/reference/configuration.md); keep credentials private.
-   During a temporary outage, an admitted request can retry indefinitely and
-   incur repeated charges. [Check the provider wait](docs/runbook/diagnosis.md#provider-unavailable-or-overloaded)
+   During a temporary outage, an admitted request can retry indefinitely,
+   incur repeated charges and keep adding attempt evidence to disk.
+   [Check the provider wait](docs/runbook/diagnosis.md#provider-unavailable-or-overloaded)
    before submitting more work.
 3. **Start and inspect** readiness and the stopped project before authorizing work.
    Pin the [exact target and YAML](docs/guides/getting-started.md#start-and-check-readiness),

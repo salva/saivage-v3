@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { CardsReadModelService } from '../../src/application/read-models/cards-read-model.js';
 import { CardService, TEST_WORKFLOWS, testAutonomousCompaction } from '../helpers/classic-project.js';
-import { ProviderTurnFailure, type ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { ProviderTurnFailure, type ProviderTurnCompletion, type PublishIntermediateFailure, type ObserveProviderWait } from '../../src/contracts/index.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
@@ -112,10 +112,12 @@ function runtime(
 }
 
 function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
+  if (input.routePass.kind !== 'ordinary') throw new Error('Expected ordinary child request');
+  const candidate = input.routePass.candidateChain[0]!;
   const message = 'LLM authentication failed permanently';
   const originalFailure = new LlmRequestError({
     kind: 'auth_permanent',
-    provider: 'test-provider',
+    provider: candidate.provider,
     status: 401,
     message,
   });
@@ -123,8 +125,9 @@ function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
     contract_id: 'test-contract',
     contract_name: 'test contract',
     transport: 'generic',
-    provider: 'test-provider',
-    model: 'test-model',
+    provider: candidate.provider,
+    model: candidate.model,
+    account: candidate.account ?? undefined,
     source_input_id: input.inputId,
     attempt_index: 0,
     request_params: {
@@ -146,7 +149,7 @@ function permanentFailure(input: LlmInvocationInput): ProviderTurnFailure {
     failure_phase: 'provider_attempt',
     provider_exchanges: [exchange],
     originalFailure,
-    candidate: null,
+    candidate,
   });
 }
 describe('failed child activation lifecycle E2E', () => {
@@ -209,22 +212,26 @@ describe('failed child activation lifecycle E2E', () => {
     ];
     const inputs: string[] = [];
     const supervisor = runtime(root, cards, {
-      ...scriptedAdmissionProvider(async (input: PreparedLlmInvocationInput, signal) => {
+      ...scriptedAdmissionProvider(async (input: PreparedLlmInvocationInput, signal, publish, _index, observeWait) => {
         if (input.sessionId === 'agent:planner:project' && parent.length) return complete(parent.shift()!);
         if (input.sessionId !== session) throw new Error('Unexpected parent or child session');
         inputs.push(input.inputId);
         const admission = await childPort.preparePrimaryRequestAdmission(input, signal);
         if (admission.kind !== 'admitted') throw new Error('Expected child admission');
-        return childPort.executeAdmittedWithRecovery(admission, signal);
+        return childPort.executeAdmittedWithRecovery(admission, publish, signal, observeWait);
       }),
-      projectProviderExchanges: (...args) => {
-        if (args[0] === session) childPort.projectProviderExchanges!(...args);
+      projectProviderExchange: (...args) => {
+        if (args[0] === session) childPort.projectProviderExchange!(...args);
       },
     }, undefined, workflows);
     expect((await supervisor.startProject()).started).toBe(true);
     const rows = () => readConversation(root, session).sourceRows;
     await jest.advanceTimersByTimeAsync(449_999);
     expect(calls).toHaveLength(4);
+    const sleeping = readProviderExchangeEntries(root, session);
+    expect(sleeping.map(entry => entry.data)).toMatchObject([0, 1, 2, 3].map(attempt_index => ({
+      source_input_id: inputs[0], attempt_index, payload: { status: 'error', terminal_conversation_output_id: null },
+    })));
     expect(rows().filter(row => row.kind === 'tool_call')).toHaveLength(0);
     expect(selectLinkedRunningChain(cards).map(card => card.id)).toEqual(['project', child.id]);
     await jest.advanceTimersByTimeAsync(30_000);
@@ -253,12 +260,14 @@ describe('failed child activation lifecycle E2E', () => {
     const activation = readConversation(root, 'agent:planner:project').sourceRows.filter(row => row.tool_call_id === 'activate-once');
     expect(activation.map(row => row.kind)).toEqual(['tool_call', 'tool_result']);
     expect(JSON.parse(activation[1]!.content)).toMatchObject({ success: true, data: { card_id: child.id, outcome: 'done' } });
-    expect(readProviderExchangeEntries(root, session).map(entry => entry.data)).toMatchObject(
+    const settled = readProviderExchangeEntries(root, session);
+    expect(settled.slice(0, sleeping.length)).toEqual(sleeping);
+    expect(settled.map(entry => entry.data)).toMatchObject(
       [5, 2].flatMap((length, index) => Array.from({ length }, (_, attempt_index) => ({
         source_input_id: inputs[index], attempt_index,
         payload: attempt_index === length - 1
           ? { status: 'ok', response_status: 200 }
-          : { status: 'error', response_status: 200, error: { message: 'OpenAI Codex response body read interrupted.' } },
+          : { status: 'error', terminal_conversation_output_id: null, response_status: 200, error: { message: 'OpenAI Codex response body read interrupted.' } },
       }))),
     );
     expect(jest.getTimerCount()).toBe(0);
@@ -305,11 +314,11 @@ describe('failed child activation lifecycle E2E', () => {
     });
     let childPort: ReturnType<typeof createInvocationServiceProvider> | undefined;
     const provider = {
-      projectProviderExchanges: (...args: Parameters<NonNullable<ReturnType<typeof createInvocationServiceProvider>['projectProviderExchanges']>>) => {
-        if (args[0] === sessionId) childPort!.projectProviderExchanges!(...args);
+      projectProviderExchange: (...args: Parameters<NonNullable<ReturnType<typeof createInvocationServiceProvider>['projectProviderExchange']>>) => {
+        if (args[0] === sessionId) childPort!.projectProviderExchange!(...args);
       },
       ...scriptedAdmissionProvider(
-        jest.fn(async (input: PreparedLlmInvocationInput, signal: AbortSignal): Promise<ProviderTurnCompletion> => {
+        jest.fn(async (input: PreparedLlmInvocationInput, signal: AbortSignal, publish: PublishIntermediateFailure, attemptIndex: number, observeWait?: ObserveProviderWait): Promise<ProviderTurnCompletion> => {
           if (input.sessionId === 'agent:planner:project') {
             plannerCalls += 1;
             if (plannerCalls === 1)
@@ -351,11 +360,11 @@ describe('failed child activation lifecycle E2E', () => {
               }), projectRoot);
               const admission = await childPort.preparePrimaryRequestAdmission(input, signal);
               if (admission.kind !== 'admitted') throw new Error('Expected ordinary child request admission');
-              return childPort.executeAdmittedWithRecovery(admission, signal);
+              return childPort.executeAdmittedWithRecovery(admission, publish, signal, observeWait);
             }
             const preflight = await childPort!.preflightPinnedContentPolicyRequest(input, signal);
             if (preflight.kind !== 'admitted') throw new Error('Expected pinned child request admission');
-            return childPort!.executePinnedContentPolicyRequest(preflight, { attemptIndex: 1 }, signal);
+            return childPort!.executePinnedContentPolicyRequest(preflight, { attemptIndex }, publish, signal, observeWait);
           }
           throw new Error(`Unexpected provider session '${input.sessionId}'.`);
         }),
@@ -404,7 +413,7 @@ describe('failed child activation lifecycle E2E', () => {
       [0, 1].map((attempt_index) => ({
         attempt_index, source_input_id: childInputs[0]!.inputId,
         payload: {
-          status: 'error', terminal_conversation_output_id: marker.id, response_status: status,
+          status: 'error', terminal_conversation_output_id: attempt_index === 0 ? null : marker.id, response_status: status,
           provider: candidate.provider, model: candidate.model,
           transport: route === 'http' ? 'generic' : 'codex',
           error: { message: route === 'http' ? `LLM request failed (HTTP 400): safe refusal prose ${attempt_index + 1}` : 'OpenAI Codex stream error: content_filter' },
@@ -497,7 +506,7 @@ describe('failed child activation lifecycle E2E', () => {
     let failureToolResultContent: string | undefined;
     let rejectedRetryToolResult: unknown;
     const provider = {
-      projectProviderExchanges: jest.fn(),
+      projectProviderExchange: jest.fn(),
       ...scriptedAdmissionProvider(
         jest.fn(
           async (
@@ -718,7 +727,7 @@ describe('failed child activation lifecycle E2E', () => {
     let childCalls = 0;
     let firstActivationResult: unknown;
     const provider = {
-      projectProviderExchanges: jest.fn(),
+      projectProviderExchange: jest.fn(),
       ...scriptedAdmissionProvider(
         jest.fn(async (input: LlmInvocationInput): Promise<ProviderTurnCompletion> => {
           if (input.sessionId === 'agent:planner:project') {

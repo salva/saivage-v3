@@ -26,6 +26,7 @@ const B: Candidate = { provider: 'cand-b', account: null, model: 'model-b' };
 const C: Candidate = { provider: 'cand-c', account: null, model: 'model-c' };
 const SESSION = 'agent:planner:project';
 const roots: string[] = [];
+type Corruption = [string, (value: SuspendedAdmittedExecution) => SuspendedAdmittedExecution];
 
 function preparedCompactionFixture() {
   return prepareCompaction({ context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler' }, 'system', [], 80_000, 2_000);
@@ -96,7 +97,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       .mockResolvedValueOnce(Response.json({ error: { code: 'context_length_exceeded', param: 'input' } }, { status: 400 }))
       .mockResolvedValueOnce(serverUnavailable())
       .mockResolvedValueOnce(scriptedResponses('done'));
-    const suspension = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const suspension = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -113,7 +114,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     const recovery = svc.prepareAdmittedRecovery({ suspension, request: compacted(value) });
     expect(recovery.mandatoryFirstIdentity).toEqual(A);
     expect(recovery.plans.map(({ plan }) => plan.candidate)).toEqual([A, B]);
-    const completion = svc.resumeAdmittedExecution(recovery);
+    const completion = svc.resumeAdmittedExecution(recovery, jest.fn());
     await jest.advanceTimersByTimeAsync(0);
     await completion;
     const bodies = fetch.mock.calls.map(([, init]) => String(init!.body));
@@ -144,11 +145,15 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     const svc = service([A, B, C], availability);
     let suspension: SuspendedAdmittedExecution;
     try {
-      await svc.executeAdmittedWithRecovery(admitted(svc, value));
+      await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn());
       throw new Error('Expected context failure suspension.');
     } catch (error) {
       if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
       suspension = error.suspension;
+      expect(suspension.records[1]!.state).toMatchObject({ failure: error.turnFailure });
+      if (suspension.records[1]!.state.kind === 'context_failed')
+        expect(suspension.records[1]!.state.failure).toBe(error.turnFailure);
+      expect(error.turnFailure.provider_exchanges).toMatchObject([{ provider: B.provider, model: B.model, source_input_id: value.inputId, attempt_index: 0, status: 'error' }]);
     }
     expect(calls).toEqual(['cand-b']);
     expect(suspension!.contextFailedIdentity).toEqual(B);
@@ -159,17 +164,16 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       [C, 2, 'untried', 0, 0],
     ]);
     expect(suspension!.records[0]!.state).toMatchObject({ untilMs: blockedUntilMs, reason: 'rate_limit' });
-    expect(suspension!.settledProviderAttempts).toHaveLength(1);
-    expect(suspension!.settledProviderAttempts[0]).toMatchObject({ provider: B.provider, model: B.model, source_input_id: value.inputId, attempt_index: 0, status: 'error' });
+    expect(suspension!.nextAttemptIndex).toBe(1);
     expect((suspension!.records[1]!.state as { failure: ProviderTurnFailure }).failure.failure_phase).toBe('provider_attempt');
 
     const preparation = svc.prepareAdmittedRecovery({ suspension: suspension!, request: compacted(value) });
     expect(preparation.mandatoryFirstIdentity).toEqual(B);
     expect(preparation.plans.map((plan) => plan.routeIndex)).toEqual([0, 1, 2]);
-    const completion = await svc.resumeAdmittedExecution(preparation);
+    const completion = await svc.resumeAdmittedExecution(preparation, jest.fn());
     expect(completion.result).toMatchObject({ kind: 'message', content: 'b-recovered' });
     expect(calls).toEqual(['cand-b', 'cand-b']);
-    expect(completion.provider_exchanges.map((attempt) => [attempt.provider, attempt.attempt_index, attempt.status])).toEqual([['cand-b', 0, 'error'], ['cand-b', 1, 'ok']]);
+    expect(completion.provider_exchanges.map((attempt) => [attempt.provider, attempt.attempt_index, attempt.status])).toEqual([['cand-b', 1, 'ok']]);
   });
 
   it('retries the mandatory member first, then immediately selects an available untried alternative', async () => {
@@ -190,7 +194,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     });
     const value = request([A, B, C]);
     const svc = service([A, B, C], availability);
-    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -198,12 +202,14 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       },
     );
     const preparation = svc.prepareAdmittedRecovery({ suspension: handoff, request: compacted(value) });
-    const pending = svc.resumeAdmittedExecution(preparation);
+    const published = jest.fn();
+    const pending = svc.resumeAdmittedExecution(preparation, published);
     await jest.advanceTimersByTimeAsync(0);
     const completion = await pending;
     expect(calls).toEqual(['cand-b', 'cand-b', 'cand-c']);
     expect(completion.result).toMatchObject({ kind: 'message', content: 'c-wins' });
-    expect(completion.provider_exchanges.map((attempt) => attempt.attempt_index)).toEqual([0, 1, 2]);
+    expect(published.mock.calls).toMatchObject([[{ attempt_index: 1, status: 'error' }]]);
+    expect(completion.provider_exchanges.map((attempt) => attempt.attempt_index)).toEqual([2]);
     expect(Date.now()).toBe(0);
   });
 
@@ -224,7 +230,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     });
     const value = request([A, B, C]);
     const svc = service([A, B, C], availability);
-    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -235,7 +241,8 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     availability.markFailed(C, { state: 'BLOCKED_UNTIL', untilMs: 120_000, reason: 'rate_limit' });
     const preparation = svc.prepareAdmittedRecovery({ suspension: handoff, request: compacted(value) });
     expect(preparation.mandatoryFirstIdentity).toEqual(B);
-    const pending = svc.resumeAdmittedExecution(preparation);
+    const published = jest.fn();
+    const pending = svc.resumeAdmittedExecution(preparation, published);
     await jest.advanceTimersByTimeAsync(0);
     expect(calls).toEqual([['cand-b', 0], ['cand-b', 0]]);
     await jest.advanceTimersByTimeAsync(59_999);
@@ -245,8 +252,9 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     const completion = await pending;
     expect(calls).toEqual([['cand-b', 0], ['cand-b', 0], ['cand-b', 60_000]]);
     expect(completion.result).toMatchObject({ kind: 'message', content: 'b-recovered' });
+    expect(published.mock.calls).toMatchObject([[{ provider: B.provider, attempt_index: 1, status: 'error' }]]);
     expect(completion.provider_exchanges.map((attempt) => [attempt.provider, attempt.attempt_index, attempt.status])).toEqual([
-      ['cand-b', 0, 'error'], ['cand-b', 1, 'error'], ['cand-b', 2, 'ok'],
+      ['cand-b', 2, 'ok'],
     ]);
     expect(availability.isAvailable(C)).toBe(false);
     expect(Date.now()).toBe(60_000);
@@ -270,7 +278,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     // Keep B unavailable until A exhausts: a healthy untried B now wins over cooling A.
     availability.markFailed(B, { state: 'BLOCKED_UNTIL', untilMs: 240_000, reason: 'rate_limit' });
     const svc = service([A, B], availability);
-    const handoffPromise = svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoffPromise = svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -282,7 +290,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     expect(handoff.records.map((record) => [record.identity.provider, record.state.kind])).toEqual([['cand-a', 'exhausted'], ['cand-b', 'context_failed']]);
     const preparation = svc.prepareAdmittedRecovery({ suspension: handoff, request: compacted(value) });
     expect(preparation.plans.map((entry) => entry.routeIndex)).toEqual([1]);
-    const pendingResume = svc.resumeAdmittedExecution(preparation);
+    const pendingResume = svc.resumeAdmittedExecution(preparation, jest.fn());
     await jest.advanceTimersByTimeAsync(60_000);
     const completion = await pendingResume;
     expect(completion.result).toMatchObject({ kind: 'message', content: 'b-recovered' });
@@ -290,14 +298,39 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     expect(calls.filter((provider) => provider === 'cand-b')).toHaveLength(2);
   });
 
-  it('terminates with the settled real attempts when the mandatory member does not re-admit', async () => {
+  it.each(['content_policy', 'input_context_exhausted'] as const)(
+    'returns only a fresh terminal %s on mandatory resume without another recovery pass',
+    async kind => {
+      const fetch = jest.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(contextExhausted())
+        .mockResolvedValueOnce(kind === 'content_policy'
+          ? Response.json({ error: { code: 'content_filter', message: 'content policy refusal' } }, { status: 400 })
+          : contextExhausted());
+      const value = request([A, B]);
+      const svc = service([A, B], new MemoryCandidateAvailability());
+      const publish = jest.fn();
+      const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), publish).catch(error => error);
+      if (!(handoff instanceof AdmittedProviderTurnFailure)) throw new Error('Expected context suspension');
+      const preparation = svc.prepareAdmittedRecovery({ suspension: handoff.suspension, request: compacted(value) });
+      const terminal = await svc.resumeAdmittedExecution(preparation, publish).catch(error => error);
+      expect(terminal).toBeInstanceOf(ProviderTurnFailure);
+      expect(terminal).toMatchObject({
+        candidate: A, originalFailure: { failure: { kind } },
+        provider_exchanges: [{ attempt_index: 1, source_input_id: value.inputId, status: 'error' }],
+      });
+      expect(publish).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('returns no new settlement when the mandatory member does not re-admit', async () => {
     const availability = new MemoryCandidateAvailability();
     availability.markFailed(A, { state: 'BLOCKED_UNTIL', untilMs: Date.now() + 3_600_000, reason: 'rate_limit' });
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
       new URL(String(input)).hostname.startsWith('cand-b') ? contextExhausted() : chatSuccess('unexpected'));
     const value = request([B], [message('m1', 'x'.repeat(1000)), message('m2', 'y'.repeat(1000))]);
     const svc = service([B], new MemoryCandidateAvailability(), { 'cand-b': 5000 });
-    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -305,16 +338,37 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       },
     );
     const still = withMessages(value, ['z'.repeat(9000), 'z'.repeat(9000)]);
-    expect(() => svc.prepareAdmittedRecovery({ suspension: handoff, request: still })).toThrow(ProviderTurnFailure);
+    try {
+      svc.prepareAdmittedRecovery({ suspension: handoff, request: still });
+      throw new Error('Expected mandatory rejection');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderTurnFailure);
+      expect(error).toMatchObject({ failure_phase: 'provider_attempt', provider_exchanges: [], candidate: B });
+    }
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
+  it.each<Corruption>([
     ['reordered records', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, records: [...suspension.records].reverse() })],
     ['extra record', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, records: [...suspension.records, suspension.records[0]!] })],
     ['missing record', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, records: suspension.records.slice(0, -1) })],
     ['duplicated context failure', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, records: suspension.records.map((record) => record.state.kind === 'untried' && suspension.records[1]!.state.kind === 'context_failed' ? { ...record, state: suspension.records[1]!.state } : record) })],
-    ['corrupt settled attempt index', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, settledProviderAttempts: suspension.settledProviderAttempts.map((attempt, index) => ({ ...attempt, attempt_index: index + 5 })) })],
+    ...[0, 2, 1.5, 2 ** 53].map<Corruption>(nextAttemptIndex => [
+      `invalid count ${nextAttemptIndex}`, (suspension: SuspendedAdmittedExecution) => ({ ...suspension, nextAttemptIndex }),
+    ]),
+    ...[{ attempt_index: 5 }, { model: 'wrong' }, { source_input_id: 'wrong' }, { terminal_tool_fired: 'wrong' }].map<Corruption>(change => [
+      `invalid settlement ${JSON.stringify(change)}`, (suspension: SuspendedAdmittedExecution) => ({
+        ...suspension,
+        records: suspension.records.map(record => {
+          if (record.state.kind !== 'context_failed') return record;
+          const failure = new ProviderTurnFailure({
+            ...record.state.failure,
+            provider_exchanges: [{ ...record.state.failure.provider_exchanges[0]!, ...change }],
+          });
+          return { ...record, state: { ...record.state, failure } };
+        }),
+      }),
+    ]),
     ['mutated authority membership', (suspension: SuspendedAdmittedExecution) => ({ ...suspension, authority: ordinaryAdmittedExecutionAuthority([C, B]) })],
   ])('fails recovery preparation before retry transport for %s', async (_name, corrupt) => {
     const availability = new MemoryCandidateAvailability();
@@ -323,7 +377,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       new URL(String(input)).hostname.startsWith('cand-b') ? contextExhausted() : chatSuccess('unexpected'));
     const value = request([A, B, C]);
     const svc = service([A, B, C], availability);
-    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -341,7 +395,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
       new URL(String(input)).hostname.startsWith('cand-b') ? contextExhausted() : chatSuccess('unexpected'));
     const value = request([A, B]);
     const svc = service([A, B], availability);
-    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value)).then(
+    const handoff = await svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn()).then(
       () => { throw new Error('Expected suspension.'); },
       (error: unknown) => {
         if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
@@ -375,7 +429,7 @@ describe('ordinary admitted execution immutable-membership recovery', () => {
     });
     const value = request([A, B]);
     const svc = service([A, B]);
-    await expect(svc.executeAdmittedWithRecovery(admitted(svc, value))).rejects.toBeInstanceOf(AdmittedProviderTurnFailure);
+    await expect(svc.executeAdmittedWithRecovery(admitted(svc, value), jest.fn())).rejects.toBeInstanceOf(AdmittedProviderTurnFailure);
     expect(calls).toEqual(['cand-a']);
     expect(calls).toHaveLength(1);
   });

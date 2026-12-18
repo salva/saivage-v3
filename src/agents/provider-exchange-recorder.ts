@@ -23,11 +23,16 @@ interface BeginProviderExchangeInput {
 
 interface ProviderExchangeRecorder {
   beginExchange(meta: BeginProviderExchangeInput): Promise<ProviderExchangeHandle>;
-  settledAttempts(): ProviderExchangeAttempt[];
+  settledAttempt(): ProviderExchangeAttempt;
 }
 
 export function createProviderExchangeRecorder(): ProviderExchangeRecorder {
-  const attempts: ProviderExchangeAttempt[] = [];
+  let settled: ProviderExchangeAttempt | undefined;
+
+  function settle(attempt: ProviderExchangeAttempt): void {
+    if (settled) throw new Error('Provider exchange already settled.');
+    settled = attempt;
+  }
 
   async function beginExchange(meta: BeginProviderExchangeInput): Promise<ProviderExchangeHandle> {
     const startedAt = new Date().toISOString();
@@ -48,7 +53,7 @@ export function createProviderExchangeRecorder(): ProviderExchangeRecorder {
     return {
       async recordResponse(responseMeta, terminalToolFired): Promise<void> {
         const completedAt = new Date().toISOString();
-        attempts.push({
+        settle({
           ...base,
           completed_at: completedAt,
           status: 'ok',
@@ -61,7 +66,7 @@ export function createProviderExchangeRecorder(): ProviderExchangeRecorder {
       },
       async recordError(errorMeta): Promise<void> {
         const completedAt = new Date().toISOString();
-        attempts.push({
+        settle({
           ...base,
           completed_at: completedAt,
           status: 'error',
@@ -80,7 +85,10 @@ export function createProviderExchangeRecorder(): ProviderExchangeRecorder {
 
   return {
     beginExchange,
-    settledAttempts: () => attempts.map((attempt) => ({ ...attempt })),
+    settledAttempt() {
+      if (!settled) throw new Error('Provider exchange has not settled.');
+      return settled;
+    },
   };
 }
 

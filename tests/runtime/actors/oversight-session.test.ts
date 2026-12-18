@@ -281,7 +281,7 @@ describe('OversightSession owned check settlement', () => {
               }, null, 2));
               return finalMessage();
             },
-            projectProviderExchanges: () => {},
+            projectProviderExchange: () => {},
           } : unusedSummarizerProvider,
           runtimeProjectionChanged() {},
           fatalPort: testApplicationFatalPort,
@@ -518,7 +518,7 @@ describe('OversightSession owned check settlement', () => {
     const wait = { purpose: 'primary', reason: 'standard', outage: null, reevaluateAt: '2026-09-08T10:00:30.000Z' } as const;
     const provider: LLMProviderPort = {
       ...scriptedAdmissionProvider(async () => finalMessage()),
-      async executeAdmittedWithRecovery(_admitted, _signal, observeWait) {
+      async executeAdmittedWithRecovery(_admitted, _publish, _signal, observeWait) {
         observeWait!(wait);
         await new Promise<void>((resolve) => { release = resolve; });
         observeWait!(null);

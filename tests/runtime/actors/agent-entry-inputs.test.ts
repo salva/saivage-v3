@@ -347,7 +347,7 @@ it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts
     candidate: { provider: 'test', account: null, model: 'test-model' }, contextWindowTokens: 100_000, maxOutputTokens: 10_000,
     materializeImage: async () => { throw new Error('No image fixture'); }, serializeSummaryRequest: deterministicSummarySerialization,
     completeTurn: async request => { summaryRequests.push(request); return { result: { kind: 'message', content: 'Earlier narrative summarized; consult current accepted requirements.' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion; },
-    projectProviderExchanges: () => undefined,
+    projectProviderExchange: () => undefined,
   };
   const result = await compact({ strategy: 'preventive', summaryRefusal: null, conversations: { projectRoot: f.root },
     input, summarizerProvider: summarizer, signal: new AbortController().signal, progress: noCompactionProgress });

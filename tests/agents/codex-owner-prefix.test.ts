@@ -178,7 +178,7 @@ describe('actual composed Codex ordinary-turn requests', () => {
     ].entries()) {
       const { admission, built } = admitted(svc, { ...request(rows, 2), routePass: { kind: 'ordinary', candidateChain: [candidate] } });
       expect(admission.execution.options.providerSessionId).toBe(affinity());
-      const completion = await svc.executeAdmittedWithRecovery(admission);
+      const completion = await svc.executeAdmittedWithRecovery(admission, jest.fn());
       const init = fetch.mock.calls[index]![1]!;
       const headers = new Headers(init.headers);
       expect(init.body).toBe(built.serializedBody);
@@ -207,7 +207,7 @@ describe('actual composed Codex ordinary-turn requests', () => {
     const bodies: Record<string, unknown>[] = [];
     for (let turn = 0; turn < 3; turn++) {
       const { admission, built } = admitted(svc, request(rows, turn));
-      const completion = await svc.executeAdmittedWithRecovery(admission);
+      const completion = await svc.executeAdmittedWithRecovery(admission, jest.fn());
       expect(completion.result).toEqual({ kind: 'message', content: 'continue' });
       const init = fetch.mock.calls[turn]![1]!;
       expect(init.body).toBe(built.serializedBody);
@@ -249,7 +249,7 @@ describe('actual composed Codex ordinary-turn requests', () => {
     const identities: unknown[] = [];
     for (let turn = 0; turn < 3; turn++) {
       const { admission, built } = admitted(svc, request(rows, turn));
-      await svc.executeAdmittedWithRecovery(admission);
+      await svc.executeAdmittedWithRecovery(admission, jest.fn());
       identities.push({ body: built.body.prompt_cache_key, header: new Headers(fetch.mock.calls[turn]![1]!.headers).get('session-id') });
       if (turn < 2) rows.push(...processPair(turn + 1, turn === 0 ? 'running' : 'exited'));
     }

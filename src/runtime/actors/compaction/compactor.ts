@@ -221,6 +221,7 @@ export type CompactArgs = {
   summarizerProvider: SummarizerProviderPort;
   signal: AbortSignal;
   progress: CompactionProgressCallbacks;
+  assertEvidenceOwner?: () => void;
   observeWait?: ObserveProviderWait;
   publication?: CompactionPublicationOptions;
 };
@@ -288,6 +289,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
         signal: args.signal,
         progress: args.progress,
         observeWait: args.observeWait,
+        assertEvidenceOwner: args.assertEvidenceOwner,
         protectedPrompts: operationProtection.activePrompts,
         releasedInheritedMessages: operationProtection.releasedInheritedMessages,
       });
@@ -579,6 +581,7 @@ function isExpectedRecoveryFailure(error: unknown): boolean {
   return (
     error instanceof ProviderTurnFailure &&
     error.failure_phase === 'provider_attempt' &&
+    error.provider_exchanges[0]?.status === 'error' &&
     error.originalFailure instanceof LlmRequestError &&
     (error.originalFailure.failure.kind === 'output_token_limit_exceeded' ||
       error.originalFailure.failure.kind === 'input_context_exhausted')

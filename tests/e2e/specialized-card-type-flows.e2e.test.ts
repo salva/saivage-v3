@@ -240,7 +240,7 @@ function runtimeHarness(
             captureTestComposition(`${basename(root)}-summary-${summary.calls.length}`, input);
             return complete({ kind: 'message', content: summary.content });
           },
-          projectProviderExchanges: jest.fn(),
+          projectProviderExchange: jest.fn(),
         },
       }
     : {};
