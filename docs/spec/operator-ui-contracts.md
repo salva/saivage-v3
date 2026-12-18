@@ -1,74 +1,7 @@
 # Operator UI: Exact Contracts Register
 
-Workflow presentation and debug graph nodes expose required `purpose`:
-`product` or `git-correction`. Correction retains the real configured agent/session,
-with source_ready/blocked/failed outcomes; `native:verified:<entry>` edges mean a
-native-verified continuation, not product DONE or approval. A same-name authored OFF
-node remains product. The provisioned classic-git profile selects native execution;
-source availability does not establish deployment or release qualification.
-
-Card detail has required `source: { mode: 'native' | 'off', facts }`, where
-`facts` is the redacted current nullable card Git selection. Overview's **Source
-ownership** section shows mode. Null facts under native mode mean no initialized
-selection yet, not OFF. When facts are present, the section shows the private
-branch and observed tip, parent selection, last completed delivery when present,
-and the **Recorded source selections** disclosure. Recorded selections are not
-live checkout verification or product acceptance. Stopped/queued status alone
-does not prove source returned. Only when facts are present does the section
-direct readers to execution evidence for held or uncertain effects and show the
-**Source execution evidence** link. The link opens this card's **Executions**
-facet, not an individual command, and does not itself establish any effects.
-Execution evidence distinguishes bootstrap (no activation/session link), actual
-sequential commands and terminated commands with unknown effects; absent logical
-completion must never be presented as success.
-
-`checkpoint_source` displays a private source checkpoint and the observed branch/tip,
-explicitly not product acceptance. Refusal is not a successful checkpoint or delivery.
-
-The three `code_quality_*` tools render as configured-source analysis with operation,
-contract/invocation identity, outcome, flat counts/coverage, bounded report and named
-work artifacts. Label these as analysis evidence, not acceptance; artifact references
-remain mutable Files resources with ordinary privacy/availability limits. Failure
-results may retain useful diagnostic evidence. No provisioning fields appear in
-public effective configuration. Report omission labels/full links must remain visible.
-Canonical `work:///` Markdown links in current and historical report bodies navigate
-to the ordinary Files output view. The renderer validates the scoped URL and maps
-it to a same-origin Files route before HTML sanitization; it does not allow custom
-schemes through the sanitizer. Files still owns authentication, path admission,
-source protection and availability. Invalid/noncanonical work links are not navigable.
-Canonical work links in Markdown and tool presentation preserve filename identity
-by decoding scoped segments once into the native `.saivage/work` path, then encoding
-that path in the Files route query. Encoded filename `#`/`?` never become route
-fragments or query delimiters: `work:///cards/%23.txt` targets native `#.txt`,
-while `work:///cards/%2523.txt` targets the distinct native `%23.txt`.
-
-## Observed collection Request/Result presentation
-
-The two named tool presenters show requested collections/query/intent/limit and
-safe view statuses. Query results show ordinal rank, contributing channels,
-`transformed`, `excerpt_truncated`, `location:unavailable`, attributable excerpt and collection/path
-memberships linked to Files with `preview=source` and the exact project-relative
-`path`, without a metadata/output root label. This **Current source preview**
-uses the existing protected content API and selected-preview owner, not a third
-directory browser. It reads no directory listing and leaves both listing observations
-unchanged. Refresh/reconnect refresh only the current selected source (joining an
-in-flight route read); navigation/unmount cancel superseded preview requests.
-Metadata/Output buttons return to those existing browsers. Current source may
-differ from the indexed excerpt or be missing, blocked, oversized, non-text or
-unauthorized; clicking never refreshes indexing. Protected attribution omits a
-whole shared candidate before membership selection; such loss can starve
-results without output truncation. Admitted new excerpts have `transformed:false`;
-`excerpt_truncated` separately reports clipping. Neither certifies original
-source bytes. Files applies its own source admission. Generic historical path strings remain unchanged; only
-observed-result memberships gain this explicit navigation. Show `exhaustive:false`,
-failed/unavailable channels, candidate/output limits and filtering starvation;
-never display raw native IDs, endpoints, scores, vectors or error payloads.
-Do not interpret an observed reference as a definition or activated skill.
-Opaque historical tool results retain ordinary safe generic rendering; no durable
-conversation reinterpretation or external-receipt body expansion is introduced.
-
 This register owns exact presentation and navigation for the operator web UI.
-Use the [needs register](operator-ui-needs.md) for stable F requirements and owner
+Use the [needs register](operator-ui-needs.md#requirement-register) for stable F requirements and owner
 decisions, the [system specification](system-specification.md) for backend behavior,
 and the [runbook](../runbook/) for procedures. Presentation of retained evidence
 never grants mutation authority or certifies current execution.
@@ -94,9 +27,89 @@ never grants mutation authority or certifies current execution.
 - No visit timestamps, unread/read models or saved reading positions survive views/
   visits. Ephemeral logical Back and mounted scroll/pause-follow stability are mechanics.
 
-The topic owners below separate runtime observation, exact navigation, hierarchy,
-records, conversations, Analyst availability, Files/evidence and System diagnostics.
+For a particular surface, start with [navigation](#identity-routes-and-navigation),
+[records](#records-versions-and-diffs), [conversations](#conversation-readers),
+[Files](#files-processes-and-evidence) or [System](#system-surface).
 Shared JSON and legibility contracts apply across them without changing wire data.
+
+## Native source presentation
+
+[Operator need: distinguish ownership from approval](operator-ui-needs.md#native-source-ownership).
+
+Workflow presentation and debug graph nodes expose required `purpose`:
+`product` or `git-correction`. Correction retains the real configured agent/session,
+with source_ready/blocked/failed outcomes; `native:verified:<entry>` edges mean a
+native-verified continuation, not product DONE or approval. A same-name authored OFF
+node remains product. The provisioned classic-git profile selects native execution;
+source availability does not establish deployment or release qualification.
+
+Card detail has required `source: { mode: 'native' | 'off', facts }`, where
+`facts` is the redacted current nullable card Git selection. Overview's **Source
+ownership** section shows mode. Null facts under native mode mean no initialized
+selection yet, not OFF. When facts are present, the section shows the private
+branch and observed tip, parent selection, last completed delivery when present,
+and the **Recorded source selections** disclosure. Recorded selections are not
+live checkout verification or product acceptance. Stopped/queued status alone
+does not prove source returned. Only when facts are present does the section
+direct readers to execution evidence for held or uncertain effects and show the
+**Source execution evidence** link. The link opens this card's **Executions**
+facet, not an individual command, and does not itself establish any effects.
+Execution evidence distinguishes bootstrap (no activation/session link), actual
+sequential commands and terminated commands with unknown effects; absent logical
+completion must never be presented as success.
+
+`checkpoint_source` displays a private source checkpoint and the observed branch/tip,
+explicitly not product acceptance. Refusal is not a successful checkpoint or delivery.
+
+## Quality evidence presentation
+
+[Operator need: interpret analysis scope and limits](operator-ui-needs.md#quality-evidence).
+
+The three `code_quality_*` tools render as configured-source analysis with operation,
+contract/invocation identity, outcome, flat counts/coverage, bounded report and named
+work artifacts. Label these as analysis evidence, not acceptance; artifact references
+remain mutable Files resources with ordinary privacy/availability limits. Failure
+results may retain useful diagnostic evidence. No provisioning fields appear in
+public effective configuration. Report omission labels/full links must remain visible.
+Canonical `work:///` Markdown links in current and historical report bodies navigate
+to the ordinary Files output view. The renderer validates the scoped URL and maps
+it to a same-origin Files route before HTML sanitization; it does not allow custom
+schemes through the sanitizer. Files still owns authentication, path admission,
+source protection and availability. Invalid/noncanonical work links are not navigable.
+Canonical work links in Markdown and tool presentation preserve filename identity
+by decoding scoped segments once into the native `.saivage/work` path, then encoding
+that path in the Files route query. Encoded filename `#`/`?` never become route
+fragments or query delimiters: `work:///cards/%23.txt` targets native `#.txt`,
+while `work:///cards/%2523.txt` targets the distinct native `%23.txt`.
+
+<a id="observed-evidence-presentation" name="observed-evidence-presentation"></a>
+
+## Observed collection Request/Result presentation
+
+[Operator need: distinguish observations from current source](operator-ui-needs.md#observed-source-evidence).
+
+The two named tool presenters show requested collections/query/intent/limit and
+safe view statuses. Query results show ordinal rank, contributing channels,
+`transformed`, `excerpt_truncated`, `location:unavailable`, attributable excerpt and collection/path
+memberships linked to Files with `preview=source` and the exact project-relative
+`path`, without a metadata/output root label. This **Current source preview**
+uses the existing protected content API and selected-preview owner, not a third
+directory browser. It reads no directory listing and leaves both listing observations
+unchanged. Refresh/reconnect refresh only the current selected source (joining an
+in-flight route read); navigation/unmount cancel superseded preview requests.
+Metadata/Output buttons return to those existing browsers. Current source may
+differ from the indexed excerpt or be missing, blocked, oversized, non-text or
+unauthorized; clicking never refreshes indexing. Protected attribution omits a
+whole shared candidate before membership selection; such loss can starve
+results without output truncation. Admitted new excerpts have `transformed:false`;
+`excerpt_truncated` separately reports clipping. Neither certifies original
+source bytes. Files applies its own source admission. Generic historical path strings remain unchanged; only
+observed-result memberships gain this explicit navigation. Show `exhaustive:false`,
+failed/unavailable channels, candidate/output limits and filtering starvation;
+never display raw native IDs, endpoints, scores, vectors or error payloads.
+Do not interpret an observed reference as a definition or activated skill.
+Opaque historical tool results retain ordinary safe generic rendering; no durable
+conversation reinterpretation or external-receipt body expansion is introduced.
 
 ## Shared JSON data display
 

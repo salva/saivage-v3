@@ -129,8 +129,9 @@ Saivage-owned durable publication, [stop before any follow-up](docs/runbook/diag
 
 Install both root and web dependencies first. The issue-team default is exact tests
 or named focused groups for affected owners and consumers, with broader checks when
-uncovered risk or a current requirement warrants them. [Validation](docs/validation.md#economical-selection-and-reuse)
-owns selection, reuse, coverage, prerequisites, specialized recipes and CI interpretation.
+uncovered risk or a current requirement warrants them. [Select a profile](docs/validation.md#select-a-profile)
+for prerequisites, coverage and CI interpretation, or check
+[when to reuse results](docs/validation.md#economical-selection-and-reuse).
 Complete `npm test` includes native quality tests and needs a matching build and
 [isolated native prerequisites](docs/validation.md#isolated-native-quality-prerequisites).
 
@@ -147,7 +148,7 @@ compile cache or Jest's transform cache; it is not a production runtime flag.
 | `npm run validate:routine` | Backend typecheck, export/persistence guards, architecture Jest and docs; not lint or full backend Jest |
 | `npm run validate:ui-smoke` | Standalone cockpit Vitest followed by selected operator specs in Chromium |
 | `npm run validate:ui` | Web typecheck, complete web Vitest (cockpit included once) and the same selected Chromium specs |
-| `npm run validate:release` | Local release composition: typecheck, full build, backend non-E2E and E2E, operator smoke, docs |
+| `npm run validate:release` | Local release composition: typecheck, full build, backend non-E2E, compiled quality, backend E2E, operator smoke, docs |
 
 Docs and routine verification freshly emit a temporary observer to materialize
 registered-template declarations; neither needs a preexisting `dist` or full build.

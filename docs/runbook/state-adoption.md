@@ -883,7 +883,7 @@ reset is not automatic.
 
 ## Generalized action output
 
-The [2026-10-24 source cutover](../architecture/durable-format-changes.md#generalized-action-output-—-2026-10-24)
+The [2026-10-24 source cutover](../architecture/durable-format-changes.md#generalized-action-output-cutover)
 changed workflow 3→4, accepted record 4→5, ordinary/tombstone card 4→5 and
 execution envelope 1→2 together, not unrelated families. These are not
 [current versions](../architecture/durable-format-changes.md#current-source-baseline).

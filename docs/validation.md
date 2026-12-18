@@ -1,13 +1,1028 @@
 # Validation
 
+## Select a profile
+
+Choose checks by the owner and risk of the change, then interpret their evidence
+at that scope. This contributor reference owns commands, prerequisites, CI
+applicability and specialized comparison recipes. [README](https://github.com/salva/saivage-v3/blob/HEAD/README.md#choose-validation)
+is the short selector; [package scripts](https://github.com/salva/saivage-v3/blob/HEAD/package.json) and
+[the CI workflow](https://github.com/salva/saivage-v3/blob/HEAD/.github/workflows/validation.yml) are executable authority.
+No validation result authorizes deployment, provider spending or state adoption.
+
+Run from the repository root with Node `>=24 <25`, npm `>=10 <12`; prefer the latest
+supported Node 24 LTS patch. Install **both** root and web dependencies, including
+development and native optional packages:
+
+```bash
+npm ci && npm --prefix web ci
+```
+
+Stop if setup fails. A fresh dual install is required for local dependency
+comparisons, not before every ordinary command. CI installs by job. Root/web
+installs are prerequisites for `npm run check:export-consumers`, lint and routine.
+
+1. [Select focused owners first](#select-focused-owners-first). Start with an
+   exact test or [focused backend set](#focused-backend-sets); include affected
+   consumers. [Reuse or broaden](#economical-selection-and-reuse) according to
+   changed inputs, remaining risk and required gates.
+2. Check setup before running a group. Complete non-E2E backend `npm test` and
+   the full configuration set need [native setup](#isolated-native-quality-prerequisites)
+   and a [matching build](#documentation-build-and-static-serving).
+   [Backend E2E](#prepare-backend-e2e) needs compiled fixtures. For UI checks
+   see [browser prerequisites](#browser-and-e2e-profiles).
+3. Use the table for broader coverage. Release builds its own artifacts but
+   still needs native and browser setup. Check [CI applicability](#ci-applicability-and-exact-sha-results)
+   separately.
+
+| Profile | Actual composition | Does not establish |
+| --- | --- | --- |
+| `npm run validate:docs` | `docs:verify`: docs build and guards, including fixture-backed operator API Jest | Full backend Jest or operator smoke |
+| `npm run validate:routine` | Typecheck, export-consumer guard, canonical-persistence drift, in-band `tests/architecture` Jest, docs verification | Full backend Jest, lint or production web build |
+| `npm run validate:ui-smoke` | Standalone cockpit Vitest followed by selected operator specs in Chromium | All web Vitest or all browser specs |
+| `npm run validate:ui` | Web typecheck, complete web Vitest (cockpit included once) and the same selected Chromium specs | Full backend or complete browser profile |
+| `npm run validate:release` | Typecheck, full build, canonical `npm test`, compiled quality witnesses, backend E2E, operator smoke, docs verification | Independent security gate, exact-SHA CI or live deployment |
+
+Also select `npm run lint`, `npm run audit:security` and `npm run deps:review`
+where applicable. Release does not run/replace the separate high/critical audit.
+The current lint script runs export and stamp guards, ESLint, import-boundary tests,
+web-component boundaries, reachable-browser imports and `npm run format`.
+The latter is a **Prettier check**, not a rewrite, on `src/` with shipped prompt
+trees excluded by the existing ignore policy. Prompt bytes are authored deliberately;
+build checks their packaging and composition. Independent guard order is not a
+cadence contract; required coverage and fail-propagating composition are.
+
+### Select focused owners first
+
+After [checkout setup](#select-a-profile), match the changed behavior to a check:
+
+| Changed owner | Focused check / follow-through |
+| --- | --- |
+| Backend behavior | `npm run test:direct -- --runInBand --runTestsByPath <test-file>` or a [focused set](#focused-backend-sets); broaden as [economical selection and reuse](#economical-selection-and-reuse) judges the risk warrants |
+| Backend E2E | [Prepare matching fixtures and run E2E](#prepare-backend-e2e) separately from ordinary Jest |
+| Real terminal child | `npm run test:terminal-child`, independently when investigating cleanup/runner changes |
+| Export or backend boundary | Semantic export test, export CLI, `npm run test:import-boundaries`, full `npm test` with [native setup and build](#isolated-native-quality-prerequisites); routine alone is insufficient |
+| Shared browser-facing root | Reachable-browser guard, web build and actual root-consuming mounted/browser tests as well as backend checks |
+| Documentation guard | Its malformed/missing/negative regression cases plus final docs verification; link success is not prose accuracy |
+| Server plugin | Real backend socket/application-composition tests, affected errors/cleanup, routine and build; mocked browser sockets do not cover it |
+| Vue/compiler, parser/sanitizer, dev tools | [Dependency comparison recipes](#dependency-comparison-recipes), then applicable profiles |
+
+For examples see [command workspaces](#command-workspaces-and-processes),
+[cross-card admission](#cross-card-workspace-admission) and
+[workspace URLs](#workspace-url-resolution). For runner behavior see
+[ordinary and isolated Jest](#ordinary-and-isolated-jest),
+[redaction progress](#isolated-redaction-progress) and
+[terminal children](#terminal-ownership-and-deadlines).
+
+## Economical selection and reuse
+
+For issue-team work, start with exact tests or explicitly named focused groups covering
+the affected semantic owners, producers, consumers and interactions. Trace those
+relationships rather than treating test directories as impact analysis. Include the
+applicable isolated, integration and specialized witnesses and their prerequisites.
+Focused coverage is the minimum, not a ceiling.
+
+Investigate uncertain impact through bounded source, consumer and test tracing. If
+material uncertainty remains, report it and select justified broader checks or report
+a blocker; a narrow pass does not resolve uncovered uncertainty. For an all-set,
+full-backend or release escalation, record the concrete risk that narrow checks do not
+adequately cover or the current named profile, CI or release requirement. Justified
+broader checks are autonomous, not approval-gated. Named profiles and their requirements
+retain their existing meaning.
+
+A successful focused check run by a developer or author worker may satisfy the same check
+for the integrated result when its relevant inputs are unchanged in that result, without
+a ceremonial rerun. The role that integrates the result, which is the implementation
+manager in an issue run, judges that against the final state. It investigates unknown
+applicability, reruns each check whose inputs changed or whose applicability it cannot
+establish, and adds an integration check where separately changed owners interact.
+Reuse concerns executed checks only. It is not a cache, an evidence registry, or a
+replacement for a distinct prompt or documentation review.
+
+Record each command, its result, its input scope, whether it was reused or newly run,
+and the rationale for escalation.
+Unknown applicability is not a pass. Keep failures and timeouts reported even when a later
+corrected run passes. Named profile and CI requirements, and subject-specific security,
+authentication and persistence checks, keep their meanings. A focused pass never claims
+full-release validation.
+
+## Backend execution and terminal ownership
+
+After [checkout setup](#select-a-profile), choose [ordinary Jest](#ordinary-and-isolated-jest)
+or [backend E2E](#prepare-backend-e2e). They don't include each other.
+
+### Prepare backend E2E
+
+After [installing dependencies](#select-a-profile), use Git and disposable
+fixtures. Unless you have a known matching successful build, run:
+
+```bash
+npx tsc && npx tsx scripts/copy-system-template-prompts.js && npm run test:e2e
+```
+
+With matching output run just `npm run test:e2e`. Neither that launcher nor
+`test:e2e:direct` builds. `tests/e2e/parent-assignment-public.e2e.test.ts`
+spawns `dist/tests/scripts/public-parent-assignment-smoke.js`; stale output
+can silently exercise older code. Skip compilation only for exact source-only
+selections such as the [command workspace example](#command-workspaces-and-processes).
+CI's `backend-e2e` job installs only root dependencies and compiles and copies
+prompts before Jest. Release already runs a full build.
+
+### Ordinary and isolated Jest
+
+For the complete selection, first prepare the
+[isolated native tools and matching build](#isolated-native-quality-prerequisites).
+
+`npm test` is the complete **non-E2E backend** authority: its pretest checks stamp
+producers and test-partition integrity, then `npm run test:parallel -- --maxWorkers=2` runs ordinary Jest,
+followed on success by `npm run test:redaction-progress` and then
+`npm run test:terminal-child`, both serial. Failure short-circuits later stages.
+`npm run test:direct` and `npm run test:parallel` use the ordinary selection. Its
+four exclusions are Playwright, backend E2E, the exact escaped/end-anchored
+`tests/boot/app-terminal-child-process.test.ts`, and the exact escaped/end-anchored
+`tests/utils/redaction-key-progress.test.ts`. Each isolated launcher selects its
+own exact file and overrides ignores to exclude only Playwright and E2E.
+`npm run test:e2e` and `npm run test:e2e:direct` own backend E2E separately.
+The `.cjs` import ratchet is Node-owned, not a Jest suite. Complete backend
+execution requires the [native prerequisites and matching build](#isolated-native-quality-prerequisites).
+
+Jest 30 uses ts-jest ESM and Node's experimental VM modules. The scripts set
+`NODE_OPTIONS=--experimental-vm-modules`; direct Jest must do so too. Explicit
+JS/TS `testMatch` families are `**/__tests__/**/*.[jt]s?(x)` and
+`**/?(*.)+(spec|test).[tj]s?(x)`. TypeScript transforms retain `useESM:true`, inline
+ESNext/NodeNext/isolatedModules, `.js`-relative mapping and enabled diagnostics.
+Isolated transforms do not replace strict `tsc --noEmit` semantic checking.
+
+The package Jest launchers pass `--no-compilation-cache` directly to Node
+for ESM lifetime/headroom, qualified on Node 24.22.0. Use the package commands for
+equivalent focused execution. This V8 in-process compilation-cache option is
+engine-specific, not a stable Node application API; unsupported engines fail rather
+than falling back. It neither disables Jest/ts-jest's disk transform cache nor sets
+Node's separate disk compile-cache control, `NODE_DISABLE_COMPILE_CACHE=1`, required
+by the [native prerequisites](#isolated-native-quality-prerequisites). It is not a production runtime flag and promises
+no memory bound or stronger shutdown guarantee.
+
+Installed Jest workers derive their `execArgv` from the launching Node process,
+so the direct cache argument propagates to forked Jest owners. It is deliberately
+absent from `NODE_OPTIONS`: ordinary standalone Node children spawned with explicit
+argv, including the terminal fixture's `--import tsx` invocation, do not inherit
+it through their copied environment. Compiled native witnesses run outside these
+Jest launchers and retain their own invocation policy.
+
+### Focused backend sets
+
+Start from the [installed checkout](#select-a-profile).
+These sets group ordinary Jest test owners, not dependencies or automatic impact
+analysis. Directory names below are under `tests/`:
+
+| Set | Owners |
+| --- | --- |
+| `storage` | `cards`, `persistence`, `workspace` |
+| `execution` | `agents`, `runtime`, `notifications`, `observability` |
+| `interfaces` | `application`, `auth`, `boot`, `cli`, `mcp`, `permissions`, `server`, `tools` |
+| `configuration` | `config`, `contracts`, `schemas`, `quality`, `retrieval` |
+| `tooling` | `architecture`, `scripts`, `utils`, root test/spec files and root `__tests__` |
+
+`configuration` includes native quality tests and therefore needs the
+[native prerequisites and matching build](#isolated-native-quality-prerequisites)
+when running the whole set. A narrow configuration test need not run unrelated
+native tests.
+
+```bash
+npm run test:focus:storage -- --runInBand
+npm run test:focus -- --selectProjects storage execution --maxWorkers=2
+npm run test:focus:configuration -- --runInBand --runTestsByPath tests/config/system-template-registry.test.ts
+npm run test:focus:tooling -- --listTests --json --runInBand
+```
+
+The general command selects all five projects unless narrowed; each named alias
+selects its one project. Arguments after `--` go directly to Jest, and the
+aliases impose no worker setting. Path or name filters narrow the result further;
+a name-only filter matching no cases can exit zero with skipped tests, so inspect
+the selected and executed counts. Empty/path-no-match selections and unknown
+projects fail. Raw Jest configuration or scope overrides are escape hatches, not
+evidence of the named set. Discovery with `--listTests` does not execute tests.
+
+Focused commands share the canonical Jest configuration and ordinary exclusions;
+they do not run the two isolated files, backend E2E, Playwright, web Vitest,
+Node-owned `.cjs` tests or compiled quality programs. Use `test:direct` for exact
+ordinary files and the existing isolated and E2E launchers for those owners.
+Focused iteration does not run the full partition check.
+
+`npm run check:test-partitions` discovers tests without executing their bodies.
+It checks the sets are disjoint and their union equals ordinary discovery, verifies
+each isolated launcher selects its exact file, and compares their combined union
+with non-E2E backend discovery. Run it when changing test layout; `pretest` runs
+it after the stamp check for canonical `npm test`. It checks discovery, not test
+correctness. Inventory counts can change as tests are added.
+
+#### Selection examples
+
+These are starting points, not exhaustive recipes. Trace consumers and interfaces
+and investigate uncertain impact as described in [economical selection and reuse](#economical-selection-and-reuse).
+Cross-owner impact can require additional focused or integration witnesses; select
+broader sets, backend, E2E or UI checks when the uncovered risk or a current
+requirement warrants them.
+
+* **Work GC:** reference parsing may start with `tests/workspace/work-garbage-collector.test.ts`,
+  `tests/persistence/work-gc-projections.test.ts` and
+  `tests/persistence/work-gc-import-closure.test.ts`. Synthetic collector fixtures
+  compare preview and delete against exact survivors across linked cards and
+  global work. They check `done` and `cancelled` against every other card status,
+  global exclusion, opaque owners, target shortfall and a `done` project reopened
+  after inventory. Other cases check protection from unfinished cards and global
+  content, refusal on required bad data even with only old global candidates,
+  and empty, recent and whole-work shortcuts. Reference cases cover an explicit
+  cross-card prefix, a resolved directory alias with `../*.log`, an unresolved
+  directory without fallback and process-owner protection. Projection and
+  collector fixtures check independent advisory `write` and `webfetch` addresses,
+  missing and non-text values, no fallback for bad tagged locators and retention
+  of lexical marks on metadata failure. Unresolved operational dependencies
+  still have refusal cases for `realpath` and fallback `lstat` failures.
+  Retention-marking probes compare
+  reads of both inventory arrays against a no-matcher baseline: rejected
+  ancestor/pre-card patterns add no array reads, and admitted card and nested
+  scopes avoid unrelated indices. The 50/51 fixtures count administrative
+  children before marking and preserve independent exact marks; other fixtures
+  cover recent and already protected entries and duplicate matches across bases.
+  Wide operational matching has separate witnesses.
+  `tests/e2e/work-gc-offline-cli.e2e.test.ts` contrasts a global unscoped
+  matcher that changes nothing with an explicit card matcher that counts a
+  recent match once an old match opens the count. It checks fresh delete
+  survivors and lifecycle release before response on disposable fixtures.
+  With a synthetic mixed Webfetch receipt, offline listing and fresh delete
+  select only the unprotected control, preserving the file named by the valid
+  address and the selected conversation bytes. An unresolved unfinished-execution
+  alias still causes refusal. Projection, lifecycle or
+  stream changes can need storage and interfaces, `tests/boot/work-gc-fatal-child.test.ts`,
+  application/CLI/contract/route suites and the `work-gc-running-cli`,
+  `work-gc-offline-cli`, `work-gc-application-close` and `work-gc-throwing-fatal`
+  E2E suites. See [online work GC status coverage](#online-work-gc-status-coverage)
+  for the focused diagnostic witnesses. Native retention changes retain their native fixtures.
+* **Default prompts and config:** select relevant
+  `tests/config/system-template-registry.test.ts`,
+  `tests/config/project-planner-composition.test.ts`,
+  `tests/config/typed-edge-composition.test.ts`,
+  `tests/cli/init-provisioning.test.ts` and
+  `tests/scripts/copy-system-template-prompts.test.js`; shared contracts can
+  involve configuration, execution and interfaces. Packaging or composed invocation
+  changes need a matching build, compiled composition and affected role composition
+  review. Unnamed workflow edits target `classic-typed`, not every profile.
+* **API:** use interfaces or the exact
+  `tests/server/operator-api-contracts.test.ts` and affected handler/application
+  tests. Authentication or listener changes need actual socket, rejection and
+  cleanup witnesses; shared schemas also need configuration and browser consumers.
+  Retain the [external Analyst MCP recipe](#inbound-analyst-mcp-coverage) when applicable.
+* **Web and docs:** select mounted owner files with `npm --prefix web run test -- <files>`
+  and web typecheck for TS/Vue changes; use real browser/build checks when interactions
+  or shipped assets need them. Plain docs call for `validate:docs` and changed guard
+  negative cases, not backend sets by default. Docs validation builds docs and runs
+  selected operator API Jest.
+* **Persistence, bootstrap, actors and tool bindings:** producers and strict consumers
+  can span all four storage, execution, interfaces and configuration sets. Relevant
+  witnesses include `tests/persistence/publication-syscalls.test.ts`,
+  `tests/boot/project-runtime-bootstrap.test.ts`,
+  `tests/boot/publication-fatal-boundaries-child.test.ts`,
+  `tests/runtime/actors/supervisor-startup-publication-fatal.test.ts` and
+  `tests/schemas/quality-tool-bindings.test.ts`, plus affected record/bootstrap/tool
+  consumers and E2E. Broad publication or shared fixture changes can warrant complete
+  backend, affected E2E and isolated terminal/redaction tests. Do not waive fatal
+  no-follow-up, strict persistence, authentication or redaction witnesses.
+
+TypeScript changes also need applicable semantic typechecking; isolated Jest transforms
+do not provide it. Build when compiled, packaged, static or browser consumers need
+matching artifacts. Smaller selections reduce selected work, not necessarily elapsed
+time, and do not prove complete impact or release/CI success.
+
+### Jest worker shutdown
+
+`workerGracefulExitTimeout:5000` is a finite, concurrent worker-shutdown allowance,
+not a test/hook deadline or speed target. No `forceExit` option is enabled. Jest's
+own fallback may warn about an overdue worker; complete canonical stages with
+natural npm exit 0 pass even with that warning. No warning is not proof of leak-free
+cleanup or attribution of a past teardown fault.
+
+### Isolated redaction progress
+
+After [checkout setup](#select-a-profile), `npm run test:redaction-progress`
+selects only `tests/utils/redaction-key-progress.test.ts`.
+The isolated `test:redaction-progress` suite exercises long ordinary strings
+through actual settlement and record excerpt owners in fresh and fixed-warm-up
+child cases. It checks exact settled bytes and excerpt bytes/omission counts
+under a 5000-ms wall-time assertion after import and any warm-up. The child's
+startup-inclusive subprocess timeout is 15 seconds; each Jest case has a
+20-second budget. This partition stays separate from ordinary backend and
+terminal-child cases. CPU measurements do not replace the wall gate or give
+a machine-independent timing guarantee.
+
+## Terminal ownership and deadlines
+
+After [checkout setup](#select-a-profile), use `npm run test:terminal-child`.
+
+`tests/boot/app-terminal-child-process.test.ts` launches fixtures directly through
+Node `--import tsx`, not the tsx CLI or `tsx/esm`. The signal fixture emits a full
+`READY:<pid>` after App startup; the test requires that PID to equal the spawned
+PID before SIGTERM, then requires exit 0 with no signal. Labelled complete output
+and exit/signal are retained before assertions; spawn failure or close-before-READY
+rejects immediately. Deadline teardown retains partial output.
+
+Explicit 30-second harness cases cover heavy setup/settlement/cleanup, not product
+latency or a global multiplier:
+
+| Test owner | Protected path |
+| --- | --- |
+| `tests/e2e/reviewer-rework-feedback.e2e.test.ts` | Same completed child reopened for reviewed correction |
+| `tests/e2e/specialized-card-type-flows.e2e.test.ts` | Review/redraft cycles and final immutable review evidence |
+| `tests/e2e/failed-child-activation.e2e.test.ts` | Failed-child admission rejection and sibling natural settlement |
+| `tests/e2e/urgent-summary-cancellation.e2e.test.ts` | `cancel` and `distinct_failure` evidence, queue effects and joined cleanup |
+| `tests/tools/project-file-tools-read-limits.test.ts` | 1002-file packing and oversized-item byte pagination |
+| `tests/tools/view-image.test.ts` | Exact 40M-pixel 2000×20000 normalization and adjacent hard-cap rejection |
+
+Inner polls, semantic assertions, application timers and fixture limits remain
+independent. Natural-exit coverage checks that a losing wait timer does not keep
+the process alive. Separately, `tests/utils/process-runner.test.ts` checks that
+cancelling one wait clears its timer and listener without disturbing another
+wait, and that a later wait receives the original capture failure.
+`tests/tools/process-provider.test.ts` checks that interrupted background waits
+neither kill nor retire the job, even if it exits before the barrier rethrows.
+A fresh wait collects the final output and exit status, then retires the ID.
+These checks do not establish that all teardown faults were fixed.
+Subprocess intermediate-state tests hold progress at local gates instead of racing
+a timed exit: `process-provider.test.ts` uses captured-byte readiness, and its
+split-write/process-inline E2E gates release after running assertions, including
+controlled 750 ms observations. Finite waits still bound hangs; owner cleanup and
+terminal retirement remain required.
+
+## Source and persistence guards
+
+### Export-consumer guard
+
+`npm run check:export-consumers` is the singular semantic external-consumer guard,
+without a scope selector/alternate phase. Candidates are tracked non-test,
+non-declaration TS-family `src/**`/`web/src/**` modules and non-test web Vue SFCs.
+Consumers include all tracked TS-family files (declarations/out-of-config tooling
+included), web SFCs and JS-family files. Effective SFC defaults, explicit ordinary
+exports, exact emitted `dist/src/**/*.js` and canonical browser `/src/<path>.ts`
+mappings participate.
+
+Explicit compiler-semantic references include type/declaration contexts; each barrel
+or re-export route stays distinct. Production/test-consumed TS exports seed an
+additive, in-memory candidate-owned emitted public/protected declaration closure;
+an unconsumed outer export cannot rescue dependencies. Production outranks test
+reachability. SFCs are semantic owners/consumers but do not originate declaration
+units/emitter-only edges; web typecheck is their authoritative type gate.
+
+Reported classes are production-consumed, test-only, local-only and zero-use.
+Local-only/zero-use, stale/unresolved edges and unsupported forms fail. The strict
+`scripts/export-consumer-allowlist.json` remains empty. For sorted test-only output:
+`node scripts/check-export-consumers.js --report-test-only`.
+
+Computed imports remain unsupported except the exact source-owned `loadModule`
+function in `src/quality/eslint-analysis.ts`: it loads operator-provisioned native
+packages outside the repository export graph. The checker matches that complete
+function's normalized syntax, including resolved entry containment, not the file
+as a whole or an arbitrary suppression comment. Changes to the loader require
+reviewing this explicit boundary; changed expressions, other locations and sibling
+computed imports remain failures. This models export visibility, not certification
+of operator code or package safety. Browser quality fixtures use a literal packaged
+module import in a test-local JavaScript loader with source-owned declaration types,
+so building TypeScript does not ingest its own emitted declarations.
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/scripts/export-consumers.test.js
+npm run check:export-consumers
+npm run test:import-boundaries
+npm test
+```
+
+The semantic test independently checks inventory parity, identity/histogram/counter
+arithmetic, declaration traversal/promotion, cleanup and empty failure sets, plus
+selected actual SFC consumers. Preserve those invariants and fixture expectations;
+do not repin aggregate counts or retain obsolete owner examples as compatibility.
+Update an example only after evidenced intentional replacement, preserving existence,
+production-consumed classification and SFC consumption assertions.
+
+### Import-boundary ratchet
+
+`npm run test:import-boundaries` owns the checker self-test, real-CLI Node regression
+suite and repository admission. The baseline pins count **and** SHA256 of the sorted
+multiset of normalized source/rule/resolved-target tuples. Duplicate edges remain
+duplicates. Line movement or equivalent relative/alias/terminal spelling does not
+change identity. Increases, removals and equal-count substitutions fail; after a
+reviewed genuine removal compare full before/after multisets, prove subset and
+update both printed fields together. Any new identity requires an owner decision,
+even under a lower count. Current baseline is zero, with no surviving exceptions.
+
+The defining [checker](https://github.com/salva/saivage-v3/blob/HEAD/scripts/check-import-boundaries.cjs) owns exact public
+entrypoints, not `*-api` naming or adjacent/nested leaf permissions. Its one-rule
+precedence is contracts-declarative → schemas-bottom-layer → redaction-primitive →
+agents-runtime → runtime-agents → workspace-runtime → server-boot → server-import →
+cross-package-deep. Specific prohibitions override public surfaces, including
+type-only/export-from occurrences. Runtime uses persistence/session-api;
+cross-package runtime consumers use runtime/runtime-api. Agents↔runtime,
+workspace→runtime and server→boot remain forbidden. Redaction primitives may
+reference only schemas/contracts across packages. The exact server-only
+schemas/round-id-server entry is not a schemas-wide exemption and is not exported
+from the browser-safe schemas root. Same-package leaves remain allowed.
+
+Diagnostic components are `node scripts/check-import-boundaries.cjs --self-test`
+and `node scripts/check-import-boundaries.cjs`, not extra maintained profiles.
+The Node regression covers precedence, duplicates, substitutions, line movement,
+exact entrypoints and direct projector/type-only denials. Admission proves neither
+cycle freedom nor complete syntax coverage; execute routed semantic owners too.
+
+The scanner does not test ESM evaluation. After `npm run build` on the same
+checkout inputs, run the separate ordinary Jest test
+`tests/contracts/raster-import-closure.test.ts`. It observes each first import
+in a fresh Node process for both `src` (via `tsx`) and `dist/src`. Admission
+diagnostics and text slicing must work without loading `utils/static-raster`,
+Sharp or `@img/sharp-*`. Tool image decoding, conversation image persistence
+and the workspace file read model must each load the raster entry, Sharp and
+its `libvips.mjs` module on import.
+
+### Canonical-persistence drift guard
+
+`npm run check:canonical-persistence-drift` supplies bounded lexical hints against
+retired card/record index authority. Established conversation indexes and empty
+catalogs remain legitimate. Semantic source tests and review independently own
+persistence correctness and migration authorization; word detection neither bans
+affirmative external-migration prose nor certifies consent.
+
+## Documentation, build and static serving
+
+Use the [installed checkout](#select-a-profile). For a required matching
+production build, run `npm run build` and stop on failure. Docs verification
+alone does not prepare the packaged runtime.
+
+`npm run docs:verify` builds VitePress then checks ignored dist policy, route/debug/
+tool/config inventories, heading-scoped value contracts, architecture links,
+historical isolation, fixture-backed operator API responses, global Markdown links,
+README/docs source anchors and validation cadence. See
+[`scripts/docs-verify.sh`](https://github.com/salva/saivage-v3/blob/HEAD/scripts/docs-verify.sh). It does run selected Jest;
+it does not run complete backend Jest or operator Vitest/browser smoke.
+The cadence guard structurally parses workflow YAML once, rejecting duplicate keys,
+and checks command coverage/prerequisites, not arbitrary shell semantics or prose
+comprehension. Missing/malformed contract negative cases must remain meaningful.
+
+Tool inventory verification requires the selected checkout's source, tooling and
+root configuration, installed root dependencies including TypeScript and Zod, and
+writable temporary space. It uses a scoped `allowJs`/`noCheck` TypeScript project
+to freshly emit the statically linked JavaScript observer and its TypeScript/JS
+dependency closure, then executes the emitted observer with native Node. Literal
+named imports expose its source dependencies to the existing export-consumer guard.
+It does not reuse checkout `dist`, require a prior full build, or perform full
+semantic type checking; `npm run typecheck` owns that separately and routine runs
+it before docs verification.
+
+The observer materializes every registered template, using the shared synthetic
+provisioning fixture for the provision-required template, and checks the actual
+source/effective schemas and ordered grants. Separate structural and semantic
+guards check source ownership, prompt selection, policy, ordered inventories
+by OFF-profile group, native delta against unextended `classic`, and presenter
+relationships. An emission or observer failure, timeout, or
+invalid output fails verification. Each independent observation has fresh output;
+the aggregate shares one observation across its tool claims. On settled success or
+failure the verifier removes only its exact allocated output directory, reporting
+cleanup failure without hiding the original failure. It neither requires the
+temporary parent to be empty nor controls incidental caches. Routine therefore
+emits disposable inventory output, not a distributable build.
+
+Nineteen affected formerly default-budget Jest cases have explicit 15000 ms case
+timeouts for source emission/materialization; global/default and unrelated budgets
+are unchanged, as is the contract-values suite's 240000 ms budget. In prior
+qualification, “observes executable catalog changes” passed actual Jest; an
+independent hook measured 7343.086 ms, not a Jest timeout failure. A single-emission
+aggregate observation took 6.154 seconds and the heavy case took 129.449 seconds.
+These historical bounded measurements are not current full-suite certification or
+a product latency guarantee.
+
+The Markdown guard retains repository-wide file resolution, but published docs
+fragments and internal HTML links use **actual freshly rendered IDs and hrefs**,
+not guessed heading slugs. Missing rendered output is a failure. It checks local
+pages/assets under the selected `DOCS_BASE` (default `/docs/`), including same-page,
+cross-page, index, encoded and explicit-ID targets. README/repository links into
+published docs use those same emitted IDs. Repository-only Markdown has a separate
+GitHub-heading/explicit-anchor check; explicit remote GitHub source links are not
+treated as local VitePress pages. This is bounded local navigation validation,
+not a network crawl, browser interaction, search-quality or prose-accuracy proof.
+The same gate runs `node scripts/check-markdown-links.js --self-test`: an installed
+VitePress build in disposable scratch, with positive navigation and deliberately
+broken fragments, pages, output and prefix checks.
+
+`npm run build` compiles TypeScript, packages every registered prompt closure,
+builds docs/web, then runs `npm run test:compiled-prompt-composition` and
+`npm run test:static-serving`. Packaging independently compiles each profile,
+checks its exact source and output closure and copies its selected artifacts.
+No cross-profile prompt path or byte equality is required. The compiled composition
+smoke test compares each profile's source and packaged file lists and decoded
+UTF-8 prompt text, then checks every selected role (seven in `lean`, five in
+each other profile). Routine does not
+run these build checks.
+
+Separate copier tests compare source and copied files byte for byte. Registry
+tests, not packaging, assert that `paad-typed` and `newloop` each reference
+the same frozen `CLASSIC_TYPED_BASE_CONFIG` object.
+
+Static smoke uses actual Fastify against freshly built assets: `/docs` redirect,
+landing/linked pages/resources, CSS/JS/conditional icons, missing docs 404, SPA `/`
+and `/cards`, built web assets and asset/API misses 404 rather than SPA fallback.
+Root relocation tests additionally exercise missing docs build and unknown routes.
+Instance docs use `/docs/`; Pages builds use `DOCS_BASE=/saivage-v3/`.
+For a docs-base change, verify both builds' nested links/assets/anchors and direct
+reloads in a bounded local preview, then restore default output for static tests.
+
+An isolated build may compile production and smoke into one output root, package
+prompts there and run the copied smoke with `--source-root <repository>`. That is
+release-equivalent constituent coverage, not a literal default-profile pass.
+Never stage generated dist, live/generated runtime state or private evidence.
+
+### Native-path script entrypoints
+
+`tests/scripts/file-url-entrypoints.test.js` invokes actual packaging/docs CLIs in
+tracked-file relocation fixtures on Linux. Packaging uses installed tsx in ordinary
+and `checkout café` paths; the native-Node docs verifier also covers
+`checkout café #?%20%`. The docs path starts healthy and rejects inventory and
+public-route drift; packaging starts healthy and rejects a missing selected prompt,
+checking exact sets/bytes/closure. Fixtures include the executable source and tooling
+closure, package and root tsconfig, and linked installed dependencies, not runtime
+state or working documents. Both tools use `scripts/system-template-fixtures.js`
+for synthetic provisioning. Distinct-driver and no-argv imports remain silent with
+invalid fixture inputs; importing the verifier alone does not allocate its output
+or launch compiler/observer children.
+
+Run separately from the root (two cases per command):
+
+```bash
+timeout --kill-after=10s 900s env NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/scripts/file-url-entrypoints.test.js --testNamePattern='packaging entrypoint'
+timeout --kill-after=10s 900s env NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/scripts/file-url-entrypoints.test.js --testNamePattern='docs entrypoint'
+```
+
+Children/discovery use 60-second bounds with 5-second kill grace; each case has a
+360-second Jest budget.
+This does not certify all-platform portability or packaging/full build through
+combined `#?%` paths: an observed pre-entrypoint tsx loading limitation remains
+outside that coverage.
+
+## Isolated native quality prerequisites
+
+After [checkout setup](#select-a-profile), review the
+[pins and isolated provisioning](reference/quality-tool-qualification.md#pins-and-isolated-provisioning)
+and [license and trace notes](https://github.com/salva/saivage-v3/blob/HEAD/tests/tools/quality-native/README.md).
+The [provisioner](https://github.com/salva/saivage-v3/blob/HEAD/tests/tools/quality-native/provision.sh)
+requires **Node 24.22.0 and npm 11.19.1**, not merely supported checkout versions.
+Use Linux x86_64 with glibc ≥2.17 for the pinned Ruff wheel, curl and Python 3
+with `venv`/`ensurepip` (CI pins Python 3.14.4). Provisioning downloads dependencies.
+
+Replace both absolute paths outside the checkout. The install target must **not
+exist**; the separate scratch directory must already exist and be writable.
+Run from the checkout root in the shell that will run the checks:
+
+```bash
+quality_root='/absolute/path/to/assessment/quality-native' &&
+  quality_scratch='/absolute/path/to/assessment/quality-scratch' &&
+  test -d "$quality_scratch" && test -w "$quality_scratch" &&
+  bash tests/tools/quality-native/provision.sh "$quality_root" &&
+  export SAIVAGE_QUALITY_NATIVE_ROOT="$quality_root" &&
+  export SAIVAGE_QUALITY_TEST_SCRATCH="$quality_scratch" &&
+  export NODE_DISABLE_COMPILE_CACHE=1
+```
+
+Stop on failure. Keep all three exports for the consuming processes. The Node
+disk-cache setting is separate from Jest's V8 `--no-compilation-cache` flag.
+Run `npm run build` successfully against matching inputs before selecting
+`tests/quality/native-engines.test.ts`, the full `configuration` set, `npm test`
+or unfiltered [preview smoke](#browser-and-e2e-profiles). Release builds first.
+Its `test:quality:compiled` stage runs six programs, also run in applicable
+`backend-jest-build` CI. [Reentry](#product-quality-evidence) is separate.
+
+The [native quality qualification reference](reference/quality-tool-qualification.md)
+owns exact isolated ESLint/typescript-eslint/TypeScript/Ruff inputs, license scope,
+provisioning and native fixtures. This is prerequisite work, not runtime analyzer
+availability or a replacement for root lint/tests. Native basics, refined
+no-cache and extra scope/source-write checks passed under manager qualification.
+The reference records the original failures and observed limits. The standalone
+qualification/trace procedures remain separate from routine Jest. Product native
+checks also run in `browser-smoke` via the quality evidence spec; no skipped
+native check counts as success.
+
+## Browser and E2E profiles
+
+For backend Jest, use [Prepare backend E2E](#prepare-backend-e2e) instead.
+After [checkout setup](#select-a-profile), web Vitest alone needs no Chromium.
+For browser smoke have Git, Chromium and its host libraries available.
+The operator list includes native Git but **not** `quality-evidence.spec.ts`.
+For unfiltered preview or complete browser smoke, first complete
+[native setup](#isolated-native-quality-prerequisites) and a matching
+`npm run build`. The smoke configuration discovers that quality spec;
+`fixtures/packaged-execution-fixture.js` imports the built
+`tests/helpers/execution-production-fixture.ts`, which also needs writable scratch.
+Release runs operator smoke, not the complete browser profile.
+
+`npm run web:test:operator-browser` runs the explicit list of operator Playwright
+specs in root `package.json` using Chromium. The list includes independent
+scroll/selection, card status, external Analyst mode and `native-git.spec.ts`,
+which requires real Git.
+
+`npm run web:test:operator-smoke` runs `operator-cockpit-smoke.test.ts` directly
+with Vitest, then calls `npm run web:test:operator-browser`. Both
+`validate:ui-smoke` and `validate:release` use this combined command.
+`validate:ui` calls the browser command directly after `web:typecheck` and
+`web:test` because the full Vitest suite already runs the cockpit file.
+
+`npm run web:test:e2e:smoke` is the **complete
+self-contained browser profile**: all preview smoke via
+`web:test:e2e:preview-smoke`, then the source browser-client test via
+`web:test:e2e:browser-client-smoke`, then `web:test:e2e:branding-smoke`. The first
+owns production preview; the second owns a Vite dev server; the third exercises
+the real built Fastify `/docs/` and web surfaces plus an isolated `/saivage-v3/`
+Pages build. None targets a live deployment. Run `npm run build` first so the
+ordinary instance docs and web artifacts match source. Branding smoke builds its
+own Pages-prefixed docs under `tmp/playwright-builds/branding-pages`, without
+replacing ordinary docs output. It verifies all twelve SVG bytes/MIME, favicons,
+theme choices, gallery/download examples, desktop/360px layout and operator
+identity/navigation. Results/screenshots are under `tmp/playwright-results/branding`
+and are included in the existing CI browser failure-artifact upload. The
+`browser-smoke` CI job runs the complete three-suite profile after its matching
+build; brand assets, docs theme/config, landing and gallery edits select that job.
+
+The `ubuntu-24.04` hosted image supplies the APT configuration. The job uses
+`npx playwright install-deps chromium` to install host libraries without
+repository-authored APT source rewriting. The Ubuntu release label does not freeze
+image contents or guarantee network availability. Hosted browser qualification
+requires a successful dependency install and the complete `browser-smoke` job on
+the exact final commit, not installation alone.
+
+Current locks select `@playwright/test`, playwright and playwright-core 1.64.1;
+matched Chromium/headless shell revision 1248/version 156.0.8078.4 and ffmpeg 1013.
+Refresh browser installation after package changes. External Playwright **MCP**
+tooling has an independent pin/contract; system Chrome is another validation choice,
+not matched-browser evidence.
+
+### Isolated browser cache
+
+For this complete smoke run, start with [checkout setup](#select-a-profile),
+Git, host libraries and [native setup](#isolated-native-quality-prerequisites).
+For opt-in isolated browser-cache assessment, choose an assessment-owned writable
+absolute path outside generated Saivage state; use workspace `tmp/` for harness
+artifacts. Keep the native exports and browser path in the same shell for
+Chromium installation, build and smoke. Stop if any prerequisite fails:
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH='/absolute/path/to/assessment/browsers' &&
+  unset PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
+  test -d "${SAIVAGE_QUALITY_NATIVE_ROOT:?}" &&
+  test -d "${SAIVAGE_QUALITY_TEST_SCRATCH:?}" &&
+  test -w "$SAIVAGE_QUALITY_TEST_SCRATCH" &&
+  test "${NODE_DISABLE_COMPILE_CACHE:?}" = 1 &&
+  timeout -k 10s 600s npm run web:test:e2e:install &&
+  timeout -k 10s 900s npm run build &&
+  timeout -k 10s 900s npm run web:test:e2e:smoke
+```
+
+Do not run smoke after failed install. Restore that exact path in later shells;
+this does not alter global cache defaults. Host browser libraries may also require
+`npx playwright install-deps chromium` under actual installation authorization.
+For deliberate local system Chrome:
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/absolute/path/to/chrome npm run validate:release`.
+
+### Browser fixture requirements and evidence limits
+
+* Real-server helpers bind both disposable project and exact YAML. The restarted
+  cockpit regression supplies conflicting synthetic stale startup selectors through
+  both starts and restores prior env presence/values; it tests intended selection,
+  not missing-config recovery.
+* A non-loopback plain-HTTP operator case needs a non-internal local IPv4 interface
+  reachable by Chromium. Missing interface is failed prerequisite, not a skip.
+* Preview transport mocks establish rendered behavior, not backend correctness.
+  Route smoke inspects collapsed partial-message qualifiers, selected/full counts,
+  byte coverage and the secondary safe-original disclosure.
+* In `tests/playwright/smoke/operator-direct-load-routes.spec.ts`,
+  “production browser direct loads initialize router and render route-owned bodies”
+  loads `/` and `/agents/agent%3Aoversight%3Aglobal?entry=msg-agent%3Aoversight%3Aglobal-1#an%63hor`
+  as documents. It checks the browser address and router `fullPath` independently
+  against each literal, then checks the matched `home` and `agent-detail` routes
+  with exact decoded params, query and hash (`#anchor` on the deep link). It
+  checks the root cockpit and the exact `agent:oversight:global` reader with visible
+  targeted entry `msg-agent:oversight:global-1`. Empty workspace Back through
+  Analyst leaves that route and reader unchanged without calling `router.replace`;
+  one native browser Back separately returns to the root cockpit. This checks the
+  production preview in Chromium with synthetic REST and WebSocket transport,
+  not backend correctness or release qualification.
+* Preview failure observation tolerates only exact same-origin `/api/` GET
+  `net::ERR_ABORTED`; other failures remain asserted absent. It does not prove cause.
+* CI failure/cancellation uploads `tmp/playwright-report` and `tmp/playwright-results`
+  best effort; absent artifacts warn, not fabricate evidence.
+
+Shared-root exports need actual browser eligibility and consumers:
+
+```bash
+node scripts/check-web-browser-imports.cjs
+npm --prefix web run build
+npm --prefix web run test -- src/__tests__/card-store.test.ts src/__tests__/operator-cockpit-smoke.test.ts
+```
+
+Web uses schemas/index and selected leaves; the backend contracts root is not a
+browser entry. Node typecheck/Jest and Node-externalization warnings are not proof
+of browser safety.
+
+## CI applicability and exact-SHA results
+
+The push-only master workflow uses Node 24, contents:read by default, no GitHub
+secrets in validation jobs and cancellation of superseded runs. Classifier rules
+are overlapping, not a single suffix decision:
+
+| Changed path | Applicable expansion |
+| --- | --- |
+| docs or Markdown only outside other governed families | Routine/docs; Pages |
+| `src`, `bin`, `scripts`, non-Playwright tests, Jest/TS config | Backend build/Jest, backend E2E, lint |
+| `src/contracts` or `src/schemas` | Backend **and** UI/browser/lint |
+| `web` or Playwright tests | UI/browser/lint |
+| Root/web manifest/lock | Backend, UI/browser, dependency audit, lint |
+| Workflow or unknown non-doc path; unavailable base/diff | Fail-closed all jobs |
+
+For example, a Markdown README **under `src/`** or
+`tests/tools/quality-native/README.md` is docs-like but also sets backend
+applicability. `docs_only` does not override that flag. Inspect the actual changed
+paths and classifier output, never infer jobs solely from a “docs” commit label.
+
+| Job | Real setup and check |
+| --- | --- |
+| `routine-docs` (always) | Dual clean install, one `validate:routine`; included docs:verify is its sole docs gate |
+| `backend-jest-build` | Ubuntu24.04/x64; dual clean install, pinned Node/Python and isolated quality provisioning, build, canonical npm test, compiled native quality witnesses |
+| `backend-e2e` | Root clean install (`npm ci`), then compile backend/E2E fixtures and copy system-template prompts (`npx tsc && npx tsx scripts/copy-system-template-prompts.js`), then `npm run test:e2e`; no web/browser/external service |
+| `ui-vitest` | Dual clean install, web typecheck and complete Vitest |
+| `browser-smoke` | Ubuntu24.04/x64; dual clean install, Chromium and host libraries, pinned Node/Python and isolated quality provisioning, matching packaged runtime build, complete self-contained browser profile, failure artifacts |
+| `dependency-hygiene` | Dual clean install, audit:security |
+| `lint-guards` | Dual clean install, lint |
+| `docs-pages-build` / `docs-pages-deploy` | After routine success, root install/Pages-base docs build and separate deployment |
+
+Checkout→cached Node setup→installs→their consumers and browser setup→smoke→upload
+are meaningful prerequisites. Independent installs/setup steps need no incidental
+relative ordering. Workflow parsing/command recognition supports decoded YAML run
+scalars, comments, continuations, assignments and established splitting, not arbitrary
+shell control flow; lexical secret-safety checks remain separate.
+
+`validation-required` requires successful classifier and routine; every applicable
+conditional job must succeed and every nonapplicable job must be **skipped**.
+Cancelled, pending, failed or unexpectedly skipped applicable jobs are not green.
+Pages deploy has job-local pages:write/id-token:write and is deliberately outside
+that aggregate. For publication, verify its conclusion separately. Require the
+run's **headSha to equal the final local/upstream commit**, not a green ancestor.
+Local gates are distinct evidence and do not waive applicable CI.
+
+The two runner pins select a supported exact prerequisite pairing, not a hosted
+test pass or a project-wide OS support policy. Workflow changes make all jobs,
+including dependency-hygiene, applicable; the known deferred/unwaived root Zod
+finding can still block `validation-required`. Qualifying the runner fix requires
+both affected jobs to complete their unchanged functional checks, not just setup.
+
+## Command workspaces and processes
+
+After [checkout setup](#select-a-profile), select `tests/tools/process-provider.test.ts`
+witnesses for lazy `public`/`repos` creation, equal shell/public locator values, no
+fresh `shell` entry and no card workspace or locator exposure on a global launch.
+Select `tests/e2e/process-inline-output.e2e.test.ts` through `test:e2e:direct` for
+the interaction: a bound command clones a local fixture into a named private
+checkout, bound workspace tools read and edit its file through `cardwork:///` under
+existing grants, and a later command sees the edit while the origin is unchanged.
+The offered default Executor also resolves the checkout URL and uses the returned
+file and parent as quoted command arguments. The provider result and command
+output witness the handoff. Run this exact file with Git and real process fixtures:
+
+```bash
+npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/process-inline-output.e2e.test.ts
+```
+
+These are process and tool-integration witnesses, not workflow prompt tests.
+
+### Cross-card workspace admission
+
+For cross-card workspace admission, select `tests/tools/workspace-direct-authority.test.ts`
+through `test:direct` with Git available for the patch fixture. The bound sibling
+handoff uses explicit invocation sessions for the actual author and verifier. The
+verifier reads the author's exact returned `cardwork:///` target and passes the
+complete text to `apply_patch`. Assertions cover changed fixture bytes, unchanged
+author bytes and no intermediate patch file. A separate read assertion checks
+`record_observations: []`, and a second project uses the same address with
+different bytes to check project isolation.
+
+The same suite checks refusal without directory creation for a missing peer
+root and successful peer creation below a root established by the owner. Its
+writer-side cases remove the empty required root or named checkout after final
+path admission in the source-write guard callback and assert that neither the
+required directory nor the nested destination is created. This is distinct from
+the mocked-fetch cases in `tests/tools/web-provider.test.ts`, which cover
+pre-request refusal without HTTP or directory creation, exact target receipts
+and fresh save admission when a previously admitted root vanishes or a checkout
+becomes a symlink. Neither witness establishes general race safety or replaces
+the [same-card checkout E2E](#command-workspaces-and-processes).
+
+### Workspace URL resolution
+
+For workspace URL resolution, select these exact backend owner groups through
+`npm run test:direct -- --runInBand --runTestsByPath`:
+
+| Boundary | Test files |
+| --- | --- |
+| Read-mode admission, confidentiality and native byte identity | `tests/tools/workspace-direct-authority.test.ts`, `tests/tools/project-file-tools-read-confidentiality.test.ts`, `tests/workspace/scoped-path-schemes.test.ts`, `tests/workspace/vfs-retained-security.test.ts` (Linux native filename fixture for the invalid UTF-8 witness) |
+| Profile and authority selection, result policy and selected schema settlement | `tests/config/system-template-registry.test.ts`, `tests/runtime/card-process/agent-capabilities.test.ts`, `tests/tools/tool-result-policy-catalog.test.ts`, `tests/tools/agent-invocation-surface.test.ts`, `tests/tools/workspace-tool-settlement.test.ts` |
+| Live/retained projection, diagnostics and both model audiences | `tests/tools/tool-invocation-outbound.test.ts`, `tests/application/canonical-conversation-outbound.test.ts`, `tests/agents/failed-provider-diagnostics-privacy.test.ts`, `tests/agents/failed-provider-diagnostics-pipeline.test.ts`, `tests/runtime/actors/context/composition-projector.test.ts` |
+| Native replay and actual serialized candidate | `tests/agents/llm-openai-responses-mapper.test.ts`, `tests/agents/candidate-request.test.ts` |
+| Advisory-only GC selection | `tests/persistence/work-gc-projections.test.ts`, `tests/workspace/work-garbage-collector.test.ts` |
+| Grouped shipped inventories, claim handling and guard regressions | `tests/scripts/verify-doc-routes-contract-values.test.js`, `tests/scripts/verify-doc-routes-contract-discovery.test.js`, `tests/scripts/verify-doc-routes-declaration-parity.test.js`, `tests/scripts/verify-doc-routes-inventories.test.js` |
+
+The replay witness checks the serialized request, not just projected rows:
+encodings with duplicate or escape-equivalent keys receive the fixed safe
+arguments on both producer-account paths, while a valid one-member encoding
+retains its original whitespace and escapes. Keep the existing credential and
+account-bound reasoning witnesses. Run `npm run typecheck`, `npm run check:export-consumers`,
+`npm run test:import-boundaries` and `npm run validate:docs` separately. New public
+barrel exports also require full `npm test` with the
+[native prerequisites and matching build](#isolated-native-quality-prerequisites),
+including ordinary Jest and the isolated redaction and terminal launchers; the
+focused sets are not substitutes.
+
+For presentation, select `npm run web:typecheck`, the Vitest file
+`web/src/__tests__/tool-presenters.static-authority.test.ts` and the Playwright
+file `tests/playwright/smoke/tool-semantic-inspection.spec.ts`. The preview-smoke
+configuration builds the matching web sources and needs installed web dependencies,
+matching Playwright Chromium and its host libraries. Vitest covers success,
+failure and malformed result presentation; the browser witness checks inert
+recorded text without Files requests, not filesystem access. These focused
+checks do not establish an aggregate, release or security qualification.
+
+### Recording focused results
+
+Keep natural exits, exact commands, source/lock identities, toolchain executable,
+versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
+If an aggregate run is interrupted, retain observed results, including failures,
+and distinguish unfinished stages from stages not reached. Report the attempt as
+interrupted, with no final aggregate verdict.
+Use finite external bounds for experiments; if a tool adds an outer deadline, give
+it room beyond the inner timeout and kill grace. Never force-exit, suppress failures,
+weaken assertions or retry until green. Required candidate failure still blocks
+acceptance if baseline fails too.
+
+## Inbound Analyst MCP coverage
+
+After [checkout setup](#select-a-profile), check the network prerequisites
+for real-socket cases: a non-internal IPv4 interface and native `::1`.
+
+For changes to the external Analyst startup host, listener or HTTP-request authority,
+use this focused startup/listener/HTTP-request selection:
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/config/analyst-mode.test.ts tests/boot/startup-inputs.test.ts tests/cli/start-command-inputs.test.ts tests/server/analyst-mcp-authority.test.ts tests/server/external-analyst-mcp.test.ts
+```
+
+For changes to application binding or execution authority, select:
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/application/external-analyst-operations.test.ts
+```
+
+For changes to external publication or containment, select the three focused fatal
+child witnesses:
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/boot/publication-fatal-boundaries-child.test.ts --testNamePattern='halts receipt append uncertainty before HTTP response, SDK disposal, follow-up audit or cleanup|halts external work before receipts, responses, ordinary failure handling or cleanup|halts immediately on asynchronous external containment uncertainty without waiting for unrelated in-flight work'
+```
+
+Select checks according to the changed owners; not every inbound change requires all
+three selections. Include other affected owner checks as appropriate.
+
+* `tests/config/analyst-mode.test.ts` covers the internal default and rejection, the
+  external/both loopback default, accepted IPv4 and native IPv6 spellings, and rejected
+  hostnames, URLs, brackets, zones, wildcards, mapped IPv6 and padded values, plus unchanged
+  port, token and principal failures. It also selects the entire compiled default Analyst
+  inventory and a reduced custom inventory by exact name, and rejects invalid selections.
+  It uses synthetic credentials only.
+* `tests/boot/startup-inputs.test.ts` covers environment loading: the MCP host comes only from
+  its startup flag, independent of `--host`, `SAIVAGE_HOST` and the YAML operator host, with
+  the MCP token kept separate from operator authentication.
+* `tests/cli/start-command-inputs.test.ts` covers flag parsing, forwarding and announcement of
+  the endpoint returned by a mocked start. It is not resolution or listener evidence.
+* `tests/config/analyst-mode.test.ts` covers startup admission against the compiled
+  Analyst grants in external and both modes: a mixed stale list, a retired-name
+  singleton, and an empty or omitted list all fail; an explicitly selected
+  supported nonempty subset is admitted. This is not SDK or receipt evidence.
+* `tests/server/analyst-mcp-authority.test.ts` injects requests into the listener's HTTP owner
+  without a privileged bind. It verifies that port 80 omits `:80` from the derived endpoint and
+  that the exact Host is accepted for IPv4 and IPv6 while `localhost` and an explicit `:80` are
+  rejected. It opens no socket.
+* `tests/server/external-analyst-mcp.test.ts` uses the real SDK over TCP: a non-loopback IPv4
+  address with an explicit independent port in external and both modes, and native `::1` with
+  bracketed URL authority and Host. It covers rejected token, Host, Origin, protocol and digest
+  requests, which do not invoke tools, and an occupied port that fails with `EADDRINUSE` without
+  fallback. A separately selected subset exercises creation, dormant cancel,
+  eligible reopen, record edit/read and deletion, with attribution, audit and receipts;
+  a separate case reopens an eligible root. An actual SDK call to the retired
+  `reorder_child` returns `InvalidParams` with no card mutation or successful
+  mutation audit; its receipt is `<unsupported>`, `rejected_before_execution`,
+  `error`. The suite also checks schema and unselected-tool rejection:
+  `create_card` with obsolete `depends_on`, even `[]`, returns SDK `InvalidParams` before
+  execution, with no mutation or control-action audit. The external receipt records
+  rejection before execution. Root cancel/delete are separate executed denials.
+  An actual Supervisor case denies intervention while pausing, then admits it when
+  settled paused.
+
+`tests/application/external-analyst-operations.test.ts` compares bound definitions for
+the compiled default inventory, a reduced selection and explicitly granted optional
+MCP/quality tools for internal and external authors. The optional fixture is bind-only:
+it does not execute refresh or native quality tools. Separately, the existing real SDK
+case in `tests/server/external-analyst-mcp.test.ts` lists explicitly granted and selected
+`mcp_catalog_refresh`; listing is not refresh invocation. The selected TCP cases are
+not an exhaustive full-default wire matrix. The application test also distinguishes
+ordinary thrown executor errors dispatched to the owner without a settled receipt from
+settled denials. A Webfetch record save without selected `write` is denied before
+network or mutation work.
+
+In `tests/boot/publication-fatal-boundaries-child.test.ts`, the receipt-publication
+uncertainty witness crosses HTTP/SDK before response or disposal. The execution
+publication and asynchronous containment uncertainty cases are separate owner-boundary
+witnesses, not additional HTTP tests.
+
+Prerequisites and limits: the real-socket cases choose the first non-internal IPv4 interface
+found by the test and require native `::1`. A missing interface or IPv6 binding fails as an
+unmet integration prerequisite, not as a skip or substitute. Interface discovery exists only in
+the test, never in runtime. Loopback-only evidence is not direct host or container access
+validation. These synthetic local TCP cases do not prove a deployed container address, firewall,
+client configuration or OpenCode connectivity; those require separately authorized verification.
+
+## Online work GC status coverage
+
+Run the focused checks from the checkout root on supported Node 24/npm. Meet the
+[native prerequisites](#isolated-native-quality-prerequisites) for applicable
+child and E2E checks. Before the focused checks, run `npm run build` from the
+checkout root to prepare the matching CLI and `dist` artifacts; the focused
+Jest launchers do not build them. The running CLI E2E child loads `src/cli.ts`
+through `tsx`; it is not a packaged CLI test. The preview smoke requires
+Playwright Chromium and performs a separate web build.
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath \
+  tests/application/work-gc-progress.test.ts tests/application/work-gc-operation.test.ts \
+  tests/workspace/work-gc-progress.test.ts tests/server/work-gc-contract-routes.test.ts \
+  tests/server/operator-api-contracts.test.ts tests/server/auth-policy.test.ts \
+  tests/server/operator-handler-contract-types.test.ts
+npm run test:e2e:direct -- --runInBand --runTestsByPath \
+  tests/e2e/work-gc-running-cli.e2e.test.ts tests/e2e/work-gc-application-close.e2e.test.ts
+npm --prefix web run test -- src/__tests__/work-gc-client.test.ts
+npm run web:test:e2e:preview-smoke -- tests/playwright/smoke/work-gc-busy.spec.ts
+npm run validate:routine
+```
+
+* **Owner checkpoints.** Application tests use a controlled monotonic clock
+  to distinguish elapsed time from checkpoint/step timing and to check that
+  a dropped frame or throwing sink does not disable status or add stream fields.
+  Separate workspace fixtures exercise a bounded matcher with a late match and
+  non-pattern quoted prose with an independent exact reference. Each captures
+  at least two samples inside the same unfinished `record_projection`: visits
+  rise by 256 and the checkpoint advances while completed records stay flat.
+  The fixtures also check retention/deletion and absence of raw sentinels.
+  These are work witnesses, not wall-time, throughput or stall tests.
+* **Registry and auth.** Strict schema and handler tests check extra-field
+  rejection and safe errors. The route suite listens on ephemeral loopback
+  using `registerOperatorContractRoutes` and the real `AuthPolicy`; injection
+  alone is not this witness. It checks bearer 200/no-store, shared 401 for
+  missing, malformed or wrong headers and for a query `token` even with a valid
+  header, and fixed 403 with auth disabled. Denials do not call the getter.
+  For the adjacent POST, a preview request reaches the collector stub with a
+  valid bearer header or without a header in disabled mode. The client decodes
+  the stubbed refusal from NDJSON through EOF. Unauthorized bearer-mode requests
+  never reach the stub. This covers auth and transport, not collector admission
+  or execution; the actual collector is exercised separately in E2E.
+* **Transport independence.** The running CLI E2E reads GET over a separate
+  authorized socket against the same application. Without a subscriber, status
+  is active before abort and stays active after cancellation is observed but
+  before the held callback settles. It clears on release and settlement.
+  In a separate case a blocked `Writable` with `highWaterMark: 1` supplies real
+  backpressure: optional POST delivery is skipped while GET shows active work;
+  after settlement and entry to terminal delivery, GET is null even though the
+  sink is still blocked and admission has been released. The suite also checks
+  reservation, busy rejection without replacement and fresh state on a later
+  admission. These cases are separate from the real socket POST terminal-plus-EOF
+  and incomplete/disconnected transport cases.
+* **Browser and client.** Vitest checks the existing POST client, including
+  incremental local HTTP chunks and the terminal-plus-EOF requirement. The
+  filtered Playwright launcher builds the matching web sources (browser-import
+  guard, web typecheck and Vite production build), then serves its own preview.
+  Require both build and browser cases: the mounted Analyst send exercises the
+  browser client against a fixture GC-busy response, and the error and read-only
+  views must still render with the shared registry. This is a built-consumer
+  regression, not a test of the new GET or a live hold.
+
+These checks use disposable synthetic fixtures, not an installation or a
+duration-based reproduction. They do not replace affected retention, offline
+CLI, fatal no-follow-up or existing CI/release checks.
+
 ## Lean offline qualification
 
-With the checkout prerequisites below and disposable test storage, run:
+With the [checkout prerequisites](#select-a-profile) and disposable test storage, run:
 
 ```bash
 npm run test:direct -- --runInBand --runTestsByPath tests/config/lean.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/card-process/compiled-graphs-projection.test.ts tests/application/agent-operator-read-model.test.ts
-npm run build
-npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
+npm run build &&
+  npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
 ```
 
 Compare fresh materialization, bound tools and identities, workflow projections
@@ -18,7 +1033,10 @@ do not measure model quality, cost or live adoption, or replace release gates.
 
 ## newloop2 synthetic qualification
 
-Under supported Node24/npm (record resolved executables and versions), run:
+After [checkout setup](#select-a-profile), record resolved executables and versions.
+Set `SAIVAGE_TEST_COMPOSITION_EVIDENCE` to an external workspace tmp directory
+before E2E/build to capture actual prepared invocations, compaction projections
+and every compiled role/node/generated-contract/tool/correction composition.
 
 ```bash
 npm run test:direct -- --runInBand --runTestsByPath tests/config/newloop2.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/actors/supervisor-notification-admission.test.ts tests/runtime/actors/project-completion.test.ts tests/scripts/copy-system-template-prompts.test.js
@@ -28,9 +1046,6 @@ npm run validate:docs
 npm run build
 ```
 
-Set `SAIVAGE_TEST_COMPOSITION_EVIDENCE` to an external workspace tmp directory
-before E2E/build to capture actual prepared invocations, compaction projections
-and every compiled role/node/generated-contract/tool/correction composition.
 These offline scripted fixtures call real compiler, actor, record, capability,
 notification and conversation owners, not a test-owned workflow engine or live
 provider. They cover fresh graph ordering and loops, selective reentry, gates,
@@ -74,6 +1089,8 @@ composed output independently after final edits. No deployment, adoption,
 provider pilot or dependency-security waiver is implied; focused success is not
 aggregate release green.
 
+## Native Git bundle qualification
+
 Native Git bundle qualification uses synthetic repositories and scripted providers,
 never a live project: `tests/config/classic-git-materialization.test.ts` compiles and
 binds the selected roles/correction nodes and custom overrides; the packaging tests
@@ -83,6 +1100,8 @@ Supervisor/correction tests and cache-suffix regressions cover different boundar
 not a substitute for fresh first Run, startup cancellation, reset-before-delete,
 checkpoint invocation, actual browser evidence and full release gates. Static renders
 prove selected text/contracts, not model understanding or behavioral improvement.
+
+### Historical native Git results
 
 The 2026-10-27 native Git qualification passed functional constituent gates:
 390 backend suites (5134 tests, seven snapshots), 11 terminal-child tests,
@@ -94,6 +1113,10 @@ Separate security checks returned root exit1 for the known high Zod advisory
 (deferred, unwaived) and web exit0. These synthetic source results do not establish
 live adoption or exact-SHA public publication.
 
+### Native Git execution and smoke
+
+Complete the [native quality prerequisites](#isolated-native-quality-prerequisites)
+and matching build before running the full ordinary selection.
 For resource-constrained native-Git qualification, use the existing Jest CLI
 control: `npm run test:parallel -- --runInBand tests/runtime/actors/supervisor-native-correction.test.ts`.
 The package has no worker-limit environment variable; arguments passed to the
@@ -115,6 +1138,9 @@ evidence and pause before explicit resume. In the delivery case, after `project`
 is `done` and execution has stopped, preview and delete must select exactly the
 historical project capture and scratch, preserving the current capture and recent
 control. These are test assertions, not a current run result.
+
+## Work GC selection evidence
+
 The owning
 `tests/workspace/work-garbage-collector.test.ts` separately uses fresh public
 commissioning, an eligible project, compacted configured card sessions, minimal bootstrap records,
@@ -141,6 +1167,8 @@ of `directory`, and a directory spelling GC can bound even though the tool
 rejects it. Neither the directory alone nor an empty receipt grants a subtree
 mark. These are bounded fixture checks, not a performance, security or
 release-wide guarantee; ordinary consumer validation remains a separate concern.
+
+## Native commissioning and publication failures
 
 `tests/cli/native-public-lifecycle.test.ts` exercises the selected native bundle's
 public reset collision-before-delete/fresh namespace, rootless no-replay refusal,
@@ -180,6 +1208,9 @@ diagnostic and the final `renamed:…/card-head.json` marker after
 instrumented follow-up. These subprocess witnesses retain their scratch receipts;
 they do not cover every timing or establish recovery.
 
+## Product quality evidence
+
+Start with the [isolated setup](#isolated-native-quality-prerequisites).
 The ordinary backend selection includes `tests/quality/native-engines.test.ts`, so
 complete `npm test` requires explicit `SAIVAGE_QUALITY_NATIVE_ROOT` provisioned
 from the tracked exact qualification inputs, `NODE_DISABLE_COMPILE_CACHE=1`, and a
@@ -253,18 +1284,6 @@ the tracked npm lock and hash-checked Ruff wheel. Provisioning is contributor/CI
 setup, never a runtime dependency download. CI uses Ubuntu GNU `/usr/bin/timeout`
 for finite provisioning/native runs; local workspace operations use the verified
 GNU `/usr/bin/gnutimeout` path. Local validation never implicitly installs tools.
-
-## Isolated native quality prerequisites
-
-The optional [native quality qualification reference](reference/quality-tool-qualification.md)
-owns exact isolated ESLint/typescript-eslint/TypeScript/Ruff inputs, license scope,
-provisioning and native fixtures. This is prerequisite work, not runtime analyzer
-availability or a replacement for root lint/tests. Native basics, refined
-no-cache and extra scope/source-write checks passed under manager qualification.
-The reference records the original failures and observed limits. The standalone
-qualification/trace procedures remain separate from routine Jest. Product native
-checks run through `test:quality:compiled` in release validation and the applicable
-CI jobs described above; no skipped native check counts as success.
 
 ## Optional native source observations
 
@@ -411,894 +1430,6 @@ original content from the exact Files content request, not the indexed excerpt.
 This checks browser navigation independently of the native fixture. It does
 not replace the smoke profile or review of actual composed tools across
 affected roles/profiles after the last edit.
-
-Choose checks by the owner and risk of the change, then interpret their evidence
-at that scope. This contributor reference owns commands, prerequisites, CI
-applicability and specialized comparison recipes. [README](https://github.com/salva/saivage-v3/blob/HEAD/README.md#choose-validation)
-is the short selector; [package scripts](https://github.com/salva/saivage-v3/blob/HEAD/package.json) and
-[the CI workflow](https://github.com/salva/saivage-v3/blob/HEAD/.github/workflows/validation.yml) are executable authority.
-No validation result authorizes deployment, provider spending or state adoption.
-
-## Select a profile
-
-Run from the repository root with Node `>=24 <25`, npm `>=10 <12`; prefer the latest
-supported Node 24 LTS patch. Install **both** root and web dependencies, including
-development and native optional packages:
-
-```bash
-npm ci
-npm --prefix web ci
-```
-
-A fresh dual install is required in CI and dependency comparisons, not before
-every ordinary local command. Root/web installs are real prerequisites for
-`npm run check:export-consumers`, lint and routine. Browser checks additionally need
-the selected browser, host libraries and their fixture/network prerequisites.
-
-| Profile | Actual composition | Does not establish |
-| --- | --- | --- |
-| `npm run validate:docs` | `docs:verify`: docs build and guards, including fixture-backed operator API Jest | Full backend Jest or operator smoke |
-| `npm run validate:routine` | Typecheck, export-consumer guard, canonical-persistence drift, in-band `tests/architecture` Jest, docs verification | Full backend Jest, lint or production web build |
-| `npm run validate:ui-smoke` | Standalone cockpit Vitest followed by selected operator specs in Chromium | All web Vitest or all browser specs |
-| `npm run validate:ui` | Web typecheck, complete web Vitest (cockpit included once) and the same selected Chromium specs | Full backend or complete browser profile |
-| `npm run validate:release` | Typecheck, full build, canonical `npm test`, compiled quality witnesses, backend E2E, operator smoke, docs verification | Independent security gate, exact-SHA CI or live deployment |
-
-Before running `npm run validate:release`, complete the general setup above and
-prepare the [isolated native quality environment](reference/quality-tool-qualification.md)
-using its [pinned provisioning toolchain](reference/quality-tool-qualification.md#pins-and-isolated-provisioning).
-The general Node/npm ranges do not replace those provisioning pins. For operator
-smoke, see the [browser and host prerequisites](#browser-and-e2e-profiles).
-
-Also select `npm run lint`, `npm run audit:security` and `npm run deps:review`
-where applicable. Release does not run/replace the separate high/critical audit.
-The current lint script runs export and stamp guards, ESLint, import-boundary tests,
-web-component boundaries, reachable-browser imports and `npm run format`.
-The latter is a **Prettier check**, not a rewrite, on `src/` with shipped prompt
-trees excluded by the existing ignore policy. Prompt bytes are authored deliberately;
-build checks their packaging and composition. Independent guard order is not a
-cadence contract; required coverage and fail-propagating composition are.
-
-### Select focused owners first
-
-| Changed owner | Focused check / follow-through |
-| --- | --- |
-| Backend behavior | `npm run test:direct -- --runInBand --runTestsByPath <test-file>` or a [focused set](#focused-backend-sets); broaden as [economical selection and reuse](#economical-selection-and-reuse) judges the risk warrants |
-| Backend E2E | `npm run test:e2e` (separate from ordinary Jest) |
-| Real terminal child | `npm run test:terminal-child`, independently when investigating cleanup/runner changes |
-| Export or backend boundary | Semantic export test, export CLI, `npm run test:import-boundaries`, full `npm test`; routine alone is insufficient |
-| Shared browser-facing root | Reachable-browser guard, web build and actual root-consuming mounted/browser tests as well as backend checks |
-| Documentation guard | Its malformed/missing/negative regression cases plus final docs verification; link success is not prose accuracy |
-| Server plugin | Real backend socket/application-composition tests, affected errors/cleanup, routine and build; mocked browser sockets do not cover it |
-| Vue/compiler, parser/sanitizer, dev tools | [Dependency comparison recipes](#dependency-comparison-recipes), then applicable profiles |
-
-For card command workspace changes, select the focused `tests/tools/process-provider.test.ts`
-witnesses for lazy `public`/`repos` creation, equal shell/public locator values, no
-fresh `shell` entry and no card workspace or locator exposure on a global launch.
-Select `tests/e2e/process-inline-output.e2e.test.ts` through `test:e2e:direct` for
-the interaction: a bound command clones a local fixture into a named private
-checkout, bound workspace tools read and edit its file through `cardwork:///` under
-existing grants, and a later command sees the edit while the origin is unchanged.
-The offered default Executor also resolves the checkout URL and uses the returned
-file and parent as quoted command arguments. The provider result and command
-output witness the handoff. Run this exact file with Git and real process fixtures:
-
-```bash
-npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/process-inline-output.e2e.test.ts
-```
-
-These are process and tool-integration witnesses, not workflow prompt tests.
-
-For cross-card workspace admission, select `tests/tools/workspace-direct-authority.test.ts`
-through `test:direct` with Git available for the patch fixture. The bound sibling
-handoff uses explicit invocation sessions for the actual author and verifier. The
-verifier reads the author's exact returned `cardwork:///` target and passes the
-complete text to `apply_patch`. Assertions cover changed fixture bytes, unchanged
-author bytes and no intermediate patch file. A separate read assertion checks
-`record_observations: []`, and a second project uses the same address with
-different bytes to check project isolation.
-
-The same suite checks refusal without directory creation for a missing peer
-root and successful peer creation below a root established by the owner. Its
-writer-side cases remove the empty required root or named checkout after final
-path admission in the source-write guard callback and assert that neither the
-required directory nor the nested destination is created. This is distinct from
-the mocked-fetch cases in `tests/tools/web-provider.test.ts`, which cover
-pre-request refusal without HTTP or directory creation, exact target receipts
-and fresh save admission when a previously admitted root vanishes or a checkout
-becomes a symlink. Neither witness establishes general race safety or replaces
-the same-card checkout E2E above.
-
-For workspace URL resolution, select these exact backend owner groups through
-`npm run test:direct -- --runInBand --runTestsByPath`:
-
-| Boundary | Test files |
-| --- | --- |
-| Read-mode admission, confidentiality and native byte identity | `tests/tools/workspace-direct-authority.test.ts`, `tests/tools/project-file-tools-read-confidentiality.test.ts`, `tests/workspace/scoped-path-schemes.test.ts`, `tests/workspace/vfs-retained-security.test.ts` (Linux native filename fixture for the invalid UTF-8 witness) |
-| Profile and authority selection, result policy and selected schema settlement | `tests/config/system-template-registry.test.ts`, `tests/runtime/card-process/agent-capabilities.test.ts`, `tests/tools/tool-result-policy-catalog.test.ts`, `tests/tools/agent-invocation-surface.test.ts`, `tests/tools/workspace-tool-settlement.test.ts` |
-| Live/retained projection, diagnostics and both model audiences | `tests/tools/tool-invocation-outbound.test.ts`, `tests/application/canonical-conversation-outbound.test.ts`, `tests/agents/failed-provider-diagnostics-privacy.test.ts`, `tests/agents/failed-provider-diagnostics-pipeline.test.ts`, `tests/runtime/actors/context/composition-projector.test.ts` |
-| Native replay and actual serialized candidate | `tests/agents/llm-openai-responses-mapper.test.ts`, `tests/agents/candidate-request.test.ts` |
-| Advisory-only GC selection | `tests/persistence/work-gc-projections.test.ts`, `tests/workspace/work-garbage-collector.test.ts` |
-| Grouped shipped inventories, claim handling and guard regressions | `tests/scripts/verify-doc-routes-contract-values.test.js`, `tests/scripts/verify-doc-routes-contract-discovery.test.js`, `tests/scripts/verify-doc-routes-declaration-parity.test.js`, `tests/scripts/verify-doc-routes-inventories.test.js` |
-
-The replay witness checks the serialized request, not just projected rows:
-encodings with duplicate or escape-equivalent keys receive the fixed safe
-arguments on both producer-account paths, while a valid one-member encoding
-retains its original whitespace and escapes. Keep the existing credential and
-account-bound reasoning witnesses. Run `npm run typecheck`, `npm run check:export-consumers`,
-`npm run test:import-boundaries` and `npm run validate:docs` separately. New public
-barrel exports also require full `npm test` with the
-[native prerequisites and matching build](#isolated-native-quality-prerequisites),
-including ordinary Jest and the isolated redaction and terminal launchers; the
-focused sets are not substitutes.
-
-For presentation, select `npm run web:typecheck`, the Vitest file
-`web/src/__tests__/tool-presenters.static-authority.test.ts` and the Playwright
-file `tests/playwright/smoke/tool-semantic-inspection.spec.ts`. The preview-smoke
-configuration builds the matching web sources and needs installed web dependencies,
-matching Playwright Chromium and its host libraries. Vitest covers success,
-failure and malformed result presentation; the browser witness checks inert
-recorded text without Files requests, not filesystem access. These focused
-checks do not establish an aggregate, release or security qualification.
-
-Keep natural exits, exact commands, source/lock identities, toolchain executable,
-versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
-If an aggregate run is interrupted, retain observed results, including failures,
-and distinguish unfinished stages from stages not reached. Report the attempt as
-interrupted, with no final aggregate verdict.
-Use finite external bounds for experiments; if a tool adds an outer deadline, give
-it room beyond the inner timeout and kill grace. Never force-exit, suppress failures,
-weaken assertions or retry until green. Required candidate failure still blocks
-acceptance if baseline fails too.
-
-### Inbound Analyst MCP coverage
-
-For changes to the external Analyst startup host, listener or HTTP-request authority,
-use this focused startup/listener/HTTP-request selection:
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/config/analyst-mode.test.ts tests/boot/startup-inputs.test.ts tests/cli/start-command-inputs.test.ts tests/server/analyst-mcp-authority.test.ts tests/server/external-analyst-mcp.test.ts
-```
-
-For changes to application binding or execution authority, select:
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/application/external-analyst-operations.test.ts
-```
-
-For changes to external publication or containment, select the three focused fatal
-child witnesses:
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/boot/publication-fatal-boundaries-child.test.ts --testNamePattern='halts receipt append uncertainty before HTTP response, SDK disposal, follow-up audit or cleanup|halts external work before receipts, responses, ordinary failure handling or cleanup|halts immediately on asynchronous external containment uncertainty without waiting for unrelated in-flight work'
-```
-
-Select checks according to the changed owners; not every inbound change requires all
-three selections. Include other affected owner checks as appropriate.
-
-* `tests/config/analyst-mode.test.ts` covers the internal default and rejection, the
-  external/both loopback default, accepted IPv4 and native IPv6 spellings, and rejected
-  hostnames, URLs, brackets, zones, wildcards, mapped IPv6 and padded values, plus unchanged
-  port, token and principal failures. It also selects the entire compiled default Analyst
-  inventory and a reduced custom inventory by exact name, and rejects invalid selections.
-  It uses synthetic credentials only.
-* `tests/boot/startup-inputs.test.ts` covers environment loading: the MCP host comes only from
-  its startup flag, independent of `--host`, `SAIVAGE_HOST` and the YAML operator host, with
-  the MCP token kept separate from operator authentication.
-* `tests/cli/start-command-inputs.test.ts` covers flag parsing, forwarding and announcement of
-  the endpoint returned by a mocked start. It is not resolution or listener evidence.
-* `tests/config/analyst-mode.test.ts` covers startup admission against the compiled
-  Analyst grants in external and both modes: a mixed stale list, a retired-name
-  singleton, and an empty or omitted list all fail; an explicitly selected
-  supported nonempty subset is admitted. This is not SDK or receipt evidence.
-* `tests/server/analyst-mcp-authority.test.ts` injects requests into the listener's HTTP owner
-  without a privileged bind. It verifies that port 80 omits `:80` from the derived endpoint and
-  that the exact Host is accepted for IPv4 and IPv6 while `localhost` and an explicit `:80` are
-  rejected. It opens no socket.
-* `tests/server/external-analyst-mcp.test.ts` uses the real SDK over TCP: a non-loopback IPv4
-  address with an explicit independent port in external and both modes, and native `::1` with
-  bracketed URL authority and Host. It covers rejected token, Host, Origin, protocol and digest
-  requests, which do not invoke tools, and an occupied port that fails with `EADDRINUSE` without
-  fallback. A separately selected subset exercises creation, dormant cancel,
-  eligible reopen, record edit/read and deletion, with attribution, audit and receipts;
-  a separate case reopens an eligible root. An actual SDK call to the retired
-  `reorder_child` returns `InvalidParams` with no card mutation or successful
-  mutation audit; its receipt is `<unsupported>`, `rejected_before_execution`,
-  `error`. The suite also checks schema and unselected-tool rejection:
-  `create_card` with obsolete `depends_on`, even `[]`, returns SDK `InvalidParams` before
-  execution, with no mutation or control-action audit. The external receipt records
-  rejection before execution. Root cancel/delete are separate executed denials.
-  An actual Supervisor case denies intervention while pausing, then admits it when
-  settled paused.
-
-`tests/application/external-analyst-operations.test.ts` compares bound definitions for
-the compiled default inventory, a reduced selection and explicitly granted optional
-MCP/quality tools for internal and external authors. The optional fixture is bind-only:
-it does not execute refresh or native quality tools. Separately, the existing real SDK
-case in `tests/server/external-analyst-mcp.test.ts` lists explicitly granted and selected
-`mcp_catalog_refresh`; listing is not refresh invocation. The selected TCP cases are
-not an exhaustive full-default wire matrix. The application test also distinguishes
-ordinary thrown executor errors dispatched to the owner without a settled receipt from
-settled denials. A Webfetch record save without selected `write` is denied before
-network or mutation work.
-
-In `tests/boot/publication-fatal-boundaries-child.test.ts`, the receipt-publication
-uncertainty witness crosses HTTP/SDK before response or disposal. The execution
-publication and asynchronous containment uncertainty cases are separate owner-boundary
-witnesses, not additional HTTP tests.
-
-Prerequisites and limits: the real-socket cases choose the first non-internal IPv4 interface
-found by the test and require native `::1`. A missing interface or IPv6 binding fails as an
-unmet integration prerequisite, not as a skip or substitute. Interface discovery exists only in
-the test, never in runtime. Loopback-only evidence is not direct host or container access
-validation. These synthetic local TCP cases do not prove a deployed container address, firewall,
-client configuration or OpenCode connectivity; those require separately authorized verification.
-
-## Economical selection and reuse
-
-For issue-team work, start with exact tests or explicitly named focused groups covering
-the affected semantic owners, producers, consumers and interactions. Trace those
-relationships rather than treating test directories as impact analysis. Include the
-applicable isolated, integration and specialized witnesses and their prerequisites.
-Focused coverage is the minimum, not a ceiling.
-
-Investigate uncertain impact through bounded source, consumer and test tracing. If
-material uncertainty remains, report it and select justified broader checks or report
-a blocker; a narrow pass does not resolve uncovered uncertainty. For an all-set,
-full-backend or release escalation, record the concrete risk that narrow checks do not
-adequately cover or the current named profile, CI or release requirement. Justified
-broader checks are autonomous, not approval-gated. Named profiles and their requirements
-retain their existing meaning.
-
-A successful focused check run by a developer or author worker may satisfy the same check
-for the integrated result when its relevant inputs are unchanged in that result, without
-a ceremonial rerun. The role that integrates the result, which is the implementation
-manager in an issue run, judges that against the final state. It investigates unknown
-applicability, reruns each check whose inputs changed or whose applicability it cannot
-establish, and adds an integration check where separately changed owners interact.
-Reuse concerns executed checks only. It is not a cache, an evidence registry, or a
-replacement for a distinct prompt or documentation review.
-
-Record each command, its result, its input scope, whether it was reused or newly run,
-and the rationale for escalation.
-Unknown applicability is not a pass. Keep failures and timeouts reported even when a later
-corrected run passes. Named profile and CI requirements, and subject-specific security,
-authentication and persistence checks, keep their meanings. A focused pass never claims
-full-release validation.
-
-## Backend execution and terminal ownership
-
-`npm test` is the complete **non-E2E backend** authority: its pretest checks stamp
-producers and test-partition integrity, then `npm run test:parallel -- --maxWorkers=2` runs ordinary Jest,
-followed on success by `npm run test:redaction-progress` and then
-`npm run test:terminal-child`, both serial. Failure short-circuits later stages.
-`npm run test:direct` and `npm run test:parallel` use the ordinary selection. Its
-four exclusions are Playwright, backend E2E, the exact escaped/end-anchored
-`tests/boot/app-terminal-child-process.test.ts`, and the exact escaped/end-anchored
-`tests/utils/redaction-key-progress.test.ts`. Each isolated launcher selects its
-own exact file and overrides ignores to exclude only Playwright and E2E.
-`npm run test:e2e` and `npm run test:e2e:direct` own backend E2E separately.
-The `.cjs` import ratchet is Node-owned, not a Jest suite. Complete backend
-execution requires the [native prerequisites and matching build](#isolated-native-quality-prerequisites).
-
-Jest 30 uses ts-jest ESM and Node's experimental VM modules. The scripts set
-`NODE_OPTIONS=--experimental-vm-modules`; direct Jest must do so too. Explicit
-JS/TS `testMatch` families are `**/__tests__/**/*.[jt]s?(x)` and
-`**/?(*.)+(spec|test).[tj]s?(x)`. TypeScript transforms retain `useESM:true`, inline
-ESNext/NodeNext/isolatedModules, `.js`-relative mapping and enabled diagnostics.
-Isolated transforms do not replace strict `tsc --noEmit` semantic checking.
-
-The package Jest launchers pass `--no-compilation-cache` directly to Node
-for ESM lifetime/headroom, qualified on Node 24.22.0. Use the package commands for
-equivalent focused execution. This V8 in-process compilation-cache option is
-engine-specific, not a stable Node application API; unsupported engines fail rather
-than falling back. It neither disables Jest/ts-jest's disk transform cache nor sets
-Node's separate disk compile-cache control, `NODE_DISABLE_COMPILE_CACHE=1`, required
-by the native prerequisites above. It is not a production runtime flag and promises
-no memory bound or stronger shutdown guarantee.
-
-Installed Jest workers derive their `execArgv` from the launching Node process,
-so the direct cache argument propagates to forked Jest owners. It is deliberately
-absent from `NODE_OPTIONS`: ordinary standalone Node children spawned with explicit
-argv, including the terminal fixture's `--import tsx` invocation, do not inherit
-it through their copied environment. Compiled native witnesses run outside these
-Jest launchers and retain their own invocation policy.
-
-### Focused backend sets
-
-These sets group ordinary Jest test owners, not dependencies or automatic impact
-analysis. Directory names below are under `tests/`:
-
-| Set | Owners |
-| --- | --- |
-| `storage` | `cards`, `persistence`, `workspace` |
-| `execution` | `agents`, `runtime`, `notifications`, `observability` |
-| `interfaces` | `application`, `auth`, `boot`, `cli`, `mcp`, `permissions`, `server`, `tools` |
-| `configuration` | `config`, `contracts`, `schemas`, `quality`, `retrieval` |
-| `tooling` | `architecture`, `scripts`, `utils`, root test/spec files and root `__tests__` |
-
-`configuration` includes native quality tests and therefore needs the
-[native prerequisites and matching build](#isolated-native-quality-prerequisites)
-when running the whole set. A narrow configuration test need not run unrelated
-native tests.
-
-```bash
-npm run test:focus:storage -- --runInBand
-npm run test:focus -- --selectProjects storage execution --maxWorkers=2
-npm run test:focus:configuration -- --runInBand --runTestsByPath tests/config/system-template-registry.test.ts
-npm run test:focus:tooling -- --listTests --json --runInBand
-```
-
-The general command selects all five projects unless narrowed; each named alias
-selects its one project. Arguments after `--` go directly to Jest, and the
-aliases impose no worker setting. Path or name filters narrow the result further;
-a name-only filter matching no cases can exit zero with skipped tests, so inspect
-the selected and executed counts. Empty/path-no-match selections and unknown
-projects fail. Raw Jest configuration or scope overrides are escape hatches, not
-evidence of the named set. Discovery with `--listTests` does not execute tests.
-
-Focused commands share the canonical Jest configuration and ordinary exclusions;
-they do not run the two isolated files, backend E2E, Playwright, web Vitest,
-Node-owned `.cjs` tests or compiled quality programs. Use `test:direct` for exact
-ordinary files and the existing isolated and E2E launchers for those owners.
-Focused iteration does not run the full partition check.
-
-`npm run check:test-partitions` discovers tests without executing their bodies.
-It checks the sets are disjoint and their union equals ordinary discovery, verifies
-each isolated launcher selects its exact file, and compares their combined union
-with non-E2E backend discovery. Run it when changing test layout; `pretest` runs
-it after the stamp check for canonical `npm test`. It checks discovery, not test
-correctness. Inventory counts can change as tests are added.
-
-#### Selection examples
-
-These are starting points, not exhaustive recipes. Trace consumers and interfaces
-and investigate uncertain impact as described in [economical selection and reuse](#economical-selection-and-reuse).
-Cross-owner impact can require additional focused or integration witnesses; select
-broader sets, backend, E2E or UI checks when the uncovered risk or a current
-requirement warrants them.
-
-* **Work GC:** reference parsing may start with `tests/workspace/work-garbage-collector.test.ts`,
-  `tests/persistence/work-gc-projections.test.ts` and
-  `tests/persistence/work-gc-import-closure.test.ts`. Synthetic collector fixtures
-  compare preview and delete against exact survivors across linked cards and
-  global work. They check `done` and `cancelled` against every other card status,
-  global exclusion, opaque owners, target shortfall and a `done` project reopened
-  after inventory. Other cases check protection from unfinished cards and global
-  content, refusal on required bad data even with only old global candidates,
-  and empty, recent and whole-work shortcuts. Reference cases cover an explicit
-  cross-card prefix, a resolved directory alias with `../*.log`, an unresolved
-  directory without fallback and process-owner protection. Projection and
-  collector fixtures check independent advisory `write` and `webfetch` addresses,
-  missing and non-text values, no fallback for bad tagged locators and retention
-  of lexical marks on metadata failure. Unresolved operational dependencies
-  still have refusal cases for `realpath` and fallback `lstat` failures.
-  Retention-marking probes compare
-  reads of both inventory arrays against a no-matcher baseline: rejected
-  ancestor/pre-card patterns add no array reads, and admitted card and nested
-  scopes avoid unrelated indices. The 50/51 fixtures count administrative
-  children before marking and preserve independent exact marks; other fixtures
-  cover recent and already protected entries and duplicate matches across bases.
-  Wide operational matching has separate witnesses.
-  `tests/e2e/work-gc-offline-cli.e2e.test.ts` contrasts a global unscoped
-  matcher that changes nothing with an explicit card matcher that counts a
-  recent match once an old match opens the count. It checks fresh delete
-  survivors and lifecycle release before response on disposable fixtures.
-  With a synthetic mixed Webfetch receipt, offline listing and fresh delete
-  select only the unprotected control, preserving the file named by the valid
-  address and the selected conversation bytes. An unresolved unfinished-execution
-  alias still causes refusal. Projection, lifecycle or
-  stream changes can need storage and interfaces, `tests/boot/work-gc-fatal-child.test.ts`,
-  application/CLI/contract/route suites and the `work-gc-running-cli`,
-  `work-gc-offline-cli`, `work-gc-application-close` and `work-gc-throwing-fatal`
-  E2E suites. See [online work GC status coverage](#online-work-gc-status-coverage)
-  for the focused diagnostic witnesses. Native retention changes retain their native fixtures.
-* **Default prompts and config:** select relevant
-  `tests/config/system-template-registry.test.ts`,
-  `tests/config/project-planner-composition.test.ts`,
-  `tests/config/typed-edge-composition.test.ts`,
-  `tests/cli/init-provisioning.test.ts` and
-  `tests/scripts/copy-system-template-prompts.test.js`; shared contracts can
-  involve configuration, execution and interfaces. Packaging or composed invocation
-  changes need a matching build, compiled composition and affected role composition
-  review. Unnamed workflow edits target `classic-typed`, not every profile.
-* **API:** use interfaces or the exact
-  `tests/server/operator-api-contracts.test.ts` and affected handler/application
-  tests. Authentication or listener changes need actual socket, rejection and
-  cleanup witnesses; shared schemas also need configuration and browser consumers.
-  Retain the [external Analyst MCP recipe](#inbound-analyst-mcp-coverage) when applicable.
-* **Web and docs:** select mounted owner files with `npm --prefix web run test -- <files>`
-  and web typecheck for TS/Vue changes; use real browser/build checks when interactions
-  or shipped assets need them. Plain docs call for `validate:docs` and changed guard
-  negative cases, not backend sets by default. Docs validation builds docs and runs
-  selected operator API Jest.
-* **Persistence, bootstrap, actors and tool bindings:** producers and strict consumers
-  can span all four storage, execution, interfaces and configuration sets. Relevant
-  witnesses include `tests/persistence/publication-syscalls.test.ts`,
-  `tests/boot/project-runtime-bootstrap.test.ts`,
-  `tests/boot/publication-fatal-boundaries-child.test.ts`,
-  `tests/runtime/actors/supervisor-startup-publication-fatal.test.ts` and
-  `tests/schemas/quality-tool-bindings.test.ts`, plus affected record/bootstrap/tool
-  consumers and E2E. Broad publication or shared fixture changes can warrant complete
-  backend, affected E2E and isolated terminal/redaction tests. Do not waive fatal
-  no-follow-up, strict persistence, authentication or redaction witnesses.
-
-TypeScript changes also need applicable semantic typechecking; isolated Jest transforms
-do not provide it. Build when compiled, packaged, static or browser consumers need
-matching artifacts. Smaller selections reduce selected work, not necessarily elapsed
-time, and do not prove complete impact or release/CI success.
-
-`workerGracefulExitTimeout:5000` is a finite, concurrent worker-shutdown allowance,
-not a test/hook deadline or speed target. No `forceExit` option is enabled. Jest's
-own fallback may warn about an overdue worker; complete canonical stages with
-natural npm exit 0 pass even with that warning. No warning is not proof of leak-free
-cleanup or attribution of a past teardown fault.
-
-The isolated `test:redaction-progress` suite exercises long ordinary strings
-through actual settlement and record excerpt owners in fresh and fixed-warm-up
-child cases. It checks exact settled bytes and excerpt bytes/omission counts
-under a 5000-ms wall-time assertion after import and any warm-up. The child's
-startup-inclusive subprocess timeout is 15 seconds; each Jest case has a
-20-second budget. This partition stays separate from ordinary backend and
-terminal-child cases. CPU measurements do not replace the wall gate or give
-a machine-independent timing guarantee.
-
-### Online work GC status coverage
-
-Run the focused checks from the checkout root on supported Node 24/npm. Meet the
-[native prerequisites](#isolated-native-quality-prerequisites) for applicable
-child and E2E checks. Before the focused checks, run `npm run build` from the
-checkout root to prepare the matching CLI and `dist` artifacts; the focused
-Jest launchers do not build them. The running CLI E2E child loads `src/cli.ts`
-through `tsx`; it is not a packaged CLI test. The preview smoke requires
-Playwright Chromium and performs a separate web build.
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath \
-  tests/application/work-gc-progress.test.ts tests/application/work-gc-operation.test.ts \
-  tests/workspace/work-gc-progress.test.ts tests/server/work-gc-contract-routes.test.ts \
-  tests/server/operator-api-contracts.test.ts tests/server/auth-policy.test.ts \
-  tests/server/operator-handler-contract-types.test.ts
-npm run test:e2e:direct -- --runInBand --runTestsByPath \
-  tests/e2e/work-gc-running-cli.e2e.test.ts tests/e2e/work-gc-application-close.e2e.test.ts
-npm --prefix web run test -- src/__tests__/work-gc-client.test.ts
-npm run web:test:e2e:preview-smoke -- tests/playwright/smoke/work-gc-busy.spec.ts
-npm run validate:routine
-```
-
-* **Owner checkpoints.** Application tests use a controlled monotonic clock
-  to distinguish elapsed time from checkpoint/step timing and to check that
-  a dropped frame or throwing sink does not disable status or add stream fields.
-  Separate workspace fixtures exercise a bounded matcher with a late match and
-  non-pattern quoted prose with an independent exact reference. Each captures
-  at least two samples inside the same unfinished `record_projection`: visits
-  rise by 256 and the checkpoint advances while completed records stay flat.
-  The fixtures also check retention/deletion and absence of raw sentinels.
-  These are work witnesses, not wall-time, throughput or stall tests.
-* **Registry and auth.** Strict schema and handler tests check extra-field
-  rejection and safe errors. The route suite listens on ephemeral loopback
-  using `registerOperatorContractRoutes` and the real `AuthPolicy`; injection
-  alone is not this witness. It checks bearer 200/no-store, shared 401 for
-  missing, malformed or wrong headers and for a query `token` even with a valid
-  header, and fixed 403 with auth disabled. Denials do not call the getter.
-  For the adjacent POST, a preview request reaches the collector stub with a
-  valid bearer header or without a header in disabled mode. The client decodes
-  the stubbed refusal from NDJSON through EOF. Unauthorized bearer-mode requests
-  never reach the stub. This covers auth and transport, not collector admission
-  or execution; the actual collector is exercised separately in E2E.
-* **Transport independence.** The running CLI E2E reads GET over a separate
-  authorized socket against the same application. Without a subscriber, status
-  is active before abort and stays active after cancellation is observed but
-  before the held callback settles. It clears on release and settlement.
-  In a separate case a blocked `Writable` with `highWaterMark: 1` supplies real
-  backpressure: optional POST delivery is skipped while GET shows active work;
-  after settlement and entry to terminal delivery, GET is null even though the
-  sink is still blocked and admission has been released. The suite also checks
-  reservation, busy rejection without replacement and fresh state on a later
-  admission. These cases are separate from the real socket POST terminal-plus-EOF
-  and incomplete/disconnected transport cases.
-* **Browser and client.** Vitest checks the existing POST client, including
-  incremental local HTTP chunks and the terminal-plus-EOF requirement. The
-  filtered Playwright launcher builds the matching web sources (browser-import
-  guard, web typecheck and Vite production build), then serves its own preview.
-  Require both build and browser cases: the mounted Analyst send exercises the
-  browser client against a fixture GC-busy response, and the error and read-only
-  views must still render with the shared registry. This is a built-consumer
-  regression, not a test of the new GET or a live hold.
-
-These checks use disposable synthetic fixtures, not an installation or a
-duration-based reproduction. They do not replace affected retention, offline
-CLI, fatal no-follow-up or existing CI/release checks.
-
-### Terminal ownership and deadlines
-
-`tests/boot/app-terminal-child-process.test.ts` launches fixtures directly through
-Node `--import tsx`, not the tsx CLI or `tsx/esm`. The signal fixture emits a full
-`READY:<pid>` after App startup; the test requires that PID to equal the spawned
-PID before SIGTERM, then requires exit 0 with no signal. Labelled complete output
-and exit/signal are retained before assertions; spawn failure or close-before-READY
-rejects immediately. Deadline teardown retains partial output.
-
-Explicit 30-second harness cases cover heavy setup/settlement/cleanup, not product
-latency or a global multiplier:
-
-| Test owner | Protected path |
-| --- | --- |
-| `tests/e2e/reviewer-rework-feedback.e2e.test.ts` | Same completed child reopened for reviewed correction |
-| `tests/e2e/specialized-card-type-flows.e2e.test.ts` | Review/redraft cycles and final immutable review evidence |
-| `tests/e2e/failed-child-activation.e2e.test.ts` | Failed-child admission rejection and sibling natural settlement |
-| `tests/e2e/urgent-summary-cancellation.e2e.test.ts` | `cancel` and `distinct_failure` evidence, queue effects and joined cleanup |
-| `tests/tools/project-file-tools-read-limits.test.ts` | 1002-file packing and oversized-item byte pagination |
-| `tests/tools/view-image.test.ts` | Exact 40M-pixel 2000×20000 normalization and adjacent hard-cap rejection |
-
-Inner polls, semantic assertions, application timers and fixture limits remain
-independent. Natural-exit coverage checks that a losing wait timer does not keep
-the process alive. Separately, `tests/utils/process-runner.test.ts` checks that
-cancelling one wait clears its timer and listener without disturbing another
-wait, and that a later wait receives the original capture failure.
-`tests/tools/process-provider.test.ts` checks that interrupted background waits
-neither kill nor retire the job, even if it exits before the barrier rethrows.
-A fresh wait collects the final output and exit status, then retires the ID.
-These checks do not establish that all teardown faults were fixed.
-Subprocess intermediate-state tests hold progress at local gates instead of racing
-a timed exit: `process-provider.test.ts` uses captured-byte readiness, and its
-split-write/process-inline E2E gates release after running assertions, including
-controlled 750 ms observations. Finite waits still bound hangs; owner cleanup and
-terminal retirement remain required.
-
-## Source and persistence guards
-
-### Export-consumer guard
-
-`npm run check:export-consumers` is the singular semantic external-consumer guard,
-without a scope selector/alternate phase. Candidates are tracked non-test,
-non-declaration TS-family `src/**`/`web/src/**` modules and non-test web Vue SFCs.
-Consumers include all tracked TS-family files (declarations/out-of-config tooling
-included), web SFCs and JS-family files. Effective SFC defaults, explicit ordinary
-exports, exact emitted `dist/src/**/*.js` and canonical browser `/src/<path>.ts`
-mappings participate.
-
-Explicit compiler-semantic references include type/declaration contexts; each barrel
-or re-export route stays distinct. Production/test-consumed TS exports seed an
-additive, in-memory candidate-owned emitted public/protected declaration closure;
-an unconsumed outer export cannot rescue dependencies. Production outranks test
-reachability. SFCs are semantic owners/consumers but do not originate declaration
-units/emitter-only edges; web typecheck is their authoritative type gate.
-
-Reported classes are production-consumed, test-only, local-only and zero-use.
-Local-only/zero-use, stale/unresolved edges and unsupported forms fail. The strict
-`scripts/export-consumer-allowlist.json` remains empty. For sorted test-only output:
-`node scripts/check-export-consumers.js --report-test-only`.
-
-Computed imports remain unsupported except the exact source-owned `loadModule`
-function in `src/quality/eslint-analysis.ts`: it loads operator-provisioned native
-packages outside the repository export graph. The checker matches that complete
-function's normalized syntax, including resolved entry containment, not the file
-as a whole or an arbitrary suppression comment. Changes to the loader require
-reviewing this explicit boundary; changed expressions, other locations and sibling
-computed imports remain failures. This models export visibility, not certification
-of operator code or package safety. Browser quality fixtures use a literal packaged
-module import in a test-local JavaScript loader with source-owned declaration types,
-so building TypeScript does not ingest its own emitted declarations.
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/scripts/export-consumers.test.js
-npm run check:export-consumers
-npm run test:import-boundaries
-npm test
-```
-
-The semantic test independently checks inventory parity, identity/histogram/counter
-arithmetic, declaration traversal/promotion, cleanup and empty failure sets, plus
-selected actual SFC consumers. Preserve those invariants and fixture expectations;
-do not repin aggregate counts or retain obsolete owner examples as compatibility.
-Update an example only after evidenced intentional replacement, preserving existence,
-production-consumed classification and SFC consumption assertions.
-
-### Import-boundary ratchet
-
-`npm run test:import-boundaries` owns the checker self-test, real-CLI Node regression
-suite and repository admission. The baseline pins count **and** SHA256 of the sorted
-multiset of normalized source/rule/resolved-target tuples. Duplicate edges remain
-duplicates. Line movement or equivalent relative/alias/terminal spelling does not
-change identity. Increases, removals and equal-count substitutions fail; after a
-reviewed genuine removal compare full before/after multisets, prove subset and
-update both printed fields together. Any new identity requires an owner decision,
-even under a lower count. Current baseline is zero, with no surviving exceptions.
-
-The defining [checker](https://github.com/salva/saivage-v3/blob/HEAD/scripts/check-import-boundaries.cjs) owns exact public
-entrypoints, not `*-api` naming or adjacent/nested leaf permissions. Its one-rule
-precedence is contracts-declarative → schemas-bottom-layer → redaction-primitive →
-agents-runtime → runtime-agents → workspace-runtime → server-boot → server-import →
-cross-package-deep. Specific prohibitions override public surfaces, including
-type-only/export-from occurrences. Runtime uses persistence/session-api;
-cross-package runtime consumers use runtime/runtime-api. Agents↔runtime,
-workspace→runtime and server→boot remain forbidden. Redaction primitives may
-reference only schemas/contracts across packages. The exact server-only
-schemas/round-id-server entry is not a schemas-wide exemption and is not exported
-from the browser-safe schemas root. Same-package leaves remain allowed.
-
-Diagnostic components are `node scripts/check-import-boundaries.cjs --self-test`
-and `node scripts/check-import-boundaries.cjs`, not extra maintained profiles.
-The Node regression covers precedence, duplicates, substitutions, line movement,
-exact entrypoints and direct projector/type-only denials. Admission proves neither
-cycle freedom nor complete syntax coverage; execute routed semantic owners too.
-
-The scanner does not test ESM evaluation. After `npm run build` on the same
-checkout inputs, run the separate ordinary Jest test
-`tests/contracts/raster-import-closure.test.ts`. It observes each first import
-in a fresh Node process for both `src` (via `tsx`) and `dist/src`. Admission
-diagnostics and text slicing must work without loading `utils/static-raster`,
-Sharp or `@img/sharp-*`. Tool image decoding, conversation image persistence
-and the workspace file read model must each load the raster entry, Sharp and
-its `libvips.mjs` module on import.
-
-### Canonical-persistence drift guard
-
-`npm run check:canonical-persistence-drift` supplies bounded lexical hints against
-retired card/record index authority. Established conversation indexes and empty
-catalogs remain legitimate. Semantic source tests and review independently own
-persistence correctness and migration authorization; word detection neither bans
-affirmative external-migration prose nor certifies consent.
-
-## Documentation, build and static serving
-
-`npm run docs:verify` builds VitePress then checks ignored dist policy, route/debug/
-tool/config inventories, heading-scoped value contracts, architecture links,
-historical isolation, fixture-backed operator API responses, global Markdown links,
-README/docs source anchors and validation cadence. See
-[`scripts/docs-verify.sh`](https://github.com/salva/saivage-v3/blob/HEAD/scripts/docs-verify.sh). It does run selected Jest;
-it does not run complete backend Jest or operator Vitest/browser smoke.
-The cadence guard structurally parses workflow YAML once, rejecting duplicate keys,
-and checks command coverage/prerequisites, not arbitrary shell semantics or prose
-comprehension. Missing/malformed contract negative cases must remain meaningful.
-
-Tool inventory verification requires the selected checkout's source, tooling and
-root configuration, installed root dependencies including TypeScript and Zod, and
-writable temporary space. It uses a scoped `allowJs`/`noCheck` TypeScript project
-to freshly emit the statically linked JavaScript observer and its TypeScript/JS
-dependency closure, then executes the emitted observer with native Node. Literal
-named imports expose its source dependencies to the existing export-consumer guard.
-It does not reuse checkout `dist`, require a prior full build, or perform full
-semantic type checking; `npm run typecheck` owns that separately and routine runs
-it before docs verification.
-
-The observer materializes every registered template, using the shared synthetic
-provisioning fixture for the provision-required template, and checks the actual
-source/effective schemas and ordered grants. Separate structural and semantic
-guards check source ownership, prompt selection, policy, ordered inventories
-by OFF-profile group, native delta against unextended `classic`, and presenter
-relationships. An emission or observer failure, timeout, or
-invalid output fails verification. Each independent observation has fresh output;
-the aggregate shares one observation across its tool claims. On settled success or
-failure the verifier removes only its exact allocated output directory, reporting
-cleanup failure without hiding the original failure. It neither requires the
-temporary parent to be empty nor controls incidental caches. Routine therefore
-emits disposable inventory output, not a distributable build.
-
-Nineteen affected formerly default-budget Jest cases have explicit 15000 ms case
-timeouts for source emission/materialization; global/default and unrelated budgets
-are unchanged, as is the contract-values suite's 240000 ms budget. In prior
-qualification, “observes executable catalog changes” passed actual Jest; an
-independent hook measured 7343.086 ms, not a Jest timeout failure. A single-emission
-aggregate observation took 6.154 seconds and the heavy case took 129.449 seconds.
-These historical bounded measurements are not current full-suite certification or
-a product latency guarantee.
-
-The Markdown guard retains repository-wide file resolution, but published docs
-fragments and internal HTML links use **actual freshly rendered IDs and hrefs**,
-not guessed heading slugs. Missing rendered output is a failure. It checks local
-pages/assets under the selected `DOCS_BASE` (default `/docs/`), including same-page,
-cross-page, index, encoded and explicit-ID targets. README/repository links into
-published docs use those same emitted IDs. Repository-only Markdown has a separate
-GitHub-heading/explicit-anchor check; explicit remote GitHub source links are not
-treated as local VitePress pages. This is bounded local navigation validation,
-not a network crawl, browser interaction, search-quality or prose-accuracy proof.
-The same gate runs `node scripts/check-markdown-links.js --self-test`: an installed
-VitePress build in disposable scratch, with positive navigation and deliberately
-broken fragments, pages, output and prefix checks.
-
-`npm run build` compiles TypeScript, packages every registered prompt closure,
-builds docs/web, then runs `npm run test:compiled-prompt-composition` and
-`npm run test:static-serving`. Packaging independently compiles each profile,
-checks its exact source and output closure and copies its selected artifacts.
-No cross-profile prompt path or byte equality is required. The compiled composition
-smoke test compares each profile's source and packaged file lists and decoded
-UTF-8 prompt text, then checks every selected role (seven in `lean`, five in
-each other profile). Routine does not
-run these build checks.
-
-Separate copier tests compare source and copied files byte for byte. Registry
-tests, not packaging, assert that `paad-typed` and `newloop` each reference
-the same frozen `CLASSIC_TYPED_BASE_CONFIG` object.
-
-Static smoke uses actual Fastify against freshly built assets: `/docs` redirect,
-landing/linked pages/resources, CSS/JS/conditional icons, missing docs 404, SPA `/`
-and `/cards`, built web assets and asset/API misses 404 rather than SPA fallback.
-Root relocation tests additionally exercise missing docs build and unknown routes.
-Instance docs use `/docs/`; Pages builds use `DOCS_BASE=/saivage-v3/`.
-For a docs-base change, verify both builds' nested links/assets/anchors and direct
-reloads in a bounded local preview, then restore default output for static tests.
-
-An isolated build may compile production and smoke into one output root, package
-prompts there and run the copied smoke with `--source-root <repository>`. That is
-release-equivalent constituent coverage, not a literal default-profile pass.
-Never stage generated dist, live/generated runtime state or private evidence.
-
-### Native-path script entrypoints
-
-`tests/scripts/file-url-entrypoints.test.js` invokes actual packaging/docs CLIs in
-tracked-file relocation fixtures on Linux. Packaging uses installed tsx in ordinary
-and `checkout café` paths; the native-Node docs verifier also covers
-`checkout café #?%20%`. The docs path starts healthy and rejects inventory and
-public-route drift; packaging starts healthy and rejects a missing selected prompt,
-checking exact sets/bytes/closure. Fixtures include the executable source and tooling
-closure, package and root tsconfig, and linked installed dependencies, not runtime
-state or working documents. Both tools use `scripts/system-template-fixtures.js`
-for synthetic provisioning. Distinct-driver and no-argv imports remain silent with
-invalid fixture inputs; importing the verifier alone does not allocate its output
-or launch compiler/observer children.
-
-Run separately from the root (two cases per command):
-
-```bash
-timeout --kill-after=10s 900s env NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/scripts/file-url-entrypoints.test.js --testNamePattern='packaging entrypoint'
-timeout --kill-after=10s 900s env NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/scripts/file-url-entrypoints.test.js --testNamePattern='docs entrypoint'
-```
-
-Children/discovery use 60-second bounds with 5-second kill grace; each case has a
-360-second Jest budget.
-This does not certify all-platform portability or packaging/full build through
-combined `#?%` paths: an observed pre-entrypoint tsx loading limitation remains
-outside that coverage.
-
-## Browser and E2E profiles
-
-`npm run web:test:operator-browser` runs the explicit list of operator Playwright
-specs in root `package.json` using Chromium. The list includes independent
-scroll/selection, card status, external Analyst mode and `native-git.spec.ts`,
-which requires real Git.
-
-`npm run web:test:operator-smoke` runs `operator-cockpit-smoke.test.ts` directly
-with Vitest, then calls `npm run web:test:operator-browser`. Both
-`validate:ui-smoke` and `validate:release` use this combined command.
-`validate:ui` calls the browser command directly after `web:typecheck` and
-`web:test` because the full Vitest suite already runs the cockpit file.
-
-`npm run web:test:e2e:smoke` is the **complete
-self-contained browser profile**: all preview smoke via
-`web:test:e2e:preview-smoke`, then the source browser-client test via
-`web:test:e2e:browser-client-smoke`, then `web:test:e2e:branding-smoke`. The first
-owns production preview; the second owns a Vite dev server; the third exercises
-the real built Fastify `/docs/` and web surfaces plus an isolated `/saivage-v3/`
-Pages build. None targets a live deployment. Run `npm run build` first so the
-ordinary instance docs and web artifacts match source. Branding smoke builds its
-own Pages-prefixed docs under `tmp/playwright-builds/branding-pages`, without
-replacing ordinary docs output. It verifies all twelve SVG bytes/MIME, favicons,
-theme choices, gallery/download examples, desktop/360px layout and operator
-identity/navigation. Results/screenshots are under `tmp/playwright-results/branding`
-and are included in the existing CI browser failure-artifact upload. The
-`browser-smoke` CI job runs the complete three-suite profile after its matching
-build; brand assets, docs theme/config, landing and gallery edits select that job.
-
-The `ubuntu-24.04` hosted image supplies the APT configuration. The job uses
-`npx playwright install-deps chromium` to install host libraries without
-repository-authored APT source rewriting. The Ubuntu release label does not freeze
-image contents or guarantee network availability. Hosted browser qualification
-requires a successful dependency install and the complete `browser-smoke` job on
-the exact final commit, not installation alone.
-
-Current locks select `@playwright/test`, playwright and playwright-core 1.64.1;
-matched Chromium/headless shell revision 1248/version 156.0.8078.4 and ffmpeg 1013.
-Refresh browser installation after package changes. External Playwright **MCP**
-tooling has an independent pin/contract; system Chrome is another validation choice,
-not matched-browser evidence.
-
-For opt-in isolated browser-cache assessment, choose an assessment-owned writable
-absolute path outside generated Saivage state; use workspace `tmp/` for harness
-artifacts. Run both commands in the same shell with unchanged path:
-
-```bash
-export PLAYWRIGHT_BROWSERS_PATH='/absolute/path/to/assessment/browsers'
-unset PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-timeout -k 10s 600s npm run web:test:e2e:install &&
-  timeout -k 10s 900s npm run web:test:e2e:smoke
-```
-
-Do not run smoke after failed install. Restore that exact path in later shells;
-this does not alter global cache defaults. Host browser libraries may also require
-`npx playwright install-deps chromium` under actual installation authorization.
-For deliberate local system Chrome:
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/absolute/path/to/chrome npm run validate:release`.
-
-Fixture requirements and evidence limits:
-
-* Real-server helpers bind both disposable project and exact YAML. The restarted
-  cockpit regression supplies conflicting synthetic stale startup selectors through
-  both starts and restores prior env presence/values; it tests intended selection,
-  not missing-config recovery.
-* A non-loopback plain-HTTP operator case needs a non-internal local IPv4 interface
-  reachable by Chromium. Missing interface is failed prerequisite, not a skip.
-* Preview transport mocks establish rendered behavior, not backend correctness.
-  Route smoke inspects collapsed partial-message qualifiers, selected/full counts,
-  byte coverage and the secondary safe-original disclosure.
-* In `tests/playwright/smoke/operator-direct-load-routes.spec.ts`,
-  “production browser direct loads initialize router and render route-owned bodies”
-  loads `/` and `/agents/agent%3Aoversight%3Aglobal?entry=msg-agent%3Aoversight%3Aglobal-1#an%63hor`
-  as documents. It checks the browser address and router `fullPath` independently
-  against each literal, then checks the matched `home` and `agent-detail` routes
-  with exact decoded params, query and hash (`#anchor` on the deep link). It
-  checks the root cockpit and the exact `agent:oversight:global` reader with visible
-  targeted entry `msg-agent:oversight:global-1`. Empty workspace Back through
-  Analyst leaves that route and reader unchanged without calling `router.replace`;
-  one native browser Back separately returns to the root cockpit. This checks the
-  production preview in Chromium with synthetic REST and WebSocket transport,
-  not backend correctness or release qualification.
-* Preview failure observation tolerates only exact same-origin `/api/` GET
-  `net::ERR_ABORTED`; other failures remain asserted absent. It does not prove cause.
-* CI failure/cancellation uploads `tmp/playwright-report` and `tmp/playwright-results`
-  best effort; absent artifacts warn, not fabricate evidence.
-
-Shared-root exports need actual browser eligibility and consumers:
-
-```bash
-node scripts/check-web-browser-imports.cjs
-npm --prefix web run build
-npm --prefix web run test -- src/__tests__/card-store.test.ts src/__tests__/operator-cockpit-smoke.test.ts
-```
-
-Web uses schemas/index and selected leaves; the backend contracts root is not a
-browser entry. Node typecheck/Jest and Node-externalization warnings are not proof
-of browser safety.
-
-## CI applicability and exact-SHA results
-
-The push-only master workflow uses Node 24, contents:read by default, no GitHub
-secrets in validation jobs and cancellation of superseded runs. Classifier rules
-are overlapping, not a single suffix decision:
-
-| Changed path | Applicable expansion |
-| --- | --- |
-| docs or Markdown only outside other governed families | Routine/docs; Pages |
-| `src`, `bin`, `scripts`, non-Playwright tests, Jest/TS config | Backend build/Jest, backend E2E, lint |
-| `src/contracts` or `src/schemas` | Backend **and** UI/browser/lint |
-| `web` or Playwright tests | UI/browser/lint |
-| Root/web manifest/lock | Backend, UI/browser, dependency audit, lint |
-| Workflow or unknown non-doc path; unavailable base/diff | Fail-closed all jobs |
-
-For example, a Markdown README **under `src/`** is docs-like but also sets backend
-applicability. `docs_only` does not override that flag. Inspect the actual changed
-paths and classifier output, never infer jobs solely from a “docs” commit label.
-
-| Job | Real setup and check |
-| --- | --- |
-| `routine-docs` (always) | Dual clean install, one `validate:routine`; included docs:verify is its sole docs gate |
-| `backend-jest-build` | Ubuntu24.04/x64; dual clean install, pinned Node/Python and isolated quality provisioning, build, canonical npm test, compiled native quality witnesses |
-| `backend-e2e` | Root clean install (`npm ci`), then compile backend/E2E fixtures and copy system-template prompts (`npx tsc && npx tsx scripts/copy-system-template-prompts.js`), then `npm run test:e2e`; no web/browser/external service |
-| `ui-vitest` | Dual clean install, web typecheck and complete Vitest |
-| `browser-smoke` | Ubuntu24.04/x64; dual clean install, Chromium and host libraries, pinned Node/Python and isolated quality provisioning, matching packaged runtime build, complete self-contained browser profile, failure artifacts |
-| `dependency-hygiene` | Dual clean install, audit:security |
-| `lint-guards` | Dual clean install, lint |
-| `docs-pages-build` / `docs-pages-deploy` | After routine success, root install/Pages-base docs build and separate deployment |
-
-Checkout→cached Node setup→installs→their consumers and browser setup→smoke→upload
-are meaningful prerequisites. Independent installs/setup steps need no incidental
-relative ordering. Workflow parsing/command recognition supports decoded YAML run
-scalars, comments, continuations, assignments and established splitting, not arbitrary
-shell control flow; lexical secret-safety checks remain separate.
-
-`validation-required` requires successful classifier and routine; every applicable
-conditional job must succeed and every nonapplicable job must be **skipped**.
-Cancelled, pending, failed or unexpectedly skipped applicable jobs are not green.
-Pages deploy has job-local pages:write/id-token:write and is deliberately outside
-that aggregate. For publication, verify its conclusion separately. Require the
-run's **headSha to equal the final local/upstream commit**, not a green ancestor.
-Local gates are distinct evidence and do not waive applicable CI.
-
-The two runner pins select a supported exact prerequisite pairing, not a hosted
-test pass or a project-wide OS support policy. Workflow changes make all jobs,
-including dependency-hygiene, applicable; the known deferred/unwaived root Zod
-finding can still block `validation-required`. Qualifying the runner fix requires
-both affected jobs to complete their unchanged functional checks, not just setup.
 
 ## Dependency comparison recipes
 

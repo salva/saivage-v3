@@ -1,11 +1,52 @@
 # Develop Saivage
 
-Start with an intended behavior change, locate its owner, then trace the contracts
-and consumers it affects. This is a task guide, not permission to change deployed
-projects. [AGENTS.md](https://github.com/salva/saivage-v3/blob/master/AGENTS.md)
+## Establish a development checkout
+
+Work in the **source checkout**, not an installed release or a managed project.
+From the repository root with Node `>=24 <25` and npm `>=10 <12`, install both
+dependency trees and typecheck the backend:
+
+```bash
+npm ci &&
+  npm --prefix web ci &&
+  npm run typecheck
+```
+
+Stop on failure. The following test uses a disposable workflow fixture. No
+`init`, running service, real project state or provider credentials are needed.
+
+## Follow a typed action through the compiler
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/runtime/card-process/workflow-action-compilation.test.ts
+```
+
+Look for passing tests for distinct typed branches, input binding and rejected
+destinations. Open the [test fixture](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/workflow-action-compilation.test.ts)
+and follow `acme-analysis.inspect`:
+
+1. `compile` passes the plugin explicitly. The `inspect` node gets literal
+   `scope: project`. On `finished`, the `partial` case goes to `assess` before
+   the positive-count case can send work to `repair`; otherwise the fallback
+   goes to `assess`.
+2. Follow `count` across the edge. The receiving agent gets `findings: 3` in
+   the binding assertion. Using private `paths` instead must fail. In the
+   separate shell fixture even a named stdout record like `brief.md` fails
+   if it is the bootstrap record.
+3. Compare the smaller [operation declaration](#add-an-action-without-inventing-a-plugin-service).
+   Compiling and selecting routes doesn't run the method, commit a node or
+   exercise cancellation. For that boundary see the
+   [execution tests](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/actors/operation-execution.test.ts).
+
+Next, [find your owner](#pick-the-owner-before-editing), trace
+[image inspection](#trace-one-feature-end-to-end), [change a workflow](#change-a-workflow-at-its-compiler-boundary)
+or [select checks](../validation.md#select-a-profile). For repository work,
+see [contributor tooling](#contributor-tooling),
+[prompt composition](#author-prompts-at-the-effective-delivery-owner) and
+[issue ownership](#fix-issues-through-the-development-agent-workflow).
+[AGENTS.md](https://github.com/salva/saivage-v3/blob/master/AGENTS.md)
 owns repository policy and issue-fix review; the [architecture](../architecture/index.md)
-owns dependency direction. Use [validation](../validation.md) for complete check
-recipes and CI applicability.
+owns dependency direction.
 
 ## Trace autonomous work first
 
@@ -25,23 +66,13 @@ records and actual work/test evidence support conclusions, not a blanket deliver
 guarantee. The [question-to-owner map](../reference/agent-navigation.md#autonomous-work-and-completion)
 connects these responsibilities to their exact contracts and source paths.
 
-## Establish a development checkout
-
-Use Node`>=24 <25`, npm`>=10 <12`, and install both dependency trees:
-
-```bash
-npm ci
-(cd web && npm ci)
-npm run typecheck
-```
-
-Do not develop against a live target's generated state. Use disposable fixtures
-outside real projects; tests supply synthetic models/providers where needed.
 Backend/source code is TypeScript ESM; root and `web/` have separate package
 ownership. The web runtime/build dependency relationship is described in
 [browser presentation and build ownership](../architecture/system-architecture.md#browser-presentation-and-build-ownership).
 
-### Find the checkout's contributor guidance
+<a id="contributor-tooling" name="contributor-tooling"></a>
+
+## Find the checkout's contributor guidance
 
 In OpenCode V2, you can work from the checkout root or a subdirectory such as
 `src/`. The root `opencode.json` is the checkout's only OpenCode config, and its
@@ -135,9 +166,27 @@ Keep responsibilities separate:
 - [`tool-invocation-outbound.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/tools/tool-invocation-outbound.ts) owns
   tool-specific safe public projection; update source-adjacent API projections and
   web presenters when the public shape changes, not a generic raw-data escape hatch.
-- Exact configured `agents.<name>.tools` selects availability. Update intended
-  bundled declarations in `classic-shared.ts`, not every role by default. Existing
-  installed inputs do not inherit a new source grant.
+- In capabilities format 3, look under `agents.<name>.capabilities.grants[].tools`, not a
+  sibling `agents.<name>.tools`. This is **one existing item** from the
+  `classic-typed` Executor's list in
+  [`classic-shared.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/classic-shared.ts).
+  The workspace resource belongs to this grant. Don't replace the list or
+  append the item again; duplicate tool grants fail validation.
+
+  ```yaml
+  - tools: [view_image]
+    resources: [{kind: workspace}]
+  ```
+
+  Follow the catalog entry through the configured role and the node's tool
+  selection, then check invocation against the granted resources. Compare
+  `toolCapabilityResources` in `tests/runtime/card-process/agent-capabilities.test.ts`
+  with `src/schemas/agent-capabilities.ts` and `src/schemas/saivage-config.ts`.
+  A grant doesn't override model capability or file admission. Trace the
+  [safe result through presentation](#trace-one-feature-end-to-end) separately.
+  Shared declarations don't expand the intended profile scope; installed
+  inputs don't inherit a new source grant.
+
 - Global Analyst-specific operations use the Analyst binders/application operation
   owner; external clients reuse selected configured canonical contracts, not a
   separately invented tool implementation. Oversight's allowed read-only set remains
@@ -185,17 +234,27 @@ const inspect: OperationDefinition = {
     finished: { count: { type: 'integer', min: 0, max: 1000, workflow: true } },
   },
   retainFields: ['count'],
+  output: null,
+  artifacts() {
+    return [];
+  },
   async run() {
-    return { outcome: 'finished', summary: 'Synthetic result.', values: { count: 0 } };
+    return {
+      result: { outcome: 'finished', summary: 'Synthetic result.', values: { count: 0 } },
+      output: null,
+    };
   },
 };
-const operations = compileOperations([], [
+export const operations = compileOperations([], [
   { namespace: 'example', operations: { inspect } },
 ]);
 if (!operations.has('example.inspect')) throw new Error('Missing declaration');
 ```
 
-`run` receives explicit capabilities and cancellation, not a service bag. Real
+`compileOperations` combines namespace `example` and key `inspect`; the
+lookup checks the matching ID. The method would return `count: 0` inside
+`result.values`, with no separate output or artifacts. Importing the module
+doesn't call it. `run` receives explicit capabilities and cancellation, not a service bag. Real
 operations declare strict config, all finite outcomes, exact flat fields and public
 workflow visibility. Reserved shell/git/saivage namespaces cannot be shadowed.
 Return validation requires a nonempty≤2000-character summary and exact declared
@@ -286,17 +345,14 @@ profiles, which have been removed. Do not rename an in-flight session to normali
 
 ## Choose validation and deliver the documentation
 
-Choose checks for the changed owners and their consumers. For example, a narrow
-workflow compiler change might select:
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/runtime/card-process/workflow-action-compilation.test.ts
-```
+Trace the change to its consumers. For example, the
+[compiler test](#follow-a-typed-action-through-the-compiler) can cover a new
+rejection but not how a changed outcome appears in the operator UI.
 
 For a broader owner, choose a focused set such as
 `npm run test:focus:execution -- --runInBand`; select applicable typechecking,
 documentation guards, builds, UI checks or broader profiles by risk, not as an
-automatic consecutive recipe. See the [validation reference](../validation.md)
+automatic consecutive recipe. See the [validation selector](../validation.md#select-a-profile)
 for set boundaries, selection examples, prerequisites and reuse.
 Source schema acceptance is not E2E qualification. Use actual owners, synthetic
 fixtures and bounded no-provider checks; live services/providers require separate

@@ -95,9 +95,9 @@ source rollback nor a YAML edit converts retained identities.
 
 | Family or adoption question | Evidence |
 | --- | --- |
-| Conversation index, retained rows and images | [Optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-—-2026-10-07-conversation-format-4→5) and [ordered content 5→6](#known-incompatible-changes). |
-| Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-—-2026-10-24); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-spine-—-2026-10-25). |
-| Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-authority-—-2026-11-11); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
+| Conversation index, retained rows and images | [Optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
+| Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-cutover); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-cutover). |
+| Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-cutover); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
 | Private provider captures | [Introduction](#historical-introduction-private-failed-provider-diagnostic-family-2026-10-09); [protocol privacy](#protocol-owned-failed-provider-diagnostic-privacy-f-01-2026-10-09); [structural strings](#private-failed-provider-diagnostic-structural-strings-r03-05). |
 | Work path continuity and retention | [Shell area and WORK-01](#card-workspace-pathname-adoption); [optional work GC](#work-gc-retention-and-loss). |
 | Pre-policy equal-number incompatibilities and unknown boundaries | [Known incompatible changes](#known-incompatible-changes), including the head and shared-envelope incompatibilities and the unestablished producer/inline-result versions. |
@@ -575,6 +575,8 @@ omitted in older captures cannot be recovered from those captures. A source
 revert changes only future captures, not data retained in format-6 files. This
 entry neither certifies whole-release compatibility nor authorizes deployment.
 
+<a name="scoped-dynamic-mcp-cutover" id="scoped-dynamic-mcp-cutover"></a>
+
 ### Scoped dynamic MCP authority — 2026-11-11
 
 Source parent `c8551d3369fec58d68965bb64d37a046563f2219` has dynamic definitions
@@ -593,6 +595,8 @@ Policy selects a canonical controller and card/subtree exposure. Scope publicati
 preserves connection identities. Conversation **13** retains opaque tool arguments
 and results without revalidating them or assigning fictional missing policy.
 Old/mixed inputs fail; reset preserves definitions and is not conversion.
+
+<a name="native-git-policy-input-cutover" id="native-git-policy-input-cutover"></a>
 
 ### Native Git policy input spine — 2026-10-25
 
@@ -715,6 +719,8 @@ prompt tree. Functional constituent qualification and known aggregate/security
 limits are recorded in [validation](../validation.md); compilation is not retained-state
 adoption or deployment evidence. Deployment/adoption needs a separately authorized
 matching-state operation; no normalization, migration or reset is implemented.
+
+<a name="generalized-action-output-cutover" id="generalized-action-output-cutover"></a>
 
 ### Generalized action output — 2026-10-24
 
@@ -1557,6 +1563,8 @@ neither reference establishes an installed format. For that cutover,
 parameter metadata, outcome/usage and output identities. Native request `input`
 and pixels belong to provider wire serialization, not those stored parameters.
 App-log rows and shared envelope **1** likewise retain their contracts.
+
+<a name="conversation-image-results-cutover" id="conversation-image-results-cutover"></a>
 
 ### Conversation image results — 2026-10-07, conversation format 4→5
 

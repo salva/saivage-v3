@@ -1,6 +1,46 @@
 # System architecture
 
-The Supervisor owns Start admission. Application, runtime and terminal-root refusals precede installation of a new Run. The distinct post-launch `entry_refused` requires the prepared root's natural BLOCKED settlement. The Analyst wrapper projects these typed refusals as ordinary failed tool results, so the turn can continue. Settlement exceptions propagate instead; publication uncertainty is fatal.
+Saivage supports autonomous software development through a card-centered runtime:
+configured Planner, Executor and Reviewer nodes separate coordination, engineering
+and assessment. The browser observes those owners; it is not a scheduler or
+persistence authority. This is the canonical architecture explanation.
+[System requirements](../spec/system-specification.md),
+[exact UI contracts](../spec/operator-ui-contracts.md) and
+[operating procedures](../runbook/index.md) have separate owners.
+
+## Ownership and dependency direction
+
+Trace a change from [workflow compilation and binding](#structural-compilation-and-live-binding)
+through [Supervisor dispatch and node execution](#activation-and-node-execution)
+to [publication by the domain owner](#canonical-graph-and-direct-persistence).
+Then follow the selected evidence into [read models and browser state](#read-models-transport-and-browser-state).
+For boundaries between packages see [published entrypoints](#published-package-boundaries).
+
+| Owner | Owns | Does not own |
+| --- | --- | --- |
+| `schemas`, `contracts` | Strict identities/data, pure validation, operation-indexed transport and execution contracts | Filesystem, provider execution, scheduling or application lifecycles. |
+| `config` | Selected YAML/effective input, registered init templates and structural candidate validation | Live replacement of installed workflows or compatibility detection. |
+| `cards` / direct persistence owners | Current linked cards, named record mutations, exact selectors/history and file publication | Dispatch, generic stores, transactions or orphan adoption. |
+| `runtime` | Compile/bind, Supervisor, CardProcess, NodeExecution, conversation phases, context/compaction | Provider transport implementation or an independent durable runtime-state file. |
+| `agents` | Registry/Router, request plans, protocol adapters, attempts, credentials and exchange projection | Card dispatch or runtime actor topology. |
+| `tools`, `workspace`, `mcp` | Scoped invocation, resource admission, transport/discovery and owned effects | Inferred role authority, remote restart guarantees or historical replay. |
+| `application` | Composition ports, Analyst operation surface, read models, mutations, Oversight schedule and freshness effects | Generic repository/store lifecycle or a second Supervisor. |
+| `server`, `boot`, `cli` | Auth/contract transport, process startup/exclusion/terminal coordination, command composition | Browser-side authority, automatic migration or implicit Run. |
+| `web` | Accepted REST resources, exact subscriptions, ephemeral selection and safe presentation | Durable currentness, mutation admission, provider context or inferred liveness. |
+
+Deployment supplies external LXC isolation; Saivage neither creates nor verifies
+it. Trusted in-container agents may run commands as root. Internal controls
+simplify work, prevent accidents and preserve explicit API/data invariants, not
+contain that principal. External authentication and outbound confidentiality remain
+real boundaries. Ordinary deployments use bearer auth; disabled auth requires
+deployment-owned trusted-origin isolation. Wildcard CORS is not authentication.
+Bearer tokens remain header-only, never URLs; the UI has no token-login surface.
+
+The `classic` and `classic-typed` shared Planner hosts describe project-level
+ordinary decision-making and goal-local coordination and repair within accepted
+scope. Their [effective prompt composition](prompts.md#author-at-the-effective-owner)
+is role guidance, not a new runtime or recovery owner; dispatch, tool admission
+and independent acceptance remain with their existing owners.
 
 ## Static brand ownership
 
@@ -11,6 +51,8 @@ loaders, external image dependencies or source-copy synchronization. Original is
 the product default and both favicons; docs select golden blond for dark-theme
 navigation, hero and the contextual project-badge example. The operator shell
 keeps its light surface and separate project identity.
+
+## Initial publication and commissioning
 
 Initial root publication prepares the exact card directories and all configured
 root-session indexes, then the global Analyst index, before selecting the root
@@ -37,13 +79,15 @@ facts/policy digest. Strict generated-state admission follows. Retained roots mu
 match ON/OFF and exact compiled source policy; they never replay commissioning.
 Reset preflights clean delivery and unused provisioning before any generated-root
 deletion. The provision-required classic-git bundle now compiles and materializes
-through public init; [validation](../validation.md) records functional constituent
+through public init; [validation](../validation.md#native-git-bundle-qualification) records functional constituent
 qualification and known aggregate/security limits.
 Structural bootstrap tests alone are not CLI rollout or first-Run evidence.
 
 ## Native Git dependent implementation boundary
 
-Card6 gives CardService a strict runtime-only source-fact publication path.
+Card format 6 introduced native source facts. The current immutable artifact
+format is **8** (`CARD_ARTIFACT_FORMAT_VERSION` in `src/persistence/canonical-card-artifacts.ts`).
+CardService publishes source facts only through the runtime.
 Ordinary/tombstone payloads require nullable root/child `git` facts, with immutable
 root policy/branch ownership and retained original correction provenance. New
 OFF bootstrap, child and repair cards initialize null; commissioned ON root
@@ -96,10 +140,13 @@ existing runtime halt. Parent command scopes remain usable after child return;
 only their exact node-owned processes are settled at handoff. Snapshot publication
 and its N/Q continuation remain within that same live source owner, not restart state.
 Urgent source failure requests halt without awaiting the halt that joins the urgent
-task, and reports queued/suppressed rather than a successor. Whole-workflow ON
-remains rejected until commissioning and bundle
-integration are complete; successful product settlement is not
-substituted with an unreviewed source return.
+task, and reports queued/suppressed rather than a successor. The explicitly
+provisioned `classic-git` template supports ON with fresh commissioning and
+eligible compiled workflows. This does not enable arbitrary activation or adoption
+of an existing ref. An unreviewed source return cannot stand in for successful
+product settlement. See `src/config/system-templates/classic-git/template.ts`,
+`src/runtime/card-process/card-process-config.ts` and the public lifecycle
+fixtures in `tests/cli/native-public-lifecycle.test.ts`.
 
 NodeExecution carries the prepared source tuple and node ordinal only in the
 same-activation AcceptedNodeResult map. Preparation precedes handoff, record close
@@ -159,6 +206,8 @@ releases the guarded correction successor before ordinary STOPPED continuation.
 An entry refusal can publish runtime-owned Git BLOCKED only when the native owner
 established the clean exact parent and performed no mutation. Partial transfer or
 unqualified source remains held; no provider or compensating checkout is admitted.
+
+## Quality tool ownership
 
 Quality tool binders depend on the contract-layer `QualityToolPort`, not runtime
 implementation. Runtime/application composition binds the selected agent's frozen
@@ -253,45 +302,7 @@ provisioner, custom watcher, capability registry or periodic rebuild exists.
 Native persistence is external derived tool state; Saivage adds only the two
 strict operator input families recorded in the durable format reference.
 
-Saivage supports autonomous software development through a card-centered runtime:
-configured Planner, Executor and Reviewer nodes separate coordination, engineering
-and assessment. Configuration compiles the workflow, Supervisor
-owns dispatch and activation lifetimes, domain owners publish ordinary files, and
-read models expose selected evidence. The browser observes those owners; it is not
-a scheduler or persistence authority. This is the canonical architecture
-explanation. [System requirements](../spec/system-specification.md),
-[exact UI contracts](../spec/operator-ui-contracts.md) and
-[operating procedures](../runbook/index.md) have separate owners.
-
-The `classic` and `classic-typed` shared Planner hosts describe project-level
-ordinary decision-making and goal-local coordination and repair within accepted
-scope. Their [effective prompt composition](prompts.md#author-at-the-effective-owner)
-is role guidance, not a new runtime or recovery owner; dispatch, tool admission
-and independent acceptance remain with their existing owners.
-
-## Ownership and dependency direction
-
-| Owner | Owns | Does not own |
-| --- | --- | --- |
-| `schemas`, `contracts` | Strict identities/data, pure validation, operation-indexed transport and execution contracts | Filesystem, provider execution, scheduling or application lifecycles. |
-| `config` | Selected YAML/effective input, registered init templates and structural candidate validation | Live replacement of installed workflows or compatibility detection. |
-| `cards` / direct persistence owners | Current linked cards, named record mutations, exact selectors/history and file publication | Dispatch, generic stores, transactions or orphan adoption. |
-| `runtime` | Compile/bind, Supervisor, CardProcess, NodeExecution, conversation phases, context/compaction | Provider transport implementation or an independent durable runtime-state file. |
-| `agents` | Registry/Router, request plans, protocol adapters, attempts, credentials and exchange projection | Card dispatch or runtime actor topology. |
-| `tools`, `workspace`, `mcp` | Scoped invocation, resource admission, transport/discovery and owned effects | Inferred role authority, remote restart guarantees or historical replay. |
-| `application` | Composition ports, Analyst operation surface, read models, mutations, Oversight schedule and freshness effects | Generic repository/store lifecycle or a second Supervisor. |
-| `server`, `boot`, `cli` | Auth/contract transport, process startup/exclusion/terminal coordination, command composition | Browser-side authority, automatic migration or implicit Run. |
-| `web` | Accepted REST resources, exact subscriptions, ephemeral selection and safe presentation | Durable currentness, mutation admission, provider context or inferred liveness. |
-
-Deployment supplies external LXC isolation; Saivage neither creates nor verifies
-it. Trusted in-container agents may run commands as root. Internal controls
-simplify work, prevent accidents and preserve explicit API/data invariants, not
-contain that principal. External authentication and outbound confidentiality remain
-real boundaries. Ordinary deployments use bearer auth; disabled auth requires
-deployment-owned trusted-origin isolation. Wildcard CORS is not authentication.
-Bearer tokens remain header-only, never URLs; the UI has no token-login surface.
-
-### Published package boundaries
+## Published package boundaries
 
 Cross-package backend code uses owner-published roots or exact public entrypoints;
 implementation imports within an owner stay local. Contracts/schemas retain their
@@ -1032,6 +1043,21 @@ session and does not cancel work or close the reusable LLM lifetime admission.
 The latest completion remains observable until the next accepted turn replaces it;
 publication uncertainty is observed through the fatal port even without a waiter.
 
+## Work GC ownership
+
+For what may be removed, see [selection and deletion](../spec/system-specification.md#work-gc-selection-and-deletion);
+for how to proceed, see the [work GC runbook](../runbook/work-gc.md).
+The implementation separates [reservation and hold](#reservation-and-supervisor-hold),
+[projection and selection](#work-gc-projection-and-collection),
+[online delivery](#work-gc-transport-and-settlement) and [offline exclusion](#offline-collection-and-release).
+
+### Reservation and Supervisor hold
+
+`src/application/work-gc-operation.ts` reserves through the application’s
+`runWorkGc` and supplies inventory and collection callbacks. Inventory can run
+alongside normal writers; it grants no deletion authority. Only after inventory
+does `src/runtime/actors/supervisor-runtime-api.ts` coordinate exclusion.
+
 Work-GC maintenance uses one private Supervisor hold, not a new public runtime
 status or additional lifecycle lock. Running/paused entry retains the same existing
 Run; genuinely stopped entry requires null Run identity and no activation/prepared
@@ -1071,6 +1097,8 @@ disconnect; GC refuses that overlap before pause rather than joining the inner s
 Accepted Analyst/card/external continuations remain allowed during settling and
 are covered by their enclosing owners. Residual activity refuses collection; a
 structured failed tool result does not prove containment or a safe write footprint.
+
+### Work GC projection and collection
 
 The collector in `src/workspace/work-garbage-collector.ts` performs yielding
 synchronous work-only inventory and one shared preview/delete selection loop. Under
@@ -1270,6 +1298,20 @@ dependency triggers unresolved-scope refusal before selection.
 Unexpected exceptions propagate; this reference boundary does not catch
 projection, inventory, candidate or publication failures.
 
+The resolver records one call-local first global mark. Callbacks carry source
+labels without extra reads; origin, not label, sets retention authority. Later
+marks cannot replace the first. A sufficient global mark stops remaining
+extraction and metadata resolution without bypassing cancellation or certifying
+history. No parallel writable retain-all flag or durable registry is needed.
+
+### Work GC transport and settlement
+
+`src/server/routes/operator-work-gc-handlers.ts` connects the admitted request
+to the application and handles disconnect. `src/application/work-gc-progress.ts`
+maintains observation independently of stream delivery. See the
+[POST and result contract](../spec/system-specification.md#work-gc-request-and-result)
+and [GET status](../spec/system-specification.md#online-work-gc-status).
+
 `POST /api/runtime/gc-work` is an operator-session operation; CLI delegation uses
 only the verified live lock endpoint/auth, with no fallback after delegation failure.
 The offline-only `--list-files` flag is not part of that request and refuses a
@@ -1291,9 +1333,8 @@ resetting the stream throttle. Ordinary sink errors disable only the optional
 sink. The fatal publication-uncertainty path bypasses reporting and cleanup
 including status clear, even with an injected throwing fatal port.
 
-The POST registrar's declared success encoding is a Node NDJSON stream with lossy progress:
-strict progress frames, one last result frame and EOF, each at most 16 KiB including
-newline. Pressure drops optional writes, with no latest-snapshot queue or collector
+The POST registrar uses a Node NDJSON stream.
+Pressure drops optional writes, with no latest-snapshot queue or collector
 wait; a false write is accepted, never resent. Owner completion and hold release
 precede terminal transport drainage. Disconnect cancels only this invocation and
 ends blocked transport waits; listeners are call-local and removed on ordinary
@@ -1312,6 +1353,8 @@ or collector writes. Known effects and accounted estimates are bounded response
 data, not whole-work or physical-space guarantees. Deletion uncertainty reaches
 the nonreturning fatal boundary before report, cleanup or hold release. The
 [runbook](../runbook/work-gc.md) owns explicit preview-first adoption and cancellation.
+
+### Offline collection and release
 
 Only a missing lifecycle lock selects `src/cli-work-gc.ts`'s offline owner. Exact
 interactive maintained-quiescence acknowledgement precedes bound lifecycle acquisition
@@ -1340,7 +1383,7 @@ late sink errors, not guarantee drainage. Neither the array nor transport output
 is a saved selection or part of the operator API. See
 [offline file listing](../runbook/work-gc.md#list-selected-files-offline).
 
-### Structure and records
+## Structure and records
 
 Planner controls here denote the parent function (Manager in `lean`).
 Planner create/edit/cancel/activate/reopen is exact-parent scoped; Analyst
@@ -1408,7 +1451,7 @@ notices depend on precise source status and stop at the first running ancestor.
 Fresh 1000-character summaries with protected paths masked become ordinary `card_changed` notices;
 no dedup/retry or delivery guarantee is introduced.
 
-### Internal and external Analyst callers
+## Internal and external Analyst callers
 
 `application/analyst-operation-surface.ts` composes one shared policy surface,
 independent of `AnalystSession`. Required-tool conjunctions use the actual selected
@@ -1551,6 +1594,8 @@ authoritative provider failures retain ordinary evidence/notice/reuse. No nested
 cause/message classification, drain protocol or actor recreation supplies reuse.
 
 ## Control, notifications and recovery
+
+The Supervisor owns Start admission. Application, runtime and terminal-root refusals precede installation of a new Run. The distinct post-launch `entry_refused` requires the prepared root's natural BLOCKED settlement. The Analyst wrapper projects these typed refusals as ordinary failed tool results, so the turn can continue. Settlement exceptions propagate instead; publication uncertainty is fatal.
 
 Supervisor alone derives runtime status, current leaf and intervention admission.
 Public reads project injected process identity/observation clock, never enumerate
@@ -2875,6 +2920,9 @@ constant.sync-hub-debounce-ms = {"unit":"milliseconds","value":75}
 ```
 <!-- saivage:value-contract:sync-debounce:end -->
 
+### Subscription leases
+
+Follow `src/server/live-sync-socket.ts` to `web/src/sync/client.ts`.
 LiveSyncSocket owns connection-local acknowledged exact-key leases for global/card
 membership/conversation/exchange. Replacement subscribe precedes ack, stale unsubscribe
 cannot remove successor; close loses all leases. Browser consumers share one wire
@@ -2886,7 +2934,10 @@ scoped. An inventory callback cannot delay selected detail. Generations fence ol
 callback completions. Ordinary non-Cards refetch registrations use one active plus
 latest trailing function; Cards has its separate invalidation/reconnect branch.
 
-RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status`
+### Runtime and card requests
+
+The stores in `web/src/stores/runtime.ts` and `web/src/stores/cards.ts`
+accept different observations. RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status`
 results as a pair for the winning request epoch. The accepted `runtime.status`
 response owns observed lifecycle, current-card selection and card workflow positions.
 Null `currentCardId` means no card was observed as current. Null `/api/state.runtime`
@@ -2908,7 +2959,9 @@ only accepted mounted scopes, skipping failed-stale until Retry; no fanout/prelo
 Deep reveal traverses accepted nonstale slices with ephemeral action token, bounded
 by card depth. Display paths derive loaded sibling order, never identity normalization.
 
-In `stores/agents.ts`, the current full-list controller determines whether an
+### Agent inventory
+
+In `web/src/stores/agents.ts`, the current full-list controller determines whether an
 inventory read is pending. `sessionsLoaded` distinguishes initial loading and
 errors from refreshes and warnings. Each current full-list failure replaces
 the previous message and authorization status together. An accepted full list,
@@ -2918,6 +2971,9 @@ current generation can settle the read or clear its controller.
 Starting and accepting a full list both cancel outstanding membership requests.
 Targeted hints update only the named card partition or global session; they
 neither establish a full baseline nor clear list feedback.
+
+### Selected conversation
+
 `useSelectedConversation` owns
 an `agents` registration for selected detail independently of its transcript lease.
 An acknowledged baseline or relevant membership hint triggers `agents.detail`; the
@@ -2936,6 +2992,8 @@ stays the same; exchange has a separate token. Analyst panel owns
 acknowledged handoff/transcript lifetime, AppShell only configured identity arbitration.
 Inspector/panel swap waits teardown tick. Busy removes only optimistic send and
 restores captured draft only if empty; no server queue or socket acknowledgement.
+
+### Cockpit and System lifetimes
 
 Cockpit is one route owner for home/card/exact session, resolving session first;
 global creates no card context and readable conversation may survive unavailable
@@ -2958,6 +3016,10 @@ and `GET /api/debug/errors`; the store stamps browser receipt time only on accep
 success, including an empty response. Doctor manual, MCP no polling, Events
 explicit refresh/pages.
 
+### Files routing and store
+
+Follow `web/src/views/FilesView.vue` and `web/src/stores/files.ts` for
+the distinction between route resolution, listing and preview.
 The operator router alone corrects Files root mismatches before navigation commits,
 including on query-only changes. Source previews bypass correction. The mounted
 `FilesView` resolves the committed path and cancels superseded resolutions.
@@ -2965,8 +3027,14 @@ The Files store tracks each root's listing, error and age separately from previe
 state. Reconnect joins a pending route resolution if one exists. Otherwise it
 refreshes the represented listing and any still-selected preview, or just the
 source preview, without replacing the route with a default root. Only an
-accepted listing resets its 30 s age timer, not a preview or callback. Lexical and
-resolved privacy/card reservation precedes generic stat/content; exact ENOENT alone
+accepted listing resets its 30 s age timer, not a preview or callback.
+
+### Files backend admission
+
+In `src/application/read-models/`, `workspace-file-read-model.ts` owns
+[admission](../spec/system-specification.md#files-admission) and logical record
+requests; `canonical-card-files-read-model.ts` projects virtual paths from
+committed selections. Lexical and resolved privacy/card reservation precedes generic stat/content; exact ENOENT alone
 is absence and indeterminate classifier fails closed. Card aliases never fall through.
 Selected-config aliases use effective projection; another protected default YAML
 has no raw or substituted config view. Text keeps missing, directory and virtual
@@ -2982,8 +3050,9 @@ the actual source bytes used for YAML parsing. Only the ordinary selection
 applies the text heuristic; the shaped selection uses normal authority UTF-8
 decoding. Both return projected effective JSON on success, never source text.
 The source cap does not measure serialized JSON. Images are separate fresh
-ordinary raster admission. Direct record URLs and virtual physical previews retain
-their own caps/metadata. No raw capture/config/attic bypass.
+ordinary raster admission. The virtual `.md` preview cap does **not** apply to
+logical record URLs. See [selection, byte limits and metadata](../spec/system-specification.md#virtual-files-and-record-selections).
+No raw capture/config/attic bypass.
 
 ### Browser presentation and build ownership
 
@@ -3038,56 +3107,10 @@ the runbook; human configuration lookup belongs to the configuration documentati
 
 ### Operator routes
 
-Work reclamation POST uses the strict `runtime.gcWork` operation with required
-`mode: dry_run|delete` and three optional fields: RFC3339-zone `before` and
-nonnegative safe-integer `min_file_bytes` (per-file floor) and `target_bytes`
-(remaining accounted bytes). Unknown keys fail. HTTP 200 is `application/x-ndjson`,
-no-store and nosniff: zero or more `{type:'progress',progress:...}` frames then exactly one
-`{type:'result',response:...}` last and EOF, each newline terminated and at most
-16 KiB. No JSON-200 fallback; terminal-plus-EOF is required. POST progress has the four
-owner phases, elapsed milliseconds and optional cumulative counts, never completion,
-ETA or known total work. The terminal response carries `mode`,
-`disposition: completed|interrupted|refused`, a bounded `reason`,
-`restoration: not_acquired|resumed|not_resumed`, required nullable `failure`, and
-nullable accounted `result`. Completion and cancellation require `failure: null`;
-other ordinary failures require only closed allowlisted original `{code, syscall}`
-metadata (unrecognized code becomes `unknown`, absent/unrecognized syscall becomes
-null), never private error text or paths. Matching CLI/server contracts must be
-adopted together; no old-response compatibility is provided.
-
-An unbounded recognized operational dependency, not a broken receipt address,
-stops collection before selection on the unresolved-scope path. The response
-reports `reference_scope_unresolved` as a refusal with no selection result unless
-cancellation takes precedence; in that case it reports `reason: cancelled` and
-`failure: null`. Both outcomes record actual restoration.
-
-Each POST progress snapshot, active GET status and non-null result also requires
-nullable `first_global_protection`: one fixed `{reason,source}` pair, or null.
-The resolver owns a single call-local first mark, not a parallel writable retain-all
-flag. Only `process_owner_uncertain`
-or `operational_root` establishes it. Callbacks carry source labels without extra
-reads; origin, not the label, sets retention authority. Later marks cannot replace
-the first; a sufficient global mark stops remaining extraction and metadata resolution.
-It does not bypass cancellation or certify history.
-The same mark is retained without a stream observer and sent through existing
-throttled progress. Null/first-only observations are not completion or per-file
-necessity certificates. No durable family or separate registry is introduced.
-Ordinary POST refusal/interruption can be a 200 response: inspect disposition, not HTTP
-status alone. Duplicate/held ingress uses 409
-`{error:'WorkGcBusy',message:'Work garbage collection is busy.'}`; existing validation,
-authentication and internal errors remain 400/401/500. The result separates
-would-delete from known-deleted counts/bytes, retained reasons and expected accounted
-remaining/target shortfall; `whole_work_size_known` is false. Non-null terminal
-results, including known partial results, include the count
-`retained.below_min_file_bytes` if and only if `min_file_bytes` was supplied, even
-when the count is zero. See
-[result interpretation](../runbook/work-gc.md#results-cancellation-and-restoration).
-
-The adjacent `runtime.gcWorkStatus` GET declares a strict no-store JSON success
-response and uses shared operator-session admission. Its handler refuses with 403
-before calling the getter when operator authentication is disabled. It reads
-only the current process's reservation snapshot; it cannot replace a POST result.
-See the [status contract](../spec/system-specification.md#online-work-gc-status).
+For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
+[POST stream and result](../spec/system-specification.md#work-gc-request-and-result),
+[GET status](../spec/system-specification.md#online-work-gc-status) and
+[transport owners](#work-gc-transport-and-settlement).
 
 <!-- saivage:operator-routes:start -->
 | Route | Purpose | Source |

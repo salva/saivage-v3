@@ -1,9 +1,13 @@
 # Isolated native quality qualification
 
-Development-only prerequisites and witnesses; no Saivage runtime integration or
-default tool grant. See [qualification reference](../../../docs/reference/quality-tool-qualification.md).
+For product tests, follow [native setup and build](../../../docs/validation.md#isolated-native-quality-prerequisites)
+to provision the tools and export the paths in the consuming shell. The manual
+trace harnesses here qualify the tools themselves. Neither path automatically
+installs tools at runtime or grants them by default. See the
+[qualification reference](../../../docs/reference/quality-tool-qualification.md).
 
-Provision into a fresh **absolute scratch directory outside this repository**:
+From the checkout root, choose an **absolute target outside this repository**
+that does not yet exist:
 
 ```bash
 bash tests/tools/quality-native/provision.sh /absolute/scratch/quality-native
@@ -36,6 +40,7 @@ Provisioning retains complete upstream package contents, including LICENSE,
 NOTICE, README grants and source headers; do not strip these after installation.
 The component reference summarizes applicable terms but does not replace notices.
 
-These are explicit standalone checks, **not yet included** in ordinary Jest or CI
-profiles. Applicable CI integration and product behavior tests belong to the later
-runtime implementation. No skipped/unavailable native check counts as a pass.
+The standalone traces remain manual. The same isolated tools already support
+product tests in `backend-jest-build` (Jest and compiled quality programs) and
+`browser-smoke` (preview quality evidence). No skipped or unavailable native
+check counts as a pass.

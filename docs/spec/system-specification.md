@@ -1,5 +1,67 @@
 # Saivage v3 System Specification
 
+This is the normative functional reference. It specifies current behavior, not
+release news, installation compatibility or an operations recipe. The
+[architecture](../architecture/system-architecture.md) explains owners;
+the [runbook](../runbook/) owns procedures; the
+[UI needs](operator-ui-needs.md) and [presentation contracts](operator-ui-contracts.md)
+own the operator experience. Historical source applicability belongs to the
+[durable format reference](../architecture/durable-format-changes.md).
+
+## Product and trust boundary
+
+Saivage's purpose is autonomous software development: after configuration,
+objective/acceptance preparation and explicit Run, configured agents carry out
+software work represented by cards in one target project. Reducing routine human
+supervision is an aim, not a guarantee of completion, correctness or minimal
+intervention. Configured acceptance and the owner's required decisions remain
+distinct; the contracts below define both execution authority and its limits.
+The runtime is the sole dispatcher. Its server provides Analyst interaction,
+card/session/file/evidence inspection and process-local controls. A notification
+queue is private delivery state, not an ordinary card-query surface.
+
+Deployment must provide external isolation, normally an LXC container; Saivage
+neither creates nor verifies it. In-container agents are trusted and can run as
+root. Workflow/tool admission preserves ordinary correctness, prevents likely
+accidents and maintains explicit API boundaries; it is not malicious-root
+containment. External authentication and outbound secret non-disclosure remain
+mandatory boundaries. Persistence is loss-tolerant, including authoritative state;
+no UI, log, backup or readiness observation promises losslessness or complete effects.
+
+Default roles are configured responsibilities, not a hard-coded privilege system:
+
+| Default agent | Card tools and scope | Record write scopes | Creation |
+| --- | --- | --- | --- |
+| Analyst | `create_card`, `reopen_card`, `cancel_card`, `delete_card`: all; root `start_project`; no `activate_card`/`edit_card` | all: `brief.md` | selected parent + type permissions |
+| Planner | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
+| Reviewer | No card lifecycle/structure tools | self: `review.md`, `review-*.md` | unavailable |
+| Executor | No card lifecycle/structure tools | self: `status.md` | unavailable |
+
+The compiled `create_card` grant intersects the parent's permitted types;
+it grants neither reopening nor activation. Reviewer/Executor settle configured
+outcomes rather than dispatching children. Configured names remain identities.
+
+### Find the owning contract
+
+| Question | Contract |
+| --- | --- |
+| Who can act? | [Analyst operations](#analyst-operations-and-external-clients), [caller-aware admission](#caller-aware-operation-admission) |
+| What does Files select? | [Admission](#files-admission), [virtual paths and versions](#virtual-files-and-record-selections), [authored records](#authored-records-and-current-selections) |
+| What survives a mutation? | [Card identity and lifecycle](#card-identity-and-lifecycle), [history and membership](#card-history-membership-and-publication), [transition kinds](#exact-card-history-vocabulary) |
+| What can GC remove? | [Selection](#work-gc-selection-and-deletion), [POST and result](#work-gc-request-and-result), [GET status](#online-work-gc-status), [implementation](../architecture/system-architecture.md#work-gc-ownership), [procedure](../runbook/work-gc.md) |
+| How is work accepted? | [Workflow engine](#workflow-engine), [actions](#workflow-actions-and-execution-evidence), [configuration and shipped policies](#workflow-configuration-and-shipped-policies) |
+| What do integrations establish? | [Native Git](#native-git-source-facts), [quality](#configured-quality-tools), [observed collections](#advisory-observed-source-collections), [MCP lifecycle](#discovery-and-retained-connection-lifecycle) |
+| What context survives? | [Conversations and instruction evidence](#conversations-and-instruction-evidence), [provider context](#provider-context-and-preparation), [compaction and exact admission](#compaction-construction-and-exact-provider-admission) |
+| How is execution controlled? | [Startup and Run recovery](#startup-and-run-recovery), [notifications](#notifications-and-reviewer-arbitration), [activation](#activation-admission-outcomes-and-cancellation), [runtime controls](#runtime-controls-and-application-containment) |
+| What can tools inspect? | [Command and workspace tools](#command-and-workspace-tools), [image observations](#explicit-image-observations), [outbound MCP](#outbound-mcp-connections-and-tools) |
+| What happens after failure? | [Direct file persistence](#direct-file-persistence), [repair/reset/adoption](#repair-reset-and-adoption), [fatal publication](#publication-outcome-unknown-fatal-boundary) |
+| What can operators observe? | [Lifecycle exclusion and CLI](#lifecycle-exclusion-and-cli), [operator API admission](#operator-api-admission-and-response-contracts), [safe projections](#api-and-safe-operator-projection), [Project Oversight](#project-oversight) |
+| How long does a browser observation last? | [Subscription leases](../architecture/system-architecture.md#subscription-leases), [cockpit and System](../architecture/system-architecture.md#cockpit-and-system-lifetimes), [Files routing](../architecture/system-architecture.md#files-routing-and-store) |
+| How should evidence appear? | Native [need](operator-ui-needs.md#native-source-ownership) / [presentation](operator-ui-contracts.md#native-source-presentation); quality [need](operator-ui-needs.md#quality-evidence) / [presentation](operator-ui-contracts.md#quality-evidence-presentation); observations [need](operator-ui-needs.md#observed-source-evidence) / [presentation](operator-ui-contracts.md#observed-evidence-presentation) |
+| Which checks cover a change? | [Select a profile](../validation.md#select-a-profile) |
+
+## Initial publication and commissioning
+
 Initial publication is lifecycle-excluded and creates configured root conversations
 and the required Analyst index before selecting the root card. The explicitly
 provisioned opt-in native Git path
@@ -9,6 +71,8 @@ execution evidence precede the initial head. Retained roots must match the selec
 ON/OFF policy; partial initialization and private-ref collisions refuse without
 replay/adoption. Native reset qualifies clean delivery and unused provisioning
 before deleting any generated state, and never deletes or reuses target Git refs.
+
+## Native Git source facts
 
 Immutable card format 8 requires nullable native Git source facts on every ordinary
 and tombstone payload. OFF cards, newly created children and synthetic repair cards
@@ -20,6 +84,8 @@ Root policy binding and private ownership remain fixed once established. A nativ
 entry refusal may have the truthful runtime-owned `git-workflow-blocked` result,
 without pretending to be an agent/action outcome. Native ON execution requires
 explicit provisioning, successful commissioning and eligible compiled configuration.
+See [initial publication](#initial-publication-and-commissioning) and
+[native execution and source settlement](#native-execution-and-source-settlement).
 
 Workflow7 structurally compiles ON correction as the configured card Executor in
 the same state table, with `git-correction` purpose and source_ready/blocked/failed
@@ -28,6 +94,8 @@ after verification. It has no product DONE route, mandatory diagnostic output or
 product approval. Named agent sessions are reused/deduplicated, including on root
 and aggregate cards. OFF same-name authored nodes retain ordinary product meaning.
 The runtime compiler/binder admits only configurations satisfying native eligibility.
+
+## Configured quality tools
 
 Optional quality tools bind each selected policy agent to operator-provisioned
 JavaScript ESLint, typed TypeScript ESLint or Python Ruff configuration. Strict
@@ -130,63 +198,23 @@ See [configuration](../reference/configuration.md#optional-observed-source-input
 and [explicit native adoption](../runbook/observed-collections.md). Source delivery
 does not commission any existing instance.
 
-This is the normative functional reference. It specifies current behavior, not
-release news, installation compatibility or an operations recipe. The
-[architecture](../architecture/system-architecture.md) explains owners;
-the [runbook](../runbook/) owns procedures; the
-[UI needs](operator-ui-needs.md) and [presentation contracts](operator-ui-contracts.md)
-own the operator experience. Historical source applicability belongs to the
-[durable format reference](../architecture/durable-format-changes.md).
+## Explicit work garbage collection
 
-## Product and trust boundary
+Deletion is irreversible. Preview first; a separately authorized delete
+repeats inventory and selection from scratch. Neither a reference nor a
+preview guarantees preservation. See the [operator procedure](../runbook/work-gc.md),
+[retention rules](#work-gc-retention-and-matching), [final selection](#work-gc-selection-and-deletion),
+[POST result](#work-gc-request-and-result) and [CLI output](#work-gc-cli-and-offline-output).
 
-Saivage's purpose is autonomous software development: after configuration,
-objective/acceptance preparation and explicit Run, configured agents carry out
-software work represented by cards in one target project. Reducing routine human
-supervision is an aim, not a guarantee of completion, correctness or minimal
-intervention. Configured acceptance and the owner's required decisions remain
-distinct; the contracts below define both execution authority and its limits.
-The runtime is the sole dispatcher. Its server provides Analyst interaction,
-card/session/file/evidence inspection and process-local controls. A notification
-queue is private delivery state, not an ordinary card-query surface.
+### Work GC exclusion
 
-Deployment must provide external isolation, normally an LXC container; Saivage
-neither creates nor verifies it. In-container agents are trusted and can run as
-root. Workflow/tool admission preserves ordinary correctness, prevents likely
-accidents and maintains explicit API boundaries; it is not malicious-root
-containment. External authentication and outbound secret non-disclosure remain
-mandatory boundaries. Persistence is loss-tolerant, including authoritative state;
-no UI, log, backup or readiness observation promises losslessness or complete effects.
-
-Default roles are configured responsibilities, not a hard-coded privilege system:
-
-| Default agent | Card tools and scope | Record write scopes | Creation |
-| --- | --- | --- | --- |
-| Analyst | `create_card`, `reopen_card`, `cancel_card`, `delete_card`: all; root `start_project`; no `activate_card`/`edit_card` | all: `brief.md` | selected parent + type permissions |
-| Planner | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
-| Reviewer | No card lifecycle/structure tools | self: `review.md`, `review-*.md` | unavailable |
-| Executor | No card lifecycle/structure tools | self: `status.md` | unavailable |
-
-The compiled `create_card` grant intersects the parent's permitted types;
-it grants neither reopening nor activation. Reviewer/Executor settle configured
-outcomes rather than dispatching children. Configured names remain identities.
-
-### Find the owning contract
-
-| Subject | Contract |
-| --- | --- |
-| Analyst callers and permissions | [Analyst operations](#analyst-operations-and-external-clients), [caller-aware admission](#caller-aware-operation-admission) |
-| Cards, records and selections | [Card identity and lifecycle](#card-identity-and-lifecycle), [authored records](#authored-records-and-current-selections), [card history](#card-history-membership-and-publication) |
-| Graphs, actions and acceptance | [Workflow engine](#workflow-engine), [configuration and shipped policies](#workflow-configuration-and-shipped-policies) |
-| Sessions and retained context | [Conversations and instruction evidence](#conversations-and-instruction-evidence) |
-| Lifecycle and containment | [Startup and Run recovery](#startup-and-run-recovery), [notifications](#notifications-and-reviewer-arbitration), [activation](#activation-admission-outcomes-and-cancellation), [runtime controls](#runtime-controls-and-application-containment) |
-| Commands, files and images | [Command and workspace tools](#command-and-workspace-tools), [image observations](#explicit-image-observations) |
-| Model context and transport | [Provider context and preparation](#provider-context-and-preparation), [compaction and exact admission](#compaction-construction-and-exact-provider-admission), [outbound MCP](#outbound-mcp-connections-and-tools) |
-| Durable state and adoption | [Direct file persistence](#direct-file-persistence), [repair/reset/adoption](#repair-reset-and-adoption), [fatal publication](#publication-outcome-unknown-fatal-boundary) |
-| CLI and public projection | [Lifecycle exclusion and CLI](#lifecycle-exclusion-and-cli), [operator API admission](#operator-api-admission-and-response-contracts), [safe projections](#api-and-safe-operator-projection) |
-| Independent observation | [Project Oversight](#project-oversight) |
-
-## Analyst operations and external clients
+Online reservation precedes project-wide inventory; execution can continue
+during inventory. The private hold follows inventory. Offline inventory instead
+requires a missing lifecycle lock and acquisition of that lock under confirmed
+writer exclusion. Dead, malformed or indeterminate locks do not permit takeover.
+The exact confirmation `GC OFFLINE QUIESCENT <canonical-project-root>` covers
+stopped service, excluded restarts and continued quiescence of all writers.
+Missing lock alone proves none of this. A mistake can destroy needed data.
 
 During explicit work-GC maintenance, new internal/external Analyst submissions
 receive a temporary busy refusal; already accepted work finishes naturally before
@@ -207,14 +235,26 @@ tracker. Caller response or an idle snapshot alone is insufficient. GC does not
 close/join the reusable LLM session's lifetime admission or use shutdown disposal
 to finish an accepted turn; failures refuse collection rather than becoming success.
 
-`POST /api/runtime/gc-work` success is a strict `application/x-ndjson` stream, not a
+### Work GC request and result
+
+`runtime.gcWork` uses operator-session admission. Unlike the CLI, its strict
+body **requires** `mode` (`dry_run` or `delete`). Optional `before` is an RFC3339
+timestamp with zone. `min_file_bytes` (per-file floor) and `target_bytes`
+(remaining accounted bytes) are optional nonnegative safe integers. Unknown keys
+fail. The separate [status GET](#online-work-gc-status) requires bearer mode.
+Duplicate or held ingress returns 409
+`{error:'WorkGcBusy',message:'Work garbage collection is busy.'}`.
+
+`POST /api/runtime/gc-work` HTTP 200 is a strict `application/x-ndjson` stream, not a
 JSON-200 response: zero or more `{type:'progress',progress:...}` observations,
 then exactly one `{type:'result',response:...}` last, newline terminated and EOF.
 Frames are at most 16 KiB including newline; responses are no-store/nosniff.
 Pre-admission auth/input/busy errors remain JSON 401/400/409, ordinary pre-stream
 internal errors safe JSON 500; post-header failure leaves incomplete transport.
 Only valid terminal response plus EOF establishes the reported outcome, not HTTP
-200 or any snapshot. There is no old encoding fallback. Progress is transient,
+200 or any snapshot. CLI and server must adopt matching contracts; there is
+no old encoding fallback. See [result interpretation](../runbook/work-gc.md#results-cancellation-and-restoration).
+Progress is transient,
 lossy, content/identity/path-free, monotonic elapsed milliseconds with optional
 cumulative nonnegative safe-integer counters: `observed_count`,
 `observed_logical_bytes`, `opaque_entries`, `inspected_cards`, `inspected_records`,
@@ -225,7 +265,49 @@ phase changes emit immediately, loop-driven count observations at most once per
 second. Inspection counters follow completed owner reads, candidate counts follow
 classification, and deletion counters follow known successes. Omission is not
 zero. No ETA, percentages, total-work denominators, heartbeat, completion phase or
-physical-space claim is made. CLI progress and offline disclosures/prompt use
+physical-space claim is made.
+
+Read the terminal `response` even on 200:
+
+- `mode` identifies the request. `disposition` is `completed`, `interrupted`
+  or `refused`. `reason` is `completed`, `cancelled`, `inventory_failed`,
+  `operational_inputs_invalid`, `collection_failed`, `reference_scope_unresolved`
+  or `maintenance_refused`. `restoration` reports `not_acquired`, `resumed`
+  or `not_resumed`, not a promise about subsequent runtime state.
+- `failure` is required and null for completion or cancellation; otherwise it
+  contains only allowlisted original `{code,syscall}` (unknown code `unknown`,
+  missing or unknown syscall null). No private messages, stacks or paths.
+- `result` is required but nullable. Completion requires reason `completed` and
+  a result; partial counts establish only known effects. A non-null result has
+  matching `mode`, observed counts and logical bytes, opaque entries,
+  `first_global_protection`, [retained counts](#work-gc-selection-and-deletion)
+  (including `below_min_file_bytes` exactly when the floor was supplied),
+  would-delete and deleted counts and bytes (the other mode's pair is zero),
+  `expected_accounted_logical_bytes_remaining`, nullable `accounted_target_shortfall`
+  and `whole_work_size_known:false`. A null result supplies no counts.
+
+Every POST progress snapshot, active GET status and non-null GC result requires nullable
+`first_global_protection`. A non-null value is exactly `{reason, source}` with no
+extra fields. `process_owner_uncertain` has `source: process_owner`;
+`operational_root` has source `process_capture`, `unfinished_execution`,
+`workflow_input` or `operational_input`. It records only
+the first encountered sufficient global mark, not a ranked/unique cause or stable
+ordering across collections. A null mark in progress or active status means none
+observed yet; in a completed result it means none was established. Individual references can protect all
+candidates with null. Partial results/progress do not certify completion, and
+refusals with `result:null` gain no fabricated attribution. The fixed value contains
+no paths, identities, tokens, excerpts, object keys, config values or error text.
+It is sticky through throttled observations/phase changes and stored even without
+an observer. CLI progress on stderr renders its reason/source explicitly, or
+`first_global_protection=null`; the final response schema is unchanged in either
+CLI output mode.
+
+### Work GC CLI and offline output
+
+`saivage gc-work` defaults to `--dry-run`; `--delete` is mutually exclusive
+and starts a fresh irreversible collection. `--before`, `--min-file-bytes`
+and `--target-bytes` select the corresponding [request filters](#work-gc-request-and-result).
+CLI progress and offline disclosures/prompt use
 stderr. Normal final stdout is one response JSON line, offline only after lock
 release. Online transport loss produces no manufactured final response and never
 authorizes replay.
@@ -244,21 +326,7 @@ and successful stdout writes, not stderr receipt, downstream consumption or dura
 capture. Names are not an API field or a saved selection for deletion. See the
 [offline listing procedure](../runbook/work-gc.md#list-selected-files-offline).
 
-Every POST progress snapshot, active GET status and non-null GC result requires nullable
-`first_global_protection`. A non-null value is exactly `{reason, source}` with no
-extra fields. `process_owner_uncertain` has `source: process_owner`;
-`operational_root` has source `process_capture`, `unfinished_execution`,
-`workflow_input` or `operational_input`. It records only
-the first encountered sufficient global mark, not a ranked/unique cause or stable
-ordering across collections. A null mark in progress or active status means none
-observed yet; in a completed result it means none was established. Individual references can protect all
-candidates with null. Partial results/progress do not certify completion, and
-refusals with `result:null` gain no fabricated attribution. The fixed value contains
-no paths, identities, tokens, excerpts, object keys, config values or error text.
-It is sticky through throttled observations/phase changes and stored even without
-an observer. CLI progress on stderr renders its reason/source explicitly, or
-`first_global_protection=null`; the final response schema is unchanged in either
-CLI output mode.
+### Work GC retention and matching
 
 Explicit [work GC](../runbook/work-gc.md) first inventories approved ordinary work
 project-wide. Online execution can continue during inventory; the Supervisor
@@ -414,6 +482,19 @@ JSONL framing, row classification and unfinished-execution associations must be
 decodable; malformed required data refuses without truncation. Irrelevant malformed
 fields in valid JSON need not refuse. Ordinary consumers remain strict.
 
+Known shell sources are excluded: `run_command` arguments' `command`,
+`shell.run` action `config.script` (including its literal wrapper, in node actions
+and `afterActivationCommit`), and execution scripts and launcher argv. Retained
+`run_command.cwd` is conversation content, subject to the concrete-artifact and
+administrative-root rules above. Compiled action cwd, artifacts, environment
+literals and `inputs.args`, and configured MCP stdio command and args are
+operational inputs. Explicitly shell-labelled Markdown fences are masked;
+unlabelled text still receives ordinary lexical inference. Recognized non-shell
+structured and executable-argument dependencies retain their applicable rules.
+Otherwise eligible card work referenced only from excluded shell syntax can be deleted.
+
+### Work GC selection and deletion
+
 Under the settled online hold or offline exclusion, GC pairs each reached live
 card's selected `artifact.card.lifecycle.status` with its horizon. This is the only
 lifecycle field consumed. Missing, malformed or unknown status at use refuses
@@ -441,8 +522,11 @@ In mtime then path order, the first applicable rule classifies each processed fi
    mark or `first_global_protection`.
 3. Mtime at or after a supplied `before` counts as `retained.recent`. Omitting
    `before` removes only this cutoff. Remaining files face fresh identity checks
-   (including ctime), then the size floor and target. Only files passing all checks
-   can appear in the offline list, count toward removals or be unlinked.
+   (including ctime); changed candidates count as `retained.stale`.
+4. Apply the size floor, then the target. When observed logical bytes minus
+   bytes already selected are at or below `target_bytes`, count the file as
+   `retained.target`. Only files passing all checks can appear in the offline
+   list, count toward removals or be unlinked.
 
 On qualifying cards a needed file with a preserved old mtime can be deleted;
 rollback cannot restore it.
@@ -454,17 +538,6 @@ size filter. Selection applies the floor after existing protection, opacity, age
 and fresh identity checks, and before the optional `target_bytes` test. It does
 not narrow inventory or marking and cannot make a protected, recent or changed
 file eligible.
-
-Known shell sources are excluded: `run_command` arguments' `command`,
-`shell.run` action `config.script` (including its literal wrapper, in node actions
-and `afterActivationCommit`), and execution scripts and launcher argv. Retained
-`run_command.cwd` is conversation content, subject to the concrete-artifact and
-administrative-root rules above. Compiled action cwd, artifacts, environment
-literals and `inputs.args`, and configured MCP stdio command and args are
-operational inputs. Explicitly shell-labelled Markdown fences are masked;
-unlabelled text still receives ordinary lexical inference. Recognized non-shell
-structured and executable-argument dependencies retain their applicable rules.
-Otherwise eligible card work referenced only from excluded shell syntax can be deleted.
 
 Empty or entirely recent inventory and genuine whole-work protection can skip
 remaining projection and extraction; a completed collection is not an integrity audit.
@@ -491,13 +564,16 @@ global, excluded-card and undersized files, enter the remaining-byte calculation
 Retained files can leave a positive `accounted_target_shortfall`.
 Remaining accounted logical bytes are estimates, never whole-root/physical/free-space
 claims. A separate delete always starts fresh, not from a preview report. First
-failure ends collection; outcome uncertainty is fatal before reporting, cleanup or
-resume. Ordinary failures expose only bounded allowlisted original filesystem code
+failure ends collection; publication uncertainty is fatal before **any follow-up**,
+including reporting, cleanup, hold or lock release and resume.
+Ordinary failures expose only bounded allowlisted original filesystem code
 and syscall metadata, never messages, stacks, paths or other private error content;
 unrecognized metadata is `unknown`/null, and completion/cancellation has no diagnostic.
 Uncertainty remains terminal before any normal response/output. The
 [online status](#online-work-gc-status) is bearer-only and in memory. GC has no
 automatic schedule, saved job or durable event/report.
+
+## Analyst operations and external clients
 
 Analyst tool composition separates the configured policy identity and effective
 selected tools from actual authorship. External credential holders are attributed
@@ -507,6 +583,8 @@ creator/control/history labels are not AgentName or conversation identities.
 Record writer globs and all required-tool conjunctions apply to the effective
 selection: permitting `webfetch` without `write` cannot authorize record saving.
 Preparation does not reserve state; final mutation freshly admits it.
+During the [work GC hold](#work-gc-exclusion), new submissions are temporarily
+refused while accepted work settles.
 
 The shared invocation boundary validates arguments before executor entry and
 preserves known failure classification and publication-fatal precedence. Real LLM
@@ -727,7 +805,7 @@ baseline `content_author` are null, even over shell-authored accepted backing.
 Typed record observations remain selection/hash/exposure facts without authors;
 shell publication creates no synthetic conversation/tool observation. Retained
 opaque old observations are not normalized. See the [generalized output
-cutover](../architecture/durable-format-changes.md#generalized-action-output-—-2026-10-24)
+cutover](../architecture/durable-format-changes.md#generalized-action-output-cutover)
 for source applicability, unchanged conversation12 and separate adoption consent.
 
 ### Typed operation inputs and routing
@@ -810,6 +888,8 @@ leaves the runner's list. An exit is not guaranteed: group absence does not
 establish one, nor does a termination request establish a signal. Each process
 diagnostic in the finish is preserved up to 4096 UTF-8 bytes. Longer diagnostics
 are shortened at a Unicode scalar boundary to fit ` [truncated]` within that limit.
+
+### Native execution and source settlement
 
 Native Git evidence uses logical start/finish and sequential command start/finish rows, not action/provider
 impersonation. It records the actual step, invocation/card/parent/activation,
@@ -1373,13 +1453,22 @@ Once all explicit targets are admitted, `CardService` strictly consumes the comp
 
 On successful preflight, publication proceeds child before parent, with disjoint roots and active siblings ordered by code-unit card ID. Each immutable tombstone is published before its selecting head. Deletion effects, including card and runtime hints, follow only known successful publication. Failure stops the sequence; publication uncertainty authorizes no follow-up. Every possible committed prefix remains hierarchy-valid.
 
-Current card history uses the exact discriminant vocabulary below, including the
-read-only historical `reorder` kind. This is not a list of live operations.
+### Mutation authors and live deltas
+
+The [shared vocabulary](#exact-card-history-vocabulary) covers more than immutable history.
 Persisted `change.changed_fields` accepts surviving card field names, with `__deleted__`
 reserved for deletion and required as the sole tombstone change field. A removed
 name is invalid even if the selected payload itself is valid. Queue-only changes
 publish the head; ordinary immutable changes omit the internal `pending_notifications` field.
-Update and delete provenance records the configured agent name supplied by the admitted caller with runtime surface; every other family is runtime/runtime.
+An `update` records the configured editing agent. A `delete` records the
+configured Analyst for an internal request or `external:<principal>` for an
+external one. This is [operation authorship](#analyst-operations-and-external-clients),
+not proof of a person or session. In `src/application/analyst-mutation-services.ts`,
+`delete` passes `operationActor(this.author)` from `src/schemas/operation-author.ts`
+to `CardService.deleteSubtrees`. `versionChange` uses that actor for **every**
+published tombstone, including implicit descendants. The surface is always
+`runtime`; all other change families use runtime actor and runtime surface.
+
 Planner edit changes only title. Card ordering remains committed sibling order;
 activation remains explicit, independent of provider priority and notification urgency.
 `CardService.editCard()` exact-reads and prunes value-equal fields before any effect; an empty effective patch returns unchanged in every admitted status.
@@ -1387,10 +1476,13 @@ A real backlog/changed/stopped delta appends only the update.
 A real blocked/failed delta calls public `setStatus(id, 'changed')`, whose nested fresh business read owns transition admission and status publication, then appends the metadata update from the returned changed card.
 If that second publication fails, the completed changed-status prefix and its ordinary effects remain; the error escapes without reread, retry, rollback, compensation, notification, or artifact inspection.
 Generic status targets are only running (from backlog/blocked/changed), changed (from blocked/done/failed), and cancelled (from backlog/running/blocked/changed/stopped/failed); running-to-changed is not an operation.
-Running/changed preserve notifications, cancellation clears them, and the ordered delta contains `pending_notifications` only when a nonempty list changed.
+Running/changed preserve notifications. Cancellation clears them; only a nonempty
+queue adds `pending_notifications` to the ordered **live** delta.
 Supervisor running-to-stopped and STOPPED stopped-to-running remain disjoint fixed-reason status families.
 
 ### Exact card history vocabulary
+
+These are **shared transition kinds**, not the set of legal ordinary history entries.
 
 <!-- saivage:value-contract:card-change-vocabulary:start -->
 ```text
@@ -1398,13 +1490,27 @@ vocabulary.card-version-change-kind = {"members":["child_link","delete","git_sou
 ```
 <!-- saivage:value-contract:card-change-vocabulary:end -->
 
+| Publication | Change |
+| --- | --- |
+| Initial ordinary snapshot | null |
+| Subsequent ordinary snapshot | `child_link`, `git_source`, `status`, `terminal` or `update`; `reorder` only when consuming history |
+| Tombstone only | `delete`, with sole field `__deleted__` |
+| Head change without history | `notification_enqueue` (also publishes the mailbox body first) or `notification_remove` |
+
+### Terminal settlement and immutable deltas
+
 Terminal completion is owned only by a non-cancelled activation outcome on a running card.
 Done/failed/blocked results are respectively `DoneResult`, `FailedResult`, and `BlockedResult`; there is no rework result variant.
 Apart from `workflow-result`, `BlockedResult` admits three runtime causes: primary `content-policy-refusal`, native Git `git-workflow-blocked`, and `{kind:'compaction-summary-blocked',summary:'Internal conversation summarization was blocked by the provider after bounded recovery. No further automatic retry was attempted.',session_id,summary_input_id}`. The latter requires a canonical owning conversation session and UUID summary-input identity, has no content-policy marker/evidence URL, and is invalid in DONE or FAILED.
 The outcome summary must equal its result summary.
 Publication always assigns `status_text = summary`, `status_text_updated_at = settledAt`, and empty notifications.
 Done has null error and completion equal to that timestamp; failed has error equal to summary and the same completion; blocked has error equal to summary and null completion.
-Ordered changed fields are lifecycle, then each actually changed status companion, then notification clear when needed; `change_summary` is exactly those names joined in order plus ` updated`.
+The live ordered delta is lifecycle, then each actually changed status companion,
+then notification clear only for a nonempty queue. Its `change_summary` is those
+names joined in order plus ` updated`. For both `status` (including cancellation)
+and `terminal`, `ordinaryChange` in `src/persistence/card-files.ts` filters out
+`pending_notifications` and recomputes the immutable summary from the remaining
+ordered fields. Neither the queue nor its clear appears in ordinary history.
 Every family rejects relabelling, wrong provenance/reason, wrong or reordered deltas, and piggyback fields.
 
 ## Workflow engine
@@ -3011,6 +3117,9 @@ Unrelated audits remain.
 
 ## Lifecycle exclusion and CLI
 
+For `saivage gc-work`, see [options and offline output](#work-gc-cli-and-offline-output),
+[exclusion](#work-gc-exclusion) and the [preview procedure](../runbook/work-gc.md).
+
 The lock is process exclusion, not application persistence coordination. A control
 client delegates only through a positively verified live record, never through
 guessed configuration or offline runtime-state mutation.
@@ -3139,6 +3248,8 @@ not the bearer. Serving the SPA and its assets publicly does not admit the
 browser to protected operator APIs.
 
 ### Online work GC status
+
+This is not the [POST stream or terminal result](#work-gc-request-and-result).
 
 `runtime.gcWorkStatus` (`GET /api/runtime/gc-work/status`) is a read-only
 operator-session contract with no inputs. It requires enabled operator bearer
@@ -3985,9 +4096,17 @@ and containment are errors, not installed/ready stubs; no retry or implicit rest
 Application closure synchronously fences new starts/calls, aborts starts and closes
 all retained owners before joins and clearing. Project Stop leaves MCP alive.
 
-Restart requires an exact retained owner, even if stopped; a never-started definition
-alone returns 404 and requires start. It fences and joins that captured owner's
-existing stop before freshly starting the selected current definition. Failed
+Restart requires an exact retained owner, not a previous launch.
+`registerServer` alone installs no runtime: an otherwise admitted ownerless
+Restart returns 404. But `reconcileTurn` can install a runtime **before**
+checking `shouldRun`. `projectStatus` can show stopped/`not_started` in either
+case. For an enabled, retained but never-launched peer, Restart can therefore
+perform the first installation, spawn or connection. It is not a probe or
+catalog refresh. See [Stop, replace, restart or refresh](../runbook/mcp.md#stop-replace-restart-or-refresh).
+
+`restartServer` fences and joins Stop on the captured owner before delegating
+to `startServer` for fresh admission of the current definition, including the
+disabled-entry check. Failed
 containment retains the closed owner and permits no new launch. After the join,
 manager admission, exact caller cancellation and captured-owner identity are checked
 before replacement; a changed owner conflicts (409), rather than being adopted.
@@ -4813,7 +4932,7 @@ Card-version history is separate: `GET /api/cards/:id/history` returns ascending
 History listing traverses committed ordinary predecessors; selected content/diff follows exact selectors—sparse ordinary card versions or consecutive accepted record document versions—and never substitutes another version. Loaded card/record catalogs do not veto exact version requests: the server determines success or missing selection, and selection-local errors preserve current detail. Current diffs use tagged current projection rather than treating current mutation revision as an immutable entry.
 Current authored Records are a separate exact resource and do not expose authored-record history through card-version routes.
 
-Every public history `change` slot is required and nullable. Non-null change is exactly `{summary,changed_fields,actor}`: nonempty ordinary summary, finite ordinary fields `title`, `git`, `lifecycle`, `status_text`, `status_text_updated_at`, `child_membership`, `active_child_order`, `deleted`, and recorded update/delete agent or null. Initial change is null; queue-only mutations have no history entry. Terminal publication exposes only ordinary metadata, rebuilding summary from ordinary changed fields with result prose in the queue-free snapshot. No durable reason/kind/surface, terminal-summary object or repeated identity/time is projected. Legal generic updates are title-only. `list_card_versions` lists actual sparse entries with nullable change; immutable `get_card_version` emits exact entry/version/time/hash/section locators. Artifact hashes cover queue-free `{kind,card,change}` or `{kind,final_card,change}`. Current diffs have tagged mutable target metadata without a fabricated immutable target UUID; no public diff row names `pending_notifications`.
+Every public history `change` slot is required and nullable. Non-null change is exactly `{summary,changed_fields,actor}`: nonempty ordinary summary, finite ordinary fields `title`, `git`, `lifecycle`, `status_text`, `status_text_updated_at`, `child_membership`, `active_child_order`, `deleted`, and the [recorded update/delete actor](#mutation-authors-and-live-deltas) or null. Initial change is null; queue-only mutations have no history entry. Terminal publication exposes only ordinary metadata, rebuilding summary from ordinary changed fields with result prose in the queue-free snapshot. No durable reason/kind/surface, terminal-summary object or repeated identity/time is projected. Legal generic updates are title-only. `list_card_versions` lists actual sparse entries with nullable change; immutable `get_card_version` emits exact entry/version/time/hash/section locators. Artifact hashes cover queue-free `{kind,card,change}` or `{kind,final_card,change}`. Current diffs have tagged mutable target metadata without a fabricated immutable target UUID; no public diff row names `pending_notifications`.
 
 Ordinary card query surfaces provide no explicit queue collection, count, membership, IDs/bodies, availability field, direction discriminator, or delivery receipt. Generic version/time/diff/invalidation observations may signal or support inference of hidden queue activity and are not a supported queue query. This structural guarantee includes current/history/version, card diffs, Analyst create/reopen results, Planner reopen results, and Files; explicit enqueue attempts/results, delivered context, and opaque retained conversation evidence are excluded.
 
@@ -4984,6 +5103,8 @@ and observation hash bind the projected artifacts, numeric pivots and projected
 diff as applicable.
 Pending notification payloads remain private.
 
+### Card hierarchy and detail request ownership
+
 CardStore keeps hierarchy slices, selected detail, and selected history as disjoint authorities: only a children response can install its complete parent slice, and only detail can install selected detail.
 Completion order never merges them.
 Each parent key has at most one exact in-flight owner object; same-parent callers share that object's promise.
@@ -4992,7 +5113,11 @@ Reset aborts and clears owner objects before hierarchy state, so an old completi
 Route reveal has separate action-local monotonic ownership: after every await and before a later ancestor request, a superseded invocation stops.
 Supersession never aborts shared `ensureChildren()` work, changes its keyed owner, installs or invalidates a slice, or grants persistence/currentness authority.
 
-Files has exactly two concerns: a pre-generic admission/classification gate, followed by either the generic read path or the canonical-card virtual read model.
+### Files admission
+
+For project and work paths, Files first classifies the request, then uses
+either the generic reader or the canonical-card virtual read model.
+Logical record content has a [separate selector](#virtual-files-and-record-selections).
 For an ordinary project spelling, the gate performs decoded traversal rejection and lexical derivation/outside-root rejection, lexical blocked-source admission, lexical card reservation, and then bounded symlink classification for an allowed lexical non-card source.
 POSIX backslash is an ordinary filename character, not a card-grammar separator.
 For `work:///`, existing parse, query/fragment rejection, exact canonical round-trip validation, project-relative `.saivage/work` derivation, and traversal/outside-root checks precede the same lexical blocked-source, reservation, and allowed-source symlink stages. Directory and metadata reads represent the exact admitted `.saivage/work` root as `work:///`; descendants retain canonical single encoding, including spaces, literal percent signs, Unicode and literal filename punctuation. Literal `#` and `?` are represented as `%23` and `%3F`; a filename literally containing `%23` uses `%2523` and remains distinct from `#`. Raw query or fragment syntax, including empty `?` or `#`, remains rejected; decoding a segment once never turns its filename data into a URL component.
@@ -5018,47 +5143,97 @@ directory (400) results. Other regular-file text with a reserved lexical or
 resolved basename is refused (403) before sample or load. Listing is independent.
 Canonical `work:///` response spelling and VFS behavior remain unchanged.
 
-The virtual grammar is closed:
+### Virtual Files and record selections
+
+The virtual grammar is closed. The final line is the canonical spelling of
+a logical content request, not a directory entry:
 
 ```text
 cards-root      := .saivage/cards
 card-namespace  := .saivage/cards/project ( /children/<segment> )*
 children-dir    := <card-namespace>/children
-artifact-file   := <card-namespace>/card.json[?v=N] | record:///<name>?card=<card-id>[&v=N]
+card-file       := <card-namespace>/card.json[?v=N]
+record-file     := <card-namespace>/<stem>.md
+record-url      := record:///<filename>?card=<card-id>[&v=N]
 ```
 
 Each segment and the derived stable ID must satisfy the [exact card identity contract](#exact-card-identity-contract).
 No conversations, physical streams, physical conversation indexes, version directories, UUID filenames, or arbitrary descendants are exposed.
-An active namespace returns virtual `children`, `card.json`, and present configured record URLs in declaration order; a missing optional record head is omitted.
+An active namespace returns virtual `children`, `card.json` and configured
+record **files** with effective content, in declaration order. The stem matches
+`[a-z][a-z0-9-]{0,63}`. For example, list `.saivage/cards/project` and select
+`brief.md` if present. Its path `.saivage/cards/project/brief.md` previews
+current content only, not a physical file. `record:///brief.md?card=project`
+selects the same current source; `record:///brief.md?card=project&v=1`
+selects only the first acceptance, if any. Listing supplies neither URLs nor
+version fields. See [record metadata and exact acceptance](#record-metadata-and-exact-acceptance)
+and [Files presentation](operator-ui-contracts.md#files-processes-and-evidence).
+
 As a Files-only current-head exception, a directly addressed retained tombstone returns only its terminal `card.json`; explicit `card.json?v=N` selects from the same committed history catalog.
 Neither form grants records, children, active-card access, or descendant access through that tombstone.
 Child listing reads each membership fold once, emits live entries in filtered `active_child_order`, and never enumerates a physical directory.
 
 Every virtual operation derives exact paths from the lexically resolved project root and committed identities/references. Parent membership is validated before child access; missing links are 404 without child access, while linked missing/invalid current authority fails. Intermediate tombstones terminate access; root tombstones fail. No sibling enumeration, physical ancestor proof or hostile-root-agent containment is claimed. Exact owner validation applies at consumption; card/record documents gain no torn-suffix permission. External workspace/tool admission is unchanged.
 
-Card-namespace listing consumes heads/selected snapshots required for linked reachability, then projects present configured record descriptors from exact current record heads/accepted selections: effective-content UTF-8 byte length is size, draft `updated_at` or accepted `committed_at` is modified time.
-A missing optional record head omits that non-bootstrap record; missing bootstrap authority and every malformed or unreadable consumed document fail listing.
+`CardService.getCanonicalCardFilesMetadata` and `CanonicalCardFilesReadModel.list`
+consume the selections required for linked reachability and configured records.
+An absent optional head or no effective content omits the entry. Empty text is
+content (size zero). Missing bootstrap authority and malformed or unreadable
+consumed documents fail listing.
+
+#### Record metadata and exact acceptance
+
+For [authored records](#authored-records-and-current-selections),
+`effectiveRecordContent` selects the first present source in this table.
+Listing gives UTF-8 byte `size` and `modifiedAt`; preview also gives `version`.
+
+| Source in priority order | Preview `version` | `modifiedAt` |
+| --- | --- | --- |
+| Open draft | `version` | `updated_at` |
+| Baseline | `0` | `created_at` |
+| Accepted document | `source_version` | `committed_at` |
+
+In `workspace-file-read-model.ts`, `parseRecordContentRequest` requires one
+filename segment, exactly one valid `card`, at most one `v`, no other query
+keys and no fragment. A supplied `v` must be a positive safe decimal integer
+without leading zeros. `readContent` uses it as the **accepted document number**
+(consecutive from 1), so only that acceptance supplies the last row, never a
+current draft or baseline. Drafts have no immutable locator. Neither selector
+nor preview `version` proves freshness: a baseline can report zero under a
+positive mutable head revision. Use the paired revision and `head_id` on
+[current selection surfaces](#previous-selector-publication-and-exact-head-identity).
+
+Both record previews return complete Markdown (`redacted:false`,
+`sensitivity:normal`) under Files admission. The virtual `.md` path admits
+up to and including 1 MiB of UTF-8 content (413 above it); the logical URL
+has no Files preview cap. Both report UTF-8 bytes.
+An absent card, record or effective content on the virtual path gives generic
+404. For either current or historical `record:///` content, an absent owning card
+returns HTTP 404 with exactly `{error:'workspace_card_not_found',path,card_id}`.
+The same record read distinguishes that case from current record or content
+absence (`Closed record not found.` or `Record content not found.`) and
+missing exact acceptance (`workspace_historical_version_not_found`), also
+404. Invalid URL syntax is 400; consumed corruption remains a server error.
+
+#### Virtual card documents
 
 Explicit content is selector-bound and strict.
 `card.json` returns `{kind:'card-current',head_id,card_id,version_seq,history_version,updated_at,card}`,
 with exact current selection identity/revision/time and queue-free fields.
-`card.json?v=N` selects exact immutable ordinary revision N. Its wrapper is
+`card.json?v=N` selects exact immutable history revision N, not a queue-only
+revision. Its ordinary wrapper is
 `{format_version:8,kind,entry_id,card_id,version,published_at,card,change}`;
 tombstones substitute `final_card` and retain `prior_card_version`. Historical
 wrappers retain publication identity/time and ordinary nullable change, never
 pending fields. Current retained tombstones return their terminal historical wrapper.
-Record URLs use mutable current or exact accepted document `v=N` selection; accepted document versions are consecutive from 1, independent of mutable revision, and drafts have no immutable locators.
-For either current or historical `record:///` content, an absent owning card returns HTTP 404 with exactly `{error:'workspace_card_not_found',path,card_id}`. Files classifies the existing record-read result before record/content or historical-selection absence, without a second card lookup. Existing-card record/content misses and exact accepted-document version misses retain their own 404 forms; consumed corruption remains a server error, never card-not-found.
-Files returns complete selected record prose, preferring the current draft when open and selecting only the exact accepted document for record URL `v=N`. Both spellings report `false/normal`. Canonical authored content and hashes are unchanged.
-The size branches remain distinct: `record:///` reports effective-source UTF-8
-bytes with no Files preview cap; the physical-spelling virtual record preview
-admits source content up to 1 MiB and reports returned UTF-8 bytes; virtual
-`card.json[?v=N]` admits and reports the sorted serialized virtual document
+Virtual `card.json[?v=N]` admits and reports the sorted serialized virtual document
 (not physical bytes) with the 1 MiB cap. Physical work and selected config retain
 source-size admission and metadata; config text is the effective projection.
-Record-URL identity stays current or exact `&v=N`, and its version is the mutable current revision or selected accepted revision respectively. Current record `modifiedAt` uses draft updated time or accepted committed time; exact acceptance uses its committed time. Current card `modifiedAt` uses head `updated_at`; historical card uses immutable publication time. Publishing unrelated history cannot change older selected virtual bytes or their admission outcome. Current card listing and preview agree; their metadata derives from the head's time and current virtual bytes, not historical source time.
+Current card `modifiedAt` uses head `updated_at`; historical card uses immutable publication time. Publishing unrelated history cannot change older selected virtual bytes or their admission outcome. Current card listing and preview agree; their metadata derives from the head's time and current virtual bytes, not historical source time.
 Physical heads, history/mailbox documents and remaining JSONL bytes/mtimes are opaque to Files.
 Malformed or unreadable consumed card/record state fails through the server-error boundary; only established absent numeric selection is exact not-found. No scan, semantic correction, cache, repository or physical fallback exists. Card/record JSON documents gain no torn-suffix truncation permission.
+
+### Operator projection and controls
 
 The UI displays title/hierarchy labels and preserves immutable hierarchical card links.
 Project start/stop and pause/resume are requested through the Analyst conversation, not direct UI controls.
