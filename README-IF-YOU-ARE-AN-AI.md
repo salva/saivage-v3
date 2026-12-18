@@ -61,6 +61,12 @@ already given or resolution of a concrete conflict. Do not reopen baseline choic
 about distribution, SSH, port, unit name or customization unnecessarily. Never
 overwrite a used container, config, unit, project authority or unrelated Git work.
 
+Identify the owner's reviewed specification and development guidelines at
+their actual locations. Preserve existing project decisions and files. For
+new work, point the owner to [preparing both inputs outside Saivage](docs/guides/getting-started.md).
+Place reviewed inputs only at authorized new paths; don't duplicate them
+under example names. Report missing decisions, inputs or permission as pending.
+
 **Checkpoint:** report the selected identities, mappings, authorization and
 conflicts. If this is not a fresh setup, route its retained state through
 [state adoption](docs/runbook/state-adoption.md#choose-the-operation); do not turn
@@ -176,7 +182,14 @@ truncate first or print its contents. Keep `SAIVAGE_API_TOKEN` absent for this
 host-only tokenless baseline. Structural config validity is not credential or
 provider commissioning evidence.
 
-**Checkpoint:** valid routes/summary, preserved inputs/topology, credential names
+Before first service start, with the owner's authority, compare the selected
+profile's target-local [guidance hooks](docs/architecture/prompts.md#project-specific-guidance-hooks)
+with the reviewed working rules. Tailor only authorized fragments to the
+roles that need them. Check which hosts and fragments actually take precedence;
+preserve customizations, role logic and grants. Leave unresolved or unauthorized
+changes pending and stop before launch if required guidance isn't settled.
+
+**Checkpoint:** report guidance checked, changed or pending, valid routes/summary, preserved inputs/topology, credential names
 and private location only; no secrets in repository or host-wide configuration.
 
 ## Stage 5 — Confine access before installing the listener
@@ -327,14 +340,28 @@ records/conversations/evidence and `/docs/`. Explain that bundled Oversight is
 read-only apart from notifications and waits a full configured interval after Run;
 its absence before a first check is not a failed provider probe.
 
-Inspect existing project authority; ask unresolved objective/constraint/acceptance
-questions only. Have the Analyst align the root brief and obtain objective approval.
-**Do not start autonomous work as a side effect of setup or the provider check.**
+Compare **Currently configured instructions** for available roles with
+the intended guidance. Loaded rules aren't an accepted assignment. Inspect
+existing project authority and ask only unresolved questions. Neither setup
+nor a provider check authorizes changing the objective or requesting Run.
 
-**Checkpoint:** distinguish reboot/network observations, unavailable probes, actual
-provider result and approved objective. Ask for a later explicit Run decision; if
-Run was already specifically authorized, perform it only as that separate action
-and report its actual result, never infer it from service readiness.
+Only with authorization for the interaction, ask the Analyst to read both
+reviewed inputs in full by their actual project paths. Require a stopped
+runtime, complete consistent inputs and no open draft before any separately
+authorized brief change. For a fresh generic brief, request the complete
+objective, constraints, acceptance criteria and evidence from both inputs
+only within that authority. Preserve established assignments; refer conflicts
+to the owner. Compare the latest accepted root brief with both inputs
+for omissions, conflicts and additions, then confirm the owner's objective
+approval. A chat reply or draft isn't acceptance.
+
+**Checkpoint:** distinguish reboot/network observations, unavailable probes,
+actual provider result, loaded guidance, accepted assignment and owner approval.
+Report missing authority, evidence or unresolved gaps as pending. Withhold Run
+until the assignment is confirmed and approved, execution is freshly verified
+stopped, no draft remains and all other Run conditions hold. If already
+specifically authorized, perform Run as a separate action and report its
+actual result; otherwise leave that decision to the owner.
 
 ## Stage 7 — Hand off and separate later operations
 

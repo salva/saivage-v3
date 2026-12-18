@@ -16,7 +16,7 @@ export default defineConfig({
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}brand/saivage-original.svg` }]],
   title: 'Saivage',
   description:
-    'Set an objective and success criteria, check the brief and choose Run. Saivage agents implement, test and review work in your workspace.',
+    'Give Saivage a clear specification. Its AI team can plan, implement, test, review and correct your software through to completion with minimal supervision.',
   srcExclude: ['working/**'],
   themeConfig: {
     logo: { light: '/brand/saivage-original.svg', dark: '/brand/saivage-dark-golden-blond.svg', alt: '' },

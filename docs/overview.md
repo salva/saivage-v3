@@ -1,43 +1,66 @@
 # What is Saivage?
 
-Saivage is a team of AI agents that can plan, implement and test changes in
-your workspace. You set the goal and decide whether the result meets it.
+Give Saivage a clear specification and start the project. Its AI team can
+take the work through planning, implementation, testing, review and correction
+to completion with minimal supervision. Instead of directing each task, you
+resolve blockers, make decisions and check the result.
 
-Imagine asking for a Node program that prints `Hello, world!` by default
-and `Hello, Ada!` when you give it the name Ada. Both commands must exit
-successfully and print exactly one line. The team delivers a program and
-passing tests. Would you accept them?
+The most important decision may come before anyone writes code. An event
+desk wants a count. Two tickets, `A1 B2`, give the same answer whether you
+count scans or people. With a return visit, `A1 B2 A1`, that's three scans
+but only two people. A program that counts either can pass the original
+test. Which number did you want?
+
+In the [first project](guides/getting-started.md), the desk wants attendance.
+You work out the requirements outside Saivage: one ticket per person, so a
+return adds nothing. The specification says **what** to build, including the
+repeat case. Development guidelines say **how** to work and verify delivery,
+including a ban on external packages.
 
 ## From objective to cards and workflows
 
-First, the **Analyst** can save your request as `brief.md` on `project`,
-the root **card**. A card is a unit of work. Its records keep the assignment
-and the team's account of what happened, separate from ordinary files such
-as `greet.mjs`.
+The files don't configure the team or assign work by themselves. Check two
+handoffs:
 
-Check the latest **accepted** version of the brief. If the chat mentions
-Ada but only a draft includes her, the accepted assignment is still missing
-one of your checks. Settle that before requesting a **Run**, the point at
-which you ask the team to work autonomously. Starting the server alone
-doesn't start a Run.
+1. **Before first start**, a trusted external coding assistant helps
+   [prepare the project](guides/getting-started.md#setup-reference).
+   Compare the target's role guidance with the guidelines. At startup Saivage
+   compiles the selected prompts, so a new child session or returning role
+   gets its working rules without relying on the drafting conversation.
+   Guidance doesn't grant permissions or guarantee compliance.
+2. **After startup**, ask the built-in **Analyst** to read both files and
+   [record the assignment](guides/getting-started.md#change-only-the-assignment)
+   as `brief.md` on `project`, the root **card**. A card is a unit of work.
+   Its records are separate from ordinary files. Compare the latest accepted
+   brief with both originals: is the repeat test required? Are packages still
+   excluded? A draft or a chat promise doesn't count.
+
+Starting the server leaves execution stopped. Choose **Run** separately
+when the assignment is right and you want autonomous work to begin.
 
 ## Execution and review
 
-Here's one way the default team could handle the greeting. The **Planner**
-creates a child card for the program and its tests and starts it when the
-requirements are clear. You don't have to dispatch each step.
+Here's one way the default team could handle attendance. The **Planner**
+creates a child card for the program and tests. Its own brief needs the
+repeat case and applicable development rules. A direction to start work
+doesn't carry the parent's assignment into future steps.
+
+Each new primary operation on a card gets that card's full current accepted
+brief. Retries keep the same snapshot. It isn't a live file or the whole
+chain of ancestor briefs. Global roles such as the Analyst don't receive
+card briefs automatically.
 
 The child's **workflow** says who acts and which step follows each result.
-An **Executor** might write `greet.test.mjs`, implement `greet.mjs`, run
+An **Executor** might write `count.test.mjs`, implement `count.mjs`, run
 the tests and report success in `status.md`. The child finishes.
 
 Now suppose the **Reviewer** checks delivery for the project and finds that
-the tests compare only the first line. The program also prints a debugging
-message. Both tests really did pass, but the result violates the brief.
+only the empty input and two different tickets were tested. The code counts
+every scan. The tests passed, but the returning attendee counts twice.
 
-The Planner can reopen the child for correction. The Executor removes the
-extra line, checks the entire output and both exit codes, and runs the tests
-again. The earlier pass says nothing about these new files.
+The Planner can reopen the child for correction. The Executor adds the
+missing test, counts distinct IDs and reruns the tests. The earlier pass
+says nothing about these new files.
 
 In the default project workflow, approved review returns to the Planner.
 The Planner assesses the **whole assignment**, including any remaining
@@ -51,24 +74,29 @@ differently.
 
 Start at `project` in **Cockpit**. DONE means the workflow accepted the
 project. It doesn't prove correctness or automatically publish or deploy
-anything. Compare the accepted status and review with the brief, then open
-the two files. Does the test now reject *any* extra output? Does it actually
-run the Ada case? Find a completed passing command on those files in the
+anything. Compare accepted briefs, status and review with the originals.
+Open both deliverables. Do the tests check all three complete outputs and
+zero exits, including `A1 B2 A1 → 2`? Are all imports built-ins? Find a
+completed passing `node --test count.test.mjs` on those files in the
 Executor's **Conversations**.
 
-If both exact outputs and exits are covered, the fresh run passed and the
-finding is resolved, you have evidence for accepting this result. If the
-test still skips Ada, a required test is missing. If all you see is a command
-launch, the result is unknown. [Retained evidence](runbook/evidence.md)
+Correct counts don't excuse a missing test or a forbidden package. If all
+you see is a command launch, the result is unknown.
+[Retained evidence](runbook/evidence.md)
 isn't a complete change log or proof of what a model saw.
 
 ## Observe and steer
 
-Work can stall or fail. If the team needs a decision, such as whether to
-support more than one name, [supply the missing context](guides/operating.md#supply-context-and-steer-while-running).
+Work can stall or fail. If you now want counts across days,
+[distinguish new scope from a correction](guides/operating.md#supply-context-and-steer-while-running).
+Changing the original documents doesn't update briefs or loaded guidance.
+Reconcile affected briefs explicitly. Changes to [role guidance](architecture/prompts.md#project-specific-guidance-hooks)
+need separately authorized [stopped adoption](runbook/state-adoption.md#selected-configuration-and-prompts)
+and a new process, not another init, Run or browser refresh.
+
 If work must end, [choose the right control](runbook/runtime-control.md#choose-the-control):
 Pause gates provider calls, not every command. Project Stop leaves the
 server and Analyst available. Further chat can still cost money.
 
-[Try the greeting in an isolated container](guides/getting-started.md)
+[Try the attendance counter in an isolated container](guides/getting-started.md)
 or [follow a result in an existing project](guides/operating.md#start-with-the-work-and-outcome).

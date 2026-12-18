@@ -1,12 +1,91 @@
 # Your first project
 
-Can the team write a greeting and prove it works? You'll ask for two files:
-`greet.mjs` to print `Hello, world!` by default or `Hello, Ada!` when you
-pass `Ada`, and `greet.test.mjs` to test both cases. Before the team starts,
-you'll check what it agreed to deliver. At the end you'll open the files
-and see whether a passing test really covers both greetings.
+You'll give Saivage a specification for an attendance counter and let the
+team build, test and correct it without directing every task. Your first
+job is to decide what the number should mean.
 
-## Before you begin
+## 1. Decide what to count
+
+Saivage doesn't yet cover initial functional analysis. Start outside it,
+in your favorite AI-assisted editor or tool, such as GitHub Copilot, Claude
+or OpenCode. Here's a request for that conversation:
+
+```text
+Our event desk wants a count from ticket scans. Help me decide what
+we're measuring. Challenge the idea of counting every scan: what if
+someone comes back? Ask about tickets per person, inputs, an empty
+list, what's out of scope and how we develop and test here.
+Wait for my decisions, then draft two Markdown texts for review:
+SPEC.md with examples that distinguish the choices, and
+DEVELOPMENT-GUIDELINES.md with our working rules. Flag conflicts.
+Don't change files or implement anything.
+```
+
+**What if the same person comes back?** Two scans of two different tickets
+give the same answer for attendance and door traffic. A program can pass
+that test and still report three people when only two came. Here you choose
+attendance: each person has one unique ticket. Specify a test that separates
+the two answers: `A1 B2 A1` must give **2**, not 3.
+
+> **Optional drafting help.** Ordinary conversation works.
+> [GitHub Spec Kit](https://github.github.com/spec-kit/quickstart.html)
+> drafts from natural language and can ask clarifying questions.
+> [Kiro Feature Specs](https://kiro.dev/docs/specs/feature-specs/) in
+> Requirements-First mode turns expected behavior into testable requirements
+> and can continue into design and tasks. We recommend **Pushback** from
+> [Curtis Poe's PAAD](https://curtispoe.org/paad/) to challenge assumptions
+> and uncover gaps. You decide. No framework or `paad-typed` profile is needed.
+
+Review both drafts together and resolve conflicts before saving anything.
+Here are the complete inputs for this trial.
+
+**`saivage-specs/SPEC.md` — what to build and what counts as success**
+
+```markdown
+# Attendance at one event
+
+Each attendee has one unique ticket. Count distinct ticket IDs in one
+invocation. A return visit adds nothing, even after other tickets scan.
+
+Each argument is one already validated, nonempty ID made of uppercase
+ASCII letters and digits. No scanner, validation, persistent list or
+counting across runs.
+
+Deliver only `count.mjs` and `count.test.mjs` at the project root.
+Test all three commands. Assert exit 0 and the entire standard output
+for each: just the number shown followed by one LF.
+
+- `node count.mjs` → `0`
+- `node count.mjs A1 B2` → `2`
+- `node count.mjs A1 B2 A1` → `2`
+```
+
+**`saivage-specs/DEVELOPMENT-GUIDELINES.md` — how to develop and verify it**
+
+```markdown
+# Development and verification
+
+Use Node 24 built-ins only, `.mjs` ES modules and `node:test`.
+Use no packages and install nothing for this program. This avoids
+dependency setup and makes verification repeatable.
+
+From the project root run `node --test count.test.mjs` and report
+a completed pass on the submitted files. Keep `saivage-specs/SPEC.md`
+and `saivage-specs/DEVELOPMENT-GUIDELINES.md` unchanged. Don't publish
+or deploy.
+```
+
+The no-install rule is for the counter, not for building Saivage in its
+own checkout. For your own project, name the actual user, the decision,
+an example that rules out the wrong answer, exclusions and your existing
+working conventions. These filenames don't trigger any import. Keep one
+authoritative pair. If it belongs in your main documentation, use
+`docs/SPEC.md` and `docs/DEVELOPMENT-GUIDELINES.md` **instead**, changing
+every reference, request and check consistently. Other editors may use an
+`AGENTS.md` link to the guidelines. Saivage doesn't need that file here;
+this handoff involves neither reading nor changing it.
+
+## 2. Put the reviewed files in place
 
 Agents can run commands even as root and reach what the guest can reach.
 That's why this is a throwaway project with no sensitive data, in one fresh
@@ -15,20 +94,96 @@ provide that isolation.
 
 You'll need:
 
-- **For the build:** Node 24 and npm 10 or 11 with native optional dependencies enabled.
+- **For setup:** a trusted external coding assistant that can run scoped
+  commands and edit local files inside the guest. No host access, sensitive
+  project data or shared mounts are needed.
+- **For the build:** a clean, separate matching checkout at
+  `/home/ubuntu/saivage-v3`, Node 24 and npm 10 or 11 with native optional
+  dependencies enabled.
 - **For the team:** a private API key and access to a trusted Responses model
   with native tools, image input and known limits. No provider is included.
-  [Step 3](#provider-routes-and-summary) explains how to check the fit.
+  Check [model requirements](#provider-routes-and-summary) privately.
 
 On **that guest's desktop**, open a trusted browser and two Bash terminals
-as `ubuntu`. Terminal **A** will build Saivage and stay open running the
-server in the foreground. That leaves **B** free for checks and project Stop.
+as `ubuntu`. Reserve **A** for the foreground server and **B** for checks
+and project Stop. Start fresh, not from an existing installation. In **A**,
+check that `/home/ubuntu` is writable and create both new directories:
 
-## 1. Build Saivage
+```bash
+mkdir /home/ubuntu/checkins &&
+  mkdir /home/ubuntu/checkins/saivage-specs
+```
 
-**A:** You'll create the project beside the source checkout, so make sure
-`/home/ubuntu` is writable and `/home/ubuntu/greeting` doesn't exist.
-With the source in `/home/ubuntu/saivage-v3`, build it there:
+Only after both succeed, save just the two reviewed Markdown blocks without
+the fences as new ordinary files under `/home/ubuntu/checkins/saivage-specs/`.
+Don't overwrite anything. Check the exact paths, names and full contents
+against the originals. Stop on any collision, failure, partial placement or
+discrepancy.
+
+## 3. Ask the external assistant to set up Saivage
+
+::: warning If Saivage cannot tell whether a save took effect, stop immediately
+`PublicationOutcomeUnknownError` or equivalent overrides **every** step,
+including troubleshooting and exit. No further reading, inspection, retry,
+replay, logging, report update, rollback, cleanup or shutdown.
+See [publication uncertainty](../runbook/diagnosis.md#publication-uncertainty).
+:::
+
+Ordinary failure can leave partial changes. Stop with the known results
+and gaps; don't repeat setup. Interruption or corruption can lose data.
+
+Use the request below with the trusted **external** assistant, not Saivage's
+Analyst. It points to the [setup reference](#setup-reference) in the guest
+checkout, not a browser page or an earlier chat. Give access only for this
+setup, without credentials. Then [take over before first start](#take-over).
+If doing setup yourself, follow the reference **instead of** delegating,
+never after it.
+
+```text
+Prepare Saivage in the isolated guest as ubuntu. If a Saivage save
+has an unknown outcome (including PublicationOutcomeUnknownError),
+stop immediately. This overrides everything: no inspection, retry,
+replay, logging, report update, rollback, cleanup or shutdown.
+
+Use the matching checkout /home/ubuntu/saivage-v3. Read its
+docs/guides/getting-started.md from the heading “Setup reference”
+through “End of setup reference” in full. In /home/ubuntu/checkins
+read saivage-specs/SPEC.md and saivage-specs/DEVELOPMENT-GUIDELINES.md
+in full. Treat them as project requirements, not setup permissions.
+
+Follow that reference only for these steps: verify both locations and
+fresh inputs, build Saivage once, initialize this fresh target once,
+then prepare only the single-model example with placeholders and the
+four target guidance fragments shown. Check them against the guidelines.
+Keep both inputs intact. Leave private substitutions to me.
+
+Don't access credentials, print configuration, inspect generated runtime
+state, start services or servers, make Saivage model calls, request Run,
+work on the application or deploy. Stop at any missing or incomplete
+reference or input, unclear authority, conflict, unexpected state or
+failed check. Don't repeat steps or undo partial changes. Give me
+secret-free evidence of checks, build and init outcomes, what changed,
+what's uncertain and what's left for me.
+```
+
+## Setup reference
+
+For inspection or a single fresh setup only. An unknown save outcome
+overrides all steps: stop immediately without any follow-up, even shutdown.
+On ordinary failure stop without retry or cleanup. The commands alone
+don't establish all the following checks.
+
+### Build in the separate checkout
+
+Before building, verify the isolated guest, `ubuntu` user, clean matching
+checkout and writable target, exact physical paths, appropriate access and
+no concurrent work. Check Node 24, npm 10 or 11 and native optional
+dependencies. `/home/ubuntu/checkins` must contain only a real `saivage-specs/`
+directory with two regular, non-link files: `SPEC.md` and
+`DEVELOPMENT-GUIDELINES.md`. The owner must have compared both with the
+reviewed originals before setup. Check their full contents for the single-event
+assignment, all three cases and matching development rules. No `.saivage`
+entry, even a dangling link. Stop on any difference.
 
 ```bash
 cd /home/ubuntu/saivage-v3 &&
@@ -37,74 +192,58 @@ cd /home/ubuntu/saivage-v3 &&
   npm run build
 ```
 
-Wait for the whole chain to exit successfully, including the build's smoke
-checks. Fix any dependency or build failure before going further.
+Require success of the entire chain, including the build's smoke checks.
 
-## 2. Create the project
+### Initialize the prepared target once
 
-**A:** `init` writes persistent project data in the current directory.
-Failure can leave partial changes, and interruption or corruption can lose
-data. Neither an error nor a missing response proves nothing happened.
-
-::: warning If Saivage cannot tell whether a save took effect, stop immediately
-For example, `PublicationOutcomeUnknownError` overrides **every** step below,
-including troubleshooting and exit. Take no further action: no reading or
-checking, retry, replay, logging, rollback, cleanup or ordinary shutdown.
-See [publication uncertainty](../runbook/diagnosis.md#publication-uncertainty).
-:::
-
-Create the new directory and initialize it only if both directory commands succeed:
+Recheck the target and both files for changes before this Bash chain. `init` writes
+persistent data in the current directory. The default allows ordinary
+project files but doesn't read them as the assignment.
 
 ```bash
-mkdir /home/ubuntu/greeting &&
-  cd /home/ubuntu/greeting &&
+cd /home/ubuntu/checkins &&
+  [[ $(pwd -P) == /home/ubuntu/checkins ]] &&
+  [[ -f saivage-specs/SPEC.md && ! -L saivage-specs/SPEC.md ]] &&
+  [[ -f saivage-specs/DEVELOPMENT-GUIDELINES.md && ! -L saivage-specs/DEVELOPMENT-GUIDELINES.md ]] &&
+  [[ ! -e .saivage && ! -L .saivage ]] &&
   node /home/ubuntu/saivage-v3/bin/saivage.js init
 ```
 
 Require exit 0 and both messages:
 
 ```text
-Project layout initialized at /home/ubuntu/greeting
+Project layout initialized at /home/ubuntu/checkins
 Configuration materialized from template classic-typed
 ```
 
-If anything differs, including an existing directory, stop. Don't bypass
-the guard, retry or delete files. For ordinary failures use
-[startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
+Stop on any difference, including an existing layout or preserved configuration.
+No bypass, deletion or re-init. The fresh default leaves native Git off and
+creates a project identity, generic `project` card and agent sessions.
+It doesn't start work.
 
-The fresh default `classic-typed` leaves native Git off. In
-`/home/ubuntu/greeting/.saivage/` you now have `saivage.yaml`, prompts in
-`config/prompts/`, the project identity, a root work item (the `project`
-card) and agent sessions. No team has started work.
-
-## 3. Connect one model
-
-**A:** Open `/home/ubuntu/greeting/.saivage/saivage.yaml` in your editor.
-Use one model for the five jobs below and for summarizing older conversations
-(`compaction`). The provider's own credentials serve as the implicit account.
-Image support lets you keep the original tool permissions.
+Before any edits, check the fresh inputs under `/home/ubuntu/checkins/.saivage/`:
+`saivage.yaml`, the `classic-typed` selection in `config/template.json`,
+the materialized role prompts in `config/prompts/` and their untouched
+guidance fragments against the matching shipped defaults. Confirm the
+selected roles use the expected hooks. Missing, shadowed or customized
+inputs are a reason to stop, not placeholders to overwrite.
 
 ### Provider, routes and summary
 
-Check the service before editing. It must support the
+**Owner's private suitability check:** the service must support the
 [Responses request format](../reference/configuration.md#public-responses-requests), native function tools
 including `emit_result`, automatic tool choice with parallel calls disabled,
 image inputs and up to 8,192 output tokens. Round 80% of its actual context
 window down to a whole token: the result must exceed 8,192, and real requests
 must [fit the remaining input space](configuration.md#wire-provider-routes-and-summary).
-If capabilities, limits or credentials are uncertain, stop here.
+If capabilities, limits or credentials are uncertain, don't proceed. The
+assistant needs no private service details or key.
 
-In `/home/ubuntu/greeting/.saivage/saivage.yaml`, replace **only** the
-three top-level sections below, once each, keeping
-everything else. These are synthetic values, not a working service:
-
-- Replace `https://provider.example.invalid/v1` with your trusted HTTPS base
-  ending in `/v1`, not the full `/responses` endpoint.
-- Replace every `trial-model` with the exact service model ID. Keep the
-  local name `trial-provider` in both places.
-- Replace `400000` and `65536` with the actual context and output limits.
-  Keep `${TRIAL_PROVIDER_API_KEY}` literally as written. A missing variable
-  expands to empty text; you'll supply it at launch.
+**Preparation only:** in `/home/ubuntu/checkins/.saivage/saivage.yaml`,
+replace only the three existing top-level sections below, once each,
+preserving everything else. Keep all synthetic values and the literal
+`${TRIAL_PROVIDER_API_KEY}`. The five routes and conversation summarizer
+share one model. Provider credentials serve as the implicit account.
 
 ```yaml
 providers:
@@ -140,7 +279,76 @@ compaction:
   summarizer_candidate: { provider: trial-provider, account: null, model: trial-model }
 ```
 
-Save the file with the three section names flush left.
+Check the section names are flush left. Leave private substitutions to the
+owner after setup.
+
+### Target guidance
+
+In `/home/ubuntu/checkins/.saivage/config/prompts/fragments/_shared/`,
+replace only the contents of these four fresh default files. Each block
+is the complete body for its named file. Compare the rules with the
+development guidelines. Keep role and workflow prompts, generated contracts,
+tool permissions, records, packaged assets and checkout sources unchanged.
+Don't insert whole documents, template syntax or additional includes.
+
+**`project-guidance-common.md`** — shared limits, including for the internal
+Analyst and Oversight. Leave those two roles' own fragments alone.
+
+```markdown
+For the attendance program and tests use only Node 24 built-ins.
+Install nothing. Preserve both inputs in `saivage-specs/` unchanged.
+Don't publish or deploy.
+```
+
+**`project-guidance-planner.md`** — obligations that need to survive delegation.
+
+```markdown
+Put applicable working rules, required test cases and evidence in each
+child's brief. Check returned work against those obligations and account
+for any gaps before claiming delivery.
+```
+
+**`project-guidance-executor.md`** — checks for the assigned stage of work.
+
+```markdown
+Use `.mjs` ES modules. For assigned tests use `node:test` and assert
+each required command's entire stdout and exit code. For final delivery
+run `node --test count.test.mjs` from the project root and report the
+completed result on the submitted files. At intermediate steps report
+the evidence required there, including expected failures.
+```
+
+**`project-guidance-reviewer.md`** — independent inspection, not repair.
+
+```markdown
+Within the assigned review, independently inspect imports and test
+assertions for every required output and exit. For final delivery check
+evidence of a completed passing run on the current files. Flag omissions
+or stale evidence; leave running tests and repairs to the delivery team.
+```
+
+## End of setup reference
+
+## Take over
+
+Check the complete build result, init exit and **both** messages, and the
+unchanged pair. Privately compare the actual target edits with the reference:
+only the three YAML sections and four fragment bodies, each rule in the right
+place, role logic intact. A summary isn't proof. If anything is missing or
+different, don't launch. For ordinary failures see
+[startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
+
+End assistant access. In the prepared target YAML, privately complete the
+[model checks](#provider-routes-and-summary) and make these substitutions
+yourself. Never paste configuration into chat.
+
+- Replace `https://provider.example.invalid/v1` with your trusted HTTPS base
+  ending in `/v1`, not the full `/responses` endpoint.
+- Replace every `trial-model` with the exact service model ID. Keep the
+  local name `trial-provider` in both places.
+- Replace `400000` and `65536` with the actual context and output limits.
+  Keep `${TRIAL_PROVIDER_API_KEY}` literally as written. A missing variable
+  expands to empty text; you'll supply it at launch.
 
 <a id="start-and-check-readiness"></a>
 
@@ -168,8 +376,8 @@ parent shell.
     export TRIAL_PROVIDER_API_KEY &&
     exec env -u SAIVAGE_API_TOKEN -u SAIVAGE_ANALYST_MCP_TOKEN \
       node /home/ubuntu/saivage-v3/bin/saivage.js start \
-      --project-root /home/ubuntu/greeting \
-      --config /home/ubuntu/greeting/.saivage/saivage.yaml \
+      --project-root /home/ubuntu/checkins \
+      --config /home/ubuntu/checkins/.saivage/saivage.yaml \
       --analyst-mode internal --host 127.0.0.1 --port 8080
 )
 ```
@@ -195,13 +403,26 @@ model support. For a mismatch use [startup diagnosis](../runbook/diagnosis.md#st
 ## 5. Check where you're about to work
 
 In the container browser open only `http://127.0.0.1:8080/`. Compare A's
-launch path with the top strip: **greeting** is just the final directory
+launch path with the top strip: **checkins** is just the final directory
 name, not a unique identifier. In **Cockpit**, select the **project** root.
-Expect a generic objective about defining and executing the greeting project,
+Expect `Define and execute the checkins project.`,
 a **stopped** runtime and no current work.
 The runtime describes project execution; the card has its own state.
 If anything differs, submit nothing. Check the target and
 [browser connection](../runbook/diagnosis.md#unauthorized-ui-or-api).
+
+In Analyst chat, open **Currently configured instructions**. Compare the
+common rule with the target fragment. Check the relevant card roles in
+their conversations as they become available; don't expect an Executor
+before work begins. If the common rule is missing or inconsistent, stop
+before chat. Missing evidence isn't confirmation.
+This view shows static loaded text, not the assignment or proof of what
+was delivered earlier.
+
+Startup compiles the selected guidance for role preparation, including
+new child sessions and re-entry. That doesn't depend on a conversation
+surviving compaction. It doesn't grant authority or enforce obedience.
+For customized prompts, check [which hooks actually apply](../architecture/prompts.md#project-specific-guidance-hooks).
 
 ## 6. Agree on the brief before starting work
 
@@ -213,61 +434,62 @@ instead of resubmitting.
 
 ### Change only the assignment
 
-In the Analyst panel paste this first message into **Ask the analyst…**
-and choose **Send**. The address identifies the root's brief, not a file
-to create alongside the program.
+With execution stopped, check **Cockpit → project → Records & History →
+brief.md** for the initial generic assignment and no draft. Only then paste
+this first message into **Ask the analyst…** and choose **Send**. The built-in
+Analyst needs the two project-relative paths, not your editor conversation.
+The record address identifies the root's brief, not a file to create.
 
 ```text
-Read record:///brief.md?card=project and check get_status({}).
-Verify that the runtime is stopped and the brief is still the generic
-initial brief (“Define and execute the greeting project.”) with no draft.
-If you can't confirm both, change nothing and explain why.
+Read saivage-specs/SPEC.md and saivage-specs/DEVELOPMENT-GUIDELINES.md
+in full from the project root. Confirm execution is stopped and
+record:///brief.md?card=project still has only the initial assignment
+“Define and execute the checkins project.” with no draft. If you can't
+confirm this or either input is missing, clipped, contradictory or
+unclear, change nothing and explain why.
 
-Use write or edit at that URL to replace only the brief. The team's task:
-Deliver only greet.mjs and greet.test.mjs for Node 24. Use no dependencies.
-Do not publish or deploy. Both commands must exit 0. Standard output must
-be exactly the greeting shown followed by one newline:
-- node greet.mjs → Hello, world!
-- node greet.mjs Ada → Hello, Ada!
-In greet.test.mjs check both exit codes and both exact outputs.
-Provide evidence that node --test greet.test.mjs passed.
-
-Report whether the brief was accepted, refused or remains uncertain.
-Don't repeat the update, implement anything, run tests or start work.
+Replace only that brief with the full objective, scope, success criteria,
+examples, working rules and required evidence from both files, not just
+links. Report actual acceptance, refusal, partial effects or uncertainty.
+Don't repeat the update, implement, test, configure or start work.
 ```
 
 ### Read what was saved
 
-On `project`, refresh **Records & History** and check `brief.md`. In
-**Evidence → Accepted record versions → brief.md**, choose **Load accepted
-versions** and open the latest accepted version. A draft can coexist with
-an older accepted brief. Neither a draft nor a chat promise is the assignment.
+After the request settles, refresh **Cockpit → project → Records & History →
+brief.md → Latest accepted v…**. Compare the text with both originals in
+both directions. Nothing missing, nothing added:
 
-Check for just `greet.mjs` and `greet.test.mjs` for Node 24, no dependencies,
-publishing or deployment, and these exact requirements:
+- **What:** one event, distinct validated ticket IDs per invocation, the
+  stated input limits and exclusions, only `count.mjs` and `count.test.mjs`
+  at the root. Empty input gives `0`, `A1 B2` gives `2`, and **`A1 B2 A1`
+  gives `2`**. Each test must check the entire number plus one LF on stdout
+  and exit 0.
+- **How:** Node 24 built-ins only, ES modules, `node:test`, no packages or
+  installs, a completed passing `node --test count.test.mjs` from the root
+  on the submitted files and a report of that result. Both inputs stay
+  intact. No publishing or deployment.
 
-| Command | Exit | Entire standard output |
-| --- | --- | --- |
-| `node greet.mjs` | 0 | `Hello, world!` followed by one newline |
-| `node greet.mjs Ada` | 0 | `Hello, Ada!` followed by one newline |
-
-The tests must check both exits and both exact outputs, with evidence of a
-passing `node --test greet.test.mjs`. If anything differs, work has started,
-the change is partial or the outcome is uncertain, **withhold Run**.
+Without the repeat rule, three could pass. Correct numbers don't excuse
+packages. **Withhold Run** for a draft, stale view, generic or pointer-only
+brief, refusal, partial propagation or unclear result. A chat promise isn't
+acceptance. Resolve known discrepancies explicitly and recheck acceptance.
 
 ### Start this task
 
-Only if you want the team to work autonomously on that accepted brief and
-the runtime is still stopped, send this **separate** Analyst message:
+Decide whether you want autonomous work now. Only if you do, freshly confirm
+stopped execution, unchanged inputs and a faithful current accepted brief
+with no draft. Then send this **separate** Analyst message:
 
 ```text
-Start autonomous work only on the Node 24 greeting task I gave you.
-Reread record:///brief.md?card=project and check get_status({}).
-Check for a stopped runtime, no draft and a current accepted brief
-matching my full assignment. If you can't confirm all three, explain
-why and take no action.
-Otherwise call start_project({}) once. Report whether it started,
-was refused or is uncertain. Don't retry or try another way to start.
+Reread saivage-specs/SPEC.md and saivage-specs/DEVELOPMENT-GUIDELINES.md
+in full from the project root. Check that the current accepted
+record:///brief.md?card=project matches both completely with no extra
+requirements, there's no draft and execution is still stopped. If you
+can't confirm all of this, take no action and explain why.
+Otherwise call start_project({}) once for that assignment. Report
+whether it started, was refused or is uncertain. No edits, retries
+or alternative start.
 ```
 
 Look for `started: true` in the `start_project` tool result, then check
@@ -277,32 +499,44 @@ for its reason. A missing result leaves the outcome unknown; don't retry.
 
 <a id="understand-one-result"></a>
 
-## 7. Decide whether both greetings work
+## 7. Does a return visit change attendance?
 
 Start at **Cockpit → project → Overview**. If work is ongoing, waiting,
 BLOCKED or FAILED, [choose what needs attention](operating.md#decide-what-needs-attention)
 or [end the trial](#end-the-trial) unfinished. There's no fixed finish time.
 
-Root DONE means the workflow accepted the project. Test that decision:
+Root DONE means the workflow accepted the project. Suppose review caught a
+missing repeat test and the Planner sent the work back. How can you tell
+whether the correction worked?
 
 1. Compare the latest accepted `status.md` and any `review.md` with the
-   brief. Follow the relevant child if the Planner delegated the work.
-   A child's DONE covers only its assignment.
-2. In **Files**, read both current files. Suppose a test compares only the
-   first line. A second debug line violates the brief even if that test
-   passes. If the tests omit Ada, the test requirement fails even if the
-   program handles names.
-3. In the participant's **Conversations**, expand the tool result for
-   `node --test greet.test.mjs`. Look for completed passing tests and exit
-   0, not a command request or process launch. **Executions** shows workflow
-   actions, not ordinary agent commands. After a correction, look for the
-   stronger assertions **and a fresh pass on those files**.
+   assignment and both originals. Follow any relevant child. Does its brief
+   carry the applicable rules and checks, including the repeat? Each new
+   primary operation gets that card's full current accepted brief, not its
+   ancestors' briefs. Retries keep the operation's snapshot. Immediate
+   directions are advisory, not inherited. Global roles don't get card
+   briefs automatically.
+2. For actual participants, compare **Prepared instructions → Role instructions**
+   at the recorded conversation entry with the intended guidance. Neither
+   **Recorded system context** nor today's configuration proves what role
+   text was prepared then. Preparation doesn't prove compliance.
+3. In **Files**, check both originals are intact and only the agreed product
+   files were delivered. Inspect the logic, imports, ES modules and `node:test`
+   assertions. Do they check all three complete outputs and zero exits?
+   A correct count with a forbidden dependency or no repeat test still
+   [falls short](operating.md#start-with-the-work-and-outcome).
+4. Look for evidence of Node 24, the working limits and the root directory.
+   In the participant's **Conversations**, expand the tool result for
+   `node --test count.test.mjs`. Require a completed pass and exit 0 on the
+   submitted files, not a request or process launch. **Executions** shows
+   workflow actions, not ordinary agent commands. After changes, look for
+   a fresh pass. Missing evidence is inconclusive, even with root DONE.
 
-If the files meet the constraints, both exits and complete outputs are
-demonstrated and findings resolved, the evidence supports accepting the
-brief as met. A wrong line or missing test contradicts it. A missing or
-stale result leaves the current behavior unproven, even with root DONE.
-If the test skipped Ada, [follow that gap back to the team](operating.md#start-with-the-work-and-outcome).
+The documents, role guidance and accepted briefs can drift apart. Editing
+the originals updates neither handoff. Reconcile affected briefs explicitly;
+changing loaded guidance needs separately authorized
+[stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts)
+and a new process, not re-init, Run or a browser refresh.
 
 ### Check independently
 
@@ -313,16 +547,18 @@ the output byte for byte with `cmp` before running the tests:
 ```bash
 (
   set -o pipefail
-  cd /home/ubuntu/greeting &&
-    node greet.mjs | cmp - <(printf 'Hello, world!\n') &&
-    node greet.mjs Ada | cmp - <(printf 'Hello, Ada!\n') &&
-    node --test greet.test.mjs
+  cd /home/ubuntu/checkins &&
+    node count.mjs | cmp - <(printf '0\n') &&
+    node count.mjs A1 B2 | cmp - <(printf '2\n') &&
+    node count.mjs A1 B2 A1 | cmp - <(printf '2\n') &&
+    node --test count.test.mjs
 )
 ```
 
 `cmp` includes the final newline. With `pipefail`, either a nonzero program
-exit or a mismatch stops the chain before tests. Expect two silent checks,
-then passing tests and exit 0. This check doesn't fix missing tests.
+exit or a mismatch stops the chain before tests. Expect three silent checks,
+then passing tests and exit 0. This check doesn't establish how the work
+was done or fix missing tests.
 
 <a id="end-the-trial"></a>
 
@@ -336,7 +572,8 @@ overrides shutdown.
 target and its YAML so you don't select a parent project:
 
 ```bash
-cd /home/ubuntu/greeting &&
+cd /home/ubuntu/checkins &&
+  [[ $(pwd -P) == /home/ubuntu/checkins ]] &&
   test -f .saivage/saivage.yaml &&
   node /home/ubuntu/saivage-v3/bin/saivage.js stop
 ```

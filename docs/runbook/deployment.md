@@ -2,7 +2,7 @@
 
 Your goal is a browser connected to the right project, with the server
 ready and project execution **stopped**. For a first disposable project,
-follow the [greeting trial](../guides/getting-started.md). For an existing
+start with the [specification and development guidelines](../guides/getting-started.md). For an existing
 installation skip init. Check [compatibility](./state-adoption.md#choose-the-operation)
 before changing releases or inputs.
 
@@ -85,7 +85,11 @@ For `saivage init --profile lean`, omit native Git options. Check the effective
 graph and selected prompts together: Manager, not Planner, controls children.
 Five routes serve seven identities; sharing a route does not merge sessions.
 
-Now [configure providers, routes and the summarizer](../guides/configuration.md).
+Before first start, tailor the selected target's
+[project guidance hooks](../architecture/prompts.md#project-specific-guidance-hooks)
+to the reviewed development rules within your authority. Check the actual
+role bindings and preserve customizations. The [worked example](../guides/getting-started.md#target-guidance)
+assumes a fresh default. Now [configure providers, routes and the summarizer](../guides/configuration.md).
 
 ## Start inputs
 
@@ -295,8 +299,10 @@ saivage start --project-root /work/project --config /work/project/.saivage/saiva
    without looping starts or bypassing locks.
 
 That's a running server, not a Run or a check of remote model credentials.
-Even a trial request can cost money. [Agree on the brief](../guides/getting-started.md#change-only-the-assignment)
-before separately requesting autonomous work.
+Even a trial request can cost money. Check the loaded guidance. For a new
+assignment, [have the Analyst read both inputs](../guides/getting-started.md#change-only-the-assignment)
+when authorized. Compare the current accepted brief with the specification
+and development guidelines before separately requesting autonomous work.
 
 For [confirmed replacement](./runtime-control.md#confirmed-server-restart), map server exit 75 to the deployment's
 restart policy deliberately. Delegating `saivage restart_server` returns an acknowledgement;

@@ -39,7 +39,7 @@ or permission to operate a project.
 
 ## Autonomous work and completion
 
-For orientation, read the [objective-to-outcome explanation](../overview.md#execution-and-review).
+For orientation, read the [objective-to-outcome explanation](../overview.md).
 For exact behavior, start with the applicable entry rather than assuming every card
 has the same graph or that DONE certifies the software independently.
 

@@ -1,6 +1,7 @@
 # Configure an instance
 
-For the greeting project, use the [single-model setup](getting-started.md#provider-routes-and-summary).
+For the [attendance trial](getting-started.md), see the
+[single-model example](getting-started.md#provider-routes-and-summary).
 For a different **new project**, choose how the team will work before `init`.
 
 **Already initialized?** Don't repeat `init` to change the team. It preserves
@@ -36,7 +37,7 @@ Bare fresh `init` selects `classic-typed`. To choose another bundle, specify
   that's seven agents on five routes: `manager` shares `planner` and
   `design-reviewer` shares `reviewer`.
 - **Native source ownership on classic graphs:** `classic-git` needs
-  [separate commissioning](#commission-native-git), not the empty-directory trial.
+  [separate commissioning](#commission-native-git), not the trial's default init.
 
 All include nine types: project, goal, architecture, code, test, doc, data, research
 and ops. Root review returns to Planner assessment except in `newloop2`
@@ -46,8 +47,16 @@ shows the outcomes rather than relying on role names.
 
 ### What changes besides the graph?
 
-Newloop and PAAD change instructions. Neither comes with evidence of a
+Using [Curtis Poe's PAAD](https://curtispoe.org/paad/) to challenge an
+early specification outside Saivage doesn't require or select `paad-typed`.
+The shipped `newloop` and `paad-typed` profiles change instructions. Neither comes with evidence of a
 measured improvement in model quality. Newloop enables no optional quality tools.
+
+After fresh init and before first launch, compare the selected
+[project guidance hooks](../architecture/prompts.md#project-specific-guidance-hooks)
+with your development rules. The [trial's four fragments](getting-started.md#target-guidance)
+illustrate the fresh default only. Preserve existing customizations; later
+changes need [stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts).
 
 Only the default (Planner, Executor, Reviewer) and Lean (all five card agents)
 grant `resolve_workspace_url` out of the box. Both set `agents.reviewer.project_descendant_delivery: on_demand`

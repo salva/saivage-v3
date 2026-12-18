@@ -1,17 +1,18 @@
 ---
 layout: home
-title: An AI software team in your workspace
-description: Set an objective and success criteria, check the brief and choose Run. Saivage agents implement, test and review work in your workspace.
+title: From specification to working software
+description: Give Saivage a clear specification. Its AI team can plan, implement, test, review and correct your software through to completion with minimal supervision.
 hero:
   image:
     light: /brand/saivage-original.svg
     dark: /brand/saivage-dark-golden-blond.svg
     alt: Saivage
   name: Saivage
-  text: An AI software team in your workspace
+  text: From specification to working software
   tagline: >-
-    Set the objective and success criteria. Check the brief, then choose Run.
-    Inspect the work and step in when needed.
+    Give Saivage a clear specification and start the project. Its AI team can
+    plan, implement, test, review and correct the work through to completion
+    with minimal supervision.
   actions:
     - theme: brand
       text: Try a first project
@@ -21,16 +22,18 @@ hero:
       link: /overview
 ---
 
-## What to expect
+## What should the software do?
 
-The Analyst records your assignment. Once you've checked it and requested a
-Run, the default Planner can delegate work to Executors. They change files
-and test them. Review can send work back for correction before the Planner
-decides whether the whole project is done.
+At an event desk, should a repeat scan count twice? A test with two different
+tickets passes whether you count scans or people. Leave that decision out of
+the specification and you could get three attendees when only two came.
 
-You judge the evidence. In the [first project](guides/getting-started.md),
-a passing test for `Hello, world!` says nothing about `Hello, Ada!`.
-Check both greetings even if the team reports DONE.
+In the [first project](guides/getting-started.md), decide what to build and
+how to check it outside Saivage. A trusted external coding assistant prepares
+the project from your specification and development guidelines. After startup,
+ask the built-in Analyst to record the assignment from both. Check it before
+choosing Run. You can then step in for decisions or blockers and judge the
+result without directing each task.
 
 Use an externally isolated workspace. Agents can run commands even as root,
 and model calls can cost money.

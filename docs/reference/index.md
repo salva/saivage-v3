@@ -12,7 +12,7 @@ including its prerequisites, not just the matching passage.
 ## Work and workflows
 
 - **How does an objective become autonomous work and an outcome?**
-  [Work loop](../overview.md#execution-and-review) · [Autonomous work and completion](agent-navigation.md#autonomous-work-and-completion)
+  [From specification to outcome](../overview.md) · [Autonomous work and completion](agent-navigation.md#autonomous-work-and-completion)
 - **Who accepts results, coordinates correction and decides completion?**
   [Planning and assessment](../spec/system-specification.md#planning-assessment-and-current-status) · [Shared acceptance](../architecture/system-architecture.md#agent-path-and-shared-acceptance)
 - **Which workflow should I choose before fresh `init`?**

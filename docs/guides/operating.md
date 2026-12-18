@@ -7,11 +7,11 @@ If you can't get in, check [browser access](../runbook/diagnosis.md#unauthorized
 
 ## Start with the work and outcome
 
-Suppose [the greeting trial](getting-started.md#understand-one-result)
-ended with a green `node --test greet.test.mjs`. The latest completed run
-tested only `node greet.mjs`. There's no assertion that `node greet.mjs Ada`
-exits 0 and prints exactly `Hello, Ada!` followed by one newline. Even if
-you tried Ada yourself and it worked, the accepted brief required a **test**.
+Suppose [the attendance trial](getting-started.md#understand-one-result)
+ended with a passing `node --test count.test.mjs`. The tests cover empty
+input and two different tickets but skip `node count.mjs A1 B2 A1`.
+Even if you tried the repeat yourself and got `2`, the accepted brief
+required a **test**.
 You found a delivery defect, not a reason to change the brief.
 
 If you closed the trial, that's your conclusion. Leave it closed. On an
@@ -20,12 +20,12 @@ Check for a later correction before bringing the gap to the Analyst.
 Chat itself can cost money and lead to changes. For an assessment, identify
 the responsible card, test file and completed result:
 
-> Assessment only. Does `greet.test.mjs` now meet the accepted `project` brief?
-> I saw a pass for the default greeting but no Ada test. Check whether the
-> test asserts exit 0 and exactly `Hello, Ada!` with one final newline for
-> `node greet.mjs Ada`. What did the latest completed `node --test greet.test.mjs`
-> actually cover? Cite the responsible card and result. Flag any gaps in the
-> evidence. Don't run commands, notify anyone or change anything.
+> Read-only assessment: does `count.test.mjs` now cover all three cases
+> in the accepted `project` brief, including exit 0 and exactly `2` plus
+> one LF on stdout for `node count.mjs A1 B2 A1`? Check the agreed
+> development rules too. Cite the responsible card and what the latest
+> completed `node --test count.test.mjs` actually proved about the current
+> files. Flag gaps. Don't run commands, notify anyone or change anything.
 
 **Still working?** Raise the evidence through the Analyst with the active
 team responsible for delivery. If a finished child wrote the tests, its
@@ -38,11 +38,11 @@ reopen procedure](../runbook/runtime-control.md#decide-who-can-continue).
 Check for CHANGED. Only after a fresh stopped observation and separate
 authorization should a new Run begin.
 
-Look for tests that now check **both** zero exits and both entire outputs
-(`Hello, world!` and `Hello, Ada!`, each with one final newline), then a
-fresh completed pass on those files. Without that pass the correction is
-unproven. If the whole brief is satisfied, you're done. Supporting multiple
-names would be [a new decision](#supply-context-and-steer-while-running).
+Check all three zero exits and entire outputs (`0`, `2`, `2`, each with
+one LF), the agreed development rules and a fresh completed pass on those
+files. Without that pass the correction is unproven. If the whole brief
+is satisfied, you're done. Counting across days would be
+[a new decision](#supply-context-and-steer-while-running).
 
 ### Decide what needs attention
 
@@ -90,9 +90,9 @@ Check one claim. From **Overview**, note the objective and participant.
 Open the latest accepted change in **Evidence → Accepted record versions**
 and compare it with the previous one. Back in Overview, open that participant's
 session and [expand the result](#read-a-conversation-without-losing-your-place).
-If the test failed for lack of a decision about multiple names, you may
-have a question to answer. If the team has already corrected the test and
-is checking the fix, keep watching.
+If the team asks about counting across days, check the single-run scope
+before answering. If it's already correcting the missing repeat test and
+checking the fix, keep watching.
 
 <div style="aspect-ratio: 1440 / 900">
 
@@ -207,8 +207,9 @@ Choose a **linked name or path** to navigate instead. That reveals Workspace
 on small screens. Titles and files may have changed; unless the link selects
 a version, use the expanded result for what came back then.
 
-Wondering what instructions applied? Compare **Recorded system context**
-at preparation with **Currently configured instructions** from loaded
+Wondering what role instructions applied? Open **Prepared instructions →
+Role instructions** at the recorded entry, not **Recorded system context**.
+Compare with **Currently configured instructions** for today's loaded
 declarations. Refresh the latter while open; closing discards it.
 **Compacted context** separates summary, instructions, model facts and
 continuation. Neither preparation nor summary proves recall. **Technical
@@ -262,19 +263,19 @@ rule out effects; [diagnose the symptom](../runbook/diagnosis.md).
 
 ## Supply context and steer while running
 
-Suppose the team needs a decision about multiple names. Distinguish a
-clarification of the accepted scope from a new requirement. For a new
-requirement, agree on the change with the Analyst and verify the accepted
-assignment. A message alone doesn't amend it.
+Counting across days would change the single-run brief. For a new requirement,
+agree on the change with the Analyst and verify the accepted assignment.
+A message alone doesn't amend it.
 
-For a different example, if an active card needs context you've decided
-to provide, identify the recipient and whether the work should continue:
+By contrast, the repeat test is already required. If the active team needs
+a reminder, check the actual recipient first. Here's an example for `card-a`:
 
-> If card-a is still working on the greeting tests, send it one normal
-> notification: “The two cases in the accepted brief are enough. I'm not
-> asking for multiple names.” Otherwise send nothing. Leave the brief and
-> execution alone. Tell me if you skipped it, it queued, it failed or the
-> outcome is unclear. Don't assume the team saw it.
+> Only if `card-a` is still active on the attendance tests under the
+> accepted single-run brief, send it one normal notification: “Keep all
+> three cases, including A1 B2 A1 → 2, and the agreed development rules.
+> I'm not asking for counting across days.” Otherwise send nothing.
+> Leave records and execution alone. Report skipped, queued, failed or
+> uncertain. Don't assume delivery or retry.
 
 Normal context can queue. Urgent intervention can interrupt work; use it
 only when that's intended. Neither queueing, partial propagation nor a chat

@@ -17,7 +17,7 @@ report, effect, retry, replay, reconciliation, rollback, cleanup or release.
 
 ### Setup and access
 
-- **First project?** [Try the two-file greeting](../guides/getting-started.md)
+- **First project?** [Specify and build an attendance counter](../guides/getting-started.md)
   or [build and install a release](./deployment.md#build-and-install).
 - **Already installed?** [Identify the service and project](./deployment.md#identify-the-deployment-boundary).
   Connect through the [private browser path](./deployment.md#browser-access-across-namespaces).

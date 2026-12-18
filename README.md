@@ -2,12 +2,22 @@
 
 # Saivage — Autonomous Software Development
 
-Saivage is an AI team that works in your project directory. Agree on a brief
-with the Analyst and request a Run. The team can split up the work, edit files,
-run tests and correct defects. You judge the result against the brief.
+Give Saivage a clear specification and start the project. Its AI team can
+plan, implement, test, review and correct the software through to completion
+with minimal supervision. You step in for decisions or blockers and inspect
+the result instead of directing every task.
 
-**[Try it on a two-file greeting program](docs/guides/getting-started.md)**
-or [see how a passing test can miss a defect](docs/overview.md).
+**The specification determines what counts as success.** At an event desk,
+two different tickets give you two scans and two attendees. When someone
+returns, a program that passed that test can report three people. Do you
+want door traffic or attendance?
+
+**[Build an attendance counter](docs/guides/getting-started.md)** or
+[follow that decision through to the result](docs/overview.md). Outside
+Saivage, write a specification for what to build and development guidelines
+for how to build and verify it. A trusted external coding assistant helps
+prepare the project from those documents. After startup, ask the built-in
+Analyst to read both and record the assignment. Check it before choosing Run.
 
 Provide external isolation, normally an LXC container. Saivage supplies none:
 agents can run commands even as root and use reachable resources. No model
