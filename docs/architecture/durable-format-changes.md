@@ -82,6 +82,15 @@ before a separately authorized rollback, omit it from the stopped installation's
 input and match server and web assets. Reverting code cannot undo provider costs,
 published history or prior startup effects.
 
+Relative to `3ec2a5a71e989f40c479a6d3f292da45f7e6a625`, fresh-only `lean`
+in `src/config/system-templates/lean/template.ts` selects existing workflow 7,
+capability 3 and record initialization 1 values. The additional named sessions
+and Markdown records use existing conversation indexes, record heads and
+accepted versions. No retained interpretation changes, new family or version
+bump. `tests/config/lean.test.ts` and `tests/cli/init-provisioning.test.ts`
+cover declarations and fresh selection, not installed compatibility. Neither
+source rollback nor a YAML edit converts retained identities.
+
 ## Find historical source evidence
 
 | Family or adoption question | Evidence |

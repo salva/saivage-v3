@@ -22,7 +22,8 @@ const SCRIPT = join(process.cwd(), 'scripts/verify-doc-routes.js');
 jest.setTimeout(240_000);
 const CARD_ERROR_PATHS = ['src/application/read-models/cards-read-model.ts', 'src/cards/card-service.ts', 'src/contracts/historical-version-not-found.ts', 'src/contracts/operator-api-runtime-cards.ts', 'src/persistence/card-files.ts', 'src/server/routes/operator-runtime-card-handlers.ts'];
 const PROCESS_PATHS = ['src/application/external-analyst-operations.ts', 'src/application/runtime-composition.ts', 'src/mcp/mcp-manager.ts', 'src/mcp/server-runtime.ts', 'src/runtime/actors/supervisor-runtime-api.ts', 'src/runtime/managed-process-group-registry.ts', 'src/tools/process-provider.ts'];
-const SHIPPED_TOOL_PATHS = ['src/config/system-templates/classic-git/template.ts', 'src/config/system-templates/classic-shared.ts', 'src/config/system-templates/classic-typed/template.ts', 'src/config/system-templates/classic/template.ts', 'src/config/system-templates/newloop/template.ts', 'src/config/system-templates/newloop2/template.ts', 'src/config/system-templates/paad-typed/template.ts', 'src/config/system-templates/registry.ts', 'src/contracts/index.ts', 'src/contracts/oversight-tool-policy.ts', 'src/schemas/saivage-config.ts'];
+const LEAN_SOURCE = 'src/config/system-templates/lean/template.ts';
+const SHIPPED_TOOL_PATHS = ['src/config/system-templates/classic-git/template.ts', 'src/config/system-templates/classic-shared.ts', 'src/config/system-templates/classic-typed/template.ts', 'src/config/system-templates/classic/template.ts', LEAN_SOURCE, 'src/config/system-templates/newloop/template.ts', 'src/config/system-templates/newloop2/template.ts', 'src/config/system-templates/paad-typed/template.ts', 'src/config/system-templates/registry.ts', 'src/contracts/index.ts', 'src/contracts/oversight-tool-policy.ts', 'src/schemas/saivage-config.ts'];
 const TOOL_RELATION_PATHS = [...SHIPPED_TOOL_PATHS, 'src/contracts/result-envelope.ts', 'src/schemas/index.ts', 'src/schemas/quality-operation-config.ts', 'src/tools/mcp-provider.ts', 'src/tools/quality-provider.ts', 'src/tools/tool-invocation-outbound.ts', 'web/src/utils/tool-presenters/presenters.ts'].sort();
 const EXPECTED_CATALOG = {
   'constant.analyst-orientation-max-bytes': ['constants', ['src/application/read-models/analyst-orientation.ts']],
@@ -877,6 +878,19 @@ describe('documentation value contracts', () => {
         expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
       });
     }
+    for (const [before, after] of [
+      ["from '../classic-shared.js'", "from '../detached-factory.js'"],
+      ['createClassicConfig(cardTypes,', 'createClassicConfig({ ...cardTypes },'],
+      ['resolveWorkspaceUrl: true', 'resolveWorkspaceUrl: true, projectReviewerOnDemand: true'],
+      ['deepFreeze({', 'Object.freeze({'],
+      ['...base,', '...structuredClone(base),'],
+      ["new URL('./prompts/', import.meta.url)", "new URL('../classic/prompts/', import.meta.url)"],
+    ]) withProject(root => {
+      replaceChecked(root, LEAN_SOURCE, before, after);
+      expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
+        type: 'value-contract-source', claim: 'tools.shipped-role-inventories',
+      }));
+    });
     const extended = `createClassicConfig(cardTypes, {
   resolveWorkspaceUrl: true,
   projectReviewerOnDemand: true,
@@ -901,6 +915,21 @@ describe('documentation value contracts', () => {
     withProject((root) => {
       replaceChecked(root, 'src/config/system-templates/registry.ts', "from './classic/template.js'", "from './classic-shared.js'");
       expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
+    });
+  });
+
+  it.each([
+    ["if (name === 'manager')", "if (name === 'manager' || name === 'planner')"],
+    ["'edit_card', 'cancel_card'", "'cancel_card', 'edit_card'"],
+    ['analyst: base.agents.analyst!,\n    oversight: base.agents.oversight!,',
+      'oversight: base.agents.oversight!,\n    analyst: base.agents.analyst!,'],
+  ])('rejects unauthorized Lean inventory changes at %s', (before, after) => {
+    withProject(root => {
+      replaceChecked(root, LEAN_SOURCE, before, after);
+      expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
+        type: 'value-contract-source', claim: 'tools.shipped-role-inventories',
+        message: expect.stringContaining('Shipped lean role/tool inventory delta differs'),
+      }));
     });
   });
 

@@ -10,6 +10,7 @@ import { CLASSIC_TYPED_TEMPLATE } from './classic-typed/template.js';
 import { PAAD_TYPED_TEMPLATE } from './paad-typed/template.js';
 import { NEWLOOP_TEMPLATE } from './newloop/template.js';
 import { NEWLOOP2_TEMPLATE } from './newloop2/template.js';
+import { LEAN_TEMPLATE } from './lean/template.js';
 import { CLASSIC_GIT_TEMPLATE, type GitProvisioning } from './classic-git/template.js';
 
 export interface SystemTemplateDefinition {
@@ -40,6 +41,7 @@ export const SYSTEM_TEMPLATES: readonly RegisteredSystemTemplate[] = Object.free
   CLASSIC_GIT_TEMPLATE,
   NEWLOOP_TEMPLATE,
   NEWLOOP2_TEMPLATE,
+  LEAN_TEMPLATE,
 ]);
 
 export const DEFAULT_SYSTEM_TEMPLATE = 'classic-typed' satisfies SystemTemplateName;
@@ -57,7 +59,7 @@ export function validateSystemTemplates(templates: readonly RegisteredSystemTemp
 validateSystemTemplates(SYSTEM_TEMPLATES);
 
 export function resolveSystemTemplate(
-  name: 'classic' | 'classic-typed' | 'paad-typed' | 'newloop' | 'newloop2',
+  name: 'classic' | 'classic-typed' | 'paad-typed' | 'newloop' | 'newloop2' | 'lean',
 ): SystemTemplateDefinition;
 export function resolveSystemTemplate(name: string): RegisteredSystemTemplate;
 export function resolveSystemTemplate(name: string): RegisteredSystemTemplate {

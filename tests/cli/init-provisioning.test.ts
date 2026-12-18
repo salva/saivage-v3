@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -8,6 +8,11 @@ import { parse, stringify } from 'yaml';
 import { materializeSystemTemplate, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { createResolvedConfigAuthority } from '../../src/config/resolved-config-authority.js';
 import { readCard } from '../../src/persistence/card-files.js';
+import { readCurrentAuthoredRecord } from '../../src/persistence/authored-record-files.js';
+import { readConversationCatalog } from '../../src/persistence/conversation-file.js';
+import { cardConversationVersionIndexFile, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
+import { cardAgentSessionId, globalAgentSessionId } from '../../src/schemas/index.js';
+import { SAIVAGE_VERSION } from '../../src/version.js';
 import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 
 const cli = resolve('src/cli.ts');
@@ -30,6 +35,41 @@ function promptFiles(root:string):string[] {
 }
 
 describe('init provisioning before-effects admission', () => {
+  it('bootstraps Lean from the installed closure and refuses a missing unvisited design session', () => {
+    const root = mkdtempSync(join(tmpdir(), 'init-lean-'));
+    expect(init(root, ['--profile', 'lean']).status).toBe(0);
+    const template = resolveSystemTemplate('lean');
+    const path = join(root, '.saivage/saivage.yaml');
+    expect(parse(readFileSync(path, 'utf8'))).toEqual(template.config);
+    expect(JSON.parse(readFileSync(join(root, '.saivage/config/template.json'), 'utf8')))
+      .toEqual({ template: 'lean', saivage_version: SAIVAGE_VERSION });
+    const effective = createResolvedConfigAuthority({ path, projectRoot: root, interpolationEnvironment: {} }).loadEffective();
+    const observed = new Set<string>();
+    const workflows = compileProjectWorkflows(effective.config, {
+      projectRoot: root, artifactObserver: artifact => observed.add(artifact.path),
+    });
+    const installed = join(root, '.saivage/config/prompts');
+    expect([...observed].sort()).toEqual(promptFiles(installed));
+    for (const file of observed)
+      expect(readFileSync(file, 'utf8')).toBe(readFileSync(join(template.promptRoot, file.slice(installed.length)), 'utf8'));
+    const project = readCard(root, 'project')!;
+    expect(project).toMatchObject({ id: 'project', type: 'project', lifecycle: { status: 'backlog' } });
+    const { name, format, schema, bootstrap, declared } = workflows.cardTypes.get('project')!.bootstrapRecord;
+    const brief = readCurrentAuthoredRecord(root, project, { filename: name, format, schema, bootstrap, declared });
+    expect(brief?.accepted?.content).toMatch(/\S/);
+    const sessions = [globalAgentSessionId('analyst'), ...['planner', 'design-reviewer', 'manager', 'reviewer']
+      .map(agent => cardAgentSessionId(agent, 'project'))];
+    for (const sessionId of sessions)
+      expect(readConversationCatalog(root, sessionId)).toMatchObject({ sessionId, versions: [] });
+    expect(existsSync(globalAgentConversationVersionIndexFile(root, 'oversight'))).toBe(false);
+    expect(existsSync(cardConversationVersionIndexFile(root, 'project', 'executor'))).toBe(false);
+    const required = cardConversationVersionIndexFile(root, 'project', 'design-reviewer');
+    unlinkSync(required);
+    const refused = init(root);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("Required conversation index for current configured session 'agent:design-reviewer:project' is missing");
+    expect(existsSync(required)).toBe(false);
+  });
   it('materializes and bootstraps the complete typed default through no-profile public init',()=>{
     const root=mkdtempSync(join(tmpdir(),'init-default-'));
     const result=init(root);
@@ -121,13 +161,13 @@ describe('init provisioning before-effects admission', () => {
     for (const path of ['project.json', 'cards', 'agents'])
       expect(existsSync(join(directory, path))).toBe(false);
   });
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2'])('preserves existing %s selection without default reselection and refuses explicit profile conflicts', (profile) => {
+  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2', 'lean'])('preserves existing %s selection without default reselection and refuses explicit profile conflicts', (profile) => {
     const root = mkdtempSync(join(tmpdir(), 'init-profile-'));
     expect(init(root, ['--profile', profile]).status).toBe(0);
     const configPath = join(root, '.saivage/saivage.yaml');
     const config = parse(readFileSync(configPath, 'utf8'));
     expect(config.models.routes.planner).toEqual(freshPlanner);
-    if (profile === 'classic-typed') {
+    if (profile === 'classic-typed' || profile === 'lean') {
       delete config.agents.reviewer.project_descendant_delivery;
       config.models.routes.planner.candidates = ['operator-planner'];
       writeFileSync(configPath, stringify(config));
@@ -157,11 +197,11 @@ describe('init provisioning before-effects admission', () => {
     expect(paths.map(path => readFileSync(path))).toEqual(before);
   });
 
-  it.each([undefined,'classic'] as const)('compiles selected %s overrides before materializing any configuration or bundle prompts', (profile) => {
+  it.each([undefined,'classic','lean'] as const)('compiles selected %s overrides before materializing any configuration or bundle prompts', (profile) => {
     const root = mkdtempSync(join(tmpdir(), 'init-invalid-prompt-'));
     const prompts = join(root, '.saivage/config/prompts/process/_shared');
     mkdirSync(prompts, { recursive: true });
-    const path=join(prompts, profile==='classic'?'plan.md':'specialized-plan.md');
+    const path=join(prompts, profile === 'lean' ? 'manage.md' : profile==='classic'?'plan.md':'specialized-plan.md');
     writeFileSync(path, '');
     const result = init(root,profile?['--profile',profile]:[]);
     expect(result.status).toBe(1);
@@ -174,12 +214,12 @@ describe('init provisioning before-effects admission', () => {
     expect(promptFiles(join(root,'.saivage/config/prompts'))).toEqual([path]);
   });
 
-  it('rejects native provisioning for fresh newloop before materialization', () => {
-    const root = mkdtempSync(join(tmpdir(), 'init-newloop-off-'));
-    const result = init(root, ['--profile', 'newloop', ...values]);
+  it.each(['newloop', 'lean'])('rejects native provisioning for fresh %s before materialization', profile => {
+    const root = mkdtempSync(join(tmpdir(), `init-${profile}-off-`));
+    const result = init(root, ['--profile', profile, ...values]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Native provisioning options cannot select an OFF profile');
-    for (const path of ['saivage.yaml', 'config/template.json', 'cards']) expect(existsSync(join(root,'.saivage',path))).toBe(false);
+    for (const path of ['saivage.yaml', 'config/template.json', 'config/prompts', 'cards']) expect(existsSync(join(root,'.saivage',path))).toBe(false);
   });
 
   it('does not invent fresh native defaults or reinterpret flags as OFF configuration', () => {

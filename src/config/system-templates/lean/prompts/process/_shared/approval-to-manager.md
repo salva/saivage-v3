@@ -1,0 +1,1 @@
+The assessment was accepted, but pending notifications prevented completion. This isn't rejection or DONE. Evaluate delivered context and current applicability, route any changes and finish affected work. Require fresh final review even if nothing substantive changed.

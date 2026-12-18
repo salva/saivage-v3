@@ -289,7 +289,7 @@ No degraded UI, repair button or attic browser is provided. Strict startup failu
 
 Current card/record freshness uses exact `head_id` plus mutable revision, not numeric revision equality or old authored reviewer text. Historical selections have no current identity. Conversation incremental/sync baselines use exact segment UUID and version; rollback or re-created ordinal forces replace/refetch rather than mixing retained cursors/messages or suppressing lower-version invalidation.
 
-Synthetic `runtime:repair` FAILED v1 is shown through ordinary canonical card and Files projections, including loss `status.md` and bootstrap placeholder requirements. No previous completion/verdict is implied. FAILED rejects direct activation while FAILED, **not** an operator-only repair hold: later explicit healthy-ancestor Run can let its active Planner reopen to CHANGED and execute unchanged placeholders. Guidance to replace requirements first is not enforced. Former physical children are unlinked/ignored, not recovered or listed through an attic inventory.
+Synthetic `runtime:repair` FAILED v1 is shown through ordinary canonical card and Files projections, including loss `status.md` and bootstrap placeholder requirements. No previous completion/verdict is implied. FAILED rejects direct activation while FAILED, **not** an operator-only repair hold: later explicit healthy-ancestor Run can let its active parent agent (Manager in `lean`, otherwise Planner in bundled workflows) reopen to CHANGED and execute unchanged placeholders. Guidance to replace requirements first is not enforced. Former physical children are unlinked/ignored, not recovered or listed through an attic inventory.
 
 ## Runtime observation and the global strip
 

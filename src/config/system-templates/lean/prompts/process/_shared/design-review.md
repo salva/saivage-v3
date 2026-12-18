@@ -1,0 +1,1 @@
+Decide whether this exact accepted plan is fit to guide delivery under the current accepted brief. Return `revise` with verified material findings for Planner correction; choose `approved` only when none remain. An approval limited to investigation cannot authorize implementing the solution it may suggest.

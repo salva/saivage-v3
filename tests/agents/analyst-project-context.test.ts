@@ -1,5 +1,6 @@
 import { searchOffers } from '../helpers/workspace-offers.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { imageEstimatedTokens, usableInputTokens } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createObservedCollections } from '../../src/retrieval/index.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -79,7 +80,7 @@ function buildSession(
 
 describe('Analyst project context', () => {
   it.each([
-    ...['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2'].map(profile => ({ profile, restartAvailable: false })),
+    ...['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'].map(profile => ({ profile, restartAvailable: false })),
     { profile: 'classic', restartAvailable: true },
   ])('prepares the selected $profile global role again with restartAvailable=$restartAvailable', async ({ profile, restartAvailable }) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-selected-composition-'));
@@ -125,6 +126,11 @@ describe('Analyst project context', () => {
     const skillName = 'analyst-runtime-recovery';
     const procedure = readFileSync(new URL('../../docs/runbook/analyst-recovery.md', import.meta.url), 'utf8');
     const captureCompaction = profile === 'classic' && !restartAvailable;
+    const lean = profile === 'lean';
+    const imageTokens = lean ? imageEstimatedTokens({
+      id: '00000000-0000-4000-8000-000000000001', mime_type: 'image/png',
+      width: 1280, height: 720, byte_length: 65_536, sha256: '0'.repeat(64),
+    }) : 0;
     const provider = scriptedAdmissionProvider(async (input) => {
       calls++;
       const expectedRole = prompts.render({ kind: 'global-agent' }, workflows.analyst.name, {
@@ -132,6 +138,11 @@ describe('Analyst project context', () => {
       }).text;
       expect(input.systemPrompt).toBe(expectedRole);
       expect(input.tools).toEqual(surfaceToolDefinitions(surface));
+      if (lean) {
+        expect(input.tools.some(tool => tool.function.name === 'view_image')).toBe(true);
+        expect(input.preparedCompaction!.triggerMessageThreshold).toBeGreaterThan(imageTokens);
+        expect(input.preparedCompaction!.canonicalMessageHardCeiling).toBeGreaterThan(imageTokens);
+      }
       const offers = searchOffers('global', input.tools, input.providerConversation.messages);
       if (calls === 1) initialSearch = structuredClone(offers);
       else expect(offers).toEqual(initialSearch);
@@ -160,6 +171,7 @@ describe('Analyst project context', () => {
           JSON.stringify(
             {
               profile, restartAvailable, agentName: input.agentName,
+              ...(lean && { capacity: input.preparedCompaction, imageTokens }),
               sessionId: input.sessionId,
               systemPrompt: input.systemPrompt,
               tools: input.tools,
@@ -203,15 +215,15 @@ describe('Analyst project context', () => {
       cardTypeVocabulary,
       sessionId: 'agent:analyst:global',
       agentName: workflows.analyst.name,
-      modelParams: { temperature: 0, maxTokens: 1000 },
-      capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true },
+      modelParams: lean ? workflows.analyst.model : { temperature: 0, maxTokens: 1000 },
+      capabilityRequest: { requiresTools: true, requiresExclusiveToolChoice: true, ...(lean && { requiresImages: true }) },
       candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
-      routeUsableInputTokens: 80_000,
+      routeUsableInputTokens: lean ? usableInputTokens(100_000, workflows.analyst.model.maxTokens, config.compaction.context_utilization_fraction) : 80_000,
       promptTemplates: prompts,
       restartCapability,
       provider,
       conversations: { projectRoot },
-      compactionPolicy: captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : testCompactionPolicy,
+      compactionPolicy: lean ? config.compaction : captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : testCompactionPolicy,
       compactor: captureCompaction ? {
         shouldCompact: () => calls === 2 && compactions === 0,
         compact: async (input) => {

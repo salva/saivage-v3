@@ -393,15 +393,21 @@ describe('named-agent inventories and composition', () => {
       const workflows = compileProjectWorkflows(config as never, {
         defaultPromptRoot: template.promptRoot,
       });
+      const lean = template.name === 'lean';
       expect([...workflows.agents.keys()]).toEqual([
         'analyst',
         'oversight',
         'planner',
+        ...(lean ? ['design-reviewer', 'manager'] : []),
         'reviewer',
         'executor',
       ]);
-      for (const [name, originalTools] of Object.entries(expected)) {
-        const tools = template.name === 'classic-typed' && name !== 'analyst' && name !== 'oversight'
+      const inventory = lean ? {
+        ...expected, manager: expected.planner, 'design-reviewer': expected.reviewer,
+        planner: expected.planner.filter(tool => !['create_card', 'edit_card', 'cancel_card', 'activate_card', 'reopen_card'].includes(tool)),
+      } : expected;
+      for (const [name, originalTools] of Object.entries(inventory)) {
+        const tools = (template.name === 'classic-typed' || lean) && name !== 'analyst' && name !== 'oversight'
           ? withWorkspaceResolver(originalTools)
           : template.name !== 'classic-git' ? originalTools : name === 'analyst'
           ? originalTools.filter(tool => !['run_command','wait_process','kill_process','mcp_tool_call','mcp_server_control','mcp_tools'].includes(tool))

@@ -19,8 +19,10 @@ import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 import { collectTemplatePromptClosure } from '../../scripts/copy-system-template-prompts.js';
 
 describe('system template registry',()=>{
+  const classicFamily = SYSTEM_TEMPLATES.filter(({ name }) =>
+    ['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'].includes(name));
   it('registers the profiles with isolated module-relative prompt roots',()=>{
-    expect(SYSTEM_TEMPLATES.map((template)=>template.name)).toEqual(['classic','classic-typed','paad-typed','classic-git','newloop','newloop2']);
+    expect(SYSTEM_TEMPLATES.map((template)=>template.name)).toEqual(['classic','classic-typed','paad-typed','classic-git','newloop','newloop2','lean']);
     expect(new Set(SYSTEM_TEMPLATES.map(template=>template.promptRoot)).size).toBe(SYSTEM_TEMPLATES.length);
     expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
     for(const template of SYSTEM_TEMPLATES){
@@ -85,26 +87,39 @@ describe('system template registry',()=>{
       oversight: { ...sol, model: 'gpt-5.6' },
       planner: { provider: 'planning', account: 'selected', model: 'gpt-6.3-astra' },
     };
-    expect(bound.agentBindings.size).toBe(5);
+    if (template.name === 'lean') {
+      expect(Object.keys(config.models.routes)).toHaveLength(5);
+      expect(config.agents.manager!.model_route).toBe('planner');
+      expect(config.agents['design-reviewer']!.model_route).toBe('reviewer');
+      Object.assign(expected, { manager: expected.planner, 'design-reviewer': expected.reviewer });
+    }
+    expect(bound.agentBindings.size).toBe(Object.keys(expected).length);
     for (const [name, candidate] of Object.entries(expected)) {
       const binding = bound.agentBindings.get(name)!;
       expect(binding.contract.model.orderedModelIds).toEqual([candidate.model]);
       expect(binding.candidateChain).toEqual([candidate]);
       expect(binding.routeUsableInputTokens).toBeGreaterThan(0);
+      expect(binding.capabilityRequest.requiresImages).toBe(binding.contract.tools.some(tool => tool.name === 'view_image'));
+      if (template.name === 'lean') expect(config.agents[name]!.skills).toBe(binding.contract.tools.some(tool => tool.name === 'skill'));
     }
     expect(bound.agentBindings.get('planner')!.capabilityRequest).toEqual({
       requiresTools: true, requiresExclusiveToolChoice: true, requiresImages: false,
     });
     for (const type of ['project', 'goal']) {
       const states = bound.cardTypes.get(type)!.states;
-      const checkNode = (id: string, role: 'planner' | 'reviewer') => {
+      const checkNode = (id: string, role: string) => {
         const node = states.get(`node:${id}`)!;
         if (node.kind !== 'node') throw new Error(`Expected ${type}/${id} node`);
         const { agent } = agentExecution(node);
         expect(agent.name).toBe(role);
         expect(bound.agentBindings.get(agent.name)!.contract).toBe(agent);
       };
-      if (template.name === 'newloop2') {
+      if (template.name === 'lean') {
+        checkNode('plan', 'planner');
+        checkNode('design-review', 'design-reviewer');
+        checkNode('manage', 'manager');
+        checkNode('review', 'reviewer');
+      } else if (template.name === 'newloop2') {
         for (const id of ['frame-plan', 'resume-assess', 'deliver']) checkNode(id, 'planner');
         if (type === 'project') checkNode('objective-assessment', 'planner');
         for (const id of ['alignment', 'integrated-acceptance', 'debt-assessment']) checkNode(id, 'reviewer');
@@ -116,7 +131,7 @@ describe('system template registry',()=>{
     }
   });
 
-  it.each(SYSTEM_TEMPLATES.filter(template=>template.name!=='newloop2'))('compiles the scoped status/review starters and existing authorship authority in $name',template=>{
+  it.each(classicFamily)('compiles the scoped status/review starters and existing authorship authority in $name',template=>{
     const workflows=compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)),{defaultPromptRoot:template.promptRoot});
     const typed=template.name==='classic-typed'||template.name==='paad-typed'||template.name==='newloop';
     const statusNodes:Record<string,string[]>={
@@ -172,7 +187,7 @@ describe('system template registry',()=>{
   });
 
   it('fails unknown names with the exact listing and profile field path',()=>{
-    expect(()=>resolveSystemTemplate('nope')).toThrow("Unknown template 'nope'. Available templates: classic, classic-typed, paad-typed, classic-git, newloop, newloop2.");
+    expect(()=>resolveSystemTemplate('nope')).toThrow("Unknown template 'nope'. Available templates: classic, classic-typed, paad-typed, classic-git, newloop, newloop2, lean.");
     try { resolveSystemTemplate('Standard'); } catch (error) {
       expect((error as Error & { fieldPath?: string }).fieldPath).toBe('profile');
     }
@@ -199,7 +214,7 @@ describe('system template registry',()=>{
     const classic=resolveSystemTemplate('classic');
     const typed=resolveSystemTemplate('classic-typed');
     expect(typed.config.card_types).not.toEqual(classic.config.card_types);
-    for (const template of SYSTEM_TEMPLATES.filter(template=>template.name!=='newloop2')) {
+    for (const template of classicFamily) {
        const workflow=compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)),{defaultPromptRoot:template.promptRoot}).cardTypes.get('project')!;
       const node=workflow.states.get('node:assess-completion')!;
       if(node.kind!=='node')throw new Error('Missing project assessment');
@@ -235,10 +250,11 @@ describe('system template registry',()=>{
       const selected=Object.entries(templateConfig(template).agents)
         .filter(([,agent])=>agent.capabilities.grants.some(grant=>grant.tools.includes(resolver)))
         .map(([role])=>role);
-      expect(selected.sort()).toEqual(template===typed?[...roles].sort():[]);
+      expect(selected.sort()).toEqual(template.name === 'lean'
+        ? [...roles, 'manager', 'design-reviewer'].sort() : template === typed ? [...roles].sort() : []);
       expect(Object.entries(templateConfig(template).agents)
         .filter(([, agent]) => agent.project_descendant_delivery !== undefined)
-        .map(([name]) => name)).toEqual(template === typed ? ['reviewer'] : []);
+        .map(([name]) => name)).toEqual(template === typed || template.name === 'lean' ? ['reviewer'] : []);
     }
   });
 
@@ -275,7 +291,7 @@ describe('system template registry',()=>{
       const selectsField = [...workflows.cardTypes.values()].some(workflow =>
         [...workflow.states.values()].some(node => node.kind === 'node' && node.recordPrompts.some(input =>
           input.artifact.compiled.tokens.some(token => token.kind === 'placeholder' && token.key === 'recordDataOrWrite'))));
-      expect(selectsField).toBe(templateName === 'classic-typed');
+      expect(selectsField).toBe(templateName === 'classic-typed' || templateName === 'lean');
       const rendered=createPromptTemplateRegistry(workflows).render({kind:'workflow-agent',cardType:'code'},'executor',{contractDescription:'UNIQUE-OUTCOME-CONTRACT'}).text;
       expect(rendered.split('UNIQUE-OUTCOME-CONTRACT')).toHaveLength(2);
       expect(observed.some((path)=>path.endsWith('/agents/_shared/executor.md'))).toBe(true);

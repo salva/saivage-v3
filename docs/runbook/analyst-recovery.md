@@ -43,7 +43,8 @@ does not establish worker quota or route health.
   `entry_refused` may follow effects and retains its entry summary; do not describe
   every refusal as effect-free.
 - For a failed child, respect immediate-parent ownership and current lifecycle.
-  Its Planner may reopen a DONE/FAILED direct child and then activate it;
+  Its authorized parent agent (Manager in `lean`, otherwise Planner in bundled
+  workflows) may reopen a DONE/FAILED direct child and then activate it;
   actionable BLOCKED can be activated without reopening. Analyst dormant-card
   intervention requires selected grants and stopped/settled-paused admission.
   Run activates root, not an old leaf automatically. Do not manually reconstruct

@@ -188,8 +188,8 @@ describe('source-derived named-agent tool inventory', () => {
 
   it('observes executable catalog changes', () => {
     withFixture([...AGENT_SOURCES, DOC], (root) => {
-      replaceChecked(root, AGENTS, "'activate_card'", "'fixture_tool'");
-      expect(verifyAgentToolDocs({ projectRoot: root }).expected.get('planner')).toContain(
+      replaceChecked(root, AGENTS, "'apply_patch'", "'fixture_tool'");
+      expect(verifyAgentToolDocs({ projectRoot: root }).expected.get('analyst')).toContain(
         'fixture_tool',
       );
     });

@@ -46,10 +46,10 @@ features:
 
 ## What to expect
 
-Planners delegate and sequence child work; Executors implement, investigate and
-test. Configured review can send findings back for correction. The root Planner
-assesses the owner's objective and remaining authorized work before completion,
-without requiring you to approve each transition. See the
+The Planner (Manager in `lean`) delegates and sequences child work. Executors
+implement, investigate and test. Configured review can return findings for
+correction. Who decides completion depends on the [fresh profile](guides/configuration.md#choose-a-fresh-profile);
+you need not approve each transition. See the
 [work and review loop](overview.md#execution-and-review).
 
 The aim is useful coherent delivery against the objective, not activity volume;

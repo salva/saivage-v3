@@ -81,7 +81,7 @@ for (const name of ['checkout-ordinary', 'checkout café']) {
       const distRoot = join(fixture, 'dist');
       expect(existsSync(distRoot)).toBe(false);
       const success = runChild(`packaging (${name}) direct invocation`, fixture, process.execPath, args);
-      expect(SYSTEM_TEMPLATES.map((template) => template.name)).toEqual(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2']);
+      expect(SYSTEM_TEMPLATES.map((template) => template.name)).toEqual(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean']);
       const summaries = [];
       for (const template of SYSTEM_TEMPLATES) {
         const sourceRoot = join(fixture, 'src/config/system-templates', template.name, 'prompts');
@@ -124,7 +124,7 @@ for (const name of ['checkout-ordinary', 'checkout café #?%20%']) {
       const source = readFileSync(shared, 'utf8');
       writeFileSync(shared, source.replace("'edit_card'", "'skill'"));
       const inventoryFailure = runChild(`docs (${name}) inventory mutation`, fixture, process.execPath, [script], 1);
-      expect(inventoryFailure.stderr + inventoryFailure.stdout).toContain('planner');
+      expect(inventoryFailure.stderr + inventoryFailure.stdout).toContain('Shipped lean role/tool inventory delta differs');
       writeFileSync(shared, source);
       const missingRoute = 'GET /api/portability-fixture-missing';
       appendFileSync(join(fixture, 'docs/spec/operator-ui-contracts.md'), `\nFixture public route: \`${missingRoute}\`.\n`);

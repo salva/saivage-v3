@@ -1,0 +1,1 @@
+Establish required behavior against the specification or reference, including boundaries, ordering and failures. For authorized changes fix the owning cause, simplify where useful and cover the regression and affected integrations. Identify actual changes or evidence that existing behavior suffices.

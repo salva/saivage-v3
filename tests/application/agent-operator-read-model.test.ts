@@ -31,6 +31,10 @@ import { RESPONSES_A } from '../helpers/responses-producer-fixture.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { compilePromptTemplate, createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
 import { describeNodeResultContract } from '../../src/runtime/runtime-api.js';
+import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
+import { publishTestProjectRuntime } from '../helpers/initial-project-fixture.js';
 import { formatVocabularySnippet } from '../../src/tools/prompt-api.js';
 import { globalAgentConversationsRoot, globalAgentConversationVersionIndexFile } from '../../src/persistence/layout.js';
 
@@ -42,6 +46,33 @@ afterEach(() => {
 });
 
 describe('AgentOperatorReadModelService granular resources', () => {
+  it('lists four separate Lean project histories and renders only each owner’s loaded node', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lean-operator-'));
+    roots.push(root);
+    const template = resolveSystemTemplate('lean');
+    const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(template.config), {
+      projectRoot: root, defaultPromptRoot: template.promptRoot,
+    });
+    publishTestProjectRuntime(root, workflows);
+    const service = new AgentOperatorReadModelService(root, workflows, () => new Map());
+    const prompts = createPromptTemplateRegistry(workflows);
+    const workflow = workflows.cardTypes.get('project')!;
+    const owners = { planner: 'plan', 'design-reviewer': 'design-review', manager: 'manage', reviewer: 'review' };
+    const ids = Object.entries(owners).map(([agent, node_id]) => {
+      const session_id = cardAgentSessionId(agent, 'project');
+      publishMarker(root, session_id);
+      const contractDescription = describeNodeResultContract(workflow, `node:${node_id}`);
+      expect(service.getCurrentInstructions(session_id)).toEqual({
+        session_id, basis: 'server_loaded_configuration',
+        scope: { kind: 'card', card_id: 'project', card_type: 'project', ownership: 'active' },
+        bindings: [{ kind: 'workflow_node', node_id, instructions: prompts.render(
+          { kind: 'workflow-agent', cardType: 'project' }, agent, { contractDescription },
+        ).text }],
+      });
+      return session_id;
+    });
+    expect(service.listCardSessions('project').sessions.map(({ id }) => id).sort()).toEqual(ids.sort());
+  });
   it('renders real bundled Executor and Reviewer compositions for every matching node in declaration order', () => {
     const root = createRoot(); const cards = new CardService(root);
     const child = cards.create({ type: 'code', parent: 'project', title: 'Loaded composition', bootstrap_content: 'Non-secret fixture', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} });

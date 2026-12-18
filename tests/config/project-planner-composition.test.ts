@@ -1,5 +1,7 @@
 import { searchOffers } from '../helpers/workspace-offers.js';
 import type { ProviderTurnCompletion, ToolDefinition } from '../../src/contracts/index.js';
+import { imageEstimatedTokens } from '../../src/contracts/index.js';
+import { prepareCompaction } from '../../src/runtime/actors/compaction/compactor.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { decodeTransition, isTransitionRow, transitionText } from '../helpers/transition-presentation.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
@@ -345,18 +347,28 @@ describe('shipped project Planner semantic composition', () => {
     }
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2'])(
-    'captures complete static rendered %s project/goal bindings through the selected compiler and binder',
+  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'])(
+    'captures static rendered %s bindings through the selected compiler and binder',
     (profile) => {
       const template = resolveSystemTemplate(profile);
       const projectRoot = mkdtempSync(join(tmpdir(), `saivage-${profile}-static-bindings-`));
       roots.push(projectRoot);
       const selectedPaths = new Set<string>();
       const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
+      if (profile === 'lean') {
+        config.providers = structuredClone(TEST_SAIVAGE_CONFIG.providers);
+        config.providers.test!.models = ['gpt-6.3-astra', 'gpt-5.6', 'gpt-6.2-sol'];
+        config.providers.test!.capabilities = {
+          ...config.providers.test!.capabilities, transportProtocol: 'openai-responses', imageInput: true,
+        };
+      }
       const workflows = compileProjectWorkflows(config, {
         projectRoot, defaultPromptRoot: template.promptRoot,
         artifactObserver: ({ path }) => selectedPaths.add(resolve(path)),
       });
+      const providers = profile === 'lean' ? new ProviderRegistry(config) : undefined;
+      const bound = providers && bindRuntimeWorkflows(workflows, new ModelRouter(providers), providers,
+        config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
       const registry = createPromptTemplateRegistry(workflows);
       const override = readFileSync(join(template.promptRoot, 'fragments', '_shared', 'operator-policy-overrides.md'), 'utf8').trim();
       expect(override).toContain('lifecycle admission or authentication');
@@ -367,11 +379,14 @@ describe('shipped project Planner semantic composition', () => {
       }));
       for (const { role } of globals) expect(role).toContain(override);
       const owningRoles = new Set<string>();
+      const expectedRoles = profile === 'lean'
+        ? ['design-reviewer', 'executor', 'manager', 'planner', 'reviewer']
+        : ['executor', 'planner', 'reviewer'];
       for (const [cardType, workflow] of workflows.cardTypes) {
         for (const [stateId, state] of workflow.states) {
           if (state.kind !== 'node' || state.execution.kind !== 'agent') continue;
           const execution = agentExecution(state);
-          if (!['planner', 'executor', 'reviewer'].includes(execution.selectedAgentPrompt.reference)) continue;
+          if (!expectedRoles.includes(execution.selectedAgentPrompt.reference)) continue;
           owningRoles.add(execution.selectedAgentPrompt.reference);
           const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, {
             contractDescription: describeNodeResultContract(workflow, stateId),
@@ -379,8 +394,9 @@ describe('shipped project Planner semantic composition', () => {
           expect(role).toContain(override);
         }
       }
-      expect([...owningRoles].sort()).toEqual(['executor', 'planner', 'reviewer']);
-      const bindings = (['project', 'goal'] as const).map(cardType => {
+      expect([...owningRoles].sort()).toEqual(expectedRoles);
+      const cardTypes = profile === 'lean' ? [...workflows.cardTypes.keys()] : ['project', 'goal'];
+      const bindings = cardTypes.map(cardType => {
         const process = workflows.cardTypes.get(cardType)!;
         const cardId = cardType === 'project' ? 'project' : 'card-a';
         const nodes = [...process.states].flatMap(([stateId, node]) => {
@@ -388,7 +404,7 @@ describe('shipped project Planner semantic composition', () => {
           const execution = agentExecution(node);
           const refs = effectiveCardNodeToolReferences(execution.agent.tools, node.childCreationTypes);
           const surface = new BoundAgentToolSet(refs).bind({
-            scope: 'card', agentName: execution.agent.name, projectRoot, cardId,
+            scope: 'card', agentName: execution.agent.name, projectRoot, cardId, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
             sessionId: `agent:${execution.agent.name}:${cardId}`,
             retrieval: createObservedCollections(projectRoot),
             mcpToolInvocation: unusedMcpToolInvocation,
@@ -403,6 +419,19 @@ describe('shipped project Planner semantic composition', () => {
           const role = registry.render({ kind: 'workflow-agent', cardType }, execution.agent.name, { contractDescription: contract }).text;
           const terminalTool = nodeResultToolDefinition(process, stateId);
           const tools = [...surfaceToolDefinitions(surface), terminalTool];
+          const binding = bound?.agentBindings.get(execution.agent.name);
+          const capacity = binding && prepareCompaction(config.compaction, role, tools,
+            binding.routeUsableInputTokens, binding.contract.model.maxTokens);
+          // Reserve one synthetic screenshot on image-capable selections, not a provider estimate.
+          const imageTokens = binding?.capabilityRequest.requiresImages ? imageEstimatedTokens({
+            id: '00000000-0000-4000-8000-000000000001', mime_type: 'image/png',
+            width: 1280, height: 720, byte_length: 65_536, sha256: '0'.repeat(64),
+          }) : 0;
+          if (profile === 'lean') {
+            expect(binding!.capabilityRequest.requiresImages).toBe(tools.some(tool => tool.function.name === 'view_image'));
+            expect(capacity!.triggerMessageThreshold).toBeGreaterThan(imageTokens);
+            expect(capacity!.canonicalMessageHardCeiling).toBeGreaterThan(imageTokens);
+          }
           expectPlannerMutationSchemas(node, tools);
           expect(role.split(contract)).toHaveLength(2);
           if (execution.selectedAgentPrompt.reference === 'planner') {
@@ -411,6 +440,7 @@ describe('shipped project Planner semantic composition', () => {
           expect(tools.at(-1)!.function.name).toBe('emit_result');
           return [{
             stateId, agent: execution.agent.name, role, contract,
+            ...(capacity && { capacity, imageTokens }),
             node: requirePrompt(process, execution.prompt.promptId),
             correction: requirePrompt(process, execution.correctionPrompt.promptId),
             tools, compiledToolContracts: [
@@ -422,7 +452,10 @@ describe('shipped project Planner semantic composition', () => {
             childCreationTypes: [...node.childCreationTypes], childActivationTypes: [...node.childActivationTypes],
           }];
         });
-        expect(nodes.filter(node => node.agent === 'planner').length).toBeGreaterThan(0);
+        if (profile === 'lean') {
+          expect(nodes.map(node => node.agent)).toEqual(cardType === 'project' || cardType === 'goal'
+            ? ['planner', 'design-reviewer', 'manager', 'reviewer'] : ['executor']);
+        } else expect(nodes.filter(node => node.agent === 'planner').length).toBeGreaterThan(0);
         if (profile === 'classic-typed') {
           const third = cardType === 'project' ? 'assess-completion' : 'handle-notifications';
           const plannerNodes = nodes.filter(node => node.agent === 'planner');
@@ -458,7 +491,7 @@ describe('shipped project Planner semantic composition', () => {
       const evidence = env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
       if (evidence) {
         mkdirSync(evidence, { recursive: true });
-        writeFileSync(join(evidence, `static-${profile}-project-goal.json`), JSON.stringify({
+        writeFileSync(join(evidence, profile === 'lean' ? 'static-lean-all-cards.json' : `static-${profile}-project-goal.json`), JSON.stringify({
            kind: 'static rendered bindings', profile, selectedPaths: [...selectedPaths].sort(), bindings, globals,
         }, null, 2));
       }

@@ -41,8 +41,9 @@ function runCopySystemTemplatePromptsTest() {
     return { ...template, config: structuredClone(template.config), promptRoot };
   };
   try {
-    assert(SYSTEM_TEMPLATES.map(template => template.name).join(',') === 'classic,classic-typed,paad-typed,classic-git,newloop,newloop2', 'registry order changed');
+    assert(SYSTEM_TEMPLATES.map(template => template.name).join(',') === 'classic,classic-typed,paad-typed,classic-git,newloop,newloop2,lean', 'registry order changed');
     const packaged = copySystemTemplatePrompts({ distRoot: output });
+    assert(packaged.length === SYSTEM_TEMPLATES.length, 'missing packaged profile');
     for (const entry of packaged) {
       const template = resolveSystemTemplate(entry.name);
       assert(Object.isFrozen(collectTemplatePromptClosure({ template, provisioning: entry.name === 'classic-git' ? SYNTHETIC_GIT_PROVISIONING : undefined })), 'closure must be frozen');

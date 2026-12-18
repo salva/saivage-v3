@@ -405,7 +405,8 @@ Analyst controls/confirmation keep their own conversation/tool evidence without
 duplicate direct-control events. **System > Control history** (`/api/control-actions`)
 shows retained settlements from the bounded audited Analyst mutation surface
 and valid historical Planner rows, with recorded actor, target, time, and result.
-Current Planner reopening uses tool results, not a control-action row. Retained
+Current parent reopening (Manager in `lean`, otherwise Planner in bundled
+workflows) uses tool results, not a control-action row. Retained
 `card.reorder_child` audit rows and historical reorder calls, results and card
 versions remain evidence of past activity, not available operations.
 Neither Events nor Control history is a complete ledger. A missing row or HTTP

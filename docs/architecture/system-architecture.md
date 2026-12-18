@@ -416,8 +416,8 @@ candidate construction each sort a copy of the names in code-unit order.
 `compileAgents` carries the optional card-agent `project_descendant_delivery`.
 `compileCardTypeInputs` resolves `CompiledDescendantContext.delivery` once:
 `on_demand` only for `project` with explicit selection, otherwise `inventory`.
-Absent context remains null. Only the extended `classic-typed` configuration
-opts in, for `reviewer` at `project.review`, independently of workspace URL
+Absent context remains null. `classic-typed` and `lean`
+opt in for `reviewer` at `project.review`, independently of workspace URL
 resolution. The shared type map does not select delivery. Effective configuration
 exposes the saved choice; `projectCompiledGraphs` exposes `delivery` only for
 on-demand nodes in the startup graph, not the snapshot or message.
@@ -442,7 +442,7 @@ the override work.
 ### Templates and prompt closure
 
 `config/system-templates/registry.ts` explicitly registers classic, classic-typed,
-paad-typed, classic-git, newloop and newloop2. The five OFF profiles expose complete frozen
+paad-typed, classic-git, newloop, newloop2 and lean. The six OFF profiles expose complete frozen
 configs; classic-git requires its explicit provisioned builder. There is no
 scan/loader/manifest.
 `createClassicConfig` constructs fresh typed declarations then freezes once;
@@ -482,6 +482,23 @@ No cross-profile prompt byte or selected-path equality is required.
 Compiled composition runs through build, not routine alone. These checks qualify
 source/package instructions and legal paths, not model compliance or improved
 quality. Installed adoption remains separate.
+
+`lean/template.ts` builds its own nine types. `createClassicConfig` with
+`resolveWorkspaceUrl: true` supplies the OFF base. `deepFreeze` fixes a complete
+replacement agent map retaining Analyst, Oversight and Executor and defining
+four planning agents. The existing five routes serve seven identities.
+`manager` is both the designated planning recipient and the agent with creation
+and activation grants at `manage`, so it qualifies for Oversight targeting.
+The Planner control binder and `PlannerChildControlPort` use the active parent,
+not the spelling `planner`. No new scheduler or approval store is involved.
+
+The [Lean graph](../spec/system-specification.md#lean-design-and-delivery)
+separates histories by agent and card, not visit. Its four project/goal
+sessions participate in ordinary startup, recovery and work GC. One empty or
+uncompacted session can retain the card's entire work area. Each leaf binds
+only Executor. The compiler selects the [Lean prompt closure](prompts.md#lean-context-selection)
+independently; neither route sharing nor common tool names select another
+profile's prompts.
 
 Newloop2 is a standalone declaration, not frozen typed-config reuse. A local
 project/goal builder supplies explicit framing/alignment/delivery/acceptance/debt
@@ -1325,6 +1342,7 @@ is a saved selection or part of the operator API. See
 
 ### Structure and records
 
+Planner controls here denote the parent function (Manager in `lean`).
 Planner create/edit/cancel/activate/reopen is exact-parent scoped; Analyst
 global maintenance is different. Shared `reopen_card` spelling has different input
 (`card_id` versus `cardId`), readiness, result and propagation. Planner reopening
@@ -1721,7 +1739,8 @@ the exact active check signal, for a card with compiled child-capable designated
 recipient. Another participant cannot borrow that signal. The
 [convergence policy](prompts.md#convergence-within-existing-role-decisions) describes
 profile-specific evidence and advice guidance. A supported concern can prompt
-targeted advice; the Planner decides, and a check can succeed without action.
+targeted advice; the recipient (Manager in Lean, otherwise Planner in bundled
+workflows) decides, and a check can succeed without action.
 This guidance adds no detector or scheduling guarantee. Analyst uses the same
 notification contract under its own audited runtime-cancellation admission,
 never an agent-name-inferred fallback.
@@ -1922,7 +1941,8 @@ now-current reported suffix. Eligible separate discard needs both unusable card
 selections, strict ancestor/type/depth proof and distinct loss consent; record damage
 alone is insufficient. Six exact own roots move wholesale to fresh attic without
 children/inventory; fresh synthetic runtime:repair FAILED1/placeholders/empty indexes
-do not invent old facts. Later healthy-ancestor Run may let Planner reopen it.
+do not invent old facts. Later healthy-ancestor Run may let the authorized parent
+(Manager in Lean) reopen it.
 First failure stops, no compensation; uncertainty is fatal before report/descriptor
 or prompt/lock release. Full [adoption procedures](../runbook/state-adoption.md)
 require stopped exclusion, successful complete preserved backup, report/consent and
@@ -3140,10 +3160,16 @@ See the [status contract](../spec/system-specification.md#online-work-gc-status)
 
 Rows compare alphabetically normalized membership of the registered default
 `classic-typed`, not operational order. The fixed `shipped-role-inventories` claim
-compares ordered inventories in two OFF groups: `classic-typed` adds
+compares ordered inventories in three OFF groups: `classic-typed` adds
 `resolve_workspace_url` after `read` for Planner, Executor and Reviewer;
 `classic`, `newloop`, `newloop2` and `paad-typed` share the unextended inventory.
-The verifier materializes all six registered templates through a freshly emitted,
+`lean` sorts first. Relative to `classic-typed`, it keeps Analyst, Oversight,
+Executor and Reviewer, duplicates the Reviewer inventory for Design Reviewer,
+gives Manager the Planner inventory and removes `create_card`, `edit_card`,
+`cancel_card`, `activate_card` and `reopen_card` from Lean Planner. Thus no
+tool is exclusive to the `planner` identity across bundles. Equal tool names
+do not imply equal resource grants.
+The verifier materializes all seven registered templates through a freshly emitted,
 statically linked observer; it supplies synthetic provisioning to `classic-git`,
 not a real project.
 The provision-required `classic-git` builder derives the classic graph; its
@@ -3182,9 +3208,9 @@ second executable catalog.
 
 <!-- saivage:value-contract:tool-identities:start -->
 ```text
-tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic","newloop","newloop2","paad-typed"]}]}
+tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"design-reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"manager","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["lean"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic","newloop","newloop2","paad-typed"]}]}
 tools.projector-presenter-equality = {"gates":["projectLiveToolInvocation","projectToolInvocation"],"names":["activate_card","apply_patch","cancel_card","checkpoint_source","code_quality_javascript_eslint","code_quality_python_ruff","code_quality_typescript_eslint","create_card","delete_card","diff_card_versions","edit","edit_card","emit_result","get_card","get_card_version","get_status","get_tree","glob","grep","kill_process","list_agent_sessions","list_card_versions","list_cards","list_observed_collections","list_processes_tool","mcp_catalog_refresh","mcp_server_control","mcp_server_register","mcp_server_replace","mcp_server_set_scope","mcp_server_unregister","mcp_servers","mcp_tool_call","mcp_tools","navigate_back","navigate_workspace","pause_runtime","query_observed_collections","queue_notification","read","read_agent_session","read_control_actions","read_record_version","read_runtime_errors","read_runtime_events","reconfigure","reopen_card","resolve_workspace_url","restart_server","resume_runtime","run_command","show_config","skill","start_project","stop_project","view_image","wait_process","webfetch","websearch","write"],"sources":["KNOWN_TOOL_INVOCATION_NAMES","TOOL_PRESENTERS","shipped-role-union-plus-terminal-and-optional-mcp-and-quality"]}
-tools.exclusive-identities = {"analystPresenterOnly":["delete_card","navigate_back","navigate_workspace","pause_runtime","read_control_actions","reconfigure","restart_server","resume_runtime","show_config","start_project","stop_project"],"plannerOnly":["activate_card","edit_card"]}
+tools.exclusive-identities = {"analystPresenterOnly":["delete_card","navigate_back","navigate_workspace","pause_runtime","read_control_actions","reconfigure","restart_server","resume_runtime","show_config","start_project","stop_project"],"plannerOnly":[]}
 ```
 <!-- saivage:value-contract:tool-identities:end -->
 

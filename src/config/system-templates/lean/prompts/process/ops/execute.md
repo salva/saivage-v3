@@ -1,0 +1,1 @@
+Establish exact target, authority, ownership and prerequisites before each operation. Respect required consent, exclusion and preservation boundaries. Distinguish attempted actions from observed effects and verify the resulting state within authority. Report partial effects and unresolved risk without assuming retry or rollback permission.

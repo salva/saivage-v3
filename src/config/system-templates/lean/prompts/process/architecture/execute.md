@@ -1,0 +1,1 @@
+Deliver the assigned architecture work against actual constraints and consumers. Compare alternatives and verify fit across ownership, interfaces, failure modes and integration. Explain tradeoffs and open risks; producing or checking a design isn't an independent approval.

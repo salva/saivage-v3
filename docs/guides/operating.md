@@ -32,9 +32,11 @@ completion of that child. Research that narrows uncertainty and evidenced no-cha
 are legitimate progress. Compare earlier and current gaps before concluding that
 difficult or slow work needs a different approach.
 
-During a Run, Planners coordinate children and corrections; configured review
-assesses evidence; the root Planner checks remaining authorized work before
-completion. The [overview](../overview.md#execution-and-review) explains the loop.
+During a Run, the Planner (Manager in `lean`) coordinates children and corrections.
+The [overview](../overview.md#execution-and-review) explains who decides completion.
+For a Lean project or goal, compare the accepted `plan.md` and `design-review.md`
+with delivery in `status.md` and the verdict in `review.md`. Check the actual
+result: candidate approval or pending notices can return work to the Manager.
 A changed node or returning child can be normal progression, not a request for
 human approval. Missing access or an unresolved owner decision may need you;
 ordinary engineering choices remain with the assigned agents.
@@ -319,7 +321,7 @@ is still active. A queued notification does not dispatch a child. A paused Run
 needs Resume, not another Run.
 
 - **Child with an active parent:** Supply any missing input you own. If the
-  brief is still right, the authorized parent Planner can activate a BLOCKED
+  brief is still right, the authorized parent (Manager in `lean`) can activate a BLOCKED
   child directly with fresh direction. No title or brief edit is needed.
   For an unchanged FAILED or DONE child that needs more work, the parent can
   reopen it to CHANGED once it has no activation owner, then separately

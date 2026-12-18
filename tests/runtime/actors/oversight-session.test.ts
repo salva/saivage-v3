@@ -26,7 +26,7 @@ import {
   testApplicationFatalPort,
 } from '../../helpers/test-application-fatal-port.js';
 import { globalAgentConversationRoot } from '../../../src/persistence/layout.js';
-import { PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
+import { PublicationOutcomeUnknownError, usableInputTokens } from '../../../src/contracts/index.js';
 import { z } from 'zod';
 import {
   defineTool,
@@ -125,13 +125,15 @@ function assertPreparedCheck(root: string): void {
 }
 
 describe('OversightSession owned check settlement', () => {
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2'])(
+  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'])(
     'prepares the selected %s global role again on a later no-action check',
     async (profile) => {
       const root = projectRoot();
       const template = resolveSystemTemplate(profile);
+      const lean = profile === 'lean';
+      const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
       const workflows = compileProjectWorkflows(
-        effectiveSaivageConfigSchema.parse(templateConfig(template)),
+        config,
         { projectRoot: root, defaultPromptRoot: template.promptRoot },
       );
       const prompts = createPromptTemplateRegistry(workflows);
@@ -168,6 +170,10 @@ describe('OversightSession owned check settlement', () => {
           vocabularySnippet: formatVocabularySnippet([...workflows.cardTypes.keys()]),
         }).text;
         expect(input.systemPrompt).toBe(expectedRole);
+        if (lean) {
+          expect(input.preparedCompaction!.triggerMessageThreshold).toBeGreaterThan(0);
+          expect(input.preparedCompaction!.canonicalMessageHardCeiling).toBeGreaterThan(0);
+        }
         expect(input.tools).toEqual(surfaceToolDefinitions(surface));
         expect(input.tools.map((tool) => tool.function.name)).toEqual(
           workflows.oversight.tools.map((tool) => tool.name),
@@ -191,6 +197,7 @@ describe('OversightSession owned check settlement', () => {
             JSON.stringify(
               {
                 agentName: input.agentName,
+                ...(lean && { capacity: input.preparedCompaction }),
                 sessionId: input.sessionId,
                 systemPrompt: input.systemPrompt,
                 tools: input.tools,
@@ -256,11 +263,11 @@ describe('OversightSession owned check settlement', () => {
             changes: { conversationChanged() {}, agentMembershipChanged() {} },
           },
           promptTemplates: prompts,
-          modelParams: { temperature: 0.2, maxTokens: 1000 },
-          capabilityRequest: { requiresTools: false, requiresExclusiveToolChoice: true },
+          modelParams: lean ? workflows.oversight.model : { temperature: 0.2, maxTokens: 1000 },
+          capabilityRequest: { requiresTools: lean, requiresExclusiveToolChoice: true },
           candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
-          routeUsableInputTokens: 80_000,
-          compactionPolicy: captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : testCompactionPolicy,
+          routeUsableInputTokens: lean ? usableInputTokens(100_000, workflows.oversight.model.maxTokens, config.compaction.context_utilization_fraction) : 80_000,
+          compactionPolicy: lean ? config.compaction : captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : testCompactionPolicy,
           compactor: captureCompaction ? {
             shouldCompact: () => calls === 2 && compactions === 0,
             compact: async (input) => {

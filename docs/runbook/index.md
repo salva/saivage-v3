@@ -66,7 +66,7 @@ Run target-local commands from the exact project root with the identified releas
 
 | Task | Command/location |
 |---|---|
-| Fresh init (native Git OFF) | `saivage init [--profile classic\|classic-typed\|paad-typed\|newloop\|newloop2]` (`classic-typed` default) |
+| Fresh init (native Git OFF) | `saivage init [--profile classic\|classic-typed\|paad-typed\|newloop\|newloop2\|lean]` (`classic-typed` default) |
 | Fresh native Git init | `saivage init --profile classic-git` plus all four explicit [provisioning options](../guides/configuration.md); clean-repository commissioning required |
 | Start server | `saivage start --project-root <absolute-root> --config <absolute-yaml> --host <host> --port <port>` |
 | Read/control live runtime | `saivage status`, `pause`, `resume`, `stop` |
@@ -83,7 +83,8 @@ distinguishes Start, exact-cwd offline commands and ancestor-selected controls.
 Newloop shares the typed graphs but not the default `classic-typed` resolver
 grants. Its intent-to-delivery guidance for code or other assets is not a new
 runtime phase or measured model-quality guarantee.
-Existing-config init preserves YAML, prompts and marker; an explicit profile must
+Lean splits planning, design review, management and acceptance into four
+sessions per project or goal. Existing-config init preserves YAML, prompts and marker; an explicit profile must
 match retained metadata. It cannot switch profiles. Later adoption uses
 [selected-input reconciliation](./state-adoption.md#selected-configuration-and-prompts)
 with separate authorization, not another fresh-init command.

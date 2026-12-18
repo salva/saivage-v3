@@ -97,17 +97,18 @@ Run `saivage init --profile NAME` from the fresh target directory, or omit
 | `classic-git` | Native source ownership on classic graphs | Requires all four explicit `--git-*` provisioning options and clean-repository commissioning described above; not an OFF-profile toggle |
 | `newloop` | Intent-to-delivery quality for code or other assets | Same unextended typed base as `paad-typed`; adapted guidance foregrounds critical analysis, progressive planning and substantive assessment; [method and limits](../architecture/prompts.md#optional-newloop-guidance) |
 | `newloop2` | Explicit early challenge, integrated acceptance and debt decision | Independent nine-type graph, selective reentry, shared native-OFF capabilities; extra goal handoffs, not proven model quality. [Exact loop and limits](../spec/system-specification.md#newloop2-explicit-review-loop) |
+| `lean` | Separate design and acceptance reviews; flexible leaf methods | `saivage init --profile lean` (native Git OFF). Four sessions per project or goal; Manager handles dispatch and reentry. One Executor node per leaf. [Graph and tradeoffs](../spec/system-specification.md#lean-design-and-delivery) |
 
 All include nine types: project, goal, architecture, code, test, doc, data, research
-and ops. All specialize root completion with Planner assessment after approved
-review; goals retain their own completion/notification path. The
+and ops. Root review returns to Planner assessment except in `newloop2`
+(Reviewer debt decision) and `lean` (Acceptance Reviewer decides). The
 [exact graph table](../spec/system-specification.md#shipped-project-completion-and-profile-graphs)
 shows the outcomes rather than relying on role names.
 
 Newloop and PAAD are optional instruction policies, not measured model-quality
 improvements. Newloop remains native-Git OFF and enables no optional quality tools.
 
-Fresh default initialization sets `agents.reviewer.project_descendant_delivery: on_demand`.
+Fresh default and `lean` initialization set `agents.reviewer.project_descendant_delivery: on_demand`.
 This changes the automatic message, not review scope, access or acceptance.
 Leaving the [agent setting](../reference/configuration.md#agents) out keeps
 the detailed inventory, even if `card_types` is omitted too. Goal reviews
@@ -125,13 +126,15 @@ safe adoption of retained state.
 
 ## Wire provider, routes and summary
 
-Fresh configurations from all six bundled profiles, including provisioned
+Fresh configurations from all seven bundled profiles, including provisioned
 `classic-git`, start with `providers: {}`. Provision compatible providers and
 credentials for the primary routes and verify the fixed compaction candidate
 separately. Project and delegated goal Planners share one direct route:
 `candidates: [gpt-6.3-astra]`, `temperature: 0.7`, `max_tokens: 4096`.
 Only Oversight uses `planning`, which prefers `gpt-5.6`. Analyst and Executor
 select `gpt-6.2-sol` directly; Reviewer uses `review`, which prefers that same ID.
+In `lean`, seven agents share five routes. Changes to `planner` also affect
+Manager, and changes to `reviewer` also affect Design Reviewer.
 
 To keep these defaults, list each exact ID in the serving provider's `models`.
 Add `gpt-6.3-astra` to each intended named account's restricted `models` list
@@ -233,7 +236,7 @@ admits images, and Saivage does not automatically switch transports.
 Use separate routes if Planner and Reviewer need different effort. This
 **custom excerpt** assumes their `model_route` values are `planner` and
 `reviewer` and both resolve to the same qualified `openai-responses` account
-and model. It replaces Reviewer's `review` profile selection. None of the six
+and model. It replaces Reviewer's `review` profile selection. None of the seven
 bundles sets `reasoning_effort`.
 
 ```yaml
@@ -358,7 +361,7 @@ reloaded after compaction; a later request can explicitly load needed detail aga
 ### Enable explicit image inspection
 
 Select `view_image` only for intended participants, with compatible routes and
-summary capability. Bundled Analyst/Executor/Reviewer include it. Example tool
+summary capability. Bundled Analyst/Executor/Reviewer and Lean Design Reviewer include it. Example tool
 input, not YAML:
 
 ```json

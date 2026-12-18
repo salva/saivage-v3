@@ -15,7 +15,7 @@ function projectOnly() {
 
 describe('configuration-owned card types',()=>{
   it('requires workflow7 in every bundled producer and rejects the prior workflow6 contract',()=>{
-    for (const name of ['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const) {
+    for (const name of ['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2', 'lean'] as const) {
       const config = resolveSystemTemplate(name).config;
       for (const type of Object.values(config.card_types!)) expect(type.workflow.format_version).toBe(7);
       expect(saivageConfigSchema.safeParse(config).success).toBe(true);

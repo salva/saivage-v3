@@ -467,7 +467,8 @@ Synthetic `runtime:repair` FAILED cards show loss status and required bootstrap
 placeholders through ordinary Files, not an old approval or completion. Former
 unlinked children remain ignored. Repair/startup start no work. FAILED rejects
 direct activation only while FAILED: later explicit healthy-ancestor Run may let
-its Planner reopen the child to CHANGED and execute unchanged placeholders. Replacing
+its authorized parent agent (Manager in `lean`, otherwise Planner in bundled
+workflows) reopen the child to CHANGED and execute unchanged placeholders. Replacing
 lost requirements first is recommended, not an enforced operator-only hold.
 
 Head UUID plus revision determines current card/record freshness, not revision

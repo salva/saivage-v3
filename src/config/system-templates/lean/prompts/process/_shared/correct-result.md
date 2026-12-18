@@ -1,0 +1,1 @@
+Address the reported violation. For stale review context first inspect current evidence, reassess and rewrite the clean review even if the cues look unchanged. Otherwise retain valid work and correct affected records and decisions, accounting for newly delivered context. Resubmit via `emit_result` when eligible. All corrections share this task's limit of 16 corrective re-arms.

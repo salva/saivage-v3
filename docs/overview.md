@@ -16,7 +16,7 @@ procedures to the [runbook](runbook/index.md).
 
 The work tree begins with one **project card**, whose fixed identity is `project`.
 A card is a unit of work with a title, lifecycle state, records and a configured
-**workflow**. Planners can create child cards, such as `card-a` and `card-a-b`.
+**workflow**. An authorized parent agent can create children such as `card-a` and `card-a-b`.
 Identity describes ancestry, not display order or a task's mutable title.
 
 A workflow is a graph of **nodes** and outcome **edges**. A node either invokes a
@@ -33,7 +33,7 @@ See [profile selection](guides/configuration.md#choose-a-fresh-profile).
 
 Cards use `backlog`, `changed`, `running`, `blocked`, `stopped`, `done`, `failed`
 and `cancelled`. A state describes runtime acceptance, not independent proof that
-the software works. An owning Planner may reopen its own done/failed child for
+the software works. An authorized parent may reopen its own done/failed child for
 correction; cancelled work remains terminal. The complete
 [lifecycle contract](spec/system-specification.md#exact-card-lifecycle-vocabulary)
 owns the allowed transitions.
@@ -43,14 +43,15 @@ owns the allowed transitions.
 | Responsibility | Typical bundled role |
 | --- | --- |
 | Turn operator context into project changes and runtime-control requests | **Analyst**, a global agent |
-| Decompose, order and activate child work; assess and replan | **Planner**, on planning cards |
+| Plan work and revise the design | **Planner**, on planning cards |
+| Order and activate children; coordinate corrections | **Manager** in `lean`, otherwise **Planner** |
 | Implement, investigate, test or document the current task | **Executor**, on leaf work |
 | Independently assess configured planning or architecture results | **Reviewer** |
 | Periodically inspect running work and send evidenced notifications | **Oversight**, an optional global agent |
 
 Names do not grant authority. Each declaration selects a prompt, model route,
 session scope, exact tools and record-write patterns. The card type separately
-restricts child types and workflow participants. Bundled Planners delegate rather
+restricts child types and workflow participants. Planning cards delegate rather
 than implementing/building/testing themselves. Oversight is read-only apart from
 its notification intervention; it is not another execution owner.
 
@@ -64,9 +65,9 @@ advisory and cannot turn an accepted DONE into an unaccepted result.
 1. After deployment and model configuration, you settle the root objective and
    acceptance criteria with the Analyst, inspect the accepted brief, then explicitly
    request a **Run**. Startup alone does not start work.
-2. The runtime activates the root. Its configured Planner can create children and
+2. The runtime activates the root. Its authorized parent agent can create children and
    explicitly select an eligible immediate child to activate with current direction.
-   The Planner decides when the child has usable inputs. Sibling order does not
+   That agent decides when the child has usable inputs. Sibling order does not
    start work, and the runtime does not enforce declared card prerequisites.
 3. Agents use their tools; actions use their declared capabilities. Record gates
    and configured outcomes still govern acceptance.
@@ -74,11 +75,12 @@ advisory and cannot turn an accepted DONE into an unaccepted result.
    review, reopen its own done/failed child for justified correction, replan, or
    report a missing decision. Reviewer assessment is a distinct responsibility,
    not a universal extra node on every leaf.
-5. In bundled root workflows, the Planner assesses completion against the owner's
-   objective, child delivery and applicable review evidence. Approved review also
-   returns to this assessment. Remaining authorized work leads back to planning;
-   missing required independent acceptance leads to review. A fulfilled finite
-   objective can finish; ambiguous continuing scope can require an owner decision.
+5. In the default and other classic-based root workflows, approved review returns
+   to Planner assessment. `newloop2` ends with a Reviewer debt decision. In
+   `lean`, a Design Reviewer examines the plan before dispatch and a separate
+   Acceptance Reviewer judges delivery against the brief. Changed, blocked or
+   stopped projects and goals return to the Manager to decide what still needs
+   doing. A finished child alone does not establish project completion.
 
 These transitions do not normally require human approval between children. The
 configured graph and each participant's authority determine what can happen;

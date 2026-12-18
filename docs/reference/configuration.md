@@ -11,7 +11,7 @@ the real Executor correction participant on every type. Selected role overrides
 must retain the `native-source` (card) or `native-global` capability include.
 
 Registered profiles are `classic`, `classic-typed` (default), `paad-typed`,
-`classic-git`, `newloop` and `newloop2`. `paad-typed` and `newloop` share the
+`classic-git`, `newloop`, `newloop2` and `lean`. `paad-typed` and `newloop` share the
 frozen `CLASSIC_TYPED_BASE_CONFIG` and select independent prompt closures with
 their own adapted guidance. The default `classic-typed` uses the same typed
 workflow declarations but adds the three `resolve_workspace_url` grants and
@@ -21,6 +21,24 @@ planning and evidence-grounded quality assessment to code or other assets, not a
 new workflow format or enforced quality guarantee. All except provision-required
 `classic-git` remain native-Git OFF. See [fresh selection](../guides/configuration.md#choose-a-fresh-profile)
 and [newloop's instruction policy](../architecture/prompts.md#optional-newloop-guidance).
+
+`saivage init --profile lean` selects a fresh OFF configuration with seven
+agents on five routes. Analyst and Oversight remain global. Each project and
+goal has four card sessions; each leaf has only `executor`. The four planning
+agents have these exact `write`/`edit` record scopes:
+
+| Agent | `model_route` | Self | Immediate children |
+| --- | --- | --- | --- |
+| `planner` | `planner` | `plan.md` | — |
+| `design-reviewer` | `reviewer` | `design-review.md` | — |
+| `manager` | `planner` | `status.md` | `brief.md` |
+| `reviewer` | `reviewer` | `review.md` | — |
+
+All four can inspect records and workspace files but cannot write workspace
+files, save fetches, run commands or call MCP. Both reviewers have image and
+skill access. Only Manager among them receives notifications, creates on self
+and edits, cancels, activates or reopens immediate children. See the
+[Lean graph](../spec/system-specification.md#lean-design-and-delivery).
 
 Select `newloop2` with `saivage init --profile newloop2` when the target config is
 absent. It materializes an independent nine-type declaration and physical prompt
@@ -557,7 +575,7 @@ account. Check effective model and account transport overrides too: even one
 before capacity exclusions. Saivage neither drops alternatives nor negotiates
 a lower level. A successful bind does not establish remote support.
 
-All six fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
+All seven fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
 for both project and goal. Only Oversight selects `planning` (preferred
 `gpt-5.6`). Empty equivalents and failover leave no alternate Planner model.
 
@@ -593,7 +611,7 @@ Path `agents.<name>`; fields are required unless marked optional or defaulted:
 
 The setting follows the selected agent, including in custom configurations.
 It affects only `project` nodes with `descendant_context`. Among shipped
-profiles only `classic-typed` selects it, for `project.review`. Neither
+profiles `classic-typed` and `lean` select it for `reviewer` at `project.review`. Neither
 omitting `card_types` nor selecting a particular prompt or tool enables it.
 
 The configured `analyst_agent` must be global. Card nodes/notification recipients
@@ -653,8 +671,8 @@ Analyst have no relative anchor: only `all` is legal on their card/record clause
 For example `{kind: record, scopes: [self, children], patterns: ['design-*.md']}`
 is a custom card-agent clause; a global equivalent must use `all`. Custom
 self/bootstrap writing is legal when explicitly granted and uses ordinary drafts.
-Bundled Planner instead has self/status and children/brief; Analyst has all/brief,
-Reviewer self/review.md and review-*.md, Executor self/status (native also self/
+Outside Lean, Planner has self/status and children/brief and Reviewer has
+self/review.md and review-*.md. Analyst has all/brief, Executor self/status (native also self/
 git-correction.md). Framework record requirements and initializers derive self
 writer eligibility from these same compiled tools; creation derives from
 `create_card` on its existing parent plus permitted child types.
@@ -666,7 +684,7 @@ writer eligibility from these same compiled tools; creation derives from
 | `read`, `glob`, `grep`, `write`, `edit` | logical record URL → record; ordinary file → workspace |
 | `apply_patch`, `view_image` | workspace only; patch admits all destinations before effects |
 | `resolve_workspace_url` | workspace only; card-bound read-mode filesystem observation, no record clause or effect authority |
-| `create_card` | existing parent, implicit self for Planner, explicit for Analyst |
+| `create_card` | existing parent, implicit self for Planner (Manager in Lean), explicit for Analyst |
 | `edit_card`, `activate_card`, `reopen_card`, `cancel_card`, `delete_card` | selected card; every supplied deletion root must qualify; functional binding/lifecycle rules still narrow availability |
 | `queue_notification` | explicit card; designated recipient and urgency rules remain |
 | `checkpoint_source` | implicit self card; active native ownership remains |
@@ -675,8 +693,8 @@ writer eligibility from these same compiled tools; creation derives from
 | `emit_result`, configured actions, hooks, internal publishers | not ordinary agent grants; their explicit framework owners remain |
 
 The default `classic-typed` source selects `resolve_workspace_url` immediately
-after `read` for Planner, Executor and Reviewer. No other bundled profile
-selects it, and global agents cannot select it. To opt in for a card agent in an
+after `read` for Planner, Executor and Reviewer. Lean does so for all five card
+agents. Global agents cannot select it. To opt in for a card agent in an
 existing explicit configuration, add a separate entry under that card agent's
 `capabilities.grants`: `{tools: [resolve_workspace_url], resources: [{kind: workspace}]}`.
 Selecting `read` does not select the resolver, and initializing an existing

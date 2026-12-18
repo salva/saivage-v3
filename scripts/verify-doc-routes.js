@@ -308,6 +308,7 @@ function stringArray(node, context) {
 
 const CLASSIC_FACTORY_SOURCE = 'src/config/system-templates/classic-shared.ts';
 const CLASSIC_TYPED_SOURCE = 'src/config/system-templates/classic-typed/template.ts';
+const LEAN_SOURCE = 'src/config/system-templates/lean/template.ts';
 const CLASSIC_TYPED_BASE = 'CLASSIC_TYPED_BASE_CONFIG';
 const WORKSPACE_RESOLVER = 'resolve_workspace_url';
 const WORKSPACE_RESOLVER_ROLES = ['planner', 'executor', 'reviewer'];
@@ -319,6 +320,7 @@ const SHIPPED_TEMPLATE_SOURCES = [
   'src/config/system-templates/classic/template.ts',
   'src/config/system-templates/paad-typed/template.ts',
   'src/config/system-templates/newloop/template.ts',
+  LEAN_SOURCE,
 ];
 
 // Selected semantic/structural owners, not an inventory of the compiler import closure.
@@ -1079,6 +1081,20 @@ function requireExportedConst(ast, path, name) {
     throw new Error(`${path} must export const ${name}`);
   }
 }
+function leanFactoryInput(ast, initializers, config) {
+  requireNamedImport(ast, '../classic-shared.js', 'deepFreeze');
+  const freeze = directIdentifierCall(config, 'deepFreeze', LEAN_SOURCE);
+  const composition = freeze.arguments[0];
+  if (freeze.arguments.length !== 1 || !ts.isObjectLiteralExpression(composition)
+    || composition.properties.length !== 2 || !ts.isSpreadAssignment(composition.properties[0])) {
+    throw new Error(`${LEAN_SOURCE} must deepFreeze the factory base with replacement agents`);
+  }
+  const [base, agents] = composition.properties;
+  if (!ts.isPropertyAssignment(agents) || propertyName(agents.name) !== 'agents'
+    || !ts.isObjectLiteralExpression(agents.initializer)) throw new Error(`${LEAN_SOURCE} must declare literal agents`);
+  requireLiteralMembers(agents.initializer, LEAN_SOURCE);
+  return requiredInitializer(initializers, identifierText(base.expression, LEAN_SOURCE), LEAN_SOURCE);
+}
 function inspectTemplateStructure(projectRoot, path, templateName) {
   const { ast } = sourceAst(projectRoot, path);
   requireExportedConst(ast, path, templateName);
@@ -1089,6 +1105,9 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
   if (!ts.isObjectLiteralExpression(template)) throw new Error(`${path} ${templateName} must freeze an object literal`);
   requireLiteralMembers(template, `${path} ${templateName}`);
   const name = stringLiteralText(propertyAssignment(template, 'name', `${path} ${templateName}`), `${path} ${templateName}.name`);
+  if (path === LEAN_SOURCE && (templateName !== 'LEAN_TEMPLATE' || name !== 'lean')) {
+    throw new Error(`${path} must export LEAN_TEMPLATE as lean`);
+  }
   const native = name === 'classic-git';
   const configExpression = native ? null : unwrapExpression(propertyAssignment(template, 'config', `${path} ${templateName}`));
   if (native) {
@@ -1115,7 +1134,9 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
   } else {
     requireNamedImport(ast, '../classic-shared.js', 'createClassicConfig');
     const configName = identifierText(configExpression, `${path} ${templateName}.config`);
-    const configCall = directIdentifierCall(requiredInitializer(initializers, configName, path), 'createClassicConfig', `${path} ${configName}`);
+    const config = requiredInitializer(initializers, configName, path);
+    const factory = path === LEAN_SOURCE ? leanFactoryInput(ast, initializers, config) : config;
+    const configCall = directIdentifierCall(factory, 'createClassicConfig', `${path} ${configName}`);
     if (path === CLASSIC_TYPED_SOURCE) {
       if (name !== 'classic-typed') throw new Error(`${path} must declare the classic-typed profile`);
       requireExportedConst(ast, path, CLASSIC_TYPED_BASE);
@@ -1123,14 +1144,16 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
       if (base.arguments.length !== 1 || identifierText(base.arguments[0], `${path} base argument`) !== 'cardTypes') {
         throw new Error(`${path} ${CLASSIC_TYPED_BASE} must call createClassicConfig(cardTypes)`);
       }
+    }
+    if (path === CLASSIC_TYPED_SOURCE || path === LEAN_SOURCE) {
       const options = configCall.arguments[1] && unwrapExpression(configCall.arguments[1]);
-      const required = ['resolveWorkspaceUrl', 'projectReviewerOnDemand'];
+      const required = path === LEAN_SOURCE ? ['resolveWorkspaceUrl'] : ['resolveWorkspaceUrl', 'projectReviewerOnDemand'];
       if (configCall.arguments.length !== 2 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes'
         || !options || !ts.isObjectLiteralExpression(options) || options.properties.length !== required.length
         || !options.properties.every((option, index) => ts.isPropertyAssignment(option)
           && propertyName(option.name) === required[index]
           && unwrapExpression(option.initializer).kind === ts.SyntaxKind.TrueKeyword)) {
-        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { resolveWorkspaceUrl: true, projectReviewerOnDemand: true })`);
+        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { ${required.map(key => `${key}: true`).join(', ')} })`);
       }
     } else if (configCall.arguments.length !== 1 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes') {
       throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes)`);
@@ -1190,8 +1213,17 @@ function registeredInventories(projectRoot) {
     if (read < 0) throw new Error(`Classic ${agent.name} must select read before workspace resolution`);
     return { name: agent.name, tools: agent.tools.toSpliced(read + 1, 0, WORKSPACE_RESOLVER) };
   });
+  const { analyst, oversight, planner, reviewer, executor } = Object.fromEntries(extended.map(agent => [agent.name, agent]));
+  const controls = ['create_card', 'edit_card', 'cancel_card', 'activate_card', 'reopen_card'];
+  const lean = [
+    analyst, oversight,
+    { name: 'planner', tools: planner.tools.filter(tool => !controls.includes(tool)) },
+    { name: 'design-reviewer', tools: reviewer.tools },
+    { name: 'manager', tools: planner.tools },
+    reviewer, executor,
+  ];
   for (const template of observation.templates.filter(template => !template.provisioningRequired)) {
-    const expected = template.name === 'classic-typed' ? extended : baseline.agents;
+    const expected = template.name === 'lean' ? lean : template.name === 'classic-typed' ? extended : baseline.agents;
     if (canonicalJson(template.agents) !== canonicalJson(expected)) throw new Error(`Shipped ${template.name} role/tool inventory delta differs`);
   }
   const exclusions = ['run_command', 'wait_process', 'kill_process', 'mcp_tool_call', 'mcp_server_control', 'mcp_tools'];

@@ -1,0 +1,1 @@
+Serve the intended audience's task. Verify claims, examples, links and navigation against actual behavior and applicable sources. Check usability at the delivery destination, distinguishing supported steps from proposals and limitations.

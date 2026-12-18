@@ -18,13 +18,19 @@ describe('compiled direct-object capabilities', () => {
       expect(planner.tools.map(({ name }) => name)).not.toContain('reorder_child');
       expect(compiled.analyst.tools.map(({ name }) => name)).not.toContain('reorder_child');
       expect(Object.values(config.agents).every(({ capabilities }) => capabilities.format_version === 3)).toBe(true);
-      expect(toolCapabilityResources(planner.tools.find(({ name }) => name === 'write')!)).toEqual([
-        { kind: 'workspace' },
+      const lean = template.name === 'lean';
+      const coordinator = lean ? compiled.agents.get('manager')! : planner;
+      expect(toolCapabilityResources(coordinator.tools.find(({ name }) => name === 'write')!)).toEqual([
+        ...(lean ? [] : [{ kind: 'workspace' }]),
         { kind: 'record', scopes: ['self'], patterns: ['status.md'] },
         { kind: 'record', scopes: ['children'], patterns: ['brief.md'] },
       ]);
       expect(agentCanWriteRecord(planner, parseRecordName('brief.md'))).toBe(false);
-      expect(agentCanWriteRecord(planner, parseRecordName('status.md'))).toBe(true);
+      expect(agentCanWriteRecord(coordinator, parseRecordName('status.md'))).toBe(true);
+      if (lean) {
+        expect(agentCanWriteRecord(planner, parseRecordName('status.md'))).toBe(false);
+        expect(agentCanWriteRecord(planner, parseRecordName('plan.md'))).toBe(true);
+      }
       expect(toolCapabilityResources(planner.tools.find(({ name }) => name === 'read')!))
         .toContainEqual({kind:'record',scopes:['all'],patterns:['*']});
       expect('recordWrites' in planner).toBe(false);

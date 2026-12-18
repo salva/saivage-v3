@@ -360,10 +360,19 @@ do not rewrite history. Old inventories can still occupy context.
 Configuration warnings for missing interpolation variables do not probe credentials
 or authorize repair. Correct variables in the actual service environment.
 
-`init --profile classic|classic-typed|paad-typed|classic-git|newloop|newloop2` selects a complete template only
+`init --profile classic|classic-typed|paad-typed|classic-git|newloop|newloop2|lean` selects a complete template only
 when YAML is absent. It materializes missing prompt files, writes provenance, then
 publishes YAML last. Existing YAML preserves the entire config/prompt/marker choice;
 another profile is not an upgrade command.
+
+`saivage init --profile lean` is a fresh native-Git OFF choice. Compare the
+effective graph, grants, selected role, node, transition, record and initializer
+text (including overrides), and session and record identities. Projects and
+goals require `planner`, `design-reviewer`, `manager` and `reviewer` sessions;
+leaves use `executor` only. Matching routes or a marker cannot establish this.
+Before adoption the coherent source change can be reverted. Neither reverting
+code nor editing YAML safely switches retained identities. Keep incompatible
+state stopped; this choice authorizes no conversion, reset or deployment.
 
 For `newloop2`, match both the selected graph and effective prompts before using
 the incorporation return. The current source has `goal`'s
@@ -606,7 +615,7 @@ placeholders for all required bootstrap records and empty conversation indexes f
 the card's configured agent sessions.
 No metadata, old approval or requirements are recovered. FAILED prevents direct
 activation only while FAILED: a later explicit healthy-ancestor Run may let its
-Planner reopen it to CHANGED and execute placeholder requirements. Replace lost
+parent agent (Manager in Lean) reopen it to CHANGED and execute placeholder requirements. Replace lost
 requirements first; this is recommended, not an operator-only enforced hold.
 
 ### Repair failure and retained attic

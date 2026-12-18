@@ -1,0 +1,1 @@
+Answer the assigned question with a proportionate method. Cite primary sources and applicable versions, reconcile contrary evidence and distinguish observation from inference, uncertainty and recommendations. Research alone doesn't authorize implementation.

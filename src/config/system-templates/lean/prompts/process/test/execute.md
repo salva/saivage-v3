@@ -1,0 +1,1 @@
+Establish what the assigned tests cover and miss on the exact candidate. Check fixtures, oracle and meaningful failure detection. Distinguish building coverage from independent adjudication: for the latter preserve non-author separation, report reproducible findings, impact and limits, and leave repair to the responsible owner.

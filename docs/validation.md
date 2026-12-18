@@ -1,5 +1,21 @@
 # Validation
 
+## Lean offline qualification
+
+With the checkout prerequisites below and disposable test storage, run:
+
+```bash
+npm run test:direct -- --runInBand --runTestsByPath tests/config/lean.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/card-process/compiled-graphs-projection.test.ts tests/application/agent-operator-read-model.test.ts
+npm run build
+npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
+```
+
+Compare fresh materialization, bound tools and identities, workflow projections
+and packaged composition with the scripted Supervisor flows. Look for actual
+accepted records, child effects and receipts across revision, delivery, pending
+approval and interruption, not just the requested outcomes. These fixtures
+do not measure model quality, cost or live adoption, or replace release gates.
+
 ## newloop2 synthetic qualification
 
 Under supported Node24/npm (record resolved executables and versions), run:
@@ -1087,7 +1103,8 @@ builds docs/web, then runs `npm run test:compiled-prompt-composition` and
 checks its exact source and output closure and copies its selected artifacts.
 No cross-profile prompt path or byte equality is required. The compiled composition
 smoke test compares each profile's source and packaged file lists and decoded
-UTF-8 prompt text, then checks composition for all five roles. Routine does not
+UTF-8 prompt text, then checks every selected role (seven in `lean`, five in
+each other profile). Routine does not
 run these build checks.
 
 Separate copier tests compare source and copied files byte for byte. Registry

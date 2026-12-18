@@ -26,11 +26,10 @@ See [validation](docs/validation.md) for functional constituent qualification an
 known aggregate/security limits; source delivery is not deployment authorization.
 
 Give Saivage an objective, constraints and acceptance criteria, then explicitly
-start a Run. Configured Planners delegate and sequence work, Executors implement,
+start a Run. The Planner designs the work. In `lean`, a Manager delegates and
+sequences it; elsewhere the Planner also does that job. Executors implement,
 investigate and test, and configured Reviewers assess evidence. Parents coordinate
-correction; the root Planner assesses remaining authorized work before completion.
-Across all six shipped profiles, the root Planner chooses project strategy and
-goal Planners choose how to meet their briefs. They can change tactics or
+correction. The team can change tactics or
 work order without dropping unfinished obligations. Material changes to the
 objective or binding acceptance criteria still need the owner's decision.
 
@@ -41,7 +40,7 @@ without replaying the call. Uncertain Saivage-owned durable publication is
 different: the affected owner or process stops before any follow-up.
 Existing projects need [separate prompt adoption](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
 
-Fresh `classic-typed` projects give the root Reviewer a guide to finding evidence
+Fresh `classic-typed` and `lean` projects give the root Reviewer a guide to finding evidence
 on demand instead of listing every descendant. Review still covers the whole
 brief and subtree, with the same freshness and completion checks. See the
 [agent setting](docs/reference/configuration.md#agents) and
@@ -52,11 +51,11 @@ can publish factual reports through the ordinary record owner using
 [`output_record`](docs/guides/configuration.md); command stdout and returned text
 retain distinct provenance, not automatic acceptance of the work.
 
-All six profiles (`classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop`, `newloop2`)
+All seven profiles (`classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop`, `newloop2`, `lean`)
 use [configured direct-object grants](docs/reference/configuration.md#direct-object-capabilities)
 with `capabilities.format_version: 3`. Planner and Analyst no longer have a
 sibling reorder tool. The current tree still follows the committed order, omitting
-tombstones, and the Planner still chooses eligible work explicitly. For existing
+tombstones, and the parent still chooses eligible work explicitly. For existing
 YAML and external Analyst launch inputs, see
 [capability input adoption](docs/runbook/state-adoption.md#current-agent-capability-input-cutover).
 Defaults give Planner self status and immediate-child briefs. Parents maintain
@@ -155,6 +154,12 @@ inside the isolated deployment. It separates these decisions:
     other assets**, without adding stages or gates. PAAD and newloop retain
     separate original adaptations; these are not an exhaustive comparison with
     the current default. This is source guidance, not proof of model compliance or improved output quality.
+
+   Choose [lean](src/config/system-templates/lean/README.md) with
+   `"$SAIVAGE_BIN" init --profile lean` on a fresh target (native Git OFF).
+   It separates design review from final acceptance on projects and goals,
+   but gives each leaf a single execution node. Seven agents share five routes.
+
    Opt in to [newloop2](src/config/system-templates/newloop2/README.md) with
    `"$SAIVAGE_BIN" init --profile newloop2` on a fresh target. It adds explicit
    alignment, integrated acceptance and debt review, with whole-objective

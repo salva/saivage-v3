@@ -65,8 +65,9 @@ materialization. Fresh init creates `.saivage/saivage.yaml`, materialized prompt
 under `.saivage/config/prompts/`, project identity, the root card and required
 configured sessions. No project work starts.
 
-Default profile is `classic-typed`. Choose `init --profile classic` or
-`init --profile paad-typed` instead **before configuration exists** if desired;
+Default profile is `classic-typed`. Choose among seven profiles **before
+configuration exists**. For separate design and acceptance reviews with
+single-node leaves, use `saivage init --profile lean` (native Git OFF);
 see [profile differences](configuration.md#choose-a-fresh-profile). Existing YAML
 and prompt destinations are preserved, not upgraded by another init. Unexpected
 existing state belongs in [startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
@@ -80,7 +81,8 @@ agent catalog, Oversight and card types. Replace illustrative endpoint/model lim
 with facts for your selected service; it is not a universal provider preset.
 
 Ensure all five generated routes resolve: Analyst, Oversight, Planner, Reviewer
-and Executor. Choose a summarizer candidate explicitly. Bundled image-enabled
+and Executor. In `lean`, Manager shares Planner's route and Design Reviewer
+shares Reviewer's. Choose a summarizer candidate explicitly. Bundled image-enabled
 agents need compatible image routes and summary capability; Chat transport does
 not implement image input. A text-only setup must deliberately remove `view_image`
 from the relevant exact tool lists instead of silently relying on a fallback.
@@ -171,7 +173,7 @@ minutes; meaningful work may take much longer.
 
 ## 7. Follow autonomous work and understand one result
 
-Start with the root **Overview** and its accepted brief. The Planner coordinates
+Start with the root **Overview** and its accepted brief. The Planner (Manager in `lean`) coordinates
 work through children; Executors perform their scoped engineering; configured
 review assesses evidence and can return findings for correction. The root's
 completion assessment considers remaining authorized work, not just a finished
@@ -192,7 +194,8 @@ When a result is available, select one relevant card and:
    are separate from that leaf's implementation result. Use **Conversations** or
    **Executions** only when you need the exact agent or action evidence.
 4. Return to the root result/status to distinguish local delivery from fulfillment
-   of the whole objective. The Planner may continue or replan without your input.
+   of the whole objective. In `lean`, compare `design-review.md` (plan) with
+   `review.md` (delivery). Work may continue or return to planning without your input.
 
 Interpret what you actually find:
 

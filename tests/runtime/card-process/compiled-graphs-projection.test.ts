@@ -106,17 +106,33 @@ describe('compiled Debug graph projection', () => {
     }
   });
 
-  it('projects every specialized entry, node, requirement, edge, export, and promotion exactly',()=>{
-    const expected=specializedCardTypes();
-    const selected=specializedConfig();selected.models=structuredClone(TEST_SAIVAGE_CONFIG.models);selected.providers=structuredClone(TEST_SAIVAGE_CONFIG.providers);
+  it.each(['classic-typed', 'lean'] as const)('projects every %s entry, node, requirement, edge, export, and promotion exactly', profile => {
+    const template = resolveSystemTemplate(profile);
+    const expected = profile === 'lean' ? template.config.card_types! : specializedCardTypes();
+    const selected = profile === 'lean' ? effectiveSaivageConfigSchema.parse(template.config) : specializedConfig();
+    selected.models=structuredClone(TEST_SAIVAGE_CONFIG.models);selected.providers=structuredClone(TEST_SAIVAGE_CONFIG.providers);
     selected.providers.test.capabilities={...selected.providers.test.capabilities,transportProtocol:'openai-responses',imageInput:true};
     const config=effectiveSaivageConfigSchema.parse(selected);
-    const bound=bindConfigured(compileProjectWorkflows(config,{defaultPromptRoot:resolveSystemTemplate('classic-typed').promptRoot}),config);
+    const bound=bindConfigured(compileProjectWorkflows(config,{defaultPromptRoot:template.promptRoot}),config);
     const projected=projectCompiledGraphs(bound);
     const response = DebugGraphsResponseSchema.parse(projected);
     const review = response.graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'review')!;
     const planner = response.graphs.find(graph => graph.card_type === 'project')!.nodes.find(node => node.node_id === 'plan')!;
-    for (const [node, record] of [[planner, 'status.md'], [review, 'review.md']] as const) {
+    if (profile === 'lean') {
+      const serialized = JSON.stringify(response);
+      expect(serialized).not.toMatch(/"account"|contractDescription|\.saivage|vocabularySnippet/);
+      expect(review.record_prompts.find(input => input.record === 'status.md')!.placeholders).toEqual(['recordSelection']);
+      for (const graph of response.graphs) for (const node of graph.nodes) {
+        const execution = agentExecution(node);
+        const agent = execution.agent_name;
+        expect(execution.session).toEqual({ scope: 'card', identity_pattern: `agent:${agent}:<card-id>` });
+        expect(execution.model.route).toBe(config.agents[agent]!.model_route);
+        expect(execution.prompt.declaration.reference).toBe(agent);
+      }
+      for (const workflow of bound.cardTypes.values()) for (const prompt of workflow.processPrompts.values())
+        expect(serialized).not.toContain(JSON.stringify(prompt.text));
+    }
+    for (const [node, record] of [[planner, profile === 'lean' ? 'plan.md' : 'status.md'], [review, 'review.md']] as const) {
       const declaration = node.record_prompts.find(input => input.record === record)!;
       expect(declaration.placeholders).toEqual(['recordSelection', 'recordDataOrWrite']);
       expect(declaration).not.toHaveProperty('continuingOwn');

@@ -220,7 +220,8 @@ requires exact active-linked current URL, scope/tool/write permission, supported
 lifecycle and no open workflow draft. CHANGED correction can be admitted while
 stopped/settled-paused without Run; cancelled targets remain denied.
 
-Planner `cancel_card` is immediate-child, parent-owner-bound, owner-first; Analyst
+Parent `cancel_card` (Manager in `lean`, otherwise Planner in bundled workflows)
+is immediate-child, parent-owner-bound, owner-first; Analyst
 rejects root and preflights the entire requested subtree, rejecting done/cancelled
 members. Supervisor synchronously claims the complete installed target suffix only
 after all owner/result/interruption conflicts pass, then publishes deepest-first.

@@ -1,0 +1,3 @@
+Judge the entire accepted objective independently. Return `replan` for design defects needing Planner revision and renewed design review, `repair` for execution gaps or missing checks through Manager. Preserve all findings across either route.
+
+Use `candidate_approved` only for a satisfactory exact combined candidate when independent examination must precede required incorporation. This returns to Manager for delivery, grants no authority and isn't completion. Use `approved` only for actual full fulfillment, no unresolved material finding or remaining obligation, and all descendants DONE or CANCELLED. If pending notices divert approval, review afresh on return.

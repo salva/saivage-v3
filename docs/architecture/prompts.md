@@ -8,7 +8,7 @@ guidance applies. `process-provider.ts` owns `run_command` setup and locator
 help; `workspace-provider.ts` and `web-tools.ts` own address, search and
 receipt help. This selection changes neither role templates nor prompt lifetimes.
 
-All six shipped shared Executor hosts describe disposable command work in
+All seven shipped shared Executor hosts describe disposable command work in
 purpose-named children of `$SAIVAGE_CARD_PUBLIC_ROOT`. Card-bound `run_command`
 supplies it as the absolute path to the card work root's `public/` directory. Its
 selected tool help still documents `SAIVAGE_CARD_SHELL_ROOT` as the identical
@@ -391,7 +391,7 @@ node's continuations. Each newly armed initial, tool or corrective operation fir
 checks its captured invocation lease in the deferred raw callback, then reads
 current conversation knowledge and invokes the synchronous node-bound supplier.
 
-The selected shared Planner host owns reusable child-brief authorship guidance:
+The selected shared Planner host (Manager in Lean) owns reusable child-brief authorship guidance:
 useful outcomes, scope and acceptance first, with human-readable current briefs
 maintained at creation, material amendment and relevant reuse preparation.
 Presentation is flexible, not a heading schema or an every-activation audit.
@@ -444,8 +444,8 @@ Custom hosts determine placement by placeholder order, so the warning can
 follow the preview. In a body slot, optional absence is JSON
 null, distinct from an empty string. A reference-only host omits the body.
 
-Only bundled `classic-typed` ships the field form in
-`process/_shared/changed-record-with-body.md`. Its continuing Planner and
+Both `classic-typed` and `lean` ship the field form in
+`process/_shared/changed-record-with-body.md`. In `classic-typed`, continuing Planner and
 Executor `status.md` inputs qualify: the input is compactable, selects
 `effective` and matches a nonbootstrap `continue` requirement. Clean Reviewer
 `review.md` uses the same host but always renders ordinarily, even with accepted
@@ -827,7 +827,7 @@ broader or exhaustive requirements. Reusing evidence does not confer approval:
 neither Executor findings, author checks, child DONE nor an old verdict
 supplies a required first or fresh Reviewer decision.
 
-Each shipped profile prepares its own `agents/_shared/planner.md` for both
+Each profile combining planning and dispatch prepares its own `agents/_shared/planner.md` for both
 project and goal nodes. The project Planner decides ordinary whole-project technical and
 architectural approaches, sequencing and tradeoffs, weighing intent, impact,
 reversibility, materiality and binding constraints. Material objective or explicit
@@ -970,7 +970,7 @@ unfinished acceptance; CANCELLED cannot reopen or supply missing delivery eviden
 ### Scoped operator policy overrides
 
 Each shipped profile supplies the same
-`fragments/_shared/operator-policy-overrides.md`. All five shared role hosts
+`fragments/_shared/operator-policy-overrides.md`. All shared role hosts
 directly include it once, separately from project-specific guidance. Ordinary
 host-scoped fragment lookup and `compileProjectWorkflows` freeze its selected
 tokens with the role; the prompt registry/`renderCompiledPrompt` renders them for
@@ -1189,7 +1189,7 @@ cancelled and the work recreated from scratch under a new card, with a new ident
 and no inherited acceptance. Refusal facts, the failed attempt and useful outputs
 remain history; the work is not concealed or misrepresented to avoid refusal. Accepted constraints and independent assessment remain binding. This reusable
 method is prepared with the role, not repeated in each node or entrusted to old
-notices or summaries. Current supported Planner grants do allow immediate-child
+notices or summaries. Bundled parent grants (Manager in Lean) allow immediate-child
 brief editing on eligible inactive targets, but no public notices. This is
 accepted requirement amendment, not activation direction; deliberate custom grants
 may differ. Ordinary workspace capability does not bypass record admission.
@@ -1254,7 +1254,8 @@ or reusing applicable evidence, and explain what it could achieve or what rework
 it could avoid. A suggestion about an unnecessary step uses the same single
 normal notice to name the step, the work it adds and a simpler route that meets
 requirements and addresses any concrete risk. This is not a checklist for other
-advice. The other bundled Oversight prompts still call for a concrete recurring
+advice. Lean also permits one useful observation, directed to Manager.
+The remaining bundled Oversight prompts call for a concrete recurring
 gap and a useful next decision.
 
 In `classic-typed`, local advice goes through ordinary admission to the nearest
@@ -1334,7 +1335,7 @@ admissions required for Webfetch saves. The separate `resolve_workspace_url`
 binder carries its own help about accepted URLs, complete native results, refusal
 and literal shell quoting; no shared role prompt adds that authority. It is
 offered only where the card agent selects its workspace grant, as bundled for
-Planner, Executor and Reviewer in `classic-typed`. This is bundled
+Planner, Executor and Reviewer in `classic-typed` and all five card agents in `lean`. This is bundled
 source guidance, not a change to the runtime node gates or evidence that an
 installed or customized prompt has changed.
 
@@ -1362,7 +1363,7 @@ remains allocated for that investigation; no release is confirmed.
 
 ### Dedicated file-tool preference
 
-All five shipped roles prefer selected `read`, `glob` and `grep` for inspection.
+The five default roles prefer selected `read`, `glob` and `grep` for inspection.
 Planner/Reviewer prefer permitted `write`/`edit`; Analyst also names `apply_patch`;
 Executor prefers available `apply_patch` for deliberate source edits over shell
 replacement, retaining appropriate record/write/edit use. Oversight stays read-only.
@@ -1412,6 +1413,54 @@ global stash and capture citations give no advisory protection. See
 for the collection rules. Being outside this collector does not guarantee
 persistence or recipient access. The handoff adds no grants and requires
 neither copying nor committing work products.
+
+## Lean context selection
+
+The [Lean graph](../spec/system-specification.md#lean-design-and-delivery)
+selects 33 prompt files, not 33 inputs per request. Its seven shared roles
+include common and matching project guidance and the operator override.
+Those eight guidance fragments, the override and `unassessed` account for
+ten fragments. Nine shared process files cover four planning nodes, correction,
+STOPPED entry, diverted approval and two record feeds. Each leaf selects
+only its own `process/<type>/execute.md` for the current task.
+
+The role carries reusable method and the generated card result contract.
+Preparation is stable for the node task, not a promise of one transmission:
+primary requests can resend the role and current node. A new task prepares
+its own selection. The summarizer sees the node, not the primary role.
+Parent direction is an activation-wide advisory delta. Ordinary promptless
+edges still carry predecessor, outcome, quoted summary and accepted record
+links. `approval-to-manager` frames accepted evidence; it does not prescribe
+the next decision.
+
+Each operation gets the full current accepted brief once. Conditional record
+feeds target the current node, not every participant. All nodes select their
+optional effective output with `changed-record-with-body`. Additional
+accepted selections are:
+
+| Node | Accepted inputs beyond the brief |
+| --- | --- |
+| `plan` | Optional `design-review.md`, `status.md`, `review.md` |
+| `design-review` | Required `plan.md`, optional `design-review.md` |
+| `manage` | Optional `plan.md`, `design-review.md`, `review.md` |
+| `review` | Required `status.md` descriptor only (`changed-record`) |
+| `execute` | None |
+
+Body feeds use `recordSelection` then `recordDataOrWrite`. Only continuing
+effective `plan.md` and `status.md` qualify for write-reference substitution,
+not clean reviews or accepted inputs. Unchanged observations can be suppressed,
+bodies over 32,768 bytes excerpted and history compacted. No plan, design
+verdict or previous accepted review body is automatically fed to acceptance.
+The project cue and goal inventory point to evidence. `read` on
+`record:///<cardId>` exposes accepted links; `read_record_version` retrieves
+exact backing. Paging `list_card_versions` and `get_card_version` supports
+tracing committed descendants past the cited examples, skipping tombstones.
+
+`correct-result` targets the reported violation. Stale review calls for fresh
+inspection and a rewritten clean review even if the cue looks identical.
+Other corrections retain valid work. The runtime shares one 16-rearm budget
+per node task. More planning sessions and selective evidence retrieval do not
+guarantee lower token use, independent judgment or better results.
 
 ## newloop2 task and composition ownership
 
@@ -1506,8 +1555,9 @@ unchanged. Packaging compiles each registered template independently and checks
 that its source and copied prompt trees contain exactly the artifacts selected
 by the compiler. Copier tests compare each profile's copied files with its own
 source files byte for byte. No cross-profile prompt path or byte equality is
-required. There is no union tree or maintained numeric closure count.
-All closures include five shared roles, six project-guidance fragments, the shared
+required. The compiler determines the closure, not a union tree or fixed count.
+Lean selects seven shared roles and eight project-guidance fragments; other
+closures select five and six respectively. All include the shared
 operator-policy-overrides fragment and graph-selected process hosts. Fresh
 config-absent init materializes the selected closure, marker and YAML last.
 Existing-config init preserves all three.
@@ -1579,7 +1629,8 @@ project node independently follows [participating identity rules](../runbook/sta
 ### Project-specific guidance hooks
 
 Each shipped role directly includes common and matching role guidance. Under
-`fragments/_shared/`, the six defaults are nonempty neutral text:
+`fragments/_shared/`, Lean adds `project-guidance-manager.md` and
+`project-guidance-design-reviewer.md` to the six common defaults:
 
 | File | Default body |
 | --- | --- |

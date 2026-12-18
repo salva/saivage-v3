@@ -1,0 +1,1 @@
+Establish source, meaning, units and required relationships. Check completeness, transformations, boundary cases and downstream interpretation against the intended use. Account for provenance, sensitive fields, exclusions and any loss; obtain required authority before irreversible changes.

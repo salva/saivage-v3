@@ -64,11 +64,15 @@ do not authorize changes to an installed deployment.
 ## Initialize only a fresh target
 
 From the intended target root, `saivage init` defaults to `classic-typed`. Explicit
-`--profile classic`, `classic-typed`, `paad-typed`, `newloop` or `newloop2` selects
+`--profile classic`, `classic-typed`, `paad-typed`, `newloop`, `newloop2` or `lean` selects
 the complete fresh OFF template; `classic-git` requires separate provisioning and
 commissioning. Existing YAML means config, prompts and template marker are preserved,
 not upgraded. Init can write inputs, project identity and a first-publication
 prefix before a later failure. Do not assume failure rolled effects back.
+
+For `saivage init --profile lean`, omit native Git options. Check the effective
+graph and selected prompts together: Manager, not Planner, controls children.
+Five routes serve seven identities; sharing a route does not merge sessions.
 
 Initial root publication requires all four generated roots absent. A partial
 generated-state rejection remains stopped; `--create-runtime` is not repair or a
