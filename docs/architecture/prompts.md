@@ -1035,17 +1035,28 @@ deliverable can merit its own assignment. A different goal needs a reasoned
 alternative route to the objective, not a new label for failed work.
 An in-scope change of tactic alone needs no new goal, brief or permission.
 
-For ordinary assignment and workflow mismatches, the default `classic-typed`
-Planner role distinguishes a wrong assignment from wrong activation direction.
+In the default `classic-typed` Planner role, **Select** ties responsibility to
+the assignment, not permanent ownership of an asset. A new test needed to prove
+the original delivery belongs with the original child. If it exposes a regression
+caused by a later child, that later child owns the repair. A related outcome
+is distinct if it would still be needed after correct, complete delivery under
+the requirements that applied to the assignment. If delegation is needed and
+no assignment covers it, the appropriate parent scopes separate bounded work.
+Applicable evidence carries forward, not acceptance.
+
+For ordinary assignment and workflow mismatches, that Planner distinguishes
+a wrong assignment from wrong activation direction.
 Safety and provider refusals follow the separate refusal policy.
 The Planner compares the child's actual return and applicable evidence with the accepted
 brief, direction, available inputs, selected workflow entry and known effects. When
 the brief is adequate and the mismatch is in the activation direction, correcting
 that direction alone can resolve the mismatch. Other causes may call for supplying
 an available input, having the responsible direct child satisfy a prerequisite,
-or resequencing within scope. If the brief misassigns or omits required work within
-the parent's authority, the parent uses permitted `write` or `edit` on the same
-inactive immediate child's current `brief.md` URL to accept a consolidated
+or resequencing within scope. A same-child amendment corrects the selected
+assignment within the parent's authority; it does not add an independent
+target to completed work. For a binding correction to the brief, the parent
+uses permitted `write` or `edit` on the same inactive immediate child's
+current `brief.md` URL to accept a consolidated
 amendment. For a DONE or FAILED child, the owning active Planner
 first needs an admitted `reopen_card` on that ownerless child. This selects
 CHANGED without dispatching or erasing history. Even when no amendment is
