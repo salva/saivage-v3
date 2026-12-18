@@ -7,7 +7,3 @@ export const agentNameSchema = z
     'Expected a lowercase agent name of at most 64 ASCII letters, digits, or hyphens.',
   );
 export type AgentName = z.infer<typeof agentNameSchema>;
-
-export function parseAgentName(value: unknown): AgentName {
-  return agentNameSchema.parse(value);
-}

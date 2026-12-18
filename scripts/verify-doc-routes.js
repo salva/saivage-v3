@@ -8,7 +8,6 @@ import ts from 'typescript';
 
 const ROUTE_METHOD_RE = /fastify\.(get|post|patch|delete|put)\(\s*(['"`])([^'"`]+)\2/g;
 const DOC_ROUTE_RE = /\b(GET|POST|PATCH|DELETE|PUT)\s+(?:https?:\/\/[^\s`)'"<>]+)?(\/(?:api\/[A-Za-z0-9_./:{}-]+|health)\b[^\s`)'"<>]*)/g;
-const INVENTORY_ROW_RE = /^\|\s*`([^`]+)`\s*\|\s*current\s*\|/;
 const CODE_LINE_ANCHOR_PATTERN = String.raw`[^\s:|]+:\d+(?:\s+"(?:\\.|[^"\\])*")?`;
 const ROUTE_TABLE_ROW_RE = new RegExp('^\\|\\s*`(GET|POST|PATCH|DELETE|PUT)\\s+([^`]+)`\\s*\\|\\s*([^|]+?)\\s*\\|\\s*`(' + CODE_LINE_ANCHOR_PATTERN + ')`\\s*\\|');
 const AGENT_TOOL_ROW_RE = /^\|\s*`([^`]+)`\s*\|\s*`([^`]*)`\s*\|\s*`([^`]+:\d+)`\s*\|\s*$/;
@@ -86,7 +85,6 @@ function listTsFiles(directory) {
   });
 }
 
-function markdownInventoryPath(docPath) { return docPath === 'README.md' || docPath.endsWith('.md'); }
 function fallbackOperatorDocPaths(projectRoot) { return Array.from(DEFAULT_OPERATOR_DOCS).filter((docPath) => existsSync(join(projectRoot, docPath))); }
 
 export function normalizeRoutePath(routePath) {
@@ -556,12 +554,6 @@ function verifyAnchor(projectRoot, anchor, failures, context) {
   }
 }
 
-function sourceContains(projectRoot, relPath, fragments) {
-  const fullPath = join(projectRoot, relPath);
-  if (!existsSync(fullPath)) return false;
-  const content = readFileSync(fullPath, 'utf-8');
-  return fragments.every((fragment) => content.includes(fragment));
-}
 function sameArray(a, b) { return a.length === b.length && a.every((value, index) => value === b[index]); }
 
 const VALUE_CONTRACT_DOCS = [
@@ -875,13 +867,6 @@ function strictObjectVariantFromParse(projectRoot, path, name) {
     fields[propertyName(member.name)] = { kind: 'literal', value: ts.isNumericLiteral(value) ? Number(value.text) : value.text };
   }
   return { strict: true, fields: canonicalValue(fields) };
-}
-function requireDirectUnionMember(projectRoot, path, name, discriminator, memberName) {
-  const { ast } = sourceAst(projectRoot, path);
-  const call = callNamed(requiredInitializer(constInitializers(ast), name, path), 'z', 'discriminatedUnion');
-  if (!call || call.arguments.length !== 2 || stringLiteralText(call.arguments[0], `${name} discriminator`) !== discriminator) throw new Error(`${path} ${name} must be z.discriminatedUnion(${JSON.stringify(discriminator)}, ...)`);
-  const members = unwrapExpression(call.arguments[1]);
-  if (!ts.isArrayLiteralExpression(members) || !members.elements.some((member) => ts.isIdentifier(unwrapExpression(member)) && unwrapExpression(member).text === memberName)) throw new Error(`${path} ${name} must directly contain ${memberName}`);
 }
 function selectCoreError(projectRoot, schema, operative) {
   const variant = strictObjectVariant(projectRoot, 'src/contracts/operator-api-core.ts', schema);

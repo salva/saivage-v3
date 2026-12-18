@@ -3,11 +3,6 @@
    layout-local rules in scoped CSS; reusable color/surface primitives live here.
    ────────────────────────────────────────────────────────────────────────── */
 
-.entry-danger {
-  border: 1px solid var(--entry-danger-border);
-  background: var(--entry-danger-bg);
-}
-
 .card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -54,12 +49,6 @@
   background: var(--code-block-bg);
   color: var(--code-block-text);
   font-family: var(--mono);
-}
-
-.status-dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: var(--radius-pill);
 }
 
 .overlay {

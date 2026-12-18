@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { authProfilePath, readAuthProfile, readAuthProfiles, replaceAuthProfiles, type AuthProfile } from '../../src/auth/auth-profile-file.js';
+import { authProfilePath, readAuthProfiles, replaceAuthProfiles, type AuthProfile } from '../../src/auth/auth-profile-file.js';
 
 const roots: string[] = [];
 const tempId = () => '11111111-1111-4111-8111-111111111111';
@@ -27,7 +27,6 @@ describe('direct auth profile file operations', () => {
   it('treats exact canonical ENOENT as absence without creating directories', () => {
     const projectRoot = root();
     expect(readAuthProfiles(projectRoot)).toBeNull();
-    expect(readAuthProfile(projectRoot, 'missing')).toBeNull();
     expect(existsSync(join(projectRoot, '.saivage'))).toBe(false);
   });
 
@@ -36,7 +35,6 @@ describe('direct auth profile file operations', () => {
     const account = profile();
     replaceAuthProfiles(projectRoot, { version: 1, profiles: { account } }, tempId);
     expect(readAuthProfiles(projectRoot)).toEqual({ version: 1, profiles: { account } });
-    expect(readAuthProfile(projectRoot, 'account')).toEqual(account);
     expect(readFileSync(authProfilePath(projectRoot), 'utf8').endsWith('\n')).toBe(true);
   });
 

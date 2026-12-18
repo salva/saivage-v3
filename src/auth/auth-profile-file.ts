@@ -69,10 +69,6 @@ export function readAuthProfiles(projectRoot: string): AuthProfilesFile | null {
   return result.data;
 }
 
-export function readAuthProfile(projectRoot: string, name: string): AuthProfile | null {
-  return readAuthProfiles(projectRoot)?.profiles[name] ?? null;
-}
-
 export function replaceAuthProfiles(
   projectRoot: string,
   file: AuthProfilesFile,
