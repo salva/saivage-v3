@@ -1,21 +1,27 @@
 # Diagnose without inventing outcomes
 
-Start with the exact symptom, project, release and time horizon. Read the owning
-surface once; observations are not write authority or evidence of absent effects.
-Do not make reset, restart, retry or Run the default response to missing evidence.
+**Unknown Saivage publication, move or truncation? [Stop immediately](#publication-uncertainty).**
+No follow-up reads, effects, logging, inspection, retry, rollback, reconciliation,
+cleanup or release. Otherwise identify the project, release and observation time.
 
-| Symptom | First evidence | Safe next step |
-|---|---|---|
-| Server never becomes ready | Process stderr/journal, exact command, lock classification | [Startup](#startup-does-not-reach-readiness); remain stopped on strict failure |
-| UI loads but API is unauthorized | Published auth mode, request status, matching assets | [Authentication](#unauthorized-ui-or-api), not a token-login/reset workaround |
-| Long provider wait / pausing | Active request phase, availability, exact exchange classification | [Provider wait](#provider-unavailable-or-overloaded), not blind resubmit |
-| Context/capacity refusal | Bounded process diagnostic, selected session/route/summary evidence | [Compaction](#compaction-and-context-capacity); never edit history |
-| Process/output/image unavailable | Exact process/stream or image occurrence | [Evidence](./evidence.md), not “completed” or fallback source |
-| MCP stale catalog / containment | Definition, binding/catalog, retained owner | [MCP lifecycle](./mcp.md#stop-replace-restart-or-refresh) |
-| Current canonical data invalid | Exact owning error and format applicability | [Repair/adoption decision](./state-adoption.md#choose-the-operation) |
-| Publication outcome unknown | Fixed fatal stderr diagnostic | [Uncertainty](#publication-uncertainty), no follow-up inspection |
+- **Not ready:** start with process stderr or journal, command and
+  [startup stage](#startup-does-not-reach-readiness). Stay stopped on strict
+  failure; compare [state contracts](./state-adoption.md#choose-the-operation).
+- **UI loads but access fails:** check [auth mode, status and assets](#unauthorized-ui-or-api),
+  not reset. For a stale MCP catalog check [binding and owner](./mcp.md#stop-replace-restart-or-refresh).
+- **Waiting or pausing:** check [session phase and availability](#provider-unavailable-or-overloaded),
+  [request deadlines](#request-deadlines-and-credential-refresh) or
+  [Oversight eligibility](#oversight-is-unavailable-or-a-check-failed). Do not resubmit.
+- **Request refused:** compare [capacity](#capacity-and-accounting),
+  [summary outcomes](#refusal-and-summary-outcomes) and [network events](#network-exchange-observations).
+  Never edit history. Check [private capture limits](#private-failed-request-captures)
+  and [commissioning limits](#provider-commissioning-limits) before collecting anything.
+- **Missing output:** inspect the [exact stream or occurrence](./evidence.md);
+  absence does not prove completion. [Other operator tasks](./index.md#choose-the-safe-next-task).
 
 ## Startup does not reach readiness
+
+Exclude [publication uncertainty](#publication-uncertainty) before any reads.
 
 1. Identify exact release/project/config/service command and actual environment
    selection; do not print provider credentials/config or whole environment.
@@ -47,6 +53,14 @@ Do not make reset, restart, retry or Run the default response to missing evidenc
    ordinary consuming reads can truncate validated torn tails; bounded global mates
    and leaf-to-root card correction can precede a later failure. Listener failure
    does not roll them back. Repeated speculative starts are not diagnosis.
+6. Distinguish [two MCP failure stages](./mcp.md#saivage-tools-to-configured-mcp-servers).
+   Native Git ON rejects enabled YAML peers at compilation, even without
+   autostart. After global settlement and runtime startup, reconciliation
+   also checks retained dynamic definitions. These never autostart but can
+   still prevent the external Analyst listener and readiness. Check both
+   sources privately before credentials, installation or any authorized retry.
+   If reconciliation succeeded, distinguish actual listener bind errors from
+   [browser reachability](./deployment.md#browser-access-across-namespaces).
 
 Current card startup reads exact selected heads/documents and linked graph, not
 all immutable predecessors. Required indexes, selected current sessions/provider
@@ -106,8 +120,8 @@ authorization.
 
 If REST succeeds but observation disconnects, inspect the separate HTTP ticket and
 WebSocket connection, not a second login: sockets are observation-only and old chat
-frames close1008. Auth rejection precedes request validation. Strict response-schema
-rejection is not401; retain bounded safe operation/status/phase diagnostics and use
+frames close with code 1008. Auth rejection precedes request validation. Strict response-schema
+rejection is not a 401; retain bounded safe operation/status/phase diagnostics and use
 matching client/server, never raw exceptions or arbitrary fallback JSON. None of
 these failures calls for state reset or proves project work stopped.
 
@@ -285,7 +299,7 @@ or no smaller request can be sent.
 
 ### Capacity and accounting
 
-Required compaction uses utilization default0.8, trigger0.9, tail0.25 and a fixed
+Required compaction uses utilization default 0.8, trigger 0.9, tail 0.25 and a fixed
 structured Registry candidate, with enabled true. Removed absolute-budget/reserve/
 merge/escalation keys do not alias current fields. `account:null` is provider implicit;
 `_implicit`/`_` are different explicit aliases. Slash-bearing model IDs are ordinary
@@ -296,12 +310,12 @@ Route binding freezes the largest positive eligible
 Each primary candidate still admits its own complete serialized bytes against its
 own capacity. A large candidate can fit while smaller fallback is excluded; loss
 of the large candidate does not compact just to restore the smaller one. Bigger
-windows can increase cost/latency. Fixed summarizer uses2000 output tokens (e.g.
-120000-window at0.8 gives94000 usable input), no tools and no self-compaction.
+windows can increase cost/latency. The fixed summarizer uses 2,000 output tokens
+(a 120,000-token window at 0.8 gives 94,000 usable input), no tools and no self-compaction.
 Startup checks empty refine wrapper; actual history/orientation is admitted at use.
 
 Images add `2 * ceil(width/32) * ceil(height/32)` per emitted occurrence, with
-complete data URLs measured and32MiB wire cap. This is a local deterministic fit
+complete data URLs measured and a 32 MiB wire cap. This is a local deterministic fit
 heuristic, **not billing or guaranteed provider fit**. Frozen bootstrap/node/tools,
 protected prompts and required facts are nonsplittable and may dominate context;
 there is no eviction/truncation or universal reduction guarantee.
@@ -330,9 +344,9 @@ image-aware bytes, ties furthest. None guarantees fit or source retention.
 ### Refusal and summary outcomes
 
 Message wording/token language/nested markers/malformed responses/output-token
-exhaustion do not authorize context recovery. Eligible parsed400/failed terminal
-direct code/type/param does; actual opened status remains200 for streamed errors.
-The separate supported direct invalid_prompt phrase on an opened200 terminal is
+exhaustion do not authorize context recovery. Eligible parsed 400/failed terminal
+direct code/type/param does; actual opened status remains 200 for streamed errors.
+The separate supported direct invalid_prompt phrase on an opened 200 terminal is
 summary prompt-flag evidence, not primary retry permission.
 
 Content-policy pin preflights only the refusing candidate; ineligible/oversize pin
@@ -404,15 +418,18 @@ exhaustion retains its safe unavailable error and triggering evidence exactly on
 Analyst mandatory/static orientation capacity can reject **before ingress**; primary
 local capacity can reject after durable ingress/compaction/tool effect/result. A fresh
 explicit send can be reusable yet fail again under unchanged pressure. Bounded typed
-capacity diagnostics are in service process log, not chat/UI Debug/app log. Correct
+capacity diagnostics are in the service process log, not chat, System or the app log. Correct
 the actual primary or fixed-summary capacity; restart does not erase pressure.
 Internal-summary/config-only/owner-integrity failures retain their own poisoning
-policy; repeated500 alone does not identify it. No manual compact, selective
+policy; repeated 500 responses alone do not identify it. No manual compact, selective
 conversation deletion/edit or ordinary reset/migration remedy. Destructive adoption
 needs its own explicit decision, not a capacity-recovery shortcut.
 
 ## Network exchange observations
 
+On [publication uncertainty](#publication-uncertainty), do not inspect logs.
+Otherwise keep the terminal and output private. A unit journal can contain
+unrelated sensitive data; do not copy it into chat or reports.
 Ordinary info-level process logger observations are independent of opt-in private
 captures and settled provider evidence. Inspect an already-authorized service
 journal or local capture, with exact unit/path placeholders resolved first:
@@ -427,12 +444,12 @@ Production (NODE_ENV absent/empty) emits structured JSON; development uses
 pino-pretty if available, otherwise JSON. LOG_LEVEL absent/empty defaults info;
 exact lowercase info/debug/trace show info events, warn/error/fatal/silent suppress;
 invalid values fail startup. No CLI level or live reload. Process startup text can
-coexist with JSON. These are not canonical JSONL, app Events, API or UI Debug data.
+coexist with JSON. These are not canonical JSONL, app Events, API or System data.
 
 | Event | Interpretation |
 |---|---|
 | outbound_http_dispatch | Local pre-fetch intent after admission/auth/preabort; not server receipt. Sleeping retry/reused token/rejected admission emits none. |
-| outbound_http_headers | Actual numeric status/elapsed, not headers/success. HTTP200 SSE can still fail. |
+| outbound_http_headers | Actual numeric status/elapsed, not headers/success. HTTP 200 SSE can still fail. |
 | outbound_http_terminal | Response handling ended, **before** later credentials/evidence/records; not logical completion or remote-effect proof. consumed=EOF; not_consumed=header-only; cancelled_by_policy=bounded/parser policy, not user cancellation; incomplete=unfinished. |
 | outbound_http_retry_wait | Scheduler chose sleep. `retry_reason` and `delay_ms` describe the scheduled check for `waiting_candidate_ref` (hashed). The candidate can change on wake. No countdown or promised send. |
 
@@ -486,7 +503,9 @@ Publication uncertainty is fatal before any next observation or operation.
 
 ## Private failed-request captures
 
-Disabled by default. A separately authorized
+Disabled by default. Before enabling, verify [Start inputs](./deployment.md#start-inputs)
+and private storage and access. Never share raw captures; projection is not
+proof that the contents are secret-free. A separately authorized
 `start --failed-provider-diagnostics <fresh-UUID>` arms one finite local capture
 session; no YAML/env/REST/UI toggle.
 Use a new UUID, not a recurring service argument. Exact destination is
@@ -500,14 +519,14 @@ The current source owner `src/agents/failed-provider-request-diagnostics.ts` emi
 `provider_code`. Older captures remain untouched. Primary and summary requests
 share 16 publication-attempt slots within one monotonic hour; eligibility is
 checked at completion, with no timer.
-Known capture failures/omissions consume slots without refund/retry. File <=8MiB total
+Known capture failures/omissions consume slots without refund or retry. Files contain at most 8 MiB of
 UTF-8 JSON; oversized raw bodies are not parsed, oversized projected envelopes become
-metadata-only <=16KiB (`raw_body_size_limit`/`stored_envelope_size_limit`). Larger
+metadata only, at most 16 KiB (`raw_body_size_limit`/`stored_envelope_size_limit`). Larger
 ordinary values retained by projection can push the envelope over its cap. No
-prefix masquerades as full body. <=128MiB publications/temporaries per activation
+prefix masquerades as full body. Allow up to 128 MiB for publications and temporaries per activation
 plus tiny setup; repeated activations can accumulate without bound.
 
-Qualifies: non2xx, HTTP200 terminal SSE errors, malformed/truncated responses,
+Qualifies: non-2xx, HTTP 200 terminal SSE errors, malformed/truncated responses,
 Codex body-read failures, network/inactivity after model transport entry,
 parsed content_filter refusals.
 Not success, refresh, pretransport/admission, cancellation or successful-request
@@ -611,15 +630,21 @@ capacity compile even when checks are disabled; disabled policy performs no
 credential/network probe. An eligible service epoch waits one full interval after
 runtime becomes exactly running, and another full interval after an ordinary
 attempt settles. Restart restores conversation, not due time, last-attempt/success
-or catch-up schedule; it does not Run. Debug State unavailable during ineligibility
+or catch-up schedule; it does not Run. Unavailability during ineligibility
 is not failed service health. Read bounded session messages and page the separate
 context when needed, not an assumed stable complete snapshot.
 
-Debug State shows **Remaining timer wait at last observation**, a server monotonic sample, not a live countdown. Host sleep can pause the wait: waiting across sleep or a long wall-time gap is not proof of a lost timer. Refresh through the existing observation path for a new sample and inspect actual attempt/session evidence. Null means no armed wait; zero means elapsed wait with check entry not yet observed. Neither an old sample nor an old last-success date alone authorizes force-checks, restarts or a catch-up claim; there is no wall-clock check deadline.
+Open **System → State → Project Oversight**. **Remaining timer wait at last
+observation** samples server monotonic time; it is not a live countdown.
+Null displays **No armed wait**. Zero displays **Timer wait elapsed; check not
+yet observed**. Neither proves dispatch or failure. Host sleep can pause the
+wait. Refresh for a new sample and inspect actual attempt and session evidence.
+An old sample or last-success date alone never authorizes force-checks or
+restarts. There is no wall-clock deadline or promised catch-up.
 
 Expected provider/refusal/admission failure is an ordinary failed attempt, not
 authority for immediate force-check/retry. Fixed `[oversight] owner failure;
-application terminating`, bounded shutdown warnings and exit1 instead indicate
+application terminating`, bounded shutdown warnings and exit 1 instead indicate
 owner/protocol/required-settlement failure. Publication uncertainty bypasses that
 cleanup at its fatal boundary. Neither permits transcript repair, schedule
 reconstruction, reset or unauthorized deployment. Owners:

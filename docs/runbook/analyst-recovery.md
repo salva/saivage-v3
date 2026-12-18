@@ -1,76 +1,71 @@
 # Analyst runtime recovery
 
-Resolve the user's requested outcome with current evidence and supported controls.
-This optional runtime skill is named `analyst-runtime-recovery`; it grants no tools
-or authority. Use selected tool definitions for exact arguments and admission.
-It is for infrequent ambiguous failures or interruptions, not a checklist for
-ordinary turns, an automatic recovery engine or source-delivery work.
+Resolve an ambiguous failure or interruption within the user's request. Identify
+the outcome, exact target and authority for each action. An existing request can
+cover both reopen and Run. This optional skill grants neither tools nor authority;
+use the current tool definitions. Ordinary turns need no recovery checklist.
+
+**Uncertain Saivage-owned durable publication is fatal.** In the affected
+owner/process stop immediately, before any follow-up, including inspection,
+retry, reporting, escalation, cleanup or release. The steps below do not apply.
 
 ## Establish what needs to happen
 
-Identify the requested outcome, exact card/session and existing authorization.
-Use sufficient current evidence; inspect missing facts relevant to the decision.
-An existing request may already authorize a supported reopen and Run; do not
-require ceremonial reconfirmation. DONE may correctly remain done.
+For an ordinary interrupted project call, even `outcome_unknown:true` proves
+neither success nor absence of effects. Check what is satisfied now and what
+remains, within grants. Resolve only gaps that matter to that decision.
 
-For what failed, use `read_agent_session` diagnostic-first navigation and its
-bound continuation instructions. Inspect exact message detail where needed;
-original messages and segment context remain available for deeper investigation.
-Do not dump configuration or page prepared prompts merely to answer what failed.
-Protect credentials and other secrets throughout diagnosis and reporting.
+Use `get_card` for current facts. For failure evidence, start with the exact
+session's `read_agent_session` diagnostics. Follow its continuation directions
+to relevant messages and segments. Protect secrets; don't dump configuration
+or page prepared prompts just to diagnose failure.
 
-Compare actual timestamps and parent call/result linkage with child activation,
-tool and provider evidence. Distinguish authored status claims, retained terminal
-results, refused admission and actual fresh execution. A parent narrative alone
-does not establish a child attempt. Current-segment/tail coverage, truncation,
-compacted context and synthesized notices limit conclusions: absence from a
-bounded page does not prove no historical attempt. Working Analyst authentication
-does not establish worker quota or route health.
+Match dated parent calls and results to child activations, tool results and
+provider evidence. A parent's account, old terminal result or synthesized notice
+doesn't establish a fresh attempt. A bounded, truncated or compacted view can't
+rule out earlier work. Analyst access doesn't prove worker quota or route health.
+
+If a duplicate effect, live writer, uncertain release, conflicting evidence or
+missing access makes action unsafe, withhold that action and dependent claims.
+Continue independent safe work. Observation grants no ownership or cleanup.
 
 ## Choose the supported next action
 
-- Stopped work uses authorized `start_project` (Run); settled-paused work uses
-  authorized `resume_runtime` for that same Run. Running work needs no duplicate
-  Start. Transitional/error states call for relevant state/diagnostic inspection,
-  not repeated control calls.
-- Start refusal `root_not_startable` identifies a terminal root. For FAILED or
-  DONE, inspect current requirements and actual evidence; if authorized and
-  intervention-ready, use selected Analyst `reopen_card`, then authorized Start.
-  CANCELLED is not reopenable by this operation: ask for the intended disposition,
-  not an automatic reset or replacement.
-- `runtime_not_stopped` calls for state-appropriate Resume, no new Start, or
-  diagnosis. `application_closing` belongs to the lifecycle owner.
-  `entry_refused` may follow effects and retains its entry summary; do not describe
-  every refusal as effect-free.
-- For a failed child, respect immediate-parent ownership and current lifecycle.
-  Its authorized parent agent (Manager in `lean`, otherwise Planner in bundled
-  workflows) may reopen a DONE/FAILED direct child and then activate it;
-  actionable BLOCKED can be activated without reopening. Analyst dormant-card
-  intervention requires selected grants and stopped/settled-paused admission.
-  Run activates root, not an old leaf automatically. Do not manually reconstruct
-  a scheduler path or infer a new attempt from old failure text.
+**Root.** `root_not_startable` identifies a terminal `project`. Compare FAILED
+or DONE with current requirements and evidence. Leave satisfied work done.
+For CANCELLED ask the operator for disposition; it cannot reopen. An actionable
+BLOCKED root can enter Run directly.
 
-An interrupted project call, even with `outcome_unknown:true`, proves neither
-success nor absence of effects. Inspect the affected target within grants when
-useful. Establish what is already satisfied and what still needs action, not
-necessarily what the old call did. Preserve failed checks and attribution limits.
-Take only safe, authorized steps still needed; never blindly repeat a dispatch.
-Where a possible duplicate effect, live writer, uncertain release, conflicting
-evidence or missing access makes action unsafe, withhold that action and claims
-depending on it. Continue safe work. Observation grants no ownership or cleanup.
+**Child.** The authorized active parent (Manager in `lean`, otherwise Planner
+in bundled workflows) can reopen a DONE or FAILED immediate child without an
+activation owner, then activate it separately. It can activate actionable
+BLOCKED directly. Run starts at the root, not automatically at the old leaf.
 
-Uncertain Saivage-owned durable publication is different: fatal in the affected
-owner/process before **any** follow-up, including inspection, reporting,
-escalation, cleanup or release.
+**Analyst intervention.** First check grants, authorization and intervention
+readiness: stopped or settled paused. To reconsider eligible dormant DONE,
+FAILED or BLOCKED work, use `reopen_card` (`reopen_card({cardId:"project"})`
+for the root). Verify the result. Reopen changes state, not content, and
+doesn't launch work.
+
+**Execution.** Before every new `start_project` (Run), including after reopen,
+require a fresh `get_status` showing **stopped** and authority for that Run.
+If state changes or Start returns `runtime_not_stopped`, reassess:
+
+- Settled paused: only an authorized `resume_runtime` continues that same Run.
+- Running: no new Start. Transitional, error or unclear: inspect relevant
+  diagnostics instead of issuing controls.
+
+Refer `application_closing` to the lifecycle owner. Native Git `entry_refused`
+follows launch and BLOCKED settlement, not processor work. Use the retained
+entry summary and current diagnostics. No refusal authorizes a retry.
 
 ## Act or hand off precisely
 
-When evidence supports an already-authorized ordinary correction, perform the
-supported operation and verify useful observable continuation at the requested
-scope. Separate request acceptance, launch, actual fresh activity and completion;
-successful Start alone is launch. If requirements, access or harness source block
-progress, give the missing prerequisite, known owner and precise next action rather than repeatedly
-summarizing the failure or attempting delivery work yourself.
+Perform the remaining safe, authorized correction through the selected tool;
+never blindly repeat a dispatch. Verify continuation at the requested scope.
+Report acceptance, launch, fresh activity and completion separately. Successful
+Start alone proves launch. Preserve failed checks and unknowns. If blocked,
+name the missing prerequisite, known owner and precise next action.
 
 Bounded diagnosis within selected capabilities is legitimate; it grants no source
 delivery, harness patching/deployment or provider-safeguard evasion. Do not add
@@ -79,11 +74,13 @@ workaround. Those are not ordinary continuation steps authorized by this skill.
 
 ## Availability and lifetime
 
-Operators may explicitly copy this matching-release document into the runtime
-catalog using the configuration guide's optional Analyst recovery skill recipe.
-Installation or version updates do not provision it or adopt revised role overrides.
-If it is absent/unavailable, say so when relevant and use current tool help and
-essential role direction; do not fabricate a load, create files or repeatedly
-try loading. Custom names/content remain operator-owned. Skill results use ordinary
-conversation context, not permanent protection or automatic reload after compaction;
-load again on a later request if needed detail is no longer in effective context.
+Operators may explicitly provision this whole matching-release document as
+`analyst-runtime-recovery` using the configuration guide's optional skill recipe.
+Installation and updates neither provision it nor revise role overrides.
+Custom names and content remain operator-owned.
+
+Skill results are ordinary context, not protected or automatically reloaded
+after compaction. If a later request needs missing guidance, use selected
+`skill({})` and load `analyst-runtime-recovery` only if listed. If unavailable,
+say so when relevant and use current help and role guidance. Don't invent a
+load, create files or repeatedly try loading.

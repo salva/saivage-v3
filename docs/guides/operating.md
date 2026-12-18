@@ -1,29 +1,57 @@
 # Follow the work
 
-Quality tool/action results are scoped evidence. Inspect incomplete coverage and
-diagnostics even when findings are few; clean lint does not establish product
-correctness or replace typecheck/tests/review. Use the report's exact work links for
-full findings, recognizing that work files are mutable. Do not run both an action
-and an optional tool merely to repeat the same configured analysis.
+In **Cockpit**, select `project`. Compare the accepted brief with the root's
+recorded outcome. You do not need to watch each turn or advance the workflow.
 
-Use this tour to understand what an autonomous Run is doing and what it has
-delivered. Start with the objective and results; open detailed evidence for a
-question, or use the Analyst when work needs new context or intervention. You do
-not need to watch each turn or manually advance the workflow. Exact UI behavior
-is in the [UI contracts](../spec/operator-ui-contracts.md);
-the [runbook](../runbook/index.md) owns consequential operating procedures.
-If the server never reaches readiness, go to [startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness)
-instead of looking for a repair UI.
-For first browser access, use [deployment access and private credential setup](../runbook/deployment.md#browser-access-across-namespaces);
-public UI assets alone do not grant protected observations.
+- Continuing the tutorial? [Check the greeting program](#start-with-the-work-and-outcome).
+- Looking for progress? [Find current work](#orient-in-the-cockpit),
+  [choose a facet](#choose-a-facet-for-the-question) or [catch up](#pause-resume-stop-and-catch-up).
+- Need to intervene? [Choose by state](#decide-what-needs-attention)
+  before [steering](#supply-context-and-steer-while-running).
+- Can't get in? Check [startup](../runbook/diagnosis.md#startup-does-not-reach-readiness)
+  or [private browser access](../runbook/deployment.md#browser-access-across-namespaces).
+  Public assets alone grant no protected access. See the [UI contracts](../spec/operator-ui-contracts.md)
+  and [operator procedures](../runbook/index.md#choose-the-safe-next-task).
 
 ## Start with the work and outcome
 
-Select the project to read its objective, accepted status and recorded result.
-Use these to distinguish the owner's overall goal from an individual child's
-delivery. Then follow relevant children to their implementation, investigation,
-tests or documents. The tree is a work breakdown, not a checklist for you to
-dispatch.
+Continue [the tutorial result](getting-started.md#understand-one-result).
+The accepted `project` brief calls for two files, Node 24 and no dependencies.
+Did the Run deliver both greetings and demonstrate that they work?
+
+1. In **Records & History**, compare accepted `status.md` with the brief.
+   In **Evidence → Load accepted versions**, check the exact versions and
+   any applicable `review.md`. Follow relevant children if there are any.
+   Neither a child nor an additional review is guaranteed.
+2. In **Files**, read `greet.mjs` and `greet.test.mjs`. Check that the tests
+   assert **both exits and both exact outputs**. `node greet.mjs` must exit 0
+   and print just `Hello, world!` on one line. `node greet.mjs Ada` must exit
+   0 and print just `Hello, Ada!` on one line.
+3. In the participant's [Conversations](#read-a-conversation-without-losing-your-place),
+   expand the tool result for `node --test greet.test.mjs`. Look for completed
+   tests, passing results and exit 0, not just a request or process launch.
+   Ordinary agent commands are not workflow **Executions**. Check whether
+   the cited run covered the files you see now.
+4. Return to `project`. A green test that checks only the default greeting
+   leaves Ada untested. Even if the program handles names, the test requirement
+   is unmet. Check later edits, settled results and unresolved findings before
+   [raising the specific gap](#supply-context-and-steer-while-running).
+   A child's DONE covers that child; root DONE is the workflow's decision,
+   not independent proof. Nothing here automatically reruns a check.
+
+### Decide what needs attention
+
+- **Ongoing:** follow [the observed route](#follow-a-workflow-route). The tree
+  describes work, not a dispatch checklist.
+- **Waiting:** check [the session's provider wait](../runbook/diagnosis.md#provider-unavailable-or-overloaded).
+  A scheduled check is not a send time. Do not resubmit.
+- **Blocked:** identify the missing input and [who can continue](#pause-resume-stop-and-catch-up).
+  Supply a decision you own rather than requesting an automatic retry.
+- **Failed:** identify the card and failure evidence. Check
+  [recovery and refusal choices](../runbook/runtime-control.md#when-analyst-start-is-refused)
+  before requesting intervention.
+- **Completed:** compare [accepted records and checks](#inspect-records-and-action-results)
+  with the whole brief. If they agree, no new Run is needed.
 
 Look for useful milestones toward the complete objective, not just edits, commits
 or passing pieces. A bounded child's delivery may leave integration and other
@@ -41,13 +69,6 @@ A changed node or returning child can be normal progression, not a request for
 human approval. Missing access or an unresolved owner decision may need you;
 ordinary engineering choices remain with the assigned agents.
 
-When assessing a result, compare the actual workspace product and cited checks
-with the accepted brief. Read applicable review findings, including unresolved
-ones, before concluding that a task met its criteria. The
-[tutorial's outcome step](getting-started.md#understand-one-result) gives a small
-illustrative example. The controls later in this tour remain available whether
-work is ongoing, completed, blocked or failed.
-
 ## Orient in the cockpit
 
 The application has three destinations: **Cockpit**, **Files** and **System**, with
@@ -55,11 +76,20 @@ the Analyst panel alongside. Cockpit places the tree left and selected card in t
 center. The global strip distinguishes project identity, runtime state, current
 work, REST observation and socket connection. Selecting a different card does not
 make it current work. **Go to current work** returns to the observed runtime target.
+On a narrow screen, switch between **Workspace** and **Analyst** when the panel
+is available. **Updates** in the global strip explains socket hints versus manual
+Refresh.
+
+<div style="aspect-ratio: 1440 / 900">
 
 ![Disposable checklist fixture: stopped project, selected root Overview, objective and accepted records, child tree and Analyst panel.](/screenshots/cockpit-overview.png)
 
+</div>
+
 *Overview of a fictional checklist in a disposable local fixture. Stopped/No current
 work describes that settled sample, not a live deployment or a correctness verdict.*
+
+<a href="../screenshots/cockpit-overview.png">Open the full-size checklist overview</a>
 
 The screenshots on this page are retained **synthetic/disposable fixture** examples,
 not current product qualification. Some show an earlier four-facet layout or older
@@ -96,13 +126,17 @@ successfully. A missing marker does not mean work has stopped.
 
 ## Choose a facet for the question
 
-| Question | Facet and useful observation |
-| --- | --- |
-| What is this work and what happened? | **Overview**: objective, activity/participants, recorded result, declared records, relationships; unknown waiting reasons stay unknown |
-| What is draft versus accepted, or what changed? | **Records & History**: current record state, accepted versions, card snapshots and diffs |
-| What did an agent say or call? | **Conversations**: choose the exact named-agent session and retained segment |
-| What did a finite action do? | **Executions**: retained non-LLM invocation/outcome and selected output files |
-| Where can I find a retained source for this card? | Open **Evidence** for the **Evidence index**: card versions, accepted versions by record, segments by session, and bounded card events. Use **Conversations** or **Executions** for details in those sources. |
+- **Overview:** what was requested, who participated and what result was recorded?
+  Check activity, declared records and relationships. Unknown waits stay unknown.
+- **Records & History:** [compare drafts and accepted versions](#inspect-records-and-action-results),
+  card snapshots and diffs.
+- **Conversations:** [find the exact session and segment](#read-a-conversation-without-losing-your-place)
+  for an agent's words and calls.
+- **Executions:** [inspect a finite action](../runbook/evidence.md#action-execution-and-stdout),
+  its outcome and selected output files.
+- **Evidence:** use the **Evidence index** for card versions, accepted versions
+  by record, segments by session and bounded card events. Open Conversations or
+  Executions for details; use [Files and System](#files-and-system) for current observations.
 
 `done` means accepted as done by the configured workflow, not independently verified
 correctness. An ordinary successful tool envelope may describe a process that exited
@@ -110,11 +144,17 @@ correctness. An ordinary successful tool envelope may describe a process that ex
 
 ## Inspect records and action results
 
+<div style="aspect-ratio: 1440 / 900">
+
 ![Disposable checklist Records and History: accepted review text, prior card snapshot and comparison with current membership.](/screenshots/cockpit-records-history.png)
+
+</div>
 
 *The fictional review and card-version diff are retained fixture evidence, not a
 review of a real deployment. Record document numbers and card/head revisions are
 different coordinates.*
+
+<a href="../screenshots/cockpit-records-history.png">Open the full-size review and card history comparison</a>
 
 A **Baseline0** starter is not authored approval. A **Draft** may be newer than the
 last **Accepted** document. Record history shows accepted documents; current head
@@ -130,6 +170,9 @@ be its current content, not a historical snapshot. A shell stdout accepted recor
 is the completed captured report with factual provenance, not semantic acceptance
 of the software. Advisory hook failure does not reverse the card's prior acceptance.
 See [action execution and stdout](../runbook/evidence.md#action-execution-and-stdout).
+For optional [quality evidence](../runbook/evidence.md#quality-evidence), check
+coverage and errors before counts. Clean lint does not replace type checks,
+tests or review. Do not repeat an action through a tool just to inspect its report.
 
 For image results, metadata is not pixels. **Inspect image** explicitly fetches the
 exact recorded selected PNG into a dialog; current **Files** image inspection
@@ -167,11 +210,17 @@ liveness signal. Direct session/entry links retain the same contextual cockpit.
 An admitted global session instead shows its global purpose, not invented card context.
 If card context is unavailable, an admitted exact transcript can remain readable.
 
+<div style="aspect-ratio: 1440 / 900">
+
 ![Synthetic conversation fixture showing participant sessions, retained segment and activation coverage, command requests and later failed process results.](/screenshots/cockpit-conversations.png)
+
+</div>
 
 *This older synthetic example shows a failed process observation. The separate
 request and result rows and expand/pause controls reflect the older layout.
 A recorded call does not prove present execution.*
+
+<a href="../screenshots/cockpit-conversations.png">Open the full-size conversation and failed process example</a>
 
 In Analyst Chat and **System → Agent sessions → Conversation**, scroll up to read
 earlier messages without being pulled back as new text arrives. Scroll back to the
@@ -217,10 +266,16 @@ Directory observations can age; refresh when needed. Generated card/record paths
 are virtual projections. Private configuration, provider diagnostics and repair
 attic are not available as raw files. Images use explicit current-source inspection.
 
+<div style="aspect-ratio: 1440 / 900">
+
 ![System Provider availability fixture showing four synthetic local model candidates and process-local availability text.](/screenshots/system-provider-availability.png)
+
+</div>
 
 *Synthetic provider availability is a local routing observation, not commercial
 service health, credential validation, future dispatch or durable history.*
+
+<a href="../screenshots/system-provider-availability.png">Open the full-size provider availability example</a>
 
 In **System**, choose the reader that matches your question:
 
@@ -243,8 +298,8 @@ In **System**, choose the reader that matches your question:
 
 Other System sections, including **Processes**, **MCP**, **Provider availability**,
 and **Configuration**, offer separate observations. **Installed workflows** shows
-what compiled; saved YAML is not proof of hot-loaded workflow changes. **Updates**
-explains socket hints versus manual Refresh. System is not a provider-secret
+what compiled; saved YAML is not proof of hot-loaded workflow changes.
+System is not a provider-secret
 editor or general runtime control console; MCP observations do not launch a
 browser for you.
 
@@ -295,13 +350,14 @@ transcript. Setup and disconnect/process/image consequences belong to the
 
 ## Pause, resume, stop and catch up
 
-| Intent | Ask for / use | What not to infer |
-| --- | --- | --- |
-| Temporarily gate provider work | Pause, then Resume the same Run | Not all actions/commands have stopped |
-| End project execution | Project Stop | Server, Analyst and external listener are still available |
-| Launch stopped project work | Explicit Run | Startup/readiness is not Run |
-| Shut down the application | Exact foreground/service shutdown | A Stop acknowledgment is not whole-application containment |
-| Replace the server process | Capability-gated confirmed Restart server | Confirmation/scheduling is not evidence a replacement booted |
+- **Pause** gates provider work, not all actions or commands. **Resume**
+  continues that same settled-paused Run.
+- **Project Stop** ends project execution, not the server, Analyst or external listener.
+- **Run** launches stopped project work. Server startup and readiness do not.
+- **Application close** needs exact foreground or service shutdown. A project
+  Stop acknowledgment does not establish whole-application containment.
+- **Restart server** requests confirmed replacement when available. Scheduling
+  does not prove a replacement booted.
 
 The global strip's only direct runtime mutation is confirmed **Restart server**
 when its authenticated capability is available; project controls normally go through
@@ -333,7 +389,8 @@ needs Resume, not another Run.
 - **Terminal root with execution stopped:** Start refuses with
   `root_not_startable`. For unchanged DONE
   or FAILED work, an authorized, intervention-ready Analyst can reopen the
-  root, then start it with separate authorization. CANCELLED cannot reopen.
+  root. Recheck for stopped runtime before a separately authorized new Run.
+  CANCELLED cannot reopen.
   See [Start refusals](../runbook/runtime-control.md#when-analyst-start-is-refused)
   and [Analyst recovery](../runbook/analyst-recovery.md#choose-the-supported-next-action).
 

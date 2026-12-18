@@ -6,6 +6,15 @@ authoritative. Small or structured files may have **lexical-only** coverage;
 observations can be incomplete or stale. Source delivery does not install or
 start anything in an existing instance. Live adoption requires separate authority.
 
+1. [Qualify the build](#select-and-qualify-a-native-build) with [offline model assets](#offline-model-assets).
+2. [Prepare offline](#define-and-prepare) for exact approved roots.
+3. Only with separate permission, [install and start](#authorized-installation-and-automatic-start).
+   Watchers start automatically. [Verify the engine and original](#verify-the-engine-and-original)
+   before trusting hits.
+4. For a change, check [independent lifetimes](#lifetimes-resources-and-limits)
+   and [replacement gates](#replacement-and-reversion). For other needs,
+   [return to operator tasks](./index.md#choose-the-safe-next-task).
+
 ## Select and qualify a native build
 
 Before adoption, select an unmodified public-source build and qualify it with the
@@ -16,105 +25,19 @@ output. A moving `latest`, a version string or a successful offline prepare is
 not qualification. Keep the selected executable unchanged in use: Saivage
 records provenance but does not detect executable byte changes.
 
-On November 29, 2026 the selected latest public tag was `v1.0.0-rc.105`, commit
-`7ba0069e4e48a1de64e81a39801f4061e472bcfb`. The qualification used a known build
-from the full public tag tree, including `xerj-ux/` alongside `engine/`, not the
-downloadable private-tree executable. With dependencies available offline, the
-build used Rust/Cargo 1.100.1 on Linux x86_64, with default features
-including local neural support. From `engine/`:
-
-```sh
-cargo build --offline --locked --release --target x86_64-unknown-linux-gnu -p xerj-server --bin xerj -j 8
-```
-
-The earlier tested `922921aec0d69b551ea714c40fca601eb331a759` build reported rc.98
-but was not the published rc.98 at `28de5cfcb0ab5a2078ae001819fd21d8cf132f2e`,
-which lacks the required incremental fix. These are dated selection facts, not a
-supported-version list or a reason to fall back automatically.
-
-### Offline model assets
-
-Local MiniLM revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` assets:
-
-| File | SHA256 |
-| --- | --- |
-| config.json | 953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41 |
-| tokenizer.json | be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037 |
-| model.safetensors | 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db |
-
-Configure neural mode/384 dimensions; expected live identity is
-`c40475924188af9e851f7c38e0ed12acf92106cb2f6582bbb80ee7282c790d24`.
-Validate it on the actual engine. Assets remain immutable while running; no
-runtime model download or feature-hash fallback is configured. Offline prepare
-checks all three file hashes; served model identity is a separate check.
-
-### Reproduce the qualification fixture
-
-The opt-in launcher below is specific to this receipt. Before using
-`--public-locked-build`, independently establish that `--binary` is the output
-of the reviewed complete public tree and unmodified locked default build above.
-The flag records operator confirmation; it does not attest the executable. A
-different build needs its own qualification, not a replay with false provenance.
-
-Run as a non-root user on Linux x86_64 with Python 3, bubblewrap and working user,
-network and PID namespaces, Linux inotify, and `libxxhash.so.0`. The launcher
-needs its private workspace scratch location (`WORK` in `qualify.py`) writable,
-and the host tools, libraries and fonts it binds (including `ip` and `git`).
-Use Node 24.22.0 and a matching compiled Saivage checkout with installed
-dependencies, including Playwright 1.64.1. Supply Chromium 156.0.8078.4 with its
-support files. `--release` names that compiled **Saivage checkout**, not the
-XERJ tag. Run from the Saivage repository root, using absolute input paths:
-
-```sh
-python3 tests/retrieval/native/qualify.py \
-  --node /absolute/path/to/node \
-  --binary /absolute/path/to/xerj \
-  --model /absolute/path/to/minilm-assets \
-  --release /absolute/path/to/compiled-saivage-checkout \
-  --chromium /absolute/path/to/chromium \
-  --public-locked-build
-```
-
-Use only the launcher's fresh synthetic fixture with private scratch and
-isolated loopback, never a live project's data, keys or listeners. Keep raw
-native logs, payloads, headers and credentials private. A timeout, unresolved
-ownership or incomplete observation is not a pass. If publication or namespace
-settlement is unknown, stop without inspecting, retrying or cleaning up the
-affected artifacts.
-
-### What passed on the selected inputs
-
-The initial run stopped at restart: the owned ES listener returned 503 on the
-first missing-auth probe, before a key was sent to the restarted listener. The
-fixture was corrected to check startup readiness separately from socket
-ownership. The full fresh run
-then passed with the same selected build, all pinned model hashes matching and
-the expected offline model identity served. On launch and restart it verified
-owner identity and missing, wrong and valid authentication on ES, REST and gRPC.
-
-The compiled tools returned the exact nested short-line TXT reference and
-original read both initially and after a watched edit. The fixture verified
-lexical-only evidence and, separately, a same-call neural row attributed to the
-active embedder confirmed by the Console. It checked native no-follow at initial
-indexing, live alias admission and a later outside-child edit, including
-directory subscription checks. One paired, validated pass replaced the Python
-and sibling selections: native body and function changes converged, and the
-compiled function and sibling references led to exact original reads, without
-stale public excerpts. Late empty-root bootstrap and population, clean same-data
-fixture restart with offline edit catch-up, and owned cleanup also passed.
-
-The live and restarted Python body-marker queries were **misses**. On each
-closed fixture view, the declared `keyword` field rewrote `match` to whole-value
-matching. The complete compound and isolated marker requests missed the row,
-and one full-value control retrieved that same row. That diagnostic is not a
-product hit or a general recall guarantee. The separate
-[named Chromium preview check](../validation.md#observed-result-navigation)
-passed with synthetic result and original-file data. Neither result qualifies
-other builds, promises general indexing coverage, or changes an installation.
+Verify the [pinned model files](#offline-model-assets), served identity,
+listener ownership, readiness, authentication, initial indexing and watched
+edits against originals. Unresolved ownership, timeout or incomplete evidence
+blocks qualification. See the [dated build](#dated-build-and-fixture),
+[fixture procedure](#reproduce-the-qualification-fixture) and
+[observed hits and misses](#what-passed-on-the-selected-inputs) for one selection.
 
 ## Define and prepare
 
-Create `.saivage/config/observed-collections.json`:
+With offline preparation authorized, verify the exact project, approved roots,
+[qualified build](#select-and-qualify-a-native-build) and [model files](#offline-model-assets).
+On [publication uncertainty](./state-adoption.md#stop-on-uncertainty) stop before
+any follow-up. For these example roots create `.saivage/config/observed-collections.json`:
 
 ```json
 {"format_version":1,"type":"observed-collections","collections":[
@@ -129,6 +52,13 @@ share a watcher; distinct overlapping roots are rejected. Logical view edits do
 not rotate prefixes. XERJ elects actual datasets, including nested repository
 scopes; **never guess prefix-docs**. See the [strict fields](../reference/configuration.md#optional-observed-source-inputs).
 
+Use actual provenance, not another build's example values. Supply `--native-release`
+or `--native-source`, or both when known. Require a fresh output with existing
+parent and an existing native storage base, both outside the project. A different
+build requires a fresh base unused by engine or watch state. Private `.saivage`,
+Git internals, engine/model/storage roots and escaping aliases are refused;
+`.github/skills` is allowed.
+
 ```sh
 saivage observed-collections prepare \
   --project-root /work/project --output /opt/observed-project-bundle \
@@ -139,18 +69,11 @@ saivage observed-collections prepare \
   --port 19880 --rest-port 19881 --grpc-port 19882
 ```
 
-Use the provenance of the actual selected build, not example values for a
-different build. Supply `--native-release` or `--native-source`, or both when
-known; an omitted field is recorded as `null`. Prepare resolves the absolute
+An omitted provenance field is recorded as `null`. Prepare resolves the absolute
 executable path to the exact canonical path, checks for an executable regular
 file, and does not read or run the binary.
 
-Output must be fresh; its parent and the native storage base supplied by
-`--data-directory` must already exist. Bundle and base are outside the project.
-For a different build, choose a fresh base that has not held native engine or
-watch state. Exact root metadata checks resolve aliases without walking source
-bodies/siblings. Private `.saivage`, Git internals, engine/model/storage roots
-and escaping aliases are refused; `.github/skills` is allowed.
+Exact root metadata checks resolve aliases without walking source bodies or siblings.
 
 The bundle contains the strict private v2 `observed-collections-native.json`,
 `engine.toml`, `commands.json` with exact argv/environment, quoted watcher scripts and
@@ -178,7 +101,7 @@ adoption.
    to intended deployment/runtime users through deployment-owned controls.
    Contract: nonblank opaque text≤4096 UTF-8 bytes total, no embedded whitespace/
    controls, one optional final newline. The generated native deployment uses
-   the64-hex subset because XERJ's existing admin.key reader requires it; arbitrary
+   the 64-hex subset because XERJ's existing admin.key reader requires it; arbitrary
    opaque strings would trigger native key regeneration. The engine launcher
    rejects wrong shape or a different engine/client key before execution. No
    inline/URL/configurable-path token.
@@ -198,9 +121,10 @@ adoption.
    scripts/flags intact. The qualification fixture checks listener ownership and
    readiness before launching watchers; the generated units do not enforce that
    gate.
-6. Before any manual authenticated probe, positively verify ownership by the
+6. Before any manual probe, positively verify ownership by the
    selected engine and loopback binding of all three actual listeners. This
-   check does not gate the already-started watchers. Verify that each interface
+   check does not gate the already-started watchers. Check readiness separately;
+   a socket alone does not establish it. Stop if uncertain. Verify that each interface
    rejects missing/invalid auth and accepts valid auth. Use private Authorization
    headers, never URL tokens. Verify actual neural identity. Inspect actual
    catalog root/prefix/dataset associations; query a selected destination and
@@ -210,6 +134,13 @@ adoption.
    only under separate authorization. Saivage reads the private descriptor and
    key when it composes the query owner; replacing the files does not update a
    running client.
+
+### Verify the engine and original
+
+Require [listener ownership, readiness, authentication and actual model identity](#authorized-installation-and-automatic-start)
+first. Compare the selected source with the original, then verify that a known
+authorized watched change leads to the updated original. If attribution or
+freshness cannot be established, rely on ordinary source reads, not the index.
 
 With the shipped Analyst/Planner/Executor/Reviewer grants (or explicit custom
 grants), call `list_observed_collections({})`, then for example
@@ -276,8 +207,8 @@ may override them. Accepted private local indexing does not authorize disclosure
 
 Observation continues independently of app close/project Stop or query cancellation.
 Units bind watcher/target lifetime to the engine; replacement restarts dependents
-for native catch-up. Actual failures use `Restart=on-failure`,5s delay and3 starts
-per120s. Review CPU/memory/task limits with unit drop-ins and size disk/inotify
+for native catch-up. Actual failures use `Restart=on-failure`, a 5-second delay and 3 starts
+per 120 seconds. Review CPU/memory/task limits with unit drop-ins and size disk/inotify
 limits for approved roots. Native preparation can be O(N), not O(changed bytes).
 
 An alive failed pass may wait for another event and stay stale. Do not force
@@ -296,8 +227,8 @@ authorization. For replacement or reversion, obtain separate authorization to
 stop the exact old engine and watcher units and exclude their automatic restart.
 Establish that they have stopped and cannot restart automatically before
 installing or starting anything that would conflict with their unit names or
-ports. Leave old native data and destinations untouched. Follow the installation
-and start prerequisites above, including the separately authorized matching
+ports. Leave old native data and destinations untouched. Follow the [installation
+and start prerequisites](#authorized-installation-and-automatic-start), including the separately authorized matching
 Saivage start or restart after installing the selected inputs. Ordinary
 content/ignore edits do not require a cutover.
 
@@ -309,3 +240,101 @@ or watch state. There is no automated cutover, rollback, cleanup, scan or
 migration. Saivage generated-state reset preserves definitions, descriptor and
 key and does not own external native indexes. This page authorizes no live
 service action.
+
+## Dated build and fixture
+
+On November 29, 2026 the selected latest public tag was `v1.0.0-rc.105`, commit
+`7ba0069e4e48a1de64e81a39801f4061e472bcfb`. The qualification used a known build
+from the full public tag tree, including `xerj-ux/` alongside `engine/`, not the
+downloadable private-tree executable. With dependencies available offline, the
+build used Rust/Cargo 1.100.1 on Linux x86_64, with default features
+including local neural support. From `engine/`:
+
+```sh
+cargo build --offline --locked --release --target x86_64-unknown-linux-gnu -p xerj-server --bin xerj -j 8
+```
+
+The earlier tested `922921aec0d69b551ea714c40fca601eb331a759` build reported rc.98
+but was not the published rc.98 at `28de5cfcb0ab5a2078ae001819fd21d8cf132f2e`,
+which lacks the required incremental fix. These are dated selection facts, not a
+supported-version list or a reason to fall back automatically.
+
+### Offline model assets
+
+Local MiniLM revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` assets:
+
+| File | SHA256 |
+| --- | --- |
+| config.json | 953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41 |
+| tokenizer.json | be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037 |
+| model.safetensors | 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db |
+
+Configure neural mode/384 dimensions; expected live identity is
+`c40475924188af9e851f7c38e0ed12acf92106cb2f6582bbb80ee7282c790d24`.
+Validate it on the actual engine. Assets remain immutable while running; no
+runtime model download or feature-hash fallback is configured. [Offline prepare](#define-and-prepare)
+checks all three file hashes; served model identity is a separate check.
+
+### Reproduce the qualification fixture
+
+This opt-in launcher is specific to the [dated build](#dated-build-and-fixture).
+Before using `--public-locked-build`, independently establish that `--binary`
+is the output of that reviewed complete public tree and unmodified locked default
+build. The flag records operator confirmation; it does not attest the executable.
+A different build needs its own qualification, not a replay with false provenance.
+
+Use only the launcher's fresh synthetic fixture with private scratch and
+isolated loopback, never a live project's data, keys or listeners. Keep raw
+native logs, payloads, headers and credentials private. A timeout, unresolved
+ownership or incomplete observation is not a pass. If publication or namespace
+settlement is unknown, stop without inspecting, retrying or cleaning up the
+affected artifacts.
+
+Run as a non-root user on Linux x86_64 with Python 3, bubblewrap and working user,
+network and PID namespaces, Linux inotify, and `libxxhash.so.0`. The launcher
+needs its private workspace scratch location (`WORK` in `qualify.py`) writable,
+and the host tools, libraries and fonts it binds (including `ip` and `git`).
+Use Node 24.22.0 and a matching compiled Saivage checkout with installed
+dependencies, including Playwright 1.64.1. Supply Chromium 156.0.8078.4 with its
+support files. `--release` names that compiled **Saivage checkout**, not the
+XERJ tag. Run from the Saivage repository root, using absolute input paths:
+
+```sh
+python3 tests/retrieval/native/qualify.py \
+  --node /absolute/path/to/node \
+  --binary /absolute/path/to/xerj \
+  --model /absolute/path/to/minilm-assets \
+  --release /absolute/path/to/compiled-saivage-checkout \
+  --chromium /absolute/path/to/chromium \
+  --public-locked-build
+```
+
+### What passed on the selected inputs
+
+The initial run stopped at restart: the owned ES listener returned 503 on the
+first missing-auth probe, before a key was sent to the restarted listener. The
+fixture was corrected to check startup readiness separately from socket
+ownership. The full fresh run then passed with the same selected build, all
+pinned model hashes matching and the expected offline model identity served.
+On launch and restart it verified owner identity and missing, wrong and valid
+authentication on ES, REST and gRPC.
+
+The compiled tools returned the exact nested short-line TXT reference and
+original read both initially and after a watched edit. The fixture verified
+lexical-only evidence and, separately, a same-call neural row attributed to the
+active embedder confirmed by the Console. It checked native no-follow at initial
+indexing, live alias admission and a later outside-child edit, including
+directory subscription checks. One paired, validated pass replaced the Python
+and sibling selections: native body and function changes converged, and the
+compiled function and sibling references led to exact original reads, without
+stale public excerpts. Late empty-root bootstrap and population, clean same-data
+fixture restart with offline edit catch-up, and owned cleanup also passed.
+
+The live and restarted Python body-marker queries were **misses**. On each
+closed fixture view, the declared `keyword` field rewrote `match` to whole-value
+matching. The complete compound and isolated marker requests missed the row,
+and one full-value control retrieved that same row. That diagnostic is not a
+product hit or a general recall guarantee. The separate
+[named Chromium preview check](../validation.md#observed-result-navigation)
+passed with synthetic result and original-file data. Neither result qualifies
+other builds, promises general indexing coverage, or changes an installation.

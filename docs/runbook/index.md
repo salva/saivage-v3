@@ -1,45 +1,87 @@
 # Operator runbook
 
-Native quality analysis is explicitly configured, never installed on invocation.
-Use [qualification](../reference/quality-tool-qualification.md),
-[opt-in configuration](../guides/configuration.md#opt-in-to-native-quality-evidence)
-and [evidence limits](./evidence.md) before enabling its optional actions/tools.
-
-For the normal objective → work → outcome journey, start with the
-[overview](../overview.md) and [work tour](../guides/operating.md). Use this runbook
-when commissioning, deliberate control or a problem calls for an operation—not
-as a required checklist for every agent turn.
-
-Choose the operation from the observed need. Do not start with repair/reset
-when you need ordinary control or clearer evidence. The runbook owns procedures;
-[system requirements](../spec/system-specification.md),
-[operator contracts](../spec/operator-ui-contracts.md) and
-[architecture](../architecture/system-architecture.md) explain their contracts and
-owners. Project policy remains in
-[AGENTS.md](https://github.com/salva/saivage-v3/blob/HEAD/AGENTS.md).
-
 ## Choose the safe next task
 
-| I need to… | Start here | Decision boundary |
-|---|---|---|
-| Try Saivage on a fresh isolated target | [Getting started](../guides/getting-started.md) | Init/provider setup/server start/objective/Run are distinct |
-| Build/install/start an identified service | [Deployment](./deployment.md) | Deployment-owned isolation/auth; verify exact release/project/owner |
-| Configure routes, workflows, records or prompts | [Configuration](../guides/configuration.md), [stopped input adoption](./state-adoption.md#selected-configuration-and-prompts) | No live reload or implicit identity upgrade |
-| Pause, resume, stop or start project work | [Runtime control](./runtime-control.md#choose-the-control) | Pause gates providers; Stop contains card work, not server/listeners |
-| Verify a lifecycle owner or abandoned lock | [Ownership outcomes](./runtime-control.md#five-ownership-outcomes) | Only verified live delegates; no automatic removal/takeover |
-| Replace the server process | [Confirmed restart](./runtime-control.md#confirmed-server-restart) | Separate bearer-authenticated confirmation; acknowledgement is not boot proof |
-| Explain a startup/API/provider/context failure | [Diagnosis](./diagnosis.md) | Read exact evidence, preserve unknowns; no blind retry or reset |
-| Resolve ambiguous failed/interrupted work through Analyst | [Optional recovery procedure](./analyst-recovery.md) | Supported authorized correction or precise owner escalation; no automatic provisioning/replay |
-| Connect an external client directly to Analyst | [Inbound MCP](./mcp.md#external-client-to-analyst) | Startup flags (optional concrete MCP host, default loopback)/independent secret/project-bound handshake |
-| Give Saivage tools from another MCP server | [Outbound MCP](./mcp.md#saivage-tools-to-configured-mcp-servers) | YAML/dynamic connection plus separate grants/discovered identities |
-| Prepare native observation of approved source roots | [Observed collections](./observed-collections.md) | Offline prepare; separate adoption starts native watchers, no manual indexes or universal embeddings |
-| Inspect records, instructions, executions, output or images | [Evidence](./evidence.md) | Current observation, retained provenance and provider perception differ |
-| Reclaim eligible work on reached live `done` or `cancelled` cards (including `project`) | [Explicit work GC](./work-gc.md) | Preview first; separate fresh delete under writer exclusion. Global work and other cards stay and can leave a target shortfall. Needed old, historical-only or shell-only card attachments may be lost |
-| Repair damaged **current-format** selected state | [Exact-target repair](./state-adoption.md#current-format-repair) | Stopped/excluded, complete fresh backup, report and exact typed consent |
-| Adopt incompatible formats/participating identities | [Adoption decision](./state-adoption.md#choose-the-operation) | Remain stopped; explicit reset or owner-requested external migration |
-| Intentionally discard generated history | [Destructive reset](./state-adoption.md#destructive-reset) | Concrete loss consent and complete stopped backup; four roots only |
-| Preserve retained history across an incompatible release | [External offline migration](./state-adoption.md#explicit-external-offline-migration) | Explicit identified-project request, independent complete candidate, strict validation/fidelity |
-| Handle publication uncertainty | [Stop on uncertainty](./state-adoption.md#stop-on-uncertainty) | No follow-up read/write/retry/inspection/cleanup |
+Just following a Run? Start with the [work tour](../guides/operating.md#start-with-the-work-and-outcome)
+or [overview](../overview.md). Use these procedures when a specific operation
+or problem needs attention, not as a checklist for every turn.
+
+**Unknown Saivage publication, move or truncation? [Stop immediately](./state-adoption.md#stop-on-uncertainty).**
+This overrides every route: no follow-up read, write, inspection, logging,
+retry, rollback, replay, reconciliation, cleanup or release.
+
+Otherwise check [common prerequisites](#common-prerequisites), then choose
+[setup](#setup-and-access), [control](#control-project-or-server),
+[diagnosis](#symptoms-and-evidence), [integrations](#optional-integrations)
+or [offline and loss decisions](#state-and-loss-decisions).
+
+### Setup and access
+
+- [Try a fresh isolated target](../guides/getting-started.md). Init, provider
+  setup, server start, objective and Run are distinct.
+- [Identify the deployment](./deployment.md#identify-the-deployment-boundary),
+  [build and install](./deployment.md#build-and-install), then
+  [select Start inputs](./deployment.md#start-inputs). Verify release, project,
+  owner, isolation and [private browser access](./deployment.md#browser-credential-setup).
+- [Configure routes, workflows, records or prompts](../guides/configuration.md).
+  Existing inputs need [stopped reconciliation](./state-adoption.md#selected-configuration-and-prompts),
+  not live reload or implicit identity upgrades.
+
+### Control project or server
+
+- [Check ownership](./runtime-control.md#five-ownership-outcomes). Only a verified
+  live owner permits delegation. No automatic [abandoned-lock removal](./runtime-control.md#abandoned-locks).
+- [Choose Run, Pause, Resume or Stop](./runtime-control.md#choose-the-control).
+  Pause gates providers; Resume continues the same Run. Stop contains card
+  work, not the [server and listeners](./runtime-control.md#project-stop-and-application-close).
+- [Replace the server](./runtime-control.md#confirmed-server-restart) only with
+  separate bearer-authenticated confirmation. Acknowledgement is not boot proof.
+
+### Symptoms and evidence
+
+- [Diagnose](./diagnosis.md) a [startup](./diagnosis.md#startup-does-not-reach-readiness),
+  [API](./diagnosis.md#unauthorized-ui-or-api), [provider](./diagnosis.md#provider-unavailable-or-overloaded)
+  or [context](./diagnosis.md#compaction-and-context-capacity) failure.
+  Keep unknowns explicit; no blind retry or reset.
+- [Inspect records, instructions, executions, output or images](./evidence.md#choose-the-evidence-surface).
+  Current observations, retained provenance and provider perception differ.
+- For interrupted or failed work, use the [optional Analyst recovery skill](./analyst-recovery.md)
+  for authorized correction or precise escalation, not automatic provisioning
+  or replay. A [diagnosed failed-root incident](./runtime-control.md#reopen-a-failed-root-then-explicitly-run)
+  requires stopped checks and separate submissions.
+
+### Optional integrations
+
+- [External client to Analyst](./mcp.md#external-client-to-analyst): startup
+  flags, concrete host (default loopback), independent secret and project handshake.
+- [Saivage to an MCP peer](./mcp.md#saivage-tools-to-configured-mcp-servers):
+  check native Git, YAML and dynamic definitions before setup. Grants and
+  discovered identities are separate.
+- [Observe approved source roots](./observed-collections.md#select-and-qualify-a-native-build):
+  qualify and prepare offline. Separate adoption starts native watchers;
+  no manual indexing or universal embedding coverage.
+- [Read quality evidence](./evidence.md#quality-evidence) before trusting counts.
+  [Qualification](../reference/quality-tool-qualification.md) and
+  [opt-in configuration](../guides/configuration.md#opt-in-to-native-quality-evidence)
+  precede use. Invocation never installs tools.
+
+### State and loss decisions
+
+- [Preview work GC](./work-gc.md#preview-first-delete-separately) under its
+  own online hold or missing-lock offline exclusion. Preview needs no backup.
+  Separate irreversible delete selects afresh only on reached live `done` or
+  `cancelled` cards, including `project`. Global work and other cards stay;
+  targets can fall short. Needed old, history-only or shell-only files can be lost.
+- [Repair current-format damage](./state-adoption.md#current-format-repair)
+  only after stopped exclusion and a fresh complete backup. Require an exact
+  target, report and typed consent for effects.
+- [Resolve unknown or incompatible contracts and identities](./state-adoption.md#choose-the-operation)
+  while stopped. Repair cannot convert them.
+- [Reset four generated roots](./state-adoption.md#destructive-reset) only with
+  concrete history-loss consent and a complete stopped backup.
+- [Migrate externally offline](./state-adoption.md#explicit-external-offline-migration)
+  only on explicit owner request for the identified project. Require an
+  independent complete candidate, fidelity assessment and strict validation.
 
 ## Common prerequisites
 
@@ -51,7 +93,7 @@ owners. Project policy remains in
   no provider-config/credential/transcript dumps, no assumption the public UI/docs
   grants protected API access. [Authentication](./deployment.md#authentication-and-public-docs)
   supplies private browser setup despite the UI's no-login boundary.
-* Offline mutation requires positive owner exclusion and successful complete preserved
+* Repair, reset and migration require positive owner exclusion and a successful complete preserved
   backup, not just a stopped unit or an existing archive. Follow
   [offline prerequisites](./deployment.md#offline-exclusion-and-complete-backups),
   then the selected procedure's additional consent/effect rules.
@@ -60,23 +102,31 @@ owners. Project policy remains in
   evidence, not installation inventory, whole-project compatibility or adoption consent.
   Harmless noncanonical files stay ignored; never scan/clean/adopt orphans.
 
+See [system requirements](../spec/system-specification.md),
+[operator contracts](../spec/operator-ui-contracts.md),
+[architecture](../architecture/system-architecture.md) and project policy in
+[AGENTS.md](https://github.com/salva/saivage-v3/blob/HEAD/AGENTS.md).
+
 ## Command and location reference
 
 Run target-local commands from the exact project root with the identified release.
 
-| Task | Command/location |
-|---|---|
-| Fresh init (native Git OFF) | `saivage init [--profile classic\|classic-typed\|paad-typed\|newloop\|newloop2\|lean]` (`classic-typed` default) |
-| Fresh native Git init | `saivage init --profile classic-git` plus all four explicit [provisioning options](../guides/configuration.md); clean-repository commissioning required |
-| Start server | `saivage start --project-root <absolute-root> --config <absolute-yaml> --host <host> --port <port>` |
-| Read/control live runtime | `saivage status`, `pause`, `resume`, `stop` |
-| Confirm server restart | `saivage restart_server` (bearer mode only) |
-| Preview optional work reclamation | `saivage gc-work --dry-run`; to see names, use `saivage gc-work --list-files` with the [offline procedure](./work-gc.md#list-selected-files-offline). Review the [horizon and loss risks](./work-gc.md) before separately authorized `--delete`. |
-| Public health | `/health`, `/health/ready` |
-| Public web/docs | `/`, `/docs/` (`/docs` redirects) |
-| Selected default YAML | `.saivage/saivage.yaml` |
-| Lifecycle exclusion | `.saivage/locks/runtime.lock` (not reset-owned) |
-| Reset-owned generated roots | `.saivage/cards`, `.saivage/agents`, `.saivage/logs`, `.saivage/work` |
+- **Fresh, native Git OFF:** `saivage init` defaults to `classic-typed`.
+  `--profile` also selects `classic`, `paad-typed`, `newloop`, `newloop2` or `lean`.
+- **Fresh, native Git ON:** `saivage init --profile classic-git` requires all
+  four [provisioning options and clean-repository commissioning](../guides/configuration.md#commission-native-git).
+- **Server:** check [authentication and Start prerequisites](./deployment.md#start-inputs)
+  first. `saivage start` takes `--project-root <absolute-root>`,
+  `--config <absolute-yaml>`, `--host <host>` and `--port <port>`.
+- **Controls:** `saivage status`, `saivage pause`, `saivage resume`, `saivage stop`;
+  `saivage restart_server` requires bearer mode and confirmation.
+- **Work:** follow [preview gates](./work-gc.md#preview-first-delete-separately)
+  for `saivage gc-work --dry-run`; `saivage gc-work --list-files` is
+  [offline only](./work-gc.md#list-selected-files-offline).
+- **Public:** `/health`, `/health/ready`, `/` and `/docs/` (`/docs` redirects).
+- **Inputs and exclusion:** default `.saivage/saivage.yaml`; lifecycle lock
+  `.saivage/locks/runtime.lock` is not reset-owned.
+- **Reset-owned roots:** `.saivage/cards`, `.saivage/agents`, `.saivage/logs`, `.saivage/work`.
 
 The [command-selection matrix](../reference/configuration.md#command-specific-input-selection)
 distinguishes Start, exact-cwd offline commands and ancestor-selected controls.
@@ -88,6 +138,6 @@ sessions per project or goal. Existing-config init preserves YAML, prompts and m
 match retained metadata. It cannot switch profiles. Later adoption uses
 [selected-input reconciliation](./state-adoption.md#selected-configuration-and-prompts)
 with separate authorization, not another fresh-init command.
-Do not execute repair/reset/migration from a quick command table: use their complete
+Do not execute repair/reset/migration from a quick reference: use their complete
 procedures. Starting/restarting a server does not Run a project; an explicit Run
 does not authorize deployment, repair or data loss.

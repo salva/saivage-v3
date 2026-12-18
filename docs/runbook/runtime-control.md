@@ -1,24 +1,26 @@
 # Control project work and server lifetime
 
-Server startup, project Run, Resume, project Stop, application close and server
-restart are different operations. Check the current runtime and exact lifecycle
-owner before choosing. [Deployment](./deployment.md) owns server installation;
-[state adoption](./state-adoption.md) owns offline changes, not runtime controls.
+On [publication uncertainty](./state-adoption.md#stop-on-uncertainty), stop before
+any follow-up. Otherwise verify [lifecycle ownership](#five-ownership-outcomes),
+current state and authority for the intended action. [Deploying](./deployment.md)
+and [offline changes](./state-adoption.md) are separate [operator tasks](./index.md#choose-the-safe-next-task).
 
 ## Choose the control
 
-For ambiguous failed/interrupted work, the optional
-[Analyst recovery procedure](./analyst-recovery.md) connects relevant diagnostics
-to authorized correction or escalation; control/refusal semantics remain here.
-
-| Intent | Operation and expected observation |
-|---|---|
-| Start project work from stopped | Analyst `start_project({})`; success means launch, not completion |
-| Pause autonomous provider admission | `pause_runtime({})` / `saivage pause`; `pausing` is not yet `paused` |
-| Continue the same settled-paused Run | `resume_runtime({})` / `saivage resume`; not a new Run |
-| Contain card execution | `stop_project({})` / `saivage stop`; inspect `contained`, not merely HTTP success |
-| Dispose the server and all application-owned integrations | Application close through authorized deployment/lifecycle owner |
-| Request server replacement | Confirmed, bearer-only `restart_server`; separately verify exit/replacement |
+- **Stopped:** only a fresh stopped observation supports requesting a new
+  [Run](#run-and-pause) with Analyst `start_project({})`. Success means launch,
+  not completion. Check [refusals](#when-analyst-start-is-refused) or
+  [interrupted work](#startup-and-run-recovery) rather than repeating.
+- **Running:** [steer or cancel](#steering-and-cancellation), or gate autonomous
+  provider admission with `pause_runtime({})` / `saivage pause`. Wait for
+  `paused`; `pausing` is not enough.
+- **Settled paused:** continue that same Run with `resume_runtime({})` /
+  `saivage resume`, not Start.
+- **Contain card execution:** [project Stop](#project-stop-and-application-close)
+  uses `stop_project({})` / `saivage stop`. Inspect `contained`, not just HTTP success.
+  To dispose the server and its integrations use authorized application close instead.
+- **Replace the process:** [confirmed bearer-only restart](#confirmed-server-restart)
+  requires separate verification of exit and replacement.
 
 HTTP Pause/Resume/Stop must **omit body and JSON Content-Type**. Any payload is
 400 before control mutation. Restart alone uses exact JSON
@@ -28,15 +30,20 @@ existing halt including closing/error cases. Stopped needs Run, not Resume.
 
 ### When Analyst Start is refused
 
+For ambiguous failure or interruption see the optional [Analyst recovery skill](./analyst-recovery.md).
+For a diagnosed strict failed-root incident use the [stricter stopped procedure](#reopen-a-failed-root-then-explicitly-run).
+Neither grants authority. On publication uncertainty stop without investigation.
+
 `start_project` success proves launch, not completion. Expected refusal returns an
 ordinary settled failed tool result with `status`, `started:false`, `stopped` and
 `refusal.reason`; the Analyst can explain it and continue in the same turn.
 
 - `root_not_startable` includes `card_id:'project'` and the observed terminal
   `card_status`. For FAILED/DONE, inspect `get_card`, current requirements and the
-  actual failure evidence. If authorized and intervention-ready, explicitly use
-  Analyst `reopen_card({cardId:'project'})`, then a separately authorized
-  `start_project({})`. An existing owner request can already authorize these steps;
+   actual failure evidence. An authorized Analyst `reopen_card({cardId:'project'})`
+   may be admitted stopped or settled paused. It does not launch work. Recheck
+   status: a separately authorized `start_project({})` requires **stopped**.
+   Paused still belongs to the same Run. An existing request can cover both actions;
   no ceremonial reconfirmation is required. DONE may correctly remain done.
 - CANCELLED is not startable or reopenable by this operation. Ask the operator
   for the intended disposition; do not automatically reset or replace it.
@@ -65,7 +72,7 @@ authorized service restart.
 Use selected `read_agent_session` diagnostics and exact-message inspection for
 dated evidence; retained failure text is not a fresh execution. These are
 matching-source tools, not proof any particular installation (including PM) has
-adopted them. Unexpected handler failures can still produce HTTP500; unknown
+adopted them. Unexpected handler failures can still produce HTTP 500; unknown
 effects and fatal publication failures must not be blindly replayed. Refusal
 metadata grants no reopen, Resume, Run, deployment or migration authority.
 
@@ -188,9 +195,9 @@ Analyst restart tool reports unavailable rather than weakening auth.
 The Analyst/MCP `restart_server` tool requests the separately authenticated operator
 confirmation; its credential is not restart authority. Accepted intent enters App
 terminal cleanup, not project Stop. REST acknowledgement is response-finish-based;
-the live server exits75 after cleanup. The delegating CLI prints acknowledgement
+the live server exits with code 75 after cleanup. The delegating CLI prints acknowledgement
 and returns normally. Verify the authorized service manager's replacement and
-health/readiness separately; scheduling/acknowledgement/exit75 is not boot proof.
+health/readiness separately; scheduling, acknowledgement and exit 75 are not boot proof.
 
 ## Steering and cancellation
 
@@ -290,9 +297,15 @@ requires its own gates. Outcome uncertainty permits no subsequent halt/cleanup.
 This conservative incident procedure is for a diagnosed **strict failed root**
 where ordinary reopen/new Run is explicitly determined appropriate. It is not
 generic startup admission or a reset recipe. Require current matching build,
-verified live owner/published control authority, stopped or settled-paused runtime
+verified live owner/published control authority, **stopped** runtime at entry
 and positive evidence of no running card process. Record exact deployment/cause
 and incident counts outside this reusable procedure.
+
+Unlike ordinary intervention, this sequence does not accept paused. At entry,
+before either submission and after reopen, active, paused, transitional, error,
+failed or unclear runtime checks block progression. No implicit Resume, Stop
+or repeat. [Publication uncertainty](./state-adoption.md#stop-on-uncertainty)
+overrides even audit and safety Stop.
 
 Derive every root card participant from the current compiled workflow, not default
 role names or directory enumeration. Require strict root histories
@@ -304,7 +317,7 @@ target. Conservatively require selected global Analyst
 
 Capture the strict active-linked projection without scanning. Before each submission
 re-establish expected failed/changed root, valid participant histories, settled global
-Analyst, unchanged projection, same owner/control authority, intervention-ready
+Analyst, unchanged projection, same owner/control authority, freshly stopped
 runtime and no running card process. Do not read/mutate the root brief; no brief
 head/content/version assertion is required.
 
@@ -312,22 +325,30 @@ head/content/version assertion is required.
    then final prose. Wait for known settlement.
 2. Audit the entire settled suffix byte-for-byte: exactly that one matching call/
    result, success, current root `changed`, exact ordinary `failed -> changed`
-   history, unchanged linked projection, same owner, no running process and stopped/
-   settled-paused runtime. Require its low-safety `card.reopen` control_action `ok`.
+   history, unchanged linked projection, same owner, no running process and stopped
+   runtime. Require its low-safety `card.reopen` control_action `ok`.
 3. Denial, extra/different call, partial propagation, failed/unknown/unmatched result,
    unexpected state or uncertain observation blocks. No repeat, undo/compensation,
    generated-stream inspection/patch, reset or inferred intent.
-4. Only after all checks and no safety Stop, submit a **separate** fresh one-call
+4. Only with Run authority, all checks freshly satisfied and no safety Stop,
+   submit a **separate** fresh one-call
    `start_project({})`, then final prose. Audit exact call/result, runtime, ordinary
    `changed -> running`, unchanged linked projection, owner/process/service health
    and first completed post-reopen root provider turn. Runtime control has no required
-   control_action row. Never combine reopen and Run.
-5. At most one supported authenticated bodyless safety `stop_project` is allowed
-   only with positive evidence a successful start from a blocked submission left
-   runtime active (including expected start followed by an extra call). Require known
-   settled transport result, strict stopped/settled-paused runtime, exactly observed
-   root/history without Stop-fabricated transition, same owner and no running process.
-   It does not undo effects and has no required control_action row.
+   control_action row. Never combine reopen and Run. Distinguish a [settled
+   refusal](#when-analyst-start-is-refused) from launch success, subsequent fresh
+   activity and eventual completion. Stop the sequence on refusal.
+
+**Sole safety exception:** only when separately authorized and positively linking
+a successful Start from a blocked submission to execution still active (for
+example Start followed by an extra call), issue at most one authenticated
+`POST /api/runtime/stop-project` without body or JSON Content-Type. Never on
+uncertainty. Require a known `status:'stopped'` receipt. `contained:true`
+establishes completed containment; `contained:false` means no live halt was
+needed. Verify later stopped state, same owner, no running process and exact
+root/history separately. Stop fabricates no transition, undoes no effects and
+requires no `control_action` row. Divergence blocks; it neither changes the
+receipt nor licenses another action.
 
 Unknown submission/start/active relationship/Stop/settlement authorizes no safety
 Stop, retry, compensation, stream mutation or further recovery submission. Report

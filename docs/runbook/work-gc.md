@@ -17,6 +17,86 @@ delete needs separate authorization and makes a fresh selection. Preview require
 no backup. This operation does not replace the stopped/excluded/complete-backup gates for
 [offline operations](./state-adoption.md).
 
+## Preview first, delete separately
+
+On [publication, deletion-durability or release uncertainty](./state-adoption.md#stop-on-uncertainty),
+stop before any readback, logging, cleanup, hold or lock release or resume.
+Otherwise verify authority, project root, matching release and the
+[lifecycle lock](./runtime-control.md#five-ownership-outcomes) before either mode.
+
+- **Verified live owner:** use only its published endpoint and auth mode,
+  never a URL token. Running work must park; paused must be fully paused,
+  stopped genuinely stopped. Wait for accepted Analyst, external and Oversight
+  work to settle. Keep unrelated writers quiescent; Pause is not a filesystem
+  freeze. Unresolved native source ownership blocks. No concurrent GC.
+  [Observe online progress](#observe-an-online-collection) separately.
+- **Missing lock only:** follow [offline exclusion and input checks](#without-a-server-owner).
+  Stop the service, prevent restart and exclude all writers throughout. Confirm
+  `GC OFFLINE QUIESCENT <canonical-project-root>` interactively only when true.
+  Even preview acquires and releases the bound lock. Mistaken exclusion risks
+  irreversible loss. Offline GC uses the selected root's `.saivage/saivage.yaml`
+  and the CLI process's interpolation environment, not [Start's selectors](../reference/configuration.md#command-specific-input-selection).
+  Before relying on preview, privately compare effective workflows and operational
+  dependencies with the intended service. Offline GC cannot detect that mismatch.
+  For names use a [private offline list](#list-selected-files-offline).
+- **Other lock outcome or unavailable endpoint:** stop. No takeover or offline
+  fallback after delegation failure.
+
+The file's mtime must predate the earliest current compacted genesis across
+the card's configured sessions. No horizon (including an empty or uncompacted
+session) retains the whole area. Current references across the project matter,
+even on excluded cards. Old mtimes on new files, shell-only or historical
+references, broken receipts and missed patterns can expose needed work,
+including Git metadata. Review [dependencies](#record-a-concrete-dependency)
+and [filter details](#selection-risks-and-filters). Preserve irreplaceable files
+separately before considering deletion.
+
+From the identified project root, preview with a per-file minimum of
+400000000 logical bytes and no optional cutoff or remaining-byte target:
+
+```bash
+saivage gc-work --dry-run --min-file-bytes 400000000
+```
+
+Or preview a strict mtime cutoff, inclusive minimum and best-effort target
+for accounted logical bytes **remaining**, not bytes freed:
+
+```bash
+saivage gc-work --dry-run --before 2026-10-01T00:00:00Z --min-file-bytes 400000000 --target-bytes 1073741824
+```
+
+### Decide from the result
+
+Wait for the [terminal result and restoration](#results-cancellation-and-restoration),
+not stderr progress or an idle status. Online the initiating POST needs a valid
+terminal frame and EOF. Offline the result follows successful lock release.
+Cancellation is cooperative, not rollback. Only GC that paused a running project
+can resume that same Run. No elapsed deadline applies.
+
+Require `completed` preview. Compare `would_delete_count`,
+`would_delete_logical_bytes`, `retained` and `accounted_target_shortfall`.
+Excluded files still count toward remaining bytes; even zero shortfall does
+not certify free space. On refusal, interruption, missing result or unclear
+effects stop; do not retry. A preview is neither a saved selection nor proof
+that files are disposable.
+
+**Delete only with separate irreversible-loss authorization** after reviewing
+the matching preview, re-establishing the applicable online or offline gates
+and accepting that fresh selection can differ. Before authorizing offline deletion,
+recheck [effective inputs](#without-a-server-owner). If differences remain unresolved
+or the comparison is incomplete, do not delete, even after a successful preview.
+This example corresponds only to the combined filters:
+
+```bash
+saivage gc-work --delete --before 2026-10-01T00:00:00Z --min-file-bytes 400000000 --target-bytes 1073741824
+```
+
+Check `deleted_count`, `deleted_logical_bytes`, shortfall and restoration.
+Known partial deletions stand. Never replay a lost response.
+[Return to operator tasks](./index.md#choose-the-safe-next-task).
+
+## What protects work
+
 Task-justified external command directories are outside `gc-work` coverage. Their
 task owner handles owned cleanup and keeps needed evidence and its location clear
 before disposal; this operation neither inventories nor collects those directories.
@@ -135,7 +215,7 @@ items. A complete display can already have changed through normalization,
 packing or redaction. GC neither reconstructs original bytes nor treats byte
 slices as paths.
 
-## Preview first, delete separately
+## Selection risks and filters
 
 Card `run_command` lazily creates `public` and `repos` under
 `.saivage/work/cards/<card-id>/`. `SAIVAGE_CARD_PUBLIC_ROOT` and
@@ -161,28 +241,7 @@ for unseen dependencies. If required work is known to rely solely on an old-name
 glob for protection, block cutover unless a separately authorized normal current
 reference protecting that work is established under the linked adoption procedure.
 
-From the identified project root, using the matching release, preview with a
-per-file minimum of 400000000 bytes and no optional cutoff or remaining-byte target:
-
-```bash
-saivage gc-work --dry-run --min-file-bytes 400000000
-```
-
-To also limit selection by age and aim for a remaining-byte target, preview the
-combined filters:
-
-```bash
-saivage gc-work --dry-run --before 2026-10-01T00:00:00Z --min-file-bytes 400000000 --target-bytes 1073741824
-```
-
-After reviewing that preview, run a fresh delete only with separate authorization
-and the applicable online or offline exclusion described below:
-
-```bash
-saivage gc-work --delete --before 2026-10-01T00:00:00Z --min-file-bytes 400000000 --target-bytes 1073741824
-```
-
-These are examples, not recommended universal retention thresholds. Omit `--before`
+The [preview examples](#preview-first-delete-separately) are not universal thresholds. Omit `--before`
 to remove the optional cutoff; card status and horizon still apply. Otherwise it must be
 RFC3339 with an explicit zone and regular-file **mtime must be strictly earlier**.
 Equality/newer files remain.
@@ -250,7 +309,7 @@ Without `--list-files`, the CLI delegates only through the verified live lifecyc
 lock's published endpoint/auth mode. Listing refuses a verified live owner before
 any HTTP request, even if project execution is stopped. Dead/malformed/indeterminate
 ownership or, for delegation, an unavailable control endpoint refuses.
-Only a missing lock selects the offline procedure below;
+Only a missing lock selects the [offline procedure](#without-a-server-owner);
 there is no fallback after delegation failure, endpoint rediscovery, lock
 takeover, automatic start or Run. Bearer mode uses the existing private
 `SAIVAGE_API_TOKEN` contract, never a URL token. See
@@ -306,14 +365,31 @@ valid terminal frame plus EOF establishes its reported outcome.
 
 ## Without a server owner
 
-Stop the exact service, exclude automatic restarts and establish that no managed or
+Require a missing lifecycle lock. Stop the exact service, exclude automatic restarts and establish that no managed or
 unrelated writer can affect this project throughout the command. Unknown writer
 state must refuse. Both preview and delete require a terminal and the exact phrase
 `GC OFFLINE QUIESCENT <canonical-project-root>` displayed by the CLI. Mistaken
 exclusion can destroy needed data. There is no unattended confirmation flag.
 
+**Check which inputs protect files.** `gc-work` selects the nearest ancestor
+of the working directory (including itself) containing `.saivage/saivage.yaml`
+and canonicalizes that root. Offline it uses that YAML with the invoking CLI
+process's interpolation environment. Start's `--project-root`, `--config`,
+`SAIVAGE_PROJECT_ROOT` and `SAIVAGE_CONFIG` do not select offline GC inputs.
+See the [command-selection matrix](../reference/configuration.md#command-specific-input-selection).
+
+Before relying on a preview or file list, and again before authorizing deletion,
+privately compare the effective workflows and operational dependencies with
+those of the intended service. Online GC checks fresh inputs against the running
+configuration and workflows; offline GC has no running instance to compare.
+For example, an MCP stdio script named only in an alternate service YAML can
+appear in an offline preview and be deleted if otherwise eligible. Even identical
+YAML can resolve differently under another environment. If the comparison is
+incomplete or differences remain unresolved, stop short of deletion. Do not
+copy service configuration over the canonical file.
+
 After confirmation, the CLI exclusively acquires the existing **bound** lifecycle
-lock with null endpoint; identity must already exist. It loads current configuration,
+lock with null endpoint; identity must already exist. It loads the canonical YAML,
 workflows and prompt closure and uses the same collector, without server/provider/MCP,
 Git commissioning, init or recovery. Valid running cards, current unmatched calls
 and unfinished native attempts stay unchanged and protect current selections. A missing
@@ -322,31 +398,27 @@ quiescence. Competing acquisition refuses, never reroutes. Preview also publishe
 and releases this lock, but performs no collector file effects. Offline GC has no
 status service. Its stderr progress is lossy; external process sampling cannot
 recover a checkpoint. The normal final response is one stdout JSON line after
-successful lock release; the listing mode below uses different streams.
+successful lock release; [listing mode](#list-selected-files-offline) uses different streams.
 Command death while holding the lock may leave an abandoned lock requiring the
 separate manual procedure; never remove it automatically. Successful GC does not
 certify whole-project startup compatibility or authorize start/Run.
 
 ### List selected files offline
 
+Require a missing lock and [offline exclusion, confirmation and input checks](#without-a-server-owner).
+A live owner blocks listing even with execution stopped. Keep paths private,
+even escaped. For capture, verify a private directory outside the managed project
+and open a fresh destination exclusively, failing on any collision. If that cannot
+be established, do not capture. Route only stdout there; leave stdin on the
+terminal and stderr visible or drained privately. Never use shared logs.
+
 To see which files an offline preview selected, run `saivage gc-work --list-files`
 from the identified project root using the matching release. Dry-run is the
 default; explicit `--dry-run` and any combination of `--before`, `--min-file-bytes`
-and `--target-bytes` also work. The offline exclusion and exact terminal
-acknowledgement above still apply. Listing uses the same fresh selection as
+and `--target-bytes` also work. Listing uses the same fresh selection as
 any preview: only eligible files on reached `done` or `cancelled` cards appear.
 
-To capture the list privately, set `private_dir` to an existing private directory
-outside the managed project and choose a fresh filename there. Redirect only
-stdout; leave stdin attached to the terminal and keep stderr visible or drained.
-
-```bash
-(umask 077; saivage gc-work --dry-run --list-files > "$private_dir/candidates.txt")
-```
-
-Treat the paths as private even when escaped. Do not forward the list to shared
-logs. Check the command's exit status, not whether the file exists or looks
-complete: redirection creates the file before GC runs.
+Check the command's exit status, not whether the destination exists or looks complete.
 
 Stdout contains only the files selected for hypothetical removal, in selection
 order, one path relative to `.saivage/work` per LF-terminated line. Zero selected
@@ -403,8 +475,8 @@ may differ.
    once as advisory text, including on failures and process results. A repeat
    hidden from a model request still counts. Malformed guidance blocks collection;
    visibility metadata grants no retention or deletion authority.
-   Content file/directory and known alias references follow the concrete-artifact
-   rule above.
+   Content file/directory and known alias references follow the
+   [concrete-artifact rule](#what-protects-work).
    Historical content, internal observations and producer provenance
    alone do not. Required JSON, selections, framing, classifications and unfinished
    associations must decode; invalid required data refuses without truncation.
@@ -428,7 +500,7 @@ GC itself writes no canonical rows, notices, manifests or durable reports, and
 preview performs no collector file effects. Accepted operations can still finish
 during settling and ordinary execution can resume afterward: preview does not make
 the entire live application read-only. Offline collection instead uses the bound
-lock and operator exclusion above. There is no GC elapsed maintenance/header/body/
+lock and [operator exclusion](#without-a-server-owner). There is no GC elapsed maintenance/header/body/
 total-request deadline or duration setting; connection establishment remains finite.
 Nested extraction and candidate loops yield cooperatively, but individual synchronous
 reads, JSON parsing and regex operations are indivisible. No cancellation latency

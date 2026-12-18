@@ -1,14 +1,17 @@
 # MCP: connect in the correct direction
 
-| Direction | Configuration and authority |
-|---|---|
-| External client → **Saivage Analyst** | Immutable startup flags, independent bearer, project-bound URL on the startup-selected MCP address (default loopback); direct selected Analyst operations |
-| Saivage agent tools → **another MCP server** | YAML `mcpServers` or persisted dynamic connection, explicit named-agent grants, discovered binding/catalog |
+- **A client needs Analyst operations:** [select the inbound listener](#configure-the-inbound-listener),
+  then [verify project and tools](#initialize-inspect-context-and-discover-tools).
+  Check [receipt limits](#calls-disconnect-and-lifecycle) before acting.
+- **An agent needs a peer's tools:** [check outbound eligibility](#saivage-tools-to-configured-mcp-servers)
+  before [granting access](#define-a-connection-and-grant-tools),
+  [starting](#start-discover-and-call), [restarting or refreshing](#stop-replace-restart-or-refresh)
+  or [setting up a browser](#pinned-browser-recipe).
 
 These are independent listeners/clients. Adding YAML `mcpServers` does not enable
 external Analyst access; an Analyst MCP credential does not authenticate operator
 REST or configure remote tools. Deployment/provider/browser activity needs actual
-authorization; examples below are recipes, not permission to launch anything.
+authorization. [Return to operator tasks](./index.md#choose-the-safe-next-task).
 
 ## External client to Analyst
 
@@ -16,10 +19,19 @@ authorization; examples below are recipes, not permission to launch anything.
 
 Default `saivage start` is internal-only. For an authorized new server process,
 provision `SAIVAGE_ANALYST_MCP_TOKEN` privately, nonblank/unpadded and **different**
-from `SAIVAGE_API_TOKEN`. Use startup flags, for example:
+from the privately provisioned `SAIVAGE_API_TOKEN`. Verify [Start inputs](./deployment.md#start-inputs),
+including both outbound definition sources. Pin the verified root and YAML.
+Use only a trusted isolated network: this is plain HTTP. Confirm the principal,
+free port and both exact configured, bindable Analyst grants before selecting
+**one** example. Never put secrets in URLs, source or output. The Bash guards
+check presence and length only. For same-namespace access:
 
 ```bash
-saivage start --project-root /work/project --host 127.0.0.1 --port 8080 \
+[[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 &&
+   -v SAIVAGE_ANALYST_MCP_TOKEN && ${#SAIVAGE_ANALYST_MCP_TOKEN} -gt 0 ]] &&
+export SAIVAGE_API_TOKEN SAIVAGE_ANALYST_MCP_TOKEN &&
+saivage start --project-root /work/project --config /work/project/.saivage/saivage.yaml \
+  --host 127.0.0.1 --port 8080 \
   --analyst-mode external --analyst-mcp-port 8082 \
   --analyst-mcp-principal local-operator --analyst-mcp-tools get_status,get_card
 ```
@@ -59,21 +71,26 @@ its configured card agent and workflow, not global Analyst authority: the
 distinguishes, for example, Planner immediate-child operations from Analyst operations.
 Neither selecting MCP tools nor switching to internal Analyst chat grants card-scoped
 workflow authority. Repair, reset, migration and work GC have separately authorized
-operator routes and prerequisites; start with the [runbook task table](./index.md#choose-the-safe-next-task),
+operator routes and prerequisites; start with the [runbook choices](./index.md#choose-the-safe-next-task),
 not an Analyst tool or an assumed chat substitute.
 
 Read the printed exact endpoint: `http://<authority>/mcp/analyst/<projectIdentityDigest>`.
-The example above is local only, and omitting `--analyst-mcp-host` selects loopback
+Omitting `--analyst-mcp-host` selects loopback
 (`http://127.0.0.1:8082/...`), reachable only from the same network namespace. The MCP
 listener is independent of the operator `--host`: an operator wildcard bind does not
 expose MCP, and an MCP address does not expose the operator API.
 
 To accept clients at a specific address, pass that address to `--analyst-mcp-host`.
 This synthetic example uses a documentation address, `192.0.2.7`; it is not a deployed
-container. Obtain the real address from the deployment's own read-only verification:
+container. Verify the real address and isolation first; use this instead of the
+loopback example, with the same prerequisites:
 
 ```bash
-saivage start --project-root /work/project --host 127.0.0.1 --port 8080 \
+[[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 &&
+   -v SAIVAGE_ANALYST_MCP_TOKEN && ${#SAIVAGE_ANALYST_MCP_TOKEN} -gt 0 ]] &&
+export SAIVAGE_API_TOKEN SAIVAGE_ANALYST_MCP_TOKEN &&
+saivage start --project-root /work/project --config /work/project/.saivage/saivage.yaml \
+  --host 127.0.0.1 --port 8080 \
   --analyst-mode external --analyst-mcp-host 192.0.2.7 --analyst-mcp-port 8082 \
   --analyst-mcp-principal local-operator --analyst-mcp-tools get_status,get_card
 # Startup prints: Analyst MCP: http://192.0.2.7:8082/mcp/analyst/<projectIdentityDigest>
@@ -112,7 +129,7 @@ Use a non-browser MCP Streamable HTTP client supporting protocol **2025-11-25**.
 The following SDK module is a connection/read-only example for an environment with
 the project's installed `@modelcontextprotocol/sdk`. Supply the exact printed URL
 as `ANALYST_MCP_URL` and the independently provisioned secret as
-`SAIVAGE_ANALYST_MCP_TOKEN`; neither belongs in a URL, source file or output:
+`SAIVAGE_ANALYST_MCP_TOKEN`; never embed the secret in a URL, source file or output:
 
 ```js
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -162,8 +179,8 @@ For a raw protocol implementation, the SDK-compatible exchange is:
 Responses are stateless JSON, yet **both Accept media types are mandatory**.
 No Origin header, query string (including credentials), `Mcp-Session-Id`, batch,
 task invocation or GET stream is supported. POST only; body limit is 1 MiB.
-Unauthorized is401; wrong Host/Origin403; wrong project path404; invalid envelope/
-protocol/session/query400; unacceptable Accept406; other methods405 after auth.
+Unauthorized requests return 401; wrong Host/Origin 403; wrong project path 404;
+invalid envelope/protocol/session/query 400; unacceptable Accept 406; other methods 405 after auth.
 Do not weaken validation to accommodate an incompatible client. Owners:
 `src/config/analyst-mode.ts`, `src/server/analyst-mcp-server.ts`; the real SDK fixture
 is `tests/server/external-analyst-mcp.test.ts`.
@@ -192,7 +209,27 @@ receipt body. See [evidence](./evidence.md#control-events-notifications-and-exte
 
 ## Saivage tools to configured MCP servers
 
+**Check native Git before setup, credentials or retry.** Enabled outbound peers
+require native Git OFF. Check both sources privately, not just `show_config`.
+
+1. **Compilation:** native Git ON rejects enabled YAML `mcpServers` entries.
+   `disabled` defaults to false and `autostart` to true. `autostart: false`
+   still means enabled unless disabled.
+2. **Startup reconciliation:** the server fixes the compiled Git policy,
+   settles global sessions and starts the runtime before reconciling outbound
+   peers. This includes retained `.saivage/config/mcp-servers.json` definitions:
+   enabled but never autostarted. With native Git ON any enabled peer can block
+   reconciliation before peer launch, the external Analyst listener and readiness.
+   Earlier startup effects can remain.
+
+Disabling one YAML entry cannot clear other definitions, name collisions or
+grant restrictions. Stop on conflict and resolve [selected inputs](./state-adoption.md#scoped-mcp-input-adoption)
+under separate authority. No hot bypass, live file edits or reset fix. This
+restriction does not itself prohibit inbound Analyst.
+
 ### Define a connection and grant tools
+
+For an enabled connection first establish [native Git OFF and both definition sources](#saivage-tools-to-configured-mcp-servers).
 
 YAML `mcpServers` owns operator definitions: required per-entry `format_version:1`
 and `policy:{controllerCardId,exposure:'card'|'subtree'}`, stdio
@@ -212,8 +249,11 @@ request to hand-edit a running installation):
 ```
 
 Each named role must explicitly grant the required operations independently.
-Defaults give Analyst/Executor lifecycle control, discovery and invocation;
-Reviewer requires selection, Oversight has none. Custom participants may opt in.
+In the classic shared OFF defaults Analyst and Executor have lifecycle control,
+discovery and invocation; Reviewer requires selection and Oversight has none.
+`classic-git` explicitly removes `mcp_tools`, `mcp_tool_call` and
+`mcp_server_control` from Analyst. Executor grants cannot override the native
+Git policy. Check each custom participant.
 Register/replace/unregister/list and catalog-refresh grants are separate, not
 implied by connection registration or another MCP tool. See
 [configuration](../guides/configuration.md) for YAML selection.
@@ -264,7 +304,11 @@ authorized external offline migration where required; no default policy/converte
 
 ### Start, discover and call
 
-Illustrative tool sequence for an independently authorized local peer:
+Require [native Git OFF](#saivage-tools-to-configured-mcp-servers), a permitted
+live anchor and separate grants for each operation. This example is a **card
+caller** registering an authorized local peer (self/subtree); a global caller
+must specify an explicit live anchor. Stop at any rejection. Wait for successful
+discovery and substitute observed IDs and an actually listed schema before calling:
 
 ```text
 mcp_server_register({serverName:"local",connection:{transport:"stdio",command:"node",args:["peer.js"]}})
@@ -274,31 +318,46 @@ mcp_tool_call({serverName:"local",bindingId:"<observed binding UUID>",catalogId:
 ```
 
 For HTTP use `connection:{transport:'streamable-http',url:'https://example.com/mcp'}`.
-Start has one180-second total budget covering fetch/install/initialize, initialized
+Start has one 180-second total budget covering fetch/install/initialize, initialized
 notification and **every** tools/list page; HTTP requires no preliminary HEAD.
-Running means discovery complete. Identical ready start is idempotent; unknown
-definition404, disabled/busy/changed live entry409, start/containment failures errors.
+Running means discovery complete. Identical ready Start is idempotent. An unknown
+definition returns 404; a disabled, busy or changed live entry returns 409.
+Start and containment failures are errors.
 Agent discovery rejection is an executed failed result only after successful local
 containment/join; correct it then choose a **new** explicit start. Unclassified/
-containment failures remain errors; REST discovery failure is500, not an agent result.
+containment failures remain errors; REST discovery failure is 500, not an agent result.
 Autostart rejection blocks startup reconciliation/readiness.
 
 Discover current `bindingId`, `catalogId`, tool name and exact argument schema.
 Calls recheck catalog/schema at dispatch, including queued stdio calls. Stale
 identities fail **before dispatch**; discover and author a new call, never replay.
-Schemas without `$schema` mean2020-12. Explicit2020-12/draft-07 select their engines;
+Schemas without `$schema` mean 2020-12. Explicit 2020-12/draft-07 select their engines;
 dialect-less draft-07 tuple schemas must declare
 `http://json-schema.org/draft-07/schema` (optional `#`). No dialect guessing, rewriting,
 coercion/default insertion, remote-reference loading or fallback.
 
 ### Stop, replace, restart or refresh
 
+**Restart can launch a peer for the first time.** Never use it as a probe.
+Check [eligibility](#saivage-tools-to-configured-mcp-servers), authority and the
+[retained connection lifecycle](../spec/system-specification.md#discovery-and-retained-connection-lifecycle).
+The distinction is whether the manager retains a runtime owner, not whether the
+peer ran before. Both cases can show `stopped`/`not_started`.
+
+- Registration alone creates no owner. With an otherwise admitted ownerless
+  definition, Restart returns owner 404. Use separately authorized Start.
+- Reconciliation installs the owner before deciding whether to launch.
+  Even for a never-launched enabled peer, Restart joins Stop, rechecks admission,
+  cancellation and owner identity, then delegates to fresh Start. This can
+  install, spawn or connect. Expect new binding and catalog IDs on success;
+  failure can leave the peer stopped. Never replay calls.
+
 | Operation | Required state and effect |
 |---|---|
 | Stop | Retained owner; closes admission/readiness/catalog and joins starts/calls/containment. Project Stop does not do this. |
 | Replace definition | Existing exclusively dynamic definition, complete connection not patch. Unstarted or successfully contained owner only; omitting args/env removes them. Publishes stopped, launches nothing. |
 | Unregister | Exclusively dynamic definition. Removal publishes **before** containment; failure may leave absent definition and closed blocker. No rollback. |
-| Restart | Retained owner, including successfully stopped. Never-started definition404: use start. Successful stop/join then selected current definition start/discovery; new binding/catalog. |
+| Restart | Retained owner, including successfully stopped. Stop and fresh Start are not atomic. |
 | Catalog refresh | Ready unchanged definition/exact binding. Paginated tools/list only; same connection, always fresh catalog UUID even identical schemas. No restart/install/config reload. |
 
 Lifecycle operator alternatives are authenticated
@@ -320,7 +379,10 @@ local requests/connection only. Stdio requires a foreground server: same-group
 workers are covered, escaped/new-session workers require external supervision.
 Leader exit, EOF or absent process ID never proves group absence. Stderr is drained
 and discarded; protocol stdout must remain protocol-only. Cleanup failure remains
-failure, not a successful stopped result.
+failure, not a successful stopped result. The following illustrates separately
+authorized operations, not a batch. Check containment before replacement and
+discovery before calls. Restart may lose shared context; HTTP reconnects locally,
+not by restarting a remote service. Stop at any failure.
 
 ```text
 mcp_server_control({serverName:"local",action:"stop"})
@@ -347,7 +409,7 @@ reconnects, **not the remote service**. Context may be lost, not preserved/reset
 guarantee. Old queued/prepared calls cannot target the successor; completed native
 responses keep their original facts. No retries, compensation or remote replay.
 
-Refresh has one30-second budget **including queue wait/pagination**, rejects busy,
+Refresh has one 30-second budget **including queue wait/pagination**, rejects busy,
 and publishes only a complete catalog. Failure can leave the old complete catalog
 as the last observation, not proof remote tools exist. Stop fences late publication.
 Queued cancellation does not interrupt a prior stdio call; active stdio timeout/
@@ -357,7 +419,7 @@ changes need no reset; recorded old arguments remain historical, not replay inpu
 
 ### Deadlines, roots and process ownership
 
-Invocation defaults to900000ms (15 minutes) from dispatch through consumption,
+Invocation defaults to 900000 ms (15 minutes) from dispatch through consumption,
 excluding stdio queue wait and whole agent turn. There is no public per-call timeout
 override; internal test options are not operator settings. Timers are event-loop
 scheduled and containment can take longer, not a hard wall-time guarantee.
@@ -381,9 +443,9 @@ association, not wait/kill authority: MCP owns launch/retirement, stdout/stderr 
 Complete native envelope validation preserves ordered text and static PNG/JPEG/WebP
 images, plus safe structured/envelope metadata; image-like nested JSON is not native
 image authority. Native `isError` remains failure with effects uncertain and produces
-no images. Default longest side1600; local `max_dimension` is1..16384 or `original`,
-not forwarded upstream. Wire limit48MiB; source images32MiB individually/aggregate,
-40million pixels; selected PNG16MiB each; complete projected nonimage text/JSON1MiB
+no images. Default longest side 1600; local `max_dimension` is 1..16384 or `original`,
+not forwarded upstream. Wire limit 48 MiB; source images 32 MiB individually/aggregate,
+40 million pixels; selected PNG 16 MiB each; complete projected nonimage text/JSON 1 MiB
 including metadata/escaping. Oversize fails without truncation after possible effects.
 Normalize completely, then fence caller cancellation before LLM image publication;
 external callers receive transient call-local bytes. Pixels cannot be regex-redacted.
@@ -391,9 +453,14 @@ external callers receive transient call-local bytes. Pixels cannot be regex-reda
 
 ## Pinned browser recipe
 
+Before installation check [both outbound gates](#saivage-tools-to-configured-mcp-servers).
+This browser is **enabled** despite `autostart: false`; it needs native Git OFF,
+explicit grants, a live controller and separate launch authority. Isolate the shared
+context and use only nonsecret pages, never credentials or authenticated operator pages.
+
 This retained example pins `@playwright/mcp@0.0.83`; the repository's screenshot
 schema fixture records playwright-core `1.64.0-alpha-1790635538000`.
-The historical integration recorded Chromium1247/155.0.8059.12, not a current stable
+The historical integration recorded Chromium 1247/155.0.8059.12, not a current stable
 engine promise. Verify the exact package/runtime in a separately authorized setup.
 Create dedicated project `tmp/browser-output` and provision OS browser libraries first:
 
@@ -414,7 +481,7 @@ mcpServers:
     disabled: false
 ```
 
-Fetching/installing belongs to that configured command and the same180-second
+Fetching/installing belongs to that configured command and the same 180-second
 startup budget; no mandatory official dependency, install receipt, phase retry,
 fallback browser or privileged automatic install-deps. Keep stdout JSON-RPC only;
 installer diagnostics go to stderr. Disposable tests need isolated HOME/npm cache/

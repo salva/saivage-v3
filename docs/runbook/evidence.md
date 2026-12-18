@@ -1,28 +1,27 @@
 # Find evidence and interpret its limits
 
-For optional native quality analysis, read outcome and coverage before counts.
-Missing typed observation, ignored/unmatched scope or native/config errors cannot
-be clean. The bounded report links full native findings and metadata through normal
-work Files resources; those files can change/disappear and are not immutable history.
-Only an explicitly configured action output binding creates accepted action-output
-evidence. Optional tools never do. See [configuration](../reference/configuration.md#quality-actions).
-
-Start with the selected card and question, not a search for a universal audit.
-Saivage retains particular observations and accepted artifacts; it does not promise
-every command, file change, delivery or decision is recorded. Interruption can lose
-evidence. Historical facts, current observations, prepared instructions and external
-effects are different authorities.
-
 ## Choose the evidence surface
 
-| Question | Surface and limit |
-|---|---|
-| What work was requested/accepted? | Records & History; distinguish baseline, draft, acceptance and author |
-| What did an agent prepare/say/call? | Exact-session Conversations and activation entry; not proof of perception |
-| What did a non-LLM action/hook retain? | Executions; not an invented agent conversation or current liveness |
-| Is a process alive/contained; where is output? | Processes and returned stream URLs; missing output is not completion |
-| Which pixels were selected? | Inspect image on the exact recorded occurrence; current Files is separate |
-| Which request/control observations exist? | Technical details for provider evidence; **System > Events** for direct runtime-control handler results; **System > Control history** for retained Analyst mutation settlements and historical Planner rows; external receipts for settled external calls. None is a complete audit. |
+On [publication uncertainty](./state-adoption.md#stop-on-uncertainty) do not
+investigate. Otherwise choose the exact card and question. Interruption can
+lose evidence; no surface records every effect.
+
+- **What was requested and accepted?** Compare [Records & History](#baseline0-drafts-and-accepted-documents)
+  with the result. [Authorship](#authorship-is-not-a-verdict) does not prove correctness.
+- **What did the agent receive or call?** Open the [exact activation](#exact-activation-and-instruction-evidence)
+  and its Conversations. Compare [prepared and current instructions](#prepared-current-and-historical-instructions);
+  neither proves perception. Use Technical details for provider evidence.
+- **What actually finished?** Check [Executions](#action-execution-and-stdout)
+  for actions, hooks and native Git, [quality coverage](#quality-evidence) for
+  optional analysis, or [Processes and streams](#process-state-and-missing-output)
+  for liveness and output. A request is not a completion.
+- **What was captured?** Compare [recorded pixels](#current-file-versus-recorded-image)
+  or a tool observation with [current Files](#filesystem-reads-and-tool-observations).
+- **Who acted?** Check [Events, Control history and external receipts](#control-events-notifications-and-external-receipts)
+  for distinct settlements, not delivery proof.
+
+[Follow a Run](../guides/operating.md#start-with-the-work-and-outcome) or
+[choose another task](./index.md#choose-the-safe-next-task).
 
 Current card selection freshness uses exact `head_id` **and** mutation revision.
 Historical ordinary artifact version/UUID is immutable provenance, not today's
@@ -36,10 +35,10 @@ In Records/Overview inspect the label, document number, author and immutable sou
 
 * **Baseline v0 — not authored or accepted** is automatic create-if-absent template
   data. It is not an agent verdict, accepted document or historical seed.
-* Opening baseline0 yields draft0/target1. A changed substantive edit authors draft1,
-  eligible for accepted1. An untemplated first draft starts at1; later acceptance
+* Opening baseline 0 yields draft 0 targeting document 1. A changed substantive edit authors draft 1,
+  eligible for acceptance as document 1. An untemplated first draft starts at 1; later acceptance
   is n+1, independent of mutable head revision. Accepted backing cannot satisfy
-  draft0/empty draft; opening alone cannot satisfy an updated gate.
+  draft 0 or an empty draft; opening alone cannot satisfy an updated gate.
 * Current draft URLs are reusable current selections, never immutable draft locators.
   Versionless latest-effective reads can return newer content or an open draft.
 * Accepted provenance retains source document version/entry/time, author, observed
@@ -216,12 +215,15 @@ source protections, including resolved-alias and attic refusal, with no raw-byte
 bypass. Ordinary output can contain sensitive text; do not copy it into a report
 without checking it. Never replay logs or infer a verdict from capture presence.
 
-Native Git detail groups sequential command starts and finishes under one logical
+For opted-in, [commissioned native Git](../guides/configuration.md#commission-native-git)
+(`classic-git`), inspect sequential command starts and finishes under one logical
 step. Each command has its own process/captures and allowed exit codes. A killed
 command with leader exit zero is containment, not success; missing logical finish
 retains an interrupted prefix, not restart authority. Logical finish selects domain
-facts and operation artifacts, never a fictitious aggregate process. Native lifecycle
-integration and the selectable bundle remain unavailable in this foundation.
+facts and operation artifacts, never a fictitious aggregate process or success
+inferred from individual exits. A settled [entry refusal](./runtime-control.md#when-analyst-start-is-refused)
+(`entry_refused`) follows launch: the root committed BLOCKED and released
+without processor activation or a provider turn.
 
 Required checks belong before DONE in ordinary workflow nodes. The optional single
 `after_activation_commit` hook runs only for matching natural done/blocked/failed
@@ -229,7 +231,12 @@ publication, before owner release. It is advisory: report failure cannot undo DO
 No hook on recovery/Stop/cancel/reopen/create/record/queue changes; no retry/background
 queue/replay. Actions select no LLM prompt/session/provider and invent no conversation.
 
-Optional stdout binding (node excerpt, not complete config):
+For accepted action output, check the operation's declared source and explicit
+`output_record` binding to its own nonbootstrap record with `continue`/`updated`.
+Agents and hooks cannot use this binding. An open draft blocks launch or later
+publication. The following **`shell.run`** example binds stdout, not the
+returned text of [quality actions](#quality-evidence). Use a full shell node
+with all four configured outcomes/edges; this is only an excerpt:
 
 ```yaml
 # Enclosing type declares nonbootstrap check-report.md:
@@ -239,10 +246,9 @@ records:
   check-report.md: {mode: continue, gate: updated}
 ```
 
-Use a full shell node with all four configured outcomes/edges; capture-only omits
-output_record and uses `records: {}`. Only own declared nonbootstrap shell-node
-destination qualifies, never agents/other actions/hooks. An open draft blocks launch
-or later publication. Completed stdout alone must be valid substantive UTF-8 <=1MiB.
+Capture-only shell nodes omit `output_record` and use `records: {}`.
+For bound `shell.run`, completed stdout alone must be substantive valid UTF-8
+of at most 1 MiB.
 Nonregular/missing/unreadable/invalid/NUL/empty/whitespace/oversize output fails without
 truncation, stderr fallback or placeholder. BOM/CRLF/Unicode/trailing newline survive.
 Complete stdout from a `failed`, `signalled` or `timed_out` shell outcome can
@@ -260,13 +266,30 @@ depends on capture availability; that is not capture deletion permission.
 `shell.run` uses a Bash script and separate args (quote `"$@"`), project-relative
 cwd, explicit nonsecret `env` values and at most 16 exact artifact paths (no
 globs). It runs
-`bash --noprofile --norc -o pipefail`, no implicit set-e. Timeout default120000ms,
-max600000; TERM grace default2000/max10000; captured settlement post-group deadline5000.
+`bash --noprofile --norc -o pipefail`, no implicit `set -e`. Timeout defaults to
+120,000 ms (maximum 600,000); TERM grace defaults to 2,000 ms (maximum 10,000);
+the post-group capture settlement deadline is 5,000 ms.
 The runner supplies `PROJECT_ROOT` and `SAIVAGE_ROOT`; `env` cannot override
 either exact name. YAML does not substitute `${NAME}` in action config or inputs,
 but Bash still expands the script at runtime. Config (including `env` and
 artifacts) and argv are not supported secret-delivery channels. Full authoring belongs in
 [configuration](../guides/configuration.md).
+
+### Quality evidence
+
+Native analysis is optional. [Qualify and preprovision the pinned dependencies](../reference/quality-tool-qualification.md)
+and trusted offline configuration before [opting in](../guides/configuration.md#opt-in-to-native-quality-evidence).
+Identify the invocation already recorded; do not run it again to inspect the result.
+An optional agent tool returns evidence in Conversations and never publishes a
+record. A [quality action](../reference/configuration.md#quality-actions) appears
+in Executions; only an explicit output binding can produce accepted action output
+from its declared returned text, not from shell stdout.
+
+Read outcome, actual coverage and errors **before counts**. Missing typed
+observation, ignored or unmatched scope and native or configuration errors
+cannot establish a clean result. Use the bounded report's Files links for full
+native findings and metadata. Those work files can change or disappear. Neither
+zero findings nor acceptance proves correctness.
 
 ## Process state and missing output
 
@@ -413,8 +436,8 @@ Neither Events nor Control history is a complete ledger. A missing row or HTTP
 failure establishes neither that there was no effect nor permission to repeat
 the operation.
 Use authenticated `/api/events` or `read_runtime_events` for explicit event queries;
-Debug has no Timeline, and the current-state Dashboard is not a command, activation,
-actionable-error or recovery ledger. There is no content-supervision endpoint.
+**System → State** shows current observations, not a timeline of commands,
+activations, actionable errors or recovery. There is no content-supervision endpoint.
 Notification success is enqueue, not delivery; even interrupted does not promise
 model action. Queue bodies/counts/membership/history are not ordinary query resources.
 Generic revision/time/diff hints are not a supported queue API. On a failed enqueue

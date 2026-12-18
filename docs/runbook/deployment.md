@@ -1,16 +1,20 @@
 # Deploy and start Saivage
 
-Optional deployment-owned source observation has a separate
-[observed collections prepare/adopt procedure](./observed-collections.md).
-Deployment selects and functionally qualifies the native build separately from
-offline preparation, which records binary provenance and verifies the pinned
-model files. Authorized adoption starts automatic root watchers without manual
-index creation. It does not follow implicitly from server deployment.
+First [identify the authorized deployment](#identify-the-deployment-boundary),
+including isolation and authentication. On [publication uncertainty](./state-adoption.md#stop-on-uncertainty)
+stop before any follow-up.
 
-This is a procedure for an **authorized, identified deployment**, not permission to
-operate any remembered container/IP. Newcomers should follow the
-[fresh-project tutorial](../guides/getting-started.md). Retained-state changes go
-through [state adoption](./state-adoption.md) before starting a different contract.
+- **Fresh target:** [build the release](#build-and-install) and
+  [initialize once](#initialize-only-a-fresh-target). For a trial use the
+  [fresh-project tutorial](../guides/getting-started.md).
+- **Existing target:** [check compatibility](./state-adoption.md#choose-the-operation)
+  before a release change. Do not initialize to upgrade.
+- **Ready to start:** choose [browser access](#browser-access-across-namespaces)
+  and [Start inputs](#start-inputs), [provision private access](#browser-credential-setup)
+  and [verify stopped runtime](#verify-startup-without-starting-work).
+- **Taking a service offline:** distinguish [application close](./runtime-control.md#project-stop-and-application-close)
+  from [writer exclusion and backup](#offline-exclusion-and-complete-backups).
+  [Other operator tasks](./index.md#choose-the-safe-next-task).
 
 ## Identify the deployment boundary
 
@@ -29,17 +33,19 @@ deployment-owned network confinement, not merely a reassuring hostname.
 
 ## Build and install
 
+Work in the release checkout, never the managed target. Check
+[native image prerequisites](#native-image-dependencies) before installing.
 Use the selected coherent source and supported Node `>=24 <25`, npm `>=10 <12`;
 prefer the latest supported Node 24 LTS patch. Install backend and web dependencies
 with their lockfiles, then build the full release:
 
 ```bash
-npm ci
-npm --prefix web ci
+npm ci &&
+npm --prefix web ci &&
 npm run build
 ```
 
-These commands are for the release checkout, not the managed target. See
+Stop on any failure. See
 [validation](../validation.md) for profile selection. Preserve runtime dependencies,
 packaged prompt closures, web assets and built docs beside compiled ESM. Deploy a
 positively identified release, not an implicitly changing development tree.
@@ -63,7 +69,10 @@ do not authorize changes to an installed deployment.
 
 ## Initialize only a fresh target
 
-From the intended target root, `saivage init` defaults to `classic-typed`. Explicit
+Verify separate init authority, exact target cwd, matching executable and
+absence of all four generated roots. For `classic-git`, follow
+[native Git commissioning](../guides/configuration.md#commission-native-git)
+instead of ordinary init. From the intended target root, `saivage init` defaults to `classic-typed`. Explicit
 `--profile classic`, `classic-typed`, `paad-typed`, `newloop`, `newloop2` or `lean` selects
 the complete fresh OFF template; `classic-git` requires separate provisioning and
 commissioning. Existing YAML means config, prompts and template marker are preserved,
@@ -93,10 +102,20 @@ ordinary file-creation defaults, including its umask, and by restricting access
 to the containing directory and its mounts, including access from the host to
 bind mounts.
 
-This example exports an existing value; it does not generate or print one:
+Before an authorized start, verify the release, matching state, listener isolation
+and [both outbound MCP checks](./mcp.md#saivage-tools-to-configured-mcp-servers).
+Native Git ON rejects enabled YAML peers during compilation; retained dynamic
+peers can independently block reconciliation after runtime startup effects.
+Resolve conflicts before installing peers or provisioning peer credentials.
+
+**Bearer mode:** this Bash example requires a nonempty existing value without
+printing it. Stop if the guard fails. Do not drop it: an unset token disables
+authentication. Choose disabled mode only deliberately under external confinement,
+never as a fallback. Blank or padded values fail startup.
 
 ```bash
-export SAIVAGE_API_TOKEN
+[[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 ]] &&
+export SAIVAGE_API_TOKEN &&
 saivage start --project-root /work/project --config /work/project/.saivage/saivage.yaml --host 127.0.0.1 --port 8080
 ```
 
@@ -115,7 +134,7 @@ or dual-stack coverage; the published lock control endpoint is separate authorit
 
 `start` additionally accepts `--failed-provider-diagnostics <UUID>` and the
 [Analyst MCP startup flags](./mcp.md#configure-the-inbound-listener).
-`init` accepts `--profile` and the four [native Git provisioning options](../guides/configuration.md).
+`init` accepts `--profile` and the four [native Git provisioning options](../guides/configuration.md#commission-native-git).
 For fresh native Git initialization, use all four with `--profile classic-git`.
 `repair` has its own exact target options.
 `status`, `pause`, `resume`, `stop`, `restart_server`, `reset`, `help` accept no
@@ -189,9 +208,9 @@ of the earlier readiness failure. The endpoint reads runtime status again
 after checking availability; if that second read fails, the endpoint can
 return HTTP 500 instead of availability. In that case, try `GET /api/state`
 and check `serverAvailability` if it succeeds. Both routes require operator
-admission as described below.
+admission.
 
-All operator `/api/*` resources—including redacted config, Doctor, events, processes and Debug—use
+All operator `/api/*` resources—including redacted config, Doctor, events and processes—use
 the published auth mode: bearer sends `Authorization: Bearer …`; deliberately disabled
 mode sends no Authorization. Never put tokens in URLs. Authentication precedes request
 validation/handler work. WebSocket is observation-only with its separate ticket flow;
@@ -199,7 +218,7 @@ submit internal Analyst turns via REST `POST /api/chat`, not old socket messages
 
 The SPA/static assets/docs are public, not evidence that protected API access works.
 There is **no token login, token-entry, sign-out or provider-secret console in the UI**.
-Provision a bearer browser through the procedure below; for failures use
+Use [private browser credential setup](#browser-credential-setup) for bearer mode; for failures use
 [diagnosis](./diagnosis.md#unauthorized-ui-or-api), not storage reset or weakened auth.
 Inbound Analyst MCP has an independent bearer
 and its own listener, on loopback by default or on the explicitly configured
@@ -249,8 +268,11 @@ still sends a nonempty stored value. For mismatched or older assets, see
    first publication and permitted admission tail truncations may remain after a
    binding failure. Credential/network validity remains a real-invocation concern,
    not a startup probe. See the [ordered startup owners](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
-2. Check actual bound announcement, public `/health` and `/health/ready`, static UI
-   and docs, then authorized runtime/configured identity observations. Expected runtime
+2. Check actual bound announcement, public `/health` and `/health/ready`. Inspect
+   `serverAvailability.components` even for HTTP 200 and `ready`; [investigate
+   component failures](#authentication-and-public-docs) before relying on them.
+   Static UI and docs are public. Verify protected runtime and configured identity
+   separately against the intended project and release. Expected runtime
    is **stopped**, after any bounded authorized startup settlement. No automatic Run.
 3. A listener/readiness failure remains a stopped incident; preserve known startup
    effects and use [diagnosis](./diagnosis.md#startup-does-not-reach-readiness).
@@ -258,9 +280,9 @@ still sends a nonempty stored value. For mismatched or older assets, see
 4. Give the objective/brief and Run only under separate actual authorization. A
    benign provider check is also a provider call, not included in offline validation.
 
-If deployment uses automatic service replacement, map server exit75 to the deployment's
+For [confirmed replacement](./runtime-control.md#confirmed-server-restart), map server exit 75 to the deployment's
 restart policy deliberately. Delegating `saivage restart_server` returns an acknowledgement;
-the **live server** exits75 after acknowledged cleanup. Neither proves replacement
+the **live server** exits 75 after acknowledged cleanup. Neither proves replacement
 startup/readiness. Reverify network confinement after an actual authorized restart,
 including boot ordering/firewall dependency before first listener. Saivage does not
 install that confinement or certify an existing unit's policy.
@@ -288,6 +310,11 @@ small-loss bound or permission to restore. Repair has additional exact path/repo
 rules; [state adoption](./state-adoption.md) owns all consent/effect/cutover steps.
 
 ## Project discovery and exclusions
+
+Optional deployment-owned [observed collections](./observed-collections.md)
+require separate functional qualification and offline preparation (binary
+provenance and pinned model checks). Authorized adoption starts automatic
+watchers without manual indexing; ordinary deployment does not authorize it.
 
 Optional root `.saivage-search-ignore` prunes literal project-root-relative directory
 roots from recursive project `glob`/`grep` and `project:///` discovery. Example:
