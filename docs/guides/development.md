@@ -1,3 +1,7 @@
+---
+pageClass: task-map embedded-map
+---
+
 # Develop Saivage
 
 ## Establish a development checkout
@@ -101,18 +105,32 @@ relying on automatic discovery. Both tools use the same files, not separate tree
 
 ## Pick the owner before editing
 
-| Change | Start at | Follow through |
-| --- | --- | --- |
-| Product behavior | [System requirements](../spec/system-specification.md) | Domain/runtime owner, application projection, API/UI consumer |
-| Card or record meaning | `src/cards/card-service.ts`, `src/persistence/authored-record-files.ts` | Exact owning schemas/heads, configured gates, read models/history |
-| Agent tool | `src/tools/runtime-tool-catalog.ts`, owning provider binder | Input schema, invocation/result policy, exact grants, projections/presenters |
-| Deterministic node action | `src/runtime/card-process/operation-contract.ts` | Compile options/routing, NodeExecution, retained execution evidence |
-| Workflow/input graph | `src/schemas/saivage-config.ts`, `card-process-config.ts` | Template config, generated outcome contract, acceptance and presentation |
-| Prompt/task direction | [Prompt composition](../architecture/prompts.md) | Selected role/node/edge/fragment host, compiler, preparation and retention |
-| Operator route/UI | `src/contracts/operator-api-*.ts` | `src/server/routes/`, `src/application/read-models/`, web API/store/view |
-| MCP integration | `src/mcp/` for outbound; `src/server/analyst-mcp-server.ts` for inbound | Distinct lifecycle, protocol and evidence owners |
+- **Product behavior**
+  Start with [system requirements](../spec/system-specification.md). Trace the
+  domain or runtime owner, application projection and API/UI consumer.
+- **Card or record meaning**
+  Start with `src/cards/card-service.ts` and `src/persistence/authored-record-files.ts`.
+  Follow the exact owning schemas and heads, configured gates, read models and history.
+- **Agent tool**
+  Start with `src/tools/runtime-tool-catalog.ts` and the owning provider binder.
+  Check the input schema, invocation and result policy, exact grants, projections and presenters.
+- **Deterministic node action**
+  Start with `src/runtime/card-process/operation-contract.ts`. Follow compile
+  options and routing through `NodeExecution` to retained execution evidence.
+- **Workflow or input graph**
+  Start with `src/schemas/saivage-config.ts` and `src/runtime/card-process/card-process-config.ts`.
+  Check template configuration, the generated outcome contract, acceptance and presentation.
+- **Prompt or task direction**
+  Start with [prompt composition](../architecture/prompts.md). Trace the selected
+  role, node, edge or fragment host, compiler, preparation and retention.
+- **Operator route or UI**
+  Start with `src/contracts/operator-api-*.ts`. Follow `src/server/routes/`,
+  `src/application/read-models/` and the web API, store and view.
+- **MCP integration**
+  Start with `src/mcp/` for outbound or `src/server/analyst-mcp-server.ts` for
+  inbound. Follow their distinct lifecycle, protocol and evidence owners.
 
-Paths in this table are repository-relative. Exact exported contracts, routes and
+Paths in this list are repository-relative. Exact exported contracts, routes and
 scope-valid tools remain in the architecture's
 [source-derived reference](../architecture/system-architecture.md#source-derived-reference).
 Do not add a generic store, service bag or plugin registry to avoid locating an

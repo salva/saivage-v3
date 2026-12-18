@@ -1,3 +1,7 @@
+---
+pageClass: task-map runbook-map
+---
+
 # Operator runbook
 
 ## Choose the safe next task

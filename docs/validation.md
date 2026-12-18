@@ -1,3 +1,7 @@
+---
+pageClass: task-map embedded-map
+---
+
 # Validation
 
 ## Select a profile
@@ -55,16 +59,31 @@ cadence contract; required coverage and fail-propagating composition are.
 
 After [checkout setup](#select-a-profile), match the changed behavior to a check:
 
-| Changed owner | Focused check / follow-through |
-| --- | --- |
-| Backend behavior | `npm run test:direct -- --runInBand --runTestsByPath <test-file>` or a [focused set](#focused-backend-sets); broaden as [economical selection and reuse](#economical-selection-and-reuse) judges the risk warrants |
-| Backend E2E | [Prepare matching fixtures and run E2E](#prepare-backend-e2e) separately from ordinary Jest |
-| Real terminal child | `npm run test:terminal-child`, independently when investigating cleanup/runner changes |
-| Export or backend boundary | Semantic export test, export CLI, `npm run test:import-boundaries`, full `npm test` with [native setup and build](#isolated-native-quality-prerequisites); routine alone is insufficient |
-| Shared browser-facing root | Reachable-browser guard, web build and actual root-consuming mounted/browser tests as well as backend checks |
-| Documentation guard | Its malformed/missing/negative regression cases plus final docs verification; link success is not prose accuracy |
-| Server plugin | Real backend socket/application-composition tests, affected errors/cleanup, routine and build; mocked browser sockets do not cover it |
-| Vue/compiler, parser/sanitizer, dev tools | [Dependency comparison recipes](#dependency-comparison-recipes), then applicable profiles |
+- **Backend behavior**
+  Use `npm run test:direct -- --runInBand --runTestsByPath <test-file>` or a
+  [focused set](#focused-backend-sets). [Broaden according to risk](#economical-selection-and-reuse).
+- **Backend E2E**
+  [Prepare matching fixtures and run E2E](#prepare-backend-e2e) separately from ordinary Jest.
+- **Real terminal child**
+  Run `npm run test:terminal-child` independently when investigating cleanup or runner changes.
+- **Export or backend boundary**
+  Use the semantic export test, export CLI, `npm run test:import-boundaries` and
+  full `npm test` with [native setup and build](#isolated-native-quality-prerequisites).
+  Routine alone is insufficient.
+- **Shared browser-facing root**
+  Include the reachable-browser guard, web build and mounted or browser tests
+  that consume the actual root, as well as backend checks.
+- **Documentation guard**
+  Cover malformed, missing and other negative regression cases, then verify the
+  final docs. Working links do not establish prose accuracy.
+- **Documentation navigation and branding**
+  After a matching build, use [browser checks](#browser-and-e2e-profiles)
+  for interactive behavior under both site prefixes.
+- **Server plugin**
+  Use real backend socket and application-composition tests, including affected
+  errors and cleanup, plus routine and build. Mocked browser sockets do not cover it.
+- **Vue/compiler, parser/sanitizer, dev tools**
+  Use the [dependency comparison recipes](#dependency-comparison-recipes), then applicable profiles.
 
 For examples see [command workspaces](#command-workspaces-and-processes),
 [cross-card admission](#cross-card-workspace-admission) and
@@ -639,7 +658,18 @@ ordinary instance docs and web artifacts match source. Branding smoke builds its
 own Pages-prefixed docs under `tmp/playwright-builds/branding-pages`, without
 replacing ordinary docs output. It verifies all twelve SVG bytes/MIME, favicons,
 theme choices, gallery/download examples, desktop/360px layout and operator
-identity/navigation. Results/screenshots are under `tmp/playwright-results/branding`
+identity/navigation.
+
+Under both docs prefixes, branding smoke checks the accessible home-link name
+and decorative navigation logo in light and dark modes. It follows a keyboard
+search to an owning heading and checks the active sidebar item and adjacent
+page links for Analyst recovery, observed collections and native quality
+qualification. At 320 and 390 pixels wide it checks the first-project action
+and whether directory content fits without horizontal scrolling. Link verification
+alone doesn't exercise these interactions, and reaching a selected result
+doesn't establish search relevance.
+
+Results/screenshots are under `tmp/playwright-results/branding`
 and are included in the existing CI browser failure-artifact upload. The
 `browser-smoke` CI job runs the complete three-suite profile after its matching
 build; brand assets, docs theme/config, landing and gallery edits select that job.
@@ -735,7 +765,8 @@ are overlapping, not a single suffix decision:
 | docs or Markdown only outside other governed families | Routine/docs; Pages |
 | `src`, `bin`, `scripts`, non-Playwright tests, Jest/TS config | Backend build/Jest, backend E2E, lint |
 | `src/contracts` or `src/schemas` | Backend **and** UI/browser/lint |
-| `web` or Playwright tests | UI/browser/lint |
+| `web/*` or `tests/playwright/*` | UI/browser/lint |
+| `docs/.vitepress/*`, `docs/public/brand/*`, `docs/index.md`, `docs/brand.md` | UI/browser/lint in addition to routine/docs and Pages |
 | Root/web manifest/lock | Backend, UI/browser, dependency audit, lint |
 | Workflow or unknown non-doc path; unavailable base/diff | Fail-closed all jobs |
 

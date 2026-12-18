@@ -68,6 +68,9 @@ for (const prefix of ['/docs/', '/saivage-v3/']) {
         const file = dark ? 'saivage-dark-golden-blond.svg' : 'saivage-original.svg';
         const nav = page.locator('.VPNavBarTitle img:visible');
         const hero = page.locator('.VPHero img:visible');
+        const home = page.locator('.VPNavBarTitle').getByRole('link', { name: 'Saivage', exact: true });
+        await expect(home).toHaveAttribute('href', prefix);
+        await expect(nav).toHaveAttribute('alt', '');
         await expect(nav).toHaveAttribute('src', `${prefix}brand/${file}`);
         await expect(hero).toHaveAttribute('src', `${prefix}brand/${file}`);
         await expect(hero).toHaveAttribute('alt', 'Saivage');

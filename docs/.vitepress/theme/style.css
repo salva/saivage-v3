@@ -1,8 +1,222 @@
+:root {
+  --vp-c-text-1: #152c39;
+  --vp-c-text-2: #425865;
+  --vp-c-text-3: #52636c;
+  --vp-c-bg-alt: #f2f7f7;
+  --vp-c-bg-soft: #f4f8f8;
+  --vp-c-divider: #c4d5d6;
+  --vp-c-border: #71878a;
+  --vp-c-brand-1: #00635f;
+  --vp-c-brand-2: #004e4b;
+  --vp-c-brand-3: #006b65;
+  --vp-c-brand-soft: #dff3ef;
+  --vp-c-warning-1: #80420c;
+  --vp-c-warning-soft: #fff3da;
+  --focus-ring: #ad4600;
+  --pixel-grid: #00635f14;
+}
+
+:root.dark {
+  --vp-c-bg: #101d25;
+  --vp-c-bg-alt: #142630;
+  --vp-c-bg-soft: #192e39;
+  --vp-c-bg-elv: #1b323e;
+  --vp-c-text-1: #eff8fa;
+  --vp-c-text-2: #bfd0d6;
+  --vp-c-text-3: #a7bdc6;
+  --vp-c-divider: #3a555e;
+  --vp-c-border: #819fa7;
+  --vp-c-brand-1: #7ee4d5;
+  --vp-c-brand-2: #aff5eb;
+  --vp-c-brand-3: #58d1c1;
+  --vp-c-brand-soft: #183c40;
+  --vp-button-brand-text: var(--vp-c-bg);
+  --vp-button-brand-hover-text: var(--vp-c-bg);
+  --vp-button-brand-active-text: var(--vp-c-bg);
+  --vp-c-warning-1: #ffd58a;
+  --vp-c-warning-soft: #392d1e;
+  --focus-ring: #ffbf60;
+  --pixel-grid: #7ee4d51a;
+}
+
+/* Keep rings inside full-height navigation and scrollable result rows. */
+:root :is(a, button, input, summary, [tabindex="0"]):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  scroll-margin-block: 8px;
+}
+
+.VPNav a:focus-visible,
+.VPNavBar button:not(.VPSwitch):focus-visible,
+.VPLocalSearchBox .result:focus-visible,
+.VPDocOutlineItem .outline-link:focus-visible {
+  outline-offset: -3px;
+}
+
+.VPContent :is(a, button, summary):focus-visible {
+  scroll-margin-top: calc(var(--vp-nav-height) + 56px);
+}
+
+.VPNavBarMenuLink.active,
+.VPDocOutlineItem .outline-link.active {
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
+}
+
+.VPSidebarItem.is-active > .item .link {
+  background: var(--vp-c-brand-soft);
+  border-radius: 5px;
+  padding-inline: 8px;
+  font-weight: 600;
+}
+
+.VPDocOutlineItem .outline-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  padding-block: 6px;
+}
+
+#local-search .DocSearch-Button {
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-border);
+  border-radius: 8px;
+  min-height: 42px;
+}
+
+#local-search .DocSearch-Button:hover {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+#local-search .DocSearch-Search-Icon {
+  color: var(--vp-c-brand-1);
+  width: 18px;
+  height: 18px;
+}
+
+@media (min-width: 768px) {
+  #local-search .DocSearch-Button-Placeholder {
+    display: inline-block;
+    color: var(--vp-c-text-1);
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 767px) {
+  #local-search .DocSearch-Button { width: 44px; height: 44px; }
+  .VPLocalSearchBox .shell { height: 100dvh; }
+}
+
+@media (min-width: 768px) and (max-height: 480px) {
+  .VPLocalSearchBox .shell { margin-block: 12px; max-height: calc(100dvh - 24px); }
+}
+
+@media (min-width: 768px) and (max-width: 1119px) {
+  .VPNavBar .VPNavBarSearch { padding-left: 14px; }
+  .VPNavBar .VPNavBarMenuLink { padding-inline: 6px; white-space: nowrap; }
+  #local-search .DocSearch-Button-Keys { display: none; }
+  #local-search .DocSearch-Button-Placeholder { padding-right: 0; }
+}
+
+.VPLocalSearchBox .search-input,
+.VPLocalSearchBox .title {
+  min-width: 0;
+}
+
+.VPLocalSearchBox .title,
+.VPLocalSearchBox .no-results {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.VPLocalSearchBox .search-actions button { padding: 11px; }
+.VPLocalSearchBox .search-bar { border-color: var(--vp-c-border); }
+.VPLocalSearchBox .search-keyboard-shortcuts { opacity: 1; }
+
 .VPNavBarTitle .logo {
   width: 32px;
   height: 32px;
   flex: 0 0 32px;
   image-rendering: pixelated;
+}
+
+.VPHome .VPHero {
+  margin: 0;
+  padding-block: clamp(12px, 3vw, 40px) 12px;
+}
+
+.VPHome .VPHero.has-image .container {
+  max-width: 1040px;
+  gap: clamp(14px, 3vw, 40px);
+  text-align: left;
+}
+
+.VPHome .VPHero.has-image :is(.name, .text, .tagline) {
+  margin: 0;
+  max-width: 36rem;
+  text-wrap: pretty;
+}
+
+.VPHome .VPHero .heading .name {
+  font-size: clamp(22px, 3vw, 32px);
+  line-height: 1.25;
+  margin-bottom: 4px;
+}
+
+.VPHome .VPHero .heading .text {
+  font-size: clamp(26px, 4.3vw, 50px);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.VPHome .VPHero .tagline {
+  font-size: clamp(16px, 1.7vw, 20px);
+  line-height: 1.5;
+}
+
+.VPHome .VPHero.has-image .actions {
+  justify-content: flex-start;
+  margin: 0;
+  gap: 8px;
+  padding-top: 16px;
+}
+
+.VPHome .VPHero .action { padding: 0; }
+.VPHome .VPHero .VPButton {
+  border-radius: 8px;
+  padding-inline: 16px;
+  line-height: 42px;
+}
+
+@media (max-width: 374px) {
+  .VPHome .VPHero .VPButton { padding-inline: 10px; font-size: 14px; }
+}
+
+.VPHome .VPHero .image {
+  margin: 0;
+  border-radius: 12px;
+  border-bottom: 4px solid #e6a439;
+  background-color: var(--vp-c-brand-soft);
+  background-image: linear-gradient(var(--pixel-grid) 1px, transparent 1px),
+                    linear-gradient(90deg, var(--pixel-grid) 1px, transparent 1px);
+  background-size: 16px 16px;
+  background-position: center;
+}
+
+.VPHome .VPHero .image-container {
+  width: 100%;
+  height: 100%;
+  min-height: 136px;
+  transform: none;
+}
+
+@media (min-width: 768px) {
+  .VPHome .VPHero .container { flex-direction: row; }
+  .VPHome .VPHero.has-image .main { order: 1; flex: 3; width: auto; }
+  .VPHome .VPHero .image { order: 2; flex: 2; }
 }
 
 .VPHero .image-src {
@@ -14,6 +228,71 @@
 }
 
 .VPHero .image-bg { display: none; }
+
+.VPHome .vp-doc.container { max-width: 1168px; }
+.VPHome .vp-doc :is(p, ul) { max-width: 76ch; }
+
+.VPHome .vp-doc p:has(+ #choose-a-path),
+.runbook-map #choose-the-safe-next-task + p + p {
+  background: var(--vp-c-warning-soft);
+  border-inline-start: 4px solid var(--vp-c-warning-1);
+  border-radius: 4px;
+  padding: 12px 16px;
+  max-width: none;
+}
+
+.VPHome #choose-a-path + ul {
+  display: grid;
+  gap: 16px;
+  max-width: none;
+  list-style: none;
+  padding: 0;
+}
+
+@media (min-width: 768px) {
+  .VPHome #choose-a-path + ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.VPHome #choose-a-path + ul > li {
+  margin: 0;
+  padding: clamp(16px, 2vw, 24px);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+
+.VPHome #choose-a-path + ul p { margin: 0; }
+.VPHome #choose-a-path + ul p:first-child { font-size: 20px; margin-bottom: 8px; }
+
+.VPContent .vp-doc { overflow-wrap: anywhere; }
+.VPContent .vp-doc :is(h1, h2, h3) { font-weight: 700; text-wrap: balance; }
+.VPContent .vp-doc h2 { margin-top: 36px; }
+.VPContent .vp-doc :is(p, li) { line-height: 1.7; }
+.VPContent .vp-doc a:not(.header-anchor) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Limit embedded directories to the owning section, not other technical lists. */
+.task-map:not(.embedded-map, .runbook-map) .vp-doc > div > ul,
+.runbook-map .vp-doc h3 + ul,
+.embedded-map :is(#pick-the-owner-before-editing, #find-the-owning-contract) + ul,
+.embedded-map #select-focused-owners-first + p + ul {
+  list-style: none;
+  padding: 0;
+
+  & > li {
+    margin: 0;
+    padding-block: 14px;
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+
+  & > li > strong:first-child {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 17px;
+  }
+}
 
 .brand-usage img {
   width: 210px;

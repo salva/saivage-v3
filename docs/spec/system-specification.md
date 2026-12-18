@@ -1,3 +1,7 @@
+---
+pageClass: task-map embedded-map
+---
+
 # Saivage v3 System Specification
 
 This is the normative functional reference. It specifies current behavior, not
@@ -43,22 +47,36 @@ outcomes rather than dispatching children. Configured names remain identities.
 
 ### Find the owning contract
 
-| Question | Contract |
-| --- | --- |
-| Who can act? | [Analyst operations](#analyst-operations-and-external-clients), [caller-aware admission](#caller-aware-operation-admission) |
-| What does Files select? | [Admission](#files-admission), [virtual paths and versions](#virtual-files-and-record-selections), [authored records](#authored-records-and-current-selections) |
-| What survives a mutation? | [Card identity and lifecycle](#card-identity-and-lifecycle), [history and membership](#card-history-membership-and-publication), [transition kinds](#exact-card-history-vocabulary) |
-| What can GC remove? | [Selection](#work-gc-selection-and-deletion), [POST and result](#work-gc-request-and-result), [GET status](#online-work-gc-status), [implementation](../architecture/system-architecture.md#work-gc-ownership), [procedure](../runbook/work-gc.md) |
-| How is work accepted? | [Workflow engine](#workflow-engine), [actions](#workflow-actions-and-execution-evidence), [configuration and shipped policies](#workflow-configuration-and-shipped-policies) |
-| What do integrations establish? | [Native Git](#native-git-source-facts), [quality](#configured-quality-tools), [observed collections](#advisory-observed-source-collections), [MCP lifecycle](#discovery-and-retained-connection-lifecycle) |
-| What context survives? | [Conversations and instruction evidence](#conversations-and-instruction-evidence), [provider context](#provider-context-and-preparation), [compaction and exact admission](#compaction-construction-and-exact-provider-admission) |
-| How is execution controlled? | [Startup and Run recovery](#startup-and-run-recovery), [notifications](#notifications-and-reviewer-arbitration), [activation](#activation-admission-outcomes-and-cancellation), [runtime controls](#runtime-controls-and-application-containment) |
-| What can tools inspect? | [Command and workspace tools](#command-and-workspace-tools), [image observations](#explicit-image-observations), [outbound MCP](#outbound-mcp-connections-and-tools) |
-| What happens after failure? | [Direct file persistence](#direct-file-persistence), [repair/reset/adoption](#repair-reset-and-adoption), [fatal publication](#publication-outcome-unknown-fatal-boundary) |
-| What can operators observe? | [Lifecycle exclusion and CLI](#lifecycle-exclusion-and-cli), [operator API admission](#operator-api-admission-and-response-contracts), [safe projections](#api-and-safe-operator-projection), [Project Oversight](#project-oversight) |
-| How long does a browser observation last? | [Subscription leases](../architecture/system-architecture.md#subscription-leases), [cockpit and System](../architecture/system-architecture.md#cockpit-and-system-lifetimes), [Files routing](../architecture/system-architecture.md#files-routing-and-store) |
-| How should evidence appear? | Native [need](operator-ui-needs.md#native-source-ownership) / [presentation](operator-ui-contracts.md#native-source-presentation); quality [need](operator-ui-needs.md#quality-evidence) / [presentation](operator-ui-contracts.md#quality-evidence-presentation); observations [need](operator-ui-needs.md#observed-source-evidence) / [presentation](operator-ui-contracts.md#observed-evidence-presentation) |
-| Which checks cover a change? | [Select a profile](../validation.md#select-a-profile) |
+- **Who can act?**
+  [Analyst operations](#analyst-operations-and-external-clients) · [Caller-aware admission](#caller-aware-operation-admission)
+- **How is work accepted?**
+  [Workflow engine](#workflow-engine) · [Actions](#workflow-actions-and-execution-evidence) · [Configuration and shipped policies](#workflow-configuration-and-shipped-policies)
+- **How is execution controlled?**
+  [Startup and Run recovery](#startup-and-run-recovery) · [Notifications](#notifications-and-reviewer-arbitration) · [Activation](#activation-admission-outcomes-and-cancellation) · [Runtime controls](#runtime-controls-and-application-containment)
+- **What can tools inspect?**
+  [Command and workspace tools](#command-and-workspace-tools) · [Image observations](#explicit-image-observations) · [Outbound MCP](#outbound-mcp-connections-and-tools)
+- **What do integrations establish?**
+  [Native Git](#native-git-source-facts) · [Quality](#configured-quality-tools) · [Observed collections](#advisory-observed-source-collections) · [MCP lifecycle](#discovery-and-retained-connection-lifecycle)
+- **What context survives?**
+  [Conversations and instruction evidence](#conversations-and-instruction-evidence) · [Provider context](#provider-context-and-preparation) · [Compaction and exact admission](#compaction-construction-and-exact-provider-admission)
+- **What does Files select?**
+  [Admission](#files-admission) · [Virtual paths and versions](#virtual-files-and-record-selections) · [Authored records](#authored-records-and-current-selections)
+- **What survives a mutation?**
+  [Card identity and lifecycle](#card-identity-and-lifecycle) · [History and membership](#card-history-membership-and-publication) · [Transition kinds](#exact-card-history-vocabulary)
+- **What can GC remove?**
+  [Selection](#work-gc-selection-and-deletion) · [POST and result](#work-gc-request-and-result) · [GET status](#online-work-gc-status) · [Implementation](../architecture/system-architecture.md#work-gc-ownership) · [Procedure](../runbook/work-gc.md)
+- **What happens after failure?**
+  [Direct file persistence](#direct-file-persistence) · [Repair, reset and adoption](#repair-reset-and-adoption) · [Fatal publication](#publication-outcome-unknown-fatal-boundary)
+- **What can operators observe?**
+  [Lifecycle exclusion and CLI](#lifecycle-exclusion-and-cli) · [Operator API admission](#operator-api-admission-and-response-contracts) · [Safe projections](#api-and-safe-operator-projection) · [Project Oversight](#project-oversight)
+- **How long does a browser observation last?**
+  [Subscription leases](../architecture/system-architecture.md#subscription-leases) · [Cockpit and System](../architecture/system-architecture.md#cockpit-and-system-lifetimes) · [Files routing](../architecture/system-architecture.md#files-routing-and-store)
+- **How should evidence appear?**
+  - Native source: [need](operator-ui-needs.md#native-source-ownership) · [presentation](operator-ui-contracts.md#native-source-presentation)
+  - Quality: [need](operator-ui-needs.md#quality-evidence) · [presentation](operator-ui-contracts.md#quality-evidence-presentation)
+  - Observations: [need](operator-ui-needs.md#observed-source-evidence) · [presentation](operator-ui-contracts.md#observed-evidence-presentation)
+- **Which checks cover a change?**
+  [Select a profile](../validation.md#select-a-profile)
 
 ## Initial publication and commissioning
 
