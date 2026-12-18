@@ -19,23 +19,19 @@ const html = (key) => `<img src="${published(logo(key))}" alt="Saivage" width="6
 
 # Brand assets
 
-Six pixel-art treatments, each with a matching **Made with Saivage** badge.
-The original is the product default; golden blond is this site's selected dark
-treatment. You may explicitly choose any delivered pair for your own surface,
-including the brown-haired honey-hazel and chestnut-green options. The gallery's
-light and dark samples below are independent of this site's theme.
-
-The original SVG is preserved byte-for-byte. The five dark treatments preserve
-the same 244 ordered artwork rectangles and use self-contained, region-aware
-palette CSS. Each logo has a native 32×32 viewBox; each badge is 210×44 with
-native-scale artwork. These are standalone SVG files, not a palette picker.
-
 ## For projects made with Saivage
 
-Use these matching badges on projects actually made with Saivage. This is usage
-guidance, not a claim that Saivage itself was made with Saivage. The example below
-uses the original on light and golden blond on dark through this site's existing
-theme control; no application preference or saved variant selection is added.
+Made your project with Saivage? [Choose a matching logo and badge](#choose-a-pair)
+against your page background. Download the badge SVG beside your README and
+embed it with its filename, for example:
+
+```markdown
+![Made with Saivage](./made-with-saivage-original.svg)
+```
+
+To use the published files instead, open **Copy embedding examples** below
+your chosen pair and copy the badge line for Markdown or HTML. This sample
+switches from original to golden blond with the site's theme:
 
 <div class="brand-usage">
   <img class="light-only" :src="asset(badge('original'))" alt="Made with Saivage — original" width="210" height="44">
@@ -44,8 +40,8 @@ theme control; no application preference or saved variant selection is added.
 
 ## Choose a pair
 
-Each row gives the exact local filenames; every pair has downloads and copyable
-examples below. All twelve files are bundled in both the UI and docs.
+Compare each of the six pairs on both light and dark surfaces regardless of
+the current theme. All twelve files ship with the UI and docs.
 
 | Treatment / usage | Logo | Matching badge |
 | --- | --- | --- |
@@ -85,26 +81,31 @@ examples below. All twelve files are bundled in both the UI and docs.
 
 ## Use the files
 
-The examples use absolute public Pages URLs. Copy the text from a treatment's
-disclosure above. Use an external `<img>` rather than injecting inline SVG: this
-keeps each SVG's IDs and palette styles isolated. No scripts, external fonts,
-stylesheets or images are needed by the files themselves. Badge text uses system
-fonts, not custom lettering, so its appearance can differ by platform.
+### Where to point the image
 
+- **Downloaded:** use a path relative to your document, such as
+  `./saivage-original.svg` or `./made-with-saivage-original.svg`.
+- **Published:** the gallery's copy examples use absolute URLs under
+  `https://salva.github.io/saivage-v3/brand/`.
+- **On an instance:** the UI and standalone Vite development server use
+  `/<filename>` on their own origin. Documentation previews and downloads
+  use `<docs-base>brand/<filename>`, for example `/docs/brand/saivage-original.svg`.
+
+### Size and alt text
+
+Keep `alt="Saivage"` for the logo and `alt="Made with Saivage"` for the badge.
 For crisp icons, use integer multiples of 32 pixels (32, 64 or 128) and
 `image-rendering: pixelated`. The SVG artwork also retains `crispEdges`.
 Keep badges at their native 210×44 dimensions; do not squeeze either asset to a
 fractional size. The previews wrap rather than shrink on narrow screens.
 
-A built UI (and standalone Vite development) serves `/<filename>` on its own
-origin, for example `/saivage-original.svg`. Docs serve
-`<docs-base>brand/<filename>`: `/docs/brand/saivage-original.svg` on an instance,
-or `/saivage-v3/brand/saivage-original.svg` on Pages. Local previews and downloads
-on this page use the configured docs base, not the public Pages origin.
-For downloaded files, use
-the corresponding relative URL, for example `./saivage-original.svg` and
-`./made-with-saivage-original.svg`, in place of the absolute URL. Keep the
-dimensions and meaningful alt text from the HTML examples.
+### Artwork
+
+Use `<img>` rather than inline SVG to keep IDs and palette styles separate.
+The original SVG is unchanged. The five dark variants keep its 244 rectangles
+in order and recolor regions with embedded CSS. Each logo has a 32×32 viewBox.
+The badges use native-scale artwork and system fonts, so lettering can vary.
+The files require no scripts, external fonts, stylesheets or images.
 
 <style>
 .brand-gallery .brand-treatment { margin-block: 2rem; }

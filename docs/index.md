@@ -21,67 +21,30 @@ hero:
       link: /overview
 ---
 
-**First project:** [Build a Node greeting program and tests](guides/getting-started.md)
-in a disposable workspace. [Before you begin](guides/getting-started.md#before-you-begin),
-provide external isolation. Neither a copy nor loopback is a sandbox. Agents can
-edit files, run commands even as root and use Git. Provider calls can cost money.
+## What to expect
+
+The Analyst records your assignment. Once you've checked it and requested a
+Run, the default Planner can delegate work to Executors. They change files
+and test them. Review can send work back for correction before the Planner
+decides whether the whole project is done.
+
+You judge the evidence. In the [first project](guides/getting-started.md),
+a passing test for `Hello, world!` says nothing about `Hello, Ada!`.
+Check both greetings even if the team reports DONE.
+
+Use an externally isolated workspace. Agents can run commands even as root,
+and model calls can cost money.
 
 ## Choose a path
 
-- **Choose a workflow**
-
-  [Compare profiles before fresh `init`](guides/configuration.md#choose-a-fresh-profile).
-  The default is `classic-typed`. In [Lean](spec/system-specification.md#lean-design-and-delivery),
-  a Manager dispatches work between separate design and acceptance reviews.
-  [Wire the models](guides/configuration.md#wire-provider-routes-and-summary)
-  or [change existing inputs while stopped](guides/configuration.md#change-stopped-inputs-deliberately),
-  not by repeating `init`.
-
-- **Follow a result**
-
-  [Take the work tour](guides/operating.md#start-with-the-work-and-outcome)
-  to compare the outcome with the brief. If you need to intervene, use the
-  [runbook](runbook/index.md) to [choose the safe next task](runbook/index.md#choose-the-safe-next-task).
-
-- **Change Saivage**
-
-  [Start in a development checkout](guides/development.md),
-  [find the component owner](architecture/index.md) and
-  [choose checks for the change](validation.md#select-a-profile).
-
-- **Find an exact fact**
-
-  [Browse the reference](reference/index.md) or go straight to
-  [configuration fields](reference/configuration.md), the
-  [specification map](spec/index.md) or the
-  [question-to-owner map](reference/agent-navigation.md).
-
-## What to expect
-
-In the [team overview](overview.md), follow the accepted brief into child work.
-The Planner (Manager in `lean`) delegates and sequences that work.
-Executors investigate, implement and test. Review can send work back for
-correction. The profile determines who accepts delivery; you need not approve
-each step of the [work and review loop](overview.md#execution-and-review).
-
-Compare the files and test evidence with your success criteria. A justified
-decision to change nothing can be useful. Work can also fail, stall or remain
-blocked. DONE means configured acceptance, not independent proof of correctness
-or automatic deployment. Less routine supervision is a goal, not a measured promise.
-
-Records, selected conversations, execution observations and provider evidence
-are not a complete change log or proof of what a model perceived. Persistence
-is loss-tolerant. See [how to interpret retained evidence](runbook/evidence.md).
+- [Configure a project](guides/configuration.md) — choose a workflow, connect models and limit tools.
+- [Follow the work](guides/operating.md) — inspect a result or decide when to intervene.
+- [Change Saivage](guides/development.md) — trace the source and choose checks.
+- [Look up an exact fact](reference/index.md) — find fields, contracts and their owners.
 
 ### Further reading
 
-- **Requirements:** [System behavior](spec/system-specification.md),
-  [operator needs](spec/operator-ui-needs.md) and [exact UI contracts](spec/operator-ui-contracts.md).
-- **Implementation and checks:** [System architecture](architecture/system-architecture.md)
-  and [validation](validation.md).
-- **Tasks:** [Configuration guide](guides/configuration.md), [operating guide](guides/operating.md)
-  and [runbook procedures](runbook/index.md).
-- **Project resources:** [Logos and badges](brand.md) and
-  [repository policy](https://github.com/salva/saivage-v3/blob/master/AGENTS.md).
-
-Editing these pages does not load them into runtime agents or authorize an operation.
+[Team overview](overview.md) · [Operator runbook](runbook/index.md) ·
+[System specification](spec/system-specification.md) ·
+[Operator needs](spec/operator-ui-needs.md) · [UI contracts](spec/operator-ui-contracts.md) ·
+[System architecture](architecture/system-architecture.md) · [Logos and badges](brand.md)

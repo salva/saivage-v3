@@ -1,14 +1,19 @@
 # Configure an instance
 
-**Fresh target:** choose the team's workflow before [trial initialization](getting-started.md).
-Already initialized for the trial? [Wire the models](#wire-provider-routes-and-summary).
+For the greeting project, use the [single-model setup](getting-started.md#provider-routes-and-summary).
+For a different **new project**, choose how the team will work before `init`.
 
-**Existing project:** the selected strict YAML (normally
-`<target>/.saivage/saivage.yaml`) controls the instance. Unknown keys fail.
-Init preserves existing YAML, prompts and marker; an explicit profile must match
-`.saivage/config/template.json`, not guess a missing selection. Use
-[stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts),
-not re-init. See the [field reference](../reference/configuration.md) for exact constraints.
+**Already initialized?** Don't repeat `init` to change the team. It preserves
+existing YAML, prompts and the template marker. An explicit profile must match
+`.saivage/config/template.json`. Identify the [selected inputs](../reference/configuration.md#command-specific-input-selection)
+and follow [stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts)
+before editing them. The usual file is `<target>/.saivage/saivage.yaml`;
+unknown keys fail.
+
+Go straight to [models](#wire-provider-routes-and-summary), [tool permissions](#select-agents-tools-and-skills),
+[quality checks](#opt-in-to-native-quality-evidence), [MCP](#connect-outbound-mcp-tools)
+or [workflow changes](#configure-workflows-and-records). After editing,
+[check what the server loaded](#change-stopped-inputs-deliberately).
 
 ## Choose a fresh profile
 
@@ -39,8 +44,10 @@ and ops. Root review returns to Planner assessment except in `newloop2`
 [exact graph table](../spec/system-specification.md#shipped-project-completion-and-profile-graphs)
 shows the outcomes rather than relying on role names.
 
-Newloop and PAAD are optional instruction policies, not measured model-quality
-improvements. Newloop remains native-Git OFF and enables no optional quality tools.
+### What changes besides the graph?
+
+Newloop and PAAD change instructions. Neither comes with evidence of a
+measured improvement in model quality. Newloop enables no optional quality tools.
 
 Only the default (Planner, Executor, Reviewer) and Lean (all five card agents)
 grant `resolve_workspace_url` out of the box. Both set `agents.reviewer.project_descendant_delivery: on_demand`
@@ -63,54 +70,41 @@ safe adoption of retained state.
 
 ## Wire provider, routes and summary
 
-All bundles start with `providers: {}`. In the trial target's generated
-`.saivage/saivage.yaml`, **replace only the three top-level sections**
-`providers`, `models` and `compaction` with this adapted excerpt, once each.
-Keep `agents`, `analyst_agent`, `oversight`, `card_types` and all other sections.
+All bundles start with `providers: {}`. Use the tutorial's
+[three-section example](getting-started.md#provider-routes-and-summary) to connect
+one service. To check a different setup, trace **agent → route → model →
+provider**. For example, `agents.executor.model_route` selects `executor`
+under `models.routes`. Its candidate `trial-model` must appear in
+`providers.trial-provider.models`. Check every participating agent this way.
 
-Use the actual trusted Responses base URL, the service's exact model ID in
-every position and verified context/output limits, not these synthetic values.
-The model must support the requested temperatures, native tools including
-`emit_result`, exclusive tool choice, images (or make the [text-only edit](#text-only-trial))
-and the requested outputs with usable input left. Keep the environment
-placeholder; supply its nonempty API key privately to the actual server process.
-Never put credentials in commands, reports or shared output.
+`temperature` is required on a route, but public Responses doesn't send it.
+Check the [actual request requirements](../reference/configuration.md#public-responses-requests)
+against each service. Keep credentials private and supply them to the
+server process, never in commands or shared output.
 
-```yaml
-providers:
-  trial-provider:
-    apiKey: ${TRIAL_PROVIDER_API_KEY}
-    baseUrl: https://provider.example.invalid/v1
-    models: [trial-model]
-    capabilities:
-      transportProtocol: openai-responses
-      toolsMode: native
-      exclusiveToolChoiceSupport: native
-      imageInput: true
-      contextWindowTokens: 400000
-      maxOutputTokens: 65536
+The summarizer is a separate connection choice. `compaction.summarizer_candidate`
+names exactly one provider, account and model. It doesn't follow an agent's
+route or use its alternatives, even when both jobs use the same model.
 
-models:
-  routes:
-    analyst: { candidates: [trial-model], temperature: 0.7, max_tokens: 4096 }
-    oversight: { candidates: [trial-model], temperature: 0.2, max_tokens: 4096 }
-    planner: { candidates: [trial-model], temperature: 0.7, max_tokens: 4096 }
-    reviewer: { candidates: [trial-model], temperature: 0.2, max_tokens: 4096 }
-    executor: { candidates: [trial-model], temperature: 0.3, max_tokens: 8192 }
-  profiles: {}
-  equivalents: []
-  failover: {}
+### Check the wiring
 
-compaction:
-  enabled: true
-  context_utilization_fraction: 0.8
-  trigger_fraction: 0.9
-  tail_fraction: 0.25
-  snap: keep_straddler_verbatim
-  summarizer_candidate: { provider: trial-provider, account: null, model: trial-model }
-```
+First compare requested output with the real model's `maxOutputTokens`.
+The example's 65,536 covers the Executor's 8,192, the other routes' 4,096
+and the fixed summary request of 2,000. Then calculate usable input for
+each candidate: multiply the actual context window by the utilization
+fraction, round down and subtract the requested output.
 
-### Text-only trial
+| Job | Example input allowance in tokens |
+| --- | --- |
+| Executor | `floor(0.8 × 400000) − 8192 = 311808` |
+| Summary | `320000 − 2000 = 318000` |
+
+Both need positive allowances. The complete request, including instructions,
+history, tool definitions and any images, still has to fit. These numbers
+neither cap spending nor guarantee space for a particular request. For a
+refusal see [capacity and accounting](../runbook/diagnosis.md#capacity-and-accounting).
+
+### Use a text-only model
 
 For a fresh text-only model set `imageInput: false` and remove this **entire**
 list item from `agents.<name>.capabilities.grants` for `analyst`, `reviewer`
@@ -123,26 +117,23 @@ and `executor`, plus `design-reviewer` in Lean:
 
 Keep unrelated grants. In a custom multi-tool grant remove only `view_image`
 and keep valid resources for the remaining tools. Leave no empty `tools`
-or orphan `resources`. Chat cannot carry images. Removing the tool does not
+or orphan `resources`. The `openai-chat-completions` transport cannot carry
+images. Removing the tool does not
 convert retained image history: later primary and summary requests containing
 images still need compatible candidates.
 
-### Check the wiring
+### Add a named account
 
-1. Check all five route names and provider model membership. Verify output
-   capacity for up to 8,192 tokens here and positive input after budgeting.
-2. Check the fixed summary provider/account/model independently of route
-   fallback. It must handle a 2,000-token output and any required images.
-   `account: null` means implicit. Eligible named accounts displace it;
-   omitting their model lists inherits provider eligibility.
-3. Responses rejects a nonempty `authProfile` on account **or** provider,
-   even with a key. An absent account key inherits the provider key; an empty
-   one does not. This is checked at request setup. Startup binding checks local
-   declarations, not credentials or remote support. See [account rules](../reference/configuration.md#providers-and-accounts)
-   and [capability overrides](../reference/configuration.md#capability-object).
+`account: null` selects the implicit provider account. A named account
+eligible for the same model displaces it. Omitting the account's model list
+inherits **all** provider models, so even an account intended for one agent
+can break summary selection. Restrict its list or select an eligible named
+account explicitly for summaries.
 
-**Trial:** [return to Start and check readiness](getting-started.md#start-and-check-readiness).
-The remaining options are not required.
+Responses rejects a nonempty `authProfile` on account **or** provider, even
+with a key. An absent account key inherits the provider key; an empty one
+doesn't. [Credential checks](../reference/configuration.md#providers-and-accounts)
+happen at request setup. Startup checks local declarations, not remote access.
 
 ### Keep the bundled model split instead
 
@@ -163,18 +154,10 @@ Empty `equivalents`/`failover` add nothing; they do not disable explicit candida
 or provider/account selection. Provider priority defaults **50**, account priority
 **100**, lower first. See [model routes](../reference/configuration.md#models-and-route-expansion).
 
-Set `contextWindowTokens` and `maxOutputTokens` for the primary candidates
-according to the service you actually use, and choose each route's `max_tokens`
-within the output capacity of the candidates you intend to use. Check
-`compaction.summarizer_candidate` separately: the fresh bundle selects exactly
-`{ provider: openai, account: null, model: gpt-6.2-sol }`. If you keep that tuple,
-the `openai` provider must list Sol and no named account there may serve Sol.
-Even an account added for Astra inherits Sol if you omit its `models` list,
-displacing the implicit account. Restrict that account to Astra or deliberately
-configure a different exact summary tuple. The summarizer does not follow agent routes or
-fallbacks. Verify its own context and output capacity for the fixed 2,000-token
-output request and the configured utilization. See
-[context budgets](#set-context-budgets-and-oversight).
+Check actual context and output limits on every fallback too. Saivage won't
+compact just to fit a smaller alternative. The bundled summarizer still selects
+`{ provider: openai, account: null, model: gpt-6.2-sol }`: `openai` must list
+Sol and no named account there may serve it unless you change the tuple.
 
 ### Request different reasoning levels from one model
 
@@ -204,10 +187,8 @@ tools and output limit. Higher effort can cost more, take longer and leave
 less of `max_tokens` for visible output;
 Saivage reserves no extra tokens. Check the summary candidate independently.
 
-For an authorized change, reconcile just the intended routes in the selected
-configuration while the service is stopped. Preserve the other routes and
-profiles. Use matching server and web assets and verify **Installed workflows**
-after the separately authorized restart. Saving alone does not rebind agents.
+Replace only those two entries under `models.routes`. Keep all other routes
+and profiles. Saving alone doesn't rebind agents.
 
 ## Select agents, tools and skills
 
@@ -310,10 +291,11 @@ input, not YAML:
 { "path": "screenshots/settings.png", "max_dimension": 1600 }
 ```
 
-`max_dimension` defaults1600; integer1..16384 or `"original"` is supported.
+`max_dimension` defaults to 1600. Use an integer from 1 to 16384 or `"original"`.
 Original skips spatial reduction, not orientation, normalization or limits.
 Ordinary `read`/stdout is text, not image inspection. The source must be one static
-raster within32MiB/40million pixels; selected PNG≤16MiB and image-bearing wire≤32MiB.
+raster of at most 32 MiB and 40 million pixels. The selected PNG must fit
+16 MiB and the image-bearing wire request 32 MiB.
 Avoid secrets in pixels: they cannot be text-redacted. See
 [current versus recorded images](../runbook/evidence.md#current-file-versus-recorded-image)
 and [native dependencies](../runbook/deployment.md#native-image-dependencies).
@@ -329,7 +311,12 @@ First provision the [qualified pinned tools](../reference/quality-tool-qualifica
 and offline native configuration. These paths are examples, not installed
 defaults. Treat configuration and plugins as trusted code; keep secrets out.
 
-For the generated default Executor, make **both** inserts. Append this item to
+Choose who decides when to check. For an on-demand tool the Executor can
+call, make **both** inserts below. A grant without its binding, or a binding
+without its grant, fails configuration. For a required workflow step, use
+the [action alternative](#run-quality-analysis-as-a-workflow-step) instead.
+
+For the generated default Executor, append this item to
 `agents.executor.capabilities.grants` (format 3), without `resources`:
 
 ```yaml
@@ -357,9 +344,11 @@ quality_tools:
 scope or publish a record. For TS or Ruff use the corresponding
 [binding and strict config](../reference/configuration.md#quality-actions).
 
-**Alternative:** for a workflow check without the tool grant or binding,
-use this node execution excerpt. The exact registered ID includes a namespace
-and dotted operation key.
+### Run quality analysis as a workflow step
+
+Use this partial `execution` declaration on an action node. It needs the
+same provisioned tools and trusted config, but no agent grant or binding.
+The exact registered ID includes a namespace and dotted operation key.
 
 ```yaml
 execution:
@@ -386,11 +375,27 @@ is separate from tool evidence.
 
 ## Commission native Git
 
-Only for a separately authorized **fresh** target in a qualified clean Git
-checkout, verify the attached delivery branch and absence of the exact private
-ref. Review [native policy and repository limits](../reference/configuration.md#native-git-policy-declarations)
-first. Substitute verified guest paths and actual project policy in this
-synthetic example. It neither provisions Git nor grants permission to use it.
+Use `classic-git` only for a fresh target in an existing Git checkout, not to
+switch a retained project. Before running the example:
+
+1. [Check repository eligibility](../reference/configuration.md#repository-eligibility):
+   clean attached delivery branch, unused private and work refs, supported real
+   index and round-tripping source. Hooks still run. Checkpointing preserves
+   eligible final bytes, **not** the distinction between staged and unstaged edits.
+2. Choose all four inputs: delivery branch, private ref namespace, source
+   roots and exclusions. Use literal paths, not globs; exclude `.git` and
+   `.saivage`. Every tracked path, even if unchanged, must fall within a
+   source root and outside all exclusions. Git must already ignore
+   `.saivage/` independently of the [policy exclusions](../reference/configuration.md#native-git-policy-declarations).
+3. Check integrations. Global source writes require stopped, clean commissioned
+   delivery. Enabled outbound MCP definitions are incompatible; retained
+   dynamic connections can also block startup.
+
+Check these prerequisites before `init`: a missing Git ignore rule or an
+out-of-scope tracked file can prevent commissioning **after** `init` has
+written prompts, the template marker, YAML and project identity.
+
+Substitute verified paths and your actual policy in this synthetic example:
 
 ```bash
 cd -- "/absolute/path/to/fresh-delivery" &&
@@ -399,14 +404,13 @@ cd -- "/absolute/path/to/fresh-delivery" &&
   --git-source-roots '["."]' --git-excluded-paths '[".git",".saivage"]'
 ```
 
-Supply all four values once. Both arrays contain literal paths, not globs;
-explicit exclusions include `.git` and `.saivage`. Partial, duplicate or
+Supply all four values once. Partial, duplicate or
 OFF-profile options fail. Supplied values must match any preserved complete
 ON policy exactly. The classic builder supplies squash, preservation and
 review/correction bindings. Compilation alone does not commission a repository:
 the lifecycle-held initializer does, leaving the delivery checkout selected
-without a Run. Global source writes require stopped, clean commissioned
-delivery. This is not a switch for retained projects or deployment consent.
+without a Run. See [native Git ownership](../architecture/system-architecture.md#native-git-dependent-implementation-boundary)
+for how work returns to the parent.
 
 ## Observe sources
 
@@ -419,9 +423,6 @@ and original-source inspection remains authoritative.
 ## Configure workflows and records
 
 A card type declares permitted children, records and `workflow.format_version: 7`.
-For retained explicit workflow2 inputs, follow the
-[literal-key adoption boundary](../runbook/state-adoption.md#workflow3-literal-protection-keys),
-not an automatic version rewrite.
 Exactly one record is bootstrap; it supplies accepted objective context. Other
 records may have absence-only starter data. Nodes select an agent or action,
 completion record gates and outcome edges. All four lifecycle entries must resolve;
@@ -466,6 +467,10 @@ check:
     timed_out: { target: { node: repair } }
 ```
 
+Here `passed` leads to assessment, **not** DONE. The other three outcomes
+lead to repair. An accepted command report says what the command printed,
+not whether the software meets the brief.
+
 `shell.run` requires all four outcomes. Scripts are literal Bash with pipefail,
 not implicit `set -e`; `args` are separate argv and belong in quoted `"$@"`, not
 interpolated syntax. YAML does not substitute environment variables in action
@@ -480,7 +485,7 @@ paths, not globs or captured historical contents.
 Omit `output_record` and use `records: {}` for capture-only execution. Binding
 requires an exact declared nonbootstrap record and `continue/updated`. An open
 draft blocks launch/publication. Eligible complete stdout is substantive strict
-UTF-8 without NUL,≤1MiB, copied without trimming/truncation or stderr fallback.
+UTF-8 without NUL, at most 1 MiB, copied without trimming, truncation or stderr fallback.
 It is factual `action-output` authorship with a command-stdout descriptor, not a test verdict; equal text from a fresh
 invocation can become another accepted document. Actions cannot initialize/clean/
 close records; other action requirements are accepted-only `continue/exists`.
@@ -503,8 +508,10 @@ continue. See [execution evidence](../runbook/evidence.md#action-execution-and-s
 
 ### Initialize records without inventing authorship
 
-These are two coordinated **excerpts**, inserted into the same complete card type
-and an agent work node; the selected agent needs matching self record `write` grants:
+To give a new `status.md` a starting structure, make two changes in the same
+card type. Declare the template under `records`, then select it on the agent
+node and require an update there. Merge these excerpts into the existing maps.
+Without a matching self `write` grant for that agent, compilation fails.
 
 <div v-pre>
 
@@ -528,9 +535,10 @@ records:
 
 </div>
 
-Only an absent head renders a starter into **Baseline0**. Existing heads, including
-empty-after-discard, suppress it. Baseline0/draft0/empty draft cannot satisfy an
-authored gate. `clean` is a separate entry operation, not rerendering. Initializer
+Only a record with no head gets starter text (**Baseline0**). An existing
+head suppresses it even after draft discard leaves the record empty. Neither
+Baseline0, draft 0 nor an empty draft meets the authorship requirement.
+`clean` is a separate entry operation, not rerendering. Initializer
 hosts allow the five shown tokens and direct fragments, no bootstrap initializer,
 nested include or general interpolation; `${NAME}` stays literal. Starters are data,
 not runtime prompt authority or review approval. Full semantics:
@@ -540,7 +548,7 @@ not runtime prompt authority or review approval. Full semantics:
 
 The provider example shows default compaction fractions. Utilization determines
 usable input after output allowance; trigger and tail are fractions of that usable
-input, not dollars or exact retention promises. `tail_fraction≤trigger_fraction`.
+input, not dollars or exact retention promises. `tail_fraction` cannot exceed `trigger_fraction`.
 Whole rounds/atomic groups and straddler policy can retain more than the preferred
 tail; fallback can cover more. The summarizer uses its own capacity. There is no
 absolute-budget/completion-reserve legacy setting. See
@@ -563,8 +571,15 @@ notify a planning-capable card, not repair work directly. See
 
 ## Connect outbound MCP tools
 
-This YAML excerpt defines **Saivage→tool-server** connections, not the inbound
-Analyst listener:
+Check [outbound MCP requirements](../runbook/mcp.md#saivage-tools-to-configured-mcp-servers)
+first. **Native Git ON rejects enabled YAML connections.** Retained dynamic
+definitions can independently block startup. `autostart: false` defers
+connection; it doesn't disable either example.
+
+With native Git off, merge only the entries you need into `mcpServers`,
+substituting trusted destinations. Both examples expose the connection
+project-wide (`project` plus `subtree`). Neither grants a tool or configures
+the inbound Analyst listener.
 
 ```yaml
 mcpServers:
@@ -584,7 +599,7 @@ mcpServers:
     autostart: false
 ```
 
-Definitions do not grant agent tools. Select `mcp_server_control`, `mcp_tools` and
+Select `mcp_server_control`, `mcp_tools` and
 `mcp_tool_call` independently where intended. Start/discover before calling with
 fresh binding/catalog identities. Restart is not catalog refresh; HTTP local stop
 does not terminate the remote service. Dynamic registered definitions are separate
@@ -601,8 +616,13 @@ the printed project-bound URL, protocol handshake and headers.
 
 ## Change stopped inputs deliberately
 
-General prompt/tool/workflow/provider changes require new-process loading; editing
-disk is not hot reload. Supported Analyst `reconfigure` operations (agent route,
+After reconciling stopped inputs, start a fresh process with matching server
+and web assets. Compare **System → Configuration** (saved routes) with
+**Installed workflows** (startup bindings and graph). If they differ, check
+the selected YAML and prompt overrides before requesting work. Editing disk
+doesn't change the running team.
+
+Supported Analyst `reconfigure` operations (agent route,
 model failover, server host/port) fresh-read and validate/compile the candidate,
 **publish** next-start YAML and return `requires_restart: true`. This is neither
 general invalid-schema repair nor live rebinding. Outbound MCP lifecycle operations

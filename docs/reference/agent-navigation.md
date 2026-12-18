@@ -76,7 +76,7 @@ to find the actual host instead of assuming the shipped text was delivered.
   Owning heading: [Inbound Analyst startup selection](configuration.md#inbound-analyst-startup-selection)\
   Source/contract: [`resolveAnalystStartup`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/analyst-mode.ts); [`cli.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/cli.ts)
 - **How does an external client connect, initialize, get context and discover tools?**
-  Owning heading: [Initialize, inspect context and discover tools](../runbook/mcp.md#initialize-inspect-context-and-discover-tools)\
+  Owning headings: [Configure the inbound listener](../runbook/mcp.md#configure-the-inbound-listener) for the project-bound address and separate bearer; [Initialize, inspect context and discover tools](../runbook/mcp.md#initialize-inspect-context-and-discover-tools) for protocol 2025-11-25 and required headers\
   Source/contract: [`analyst-mcp-server.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/server/analyst-mcp-server.ts), [real SDK fixture](https://github.com/salva/saivage-v3/blob/HEAD/tests/server/external-analyst-mcp.test.ts)
 - **Does disconnect cancel admitted work or permit replay?**
   Owning heading: [Calls, disconnect and lifecycle](../runbook/mcp.md#calls-disconnect-and-lifecycle)\
@@ -103,15 +103,9 @@ to find the actual host instead of assuming the shipped text was delivered.
   Owning heading: [Five ownership outcomes](../runbook/runtime-control.md#five-ownership-outcomes)\
   Source/contract: [`readRuntimeLockStatus`](https://github.com/salva/saivage-v3/blob/HEAD/src/runtime/lock.ts), [`cli.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/cli.ts)
 
-The inbound procedure is the source for separate bearer/startup-selected MCP
-address (default loopback)/project-digest binding, protocol2025-11-25, both Accept types and prohibited Origin/query/session/
-batch/GET-stream. Do not turn its SDK example into a generic remote deployment
-recipe. The outbound pinned browser recipe is a different task and is not a live
-launch instruction merely because a reader found it.
-
 ## Evidence and uncertainty
 
-- **Is document0/draft/accepted number the head revision?**
+- **How do Baseline0, drafts and accepted document numbers differ from the head revision?**
   Owning heading: [Baseline0, drafts and accepted documents](../runbook/evidence.md#baseline0-drafts-and-accepted-documents)\
   Source/contract: [`authored-record-files.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/persistence/authored-record-files.ts), [`canonical-record-artifacts.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/persistence/canonical-record-artifacts.ts)
 - **Does a recorded image establish provider perception or current source pixels?**
@@ -145,11 +139,11 @@ provider perception claims, or a universal “everything recorded” ledger.
 For commissioning, first resolve [command-specific inputs](configuration.md#command-specific-input-selection)
 and [browser access/setup](../runbook/deployment.md#browser-access-across-namespaces).
 Before offline mutation, use the [effective-input gate](../runbook/state-adoption.md#offline-command-inputs),
-not Start's selectors. Current [workflow declarations](./configuration.md#workflow-object)
-require format 7. The historical workflow 2 → 3
-[literal-key adoption boundary](../runbook/state-adoption.md#workflow3-literal-protection-keys)
-explains why historical workflow2 examples are not current inputs.
+not Start's selectors.
 
+- **Why can't I relabel an old workflow to keep its protection keys?**
+  Owning headings: [Workflow 2 to 3 literal-key change](../runbook/state-adoption.md#workflow3-literal-protection-keys) for historical interpretation; [Workflow object](configuration.md#workflow-object) for required format 7 today\
+  Source/contract: [`env-interpolation.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/env-interpolation.ts), [`saivage-config.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/schemas/saivage-config.ts)
 - **Which YAML/default/capability is current?**
   Owning heading: [Configuration reference](configuration.md), grouped field heading\
   Source/contract: [`saivage-config.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/schemas/saivage-config.ts), [`resolved-config-authority.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/resolved-config-authority.ts), [`provider.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/agents/provider.ts)

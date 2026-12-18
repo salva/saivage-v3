@@ -1,291 +1,350 @@
 # Your first project
 
-Give Saivage an empty directory and a small Node 24 assignment. Look for two
-files: `greet.mjs`, which greets the world or a named person, and
-`greet.test.mjs`, which checks both cases. You'll verify the assignment **before**
-authorizing work, then judge the files and test evidence yourself.
-
-For an existing installation use the [runbook](../runbook/index.md), not init.
-For background see [how the team works](../overview.md).
+Ask Saivage for two files. `greet.mjs` should print `Hello, world!` by
+default and `Hello, Ada!` when you pass it `Ada`. `greet.test.mjs` should
+check both. You'll read the saved assignment before starting work, then
+judge the result from the files and a test run.
 
 ## Before you begin
 
-Use an externally isolated guest, normally LXC. Saivage neither creates nor
-verifies isolation. Agents are trusted: they can edit files, run commands
-even as root and use Git or network access available to them. A disposable
-target protects neither the host nor other reachable resources. Exclude
-untrusted users and browser origins; loopback alone is insufficient. This
-trial deliberately disables operator authentication **only inside that boundary**.
-For a managed installation see the [separate setup task](https://github.com/salva/saivage-v3/blob/master/README-IF-YOU-ARE-AN-AI.md).
+Use one fresh, externally isolated Ubuntu 24.04 LXC container for this
+disposable, non-sensitive project. Saivage provides no isolation. Agents
+can run commands even as root and reach what the container can reach.
 
-Confirm permission separately for installation, target writes, server and
-browser access, provider calls, autonomous work, independent checks and shutdown.
-Init writes durable state; interruption or corruption can lose data. Use no
-sensitive project material. Have a qualified Responses endpoint and private
-API key. Monitor charges and set provider-side limits where possible:
-token budgets aren't spending caps. An outage can mean indefinite retries,
-repeated charges and growing evidence on disk. Even before Run or after
-project Stop, Analyst submissions can invoke models and tools.
+Inside it, open a trusted desktop browser and two Bash terminals as `ubuntu`.
+**A** builds and runs Saivage; **B** checks and stops it. Have Node 24, npm
+10 or 11 with native optional dependencies supported, an editor, curl, `cmp` and
+free loopback port 8080. Saivage includes no provider: you'll need a private
+API key and a trusted [Responses model](../reference/configuration.md#public-responses-requests)
+with native tools, image input and known limits.
 
-::: warning Publication uncertainty overrides every step below
-If a Saivage-owned publication may have taken effect but its outcome is unknown,
-stop immediately. No follow-up read, retry, cleanup, rollback or further effects,
-including ordinary troubleshooting or shutdown. See [publication uncertainty](../runbook/diagnosis.md#publication-uncertainty).
-:::
+## 1. Build Saivage
 
-Use Bash in **guest A** for setup and the foreground server, **guest B** for
-health, optional checks and Stop. Use the **host** for the optional forward and
-browser, or browse inside the guest. Replace each absolute path in each block
-with the same verified guest path. Run whole blocks, checking success before
-moving on. For ordinary unfinished work you can [end the trial](#end-the-trial).
-
-## 1. Build the application
-
-**Guest A.** Use Node `>=24 <25`, npm `>=10 <12` and the Saivage source
-checkout, separate from the target.
+**A:** Start with the source in `/home/ubuntu/saivage-v3`, a writable
+`/home/ubuntu` and no `/home/ubuntu/greeting` yet. Build in the source checkout:
 
 ```bash
-cd "/absolute/path/to/saivage-v3" &&
+cd /home/ubuntu/saivage-v3 &&
   npm ci &&
   npm --prefix web ci &&
   npm run build
 ```
 
-Expect a successful server, UI and documentation build including smoke checks.
-If any step fails, resolve the checkout, engine or dependency problem before init.
+Wait for the whole chain to exit successfully, including the build's smoke
+checks. Fix any dependency or build failure before going further.
 
-## 2. Initialize the disposable target
+## 2. Create the project
 
-**Guest A.** Choose the [profile](configuration.md#choose-a-fresh-profile)
-now. This trial uses the fresh default `classic-typed`, native Git off.
-Choose a **new** directory outside the checkout under an existing approved
-parent. Init acts on its exact working directory, not Start's root or YAML
-selectors. Don't bypass a failed directory creation or change.
+**A:** `init` writes persistent project data in the current directory.
+Failure can leave partial changes, and interruption or corruption can lose
+data. Neither an error nor a missing response proves nothing happened.
+
+::: warning If Saivage cannot tell whether a save took effect, stop immediately
+For example, `PublicationOutcomeUnknownError` overrides **every** step below,
+including troubleshooting and exit. Take no further action: no reading or
+checking, retry, replay, logging, rollback, cleanup or ordinary shutdown.
+See [publication uncertainty](../runbook/diagnosis.md#publication-uncertainty).
+:::
+
+Create the new directory and initialize it only if both directory commands succeed:
 
 ```bash
-SAIVAGE_BIN="/absolute/path/to/saivage-v3/bin/saivage.js"
-TARGET_PROJECT="/absolute/path/to/disposable-target"
-mkdir -- "$TARGET_PROJECT" &&
-  cd -- "$TARGET_PROJECT" &&
-  node "$SAIVAGE_BIN" init
+mkdir /home/ubuntu/greeting &&
+  cd /home/ubuntu/greeting &&
+  node /home/ubuntu/saivage-v3/bin/saivage.js init
 ```
 
-Require exit 0 and **both** `Project layout initialized at` with the expected
-canonical target path and `Configuration materialized from template classic-typed`.
-This creates `.saivage/saivage.yaml`, prompts under `.saivage/config/prompts/`,
-project identity, the root card and configured sessions. It starts no Run.
-If anything fails, looks pre-existing or names another path, stop. Init may
-have written files. [Diagnose](../runbook/diagnosis.md#startup-does-not-reach-readiness);
-don't continue, clean up or blindly retry.
+Require exit 0 and both messages:
 
-## 3. Bind models and credentials
+```text
+Project layout initialized at /home/ubuntu/greeting
+Configuration materialized from template classic-typed
+```
 
-**Guest A.** In the new target follow [Wire provider, routes and summary](configuration.md#wire-provider-routes-and-summary),
-including the [text-only edit](configuration.md#text-only-trial) if needed.
-Return here after checking all five routes and the fixed summary candidate.
-Supply `TRIAL_PROVIDER_API_KEY` privately to the actual process, never in the
-command, output or source control. A missing variable substitutes empty text;
-a successful load can warn but cannot confirm access. If capabilities, limits
-or credentials are uncertain, resolve them before starting.
+If anything differs, including an existing directory, stop. Don't bypass
+the guard, retry or delete files. For ordinary failures use
+[startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
+
+The fresh default `classic-typed` leaves native Git off. In
+`/home/ubuntu/greeting/.saivage/` you now have `saivage.yaml`, prompts in
+`config/prompts/`, the project identity, a root work item (the `project`
+card) and agent sessions. No team has started work.
+
+## 3. Connect one model
+
+**A:** Open `/home/ubuntu/greeting/.saivage/saivage.yaml` in your editor.
+Use one model for the five jobs below and for summarizing older conversations
+(`compaction`). The provider's own credentials serve as the implicit account.
+Image support lets you keep the original tool permissions.
+
+### Provider, routes and summary
+
+Check the service before editing. It must support the
+[Responses request format](../reference/configuration.md#public-responses-requests), native function tools
+including `emit_result`, automatic tool choice with parallel calls disabled,
+image inputs and up to 8,192 output tokens. Round 80% of its actual context
+window down to a whole token: the result must exceed 8,192, and real requests
+must [fit the remaining input space](configuration.md#wire-provider-routes-and-summary).
+If capabilities, limits or credentials are uncertain, stop here.
+
+In `/home/ubuntu/greeting/.saivage/saivage.yaml`, replace **only** the
+three top-level sections below, once each, keeping
+everything else. These are synthetic values, not a working service:
+
+- Replace `https://provider.example.invalid/v1` with your trusted HTTPS base
+  ending in `/v1`, not the full `/responses` endpoint.
+- Replace every `trial-model` with the exact service model ID. Keep the
+  local name `trial-provider` in both places.
+- Replace `400000` and `65536` with the actual context and output limits.
+  Keep `${TRIAL_PROVIDER_API_KEY}` literally as written. A missing variable
+  expands to empty text; you'll supply it at launch.
+
+```yaml
+providers:
+  trial-provider:
+    apiKey: ${TRIAL_PROVIDER_API_KEY}
+    baseUrl: https://provider.example.invalid/v1
+    models: [trial-model]
+    capabilities:
+      transportProtocol: openai-responses
+      toolsMode: native
+      exclusiveToolChoiceSupport: native
+      imageInput: true
+      contextWindowTokens: 400000
+      maxOutputTokens: 65536
+
+models:
+  routes:
+    analyst: { candidates: [trial-model], temperature: 0.7, max_tokens: 4096 }
+    oversight: { candidates: [trial-model], temperature: 0.2, max_tokens: 4096 }
+    planner: { candidates: [trial-model], temperature: 0.7, max_tokens: 4096 }
+    reviewer: { candidates: [trial-model], temperature: 0.2, max_tokens: 4096 }
+    executor: { candidates: [trial-model], temperature: 0.3, max_tokens: 8192 }
+  profiles: {}
+  equivalents: []
+  failover: {}
+
+compaction:
+  enabled: true
+  context_utilization_fraction: 0.8
+  trigger_fraction: 0.9
+  tail_fraction: 0.25
+  snap: keep_straddler_verbatim
+  summarizer_candidate: { provider: trial-provider, account: null, model: trial-model }
+```
+
+Save the file with the three section names flush left.
 
 <a id="start-and-check-readiness"></a>
 
-## 4. Start, then check readiness
+## 4. Start and check readiness
 
-**Guest A.** Confirm confinement and [browser access](../runbook/deployment.md#browser-access-across-namespaces)
-first. Use no external Analyst settings. The command pins both selectors
-against inherited defaults, selects the internal Analyst and **unsets**, rather
-than blanks, the operator token. For other deployments follow
-[authentication requirements](../runbook/deployment.md#authentication-and-public-docs).
+**A:** This trial deliberately turns operator authentication **off** inside
+the isolated container. Loopback alone isn't isolation. Exclude untrusted
+users, pages and browser origins and use a clean browser profile without
+stale credentials. For other installations use the
+[deployment runbook](../runbook/deployment.md#authentication-and-public-docs).
+
+Run this block in private, interactive Bash without tracing. Type the
+nonempty provider key only at the silent prompt. Don't put it in a command,
+shell history, file, URL, build environment, chat or shared output. The
+subshell supplies it to the foreground server without setting it in A's
+parent shell.
 
 ```bash
-SAIVAGE_BIN="/absolute/path/to/saivage-v3/bin/saivage.js"
-TARGET_PROJECT="/absolute/path/to/disposable-target"
-env -u SAIVAGE_API_TOKEN -u SAIVAGE_ANALYST_MCP_TOKEN \
-  node "$SAIVAGE_BIN" start \
-  --project-root "$TARGET_PROJECT" --config "$TARGET_PROJECT/.saivage/saivage.yaml" \
-  --host 127.0.0.1 --port 8080 --analyst-mode internal
+(
+  set +x
+  IFS= read -r -s -p 'Provider API key: ' TRIAL_PROVIDER_API_KEY </dev/tty &&
+    printf '\n' &&
+    test -n "$TRIAL_PROVIDER_API_KEY" &&
+    export TRIAL_PROVIDER_API_KEY &&
+    exec env -u SAIVAGE_API_TOKEN -u SAIVAGE_ANALYST_MCP_TOKEN \
+      node /home/ubuntu/saivage-v3/bin/saivage.js start \
+      --project-root /home/ubuntu/greeting \
+      --config /home/ubuntu/greeting/.saivage/saivage.yaml \
+      --analyst-mode internal --host 127.0.0.1 --port 8080
+)
 ```
 
-Wait for `Saivage server listening on http://127.0.0.1:8080` and leave A
-open. If the address differs or binding fails, stop here; check A's diagnostics
-and selected inputs, not another listener.
+Wait for `Saivage server listening on http://127.0.0.1:8080`.
+Leave A occupied. If the address differs or startup fails, stop here and
+use [startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
+Don't try another listener or widen access.
 
-**Guest B.** With curl available, check both public endpoints:
+**B:** Check both endpoints:
 
 ```bash
 curl -fsS http://127.0.0.1:8080/health &&
   curl -fsS http://127.0.0.1:8080/health/ready
 ```
 
-Require success, readiness `status: ready` and no failed components in
-`serverAvailability.components`. HTTP 200 alone isn't enough. On failure use
-[startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
+Look for `status` of `ok` then `ready`. In the second response's
+`serverAvailability.components`, both `api` and `runtime` should have
+`state` of `available`, and `mcp` should be `idle` here. HTTP 200 alone
+isn't enough. Even a ready server hasn't verified credentials or remote
+model support. For a mismatch use [startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
 
-## 5. Inspect before starting work
+## 5. Check where you're about to work
 
-**Guest browser:** open `http://127.0.0.1:8080/` directly. **Host browser:**
-host loopback is different. Only with separately authorized, already available
-guest SSH, substitute the verified guest and account in a **host terminal**:
+In the container browser open only `http://127.0.0.1:8080/`. Compare A's
+launch path with the top strip: **greeting** is just the final directory
+name, not a unique identifier. In **Cockpit**, select the **project** root.
+Expect a generic objective about defining and executing the greeting project,
+a **stopped** runtime and no current work.
+The runtime describes project execution; the card has its own state.
+If anything differs, submit nothing. Check the target and
+[browser connection](../runbook/diagnosis.md#unauthorized-ui-or-api).
 
-```bash
-timeout -k 5s 3600s ssh -N -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:18080:127.0.0.1:8080 user@verified-guest
-```
+## 6. Agree on the brief before starting work
 
-Keep the forward open and browse `http://127.0.0.1:18080/` on the host.
-It expires after an hour without stopping Saivage. If unavailable, use the
-confined guest browser or stop; don't widen the bind or open firewall access.
+**Sending chat can already spend money and change records**, even outside
+a Run. Set provider spending limits where available and monitor charges.
+Retries can continue indefinitely, charging again and growing disk use.
+If a request waits, [check provider availability](../runbook/diagnosis.md#provider-unavailable-or-overloaded)
+instead of resubmitting.
 
-Use a clean trusted browser origin without stale credentials. Check the
-displayed project identity against your target and init report, select
-`project` in Cockpit and verify the generic objective and **stopped** runtime
-with no active work. A public `/docs/` page proves none of this. If identity
-or state differs, submit nothing; verify target and connection. For unexpected
-[authorization errors](../runbook/diagnosis.md#unauthorized-ui-or-api), don't
-relax controls. The browser has no sign-in screen; [bearer setup](../runbook/deployment.md#browser-credential-setup)
-is separate. Never put a token in a URL.
+### Change only the assignment
 
-## 6. Supply an objective, then explicitly Run
-
-**First Analyst submission — change the brief only.** Init already accepted a
-generic objective. The default Analyst can replace it with a permitted `write`
-or `edit` at `record:///brief.md?card=project`. This interaction can incur
-charges and change the record; it isn't a preview.
+In the Analyst panel paste this first message into **Ask the analyst…**
+and choose **Send**. The address identifies the root's brief, not a file
+to create alongside the program.
 
 ```text
-Change only the root brief. Read record:///brief.md?card=project
-If it isn't the generic initial brief or execution isn't stopped,
-stop and explain. Otherwise use write or edit at that URL to replace
-the generic assignment with these requirements:
+Read record:///brief.md?card=project and check get_status({}).
+Verify that the runtime is stopped and the brief is still the generic
+initial brief (“Define and execute the greeting project.”) with no draft.
+If you can't confirm both, change nothing and explain why.
 
-In this empty target, deliver only greet.mjs and greet.test.mjs
-for Node 24. Use no dependencies. Do not publish or deploy.
-Each command must exit 0 and print exactly one line:
+Use write or edit at that URL to replace only the brief. The team's task:
+Deliver only greet.mjs and greet.test.mjs for Node 24. Use no dependencies.
+Do not publish or deploy. Both commands must exit 0. Standard output must
+be exactly the greeting shown followed by one newline:
 - node greet.mjs → Hello, world!
 - node greet.mjs Ada → Hello, Ada!
-Test both exit codes and exact outputs in greet.test.mjs.
-Run node --test greet.test.mjs and provide evidence that it passed.
+In greet.test.mjs check both exit codes and both exact outputs.
+Provide evidence that node --test greet.test.mjs passed.
 
-Report the brief update result. Do not implement, run tests or
-start project execution in this exchange.
+Report whether the brief was accepted, refused or remains uncertain.
+Don't repeat the update, implement anything, run tests or start work.
 ```
 
-**Stop and read the accepted assignment.** On `project`, refresh **Records &
-History** and check `brief.md`. In **Evidence → Accepted record versions**,
-choose **Load accepted versions** for that record and open the latest accepted
-version. Compare its contents, not a draft, stale preview, revision counter
-or chat promise, with these criteria:
+### Read what was saved
 
-- Node 24, no dependencies, only `greet.mjs` and `greet.test.mjs` as deliverables.
-  No publishing or deployment.
-- `node greet.mjs` exits 0 with exactly one line `Hello, world!`;
-  `node greet.mjs Ada` exits 0 with exactly one line `Hello, Ada!`.
-- Tests cover both cases and `node --test greet.test.mjs` passes.
+On `project`, refresh **Records & History** and check `brief.md`. In
+**Evidence → Accepted record versions → brief.md**, choose **Load accepted
+versions** and open the latest accepted version. A draft can coexist with
+an older accepted brief. Neither a draft nor a chat promise is the assignment.
 
-If anything differs or work already started, withhold Run. Resolve the
-discrepancy and recheck the accepted text and runtime.
+Check for just `greet.mjs` and `greet.test.mjs` for Node 24, no dependencies,
+publishing or deployment, and these exact requirements:
 
-**Second Analyst submission — Run.** Send separately only after the owner
-agrees to that accepted brief and authorizes autonomous execution.
+| Command | Exit | Entire standard output |
+| --- | --- | --- |
+| `node greet.mjs` | 0 | `Hello, world!` followed by one newline |
+| `node greet.mjs Ada` | 0 | `Hello, Ada!` followed by one newline |
+
+The tests must check both exits and both exact outputs, with evidence of a
+passing `node --test greet.test.mjs`. If anything differs, work has started,
+the change is partial or the outcome is uncertain, **withhold Run**.
+
+### Start this task
+
+Only if you want the team to work autonomously on that accepted brief and
+the runtime is still stopped, send this **separate** Analyst message:
 
 ```text
-I approve the accepted Node 24 greeting brief on project and
-authorize autonomous execution now. Verify that the current
-accepted brief still matches the assignment above and execution
-is stopped. If either check fails, stop and explain.
-Otherwise call start_project({}) once. Report the launch result,
-including any refusal or uncertainty. Do not retry.
+Start autonomous work only on the Node 24 greeting task I gave you.
+Reread record:///brief.md?card=project and check get_status({}).
+Check for a stopped runtime, no draft and a current accepted brief
+matching my full assignment. If you can't confirm all three, explain
+why and take no action.
+Otherwise call start_project({}) once. Report whether it started,
+was refused or is uncertain. Don't retry or try another way to start.
 ```
 
-Check the `start_project` tool result for `started: true` and compare the
-actual runtime and current work. Admission isn't completion. A missing result
-isn't permission to repeat the call. For a [refusal](../runbook/runtime-control.md#when-analyst-start-is-refused)
-read the reason before deciding what to do next.
+Look for `started: true` in the `start_project` tool result, then check
+the runtime and actual progress in Cockpit. That result means the Run
+started, not that it finished. [Read a refusal](../runbook/runtime-control.md#when-analyst-start-is-refused)
+for its reason. A missing result leaves the outcome unknown; don't retry.
 
 <a id="understand-one-result"></a>
 
-## 7. Follow autonomous work and understand one result
+## 7. Decide whether both greetings work
 
-1. In **Cockpit → Overview**, start at `project`. Follow any relevant child.
-   Planner may delegate, seek review or arrange corrections; no fixed tree,
-   additional review or finish time is promised.
-2. Compare the accepted `status.md` in **Records & History** with the brief.
-   Use **Evidence → Load accepted versions** for exact versions, including any
-   `review.md`. Which findings remain open?
-3. In **Files**, inspect both target files. Does the program produce each
-   exact line? Do the tests check both exits and outputs? In **Conversations**
-   find the relevant agent tool results, including the settled test result,
-   not just the command or a launch acknowledgment. **Executions** covers
-   workflow actions, not ordinary agent tool calls.
-4. Return to the root. A DONE child establishes only local acceptance. Root
-   DONE is the workflow's whole-project decision, not proof the files work.
-   Compare it with both outputs, passing tests and resolution of findings.
+Start at **Cockpit → project → Overview**. If work is ongoing, waiting,
+BLOCKED or FAILED, [choose what needs attention](operating.md#decide-what-needs-attention)
+or [end the trial](#end-the-trial) unfinished. There's no fixed finish time.
 
-**Optional independent check, guest B.** Only after inspecting and trusting
-the code, with separate permission and no concurrent changes, run in Bash
-with Node 24 in the verified guest target:
+Root DONE means the workflow accepted the project. Test that decision:
+
+1. Compare the latest accepted `status.md` and any `review.md` with the
+   brief. Follow the relevant child if the Planner delegated the work.
+   A child's DONE covers only its assignment.
+2. In **Files**, read both current files. Suppose a test compares only the
+   first line. A second debug line violates the brief even if that test
+   passes. If the tests omit Ada, the test requirement fails even if the
+   program handles names.
+3. In the participant's **Conversations**, expand the tool result for
+   `node --test greet.test.mjs`. Look for completed passing tests and exit
+   0, not a command request or process launch. **Executions** shows workflow
+   actions, not ordinary agent commands. After a correction, look for the
+   stronger assertions **and a fresh pass on those files**.
+
+If the files meet the constraints, both exits and complete outputs are
+demonstrated and findings resolved, the evidence supports accepting the
+brief as met. A wrong line or missing test contradicts it. A missing or
+stale result leaves the current behavior unproven, even with root DONE.
+
+### Check independently
+
+In **B**, only if you've inspected and trust the code, verified the target
+and established that the files are no longer changing, you can compare
+the output byte for byte before running the tests:
 
 ```bash
-TARGET_PROJECT="/absolute/path/to/disposable-target"
-cd -- "$TARGET_PROJECT" &&
-  plain=$(node greet.mjs && printf '.') &&
-  [[ "$plain" == $'Hello, world!\n.' ]] &&
-  named=$(node greet.mjs Ada && printf '.') &&
-  [[ "$named" == $'Hello, Ada!\n.' ]] &&
-  node --test greet.test.mjs
+(
+  set -o pipefail
+  cd /home/ubuntu/greeting &&
+    node greet.mjs | cmp - <(printf 'Hello, world!\n') &&
+    node greet.mjs Ada | cmp - <(printf 'Hello, Ada!\n') &&
+    node --test greet.test.mjs
+)
 ```
 
-The dot preserves trailing newlines for comparison. Expect both silent checks
-to succeed, the tests to run and pass, and exit 0. A failed comparison stops
-the chain before tests. Missing evidence stays unknown; don't infer success.
-
-Ongoing work may continue within authority or you can end it now. For BLOCKED,
-read the missing input or decision and [steer through the Analyst](operating.md#supply-context-and-steer-while-running)
-if appropriate. For FAILED, retain the failure and unresolved scope; don't
-replay an uncertain operation. See the [evidence runbook](../runbook/evidence.md).
+`cmp` includes the final newline. With `pipefail`, either a nonzero program
+exit or a mismatch stops the chain before tests. Expect two silent checks,
+then passing tests and exit 0. This check doesn't fix missing tests.
 
 <a id="end-the-trial"></a>
 
 ## 8. End the trial
 
-For an ordinary finish **or unfinished trial**, use a fresh **guest B** shell.
-Verify both paths. Stop has no root flag: it searches up from the current
-directory, so require the exact target YAML first to avoid selecting an ancestor.
+On an ordinary exit, finished or not, stop project execution first. The
+[unknown-save rule](../runbook/diagnosis.md#publication-uncertainty) still
+overrides shutdown.
+
+**B:** `stop` searches upward and has no root flag. Require the exact
+target and its YAML so you don't select a parent project:
 
 ```bash
-SAIVAGE_BIN="/absolute/path/to/saivage-v3/bin/saivage.js"
-TARGET_PROJECT="/absolute/path/to/disposable-target"
-cd -- "$TARGET_PROJECT" &&
+cd /home/ubuntu/greeting &&
   test -f .saivage/saivage.yaml &&
-  node "$SAIVAGE_BIN" stop
+  node /home/ubuntu/saivage-v3/bin/saivage.js stop
 ```
 
-Only a verified live lock delegates through its published endpoint and auth.
-Look for stopped with `contained: true` for completed containment. Already
-stopped with `contained: false` is not new containment. A failed guard,
-unavailable control or failed request proves no halt. Follow the
-[ownership outcomes](../runbook/runtime-control.md#five-ownership-outcomes);
+Look for `stopped` with `contained: true` for a completed halt.
+`contained: false` means already stopped, not fresh containment. A failed
+guard or request proves no halt. Check [ownership and control](../runbook/runtime-control.md#five-ownership-outcomes);
 never bypass or take over a lock.
 
-Stop contains project work, not necessarily every process. Durable cards can
-still say `running`. The server, Analyst and listeners remain available.
-Separately request application shutdown with Ctrl+C in **guest A**, verify
-actual termination and check for surviving processes. Close any **host**
-forward with Ctrl+C and verify it ended. For failures or a managed service
-follow [project Stop and application close](../runbook/runtime-control.md#project-stop-and-application-close).
-If retaining the trial, use a sensitive [complete stopped backup](../runbook/deployment.md#offline-exclusion-and-complete-backups).
-Don't delete generated files to force startup.
+Stop doesn't rewrite card outcomes, prove all processes are gone or close
+the server. The Analyst can still incur charges.
 
-## If a step fails
+**A:** Press Ctrl+C to request application close. Verify the foreground
+server actually exits and the shell prompt returns. Check for cleanup
+warnings and surviving work; if in doubt follow
+[project Stop and application close](../runbook/runtime-control.md#project-stop-and-application-close).
 
-For ordinary failures only, use the [configuration lookup](../reference/configuration.md)
-for YAML, tool or model binding errors. For failed calls or long waits check
-System errors and [provider availability](../runbook/diagnosis.md#provider-unavailable-or-overloaded)
-before submitting more work. For lock or readiness problems use
-[startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness),
-not restart loops. For incompatible or damaged data use the
-[adoption decision](../runbook/state-adoption.md#choose-the-operation), not another init.
-
-Next: [follow work and outcomes](operating.md), [configure capabilities](configuration.md)
-or [develop Saivage](development.md).
+For an existing installation, use the [runbook](../runbook/index.md)
+rather than repeating init. To change the model or tools, see
+[configuration tasks](configuration.md).

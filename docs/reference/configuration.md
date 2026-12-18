@@ -1,37 +1,45 @@
 # Configuration field reference
 
-For a first project, follow the [trial](../guides/getting-started.md) and
-[choose a profile](../guides/configuration.md#choose-a-fresh-profile) before init.
-For an existing project, check [which input the command selects](#command-specific-input-selection)
-and [state adoption](../runbook/state-adoption.md) before changing it.
-Jump to [YAML fields](#yaml-keys), [providers](#providers-and-accounts),
-[agents](#agents) or [workflows](#workflow-object).
+`init` writes `.saivage/saivage.yaml` under the current directory when
+that file is absent. `start` can load a different file: `--config` takes
+precedence over `SAIVAGE_CONFIG`, then the selected project's default.
+Check [which root the command uses](#command-specific-input-selection).
+Even with the same file, [environment expansion](#owners-and-selected-input)
+and prompt overrides can change the result.
 
-This is the current source contract, not a supported-version matrix. Objects
-are strict: unknown keys are rejected. “Required” means no source-schema
-default; bundled template values are listed separately from defaults.
+| Looking for | Go to |
+| --- | --- |
+| File structure | [Ten YAML keys](#yaml-keys) · [Identifiers](#identifier-vocabulary) · [Fresh profiles](#fresh-profile-values) |
+| Model access | [Providers and accounts](#providers-and-accounts) · [Responses requests](#public-responses-requests) · [Routes](#models-and-route-expansion) · [Compaction](#compaction) |
+| Agent permissions | [Agents](#agents) · [Tool grants](#direct-object-capabilities) · [Oversight](#oversight) |
+| Task definition | [Records](#record-declarations-and-initialization) · [Workflow](#workflow-object) · [Actions](#agent-and-action-execution) |
+| Integrations | [Native Git](#native-git-policy-declarations) · [Quality](#quality-actions) · [Observed sources](#optional-observed-source-inputs) · [Outbound MCP](#outbound-mcp-yaml) |
+| Process settings | [Server YAML](#server-yaml) · [Startup options](#startup-only-cli-and-environment) · [Inbound Analyst](#inbound-analyst-startup-selection) · [Work GC](#explicit-work-gc-inputs) |
 
-Init provisioning uses the same field validators as native `git_workflow` for
-delivery branch, private namespace, source roots and exclusions. Its four
-`--git-*` options are singleton/all-or-none; JSON path arrays preserve their exact
-order and entries. No implicit source/exclusion/branch value is supplied. Existing
-configurations are preserved, and supplied values must match their selected policy
-exactly. The `classic-git` registry entry has a provision-required builder, not a
-default effective config. Compilation selects its standalone prompt root, including
-the real Executor correction participant on every type. Selected role overrides
-must retain the `native-source` (card) or `native-global` capability include.
+Unknown keys fail. “Required” means the source schema supplies no default.
+Values written by a fresh template aren't necessarily defaults. For a first
+setup use the [tutorial](../guides/getting-started.md); for retained inputs
+check [state adoption](../runbook/state-adoption.md#choose-the-operation).
 
-Registered profiles are `classic`, `classic-typed` (default), `paad-typed`,
-`classic-git`, `newloop`, `newloop2` and `lean`. `paad-typed` and `newloop` share the
-frozen `CLASSIC_TYPED_BASE_CONFIG` and select independent prompt closures with
-their own adapted guidance. The default `classic-typed` uses the same typed
-workflow declarations but adds the three `resolve_workspace_url` grants and
-selects on-demand project descendant delivery for `reviewer` independently;
-cross-profile byte or path equality is not required. Newloop applies critical intent examination, progressive
-planning and evidence-grounded quality assessment to code or other assets, not a
-new workflow format or enforced quality guarantee. All except provision-required
-`classic-git` remain native-Git OFF. See [fresh selection](../guides/configuration.md#choose-a-fresh-profile)
-and [newloop's instruction policy](../architecture/prompts.md#optional-newloop-guidance).
+## Fresh profile values
+
+Choose a [fresh profile](../guides/configuration.md#choose-a-fresh-profile)
+before init. With YAML absent, init copies missing selected prompt files,
+skips existing destinations, writes the marker and publishes complete YAML
+last. With YAML present, it preserves all three. An explicit `--profile`
+must match retained template metadata. For changes use
+[stopped reconciliation](../runbook/state-adoption.md#selected-configuration-and-prompts).
+
+| Profile | What init selects |
+| --- | --- |
+| `classic-typed` (default) | Typed graphs, `resolve_workspace_url` for Planner, Executor and Reviewer, on-demand project descendant delivery for `reviewer` |
+| `paad-typed`, `newloop` | Same typed graphs on `CLASSIC_TYPED_BASE_CONFIG` without those grants or on-demand delivery; independent [PAAD](../architecture/prompts.md#optional-paad-typed-guidance) and [newloop](../architecture/prompts.md#optional-newloop-guidance) prompt trees |
+| `classic` | Single-node leaves |
+| `classic-git` | Classic graphs with [explicit provisioning](#native-git-policy-declarations); the only native Git ON profile |
+| `lean` | Separate design and acceptance reviews, Manager dispatch |
+| `newloop2` | Separate alignment, integrated acceptance and debt review |
+
+### Lean record permissions
 
 `saivage init --profile lean` selects a fresh OFF configuration with seven
 agents on five routes. Analyst and Oversight remain global. Each project and
@@ -51,26 +59,27 @@ skill access. Only Manager among them receives notifications, creates on self
 and edits, cancels, activates or reopens immediate children. See the
 [Lean graph](../spec/system-specification.md#lean-design-and-delivery).
 
-Select `newloop2` with `saivage init --profile newloop2` when the target config is
-absent. It materializes an independent nine-type declaration and physical prompt
-closure with existing shared capabilities and routes. Native Git remains OFF;
-`newloop2` does not take native Git provisioning options. The `goal` graph adds
+### Newloop2 delivery
+
+`saivage init --profile newloop2` materializes an independent nine-type
+declaration and prompt tree with shared capabilities and routes. The `goal` graph adds
 a return from debt review to delivery for outstanding incorporation; `project`
 has no such return and reconciles the whole objective. See the
 [exact graph/record contract](../spec/system-specification.md#newloop2-explicit-review-loop).
 An installed `newloop2` marker alone does not establish that the selected graph
 contains this edge or that the effective prompts describe the same workflow.
 
-Config-absent init copies missing selected prompt files, writes the marker and
-publishes complete YAML last. Existing prompt destinations are skipped even
-when YAML is absent.
-Existing-config init preserves all three; omitted `--profile` preserves selection,
-while an explicit profile must match retained template metadata. Init is not a
-profile switch. Later instruction adoption follows the existing
-[stopped reconciliation procedure](../runbook/state-adoption.md#selected-configuration-and-prompts),
-not a new migration path.
-
 ## Native Git policy declarations
+
+For fresh `classic-git`, [check the repository](#repository-eligibility)
+before [commissioning](../guides/configuration.md#commission-native-git).
+Its four `--git-*` inputs use the same validators as the fields below.
+Supply all four once; JSON arrays preserve order and entries. No branch,
+namespace, scope or exclusion is implicit. Supplied values must match any
+preserved policy exactly. The builder needs provisioning; it has no default
+effective configuration. Its standalone prompts cover an Executor correction
+participant on every type. Role overrides must keep the `native-source`
+(card) or `native-global` capability include.
 
 The strict source/effective `git_workflow` input has initial `format_version: 1`.
 Absence is OFF; explicit OFF is exactly `{format_version: 1, enabled: false}`.
@@ -102,74 +111,67 @@ surfaces. Public effective configuration exposes only version/enabled, not sourc
 paths, refs or correction provisioning. This validation is **not** native repository
 qualification, identity-scoped ref allocation, commissioning or source adoption.
 
-The opt-in classic-git profile supports ON with explicit provisioning and fresh
-lifecycle-owned commissioning. Existing profiles remain OFF; there is no startup
-toggle or retained-state adoption. Do not add these declarations to a running
-project or interpret schema acceptance as successful repository commissioning.
+### Repository eligibility
 
-The dependent native domain foundation currently qualifies an ordinary real-index
-checkout, checkpoints eligible final worktree bytes through that real index, and
-performs protected switches to an exact existing branch/tip. The initializer owns
-fresh commissioning; CardService publishes source facts. Checkpoint normalization discards the prior staging split;
-tracked/new/deleted files, executable bits and symlinks are source, while excluded
-or nonignored out-of-scope dirt refuses before checkpoint. Sparse/split indexes,
-submodules, filesystem-monitor hooks and non-round-tripping attributes are not
-supported. Source names must be UTF-8; native command output is bounded to 8 MiB.
-Git hooks are not disabled. Timeout, incomplete capture or unexpected mutation
-failure contains the attempt without retry or inferred source publication.
-Supervisor owns runtime native lifecycle, acceptance and source-fact publication;
-fresh commissioning belongs to the lifecycle-held initializer, not the first Run.
-Native entry derives `refs/heads/saivage/<commissioned-namespace-suffix>/<card-id>`
-and creates that exact branch only when absent. Retained originals use the distinct
-`refs/saivage/<suffix>/retained/<card-id>/<invocation-uuid>` namespace, create-only.
-Reentry replays explicit old B..C onto the exact current parent; after a previous
-delivery the delivered child endpoint replaces B as the replay boundary. Empty
-and reapplied owned commits are retained. An identified untouched native conflict
-is aborted and verified back at clean C before returning a correction task; hook
-or custom-driver involvement prevents that automatic-abort certification.
-Candidate preparation returns post-checkpoint source observations, not approval.
-Correction verification requires exact task/retained-original/parent identities,
-clean source and linear parent ancestry; it cannot prove semantic completeness.
-Only CardService publishes returned source facts. Native delivery requires the exact clean
-accepted child and parent tuple and materializes a squash in the **real parent
-index**. It commits only that staged accepted tree, not later worktree dirt; an
-unchanged tree makes no empty commit. Ordinary failure return checkpoints eligible
-source privately and switches back without merging it.
+- Use the root of a fresh, clean checkout attached to the delivery branch.
+  The project root must contain an ordinary `.git` directory, not a symlink
+  or a linked worktree's `.git` file. Use the real index.
+  No sparse or split index, submodules, filesystem-monitor hooks
+  or attributes that prevent source from round-tripping. Names must be UTF-8.
+  Hooks still run; native command output is limited to 8 MiB.
+- Reserve an unused namespace. Work branches use `refs/heads/saivage/<suffix>/<card-id>`;
+  originals use `refs/saivage/<suffix>/retained/<card-id>/<invocation-uuid>`.
+  Creation requires absence. Init commissions the root before publishing its
+  first head; no startup toggle or retained-state adoption exists.
+- Git must already ignore `.saivage/`. Listing `.saivage` in `excluded_paths`
+  does not create a Git ignore rule. Every tracked path, even if unchanged,
+  must be within `source_roots` and outside `excluded_paths`. Nonignored
+  untracked additions outside that scope also block commissioning.
+- Checkpoints take final worktree
+  bytes, additions, deletions, executable bits and symlinks through the real
+  index, discarding the staging split. Excluded dirt and nonignored changes
+  outside scope block checkpointing.
+- Global source writes, including delayed Webfetch saves and resolved aliases,
+  require stopped, clean delivery at the final check. Record and permitted
+  non-source writes are unaffected. Global arbitrary commands, command-backed
+  quality tools and unknown MCP writers fail binding. Wait/kill and read-only
+  discovery remain available. Native mode persists across configuration reads:
+  no dynamic MCP registration or replacement, start or restart, catalog refresh,
+  invocation or enabled persisted reconciliation.
 
-ON global source writes use final synchronous stopped/clean delivery admission,
-including delayed Webfetch saves and resolved aliases; OFF retains ordinary
-mid-run behavior. Records and permitted non-source files are unaffected. Global
-command-backed quality, arbitrary commands and unknown MCP writers are rejected
-from actual provider bindings, not silently removed. Wait/kill process controls
-and read-only MCP discovery remain available, but no unknown writer can start.
-The MCP manager retains the startup mode across later configuration reads and
-rejects dynamic registration/replacement, start/restart, catalog refresh/invocation
-and enabled persisted reconciliation before connection or publication effects.
-This is not permission to edit policy on a commissioned project or adopt dirt.
+See [native Git ownership and delivery](../architecture/system-architecture.md#native-git-dependent-implementation-boundary)
+for checkpoint, switch, squash and return mechanics. The bundled Executor's
+`checkpoint_source({})` makes a private checkpoint, not a delivery or approval.
 
-Interrupted correction preservation has two independent owner calls, each using
-sequential direct managed Git commands rather than a subprocess coordinator.
-`captureRebase` leaves the actual rebase/index untouched, selects final eligible
-bytes/deletions/modes/symlinks through a fresh command-work index, and retains a
-native snapshot separately from original B..C. Its result names both the original
-task and partial snapshot plus the selected work artifact. Only **successful caller
-source-fact publication and continuing settlement authority** permit a separate
-`restoreRebaseAndReturn` invocation. That invocation rechecks exact task/snapshot
-and actual source with a fresh index, then aborts the identified rebase, restores
-the snapshot through native real-index/worktree restore, checkpoints it privately
-and returns to the unchanged parent. It never uses the first temporary index as
-authority or runs across a publication frontier. Source mismatch refuses before
-abort; later failure contains without retry or manual file cleanup.
+### Replay and interrupted correction
 
-A partial c1 snapshot may omit original c2. The original endpoint/ref and correction
-task remain retained: the snapshot is neither a new replay endpoint nor proof of
-semantic completeness. A later correction must reconstruct original work and useful
-resolutions while preserving parent-only work. Captures and returns consume only
-their exact identified task/native rebase; foreign or unexplained progress refuses.
-These steps use the native lifecycle owner and execution evidence. Fresh init
-commissions the root before publishing its initial head; retained state is never
-implicitly adopted. `checkpoint_source` is selected only for the bundle's Executor:
-an empty-argument private checkpoint, not delivery, review approval or a repair API.
+The **old base** is the start of the child's owned range; after delivery it
+is the previously delivered child endpoint. The **child tip** is the original
+end of that range. Reentry replays the linear commits after the base through
+that tip onto the exact current parent, retaining empty and reapplied commits.
+Only an identified untouched conflict permits automatic abort and verification
+back at the clean tip before correction. Hook or custom-driver involvement
+prevents that certification.
+
+A **partial snapshot** captures useful resolutions during an interrupted
+correction. It can include the first change but omit the next. It never
+replaces the retained original history, replay endpoint or correction task.
+
+1. `captureRebase` uses a fresh work index to select eligible bytes, deletions,
+   modes and symlinks without touching the actual rebase or index. It returns
+   the original task, snapshot and work artifact.
+2. Only successful source-fact publication and continuing settlement authority
+   permit `restoreRebaseAndReturn`. It rechecks task, snapshot and source with
+   a new index before aborting the identified rebase, restoring through the
+   real index and worktree, checkpointing privately and returning to the
+   unchanged parent. Foreign progress or a mismatch refuses before abort.
+   Later failure stops without retry or manual cleanup.
+
+Correction must preserve parent-only work while reconstructing original work
+and useful resolutions. Exact task, retained original and parent identities,
+clean source and linear parent ancestry don't prove semantic completeness.
+Timeout, incomplete capture or unexpected mutation failure never implies
+publication or permits retry.
 
 ## Quality actions
 
@@ -196,7 +198,7 @@ Action and tool configuration are alternatives, not a requirement to run both.
 The existing Oversight allowed-tool restriction is unchanged; this integration
 does not grant it command-capable quality tools.
 
-Explicit contract1 operations are `code-quality.javascript.eslint`,
+Explicit contract version 1 operations are `code-quality.javascript.eslint`,
 `code-quality.typescript.eslint` and `code-quality.python.ruff`. No default workflow
 selects them and no agent tool grant is implied. Use `execution.kind: action`,
 `inputs: {}`, and optionally the ordinary `output_record` binding. See exact
@@ -222,13 +224,13 @@ JS requires absolute `node_binary` and contained `eslint_module` package directo
 TS additionally requires `typescript_eslint_module`, `typescript_module` package
 directories and exact `tsconfig`. Python requires absolute `ruff_binary`. Native
 configuration/imports/plugins are operator-authorized code, not request data or a
-sandbox. Exact consumed pins are ESLint10.13.0, typescript-eslint/parser8.72.0,
-TS5.9.3 and Ruff0.17.2. No PATH discovery, runtime installation or default grants.
+sandbox. Exact consumed pins are ESLint 10.13.0, typescript-eslint/parser 8.72.0,
+TypeScript 5.9.3 and Ruff 0.17.2. No PATH discovery, runtime installation or default grants.
 
 Required outcomes: `clean`, `findings`, `analysis_failed`, `timed_out`, `signalled`.
 Each exposes `finding_count`, `error_count`, `warning_count`, `analyzed_files`,
 `coverage_complete`. Clean/findings lead to ordinary assessment, not automatic
-DONE. Cancellation is not an outcome. Warning-only ESLint exit0 can be findings;
+DONE. Cancellation is not an outcome. Warning-only ESLint exit 0 can be findings;
 empty/incomplete scope, native failure and malformed output cannot be clean.
 
 TS requires each file's effective pinned parser object, explicit single bound
@@ -262,9 +264,9 @@ Ruff forces no-fix/no-fix-only/no-cache/force-exclude. Host publication selects 
 UUID work artifacts `request.json`, `native.json`, `findings.json`, `metadata.json`,
 `report.md`. Native and normalized findings retain full supported detail. Bounded
 reports disclose omitted counts and full mutable artifact references, never a
-lossless/native-output or product-acceptance claim. Limits are2000 selected files,
-10000 visited source entries,16MiB complete helper transport,32MiB per complete
-artifact and48000-byte report display. Full-resource overflow fails, not truncates.
+lossless/native-output or product-acceptance claim. Limits are 2,000 selected files,
+10,000 visited source entries, 16 MiB for complete helper transport, 32 MiB per complete
+artifact and 48,000 bytes for report display. Full-resource overflow fails rather than truncating.
 Observed Git HEAD/dirty status, config/tsconfig/root lock hashes and scope metadata
 do not freeze inputs or certify native-config dependency closure. Non-Git is valid.
 
@@ -313,7 +315,7 @@ or capability cache. Unsupported versions and unknown fields fail; no v1 private
 reader or normalization is provided. Descriptor and fixed
 `.saivage/config/xerj.key` are refused by Files, including resolved aliases
 before body reads. The raw key allows nonblank opaque
-text≤4096 UTF-8 bytes total, one optional final newline, no embedded whitespace/
+text of at most 4,096 UTF-8 bytes total, one optional final newline, no embedded whitespace/
 controls. Failures do not expose content; rotation requires adoption/client restart.
 
 See [prepare/adopt](../runbook/observed-collections.md) for build selection,
@@ -371,8 +373,6 @@ prompt closure differ. Before consequential retained-input operations, follow th
 Control commands retain their [five-way ownership outcomes](../runbook/runtime-control.md#five-ownership-outcomes),
 not offline runtime-state access.
 
-## Top-level YAML
-
 ### Explicit work GC inputs
 
 `saivage gc-work [--before <timestamp>] [--min-file-bytes <bytes>] [--target-bytes <bytes>] [--dry-run | --delete] [--list-files]`
@@ -402,24 +402,11 @@ CLI bearer delegation uses `SAIVAGE_API_TOKEN` only when the live lock publishes
 bearer mode. Dead/unverifiable owners or live null endpoints refuse without
 fallback. Only a missing lock permits the interactive bound-lock offline procedure;
 it uses current resolved workflows/prompt closure without init or source commissioning.
-GC POST response waits have no elapsed deadline; connection establishment remains finite.
-POST HTTP 200 uses only `application/x-ndjson`: optional strict progress frames
-`{type:'progress',progress:...}`, then one final `{type:'result',response:...}`
-and EOF, each newline-terminated frame at most 16 KiB. The stream is no-store and
-nosniff. Complete terminal-plus-EOF is required; pre-admission 400/401/409 and
-ordinary pre-stream 500 remain JSON. Matching clients/server must ship together.
-CLI progress and offline disclosures/prompt use stderr. Normally stdout is one
-final response JSON line after settlement and, offline, lock release. For
-[`--list-files`](../runbook/work-gc.md#list-selected-files-offline), stdout instead
-contains only completed selection paths relative to `.saivage/work`, escaped,
-LF-terminated and in selection order (empty for zero). Delivery follows successful
-release and prompt/signal cleanup. Final response JSON is best effort on stderr,
-for completion only after checked stdout delivery. Incomplete delivery exits
-unsuccessfully without completion JSON and may leave a prefix. SIGINT/SIGTERM
-cancels the single online request or offline collection cooperatively; during list
-delivery it interrupts the process. Dropped progress alone does not suppress
-normal final output; incomplete online transport produces no final response and
-cannot certify deletion effects. Phases/count limits are in the runbook.
+For [offline listing](../runbook/work-gc.md#list-selected-files-offline),
+stdout carries escaped paths relative to `.saivage/work`, not the response JSON.
+For online requests use matching clients and server: HTTP 200 requires the
+complete NDJSON result and EOF. A lost connection doesn't establish deletion
+effects. See [transport, cancellation and results](../runbook/work-gc.md#results-cancellation-and-restoration).
 
 `GET /api/runtime/gc-work/status` (`runtime.gcWorkStatus`) takes no inputs and
 needs no new YAML setting, environment variable or CLI flag. It uses the existing
@@ -428,21 +415,14 @@ Its no-store JSON response observes only the currently admitted online task;
 it does not start GC or replace the initiating POST's terminal response. There
 is no offline status endpoint.
 
-Follow the
-[preview-first procedure](../runbook/work-gc.md); each delete computes a new selection.
-No option widens selection. Preview, offline listing and delete select only files
-on reached live cards currently `done` or `cancelled`, including `project`.
-Other cards and global work remain in accounted bytes and can leave a target
-shortfall. GC consumes only necessary current
-retention projections, not a history audit. Advisory references can protect concrete
-files or subtrees in a specific card's work area. Global stash and capture URLs
-add no advisory mark; global files are excluded regardless. Eligible card files can be
-irreversibly deleted. Card horizons and operational, unfinished-execution and
-process-owner protections are separate. An unbounded recognized operational
-dependency stops GC before selection. Save receipt addresses are independently
-advisory: a broken address does not stop GC or cancel another address's
-protection, and a file referenced only by a broken address can be lost.
-See the procedure for exact rules and loss risks.
+[Preview first](../runbook/work-gc.md#preview-first-delete-separately).
+Every delete selects afresh. No option extends selection beyond reached
+live cards currently `done` or `cancelled`, including `project`. Other cards
+and global work still count toward the target, which may be unreachable.
+Even needed files can be lost irreversibly; check
+[selection risks and filters](../runbook/work-gc.md#selection-risks-and-filters).
+
+## Top-level YAML
 
 ### YAML keys
 
@@ -457,6 +437,7 @@ See the procedure for exact rules and loss risks.
 | `compaction` | Required | Enabled literal true, fractions and fixed summarizer |
 | `card_types` | Optional in source | Omission selects complete classic-typed types; required in effective config |
 | `mcpServers` | Optional | Outbound server entries; not inbound Analyst settings |
+| `git_workflow` | Optional; absent means OFF | [Native Git policy](#native-git-policy-declarations) |
 
 No top-level legacy role-model keys, `analyst_mode`, token field, absolute context
 budget or arbitrary plugin-install declaration exists.
@@ -464,10 +445,10 @@ budget or arbitrary plugin-install declaration exists.
 ### Identifier vocabulary
 
 Agent, card-type, route/profile, prompt reference and compiled node identifiers
-start with a lowercase letter, then up to63 lowercase letters/digits/hyphens.
+start with a lowercase letter, then up to 63 lowercase letters, digits or hyphens.
 Outcome IDs additionally allow underscore. Tool names use lowercase letters/digits/
-underscore, letter first,≤64. Record names are a letter-led lowercase
-letters/digits/hyphens stem≤64 followed by `.md`, with no directories.
+underscore, letter first, up to 64 characters. Record names have a letter-led
+stem of up to 64 lowercase letters, digits or hyphens followed by `.md`, with no directories.
 Record capability `patterns` allow `*` within that stem (including at its start).
 Record `schema` labels use the same letter-led stem followed by `.v` and a positive
 decimal version. These labels are not runtime migration instructions.
@@ -481,7 +462,7 @@ Path `providers.<provider>`, source `providerEntrySchema`:
 
 | Field | Default/constraint | Meaning |
 | --- | --- | --- |
-| `priority` | Optional integer; runtime50 | Lower provider priority selected first |
+| `priority` | Optional integer; runtime default 50 | Lower provider priority selected first |
 | `models` | Optional string array; runtime empty | Model IDs this provider offers |
 | `apiKey` | Optional string in schema | Nonempty effective key required for `openai-responses`; supply privately |
 | `baseUrl` | Optional string | Protocol endpoint override, not a universal URL default |
@@ -490,7 +471,7 @@ Path `providers.<provider>`, source `providerEntrySchema`:
 | `modelCapabilities` | Optional map model→capability object | Highest-priority capability overrides |
 | `accounts` | Optional map name→account | Explicit candidate credentials/configuration |
 
-Each account accepts only `priority` (integer, runtime100), `apiKey`, `baseUrl`,
+Each account accepts only `priority` (integer, runtime default 100), `apiKey`, `baseUrl`,
 `authProfile`, `models` and `capabilities`. Omitted account models inherit provider
 model eligibility. Provider must list the model. Eligible explicit accounts are
 ordered lower-priority first; when none serves it, the provider's implicit account
@@ -554,9 +535,21 @@ Chat and Codex ignore this capability. The [GPT-6.2 migration quickstart](https:
 recommends `low` when migrating from `minimal`; accepting `minimal` in the
 configuration schema does not mean a remote service accepts it.
 
-Use the [coherent provider/routes/summary excerpt](../guides/configuration.md#wire-provider-routes-and-summary)
-instead of copying one capability row as a provider recipe. Secret-bearing auth
-profiles are separate inputs, not a YAML object to paste into docs or logs.
+### Public Responses requests
+
+For the [single-model example](../guides/getting-started.md#provider-routes-and-summary),
+use a trusted HTTPS `baseUrl` ending in `/v1`. The adapter appends `/responses`
+to that base or `/v1/responses` to a base without `/v1`. Supply the API key
+privately. A successful local binding doesn't test the endpoint.
+
+The adapter sends `model`, `instructions`, `input` and `max_output_tokens`,
+with `store: false`, `stream: false` and `include: ['reasoning.encrypted_content']`.
+Check support for that request shape, not just the model name. Tool-bearing
+requests use native functions (including the workflow's generated `emit_result`),
+`tool_choice: auto` and `parallel_tool_calls: false` for exclusive choice.
+Image-bearing requests require actual image support. Route `temperature`
+is required locally but isn't sent by this adapter. Check any requested
+`reasoning` separately, including on fallback accounts.
 
 ## Models and route expansion
 
@@ -566,7 +559,7 @@ profiles are separate inputs, not a YAML object to paste into docs or logs.
 | `routes.<name>.candidates` | One of candidates/profile | Nonempty list of nonempty IDs; compiler rejects duplicate route candidates |
 | `routes.<name>.profile` | One of candidates/profile | Existing named profile with nonempty resolved model list |
 | `routes.<name>.reasoning_effort` | Optional, no default | Direct or profile route: `low`, `medium`, `high`, `xhigh` or `max`; `openai-responses` only |
-| `routes.<name>.temperature` | Required | Number0..2 |
+| `routes.<name>.temperature` | Required | Number from 0 to 2 |
 | `routes.<name>.max_tokens` | Required | Positive integer; candidate capacity must support request |
 | `models.profiles` | `{}` | Name→strict `{preferred, allowed}` |
 | `profiles.<name>.preferred` / `.allowed` | Each `[]` | Ordered string lists; compiler checks duplicates for referenced profiles |
@@ -599,21 +592,25 @@ All seven fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature
 for both project and goal. Only Oversight selects `planning` (preferred
 `gpt-5.6`). Empty equivalents and failover leave no alternate Planner model.
 
-This **custom profile-route example** instead routes Planner through a profile
-and assumes provider declarations for the example IDs:
+### Change only Planner's model selection
+
+Starting from that bundled split, assume a provider offers both example IDs
+on one eligible account with sufficient capacity and tools. Replace **only**
+`models.routes.planner` and add a new `models.profiles.planner-choice`.
+This excerpt shows the two insertion points, not a replacement `models` map:
 
 ```yaml
 models:
   routes:
-    planner: { profile: planning, temperature: 0.7, max_tokens: 4096 }
+    planner: { profile: planner-choice, temperature: 0.7, max_tokens: 4096 }
   profiles:
-    planning: { preferred: [large-model], allowed: [other-model] }
-  equivalents: []
-  failover: {}
+    planner-choice: { preferred: [large-model], allowed: [other-model] }
 ```
 
-The configuration guide shows a separate example replacing all five routes
-and the fixed summary together.
+Keep Oversight's `planning` profile and all other entries intact. With no
+additional expansion, `large-model` comes before `other-model`. This is
+candidate order, not a guarantee of retry. Agents sharing `planner` (including
+Lean's Manager) share the change.
 
 ## Agents
 
@@ -737,9 +734,8 @@ and `require_unchanged_until_accept` keep their meaning; the runtime still
 captures the full selection. Non-project nodes keep inventory delivery where
 configured, and nodes without descendant context gain none.
 
-Workflow7 extends
-workflow6's authorship/delegation and reviewed-input semantics with the reviewed
-card's own accepted configured-bootstrap UUID/version. Terminal promotion of a
+Workflow format 7 includes the reviewed card's own accepted bootstrap record
+UUID and version among the reviewed inputs. Terminal promotion of a
 freshness review refuses changed accepted assignments and a bootstrap draft that
 the same settlement would accept, including written non-required records. Custom
 self grants and direct outcomes remain legal; use configured nonterminal acceptance
@@ -766,8 +762,7 @@ trimmed. Static declarations still forbid keys. Body rendering and fragment
 inclusion do not transform key identity. The separate Git correction key
 [expands before validation](#owners-and-selected-input); prefer stable nonsecret
 keys without substitutions. History compares exact stored keys without
-re-expansion. See [protection semantics](../architecture/prompts.md#declaration-owned-retention)
-and [workflow adoption](../runbook/state-adoption.md#workflow3-literal-protection-keys).
+re-expansion. See [protection semantics](../architecture/prompts.md#declaration-owned-retention).
 
 References select `.md` files by the actual override tiers, not by agent name
 alone. Globals use shared hosts; card hosts select project-card/shared then bundled
@@ -801,16 +796,16 @@ Path `compaction`; source `compactionSectionSchema`:
 | Field | Required/default | Constraint |
 | --- | --- | --- |
 | `enabled` | Required | Literal true; disabling is not a current option |
-| `context_utilization_fraction` | 0.8 | >0 and≤1 |
-| `trigger_fraction` | 0.9 | >0 and≤1 |
-| `tail_fraction` | 0.25 | 0..1 and≤trigger_fraction |
+| `context_utilization_fraction` | 0.8 | Positive, at most 1 |
+| `trigger_fraction` | 0.9 | Positive, at most 1 |
+| `tail_fraction` | 0.25 | From 0 through `trigger_fraction` |
 | `snap` | `keep_straddler_verbatim` | Or `compact_straddler` |
 | `summarizer_candidate` | Required | Strict `{provider, account, model}`; provider/model nonempty strings, account nonempty string or explicit null |
 
 Usable input is candidate-specific, subtracting requested output after utilization;
 binding freezes positive eligible capacities. Tail is a target of that usable
 input, not guaranteed verbatim retention. The fixed summary candidate must resolve
-and support its2000-token output request and relevant image capability. Full
+and support its 2,000-token output request and relevant image capability. Full
 arithmetic/whole-round snapping/atomic constraints and failures are owned by
 [capacity and accounting](../runbook/diagnosis.md#capacity-and-accounting) and the
 [provider-context specification](../spec/system-specification.md#provider-context-and-preparation).
@@ -824,9 +819,9 @@ Path `card_types.<type>`; `project` required in a supplied map:
 | --- | --- |
 | `permitted_child_types` | Required array; configured unique types, never `project`; empty means leaf |
 | `records` | Required name→record declaration map; exactly one bootstrap record |
-| `workflow` | Required workflow7 object below |
+| `workflow` | Required workflow format 7 object below |
 
-At resulting card depth12 creation requires a compiled leaf type. Child permission
+At resulting card depth 12, creation requires a compiled leaf type. Child permission
 and card identity are runtime requirements, not configurable allocation scans.
 
 ### Record declarations and initialization
@@ -916,7 +911,7 @@ If the file is absent, a bundled host selected instead can change with the relea
 | --- | --- |
 | `kind` | Literal `action` |
 | `action` | Exact compiled operation ID, e.g. shell.run |
-| `contract_version` | Literal1 |
+| `contract_version` | Literal `1` |
 | `config` | Required; selected operation's strict schema |
 | `inputs` | Required map, including explicit args supplier for shell.run |
 
@@ -937,15 +932,15 @@ Owner: [`shellOperationConfigSchema`](https://github.com/salva/saivage-v3/blob/H
 | `script` | Required | Nonblank literal, at most 4096 UTF-8 bytes; Bash with pipefail, no implicit set-e |
 | `cwd` | `.` | Exact project-relative path; no absolute, empty, dot or dotdot components (except sole `.`) |
 | `env` | `{}` | Names match `^[A-Za-z_][A-Za-z0-9_]*$`, except the exact, case-sensitive names `PROJECT_ROOT` and `SAIVAGE_ROOT`. Each value must be a literal string of at most 4096 UTF-8 bytes. |
-| `timeout_ms` | 120000 | Integer1..600000 |
-| `terminate_grace_ms` | 2000 | Integer0..10000 |
-| `artifacts` | `[]` | ≤16 unique exact relative paths, no globs |
+| `timeout_ms` | 120000 | Integer from 1 to 600000 |
+| `terminate_grace_ms` | 2000 | Integer from 0 to 10000 |
+| `artifacts` | `[]` | At most 16 unique exact relative paths, no globs |
 
 An accepted name and value length do not establish that a value is nonsecret.
 Workflow literals are not a supported way to supply secrets.
 
-Required input `args` is strings. Outcomes are exactly passed(exit_code0),
-failed(exit_code≥1), signalled(signal string), timed_out(reason string). An action
+Required input `args` is a list of strings. Outcomes are `passed` (exit code 0),
+`failed` (exit code at least 1), `signalled` (signal string) and `timed_out` (reason string). An action
 node must configure a route for each outcome; the postcommit hook configures no
 outcome routes. `output_record` is on the **node**, not in this config or hook.
 See the [action example](../guides/configuration.md#add-an-action-before-acceptance).
@@ -954,8 +949,9 @@ See the [action example](../guides/configuration.md#add-an-action-before-accepta
 
 Owner: [`operation-routing.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/runtime/card-process/operation-routing.ts).
 Flat fields are string (optional enum), integer (optional safe min/max), boolean
-or strings. Field names are letter-led lowercase letters/digits/underscore≤48;
-max32 fields,≤4096UTF-8 bytes/string,≤256 list elements,≤64KiB encoded values. No
+or strings. Field names start with a letter and contain up to 48 lowercase
+letters, digits or underscores. Limits: 32 fields, 4,096 UTF-8 bytes per
+string, 256 list elements and 64 KiB of encoded values. No
 nested objects, defaults, coercion or expression evaluator. Private operation fields
 cannot route, feed another node or be retained as public observations.
 
@@ -967,7 +963,7 @@ cannot route, feed another node or be retained as public observations.
 | Terminal target | Exactly `{terminal: DONE\|BLOCKED\|FAILED, promote: current\|{latest_node: identifier}, export_records: record-name-array}` |
 | `pending_notifications` | Exactly `{node, prompt}`; recipient agent recovery alternative on nonrecipient DONE only |
 | Route `inputs` | Destination field→`{output: predecessor-field}`; terminal routes cannot bind inputs |
-| Conditional edge | `{cases: [...], otherwise: direct-route}`; action only,1..8 cases |
+| Conditional edge | `{cases: [...], otherwise: direct-route}`; action only, 1 to 8 cases |
 | Each case | Direct-route fields plus required unique `id` and `when: {field, op, value}` |
 | `when` | eq (typed scalar equality), gt/gte/lt/lte (integer only); scalar value string/boolean/safe-integer |
 
@@ -994,12 +990,17 @@ entry data is delivered once as quoted compactable facts, not tool/write authori
 
 ## Outbound MCP YAML
 
+Check [outbound MCP eligibility](../runbook/mcp.md#saivage-tools-to-configured-mcp-servers)
+before adding entries. Native Git ON rejects enabled YAML definitions, even
+with `autostart: false`. Retained dynamic peers can block startup separately.
+This is not the [inbound Analyst listener](#inbound-analyst-startup-selection).
+
 Path `mcpServers.<name>`; two disjoint strict shapes:
 
 | Field | stdio | streamable-http |
 | --- | --- | --- |
 | `format_version` | Required literal 1 | Required literal 1 |
-| `policy` | Required `{controllerCardId,exposure:card|subtree}` | Same |
+| `policy` | Required `{controllerCardId, exposure: card\|subtree}` | Same |
 | `transport` | Required literal stdio | Required literal streamable-http |
 | `command` | Required nonempty string | Not accepted |
 | `args` | Optional string array | Not accepted |
@@ -1017,7 +1018,8 @@ not hot-rebind the whole runtime. Full example and operations:
 [outbound MCP](../runbook/mcp.md#saivage-tools-to-configured-mcp-servers).
 
 Policy is mandatory for retained inputs; no absent-policy project-wide default.
-Root plus subtree means Project-wide. Generic independently selected operations
+`controllerCardId: project` plus `exposure: subtree` means project-wide
+exposure, not a tool grant. Generic independently selected operations
 remain targetless; card callers need canonical live exposure for calls and
 controller/ancestor authority for management. Globals require explicit registration
 anchors. `mcp_server_set_scope` is optional and dynamic-only, preserving connection
@@ -1027,9 +1029,9 @@ and does not convert old inputs. See [state adoption](../runbook/state-adoption.
 ## Server YAML
 
 `server.host` is a string default `0.0.0.0`; `server.port` is a positive integer
-default8080. YAML does not admit0 and does not itself impose the CLI65535 upper
+defaulting to 8080. YAML does not admit 0 and does not itself impose the CLI's 65535 upper
 bound. Do not advertise wildcard binding without deployment-owned confinement.
-Actual listener parsing/binding is a separate startup boundary; port0 is available
+Actual listener parsing/binding is a separate startup boundary; port 0 is available
 only through startup CLI/env. There are no YAML operator-token, inbound Analyst or
 private failed-request-capture fields.
 
@@ -1044,7 +1046,7 @@ verified live lock's published endpoint/auth, not these startup inputs.
 | Project | `--project-root`→SAIVAGE_PROJECT_ROOT→cwd; canonical existing root |
 | Config | `--config`→SAIVAGE_CONFIG→project/.saivage/saivage.yaml |
 | Host | `--host`→SAIVAGE_HOST→server.host |
-| Port | `--port`→SAIVAGE_PORT→server.port; CLI/env integer0..65535, selected raw input validated without fallback |
+| Port | `--port` → `SAIVAGE_PORT` → `server.port`; CLI/env integer from 0 to 65535, selected raw input validated without fallback |
 | `--create-runtime` | Explicit initial-runtime publication option, not repair/reset |
 | SAIVAGE_API_TOKEN | Unset disables operator auth; blank/padded fails; never a URL token |
 | NODE_ENV | production default; development/production/test |
@@ -1065,8 +1067,8 @@ owns that separate contract.
 | --- | --- |
 | `--analyst-mode` | internal default; internal/external/both |
 | `--analyst-mcp-host` | Optional external/both only; default `127.0.0.1`; one concrete unbracketed IPv4 dotted-decimal address or native unscoped IPv6 literal (canonicalized). Internal rejects any explicit value. Rejected: wildcards `0.0.0.0`/`::` (including expanded spellings), DNS names including `localhost`, URLs/schemes, brackets, ports, paths, zone identifiers, whitespace/empty values and IPv4-mapped IPv6. Startup-only; not `--host`, `SAIVAGE_HOST` or YAML `server.host` |
-| `--analyst-mcp-port` | Required external/both; decimal integer1..65535; independent of `--port` and of the MCP host |
-| `--analyst-mcp-principal` | Required external/both; letter-led lowercase letters/digits/hyphens≤64; credential-holder label, not verified identity |
+| `--analyst-mcp-port` | Required external/both; decimal integer from 1 to 65535; independent of `--port` and of the MCP host |
+| `--analyst-mcp-principal` | Required external/both; up to 64 lowercase letters, digits or hyphens, letter first; credential-holder label, not verified identity |
 | `--analyst-mcp-tools` | Required external/both; nonempty unique comma-separated exact subset of configured Analyst canonical tools; no wildcard/role inference |
 | SAIVAGE_ANALYST_MCP_TOKEN | Required external/both, nonblank/unpadded, different from operator REST token |
 
@@ -1090,7 +1092,7 @@ URL and do not construct a guessed one. The printed URL's authority is the confi
 address, with IPv6 bracketed and port 80 omitted. An operator wildcard `--host` does not
 change this listener. Synthetic example: `--analyst-mcp-host 192.0.2.7 --analyst-mcp-port 8082`
 prints an endpoint on `192.0.2.7:8082`; that is not a deployed address. The full
-[inbound procedure](../runbook/mcp.md#external-client-to-analyst) owns protocol2025-11-25,
+[inbound procedure](../runbook/mcp.md#external-client-to-analyst) owns protocol 2025-11-25,
 initialize/context/discovery, mandatory JSON+event-stream Accept/header requirements,
 separate bearer, no Origin/query/session/batch/GET stream, and calls surviving
 disconnect. Project Stop does not close this application-owned listener.

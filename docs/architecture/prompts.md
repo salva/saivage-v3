@@ -1,61 +1,8 @@
 # Prompt handling
 
-Each primary model request includes the selected tools' bound definitions,
-separate from conversation history. Each offer stands on its own: the caller
-gets the description, parameter help and applicable grants together, even
-when no other tool is selected. Card or global scope determines which workspace
-guidance applies. `process-provider.ts` owns `run_command` setup and locator
-help; `workspace-provider.ts` and `web-tools.ts` own address, search and
-receipt help. This selection changes neither role templates nor prompt lifetimes.
-
-All seven shipped shared Executor hosts describe disposable command work in
-purpose-named children of `$SAIVAGE_CARD_PUBLIC_ROOT`. Card-bound `run_command`
-supplies it as the absolute path to the card work root's `public/` directory. Its
-selected tool help still documents `SAIVAGE_CARD_SHELL_ROOT` as the identical
-string, not a separate `shell/` path or link. Saivage does not inject these locators
-for global `run_command` or compiled `shell.run`. `workspace-provider.ts` owns granted
-`cardwork:///` addressing; private checkouts under `repos/` and `work:///` output
-receipts are distinct from public scratch space. This wording belongs to the
-shipped source and its packaged copies. Composition does not rewrite hosts, and
-source or package changes do not replace materialized or custom overrides or
-hot-update a running installation.
-[Installed adoption](#loaded-configuration-and-installed-adoption) requires separate authorization.
-
-Selected `read_agent_session` tool help owns diagnostic-first navigation, exact
-visible-entry inspection, coverage limitations and lossless hex-slice decoding
-for Analyst and Oversight; the redundant role-level context-paging sentences
-are removed. This is not a recovery skill or an automatic update of materialized
-role files; the selected bound tool definition delivers the guidance with each
-prepared request. Offline compositions establish delivery structure, not model
-understanding or live incident resolution.
-
-Selected quality-tool descriptions own the concise direction to analyze the bound
-scope, inspect coverage/full work evidence and use ordinary assessment. They are
-absent from default agent selections and do not prescribe automatic fixes, record
-acceptance or duplicate action/tool runs. The strict generated empty request schema
-owns invocation arguments; provisioning stays operator input, not prompt data.
-Actual card/global/external compositions and action-assessment handoffs require
-the normal final composition/clean-room validation, not raw-description inspection.
-
-The two tool descriptions in `tools/retrieval-provider.ts` explain how to use
-observed collections as evidence. They pair discovery with inspection of the
-originals, explain the limits of partial neural coverage and stale or empty
-results, and treat retrieved skills as quoted evidence rather than activated
-instructions. Parameter guidance comes from the field descriptions on
-`queryObservedCollectionsInputSchema` in `contracts/observed-collections.ts`.
-When `query_observed_collections` is selected, its definition carries that
-guidance in provider requests and authenticated external Analyst MCP `tools/list`
-responses. This adds no mandatory search ritual,
-Planner detour or role/transition override. Existing convergence-first and operator
-override fragments remain unchanged across all shipped profiles, including newloop.
-
-Saivage selects prompt artifacts while compiling configuration, then prepares the
-selected role and current-node context for actual work. It does not select a role
-from transcript prose, reread edited hosts on each turn, or automatically load a
-linked document. This page explains that dataflow; the [system specification](../spec/system-specification.md#conversations-and-instruction-evidence)
-owns requirements and the [state-adoption runbook](../runbook/state-adoption.md)
-owns installed changes. Development-agent instructions such as `AGENTS.md` and
-OpenCode skills are a different loading system, not Saivage runtime prompts.
+To find out why a Planner received particular instructions, start with the
+loaded workflow, not its conversation. Configuration selects the files.
+The current step selects the task. Record reads supply the assignment.
 
 ## From selected files to an invocation
 
@@ -69,73 +16,36 @@ selected YAML declarations + exact prompt/fragment files
   → provider-specific serialized and admitted request
 ```
 
-`compileProjectWorkflows` owns file selection and compilation;
-`createPromptTemplateRegistry` renders already compiled role tokens.
-`AgentExecutor` prepares a card node, `AnalystSession` prepares an internal
-submission, and `OversightSession` prepares a check. The context projector orders
-their inputs; provider adapters serialize that result rather than choosing context.
-Actions and advisory postcommit hooks have no prompt, model attempt or synthetic
-conversation. `NodeExecution` owns acceptance independently of prompt execution.
+For example, `classic-typed` starts a new project at `plan`. A **host** is
+the template selected for a job, here the `planner` role or the
+`specialized-plan` task. A **fragment** is a named piece of text a host
+includes directly. A project-specific guidance fragment can therefore
+change the Planner's method without replacing the entire role.
+
+1. `compileProjectWorkflows` [looks up each file](#exact-prompt-references-and-lookup)
+   and checks its [host contract](#compiler-and-host-contract). It freezes
+   role tokens and renders ordinary process text.
+2. `AgentExecutor` prepares the role using `createPromptTemplateRegistry`,
+   including the result contract for `plan`. The node supplies the project
+   task, not the shared goal task. Root Run has no parent direction.
+3. Each logical model operation gets the current accepted `brief.md`.
+   A continuation can therefore see a changed assignment without changing
+   the role. The projector orders context; the adapter serializes it.
+4. If the Planner submits `admit_review`, `NodeExecution` checks acceptance.
+   An accepted transition gives the Reviewer a [handoff](#author-at-the-effective-owner)
+   and its own task, not a continuation of the Planner's instructions.
+
+`AnalystSession` and `OversightSession` prepare global operations instead.
+Actions and advisory postcommit hooks have no prompt, model attempt or
+synthetic conversation. Neither a Markdown link nor repository development
+instructions such as `AGENTS.md` automatically enter runtime context.
 
 ### Context owners and lifetimes
 
-Analyst's always-prepared host owns ordinary authorized action, common Run/Resume
-distinctions, essential uncertainty boundaries and the trigger to list/load the
-optional `analyst-runtime-recovery` skill. An ambiguous failure, interruption
-or unusual recovery triggers `skill({})` and loading the listed skill only
-when guidance is missing. Ordinary action does not require discovery or
-repeated lookup. Bound session/control help owns exact
-navigation and refusal contracts. The [recovery procedure](../runbook/analyst-recovery.md)
-owns infrequent decision detail; its [manual catalog recipe](../guides/configuration.md#optional-analyst-recovery-skill)
-does not promise default availability. Missing catalogs leave essential role/tool
-direction available. Skill list/read consumes fresh input at use; loaded text is
-ordinary tool-result context, not protected role text, automatic post-compaction
-reload or role hot reload. Custom hosts/includes and skill names/content remain
-operator-owned; source/package composition is not installed adoption.
-
-For a model-backed Analyst submission, `AnalystSession` prepares the bounded
-`analyst.project_tree` followed by `analyst.workspace_focus`. The `classic-typed`
-role gives explicit targets priority and uses the newest submission's focus for
-references like “here”. A card omitted from the tree may need an exact `get_card`
-read, not clarification. `list_cards` and `get_tree` answer different questions
-about filtered matches and branches. Across the shipped roles these tools
-are alternatives for missing facts, not a three-call sequence.
-A genuinely ambiguous target calls for one
-question without a tool call.
-
-The current submission’s tool definitions determine which tools are available.
-For an unknown name, `AnalystSession` reports only that the tool is not
-registered on this surface. The default Analyst role uses the definitions to describe available
-capability classes for an unknown name, or to identify the closest capability
-and its registered tools for an unsupported or invalid action.
-
-A grant absent from configuration and a configured operation filtered out of
-the running surface are distinct; `show_config`
-describes saved configuration, not live bindings. Visibility alone does not
-establish admission. A successful `restart_server` request ends the exchange,
-so work ordered before it must finish first. Scheduling requires separate
-authenticated operator confirmation (`RESTART SERVER`); neither step proves restart.
-
-Shared `queue_notification` help separately names Analyst ordinary admission and
-Oversight active-check/planning-target admission. Selected grants and effect owners
-remain authoritative; enqueue is not delivery.
-
-Tool definitions render concise selected clauses beside their descriptions, from
-the same compiled capabilities used at the effect owners: for example records
-self/status.md and children/brief.md are separate alternatives, not a cross-product.
-The harness binds the card anchor; globals have none. Role text describes bundled
-parent-owned assignments without forbidding deliberate custom self-bootstrap grants.
-The child proposes a requirement change and uses its supported BLOCKED handoff;
-the parent accepts/rejects against upstream obligations and may amend the same
-inactive child. Root decisions reach Analyst/operator. Fresh activation reads the
-current accepted requirements, not a historical review or frozen own brief.
-
-Automatic bootstrap, declared record prompts and descendant context are workflow
-inputs, not hidden calls to scoped read tools. Global evidence may mention other
-cards. Direct-object grants therefore provide neither information-flow isolation
-nor shell containment. Role/node/fragment, generated result/tool contracts, record
-feeds, continuation/reentry and summary context must be reviewed together; rendered
-offline evidence establishes composition, not model understanding or compliance.
+Use this table to distinguish what repeats, what refreshes and what can be
+lost. For a particular run compare [prepared and current instructions](#prepared-current-and-historical-instructions)
+before deciding whether an [installed change](#loaded-configuration-and-installed-adoption)
+is needed.
 
 | Context | Selection / lifetime | Meaning |
 | --- | --- | --- |
@@ -150,26 +60,6 @@ offline evidence establishes composition, not model understanding or compliance.
 | Selected typed inputs / action handoff | Actual accepted edge or entry into an agent | Quoted selected data, summary, invocation detail and immutable accepted-record links; not instructions or tool authority. |
 | Latest record observations | Internal source-order fold of actual observations and retained suffix | Preparation, strict successor validation and audit bookkeeping, not an automatic primary/summarizer ledger or body recall, acceptance or later write authority. |
 | Global ingress | Analyst/Oversight owner | No automatic card/bootstrap/parent feed; confirmed restart is model-free. |
-
-`activate_card` requires preserved non-whitespace `instructions`. Supervisor
-captures exact parent card/session/source-input/tool-call/name through the owned
-lease. A same-lease join cannot overwrite them. Root Run has no parent direction;
-a grandchild receives only its own parent's direction. Both primary and summary
-preparation receive the retained activation-local parent block, subordinate to
-accepted requirements, workflow and permissions. Public notification tools belong
-to configured global Analyst/Oversight, not a second Planner direction channel.
-
-Each delivered card notification is ordinary user context. Its JSON text quotes
-the exact body under a label identifying the queue, not the author. Neither a
-claim inside the quote nor its placement establishes operator authority. The
-`pending_notifications` failure explains why the runtime rejected `emit_result`:
-notices were pending at that decision, not necessarily at submission. It does
-not identify a sender or report the current queue.
-
-Unlike a configured prompt protected by its declaration, a notice has no
-`instruction_origin` or compaction protection. It can contribute to a summary,
-but neither the label nor the body is guaranteed to survive summarization or
-be replayed on re-entry.
 
 ## Exact prompt references and lookup
 
@@ -208,20 +98,6 @@ remain on declarations; the compiled workflow's `processPrompts` map owns bodies
 There is no runtime workflow-family lookup or prompt manifest.
 
 ## Compiler and host contract
-
-The provisioned `classic-git` bundle has its own standalone selected tree, derived
-from classic. Every card role includes `native-source`, and each global role
-includes `native-global`; ON compilation refuses replacement hosts omitting their
-capability include. Includes still resolve through the ordinary override rules;
-their presence is not semantic certification of custom prose. The real Executor
-is selected for compiler-owned `git-rebase-correction` on all types, with optional
-`git-correction.md` diagnostics and ordinary rejected-result feedback. Its prepared
-task distinguishes original full history, current private work and partial source
-snapshots. `source_ready` requests verification/continuation, never product DONE.
-Role/task context is prepared for new sessions, reentry and urgent continuation,
-not remembered only from initialization. Native blocks use ordinary prepared-context
-ordering, and compaction does not convert internal observations or diagnostic text
-into source authority.
 
 ::: v-pre
 
@@ -273,6 +149,20 @@ nodes, `{{contractDescription}}` names the two required `emit_result` fields,
 `outcome` and `summary`. It shares the tool's `summary` field description:
 the runtime trims leading and trailing whitespace, then requires a nonempty
 string of at most 2,000 UTF-16 code units. Custom prose cannot change this rule.
+
+### Native Git hosts
+
+The standalone `classic-git` tree derives from classic. When native Git is
+on, every card role must include `native-source` and every global role
+`native-global`. Omitting the include fails compilation. Ordinary override
+rules still apply; presence doesn't certify what the fragment says.
+
+All types use the real Executor for `git-rebase-correction`. Its task
+distinguishes original history from private work and partial snapshots,
+including on reentry and urgent continuation. `source_ready` asks for
+verification and continuation, not product DONE. Normal rejected-result
+feedback applies. Neither optional `git-correction.md` diagnostics nor
+compacted internal observations confer source authority.
 
 ### Show-once text
 
@@ -355,8 +245,7 @@ copy them into durable context policy. History and compaction compare the actual
 stored strings, never consult environment or reconstruct authored source spelling.
 An old expanded key and a new literal key remain independent; only a later equal
 key supersedes its predecessor, while anonymous occurrences stay independent.
-See [workflow3 adoption](../runbook/state-adoption.md#workflow3-literal-protection-keys)
-before changing retained inputs. Two sites may share a file but choose different
+Two sites may share a file but choose different
 policies. Shared fragments do not set retention. Protection, observation facts and
 structural prepared evidence are independent; no feeding/retention rule changes.
 
@@ -397,31 +286,21 @@ node's continuations. Each newly armed initial, tool or corrective operation fir
 checks its captured invocation lease in the deferred raw callback, then reads
 current conversation knowledge and invokes the synchronous node-bound supplier.
 
-The selected shared Planner host (Manager in Lean) owns reusable child-brief authorship guidance:
-useful outcomes, scope and acceptance first, with human-readable current briefs
-maintained at creation, material amendment and relevant reuse preparation.
-Presentation is flexible, not a heading schema or an every-activation audit.
-Consolidation preserves applicable obligations, evidence and uncertainty while
-separating dated snapshots/history.
+### Parent direction and notifications
 
-The same Planner tool binders supply schemas and help wherever a profile or
-custom card agent selects these tools. `create_card` takes the complete assignment in
-`bootstrap_content`; its `type` enum lists the node's creation choices in order.
-With no choices the tool is absent. `edit_card` requires `card_id` and `title`;
-its help explains when a correction also changes status.
+`activate_card` requires nonblank `instructions`. Supervisor preserves the
+exact text and parent card, session, source input, tool call and tool name.
+Joining the same lease cannot change them. Primary and summary preparation
+both receive this advisory block for the activation. It cannot change the
+brief, workflow or permissions. A grandchild gets only its immediate
+parent's direction.
 
-The shared `card:planner-control` binding gives each selected tool its own
-help. `activate_card` names the eligible entries (BACKLOG, CHANGED, BLOCKED
-and STOPPED) and excludes direct activation of DONE, FAILED and CANCELLED.
-Planner `reopen_card` describes the active parent's separate, local change
-from ownerless DONE or FAILED to CHANGED. Selection of one tool does not
-imply a grant for the other. Neither description overrides the current node:
-in `classic-typed`, project `assess-completion` routes actionable work through `replan`, not
-direct dispatch. Permitted record tools accept brief amendments; activation
-direction cannot do so.
-
-Source-built help and deliberately reconciled selected hosts form the adoption
-unit: packaging does not update materialized/custom hosts or authorize live edits.
+A delivered notification instead quotes its exact body as ordinary user
+context. The label identifies the queue, not the author. Placement and
+quoted claims don't confer operator authority. No `instruction_origin` or
+compaction protection applies; a summary may lose the notice and reentry
+doesn't guarantee replay. A `pending_notifications` rejection of `emit_result`
+establishes pending context at the decision, not at submission or now.
 
 ### Same-read record supplier
 
@@ -559,6 +438,17 @@ and the [configuration guide](../guides/configuration.md) own examples and use.
 
 ## Composition, compaction and evidence
 
+| Request | What orients it | What history contributes |
+| --- | --- | --- |
+| Primary card operation | Role with generated result contract, separately bound tools, card identity, full node, any parent direction and current accepted bootstrap | Selected summary, protected instructions and uncovered conversation |
+| Summary refinement | Its own instructions, read-only card, node, direction and bootstrap blocks and protected instructions; no primary role, generated contract or tools | Inherited summary and newly covered source ranges, not primary-only substitutions |
+
+This is why the node describes the task even when the role already
+explains the method. A later primary request still gets both after
+compaction. A new node prepares its own pair.
+
+### Primary message order
+
 The projector shares row selection between primary requests and refine increments.
 `composeContextProjection` emits primary messages directly: prepared dynamic blocks first,
 any current accepted-record supplements, then one
@@ -609,6 +499,8 @@ are validated before protocol projection; covered private bytes are not summary
 prose. Images materialize descriptor-selected source-session PNGs, never today's
 workspace file. Chat, Responses and Codex map the same ordered composition; adapters
 add no context-selection or authority rule.
+
+### Summary sources and correction
 
 `appendRefineSources` adds only newly covered row content or evidence to the
 current increment. Eligible record prompts contribute ordinary source text,
@@ -692,11 +584,23 @@ client-owned; policy authority remains the configured Analyst surface. See
 
 ## Author at the effective owner
 
-Read and follow the repository's
-[saivage-prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-prompt-authoring/SKILL.md) before changing
-model-facing text. Inspect selected hosts, actual substitutions/tools, repeated
-turns, re-entry and compaction; finish with a separate whole-composition sufficiency
-and baggage review. Static projection is not delivery or quality evidence.
+Consider the [Planner example](#from-selected-files-to-an-invocation) at
+the moment it hands the project to review. Where would a change belong?
+
+- **Role:** how to judge whether a child's evidence still applies belongs
+  to the Planner across planning, recovery and completion assessment.
+- **Node:** what the Reviewer must decide now belongs to the review task.
+  That task also orients the summarizer, which doesn't get the role.
+- **Handoff:** what the Planner established belongs to this transition.
+  The Reviewer receives the summary and an immutable URL for the accepted
+  `status.md`, not its body. A citation in the summary isn't another
+  framework-selected record. Compaction can later lose the wording.
+
+For changes to model-facing text the repository's
+[prompt-authoring workflow](https://github.com/salva/saivage-v3/blob/HEAD/.opencode/skills/saivage-prompt-authoring/SKILL.md)
+requires review of the actual composition through continuation, reentry and
+compaction, including a separate final check for sufficiency and unnecessary
+text. A rendered example doesn't establish model understanding.
 
 | Instruction responsibility | Effective owner |
 | --- | --- |
@@ -707,12 +611,14 @@ and baggage review. Static projection is not delivery or quality evidence.
 | Current selected record data | Supplier/record-context host; not indispensable init-only procedure. |
 | Parameter/output mechanics | Generated tool/result contract. |
 
-In bundled `classic-typed`, the role and node each supply their part on every
-primary request for that node, including after compaction. Edge, recovery and
-correction messages are compactable occurrences. They can recur in uncovered
-history, but the prepared procedure does not depend on recalling them verbatim.
-When a decision depends on missing evidence, the roles call for consulting the
-source through permitted tools or identifying the unresolved gap.
+For decisions about the example, see [review readiness](#when-the-planner-requests-review),
+[child reuse](#reuse-an-assignment), [correction](#correct-the-assignment-or-the-direction),
+[recovery](#recover-without-replaying), [sequencing](#sequence-unfinished-work)
+and [Oversight](#what-oversight-can-add). For different graphs compare
+[typed handoffs](#typed-handoffs), [Lean](#lean-context-selection) and
+[newloop2](#newloop2-task-and-composition-ownership).
+
+### Rejected submissions
 
 In `classic-typed`, a correction addresses the rejected submission without
 restarting valid work. The diagnostics do not limit reassessment: new evidence
@@ -723,21 +629,11 @@ even if the refreshed navigation cue looks identical. Each role resubmits with
 Custom or materialized hosts may differ and need deliberate reconciliation of the
 selected role and correction host; source edits do not update installed hosts.
 
-The primary card invocation has a prepared role including the generated result
-contract, with tools bound separately. The prepared blocks are card identity,
-full current node, optional advisory parent direction, then current accepted
-bootstrap. The role and task persist through continuations and primary re-entry
-after compaction. A new node entry prepares its own role, task and contract.
-Structural activation markers are not replayed as ordinary context.
+### Typed handoffs
 
-The summarizer uses its own instructions. Its read-only orientation includes
-those card, node, optional direction and bootstrap blocks plus retained protected
-instructions, not the primary role, generated contract or bound tools. This orientation is
-separate from the inherited summary and historical source ranges being summarized.
-The node itself therefore describes the task, products, evidence and outcome
-distinctions; the primary role supplies reusable method.
-Conditional record-prompt feeds may be suppressed when the observation is unchanged;
-the accepted bootstrap block is still supplied freshly at each logical operation.
+An accepted edge need not have an authored prompt. The distinction matters
+when tracing [test verification](#test-verification), [architecture review](#architecture-review)
+or [research reporting](#research-reporting).
 
 In `classic-typed`, `paad-typed`, `newloop` and `newloop2`, the code
 `green / still_red → green` retry and research `explore / evidence_ready → assess`
@@ -745,7 +641,11 @@ handoff have no authored edge prompt. Both still receive the JSON handoff.
 For example, a retry summary can cite an earlier review even when the URL
 array selects only `status.md`. The prepared `code-green` or `research-assess`
 node supplies the destination task. In `classic-typed` the Executor role
-supplies the reusable method. For test
+supplies the reusable method.
+
+#### Test verification
+
+For test
 `diagnose / coverage_ready`, `add-coverage / coverage_passing` and
 `repair / tests_passing` transitions to `verify`, the retained `test-to-verify`
 edge carries focused test evidence, not independent approval. In `classic-typed`
@@ -754,24 +654,6 @@ that the pass still applies. `test-diagnose` can use reviewed results for
 unchanged behavior, tests, fixtures, oracle and criteria even on a new candidate.
 It explains the coverage and remaining work in `status.md`. `test-add-coverage`
 and `test-repair` still require focused execution.
-
-In bundled `classic-typed`, `architecture-notifications-to-draft` explains one
-event: pending recipient context withheld completion after system approval.
-`architecture-draft` also runs on initial entry, re-entry and revision, so the
-task does not assume that event occurred. The Executor reconciles delivered
-context and findings in `status.md`, retaining relevant established citations.
-Even when nothing changes, readiness starts another component review, not a
-shortcut back to system approval.
-
-Component approval goes to the Reviewer at `system-review`. The handoff can
-be compacted, but the clean `review.md` draft still has accepted backing.
-`architecture-system-review` distinguishes the preceding summary, when
-available, from the accepted component assessment. The new system assessment
-cites that exact version and explains the component verdict and qualifications.
-A return from `system-review` selects the system version, so the Executor can follow the
-citation even if the system summary omits it. An accepted version supplies
-record content, not a transcript. Neither task calls for reconstructing lost
-submissions or guessing a version number.
 
 The default `classic-typed` node `test-verify` defines the input for acceptance:
 the complete, stable combined candidate on the designated base under the accepted
@@ -790,26 +672,44 @@ and provenance, actual results, reuse and limits. A missing disposable log
 alone does not require a rerun; a pointer cannot replace required primary
 evidence. The other typed profiles retain their same-card guidance.
 
-These are source/package selections, not an update to installed or custom hosts.
-Existing authored edge occurrences remain historical; removing a future occurrence
-does not rewrite history or change retention. The primary and summary compositions
-above remain distinct: summary orientation includes the current node but not the
-primary role.
+#### Architecture review
 
-The shared Planner interprets separately supplied `cardType`: project strategy
-through complete evidenced acceptance versus goal-local decomposition/repair.
-There is one role artifact, not a project/goal role classifier. Executor owns
-scoped work, useful verification/current status; Reviewer owns independent
-inspection and review records; Analyst resolves requests within permitted controls;
-Oversight performs bounded diagnosis/advice or successful no-action. Neutral
-project-guidance fragments are not role implementation or global enforcement.
+In `classic-typed`, component approval leads to `system-review`. Even if
+compaction loses the handoff summary, the clean `review.md` draft still
+has accepted backing. The system assessment cites that exact component
+version and explains its verdict and limits. On a return, the Executor can
+follow the citation in the selected system version. Neither record is a
+transcript or a reason to guess a version number.
 
-The `classic-typed` Analyst, Executor and Reviewer hosts include conditional
-MCP guidance even when no MCP tools are bound. Selected tool help covers
-operation mechanics. Discovery, calls and server control are separate grants:
-call access alone cannot supply missing discovery. The roles distinguish stale
-identities that prevent dispatch from failures with possible effects, and warn
-against automatic replay. Neither this guidance nor a tool name grants access.
+`architecture-notifications-to-draft` explains a single event: pending
+context prevented completion after system approval. `architecture-draft`
+also applies to initial entry, reentry and revision, so it doesn't assume
+that event. The Executor reconciles delivered context and findings in
+`status.md`, keeping relevant citations. Even with no changes, readiness
+starts another component review before system review.
+
+#### Research reporting
+
+In `classic-typed`, the transition from `assess` to `report` records what
+the evidence then supported: `supported`, `refuted` or `bounded_inconclusive`.
+`research-report` asks for the current answer. Entry alone doesn't require
+more investigation. Material doubts do. If verified new evidence changes
+the answer, the report cites both the versioned assessment evidence and the
+new evidence, explains the change and identifies what still holds.
+`status.md` distinguishes the conclusions and points to the report and final
+evidence. An assertion alone doesn't overturn a finding.
+
+The same Executor handles both nodes; self-correction isn't independent
+reassessment. There is no research review node. Required independent judgment
+remains binding, but `done` on a bounded report doesn't depend on unrelated
+downstream acceptance or grant it. Classic research uses one `execute` node.
+
+### Which evidence can carry forward?
+
+Suppose the Planner's handoff cites a passing check on yesterday's candidate.
+The relevant question is which inputs the check exercised. An unchanged
+fixture can still support one claim while a change in its caller invalidates
+another. The Reviewer needs to judge the combination, not the age of the log.
 
 In `classic-typed`, the three shared card roles rely on ordinary OS and tool
 contracts from first use. A binding requirement, concrete trust boundary or
@@ -832,6 +732,8 @@ judges the combined delivery against every assigned criterion, including
 broader or exhaustive requirements. Reusing evidence does not confer approval:
 neither Executor findings, author checks, child DONE nor an old verdict
 supplies a required first or fresh Reviewer decision.
+
+#### Project and goal responsibilities
 
 Each profile combining planning and dispatch prepares its own `agents/_shared/planner.md` for both
 project and goal nodes. The project Planner decides ordinary whole-project technical and
@@ -859,6 +761,8 @@ and coordinates through immediate children. The Executor verifies the assigned
 work. The Analyst can diagnose and make supported, already-authorized corrections,
 not take over delivery or patch the harness.
 
+#### Missing results
+
 With or without a notice, a missing project result proves neither success nor
 absence of effects. Applicable evidence may suffice; permitted inspection can
 include the affected target. Neither a commit, phase entry, process settlement
@@ -877,12 +781,7 @@ work. Saivage durable publication uncertainty remains fatal before any
 follow-up in the affected owner/process, including reporting, inspection,
 cleanup and lock or admission release.
 
-For a provider refusal, a brief check rules out pursuing evidently disallowed
-work. Otherwise the Planner retries the card to resume work and, if refused
-again, cancels it and recreates the work from scratch under a new card.
-These instructions do not expand grants, weaken acceptance,
-or authorize service or deployment actions. Existing primary and summary retention
-mechanics above are unchanged. Installed adoption remains separate.
+### When the Planner requests review
 
 In bundled `classic-typed`, the Planner assesses a child's returned result
 against that child's assignment. Applicable evidence, including independent
@@ -945,6 +844,8 @@ Reviewer. Executor verification, validation or assessment, author checks, and
 child DONE can support delivery claims but do not supply first independent
 acceptance. For a completed architecture child, the separately exported system
 review is verdict evidence; the promoted `draft` result is not.
+
+### Routing findings back to the owner
 
 Typed nodes retain reproduction before repair, verify-owned acceptance, informed
 retry/exhaustion, research classification/exhaustive outstanding scope, data
@@ -1022,16 +923,19 @@ instruction policies, not runtime gates, new outcomes or measured model improvem
 
 ### Convergence within existing role decisions
 
-Shipped guidance aims at useful coherent requirement-satisfying delivery, not
-activity volume, tiny diffs or forced success. Planner delegates bounded outcomes
-with meaningful acceptance and necessary inputs, retaining remaining scope
-and integration at the responsible parent in existing records. Child Done is not
-parent Done; a milestone inside an unchanged larger child brief is not child
-completion. A narrower child acceptance boundary requires its actual requirement
-owner to adopt a changed accepted brief through supported operations, preserving
-the full parent remainder; proposed narrowing or activation direction cannot edit
-requirements. Typed independent-correction and owner-reassignment
-handbacks retain their node-owned conditions.
+**Submission isn't acceptance.** `emit_result` submits an outcome and
+summary under the current node's generated contract. Writing `status.md`
+or announcing readiness doesn't submit anything. The runtime checks the
+result and required records. Even an accepted `admit_review` means the
+Reviewer now has a decision to make, not that the project passed review.
+
+The following distinctions describe shipped guidance, not new runtime
+gates. A child can finish a bounded assignment while its parent still owes
+integration. A milestone inside an unchanged, larger child brief doesn't
+finish that child. Narrowing the assignment requires an accepted amendment
+by its requirement owner; the parent keeps the remaining obligations.
+
+#### Reuse an assignment
 
 Before creating work, the Planner accounts for all immediate children from
 current evidence, reading missing detail as needed rather than repeatedly
@@ -1049,6 +953,8 @@ is distinct if it would still be needed after correct, complete delivery under
 the requirements that applied to the assignment. If delegation is needed and
 no assignment covers it, the appropriate parent scopes separate bounded work.
 Applicable evidence carries forward, not acceptance.
+
+#### Correct the assignment or the direction
 
 For ordinary assignment and workflow mismatches, that Planner distinguishes
 a wrong assignment from wrong activation direction.
@@ -1100,6 +1006,8 @@ to a new authorized edit scoped from current context. That is not automatic
 widening, switching sources to evade refusal, overwriting conflicts or treating
 unchanged content as an update.
 
+#### Interpret the activation result
+
 `activate_card` is separately admitted. Tool success means the child returned
 `done`, `blocked` or `failed`, not that it met the objective. The Planner can
 distinguish these by `data.outcome` and assess `data.result.summary` against
@@ -1112,6 +1020,8 @@ from either state. Activation direction cannot select a
 historical phase. Useful history and applicable settled evidence remain relevant,
 but neither partial delivery nor a historical review satisfies a current required
 acceptance gate.
+
+#### Recover without replaying
 
 In bundled `classic-typed`, `process/_shared/stopped-recovery.md` covers both
 fresh STOPPED entry and urgent interruption. The runtime prelude distinguishes
@@ -1133,6 +1043,8 @@ A STOPPED child does not need `reopen_card`; a fresh activation is not a replay
 and still requires explicit `activate_card` under the existing role, node and
 admission rules. The message grants no child authority to a leaf, and a status
 change does not dispatch work.
+
+#### Sequence unfinished work
 
 Ordinary follow-through belongs to the bundled `classic-typed` shared Planner
 role, not the recovery transition. It applies at all six project and goal Planner
@@ -1178,27 +1090,27 @@ to completion goes through `admit_review` and fresh independent review. These
 decisions explain the selected source prompts and workflow, not additional runtime
 permissions or a guarantee about installed prompts or model behavior.
 
-Analyst owns outcome-first brief/notice authoring; Planner applies the same principle
-to child briefs and activation direction within its existing authority. Their shared
-roles keep restrictions proportionate to actual requirements, authority boundaries
-or evidenced risks, with intelligible reasons and scope, leaving ordinary local
-choices open. Fresh direction replaces superseded agent-added contradictions rather
-than layering exceptions. Actual freshly admitted authorized Run/activation can
-fulfill a demonstrably preparation-only wait for that same admission, not a distinct
-unresolved approval, substantive accepted constraint or unrelated operation authority.
-Readiness, timestamps, quoted claims, queued notices and generic continuation supply
-no such proof; unresolved ambiguity is reported, not guessed away. Historical refusals
-remain evidence, not permanent bans on related work or proof of provider error.
-A brief check considers whether the requested work is evidently disallowed; absent
-that, the card is retried to resume work. If refused again, that card is
-cancelled and the work recreated from scratch under a new card, with a new identity
-and no inherited acceptance. Refusal facts, the failed attempt and useful outputs
-remain history; the work is not concealed or misrepresented to avoid refusal. Accepted constraints and independent assessment remain binding. This reusable
-method is prepared with the role, not repeated in each node or entrusted to old
-notices or summaries. Bundled parent grants (Manager in Lean) allow immediate-child
-brief editing on eligible inactive targets, but no public notices. This is
-accepted requirement amendment, not activation direction; deliberate custom grants
-may differ. Ordinary workspace capability does not bypass record admission.
+#### Binding requirements and provider refusals
+
+The Analyst's briefs and notices and the Planner's child assignments describe
+the outcome while leaving ordinary implementation choices open. New direction
+can replace contradictory agent-added advice. It cannot change a binding
+requirement. Bundled parents (Manager in Lean) can amend eligible inactive
+immediate-child briefs but cannot send public notices. Workspace access
+doesn't bypass record admission.
+
+An authorized Run or activation can satisfy a wait **for that admission
+alone**. It doesn't settle a separate approval or override an accepted
+constraint. Readiness, timestamps, quoted claims, queued notices and generic
+continuation don't prove authorization. Ambiguity stays explicit.
+
+A historical provider refusal proves neither a permanent ban nor provider
+error. The Planner guidance rules out pursuing evidently disallowed work.
+Otherwise it calls for a retry to resume the card and, on repeated refusal,
+cancellation and recreation from scratch with a new identity. The failed
+attempt, refusal and useful outputs remain history. There is no inherited
+acceptance, concealment or misrepresentation to avoid refusal. The original
+constraints and independent assessment still apply.
 
 The shared Planner host in the default `classic-typed` profile ties added checks,
 proofs and approvals in child briefs and activation directions to actual
@@ -1212,36 +1124,15 @@ required evidence or independent acceptance, or turn a failed check into a pass.
 This is guidance in that profile's Planner host, not Analyst guidance, a
 cross-profile rule or runtime enforcement.
 
-Prepared Planner, Executor and Reviewer roles connect completion of the current
-node's work and required records to an explicit `emit_result` call with a supported
-outcome and concise summary. Successful edits and readiness prose are not handoff
-or acceptance. Further work resolves substantive obligations, new evidence or actual
-refusals, rather than rephrasing readiness. Intermediate handoffs do not wait for
-downstream parent/product acceptance unless the current brief or gates require it;
-terminal completion still needs its actual complete-scope evidence and review.
-Research, design and justified no-change need evidence, not manufactured edits.
-Incompleteness alone is not conclusive failure. Old correction/status prose does not
-select fresh work, but still-applicable requirements, failures and effect/resource
-facts remain consequential. Correction fixes actual result/record violations from
-the supplied diagnostics and remaining-attempt contract; a valid envelope proves
-neither fulfillment nor impossibility. Native correction applies this method to
-its authorized source task and `source_ready` verification, not product status or
-subtree completion; checkpoint and optional diagnostics do not supply approval.
+#### What Oversight can add
 
-Reviewer independently assesses the requested combined outcome/current input against
-every assigned criterion, retaining applicable unchanged evidence rather than
-automatically restarting broad checks at every edit. Historical verdicts and isolated
-green pieces are not fresh acceptance. During bounded checks, Oversight uses the
-current owner's objective and accepted plan or requirements when available, rather
-than treating proposals or commentary as accepted direction. It compares inspected
-earlier and current evidence for movement toward integrated delivery, a bounded
-remainder and a meaningful completion or handoff boundary. Patches and passing checks
-are progress, but do not alone establish a reduced remainder. Necessary repair,
-correctness or release gates, research and real refusals or dependencies are distinct
-from optional expansion displacing the milestone; accepted requirements and enforced admission limits
-remain binding; refusal recovery follows the check, retry, then cancel-and-recreate
-policy and does not permit evidently disallowed work. Missing, partial, stale or conflicting evidence is qualified, not
-replaced by an invented baseline.
+Would another passing check help the Planner decide what remains? Oversight
+compares earlier and current evidence against the owner's objective and any
+accepted plan or requirements, not proposals. A patch or pass can show effort
+without reducing the remaining work. Necessary repairs, release checks,
+research and real dependencies or refusals differ from optional expansion.
+When the earlier evidence is missing, partial, stale or contradictory, the
+comparison has limits.
 
 In the bundled default `classic-typed` prompt, ordinary inspection of available
 briefs, plans, handoffs or progress can also reveal agent-added steps that cost
@@ -1269,8 +1160,8 @@ responsible nonterminal `planning_target: true` card; strategic or cross-scope
 advice goes only to the root when eligible. The Planner retains the
 decision. Oversight records unavailable recipients and needed owner choices in
 its inspectable conversation, without promising an alert. Healthy research,
-truthful red cycles and deep
-review remain legitimate; an unchanged remainder alone does not require advice.
+truthful red cycles and deep review remain legitimate; an unchanged remainder
+alone does not require advice.
 A check with nothing useful to add succeeds without action, and lack of observed
 handling does not make an equivalent notice worth repeating. Normal advice does not
 interrupt descendants, and urgency has its own test. Advice gains no strategy,
@@ -1311,40 +1202,6 @@ since an earlier handoff. It cites the immutable verdicts the decision relies
 on. The `emit_result` summary gives the outcome, decisive evidence and material
 qualifications, not a second copy of the record. An edit is not a submission.
 
-In the bundled default `classic-typed` Planner and Executor roles, a child
-handback separates findings, which can go in permitted record text, from primary
-bytes the parent still needs. Current `status.md` can carry the exact established
-locator and purpose of a still-needed card-work file, but the record does not
-contain those bytes. The Executor's handback identifies the original
-`cardwork:///` address or an established read-only `work:///` evidence address.
-When the Planner's decision depends on primary bytes, the guidance has it check
-the bytes at that address through its own selected workspace read grant and normal
-path admission. The address itself establishes neither access nor usable bytes.
-When required bytes, an authorized destination or a recipient read route is
-missing, the handback records the gap and its consequence without crediting
-delivery, and routes it through the responsible owner or an existing node
-outcome. Missing optional scratch does not by itself block or reopen settled work.
-
-The bundled tool descriptions explain admission independently of the role
-handback. `workspace-provider.ts` explains in each of `read`, `glob` and `grep`
-that named callers with workspace access, including globals, can use `tmp:///`
-for admitted text reads and searches. The returned tmp display path cannot
-replace the original URL for continuation. `cardwork:///` requires a card
-binding. Card-bound `write` help distinguishes own
-first use, peer writes below existing work roots, and writes below existing
-named checkouts. The `edit` help requires existing content. Only card-bound
-image inspection admits `tmp:///`, subject to its checks; neither scope admits
-`cardwork:///` images. Global `write`, `edit` and `webfetch` saves cannot
-target either scheme. `web-tools.ts`
-describes the two selected grants and the initial and fresh destination
-admissions required for Webfetch saves. The separate `resolve_workspace_url`
-binder carries its own help about accepted URLs, complete native results, refusal
-and literal shell quoting; no shared role prompt adds that authority. It is
-offered only where the card agent selects its workspace grant, as bundled for
-Planner, Executor and Reviewer in `classic-typed` and all five card agents in `lean`. This is bundled
-source guidance, not a change to the runtime node gates or evidence that an
-installed or customized prompt has changed.
-
 ### Illustrative status consolidation
 
 **Illustrative scenario, not executed evidence or required wording:** brief requires
@@ -1366,6 +1223,88 @@ fails ([failed check](reports/export-X-failed.txt)). Fix retry handling and veri
 the required round-trip on X before independent review. The task-owned worker
 remains allocated for that investigation; no release is confirmed.
 ```
+
+## What comes from tool definitions?
+
+Each primary request includes the selected tools separately from history.
+Each definition supplies its own description, parameter help and applicable
+grants. A card agent's `self`/`status.md` and `children`/`brief.md` clauses
+are alternatives, not permission to write its own brief. Globals have no
+card anchor. A deliberate custom self-bootstrap grant can change the example.
+
+Automatic bootstrap, record prompts and descendant context are workflow
+inputs, not hidden scoped reads. Global evidence may mention other cards.
+Grants don't provide information-flow isolation or shell containment.
+
+### Analyst navigation and control
+
+For model-backed submissions, `AnalystSession` prepares `analyst.project_tree`
+then `analyst.workspace_focus`. The default role prioritizes explicit targets
+and uses the newest focus to interpret “here”. A missing card in the bounded
+tree can call for `get_card`; filtered matches use `list_cards`, branches
+use `get_tree`. These are alternatives, not a sequence. Genuine ambiguity
+calls for one question without a tool call.
+
+The current definitions show available capabilities. `show_config` reports
+saved settings; an absent grant differs from an operation filtered out of
+the running interface. For unknown names the session reports only that
+the tool isn't registered there. The default role uses the definitions to
+describe capability classes or suggest the closest registered tools for
+an unsupported action. Visibility doesn't guarantee admission.
+
+The prepared Analyst role covers ordinary action, Run versus Resume and
+uncertainty. For unusual recovery, interruption or ambiguous failure with
+missing guidance it points to `skill({})` and, if listed, the
+[recovery procedure](../runbook/analyst-recovery.md). The optional
+`analyst-runtime-recovery` skill needs [manual installation](../guides/configuration.md#optional-analyst-recovery-skill).
+Ordinary work needs no discovery. List and read use fresh inputs; loaded
+content is ordinary tool output, neither protected nor automatically reloaded.
+
+- `read_agent_session` supplies Analyst and Oversight with diagnostic navigation,
+  visible-entry inspection, coverage limits and lossless hex-slice decoding.
+- `queue_notification` distinguishes ordinary Analyst admission from Oversight's
+  active check and planning target. Enqueue isn't delivery or a Planner channel.
+- A successful `restart_server` request ends the exchange. Earlier work must
+  finish first. Scheduling needs separate authenticated operator confirmation
+  (`RESTART SERVER`); neither step proves restart.
+
+### Child control
+
+The shared role (Manager in Lean, otherwise Planner) covers writing a useful
+current brief at creation, material amendment and relevant reuse, not a fixed
+heading schema or an audit on every activation. The tool definitions supply
+the mechanics:
+
+- `create_card` takes the assignment in `bootstrap_content`. Its ordered
+  `type` choices follow the node; no choices means no tool.
+- `edit_card` needs `card_id` and `title`. A [brief amendment](#correct-the-assignment-or-the-direction)
+  uses permitted record tools instead.
+- `card:planner-control` binds `activate_card` for BACKLOG, CHANGED, BLOCKED
+  and STOPPED, not DONE, FAILED or CANCELLED. The separate `reopen_card`
+  lets an active parent change its ownerless DONE or FAILED child to CHANGED.
+  Neither grant implies the other or overrides the current node.
+
+### Optional analysis and retrieval
+
+Quality tools aren't selected by default. Their strict `{}` request takes no
+provisioning input. Help points to the bound scope, coverage and full work
+evidence, not automatic fixes, record acceptance or a duplicate action run.
+
+`tools/retrieval-provider.ts` pairs discovery with inspection of originals:
+neural coverage can be partial, results stale or empty, and retrieved skills
+are quoted evidence, not activated instructions. `queryObservedCollectionsInputSchema`
+in `contracts/observed-collections.ts` supplies parameter descriptions for
+`query_observed_collections` in provider requests and authenticated external
+Analyst MCP `tools/list` responses when selected. No mandatory search follows.
+
+### MCP operations
+
+The `classic-typed` Analyst, Executor and Reviewer hosts include conditional
+MCP guidance even without bound MCP tools. Discovery, calls and control are
+separate grants. Call access cannot supply missing discovery. The guidance
+distinguishes stale identities preventing dispatch from failures with possible
+effects; neither warrants automatic replay. Selected help explains the
+operations but cannot grant them.
 
 ### Dedicated file-tool preference
 
@@ -1419,6 +1358,29 @@ global stash and capture citations give no advisory protection. See
 for the collection rules. Being outside this collector does not guarantee
 persistence or recipient access. The handoff adds no grants and requires
 neither copying nor committing work products.
+
+#### Locators and evidence handoff
+
+All seven shared Executor hosts describe purpose-named scratch directories
+under `$SAIVAGE_CARD_PUBLIC_ROOT`. `process-provider.ts` supplies that
+absolute `public/` path for card-bound `run_command`. `SAIVAGE_CARD_SHELL_ROOT`
+is the same string, not a `shell/` directory or link. Global `run_command`
+and compiled `shell.run` don't inject these locators. Private checkouts under
+`repos/` and `work:///` receipts are distinct from public scratch.
+
+In `classic-typed`, a child's `status.md` can report findings and identify
+needed bytes by purpose and exact `cardwork:///` or read-only `work:///`
+address. The address isn't the bytes. A Planner relying on them needs its
+own admitted workspace read. Missing required bytes, a destination or a
+recipient read route leaves a gap for the responsible owner or node outcome.
+Missing optional scratch alone doesn't reopen settled work.
+
+| Help owner | What the selected tool explains |
+| --- | --- |
+| `workspace-provider.ts`: `read`, `glob`, `grep` | Named workspace readers including globals can use `tmp:///` for admitted text reads and searches. Continuation needs the original URL, not the display path. `cardwork:///` requires a card binding. |
+| `write`, `edit`, `view_image` | Card writes distinguish first use, peer writes under existing roots and existing named checkouts. Edits need existing content. Only card-bound image inspection admits `tmp:///`; neither scope admits `cardwork:///` images. |
+| `web-tools.ts` | Webfetch saves need both destination and write grants and initial and fresh checks. Global saves, writes and edits cannot target either scheme. |
+| `resolve_workspace_url` | Accepted URLs, complete native results, refusals and literal shell quoting. Requires its own workspace grant; shipped for Planner, Executor and Reviewer in `classic-typed` and all five Lean card agents. |
 
 ## Lean context selection
 
@@ -1570,67 +1532,33 @@ Existing-config init preserves all three.
 
 ### Project objective assessment
 
-The classic/classic-typed/paad-typed/classic-git/newloop family selects `assess-completion` and project plan/recover hosts
-(classic `plan/recover`, typed `specialized-plan/specialized-recover`). Assessment
-is current-node context through turns/summary, not an init reminder. It reconciles
-accepted brief, current status/children, applicable review/evidence and delivered
-owner context, writes current status and submits replan, necessary review,
-legitimate completion or honest blocker/failure without child dispatch or delivery.
-In `classic-typed`, assessment reads actual applicable accepted records and
-substantive sources as needed and credits settled constituent acceptance on
-unchanged inputs without reopening it solely for a missing disposable log.
-Descendant DONE is a pointer, not a verdict. Changed inputs call for reassessing
-affected evidence; missing deliverables, unresolved findings and uncovered
-objectives remain gaps. A known descendant
-state that precludes closure is a gap in `status.md`: assessment returns
-actionable work via `replan` or reports the precise blocker if no admissible
-path remains. It neither dispatches children nor seeks review to resolve that gap.
-If the objective appears fulfilled and the subtree appears eligible, assessment
-admits fresh review when reviewed closure is required but no applicable
-current-activation approval is promotable. An earlier review of the unchanged
-objective can still support its merits, and the need for fresh approval alone
-does not reopen settled constituents. Project plan and recover can still go
-directly to `admit_review` under the whole-card conditions; assessment is not a
-prerequisite. Neither node can finish the project.
+Return to the [Planner handoff](#author-at-the-effective-owner). An approved
+project review leads to `assess-completion` in `classic`, `classic-git`,
+`classic-typed`, `paad-typed` and `newloop`. Their project planning and
+recovery hosts (`plan` and `recover`, or `specialized-plan` and
+`specialized-recover` on typed graphs) can request review directly. Neither
+node can finish the project. Only assessment can.
 
-The default assessment distinguishes two ways to finish a fulfilled objective
-with an eligible subtree. `complete_direct` promotes the Planner's assessment
-when current evidence covers the entire finite objective and no finding,
-continuing obligation or required independent judgment remains. `complete_reviewed`
-promotes the latest accepted project `review` result in this activation. The
-prompt calls for that result to be `approved` and still applicable, with all
-obligations resolved. Both paths export the assessment's accepted `status.md`;
-on reviewed closure it cites the immutable review URL. An earlier approval
-cannot replace a superseding revision verdict. If continuing scope requires an
-owner choice and no admissible progress remains, `blocked` identifies that
-decision and what was accomplished.
+In `classic-typed`, the Planner compares the accepted brief with delivered
+owner context, current status, children and applicable evidence. A descendant's
+DONE points to work worth checking; it isn't a verdict on the project.
+The handoff can lose detail during compaction, so immutable links help locate
+needed records. Missing disposable logs alone don't reopen settled work on
+unchanged inputs. Changed inputs call for reassessment of affected evidence.
 
-Reconciled continuing work calls for `replan`, not implementation or further
-readiness polishing inside assessment; no additional review is needed merely to
-return remaining work to planning.
+| What the assessment establishes | Decision |
+| --- | --- |
+| A deliverable, finding, objective or known descendant state still needs work | Record the gap in `status.md` and return actionable work via `replan`. Assessment doesn't dispatch children or need a review to replan. |
+| The whole objective appears met and the subtree eligible, but required approval is missing or no longer applicable | `admit_review`. Prior evidence can still support its merits without supplying a new verdict. |
+| Current evidence covers the finite objective and no finding, continuing obligation or required independent judgment remains | `complete_direct` promotes the Planner's assessment. |
+| All obligations are resolved and the latest accepted project review in this activation is still applicable and approved | `complete_reviewed` promotes that review. An earlier approval can't replace a superseding revision verdict. |
+| An external choice prevents all further admissible progress | `blocked` identifies the decision and what was accomplished. Conclusive failure instead uses `failed`. |
 
-In `classic-typed` research, `explore` submits evidence to `assess`. Each
-`assess` → `report` edge describes the finding at the time: `supported`,
-`refuted` or `bounded_inconclusive`. The prepared `research-report` prompt
-owns the current answer within the accepted brief. Entry alone calls for no
-new investigation. The Executor investigates material doubt and corrects the
-report when newly available verified evidence changes the answer, not on an
-assertion alone. The report cites the earlier versioned evidence and the new
-evidence, explaining why the inference changed and what still holds. The
-node exports `status.md`, which distinguishes the accepted assessment from
-the current conclusion and points to the report and final evidence.
-
-The same Executor handles both nodes. Its correction is not independent
-reassessment, and there is no research review node. Independent judgment
-required for the report remains binding; `done` completes only the bounded
-deliverable, without waiting for or granting downstream acceptance. Classic
-research uses a single `execute` node.
-
-Accepted-edge context carries actual Reviewer evidence/immutable links; compaction
-may summarize it, so links do not substitute for needed body reads. STOPPED prepares
-recover from current facts; historical review is not a new activation verdict.
-Goal notification hosts remain selected in the closure. Adopting removal of the old
-project node independently follows [participating identity rules](../runbook/state-adoption.md#participating-identity-changes).
+Both completion paths require an eligible subtree and export the assessment's
+accepted `status.md`. Reviewed closure cites the immutable review URL.
+STOPPED enters recovery from current facts, not a saved verdict. The goal's
+notification route is separate. For installations retaining an older project
+node, see [participating identity changes](../runbook/state-adoption.md#participating-identity-changes).
 
 ### Project-specific guidance hooks
 
