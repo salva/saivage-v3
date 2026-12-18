@@ -695,56 +695,76 @@ and `configured-pending-notifications`, `AgentExecutor.routeContext` takes the
 agent handoff's URL array directly from the staged result, not from citations
 in the summary or a fresh read of record heads.
 
-At entry and stale refresh, `AgentExecutor.captureReviewerPair` first builds
-the private snapshot from one call-local root-inclusive subtree projection,
-preserving each card's selected ordinary entry UUID/version and current head
-UUID/revision, plus configured descendant record observations and deduplicated
-required bootstraps (accepted entry/version or observed absence for optional
-records, and current record head UUID/revision). It then selects the message:
-`reviewerContext` formats the detailed inventory, while `on_demand` bypasses
-that formatter and supplies a fixed navigation cue. Only the message enters
-conversation history; cue equality says nothing about snapshot equality.
-The snapshot's reviewed-card bootstrap tuple contains the actual card ID, configured
-bootstrap name and accepted immutable UUID/version only. It is captured before
-review work and retained unchanged with the accepted result; self output/head churn
-and unaccepted self drafts are not new accepted assignments.
-Current review acceptance independently rereads and compares exact observations.
-A later terminal `latest_node` promotion uses the original review node's inputs:
-ordered card IDs/ordinary references and all exact record tuples must still match.
-The reviewed-card accepted bootstrap tuple must match too, including equal-text
-reacceptances with new immutable identities.
-Mailbox-only card selector publications do not invalidate that accepted review;
-ordinary card or included descendant record changes do. Native promotion checks after awaited writer
-settlement before source selection/verification, then again before final effects.
-A mismatch remains an ordinary violation at assessment, allowing fresh review or
-replanning, not automatic replay. A stale current review discards written drafts,
-reprepares clean requirements and corrects the same node under original entry
-baselines. The failed settlement, selected notifications, refreshed message and
-correction append together. Only `afterAppend` removes those notifications and
-installs the fresh pair. This is not an atomic filesystem snapshot or
-remembered admission. The one joint 16-rearm budget covers malformed/plaintext
-results, pending notifications, stale context, record and other corrective causes.
-It is local to a node task. Following ordinary failed-child settlement, the
-active owning Planner can reopen that same ownerless immediate child and activate
-it under separate admissions. The new activation starts at the configured entry
-with a fresh node-task allowance; it does not resume the former task. The default
-`classic-typed`
-[Planner guidance](prompts.md#convergence-within-existing-role-decisions) explains
-what makes the assignment actionable and how still-active ancestors can continue
-their own independent obligations. Neither part of that guidance applies to
-safety- or provider-refused work. It adds no lifecycle gate or authority over other
-owners' work. Ordinary current-record and result requirements still apply.
+#### Why review freshness is checked twice
 
-Acceptance checks records/descendants/freshness/promotion before terminal claim,
-including a synchronous check of the actual required/written bootstrap close intent
-when promoting a prior freshness review. A pending own-assignment acceptance refuses
-before effects and preserves its draft for a configured nonterminal acceptance and
-fresh review. Other drafts, grants and current/direct outcomes are unchanged. This
-does not stamp all operation inputs or add a mutation registry. Acceptance
-then closes required records in declaration order and other activation-written
+A review can be current when accepted and obsolete when another node tries
+to finish the card with it. `NodeExecution.acceptCandidate` checks current
+review inputs whenever an agent node has `descendant_context`. The original
+node's `require_unchanged_until_accept` flag controls the later promotion
+checks, not that first comparison. A mailbox-only
+card head change during review makes it stale. The same change after acceptance
+doesn't invalidate promotion. Reaccepting even identical assignment text
+changes the accepted identity and fails either comparison.
+
+At entry and stale refresh, `AgentExecutor.captureReviewerPair` builds a
+private snapshot from one call-local subtree projection:
+
+- In order, starting with the reviewed card: card ID, immutable ordinary entry
+  UUID/version and current card head UUID/revision.
+- For each descendant, the review node's configured records plus that
+  descendant's required bootstrap, deduplicated by name: card ID, filename,
+  accepted UUID/version and record head UUID/revision. Missing optional
+  acceptance is recorded as null, distinct from a missing head whose stamp
+  is also null. A required bootstrap must have an acceptance.
+- For the reviewed card itself: card ID, configured bootstrap filename and
+  accepted UUID/version only. Neither an unaccepted draft nor writing the
+  review or status changes that assignment.
+
+Only the accompanying message enters conversation history. `reviewerContext`
+formats an inventory; `on_demand` substitutes a fixed navigation cue. Identical
+cues can accompany different snapshots. Capture is neither an atomic filesystem
+snapshot nor authorization for a later operation.
+
+**Can this review finish?** `AgentExecutor` captures a pair even when
+`require_unchanged_until_accept: false`. For every captured pair,
+`reviewerStaleReason` rereads and compares the whole snapshot, including
+card head stamps. On stale correction with a re-arm
+available, the executor discards written drafts, prepares clean requirements
+under the original entry baselines and captures a fresh pair. The failed
+settlement, selected notifications, refreshed message and correction append
+together. Only `afterAppend` removes those notifications and installs the pair.
+The same task continues. Staleness shares the [16 corrective re-arms](../spec/system-specification.md#exact-node-corrective-budget)
+with plain text, malformed results, pending notifications and other violations.
+[Reopening a failed child](#child-activation-after-failure) cannot extend that task.
+
+**Can a terminal edge promote it later?** Only if the node named by
+`latest_node` has `descendantContext.requireUnchangedUntilAccept` set to
+`true` does `acceptCandidate` apply the snapshot comparison and the agent
+path's pending own-bootstrap guard. `reviewPromotionViolation` recaptures the **original node's**
+inputs and compares them with the accepted snapshot, dropping only the card
+head stamps. Ordered ordinary identities, every included descendant record
+tuple (including head stamps) and the reviewed assignment must still match.
+Mismatch is an ordinary violation for the promoting node: obtain fresh review
+or replan first, not automatic replay. On the native reviewed completion path,
+applicability is checked after awaited writer settlement before source selection
+and verification, and again before final effects.
+
+Even a match cannot authorize accepting a different assignment in the same
+settlement. Before terminal claim or close the agent path synchronously checks
+whether a required candidate or another written record would close an open
+own-bootstrap draft. That blocks this promotion and preserves the draft for
+a configured nonterminal acceptance and fresh review. Other drafts, grants
+and current/direct outcomes are unchanged. There is no general input stamp
+or mutation registry.
+
+#### Closing accepted records
+
+After record, freshness, promotion and applicable descendant checks and any
+terminal claim, acceptance closes required records in declaration order and other activation-written
 records by sorted name. Only returned immutable close projections supply URLs,
 transition evidence and exports. Nonaccepted graceful finalization discards owned
-drafts; correction retains them. First finalization failure stops at committed
+drafts; ordinary correction retains them except for stale-review discard and
+repreparation. First finalization failure stops at committed
 prefix; uncertainty permits no next close/cleanup. Crash-lost free-draft ownership
 is not recovered by discovery. Result promotion (`current`/reachable `latest_node`)
 is separate from terminal-source record exports; no prior activation memory is
@@ -1813,6 +1833,21 @@ bootstrap, configured sessions, artifact/head precede one parent snapshot/head a
 both monotonic membership and complete active order. Failed claimed namespaces stay
 consumed and ignored. Tombstones retain membership/order and terminate traversal.
 
+#### Child activation after failure
+
+After ordinary failed-child settlement the active owning Planner can reopen
+the same ownerless immediate child under its grant. `reopen_card` changes
+FAILED (or DONE) to CHANGED without erasing history or activating the child.
+Separate `activate_card` admission requires an active parent, permitted child
+type, eligible entry and nonblank direction. It starts at the configured entry with a fresh task
+allowance, not at the failed node's former position. Ordinary record and
+result requirements still apply.
+
+Default `classic-typed` [Planner guidance](prompts.md#convergence-within-existing-role-decisions)
+explains what makes another attempt useful and how active ancestors continue
+independent obligations. Neither applies to safety- or provider-refused work;
+the guidance adds no lifecycle gate or authority over another owner's work.
+
 The Supervisor owns `activate_card` admission. Before target I/O or a join,
 `activateChild` checks parent owner authority, immediate-child scope from the
 requested ID, and invocation lease identity. The Supervisor joins an existing
@@ -1827,6 +1862,8 @@ is durably running and selects entry from the fresh lifecycle. A missing or
 ineligible child at that point prevents activation and can trigger a runtime
 failure halt even though the checkpoint was published. Malformed canonical
 state fails strictly. No sibling read supplies an activation gate.
+
+#### Deleting linked subtrees
 
 `CardService.deleteSubtrees` strictly consumes the complete active linked tree
 before checking the requested union for running members. It requires a non-empty
@@ -1854,12 +1891,55 @@ or rewriting survivors.
 | `config-file.ts`, `auth-profile-file.ts`, `project-identity.ts` | Exact configuration/credentials/identity files under their owning contracts. |
 | `runtime/lock.ts` | Exceptional process exclusion, not durable application state coordination. |
 
-Current family labels are card ordinary/tombstone 8, head/mailbox 1, accepted 6,
-record-head 3, conversation 15 (nested refusal marker 3) and shared app/provider
-rows 2. Versions are change labels, not revisions, segment ordinals, currentness
-or whole-project compatibility.
-The [format reference](./durable-format-changes.md#current-source-baseline) owns
-complete baseline/history; equal-number historical incompatibilities stay historical.
+#### Why card history can skip revisions
+
+Start at the exact head. Its fresh UUID and mutable revision identify the
+current selection. A queue-only publication changes both but still points
+at the same immutable ordinary card document. If ordinary revision 4 is
+followed by one queue change and then an ordinary change, revision 6 links
+back to 4, not to a missing document 5. Pending pointers have no history.
+
+Record drafts likewise change head revision without creating accepted
+history, but accepted documents count **acceptances**, not mutations:
+accepted version 4 is followed by 5 regardless of intervening draft edits.
+Historical accepted projections have null current head identity and revision.
+
+Current reads validate the head and selected documents, not their entire
+ancestry. History follows exact predecessor links. Each reached selection,
+document and link is strict at use; neither read certifies unconsumed history
+or future write authority.
+
+#### Card payload and live changes
+
+The strict card payload has no `priority`, `urgency` or `depends_on`, including initial project,
+child, synthetic repair and tombstone `final_card` bodies. Creation arguments reject
+these keys; `edit_card` retains title-only metadata editing and its existing no-op
+and lifecycle admission. Provider routing priority and notification urgency are
+independent; committed `active_child_order` and explicit activation are unchanged.
+`child_membership` grants reachability and records link chronology;
+`active_child_order` records the complete selected sequence, including tombstones.
+The live hierarchy filters that sequence to live children; new links append to
+both arrays. The canonical validator refuses live `reorder` publication while
+strictly validating the same kind in retained format-8 history. The persisted
+changed-field vocabulary excludes all three removed fields. Files historical
+wrappers follow card format 8, not a separate durable family; the live
+`card-current` wrapper is versionless.
+
+Live mutation grammar owns immutable type/fields,
+membership/order, exact lifecycle companions and provenance, not fictional queue replay.
+`commitActivationOutcome` is sole running-to-done/failed/blocked publisher; recovery
+stop and STOPPED activation retain separate exact branches.
+
+#### Record selection before first acceptance
+
+Record initialization is absence-only current baseline0; opening consumes it into
+draft0/target1, changed nonempty mutation becomes target document, later drafts
+target accepted n+1. Baseline/draft0/empty is ineligible even with accepted backing.
+Root bootstrap/repair use exact runtime authors; child bootstrap actual creator.
+Direct Analyst acceptance has no transient workflow draft. No head/version catalog,
+free-draft recovery or seed-provenance inference exists.
+
+#### Conversation policy and format boundaries
 
 Conversation 15 stores producer choices, not what a model has seen.
 `schemas/context-policy.ts` owns optional `show_once` spans and their
@@ -1871,45 +1951,14 @@ their exact-byte commitments without a new serialization requirement.
 Protected successor equality includes the complete policy. No side index,
 previous-segment lookup or conversion is involved.
 
-The strict card payload has no `priority` or `urgency`, including initial project,
-child, synthetic repair and tombstone `final_card` bodies. Creation arguments reject
-both keys; `edit_card` retains title-only metadata editing and its existing no-op
-and lifecycle admission. Provider routing priority and notification urgency are
-independent; committed `active_child_order` and explicit activation are unchanged.
-`child_membership` grants reachability and records link chronology;
-`active_child_order` records the complete selected sequence, including tombstones.
-The live hierarchy filters that sequence to live children; new links append to
-both arrays. The canonical validator refuses live `reorder` publication while
-strictly validating the same kind in retained format-8 history.
-Card format 6→7 removed priority/urgency and their update grammar. The subsequent
-7→8 change removes `depends_on` from ordinary and tombstone bodies and from the
-persisted changed-field vocabulary. Head/mailbox identities, record provenance and
-opaque conversation observations do not change. Files historical wrappers follow
-card format 8, not a separate durable family; the live `card-current` wrapper is
-versionless. Old/mixed card history fails when consumed; retained-state
-adoption requires separately authorized external offline migration or destructive
-reset, never a dual reader or automatic conversion. Selected materialized Planner
-hosts require deliberate reconciliation with the title-only and explicit
-activation contracts; source changes do not hot-update installed custom prompts.
-See [state adoption](../runbook/state-adoption.md).
-
-Current projections pair exact fresh head UUID with mutable revision. Historical
-accepted selections have null current identity/revision, not fabricated old heads.
-Queue-only changes advance card revision without ordinary history; current draft
-and pending pointers have no predecessor history. Ordinary cards have sparse
-historical revisions; accepted documents are consecutive. Each reached predecessor/
-selection/link is strict at use; current reads certify neither unconsumed history
-nor future write authority. Live mutation grammar owns immutable type/fields,
-membership/order, exact lifecycle companions and provenance, not fictional queue replay.
-`commitActivationOutcome` is sole running-to-done/failed/blocked publisher; recovery
-stop and STOPPED activation retain separate exact branches.
-
-Record initialization is absence-only current baseline0; opening consumes it into
-draft0/target1, changed nonempty mutation becomes target document, later drafts
-target accepted n+1. Baseline/draft0/empty is ineligible even with accepted backing.
-Root bootstrap/repair use exact runtime authors; child bootstrap actual creator.
-Direct Analyst acceptance has no transient workflow draft. No head/version catalog,
-free-draft recovery or seed-provenance inference exists.
+Compare [current family labels](./durable-format-changes.md#current-source-baseline)
+with [source changes and equal-number incompatibilities](./durable-format-changes.md#find-historical-source-evidence).
+Labels are not revisions, segment ordinals or proof of compatibility. Old or
+mixed card history fails when consumed. [State adoption](../runbook/state-adoption.md)
+requires separate authority for external offline migration or destructive reset,
+never automatic conversion or a dual reader. Materialized Planner hosts need
+deliberate reconciliation with title-only editing and explicit activation;
+source changes do not update installed prompts.
 
 ### Publication primitives and uncertainty
 
@@ -2308,37 +2357,50 @@ explains retention and prepared/current/historical distinction.
 
 ### Self-contained successor and sequential construction
 
-Compacted genesis contains summaryText, ordered protectedPrompts, newest recovery/
-refusal slots and descriptor-only latestRecordObservations, exact source/cutoff and
-between-rounds or inherited-open continuation. It is sole prior-history input;
-current projection never opens old bodies. Required facts grow with actual keys,
-not fixed-memory eviction. Strict fresh source consumption proves candidate prefix,
-atomic tool/private bundles, exact protections/facts and physical suffix. No checksum
-lineage/retained-row inventory certifies prose edits. Successor UUID is allocated
-once for candidate/publication; segment publishes before cumulative index selection.
-Freshness/cursors compare UUID **and** ordinal, including rollback/recompaction.
+`llm-actor.ts` selects the reason to compact. Follow the
+[successor decision table](../spec/system-specification.md#which-successor-qualifies)
+before interpreting a size change: a lower token estimate alone cannot clear
+a local accounting-byte rejection. Under `runtime/actors/compaction/`, the
+owners separate choosing a cut, constructing a proposal and publishing it.
 
-One compact call chooses at most two positive endpoints: backward-tail preferred
-safe prefix and furthest legal fallback. Whole fitting rounds use configured snap;
-oversized newest round permits row-level suffix target snapped backward to atomic
-boundary. The target is preference, not guaranteed tail/fit. One sequential refine
-accumulator advances disjoint source ranges, transporting new projected source once.
-Structural-only advances use no provider and no fake accumulator; local state commits
-only after whole advance. Latest genuine fold recipe and one correction bit share
-16 logical calls, no pool/cache/candidate table. Whole-component geometric probes/
-bisection precede code-point refinement of next text component; images stay atomic.
-Wrappers/escaping/prepared blocks/accumulator and 2000 output tokens enter actual
-summary serializer admission. Cancellation checks do not interrupt synchronous
-serialization mid-step. There is no universal linear-cost or fit guarantee.
+1. `round-classifier.ts` identifies conversation rounds. `compactor.ts`
+   works backward from the tail to select at most two positive safe prefix
+   ends: preferred, then furthest legal if different. Whole fitting rounds
+   use the configured straddler rule; an oversized newest round permits a
+   row-level suffix target snapped backward to an atomic boundary. The
+   target guarantees neither a particular retained tail nor a fit.
+2. `refine-accumulator.ts` advances over disjoint increments of that prefix.
+   Each ordinary fold updates the summary, not the file. A structural-only
+   advance needs neither a provider nor an invented prior summary. Local
+   state commits only after the whole advance. Geometric probes and bisection
+   of whole components precede code-point refinement of the next text
+   component; images stay atomic.
+3. `summarizer.ts` admits the actual serialized request, including wrappers,
+   escaping, prepared blocks, accumulated summary and 2,000 requested output
+   tokens, and owns invocation and exchange evidence. The 12,000 and 6,000
+   UTF-8 byte aims for normal and corrective output don't reject complete
+   long prose. Cancellation checks cannot interrupt synchronous serialization
+   mid-step. There is no universal linear-cost or fit guarantee.
+4. `compactor.ts` compares complete prospectively valid projections under
+   the selected strategy. It reuses one preallocated successor identity.
+   `no_smaller_projection` publishes nothing. For a winner,
+   `persistence/conversation-file.ts` (`publishCompactedConversationSegment`)
+   freshly checks the source prefix, atomic tool/private bundles, protections,
+   facts and physical suffix, publishes the segment and only then selects it
+   in the cumulative index. Unknown publication permits no follow-up.
 
-Preventive strategy seeks strict estimated-token reduction within hard budget,
-choosing smallest qualifying candidate; trigger is a target. Local-exact uses strict
-image-aware accounting-byte reduction, tie furthest; authoritative accepts first
-token reduction. Only complete prospective-valid candidates qualify. No-smaller
-publishes nothing. The normal and corrective targets of 12,000 and 6,000 UTF-8
-bytes do not reject complete long prose.
+The new compacted genesis is the next operation's sole prior-history input:
+`summaryText`, ordered `protectedPrompts`, newest recovery/refusal slots,
+descriptor-only `latestRecordObservations`, exact source/cutoff and
+between-rounds or inherited-open continuation. Current projection never
+opens old bodies. Required facts grow with actual keys, without fixed-memory
+eviction. No checksum lineage or retained-row inventory certifies prose edits.
+Freshness and cursors compare UUID **and** ordinal, including after rollback
+and recompaction.
 
-Both endpoints share one correction within the 16 calls. Three paths supply its reason:
+Both endpoints share one correction within 16 logical calls. The accumulator
+retains the latest genuine fold recipe and a correction bit, not a pool,
+cache or candidate table. Three paths supply the correction reason:
 
 - `summarizer.ts` distinguishes empty text, tool calls and Chat `length` (incomplete
   output). `refine-accumulator.ts` also recognizes a direct provider-attempt

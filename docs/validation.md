@@ -117,12 +117,22 @@ establish, and adds an integration check where separately changed owners interac
 Reuse concerns executed checks only. It is not a cache, an evidence registry, or a
 replacement for a distinct prompt or documentation review.
 
-Record each command, its result, its input scope, whether it was reused or newly run,
-and the rationale for escalation.
-Unknown applicability is not a pass. Keep failures and timeouts reported even when a later
-corrected run passes. Named profile and CI requirements, and subject-specific security,
-authentication and persistence checks, keep their meanings. A focused pass never claims
-full-release validation.
+### Recording focused results
+
+Record each exact command, result, input scope and whether it was reused or
+newly run. Include the rationale for escalation, source and lock identities,
+toolchain executable and versions, natural exits, warnings and artifacts.
+Unknown applicability is not a pass. A focused pass never claims full-release
+validation or waives CI, security, authentication or persistence requirements.
+
+If an aggregate run is interrupted, report it as interrupted, without a final
+aggregate verdict. Keep observed results and distinguish unfinished stages
+from those never reached. A timeout is incomplete evidence. Retain failures
+and timeouts even when a later corrected run passes.
+
+Use finite external bounds for experiments. Allow time beyond the inner
+timeout and kill grace when setting an outer deadline. Never force-exit,
+suppress failures, weaken assertions or retry until green.
 
 ## Backend execution and terminal ownership
 
@@ -242,41 +252,17 @@ Cross-owner impact can require additional focused or integration witnesses; sele
 broader sets, backend, E2E or UI checks when the uncovered risk or a current
 requirement warrants them.
 
-* **Work GC:** reference parsing may start with `tests/workspace/work-garbage-collector.test.ts`,
+* **Work GC:** for reference parsing start with `tests/workspace/work-garbage-collector.test.ts`,
   `tests/persistence/work-gc-projections.test.ts` and
-  `tests/persistence/work-gc-import-closure.test.ts`. Synthetic collector fixtures
-  compare preview and delete against exact survivors across linked cards and
-  global work. They check `done` and `cancelled` against every other card status,
-  global exclusion, opaque owners, target shortfall and a `done` project reopened
-  after inventory. Other cases check protection from unfinished cards and global
-  content, refusal on required bad data even with only old global candidates,
-  and empty, recent and whole-work shortcuts. Reference cases cover an explicit
-  cross-card prefix, a resolved directory alias with `../*.log`, an unresolved
-  directory without fallback and process-owner protection. Projection and
-  collector fixtures check independent advisory `write` and `webfetch` addresses,
-  missing and non-text values, no fallback for bad tagged locators and retention
-  of lexical marks on metadata failure. Unresolved operational dependencies
-  still have refusal cases for `realpath` and fallback `lstat` failures.
-  Retention-marking probes compare
-  reads of both inventory arrays against a no-matcher baseline: rejected
-  ancestor/pre-card patterns add no array reads, and admitted card and nested
-  scopes avoid unrelated indices. The 50/51 fixtures count administrative
-  children before marking and preserve independent exact marks; other fixtures
-  cover recent and already protected entries and duplicate matches across bases.
-  Wide operational matching has separate witnesses.
-  `tests/e2e/work-gc-offline-cli.e2e.test.ts` contrasts a global unscoped
-  matcher that changes nothing with an explicit card matcher that counts a
-  recent match once an old match opens the count. It checks fresh delete
-  survivors and lifecycle release before response on disposable fixtures.
-  With a synthetic mixed Webfetch receipt, offline listing and fresh delete
-  select only the unprotected control, preserving the file named by the valid
-  address and the selected conversation bytes. An unresolved unfinished-execution
-  alias still causes refusal. Projection, lifecycle or
-  stream changes can need storage and interfaces, `tests/boot/work-gc-fatal-child.test.ts`,
-  application/CLI/contract/route suites and the `work-gc-running-cli`,
-  `work-gc-offline-cli`, `work-gc-application-close` and `work-gc-throwing-fatal`
-  E2E suites. See [online work GC status coverage](#online-work-gc-status-coverage)
-  for the focused diagnostic witnesses. Native retention changes retain their native fixtures.
+  `tests/persistence/work-gc-import-closure.test.ts`. Follow changed projections
+  into storage and interfaces. Include the native fixtures for native retention
+  and the offline CLI for listing or deletion (see [selection evidence](#work-gc-selection-evidence)).
+  Selection alone cannot show when a hold clears or what a client sees.
+  For lifecycle and fatal paths consider `tests/boot/work-gc-fatal-child.test.ts`
+  and the `work-gc-application-close` and `work-gc-throwing-fatal` E2E suites.
+  For status or streaming see [online coverage](#online-work-gc-status-coverage),
+  including application, contract, route and `work-gc-running-cli` E2E checks;
+  include affected CLI tests too.
 * **Default prompts and config:** select relevant
   `tests/config/system-template-registry.test.ts`,
   `tests/config/project-planner-composition.test.ts`,
@@ -507,12 +493,7 @@ emits disposable inventory output, not a distributable build.
 
 Nineteen affected formerly default-budget Jest cases have explicit 15000 ms case
 timeouts for source emission/materialization; global/default and unrelated budgets
-are unchanged, as is the contract-values suite's 240000 ms budget. In prior
-qualification, “observes executable catalog changes” passed actual Jest; an
-independent hook measured 7343.086 ms, not a Jest timeout failure. A single-emission
-aggregate observation took 6.154 seconds and the heavy case took 129.449 seconds.
-These historical bounded measurements are not current full-suite certification or
-a product latency guarantee.
+are unchanged, as is the contract-values suite's 240000 ms budget.
 
 The Markdown guard retains repository-wide file resolution, but published docs
 fragments and internal HTML links use **actual freshly rendered IDs and hrefs**,
@@ -583,16 +564,18 @@ outside that coverage.
 
 ## Isolated native quality prerequisites
 
-After [checkout setup](#select-a-profile), review the
+For product tests, use a separate installation of the pinned analyzers and a
+matching Saivage build. After [checkout setup](#select-a-profile), review the
 [pins and isolated provisioning](reference/quality-tool-qualification.md#pins-and-isolated-provisioning)
-and [license and trace notes](https://github.com/salva/saivage-v3/blob/HEAD/tests/tools/quality-native/README.md).
+and [license and notice requirements](reference/quality-tool-qualification.md#bounded-license-qualification).
 The [provisioner](https://github.com/salva/saivage-v3/blob/HEAD/tests/tools/quality-native/provision.sh)
 requires **Node 24.22.0 and npm 11.19.1**, not merely supported checkout versions.
 Use Linux x86_64 with glibc ≥2.17 for the pinned Ruff wheel, curl and Python 3
 with `venv`/`ensurepip` (CI pins Python 3.14.4). Provisioning downloads dependencies.
 
 Replace both absolute paths outside the checkout. The install target must **not
-exist**; the separate scratch directory must already exist and be writable.
+exist**, but its parent must exist. The separate scratch directory must already
+exist and be writable.
 Run from the checkout root in the shell that will run the checks:
 
 ```bash
@@ -613,15 +596,11 @@ or unfiltered [preview smoke](#browser-and-e2e-profiles). Release builds first.
 Its `test:quality:compiled` stage runs six programs, also run in applicable
 `backend-jest-build` CI. [Reentry](#product-quality-evidence) is separate.
 
-The [native quality qualification reference](reference/quality-tool-qualification.md)
-owns exact isolated ESLint/typescript-eslint/TypeScript/Ruff inputs, license scope,
-provisioning and native fixtures. This is prerequisite work, not runtime analyzer
-availability or a replacement for root lint/tests. Native basics, refined
-no-cache and extra scope/source-write checks passed under manager qualification.
-The reference records the original failures and observed limits. The standalone
-qualification/trace procedures remain separate from routine Jest. Product native
-checks also run in `browser-smoke` via the quality evidence spec; no skipped
-native check counts as success.
+Product native checks also run in `browser-smoke` via the quality evidence
+spec. A skipped check is not a pass. Provisioning neither enables runtime
+analysis nor replaces root lint or tests. Routine Jest does not run the manual
+traces of the tools themselves; see [Evidence status](reference/quality-tool-qualification.md#evidence-status)
+for the original failures, reruns and limits of those observations.
 
 ## Browser and E2E profiles
 
@@ -823,7 +802,9 @@ output witness the handoff. Run this exact file with Git and real process fixtur
 npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/process-inline-output.e2e.test.ts
 ```
 
-These are process and tool-integration witnesses, not workflow prompt tests.
+This exact source-only selection needs no compiled output. The launcher
+does not build; see [Prepare backend E2E](#prepare-backend-e2e) before adding
+other files. These are process and tool-integration witnesses, not workflow prompt tests.
 
 ### Cross-card workspace admission
 
@@ -880,18 +861,6 @@ matching Playwright Chromium and its host libraries. Vitest covers success,
 failure and malformed result presentation; the browser witness checks inert
 recorded text without Files requests, not filesystem access. These focused
 checks do not establish an aggregate, release or security qualification.
-
-### Recording focused results
-
-Keep natural exits, exact commands, source/lock identities, toolchain executable,
-versions, warnings and artifacts. A timeout is incomplete evidence, not a pass.
-If an aggregate run is interrupted, retain observed results, including failures,
-and distinguish unfinished stages from stages not reached. Report the attempt as
-interrupted, with no final aggregate verdict.
-Use finite external bounds for experiments; if a tool adds an outer deadline, give
-it room beyond the inner timeout and kill grace. Never force-exit, suppress failures,
-weaken assertions or retry until green. Required candidate failure still blocks
-acceptance if baseline fails too.
 
 ## Inbound Analyst MCP coverage
 
@@ -1068,12 +1037,16 @@ After [checkout setup](#select-a-profile), record resolved executables and versi
 Set `SAIVAGE_TEST_COMPOSITION_EVIDENCE` to an external workspace tmp directory
 before E2E/build to capture actual prepared invocations, compaction projections
 and every compiled role/node/generated-contract/tool/correction composition.
+Neither direct Jest launcher builds the package. Check the scripted flows
+and the matching build separately. Run `validate:routine` once for these
+inputs: it ends with `docs:verify`, the same gate as `validate:docs`.
+Run the docs gate separately if its inputs change or you need an independent
+measurement, not to count the same verification twice.
 
 ```bash
 npm run test:direct -- --runInBand --runTestsByPath tests/config/newloop2.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/actors/supervisor-notification-admission.test.ts tests/runtime/actors/project-completion.test.ts tests/scripts/copy-system-template-prompts.test.js
 npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
 npm run validate:routine
-npm run validate:docs
 npm run build
 ```
 
@@ -1172,32 +1145,83 @@ control. These are test assertions, not a current run result.
 
 ## Work GC selection evidence
 
-The owning
-`tests/workspace/work-garbage-collector.test.ts` separately uses fresh public
-commissioning, an eligible project, compacted configured card sessions, minimal bootstrap records,
-actual sequential bootstrap captures and a strict-valid incomplete native artifact
-selection to verify selective retention plus deletion of an unselected control.
-These native witnesses are separate from the reference-interpretation tests and
-do not certify model compliance.
+Compare preview and fresh delete totals with the exact files left on disk.
+Equal counts alone could hide deletion of a referenced file instead of the
+unprotected control. For hold, stream and client behavior use the separate
+[online status checks](#online-work-gc-status-coverage).
 
-`tests/persistence/work-gc-projections.test.ts` exercises necessary owner-local
-decoding and refusal without truncation. It requires the selected nested
-`lifecycle.status`, rejects missing or invalid values and ignores unrelated
-lifecycle fields and misleading top-level status.
-`tests/workspace/work-garbage-collector.test.ts`
-checks current-selection I/O without old-history reads, compaction horizons,
-source-aware shell exclusion and retained non-shell inference. Its bound search
-fixtures check the call, settled receipt and both together, comparing preview
-and delete totals and asserting exact survivors after delete. The 50/51 witness
-puts 50 or 51 distinct scope-relative matches in nested directories and returns
-one independent, complete top-level display path. At 50 the call protects the
-nested matches; at 51 it protects
-none. The receipt protects only its own path, not the scope or the nested matches.
-Separate fixtures check a whole cardwork pattern as an exact address independent
-of `directory`, and a directory spelling GC can bound even though the tool
-rejects it. Neither the directory alone nor an empty receipt grants a subtree
-mark. These are bounded fixture checks, not a performance, security or
-release-wide guarantee; ordinary consumer validation remains a separate concern.
+### Whose work can be selected?
+
+`tests/workspace/work-garbage-collector.test.ts` compares linked `done` and
+`cancelled` cards with every other status. Global work and work with opaque
+owners stay out of selection but their bytes still matter to target shortfall.
+Even a `done` project in preview can reopen after inventory: the fresh status,
+not the preview, governs deletion. The collector reads current selections,
+not old history. The compaction horizon is the earliest current compacted
+genesis timestamp across the card's distinct configured sessions. A file
+whose mtime equals that boundary survives. With no configured agents, an
+empty session or an uncompacted session, there is no horizon and the card
+keeps its work.
+
+Exclusion from deletion does not exclude a source from marking. Unfinished
+cards and global content can protect another card's files. Even with only
+old global files, damaged required status or session data can cause refusal.
+`tests/persistence/work-gc-projections.test.ts` checks refusal without
+truncation: missing or invalid selected `lifecycle.status` fails, unrelated
+lifecycle fields and misleading top-level status do not decide. Distinguish
+the collector's empty and all-recent inventory shortcuts and its early exit
+when all work is protected.
+
+### Does a bad reference block deletion?
+
+An advisory receipt can lose a mark without stopping collection. Projection
+and collector cases check `write` and `webfetch` addresses independently:
+missing or non-text values and bad tagged locators supply no fallback, while
+a bounded lexical mark survives metadata failure. In contrast, an unresolved
+operational dependency can force refusal; check both `realpath` and fallback
+`lstat` failures and the separate process-owner protections.
+
+For interpretation changes, compare excluded shell syntax with retained
+non-shell references, an explicit cross-card prefix with an unresolved
+directory (no fallback), and `../*.log` relative to a resolved directory alias.
+A whole `cardwork` pattern is an exact address independent of `directory`.
+GC can bound a directory spelling the tool rejects, but neither a glob
+directory alone nor an empty receipt marks its subtree.
+
+### Which matches count?
+
+The collector's bound search cases isolate the call, the settled receipt
+and both together. At 50 distinct scope-relative matches the call protects
+the nested matches. At 51 it protects none. The complete top-level display
+path in the receipt still protects that path alone. Count matching
+administrative children before deciding which entries can receive marks;
+recent and already protected matches count too, duplicates across bases
+only once. Independent exact marks survive the cutoff.
+
+To check the scope of the search, compare reads of both inventory arrays
+during retention marking with a no-matcher baseline. Rejected ancestor and
+pre-card wildcard scopes add no reads; admitted card and nested scopes avoid
+unrelated indices. Wide operational matching has separate cases. Array
+reads measure the work visited, not elapsed time.
+
+### What survives outside the parser fixtures?
+
+For native retention the collector suite uses fresh public commissioning,
+an eligible project, compacted configured card sessions, minimal bootstrap
+records, actual sequential bootstrap captures and a strict-valid incomplete
+native artifact selection. Check selective retention and deletion of the
+unselected control, not model compliance.
+
+`tests/e2e/work-gc-offline-cli.e2e.test.ts` checks survivors and lifecycle
+release before response on disposable fixtures. A global unscoped matcher
+changes nothing; in an explicit card scope an old match opens the count
+and a recent match contributes. With a mixed Webfetch receipt, listing and
+fresh delete select only the unprotected control. The file named by the
+valid address and the selected conversation bytes survive. An unresolved
+unfinished-execution alias still causes refusal.
+
+These fixtures do not guarantee safe deletion, performance, security or
+release coverage. Ordinary consumer validation remains separate.
 
 ## Native commissioning and publication failures
 
@@ -1318,13 +1342,20 @@ GNU `/usr/bin/gnutimeout` path. Local validation never implicitly installs tools
 
 ## Optional native source observations
 
+Choose the layer that could explain the observation. Synthetic HTTP tests
+show which searches fit the budget. [Browser navigation](#observed-result-navigation)
+starts with a supplied result. Only [selected native build qualification](#selected-native-build-qualification)
+follows indexed data through the compiled tools on that build.
+
+### Synthetic discovery and query budgets
+
 Focused source tests cover strict input contracts, safe preparation, actual HTTP
 catalog-root joins, channel failures, caller filtering and protected attribution. These are
 not native functional qualification. Controlled HTTP tests separately cover
 carrier election/fetch/impl→body→text projection, metadata loss in both
 destination orders, whole shared-body omission for protected attribution before
 member filtering, exact independent ordinary carriers (`transformed:false`),
-separate excerpt/output truncation and the real15s whole-query deadline at
+separate excerpt/output truncation and the real 15s whole-query deadline at
 catalog/mapping/search stalls without borrowing a caller timeout. Retain abort
 regressions. Excerpts remain file-level references with unavailable coordinates;
 joined/capped line windows do not establish exact source ranges.
@@ -1369,38 +1400,26 @@ search whose second field fails. The first field's rows are discarded and the
 full 200 slots charged, leaving seven for the next lexical search. Cancellation
 during a late response rejects the query despite earlier successes.
 
-In the opt-in `tests/retrieval/native/qualify.mjs` fixture, `publicFileEvidence`
+### Selected native build qualification
+
+The implementation manager qualifies the actual selected build separately from
+offline preparation and any adoption. See the
+[rc.105 fixture invocation and prerequisites](runbook/observed-collections.md#reproduce-the-qualification-fixture)
+for the dated selection. Neither release validation nor a preview smoke test
+substitutes for this opt-in journey with matching compiled Saivage inputs.
+It is not permanent approval or a compatibility test for arbitrary binaries.
+
+In `tests/retrieval/native/qualify.mjs`, `publicFileEvidence`
 checks each allocation against `min(200, remaining)` and subtracts returned
 rows across the search's requests after matching their count to the candidate
 count. It requires complete, successful, uncapped searches. The fixture's
 128-request capture guard blocks qualification beyond that trace size; it
 does not cap product traffic. The 162-request case uses the HTTP double.
 
-Keep the named browser witness `observed result opens exact Files source preview`
-separate from the controlled protocol and opt-in native qualification. The
-synthetic result shows postfilter starvation without output truncation and
-opens the exact admitted member in Files with `preview=source` and no root
-override. The preview is independently returned source text, not the excerpt.
-Neither this browser case nor release validation substitutes for the opt-in
-native journey with matching compiled Saivage inputs.
+If the purpose is to explain the Python marker miss, check
+[source applicability](#why-did-the-python-marker-miss) **before replay**.
 
-### Selected native build qualification
-
-The implementation manager qualifies the actual selected build separately from
-offline preparation and any adoption. See the
-[rc.105 fixture invocation and prerequisites](runbook/observed-collections.md#reproduce-the-qualification-fixture)
-for the dated selection. This fixture is pinned to that build, not a permanent
-approval or a compatibility test for arbitrary binaries.
-
-Before an expensive replay to explain the Python body-marker miss, check the
-pinned public source for applicability. Trace the indexed value and its
-encoding, the effective query terms, and `match` rewrite and dispatch for the
-actual candidate mapping and backend. Identify what fixture evidence establishes
-the active branch, or show equivalent semantics on every reachable branch.
-Account for the other elected clauses in the compound request. The declaration
-`keyword` and a stored `_source.body` alone establish neither the indexed terms
-nor the matcher. If applicability cannot be established, stop rather than
-replaying the same probe.
+#### Follow the original through edits and restart
 
 - Start from a fresh disposable workspace, bundle and native data base. Use
   the actual matching compiled prepare command, emitted engine/watcher scripts,
@@ -1425,16 +1444,7 @@ replaying the same probe.
   native body/function convergence and superseded source content gone. Require
   exact compiled function and sibling references and original reads without
   stale public excerpts. Account for the separate body-marker query independently
-  in each loss-checked closed view, live and restarted. To explain a native
-  keyword miss, confirm the source prediction against that view's actual
-  mapping, dispatch and effective value. Require complete, uncapped compound
-  and isolated body-clause responses that both lack the target row. Only if the
-  trace predicts a miss for the embedded marker and a hit for the whole value,
-  run one control that changes only the isolated clause's match text to the
-  exact current full value. Require the same destination, projection and row
-  in a complete, uncapped response with the expected projected fields. The
-  diagnostic is never a product hit. Uncertain applicability, incomplete
-  evidence or inconsistent results block qualification.
+  in each loss-checked closed view, live and restarted.
 - Require the initially empty skills root to bootstrap and populate on its
   later pass. Verify clean restart and offline-edit catch-up on the same
   fixture's data, repeat the required current evidence checks and settle owned
@@ -1446,6 +1456,33 @@ No handbuilt production indexes, synthetic vectors, live services, cross-build
 state reuse or universal small-file semantic claim. Retain only safe
 comparisons and outcomes; no credentials, raw native logs or payloads.
 
+#### Why did the Python marker miss?
+
+How could the Python row be present but a search for a marker inside its
+body miss it? On [the selected inputs](runbook/observed-collections.md#what-passed-on-the-selected-inputs),
+the native backend rewrote `match` on that `keyword` field to match the
+whole value. The marker alone differed from the indexed body. This explains
+those misses, not every `keyword` mapping or backend.
+
+**Before replay**, trace the pinned public source from indexed value and
+encoding through effective query terms, `match` rewrite and dispatch for
+the candidate mapping and backend. Establish the active branch from fixture
+evidence or show equivalent semantics on every reachable branch. Account for
+the other elected clauses in the compound request. A `keyword` declaration
+and stored `_source.body` alone establish neither indexed terms nor matcher.
+Stop if applicability is uncertain.
+
+For each loss-checked closed view (live and restarted), confirm that prediction
+against the actual mapping, dispatch and effective value. Require complete,
+uncapped responses missing the target row both for the compound request and
+for the body clause in isolation. Only if the trace predicts an embedded
+marker miss **and** a whole-value hit, run one control in that view: change
+only the isolated clause's match text to the exact current full value.
+
+Require the same destination, projection and row with the expected projected
+fields in a complete, uncapped response. Incomplete or inconsistent evidence
+blocks qualification. Even successful diagnostic retrieval is not a product hit.
+
 ### Observed result navigation
 
 With the normal preview build and Chromium prerequisites, run the named case:
@@ -1454,7 +1491,8 @@ With the normal preview build and Chromium prerequisites, run the named case:
 npx playwright test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/tool-semantic-inspection.spec.ts -g 'observed result opens exact Files source preview'
 ```
 
-It uses a synthetic Analyst `query_observed_collections` result and opens
+It shows postfilter starvation without output truncation in a synthetic
+Analyst `query_observed_collections` result and opens
 “Read original source” for `docs/guide.md`. The assertion requires
 `/files?path=docs/guide.md&preview=source` with no `root` override and distinct
 original content from the exact Files content request, not the indexed excerpt.
@@ -1463,6 +1501,9 @@ not replace the smoke profile or review of actual composed tools across
 affected roles/profiles after the last edit.
 
 ## Dependency comparison recipes
+
+A required candidate failure blocks acceptance even if the baseline also
+fails. Keep the two results distinct and follow [Recording focused results](#recording-focused-results).
 
 Record baseline/candidate source and manifest/lock hashes, actual Node executable,
 Node/npm versions/architecture, clean-install/peer-tree results, tests, warnings,
@@ -1477,14 +1518,17 @@ the comparison requires them; registry install/audit network is separate permiss
 
 Check both root/web graphs for the intended matched Vue patch and nine core
 companions, no stranded copies or unrelated churn. Assess necessary transitives.
-Establish baseline mounted frontend/compiler semantics, then candidate:
+Establish mounted frontend/compiler semantics on the baseline, then the
+candidate. Run the sequence once per input set. `validate:routine` includes
+`docs:verify`; a separate `validate:docs` run is useful for changed docs
+inputs or an independent measurement. The direct Jest check builds nothing;
+keep the matching build before browser checks.
 
 ```bash
 npm run web:typecheck
 npm run web:test
 npm run test:direct -- --runInBand --runTestsByPath tests/scripts/export-consumers.test.js
 npm run validate:routine
-npm run validate:docs
 npm run build
 npm run validate:ui-smoke
 node node_modules/@playwright/test/cli.js test -c tests/playwright/smoke/playwright.config.ts tests/playwright/smoke/storage-head-history.spec.ts tests/playwright/smoke/conversation-instruction-flows.spec.ts tests/playwright/smoke/operator-image-inspection.spec.ts tests/playwright/smoke/markdown-rendering.spec.ts
@@ -1513,13 +1557,12 @@ Compare fresh baseline/candidate installs, specific runner/compiler/transformer
 trees and unchanged unrelated/web resolutions. Select semantic export, runtime
 gate/running chain, terminal coordinator/real cleanup and process-runner/registry
 tests. Run that matrix cold with an issue-owned Jest cache, then export test once
-warm with the same cache **only after cold success**. Independently run terminal-child
-even if ordinary Jest fails, and explicitly select process-inline E2E (override only
-Playwright ignore):
+warm with the same cache **only after cold success**. Run `npm run test:terminal-child`
+independently even if ordinary Jest fails.
 
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/e2e/process-inline-output.e2e.test.ts --testPathIgnorePatterns='<rootDir>/tests/playwright/'
-```
+For process-inline E2E use the [exact Git and process fixture command](#command-workspaces-and-processes)
+on each side. `test:e2e:direct` already selects backend E2E and excludes
+Playwright; there is no need to override ordinary Jest's exclusions.
 
 Independently exercise the existing config-init consumer in
 `tests/scripts/devtool-security.test.cjs`, using the native invocation below. That

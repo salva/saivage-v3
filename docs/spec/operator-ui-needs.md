@@ -497,6 +497,25 @@ history and diffs retain their own author even for equal-content invocations; ca
 inspection is separate. Drafts/baselines never borrow backing attribution. Apply
 confidentiality to content, metadata, previews and downloads equally.
 
+#### Grants and record authorship
+
+For F21 and F23, ask two questions about an accepted record: which card
+holds it, and who accepted this version? For example, under the default
+grants a parent Planner can author a child's `brief.md`. The child is the
+target, not the author card. By contrast, a Planner accepting its own
+`status.md` acts on the same card.
+
+Inspect the selected tool's resource grants in workflow/configuration views
+to understand the permitted scope. Custom configurations need not reserve
+briefs to parents. A grant does not establish that anyone used it. Look for
+the actual author card on a card-agent acceptance; where retained evidence
+gives only the agent, do not infer a card from the target or role.
+Record history and existing read/navigation surfaces remain available.
+This adds no editor, approval dashboard or operator authentication change.
+See [record grants and attribution](operator-ui-contracts.md#records-versions-and-diffs).
+
+#### Artifact checks
+
 **F21 — Must — Declared card records.** Inspect every record declared by a card's compiled
 type, its available current content, metadata, versions, and current-relative differences.
 Check custom record names, an absent optional record, a missing required record, and a
@@ -522,6 +541,61 @@ replace “not recorded.” No universal file-authorship index is assumed.
 stdout/stderr separately, with their complete/partial indicators and canonical log links.
 Check a retired process whose returned log remains readable and one whose log is absent;
 retirement must not erase the known link or promise log retention.
+
+Apply these checks to the evidence the work actually produced:
+
+- For a branch or delivery, check [native source ownership](#native-source-ownership)
+  before attributing work or interpreting command output.
+- For an analysis report, use [quality evidence](#quality-evidence) to distinguish
+  a linked work artifact from an accepted record.
+- For a search hit, check [observed source evidence](#observed-source-evidence)
+  before comparing an excerpt with the file you can open now.
+
+#### Native source ownership
+
+For F23, check source ownership alongside the card outcome before attributing
+a change. Native source can be OFF or enabled but not yet initialized. When there is a
+selection, distinguish original delivery, the card's private source and the
+last completed delivery. A recorded delivery does not verify today's
+checkout. Actual correction Executor work is not product approval.
+
+For F22 and F24, follow the card's execution evidence. Bootstrap has no
+activation or session to open. A terminated command can have unknown effects;
+missing logical completion is not success. Stopped or queued status does
+not imply source returned, notification delivery or successful continuation.
+See [native source presentation](operator-ui-contracts.md#native-source-presentation).
+
+#### Quality evidence
+
+For F22, read the reported counts alongside the analysis scope, coverage
+limits and omissions. A clean result says nothing was found within that
+scope. It does not show that unexamined work is clean or that the product
+was accepted. Distinguish findings from incomplete analysis and execution
+failure; even a failure may supply useful diagnostics.
+
+Follow links to full work artifacts under ordinary Files protections. Those
+files are mutable, and the report must not expose code-bearing provisioning.
+For F21 and F23, check the accepted record and its own attribution separately:
+a tool result is not an accepted action-output record. Where process output
+is involved, F24 still checks its status and completeness independently.
+See [quality presentation](operator-ui-contracts.md#quality-evidence-presentation).
+
+#### Observed source evidence
+
+For F22, compare the returned excerpt with **Current source preview**.
+The hit refers to an indexed observation. Its excerpt may be transformed
+or clipped. Opening a permitted returned path makes a protected read of
+the file now, not a listing of metadata or output. The file may have changed
+or the read may fail. Navigation neither updates the index nor expands
+reading permissions.
+
+For F23, attribute the observation to its selected logical views and actual
+lexical or neural channels. It is an advisory reference, not proof of file
+authorship, completeness or acceptance. Show unknown embedding coverage,
+stale or partial evidence and filtering limits: a missing hit does not prove
+the source is absent. There is no collection-management or native index
+inspection UI; external Analyst receipts remain body-free.
+See [Request/Result presentation](operator-ui-contracts.md#observed-evidence-presentation).
 
 ### F. Direct the system deliberately
 
@@ -749,9 +823,24 @@ terms across resources, with plain-language explanations and inspectable technic
 Check stopped versus cancelled, blocked versus failed, and active versus merely recorded;
 answer basic questions without opening raw payloads while keeping safe details reachable.
 
+For dedicated data displays, check [JSON legibility and copy](#reading-json-data)
+alongside F46's accessible operation.
+
 **F48 — Could — Presentation preferences.** Let the operator adjust reading density or
 detail disclosure without changing server state. Check preference changes during an
 inspection: identity, lifecycle meaning, evidence access, and uncertainty indicators remain.
+
+#### Reading JSON data
+
+For F46 and F47, check that keys and values are consistently distinguishable
+in dedicated JSON displays without relying on color alone. Select across a
+key and its value. Where safe copy is already available, the text must keep
+its literal spelling and whitespace. Files inspection preserves the received
+safe text rather than reconstructing it through parsing.
+
+Readable JSON decoration is not validation, an editor or an exact model-wire
+viewer. Ordinary logs and authored prose remain ordinary text.
+See the [shared presentation contract](operator-ui-contracts.md#shared-json-data-display).
 
 ### Retired requirements
 
@@ -762,55 +851,6 @@ authentication/bootstrap UI; trusted host-local/LXC access behind deployment-own
 isolation with auth-disabled deployments. Future user authentication is separate scope;
 backend bearer-auth capability and outbound secret non-disclosure remain unchanged.
 All other F-numbers remain unchanged.
-
-## Grants and record authorship
-
-Operators need to inspect selected tool resource grants in workflow/configuration
-views and distinguish the actual author card of a card-agent record acceptance
-from its target. Default parent-owned child briefs and self status must remain
-understandable without suggesting universal parent-only authority for custom
-configurations. This requires no new editor, approval dashboard or operator auth
-change; record history and existing read/navigation surfaces remain available.
-
-## Reading JSON data
-
-Operators need consistently distinguishable JSON keys and values in dedicated
-data displays without losing literal text, selection or existing safe-copy
-behavior. Files inspection must preserve the received safe text, not reconstruct
-it through parsing. Readable JSON decoration is not validation, an editor or an
-exact model-wire viewer; ordinary logs and authored prose remain ordinary text.
-See the [shared presentation contract](operator-ui-contracts.md#shared-json-data-display).
-
-## Native source ownership
-
-Operators need native source ownership visible alongside card outcomes: distinguish
-OFF from not-yet-initialized native source, original delivery from private source,
-actual correction Executor work from product approval, and last completed delivery
-from current checkout verification. Bootstrap has no activation/session. Terminated
-commands and missing logical completion retain uncertainty; stopped or queued does
-not imply source returned, notification delivery or successful continuation.
-See [native source presentation](operator-ui-contracts.md#native-source-presentation).
-
-## Quality evidence
-
-Quality evidence must distinguish scoped clean/findings from incomplete analysis,
-execution failure and product acceptance. Operators need counts, coverage limits,
-omission disclosure and links to full mutable work artifacts without exposure of
-code-bearing provisioning. A tool result is not an accepted action-output record.
-See [quality presentation](operator-ui-contracts.md#quality-evidence-presentation).
-
-## Observed source evidence
-
-Operators need to distinguish advisory references from source completeness or
-acceptance. Show selected logical views, actual lexical/neural channel facts,
-unknown embedding coverage, stale/partial limitations and transformed excerpts.
-Offer original-file navigation only for permitted returned paths, distinctly labeled
-as a current source preview rather than a metadata/output directory listing. The
-current protected read may differ from the indexed observation or fail; navigation
-does not refresh indexing or expand reading permissions. Search
-absence is not source absence. There is no collection-management or native index
-inspection UI; external Analyst receipts remain body-free.
-See [Request/Result presentation](operator-ui-contracts.md#observed-evidence-presentation).
 
 ## Evidence and discovery boundaries
 

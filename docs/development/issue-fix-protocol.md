@@ -27,8 +27,9 @@ credential change.
   skill together. Independent composition review manages drift between them.
 - Reading this document as an explicitly assigned authoring or review asset is
   normal work. It is not evidence that a worker was independent of it.
-- Canonical identities for new work are described below. Sessions that predate them, and
-  the profiles they used, are described under [Canonical roles and transition](#canonical-roles-and-transition).
+- See [canonical roles and transition](#canonical-roles-and-transition) for new work,
+  [ordinary resume](#ordinary-resume) for existing sessions and
+  [former profiles](#former-profiles) for names in older reports.
 
 ## Applicability in this development realm
 
@@ -160,103 +161,34 @@ the caller chooses the role for the assignment and the harness applies its confi
 | [`prompt-developer`](https://github.com/salva/saivage-v3/blob/master/.opencode/agents/prompt-developer.md) | `implementation-manager`; acting `build` or `plan` primary for a clearly trivial direct fix | Model-facing instruction and prompt assets. |
 | [`prompt-reviewer`](https://github.com/salva/saivage-v3/blob/master/.opencode/agents/prompt-reviewer.md) | `implementation-manager`; acting `build` or `plan` primary for a clearly trivial direct fix | Model-facing composition and clean-room review. |
 
-Historically, FIP-24 recorded a manual configuration preference for both author profiles:
-`opencode-go/claude-haiku-5-5` when available and `openai/gpt-6.2-sol` otherwise. The profiles
-were configured for Sol because Haiku credits were exhausted. That rationale records a configuration
-decision, not a dispatch fallback or a choice the caller makes for each assignment.
-
+`implementation-manager` keeps its ID. Its child allowances are the five canonical
+implementation roles above; every other child is denied.
 Only the primary batch coordinator may load the coordination skill. No other role loads
 it or this document to act. Every leaf denies delegation, staging, commits, and lock
 ownership.
 
-### Former profiles
-
-The six profiles below were the pre-transition identities. An owner-requested retirement
-change removed their profile files and the root and manager permissions that named them.
-The table records what each identity was used for and the canonical identity that handles
-new work. These identities are historical only. They are not aliases, and no fallback
-dispatches them.
-
-| Former profile | Pre-transition purpose | Canonical successor for new work |
-| --- | --- | --- |
-| `fixer` | Pre-transition issue sessions. | `issue-fixer` |
-| `designer` | Pre-transition design revisions. | `issue-designer` |
-| `reviewer` | Pre-transition design review. The role-introduction source also assigned it exact-Sol prompt and documentation review during the bootstrap, as described under [Finite bootstrap](#finite-bootstrap-for-the-refinement-that-introduces-these-roles). | `design-reviewer`, `doc-reviewer`, `prompt-reviewer` |
-| `reviewer-2` | Pre-transition optional design review. | `design-reviewer-secondary` |
-| `developer` | Pre-transition source work. The role-introduction source also assigned it source, configuration, and frontmatter work during the bootstrap. | `code-developer` |
-| `documenter` | Pre-transition documentation and prompt authoring. The role-introduction source also assigned it documentation and prompt authoring for that refinement during the bootstrap. | `doc-developer`, `prompt-developer` |
-
-`implementation-manager` keeps its ID. Its child allowances are the five canonical
-implementation roles above; every other child is denied.
-
-Operational rules for the transition:
-
-- Existing issue sessions keep their exact original IDs. Never replace a running fixer or
-  designer to normalize its name.
-- A changed agent file does not replace the body stored in a running session, and a catalog
-  reload does not prove that a stored body was replaced. The new bodies describe fresh-session
-  behavior. Shared instructions reach a running session by different routes. Global and upward
-  `AGENTS.md` files and existing local configured instruction files are updated before that session's next model
-  request, so their change can apply while its role body stays old. A nested `AGENTS.md` already
-  discovered stays in the session's history and is not refreshed automatically. A skill already
-  loaded keeps its earlier text, and a later permitted load can read the changed file. Neither an
-  edit nor a read proves adoption, and a read grants no authority that the reader's effective
-  instructions do not already give.
-- A session whose stored procedure still carries a superseded mechanism (the
-  continuity nonce, its challenge and authorization, cancelled-wait re-entry, or an exceptional
-  lock recipe) continues only through an ordinary resume that forwards the owner's superseding
-  direction, as described under [Ordinary resume](#ordinary-resume). Its stored body is not
-  replaced. A conflict that the forwarded direction does not settle is reported as a blocker.
-- Current guidance names canonical identities only. Historical reports and records keep the
-  identities that were actually used.
-- The former profiles were removed by an owner-requested retirement change. That change does
-  not migrate, rewrite, or cancel stored sessions, and it is not a sunset timer. No alias or
-  fallback routes a removed identity to its successor. A stored session that still names a
-  removed profile may be unable to run with the removed shared assets. This document does not
-  promise that an archived session can resume.
-
-### Finite bootstrap for the refinement that introduces these roles
-
-The refinement that adds the canonical identities was specified to proceed with the stored
-identities that existed before it. That sequencing is recorded as a historical, finite
-bootstrap, not a permanent alternative workflow and not the procedure later runs follow. The
-role-introduction source assigned the then-stored `documenter` documentation and prompt
-authoring, the then-stored `reviewer` an exact-Sol review of prompt and documentation text
-limited to that bootstrap, and the then-stored `developer` source, configuration, and
-frontmatter work, with the then-stored `implementation-manager` body and its allowances as
-its configuration. These are assignments in that source. This text does not record that those
-roles performed them, and it does not record adoption. The evidence recorded for that
-refinement did not include a live invocation of the canonical leaves by the then-stored
-manager. That is a limit of the recorded evidence, not a current status. The profiles named
-by that bootstrap were removed later; see [Former profiles](#former-profiles).
-
-### Delivery evidence
-
-Source review establishes what the examined composition says, not what a live session received
-or adopted. A claim of live delivery needs evidence of that specific event. Catalog reads, traces,
-and live calls to demonstrate adoption are not prerequisites for a wording assignment or its
-source review. An actual invocation failure or material conflict still follows the ordinary
-settlement and stop paths.
+For an existing session, see [what survives a profile change](#what-survives-a-profile-change).
+The [former profiles](#former-profiles) explain names in older reports, not dispatch options.
 
 ## Choosing the author and reviewer pair
 
-Classify an asset by its **purpose and consumption**, not by its topic or file extension.
+Who uses the words, and for what? Two Markdown passages about the same prompt can
+need different authors. A maintainer reading an explanation of how the prompt works
+uses **ordinary documentation**. Like other text people read to understand, use or
+change the system, it goes to `doc-developer` and `doc-reviewer`.
 
-- **Ordinary documentation** is read by people to understand, use, or change the
-  system. It uses `doc-developer` and `doc-reviewer`.
-- **Model-facing wording** directs model behavior when it is consumed as an instruction.
-  It uses `prompt-developer` and `prompt-reviewer`. This includes instructions embedded
-  in Markdown or executable hosts, agent bodies and descriptions, prompt templates and
-  fragments, skills, and AGENTS wording.
-- **Technical documentation about prompts** explains prompt behavior to maintainers and
-  is read by people. It is documentation. The role bodies projected from this protocol
-  are model-facing instruction and are prompt work.
-- **Mixed assets** have sections of both purposes. The manager assigns exact sections to
-  each pair and runs them sequentially. No two authors edit a moving file.
+If a model consumes the passage as an instruction, changing it is **prompt work**
+for `prompt-developer` and `prompt-reviewer`. That includes instructions in Markdown
+or executable hosts, agent bodies and descriptions, prompt templates and fragments,
+skills, and AGENTS wording. This reference explains the roles to people; the role
+bodies projected from it direct model behavior.
 
-A documentation-only change uses the documentation pair. An instruction-only change uses
-the prompt pair. Do not add automatic double review of every asset, and do not treat a
-design review as a substitute for either pair.
+In an issue run, `implementation-manager` invokes the matching pair. For a
+[direct trivial fix](#direct-trivial-fixes), the acting `build` or `plan` primary
+does so. A single purpose needs only its own pair. In a mixed file the invoking
+owner assigns exact sections to their respective pairs in sequence, so no two
+authors edit a moving file. There is no automatic double review, and design review
+cannot substitute for either wording review.
 
 The reviews serve different purposes:
 
@@ -279,6 +211,14 @@ as the acting primary in a direct fix with actual host edit authority. Otherwise
 resolves findings or stops on a blocker through the existing routes. After integration,
 the actual final composition still requires both final review activities; the scoped verdict
 completes neither.
+
+### Delivery evidence
+
+Source review establishes what the examined composition says, not what a live session received
+or adopted. A claim of live delivery needs evidence of that specific event. Catalog reads, traces,
+and live calls to demonstrate adoption are not prerequisites for a wording assignment or its
+source review. An actual invocation failure or material conflict still follows the ordinary
+settlement and stop paths.
 
 ## Role execution contracts
 
@@ -651,9 +591,11 @@ every design review.
    unique path. For revisions, pass every confirmed material finding.
 2. Invoke the design reviewer on the complete current plan.
 3. Triage every finding (see below).
-4. When any finding is material, check whether the periodic design-value
-   reassessment is due. If it is not due, revise and repeat directly. If it is due,
-   continue to revision only on `WORTH_CONTINUING`.
+4. When any finding is material, the fixer checks whether the periodic
+   [design-value reassessment](#design-value-reassessment) is due. If not, the
+   fixer sends every confirmed material finding to `issue-designer` for revision
+   and repeats the review loop. If reassessment is due, only `WORTH_CONTINUING`
+   permits that next revision and review of the current design.
 5. When every finding is false, minor, or explicitly deferred, no confirmed material
    finding remains, and every required review of the current plan revision (the ordinary
    review, plus the secondary review when requested) has returned a completed verdict, run
@@ -675,8 +617,9 @@ worker's procedure. Each review is saved or summarized in the issue's working di
   requirements. Reject it. A finding is not false merely because it is out of scope.
 - **Minor:** correct but too small to affect the plan. Note it without forcing
   another round.
-- **Material:** real and significant enough to change the design or plan. Revise
-  directly.
+- **Material:** real and significant enough to change the design or plan.
+  [Step 4 of the review loop](#adversarial-review-and-revision-loop) determines
+  when the fixer passes the findings to `issue-designer` for revision.
 - **Deferred:** supported but outside the minimal coherent fix. Record a brief reason
   and any needed follow-up. Do not defer a defect that blocks the core fix or leaves
   it unsafe.
@@ -1130,10 +1073,34 @@ also needs the owner's superseding direction in the same resume message. The coo
 that direction verbatim from its session context. This delivers existing owner authority; it is
 not a new proof, and the session's stored body is not changed. If the owner's direction is not
 in session context verbatim, the coordinator does not resume that session and asks the owner.
+Any conflict the forwarded direction does not settle is a blocker. See
+[what survives a profile change](#what-survives-a-profile-change) for the limits of refresh.
 
 The fixer runs its own freshness gate before any manager attempt, under
 [Final approval and freshness gate](#final-approval-and-freshness-gate). A resume approves nothing
 and turns no old evidence into current evidence.
+
+#### What survives a profile change
+
+Existing issue sessions keep their exact original IDs. A running fixer or designer
+is never replaced to normalize its name. Removing a [former profile](#former-profiles)
+did not migrate, rewrite or cancel its sessions or put them on a sunset timer.
+There is no alias or fallback to a successor. Without the removed shared assets
+a stored session may no longer run; an archived session is not guaranteed to resume.
+
+An agent file edit describes fresh sessions. It does not replace a running session's
+stored role body, and a catalog reload does not prove replacement. Shared guidance
+can change independently:
+
+- Global and upward `AGENTS.md` files and existing local configured instruction
+  files are updated before the session's next model request.
+- A nested `AGENTS.md` already discovered stays in history without automatic refresh.
+- A loaded skill retains its earlier text. A later permitted load can read the changed file.
+
+Neither editing nor reading proves adoption. Reading grants no authority beyond
+the effective instructions. For the superseded mechanisms listed under
+[ordinary resume](#ordinary-resume), continuation requires the owner's direction
+in that resume, not a new session.
 
 ### Owner-directed continuation of a cancelled waiter
 
@@ -1371,8 +1338,49 @@ the internal handoffs, which the reply may refer to.
 
 `docs/working/` artifacts are not committed. Ordinary authorized fresh development sessions
 need no separate adoption approval. Running sessions continue under their effective
-instructions, as described under [Canonical roles and transition](#canonical-roles-and-transition).
+instructions, as described under [What survives a profile change](#what-survives-a-profile-change).
 Source completion does not require live delivery evidence. An unresolved instruction conflict
 is reported as a blocker, not repaired by restarting OpenCode, switching sessions, or replacing
 stored instructions. Deployment, service operations, and other separately controlled live
 actions retain their separate authorization requirements.
+
+## Role transition history
+
+### Former profiles
+
+Historical reports and records keep the identities actually used. Current guidance
+names only canonical roles. An owner-requested retirement removed the six profile
+files and the root and manager permissions naming them. These mappings explain
+old work; they provide neither aliases nor fallback dispatch. For existing sessions
+see [ordinary resume](#ordinary-resume).
+
+| Former profile | Pre-transition purpose | Canonical successor for new work |
+| --- | --- | --- |
+| `fixer` | Issue sessions | `issue-fixer` |
+| `designer` | Design revisions | `issue-designer` |
+| `reviewer` | Design review | `design-reviewer` |
+| `reviewer-2` | Optional design review | `design-reviewer-secondary` |
+| `developer` | Source work | `code-developer` |
+| `documenter` | Documentation and prompt authoring | `doc-developer`, `prompt-developer` |
+
+The [finite bootstrap](#finite-bootstrap-for-the-refinement-that-introduces-these-roles)
+also assigned wording review to `reviewer`; today those assignments belong to
+`doc-reviewer` and `prompt-reviewer`.
+
+FIP-24 recorded a manual configuration preference for both author profiles:
+`opencode-go/claude-haiku-5-5` when available and `openai/gpt-6.2-sol` otherwise.
+The profiles were configured for Sol. This was a configuration decision, not a
+dispatch fallback or a model choice for the caller.
+
+### Finite bootstrap for the refinement that introduces these roles
+
+The source introducing the canonical roles specified how that one refinement
+would use the identities already stored. It assigned `documenter` documentation
+and prompt authoring, `reviewer` exact-Sol review of that wording, and `developer`
+source, configuration and frontmatter work. The then-stored `implementation-manager`
+body and its allowances governed that bootstrap alone, not later runs.
+
+Those assignments do not establish that the roles performed the work or that
+sessions adopted the changes. The recorded evidence did not include a live
+invocation of the canonical leaves by the then-stored manager. That limits the
+historical evidence; it says nothing about current delivery.

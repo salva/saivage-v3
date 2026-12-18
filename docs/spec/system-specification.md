@@ -1194,6 +1194,9 @@ Ordinary titles, lifecycle summaries/errors, descriptor schemas, and record cont
 Current authored-record content, explicit record versions, and record diffs share the authored-record outbound artifact projection.
 Record-diff view selection, equality, line counts, and hunk construction use the selected ordinary record text.
 
+### Which Cards reads a write can refresh
+
+A hint names a REST resource to read again, not the fields that changed.
 Cards freshness frames are strict exact targets; the broad `{t:'invalidate',resource:'cards'}` frame is invalid.
 The complete wire union is:
 
@@ -1205,18 +1208,10 @@ The complete wire union is:
 {t:'invalidate',resource:'cards',scope:'record',card_id:<card-id>,record_name:<configured-record-name>}
 ```
 
-The only unscoped invalidation resource is `runtime`; `timeline`, `files`, and `processes` are not wire values.
-A runtime frame is only a lossy trigger to repeat the paired runtime REST reads; it supplies neither response data nor age or provenance.
-RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status` results together only when both succeed for the current request epoch. This is one browser acceptance, not one server-side sample.
-Before acceptance, observed lifecycle and current work are unknown. After acceptance, `runtime.status` supplies observed lifecycle (`runtime`), current-card selection (`currentCardId`, including null for no observed selection), and workflow positions (`actorRuntime.cards`). Null `/api/state.runtime` makes its auxiliary PID and start time unavailable; it does not establish stopped lifecycle, absent selection, or absent workflow position.
-RuntimeStore distinguishes initial loading or failure from refreshing an accepted pair. An ordinary refresh failure retains the pair and its browser acceptance time. A validated authorization denial from either read of the current epoch takes precedence over retained orientation until a pair succeeds. The browser has no runtime callback-provenance or age-derived stale model; a socket condition alone does not make the REST observation stale.
-Browser-to-server input is limited to strict live-sync subscribe/unsubscribe frames; Analyst input uses REST only.
-Server event egress contains only the strict `status` connected envelope, with content exactly `{event:'connected',timestamp,clientCount}`. It has no activity, error, message, thinking, or open member. Live-sync subscribed/invalidate frames are separate strict observations.
-Every server envelope and content variant is an exact strict object: an undeclared key is structurally invalid.
-The server-egress parser returns a validated server value or throws for structurally invalid, unknown, malformed, or wrong-direction input; unknown events are never dispatched through a generic envelope path.
-Ordinary Cards freshness is carried only by the scoped identity-only invalidations above; there is no card-history activity payload carrying changed fields.
-
-`children.card_id` names the parent key of `GET /api/cards/:id/children`; `history` names ascending card-version metadata; `diff` names a displayed diff against current; and `record` names one effective current configured record.
+`children.card_id` names the parent key of `GET /api/cards/:id/children`;
+`detail` names the card itself, `history` its ascending card-version metadata,
+`diff` a displayed diff against current and `record` one effective current
+configured record.
 The mutation owner publishes targets only after successful canonical publication, according to this effect matrix:
 
 | Successful mutation effect | Exact Cards targets |
@@ -1224,10 +1219,15 @@ The mutation owner publishes targets only after successful canonical publication
 | Any actual current card-version change to `C` | `detail(C)`, `history(C)`, `diff(C)`, `children(C)`, and `children(P)` when `C` has active parent `P` |
 | Child link owned by parent `C` | the preceding version targets for `C`, including `children(C)` for membership/order and `children(P)` when `P` exists because `C`'s containing row changed |
 | Tombstone of `C` | preceding card targets plus one `record(C,name)` for every compiled definition on `C` |
+| Node entry successfully initializes an absent record head with current-only baseline 0 | only `record(C,name)` |
 | New closed accepted configured record for `C` | only `record(C,name)` |
 
 No-op and reported write failure emit nothing.
 Creation's pre-link bootstrap record emits no record target; the successful parent link emits its parent-version targets.
+By contrast, publishing baseline 0 can refresh a selected record that CardStore
+previously accepted as empty, before any draft or accepted version exists.
+Initialization with an existing head is a no-op and sends no hint.
+
 Opening, editing or discarding a draft changes the mutable record head and advances
 its revision without adding accepted history or emitting a Cards target. Opening
 an already open draft is a no-op. Closing a draft or directly accepting a nonself
@@ -1236,27 +1236,50 @@ target, never card-version history.
 Subtree deletion emits each successfully committed tombstone's targets from its preflight-known parent before attempting the next append.
 Targets do not cascade above the containing parent.
 
-An exact invalidation refreshes only an accepted loaded slice or the currently selected accepted and visible detail/record/history/diff scope.
-A reconnect takes one synchronous bounded snapshot of accepted hierarchy slices plus the selected accepted record names, mounted accepted history, and visible accepted current-relative diff, then refreshes each member once.
-It does not discover ancestors, preload branches, refresh hidden or unselected resources, or retry a scope already stale because its previous refresh failed.
+For example, editing an open `status.md` advances its record revision but
+sends no hint. Successful close targets only `record(C,status.md)`. If `C`
+is selected and CardStore has already accepted content or an empty result
+for that record, receiving the hint refreshes that one current read. It
+doesn't load an unread record or refresh card history, detail or siblings.
+
+Likewise, a `children` hint refreshes only a loaded parent slice. Other
+targets require the selected card: accepted detail, visible accepted history
+or a visible current-relative diff with its retained request key.
+
+### Reconnect and request ownership
+
 The initial socket open for each authentication/configuration identity is baseline-only; every `reconfigure()` resets this one-open suppression before replacing the connection.
 Bootstrap/token change reconfigures, resets CardStore, and starts exactly one ordinary root load whether that request is still pending or already accepted when the baseline socket opens.
-Later opens are reconnect-eligible.
+Later opens are reconnect-eligible. CardStore checks loaded hierarchy slices,
+selected detail, visible accepted history and the visible keyed diff once
+at reconnect, skipping `refresh-failed` scopes in that check. It neither
+discovers ancestors nor preloads branches.
+
+Records follow the selected detail, not a snapshot of record hints.
+An eligible reconnect detail refresh also starts a descriptor reload. If the selection
+still holds and descriptors load successfully, CardStore loads each declared
+current record, joining an existing read for the same name. This can include
+a record whose own previous refresh failed.
 
 Each exact scope has one current request-owner object containing its `AbortController` and promise.
 A newer same-scope request immediately aborts and replaces it; success, rejection, and finalization may mutate state only while that exact owner remains current.
 Selected record reads pass their per-record abort signal through the exact Card content request and additionally require the same selected `{cardId,recordName}` owner, so a completion after route change cannot affect the new card.
 Reset aborts and removes every owner before clearing accepted state.
 Refresh starts by marking only that accepted scope stale; success atomically replaces it and clears stale state.
-Non-404 failure retains exact accepted data, marks only that scope `refresh-failed`, displays the error, and waits for exact Retry.
+Non-404 failure retains exact accepted data, marks only that scope `refresh-failed` and displays the error. Exact Retry performs one immediate REST request, does not refresh siblings, and schedules no further work.
+There is no Cards polling, timer, automatic retry loop, trailing refresh, sequence ledger, acknowledgement, replay, persistent cache, or global refetch.
+
+### Losing the selected detail
+
 A current-owner selected-detail 404 is the exception: it aborts and removes every selected record/history/entry/diff owner, clears all accepted selected-card state, and installs fresh non-retryable typed absence while retaining route identity.
 Late completions cannot repopulate cleared state, and selected-card invalidation/reconnect admits no read until a new explicit route fetch succeeds.
-Retry performs one immediate REST request, does not refresh siblings, and schedules no further work.
-There is no Cards polling, timer, automatic retry, trailing refresh, sequence ledger, acknowledgement, replay, persistent cache, or global refetch.
 
 Displayed “Diff vs current” browser requests follow the [exact source-derived request identity and currentness contract](operator-ui-contracts.md#exact-displayed-current-diff-request-contract).
 
-Current authored-record absence handling accepts only the exact strict `{error:'card_record_not_found',cardId,name}` response for a non-bootstrap definition as empty.
+### When a record can be empty
+
+In the non-bootstrap empty cases below, 404 means only the exact strict
+`{error:'card_record_not_found',cardId,name}` matching the requested card and name.
 Card-not-found, definition-not-found, any other 404 body, and every other failure remain errors.
 Bootstrap absence is canonical corruption and never empty.
 
@@ -1277,6 +1300,8 @@ A non-bootstrap record already accepted empty still represents the same absence 
 This table governs record responses while active detail exists; clearing records after parent-detail 404 is selected-card teardown, not changed record-404 interpretation.
 Independently invalidated hierarchy/detail surfaces expose card inaccessibility without inventing authored content.
 
+### Revealing the route in the tree
+
 On a cold store, route reveal loads each required ancestor-parent slice in order and follows an edge only when the containing accepted non-stale slice represents it.
 A stale or failed required slice stops traversal without consuming obsolete membership or auto-retrying.
 After a relevant ancestor slice is successfully replaced, CardsView invokes the existing reveal action once; that action may continue through newly represented idle descendants, sharing exact in-flight owners, and is bounded by the [exact card identity contract](#exact-card-identity-contract).
@@ -1287,6 +1312,25 @@ A direct route outside the current grammar makes no detail read, is not accepted
 Root/current-invalid routes clear route ownership and supersede reveal without cancelling shared hierarchy work.
 Route-required reveal takes precedence over collapse intent only along represented edges.
 `CockpitView` keeps the tree beside the center pane even on narrow screens. The tree and selected card detail scroll independently, with no combined Cards scroll.
+
+### Paired runtime observations
+
+A runtime frame is only a lossy trigger to repeat the paired runtime REST reads; it supplies neither response data nor age or provenance.
+RuntimeStore accepts the independently sampled `GET /api/state` and `runtime.status` results together only when both succeed for the current request epoch. This is one browser acceptance, not one server-side sample.
+
+Before acceptance, observed lifecycle and current work are unknown. After acceptance, `runtime.status` supplies observed lifecycle (`runtime`), current-card selection (`currentCardId`, including null for no observed selection), and workflow positions (`actorRuntime.cards`). Null `/api/state.runtime` makes its auxiliary PID and start time unavailable; it does not establish stopped lifecycle, absent selection, or absent workflow position.
+
+RuntimeStore distinguishes initial loading or failure from refreshing an accepted pair. An ordinary refresh failure retains the pair and its browser acceptance time. A validated authorization denial from either read of the current epoch takes precedence over retained orientation until a pair succeeds. The browser has no runtime callback-provenance or age-derived stale model; a socket condition alone does not make the REST observation stale.
+
+### Common socket grammar
+
+Browser-to-server input is limited to strict live-sync subscribe/unsubscribe frames; Analyst input uses REST only.
+Server event egress contains only the strict `status` connected envelope, with content exactly `{event:'connected',timestamp,clientCount}`. It has no activity, error, message, thinking, or open member. Live-sync subscribed/invalidate frames are separate strict observations.
+Every server envelope and content variant is an exact strict object: an undeclared key is structurally invalid.
+The server-egress parser returns a validated server value or throws for structurally invalid, unknown, malformed, or wrong-direction input; unknown events are never dispatched through a generic envelope path.
+
+The only unscoped invalidation resource is `runtime`; `timeline`, `files`, and `processes` are not wire values.
+Ordinary Cards freshness uses only [scoped identities](#which-cards-reads-a-write-can-refresh), never a card-history activity payload carrying changed fields.
 
 ## Authored records and current selections
 
@@ -1539,6 +1583,263 @@ actor failure, graph transitions, corrective admission and record acceptance;
 source selection and shipped responsibility. Graph position is live state, never
 a durable resume cursor.
 
+For example, suppose an agent at ordinal `0` submits a whitespace-only
+summary. With a correction available, the call fails but the agent continues
+in task `0`. If its corrected submission passes all checks and the outcome
+points back to the same node, the call succeeds and **task `1`** starts.
+Same node and session, different task and fresh budget. Neither call
+finished the card.
+
+For setup rather than execution, see [compiled participants](#compiled-graph-and-named-participants)
+and [skill selection](#explicit-skill-selection). For the distinction between
+a rejected submission and an unsuccessful assignment, compare the
+[task budget](#exact-node-corrective-budget) with [ordinary child failure](#ordinary-failure-or-a-missing-prerequisite).
+
+### Node entry and acceptance
+
+Activation sends the configured `BACKLOG | CHANGED | BLOCKED | STOPPED`
+entry event from the parked ready state. Entry starts the first task at
+ordinal `0`. Promptless BACKLOG, CHANGED and BLOCKED entries add no transition
+message; STOPPED supplies a fixed discarded-position notice and required
+prompt to a node run by the configured notification recipient.
+
+The following path is for agent nodes. Action nodes create no agent session.
+Nodes using the same agent on one card reuse its stable session; changing
+agents selects the destination agent's card session. Before any record,
+notification or ingress effect, the compiled process and node select the
+unaltered full node prompt for the activation-local prepared block. It is
+not appended. Entry appends the activation marker, applicable notification
+or reviewer context, then any immediate transition context. Nonrecipients
+never receive or remove queued notices at entry or continuation.
+
+After an agent predecessor, ordinary and pending-notification routes both
+start the handoff with one compact JSON object: source node, accepted
+outcome, ordered immutable accepted record URLs and the previous agent's
+complete summary. Only the array selects required versions. It may be
+empty or include earlier acceptances; a citation alone selects nothing.
+An action predecessor supplies its action observation instead. Any edge
+prompt follows separately, then any selected typed inputs in a final message.
+
+The destination receives this handoff once at entry. It can recur as history,
+not prepared context. Accepted facts, evidence and applicable instructions
+still matter, but neither old rows nor summary prose select graph position.
+Each node prepares its own text and generated contract.
+
+#### Submitting a candidate
+
+`AgentExecutor` passes the generated `contractDescription`, not the tool
+array, to workflow prompt rendering as the sole agent-template authority for
+the result contract. Separately it appends generated `emit_result` once,
+last, to the named agent's ordered operational tools and pairs it with
+`EMIT_RESULT_POLICY_TEMPLATE`. The global Analyst has its operational
+surface unchanged and no `emit_result`.
+
+`ConversationLLMActor` decodes arguments, leaving malformed JSON as a raw
+string. `AgentExecutor` requires a non-null, non-array JSON object and
+applies strict `nodeResultSchema` to the arguments alone: exactly
+`{outcome,summary}`. The outcome names a configured edge and the trimmed
+summary must be nonempty and [within the limit](#exact-terminal-result-limit).
+Native Git correction instead allows only `source_ready`, `blocked` or
+`failed`; `source_ready` requires writer settlement and correction verification
+before the compiled return. A valid submission is not yet accepted.
+
+#### Checking a configured outcome
+
+For any schema-valid recipient submission, even a nonterminal one, pending
+notices take precedence over node acceptance. If none are selected,
+`acceptCandidate` can still return the **same unsettled call** for reselection:
+notices can arrive while native preparation or verification awaits. A positive
+recipient recheck there leads back to selection without a terminal claim.
+
+Where native source preparation or verification applies, the agent path
+settles writers, checks activation and node ownership across waits and
+rejects changed required or written record heads. Source verification does
+not replace [review applicability](#review-inputs-and-promotion).
+
+1. Required agent records need eligible authored content, not absence,
+   empty content or document 0. `updated` requires both a different head
+   UUID and a strictly higher revision than the entry baseline (above zero
+   for absence). Correction doesn't reset that baseline.
+2. Check any current reviewer snapshot and applicable prior review, including
+   whether this settlement would change the reviewed assignment.
+3. DONE requires every descendant to be DONE or CANCELLED. Terminal routes
+   require available promotion (`current` or the configured reachable
+   `latest_node`). Promotion selects the result, not the terminal source
+   node's ordered record exports.
+
+#### Claim, close and settle
+
+Only now does a **nonrecipient DONE** route synchronously test for pending
+context, without reading the notices. If empty it claims the terminal result,
+after which enqueue is denied. Otherwise it selects the compiled conditional
+event to the recipient **without** a terminal claim. This choice precedes
+record close and any intervening await. The conditional route still accepts
+the real outcome and records for handoff. Notices, including arrivals during
+close, remain queued for recipient entry.
+
+Other terminal routes also claim synchronously before close. On accepted
+agent routes, including intermediate edges, the node claims the handoff,
+closes required records in order (reusing existing acceptances as applicable),
+then other written records by sorted name. Only required selections enter
+the handoff array. Accepted tool settlement precedes node-local cleanup;
+terminal publication belongs later to the Supervisor through the exact
+activation owner. A close failure stops at the committed prefix;
+[publication uncertainty](#failure-ownership) permits no follow-up.
+
+`AgentExecutor` wraps direct `toolSucceeded` or `toolFailed` decisions in
+`executedNoneSettlement` (origin `executed`, evidence `none`):
+
+- Acceptance, including a nonrecipient DONE conditional route: `{success:true,data:{accepted:true}}`. Acceptance need not claim a terminal result.
+- Malformed arguments, record or other gate violations (including incomplete descendants), stale reviewer context, or corrective budget exhaustion with a pending call: `{success:false,error}` without data.
+- Recipient pending-notification correction only: `{success:false,error,data:{reason:'pending_notifications'}}`.
+
+Both failures require a nonempty error. Admitted corrections use
+`appendToolResult` to continue in the same logical node, session, baseline
+and role under [one shared budget](#exact-node-corrective-budget). Acceptance
+and pending-call exhaustion use `settleToolResultWithoutContinuation`.
+Both paths use `settleToolActionOutcome`: check constructor identity, project
+data, parse strict generic `ToolResultSchema` and serialize canonical bytes
+before append. Neither settlement nor retained conversation validation
+parses an `emit_result`-specific data union. Pairing, policy and evidence
+checks remain strict.
+
+#### Taking the next edge
+
+`CardProcessActor` clears the settled task slot before invoking the matching
+tracker consumer. It stages the accepted result and sends its event. Even on
+a self-edge, event acceptance and transition precede entry into one new task.
+Every accepted cross-node or self-reentry advances once (`0 -> 1 -> 2`);
+the entry bridge and hidden corrections never increment. Live runtime
+`executionOrdinal` is a required nonnegative safe integer. Neither it nor a
+state ID is durable. Terminal completion depends on actor checks, not a
+provider terminal phase.
+
+`notification:interrupt` is a separate transition from each executing node
+to the STOPPED target, including self-reentry. Unlike STOPPED entry it keeps
+the boundary activation and describes the interrupted node. The old consumer
+sends the event synchronously; the installed successor waits for Supervisor
+settlement before preparing any execution effect. BaseActor neither parks nor
+restarts.
+
+#### Review inputs and promotion
+
+The descendant message precedes the transition at entry. Inventory lists
+descendants with card stamps and accepted record pointers or absence;
+on-demand delivery substitutes a fixed navigation cue even for an empty tree.
+Both capture the same private ordered root-inclusive snapshot. At current
+acceptance, every agent node with `descendant_context` compares that snapshot
+with fresh selections, not messages. Even with `require_unchanged_until_accept: false`,
+a mailbox-only change can make the review stale because the comparison
+includes current card head UUIDs and revisions. Missing required bootstraps
+or corrupt consumed inputs fail.
+
+On stale rejection with a re-arm remaining, the runtime discards the stale
+open review, reprepares records and captures a fresh snapshot and message in
+the same mode. Failed result, any recipient notifications, refreshed message
+and correction append in that order. Only known append success permits notice
+removal and snapshot replacement. Identical cues can accompany different
+selections as the same node continues.
+
+For later terminal `latest_node` promotion, the **original review node's**
+`require_unchanged_until_accept: true` enables both the applicability check
+and the guard against closing a new assignment in the same settlement.
+With `false`, neither of these two promotion checks runs.
+
+Applicability requires the original ordered root and descendant IDs and
+immutable ordinary entry UUIDs/versions, not mailbox-only card head changes.
+Original configured descendant record and bootstrap
+observations still have to match, including record heads, accepted identities
+and optional absence. Both comparisons use the reviewed card's own configured
+bootstrap by card ID, name and immutable accepted UUID/version, not its head.
+Equal-text reacceptance changes the assignment; own status/review output and
+draft-only bootstrap edits do not.
+
+On native reviewed completion the promotion check runs after writer settlement
+and again before terminal effects. Even a match cannot support `latest_node`
+freshness-review promotion if this settlement would accept an open own-bootstrap
+draft through required candidates or written non-required records. Refusal
+precedes claim and close and retains the draft; a configured nonterminal
+route can accept it and obtain fresh review. This is neither a blanket draft
+ban nor an all-operation certificate. Custom self-bootstrap grants and
+current/direct judgments remain legal.
+
+Changed inputs refuse promotion through the current node's ordinary violation
+continuation: fresh review, or replan first if work remains. A later semantic
+change can cause another rejection; unchanged refreshed context may succeed.
+
+### Exact terminal-result limit
+
+For `emit_result`, the runtime trims leading and trailing whitespace from `summary`,
+then requires a nonempty string of at most 2,000 UTF-16 code units. For example,
+1,998 ASCII letters followed by 😀 reach the limit because 😀 takes two code units.
+
+The generated tool schema describes this rule but specifies only `type: string`
+and `minLength: 1` for validation of `summary`. It omits `maxLength` because JSON
+Schema would count Unicode code points before trimming. A whitespace-only or
+overlong summary can therefore pass schema validation but fail at runtime.
+
+<!-- saivage:value-contract:emit-result-limit:start -->
+```text
+constant.emit-result-summary-max-chars = {"unit":"UTF-16 code units","value":2000}
+```
+<!-- saivage:value-contract:emit-result-limit:end -->
+
+### Exact node corrective budget
+
+<!-- saivage:value-contract:node-corrective-rearm-limit:start -->
+```text
+constant.node-corrective-rearm-limit = {"unit":"logical invocations","value":16}
+```
+<!-- saivage:value-contract:node-corrective-rearm-limit:end -->
+
+One live task can re-arm at most 16 times **in total** for plain text and
+rejected `emit_result` calls: malformed arguments, unknown outcomes, pending
+notifications, record or evidence violations, stale reviewer context and
+completion-gate rejection. Ordinary tool invocations and blocked or provider-error
+outcomes don't consume that allowance. The counter isn't persisted; every
+later node task or card reactivation starts fresh.
+
+Each correction reports the attempts remaining after this re-arm. For an
+object failing `nodeResultSchema`, the executed failure's `error` contains
+the complete schema issue array as compact JSON and the continuation repeats
+it. Non-objects and arrays fail earlier with plain-text diagnostics.
+
+The configured correction is the only `model_repair` row and retains the
+declaration's compactability. Diagnostics are ordinary compactable user context.
+The failed result keeps its original call/input identity; it and the selected
+notices or refreshed review context and correction rows are built before
+publication and appended together under the fresh continuation input identity.
+The call remains in its earlier envelope because execution intervenes.
+Plain-text repair similarly batches configured repair, diagnostics and ordinary
+continuation context. Callbacks and notification/reviewer updates wait for
+known success. Uncertain publication preserves its exact cause and permits no
+reread, retry, cleanup or callback.
+
+For recipients, selected notices precede malformed-call correction but follow
+plain-text correction and diagnostics. `pending_notifications` establishes
+only that notices were pending at rejection. It says nothing about the queue
+at submission, whether other checks passed or what remains queued. A separate diagnostic calls for
+reconsideration, any needed record updates and resubmission.
+
+One interception delivers and removes the entire selected batch for one
+re-arm. A burst of 17 notices in one batch therefore costs one, not 17.
+With a fresh budget, sustained arrivals from a looping global producer can
+exhaust it without model fault: 16 separately timed batches between recipient
+turns can re-arm; a seventeenth interception exhausts **before** delivering
+or removing that batch.
+
+Exhaustion costs no further provider exchange. A pending call first settles
+with `emit_result was not accepted: the node corrective budget is exhausted.`
+and no data. Plain-text exhaustion retains the complete assistant text row
+and has no call to settle. `NodeCorrectiveBudgetExceededError` follows
+`execution:failed` to FAILED and the waiting parent's failed activation result.
+
+An ordinary execution failure can produce FAILED with `runtime-failure`
+without proving objective infeasibility. It differs from a workflow verdict,
+runtime BLOCKED, an invariant halt or fatal publication uncertainty. A
+[separate child activation](../architecture/system-architecture.md#child-activation-after-failure)
+after admitted reopening does not resume the exhausted task.
+
 ### Failure ownership
 
 Reading BaseActor state before start throws `InternalActorError`. An ordinary task rejection delivers its failure callback once without fatal-hook notification; start-entry and actor-main failures retain that notification.
@@ -1549,6 +1850,16 @@ BaseActor latches the exact value once, rejects every current and future lifecyc
 A throwing hook is logged separately and cannot replace the primary latch.
 CardProcess owns one guarded first-winner activation boundary across normal terminal result, runtime interruption, cancellation/disposal, publication fatality, and actor-main failure.
 A callback failure rejects an unsettled activation exactly; if cancellation, Stop, or application close already settled it, that later settlement loses harmlessly while the required exact-owner Supervisor notification still runs.
+
+One activation tracker owns raw node work, cancellation signal and matching
+completion/failure consumer through containment reporting. Tracker revocation,
+not BaseActor, owns cancellation. Activation `run` admits one operation;
+the separate provider lifecycle's `begin` admits one exact lease whose later
+`runExternal` remains valid after non-aborting admission close. Shared low-level
+FIFO containment matches one operation at each frontier, not generalized
+concurrent matching. Ordinary node failure stages and sends code-owned
+`execution:failed`; app-log publication failure sends no event and halts
+the current task state for Supervisor-owned runtime halt.
 
 ### Compiled graph and named participants
 
@@ -1584,10 +1895,8 @@ Omission keeps detailed inventory delivery, including when `card_types` is
 omitted. Selection grants no tools and changes no workflow freshness requirement.
 Terminal edges select `DONE | FAILED | BLOCKED`, ordered exports required by that source node, and `current` or reachable `latest_node` promotion. Every DONE edge from a nonrecipient node declares one `pending_notifications` alternative to an existing node run by the recipient, with its own process prompt; recipient DONE edges and all other edges forbid that declaration.
 
-Classic `project` adds objective assessment to the visible plan/review loop; `goal` retains its direct/review completion paths. The other seven classic types independently preserve one-node execution.
-`classic-typed` supplies the [typed profile graphs](#shipped-project-completion-and-profile-graphs) without changing runtime classification. `paad-typed` and `newloop` share the unextended typed base, without the default's `resolve_workspace_url` grants, and select distinct optional methodology guidance. Provision-required `classic-git` instead adds native source ownership to classic graphs.
-These names are configuration values, not runtime classifications.
-Default Reviewer omits MCP, while default Analyst and Executor list unrestricted configured `mcp_tool_call`.
+Names in the [shipped profile graphs](#shipped-project-completion-and-profile-graphs)
+are configuration values, not runtime classifications.
 
 Card workflow format 7 preserves the exact parsed YAML `compaction_key` at every
 durable site: entries, node corrections, record prompts, direct edges, conditional cases/defaults and
@@ -1606,274 +1915,6 @@ Each card type is compiled once at startup into one shared immutable semantic st
 Lifecycle entries, configured nodes, and terminal sinks are actor states; accepted typed outcomes are events and configured edges are transitions.
 Every transition has exactly one target identity; consumers look up that state to obtain destination node or terminal identity.
 The same configured-outcome transition carries its optional edge prompt and, for a terminal target, promotion and ordered exports. A declared pending-notifications alternative compiles as a distinct conditional event carrying the same accepted outcome and one target node; it participates in reachability, terminal-path, promotion-path, prompt-closure, and Debug Graph projection validation without creating another graph or durable cursor.
-The actor starts in its explicit parked ready state, and activation sends the configured `BACKLOG | CHANGED | BLOCKED | STOPPED` entry event.
-One activation tracker owns its raw node operation, cancellation signal, and matching completion/failure consumer through containment reporting while sharing the low-level FIFO containment mechanics with the separate provider invocation lifecycle.
-When the one node task settles, the actor clears its task slot before invoking the matching function; the tracker consumer then stages the accepted result and sends its event.
-A same-node edge explicitly reenters in this exact order: the old task is settled and cleared, its result is accepted and staged, the event is accepted, the transition runs, and state entry starts one new node task.
-`BaseActor` performs no task cancellation; tracker revocation owns it.
-Ordinary node failure instead stages and sends code-owned `execution:failed`; an app-log publication failure sends no event and halts the current task state for Supervisor-owned runtime halt.
-Plain text, malformed results, recipient-node pending notifications, record/evidence failures, reviewer freshness failures, and completion-gate rejection are hidden corrections inside one node task and do not transition or increment the workflow ordinal. They jointly consume that node task's corrective re-arm budget. A nonrecipient accepted DONE candidate with pending context instead follows its configured conditional event and increments like any ordinary cross-node transition.
-Activation `run` admits an activation operation; provider invocation `begin` admits one exact lease, whose later `runExternal` remains valid after non-aborting admission close.
-This FIFO ownership matches one operation at each current frontier and does not promise generalized concurrent matching.
-Promptless BACKLOG/CHANGED/BLOCKED entry contributes no transition message; STOPPED contributes the fixed discarded-position notice and its required configured prompt.
-Every STOPPED entry targets a node run by the configured notification recipient. Each executing node also has a derived `notification:interrupt` transition to that node, including self-reentry. Unlike an activation entry it preserves the boundary activation and supplies truthful interrupted-node context, not a discarded-activation marker. Its old consumer sends the event synchronously and the installed successor task waits for Supervisor settlement before preparing any execution effect; BaseActor is neither parked nor restarted.
-The first node ordinal is `0`; the entry bridge does not increment it, and each accepted cross-node or self-reentry advances exactly once (`0 -> 1 -> 2`).
-Live runtime status reports node `executionOrdinal` as a required nonnegative safe integer.
-No state ID or ordinal is durable.
-
-`CardProcessActor` executes one compiled node at a time and keeps graph position only in live activation memory.
-For each agent node, `AgentExecutor` passes the generated `contractDescription`, not the tool array, to workflow prompt rendering. `contractDescription` is the sole agent-template authority for the result contract.
-Separately, `AgentExecutor` appends the generated `emit_result` exactly once, last, to the named agent's ordered operational tool definitions and pairs it with `EMIT_RESULT_POLICY_TEMPLATE`.
-The configured global Analyst uses its ordered operational surface unchanged and has no `emit_result`.
-
-`ConversationLLMActor` decodes call arguments, leaving malformed JSON as the raw string. For `emit_result`, `AgentExecutor` requires a non-null, non-array JSON object and applies the strict `nodeResultSchema` to the arguments only.
-It requires exactly `{outcome,summary}`. Ordinary nodes require a configured edge outcome; native Git correction allows only `source_ready`, `blocked` or `failed`. Both require a trimmed non-empty summary bounded by the [exact terminal-result limit](#exact-terminal-result-limit). Passing this check does not imply acceptance.
-
-`acceptCandidate` can return control for recipient notification reselection without settling the call. For direct `emit_result` decisions, `AgentExecutor` wraps the outcome of `toolSucceeded` or `toolFailed` in `executedNoneSettlement` (origin `executed`, evidence `none`). The resulting wire forms are:
-
-- Acceptance, including a nonrecipient DONE conditional route: `{success:true,data:{accepted:true}}`. Acceptance need not claim a terminal result.
-- Malformed arguments, record or other gate violations (including incomplete descendants), stale reviewer context, or corrective budget exhaustion with a pending call: `{success:false,error}` without data.
-- Recipient pending-notification correction only: `{success:false,error,data:{reason:'pending_notifications'}}`.
-
-Both failures require a nonempty error. Admitted corrections consume the joint corrective re-arm budget and use `appendToolResult` for same-node continuation. Acceptance and pending-call budget exhaustion use `settleToolResultWithoutContinuation`.
-Both paths use shared settlement: `settleToolActionOutcome` checks constructor identity, projects data, parses the strict generic `ToolResultSchema` and serializes canonical bytes before append. Neither settlement nor retained conversation validation parses an `emit_result`-specific data union. Conversation pairing, policy and evidence checks remain strict.
-
-Bundled shared roles instruct agents to prefer available dedicated file tools for authorized ordinary inspection/search and changes, using only selected capabilities and small, reviewable edits. Executor prefers available `apply_patch` for deliberate source edits over shell replacements or heredoc source rewrites, retaining appropriate selected `write`/`edit` use, including permitted record work. Oversight remains inspection-only. Within role authority, shell remains appropriate for builds/tests, Git, external commands, generators, legitimate pipelines and operations dedicated tools cannot reasonably serve; Analyst's no-delivery and source-shell restrictions still apply. Failure/conflict is not permission to bypass tool contracts, record permissions or confidentiality, and publication uncertainty remains fatal without follow-up or replay. This is [role instruction policy](../architecture/prompts.md#dedicated-file-tool-preference), not runtime enforcement or a model-compliance guarantee; absolute read/discovery support grants no additional mutation authority.
-
-For authorized Git work, shared Executor guidance prefers ordinary high-level Git operations: preserve unrelated files and staged work, avoid destructive cleanup or history rewriting without authorization, and avoid ad-hoc advancement of a checked-out branch ref that leaves its actual checkout and index out of sync. This is instruction guidance, not runtime enforcement, new Git authority or a universal commit requirement.
-
-Bundled Planner/Executor/Reviewer methods favor the simplest coherent design meeting actual requirements, separating warranted findings and concrete impact from proposed remedies. Optional availability, diagnostic precision and rare-failure recovery are not automatically obligations: explicit safe-boundary failure, capacity rejection before work admission or omission of optional diagnostics may suffice, without losing actual failure/effect facts, owned-resource identity/cleanup, independent control, authentication/authorization or confidentiality. Ordinary contention grants no cross-session destruction, and unknown effects grant no automatic replay or false success. Removing unnecessary machinery is a valid correction; strengthening guarantees or weakening explicit requirements needs the requirement owner's decision, not a simplicity slogan. Every assigned/exhaustive criterion, original-owner correction, supported early return and bounded-throughput rule remains binding. Oversight may advise reconsidering machinery within evidenced non-progress diagnosis. The bundled default `classic-typed` guidance also covers unnecessary agent-added work seen during ordinary inspection even when delivery is progressing; it uses existing normal advice when useful, not a separate audit. Oversight does not patrol complexity or acquire strategy authority. This [shipped-role instruction policy](../architecture/prompts.md#simplicity-within-existing-role-decisions) adds no runtime gate, outcome, feeding/retention change or durable contract; prepared text and scripted feasibility do not prove model compliance or quality improvement. Materialized/custom roles require authorized stopped reconciliation and fresh compilation, not existing-config init or Run.
-
-Shared Analyst/Planner authoring guidance leads briefs, activation directions and
-advisory notices with useful outcomes, necessary scope, evidence and meaningful
-acceptance or next action. Parents maintain the enduring human-readable child
-brief at creation, material amendment and preparation to reuse it. Headings,
-short paragraphs or bullets should suit the task; concise assignments need no
-fixed form. Consolidate superseded current wording, distinguish dated snapshots
-and history, and preserve applicable obligations, evidence, failures/refusals and
-uncertainty. Correct relevant stale or confusing assignments, not every brief on
-every activation or completed work for cosmetics. Enduring requirements belong
-in the accepted brief through permitted record acceptance; activation direction
-supplies the current execution/correction delta without reciting a suitable brief.
-Readability supports delivery, not a new format or admission gate.
-Prohibitions need an actual requirement, authority
-boundary or evidenced proportionate risk, with clear reason and scope; ordinary
-implementation choices stay open. Historical failures/refusals remain facts, not
-permanent bans on related work. For a provider refusal, a brief check considers
-whether the requested work is evidently disallowed. Absent that, the card is retried
-to resume work; if refused again, that card is cancelled and the work recreated
-from scratch under a new card. Refusal facts, the failed attempt and useful outputs
-remain history; the new card has a new identity and inherits no acceptance. The work
-is not concealed or misrepresented to avoid refusal. Fresh
-direction replaces superseded agent-added contradictions within the author's
-authority; genuine accepted constraints and independent assessment remain binding,
-and requirement changes still need their authorized owner. This creates no new
-authority, notification guarantee or runtime gate.
-
-In the default `classic-typed` profile, Planner, Executor and Reviewer rely on
-ordinary OS and tool contracts from first use. They question an underlying
-guarantee only for a binding requirement, a concrete trust boundary or evidence
-of malfunction. Across nodes, activations and candidate changes, they reuse
-results by reference for each check or claim that ordinary evidence still
-supports on matching relevant inputs and criteria. Material doubt or contrary
-evidence calls for investigation, not assumed credit.
-
-The default Planner directs work through the responsible immediate child rather
-than running builds or tests. Direction supplements the accepted brief with
-what matters for this activation, such as changed inputs, affected interactions,
-applicable evidence and outstanding checks or independent decisions.
-Planner guidance also ties added checks, proofs and approvals in child briefs
-and activation directions to actual
-requirements, authority boundaries, concrete effects or evidenced, proportionate
-risks. Leaving unrelated work untouched does not by itself require auditing it.
-The Planner can drop or revise unnecessary agent-added constraints within its
-authority, including its own planning assumptions. A direction-only correction
-replaces the superseded direction; an accepted brief binds until properly
-amended. Correcting the means does not count a failed check as passed or waive
-another owner's requirements, concrete risk controls, required evidence or
-independent acceptance.
-This additional guidance is specific to that Planner, not a runtime gate.
-
-In the six profiles that combine planning and dispatch, the project
-Planner owns ordinary whole-project technical, architectural, sequencing and
-tradeoff decisions. Apparent tension in directions calls for judgment about actual
-owner intent, accepted objectives, benefit, cost, impact, reversibility, materiality
-and binding constraints. A material change to the objective or explicit binding
-acceptance, or a genuinely external decision, instead calls for a focused owner
-choice with any useful recommendation; safe authorized work can continue. The goal
-Planner owns local decomposition and repair within its accepted brief, returning
-genuinely cross-scope remedies or needed requirement decisions to its parent with
-evidence, impact and the decision needed while retaining independent obligations.
-
-At child return or recovery the Planner judges whether FAILED or BLOCKED
-warrants stopping. It compares the work, failure evidence and known effects
-with the accepted brief, criteria, direction and upstream objectives. It can
-remove unjustified agent-added restrictions within its authority, retain a
-sound plan, change tactics or delegate correction to the responsible owner.
-A different in-scope tactic alone needs no new brief, goal or approval; a locally absent
-tool is not necessarily a missing remedy when authorized delegation provides it.
-One failed tactic or blocked child alone is not a project blocker. Genuine missing
-input, decision, authority or capability, or safely evidenced absence of an
-admissible path, can warrant an honest blocker; alternatives are considered
-proportionately, without an exhaustive-search requirement or forced success.
-These are role instructions, not additional grants, independent self-approval or
-a guarantee of model behavior. Each profile retains its own workflow and review
-requirements. Source changes alone do not update installed prompts.
-
-Executor's versioned-work guidance favors meaningful source, small faithful
-fixtures/goldens, pinned deterministic generators and concise reproducible research
-and provenance. Credentials, secret/runtime configuration, generated runtime state,
-caches/build outputs, full logs, exhaustive exploratory captures and duplicated
-large results stay out of ordinary commits by default. Authored non-secret
-configuration and genuinely required full test data remain eligible. Compact
-representations must preserve every applicable workload/assertion; raw evidence may
-remain at existing locations with useful references, without promised permanence
-or mandatory hashes, storage mechanisms or approvals. This authorizes no evidence
-deletion or Git history rewrite and changes no retention or acceptance contract.
-
-The bundled `classic-typed` Executor verifies the actual work and outcome.
-Its guidance credits earlier checks across candidates, nodes and activations
-only for what they establish on matching relevant inputs and criteria. Contrary
-evidence or uncertain applicability calls for investigation. Changes to callers,
-fixtures or the oracle can require focused checks even if the implementation
-is unchanged. Mandatory checks, including explicit fresh runs, remain due.
-
-For authorized Git work, object IDs establish Git identity and the actual diff
-shows changes. Ordinary reads and transfers need no second hash. A commit alone
-does not establish a mutable checkout, untracked inputs, built artifacts or
-what ran. Required custody checks still apply: an explicitly pinned external
-archive is checked against its admission digest, then that admission is reused
-for the same established input.
-
-The Executor enforces actual timeouts, batch bounds and cumulative limits.
-`run_command`'s `timeout_ms` limits waiting, not command lifetime. With the
-launcher, arguments and relevant environment unchanged, established limit
-behavior and confirmation of the actual invocation can suffice. Terminal
-process status and output together distinguish passes, failures, partial or
-unreached cases and unknowns.
-
-With or without a recovery notice, an interrupted project call with no recorded
-result proves neither success nor absence of effects. The bundled roles use
-applicable current evidence, including authorized inspection of the affected
-target itself when useful. They can establish what is complete without knowing
-which call did it. Phase entry, a commit, process settlement or a partial view
-alone does not verify delivery. The Planner uses selected readers and coordinates
-through immediate children; the Executor verifies actual delivery within its
-assignment. A safe fresh attempt at remaining authorized work is not replay.
-
-Observation grants no ownership, mutation or cleanup. A possible live writer,
-uncertain release, conflicting evidence, access denial or risk of duplicating
-a non-repeatable effect can prevent an action and the claims that depend on it.
-Safe work can continue while failed checks, uncertainty, attribution limits and
-the precise missing prerequisite and known owner remain explicit. A project
-tool result with `outcome_unknown:true` is not the fatal signal for uncertain
-Saivage-owned durable publication. The latter stops the affected owner or
-process before **any** follow-up, including reads, reporting, cleanup or release.
-
-Where supported, the default Executor guidance favors concise command reports
-with totals, failures and exact locations of retained evidence. This preference
-does not change command semantics, mask failures or replace required full output
-or diagnostics. The Executor considers stdout and stderr separately alongside
-the exit status. Running previews are not final results. Like the Analyst, the
-Executor uses sufficient inline evidence directly and follows returned captures
-within its grants for partial streams or missing detail.
-
-The Executor prefers to read a known relevant line range directly, using the
-whole returned `work:///` URL to identify the file. A narrow search can help
-locate the evidence but is not a prerequisite. The Executor still reads the
-full capture when needed. This preference adds no output limit or verification
-gate.
-
-The bundled default `classic-typed` Executor guidance keeps disposable output in
-work. A qualifying current reference to an exact, concrete card-work dependency
-can protect it from collection, but does not embed the bytes or establish their
-availability. Global stash and capture citations confer no advisory protection.
-The [work-GC runbook](../runbook/work-gc.md#record-a-concrete-dependency) describes
-which references qualify. A required lasting work product belongs at its ordinary,
-already authorized destination outside `.saivage/work`; that placement does not
-guarantee access or persistence. Handoff guidance adds no grants and does not
-require copying or committing a work product.
-
-Shipped [convergence guidance](../architecture/prompts.md#convergence-within-existing-role-decisions)
-prioritizes useful coherent delivery against accepted requirements over activity
-volume. Planner delegates bounded outcomes while retaining parent-owned remainder
-and integration; child milestones do not waive larger briefs, and activation
-direction cannot edit child requirements. At child return/recovery,
-Planner diagnoses concrete work, errors and known effects against the accepted brief,
-actual direction and responsible owner, rather than propagate FAILED/BLOCKED labels
-as the parent verdict. A narrower
-acceptance boundary requires actual brief-owner adoption through supported operations,
-with the full parent remainder preserved. Actual authorized admission can fulfill
-the same preparation-only wait, never a distinct unresolved approval or accepted
-constraint; readiness, notices and quoted claims establish neither. Precise blockers
-and conclusive failure remain honest exits without pointless alternative searches.
-Provider refusals retain their evidence. A brief check considers whether the requested
-work is evidently disallowed; absent that, the card is retried to resume work. If
-refused again, that card is cancelled and the work recreated from scratch under
-a new card, with a new identity and no inherited acceptance. Refusal facts, the failed
-attempt and useful outputs remain history; the work is not concealed or misrepresented
-to avoid refusal. Executor continues
-actionable permitted current-node work; incompleteness alone is not conclusive
-failure. Research, no-change, typed handoffs and exhausted or unavailable-input
-returns retain their actual evidence and node-owned criteria. Reviewer assesses
-the requested combined input, not isolated successes or historical verdicts.
-Correction addresses the attempted result and diagnostics, not future task
-selection or proof of fulfillment/impossibility. This is instruction policy, not
-a runtime convergence guarantee, new outcome or permission; installed adoption
-remains separately authorized.
-
-### Exact terminal-result limit
-
-For `emit_result`, the runtime trims leading and trailing whitespace from `summary`,
-then requires a nonempty string of at most 2,000 UTF-16 code units. For example,
-1,998 ASCII letters followed by 😀 reach the limit because 😀 takes two code units.
-
-The generated tool schema describes this rule but specifies only `type: string`
-and `minLength: 1` for validation of `summary`. It omits `maxLength` because JSON
-Schema would count Unicode code points before trimming. A whitespace-only or
-overlong summary can therefore pass schema validation but fail at runtime.
-
-<!-- saivage:value-contract:emit-result-limit:start -->
-```text
-constant.emit-result-summary-max-chars = {"unit":"UTF-16 code units","value":2000}
-```
-<!-- saivage:value-contract:emit-result-limit:end -->
-
-### Exact node corrective budget
-
-<!-- saivage:value-contract:node-corrective-rearm-limit:start -->
-```text
-constant.node-corrective-rearm-limit = {"unit":"logical invocations","value":16}
-```
-<!-- saivage:value-contract:node-corrective-rearm-limit:end -->
-
-When an `emit_result` argument object fails `nodeResultSchema` and a re-arm
-is available, the executed failure’s `error` string contains the complete
-schema issue array as compact JSON. The corrective continuation repeats that
-same diagnostic alongside the remaining attempt count. A non-object argument
-or an array fails the earlier object check with a plain-text diagnostic.
-
-One node task permits at most 16 corrective re-arms counted jointly across plain-text results and every rejected `emit_result`: malformed object or schema, pending notifications, record violations, stale reviewer context, and completion-gate rejection. Each corrective notice states the attempts remaining after that re-arm. Exhaustion costs no additional provider exchange. If `emit_result` is pending, the owner first settles it definitively with the ordinary nonempty-error failure `emit_result was not accepted: the node corrective budget is exhausted.` and no data; plain-text exhaustion has no pending call to settle and retains the complete assistant text row. The resulting `NodeCorrectiveBudgetExceededError` follows the ordinary code-owned `execution:failed` path to the FAILED terminal lifecycle and the waiting parent's failed activation result. Exhaustion can also occur without model fault through repeated externally timed notification arrivals at `emit_result` boundaries. Each admitted interception drains—delivers and removes—the entire selected pending notification batch for one re-arm. From a fresh budget, the first 16 such interceptions can re-arm; the next `emit_result` request exhausts the budget before delivering or removing its selected batch. Notification-only exhaustion therefore requires about 17 separate arrivals, each interleaved between recipient correction turns—for example, sustained paced arrivals from a looping configured global producer—not a burst or 17 notifications accumulated in one pending batch. The counter belongs only to one live node task, is never persisted, and starts fresh for each later node task or card re-activation.
-
-After an ordinary failed child returns, the owning active Planner can use `reopen_card` on that same ownerless immediate child under the existing grant and admission rules. This operation applies only to DONE or FAILED and changes the child to CHANGED without activating it or erasing history. `activate_card` is separately admitted with the parent still active, a permitted child type, an eligible entry and nonblank direction. A new node task has its own corrective allowance; it does not extend the exhausted task. These shared runtime permissions are distinct from intervention-ready global Analyst reopening and a separate Run.
-
-An ordinary execution failure, including corrective-budget exhaustion, can produce FAILED with `runtime-failure` without proving the objective infeasible. This is distinct from a workflow verdict, a runtime BLOCKED result, an invariant failure that halts execution or fatal publication uncertainty.
-
-In the default `classic-typed` profile, an ordinary failed or inconclusive step by the Planner or a child calls for reassessing the requirement it served. Each still-active ancestor assesses its own obligations. The Planner keeps pursuing unmet requirements, not necessarily the failed method. It can investigate, arrange a prerequisite, delegate, adapt or resequence. Other work can go first without an intervening action on the failed step and without discharging the original gap. Safety and provider refusals follow their separate policy.
-
-The current node determines how to act. Project `assess-completion` returns actionable work to `plan` via `replan` rather than dispatching it. Where dispatch is permitted, the Planner routes needed child work through the responsible immediate child. For FAILED or BLOCKED work, it identifies why progress is now plausible. New evidence, corrected direction, available inputs or a cleared transient obstacle can suffice without changing a sound approach. Reopening alone cannot. This judgment is not a runtime admission condition.
-
-When the brief actually misassigns or omits required in-scope work, the authorized parent accepts an amendment using permitted `write` or `edit` on the same inactive child's current `brief.md` URL before separate activation, with admitted reopening first for DONE or FAILED. `written:true` with `propagation:{ok:false,partial:true,error}` establishes acceptance and failed propagation, not CHANGED, a particular next entry or absence of other effects. The Planner can inspect the current card and record as needed and proceed under ordinary admission without repeating the accepted write. Activation follows the configured entry (for example, `red` for shipped `classic-typed` code), not a historical phase, and neither reopening nor corrected direction bypasses current record, result or acceptance gates.
-
-An edit rejection ends that invocation. A missing or ambiguous match can lead to a freshly scoped authorized edit based on sufficient current context, not automatic widening, switching sources to evade refusal, overwriting conflicts or bypassing denial. Unchanged content does not meet an update requirement.
-
-While waiting or blocked on an item, the Planner can advance independent work without discharging that item. If no useful authorized route remains for it, `status.md` and the node's result handoff identify the exact gap, evidence, impact, what would let work resume and who can supply it. Unknown ownership stays explicit. The Planner updates `status.md` and calls `emit_result` for the whole node: `blocked` requires a necessary missing external input, authority, capability or decision and no admissible progress at that node; `failed` denotes conclusive failure under the generated contract. This guidance adds no lifecycle gate, cross-scope control or recovery guarantee.
-
-Conclusive infeasibility under binding constraints supports workflow failure. Leaf handbacks have their own scope: in `classic-typed`, independent test findings needing another owner's correction can warrant `blocked`. The `code-green`, `data-implement` and `test-repair` prompts also allow `failed` after materially distinct reasonable attempts fail without convergence or a justified next attempt. That local exhaustion does not establish global impossibility.
-
-Configured correction text and runtime diagnostics are separate durable rows. The configured text is the sole `model_repair` row and carries its declaration's compactability; validation errors and remaining-attempt diagnostics are ordinary compactable user context. A rejected tool call's original failed result, selected notification or refreshed reviewer context, and correction rows are built before publication and appended together in one known continuation batch under the fresh continuation input identity, while the result keeps the original call/input identity. Plain-text repair likewise appends configured repair, diagnostics, and ordinary continuation context in one batch. Call rows remain in their earlier envelope because execution lies between call and result. Callbacks and notification/reviewer updates run only after known batch success; publication uncertainty preserves its exact cause and permits no reread, retry, cleanup, or callback.
-
-For a designated recipient, selected notices precede the correction for a malformed `emit_result` but follow the correction and diagnostics for plain text. A `pending_notifications` failure establishes that notices were pending when the runtime rejected the submission, not necessarily when the model submitted it. It says nothing about whether other acceptance checks passed or what remains queued. A separate diagnostic calls for reconsideration, any needed record updates and resubmission. In bundled `classic-typed`, the Planner or recipient Executor corrects the reported violations and required records while retaining valid work. It separately assesses material new evidence, revises affected decisions, work, checks or status and submits again under the current contract. A submission typo alone calls for no fresh delivery work. These instructions add no corrective allowance.
 
 ### Explicit skill selection
 
@@ -1920,60 +1961,6 @@ name. Listing does not check targets. Named lookup applies the same source
 checks to its selected target before opening it.
 A present malformed index, old-schema entry, duplicate name, invalid path, missing selected skill file, or other read failure returns that same generic failed ToolResult shape with its actionable error; there is no fallback, normalization, or skill-specific failure projection.
 A name absent from the caller's filtered catalog and a name targeted only to another role are both unavailable.
-
-### Node entry and acceptance
-
-At agent-node entry the owner appends the activation marker, designated-recipient notification context or reviewer context when present, and immediate lifecycle/edge transition context when present. Nonrecipient nodes never receive or remove notification context at entry or continuation. It does not append the current node prompt: before any record, notification, or ingress effect, the actual compiled process/node selects that prompt's unaltered full text for the activation-local prepared node block.
-Nodes referencing the same agent on one card reuse its stable session; a transition to another agent selects that agent's card session.
-After an agent predecessor, both ordinary outcome and pending-notification routes begin the handoff with one compact JSON object: the source node, accepted outcome, ordered array of immutable accepted record URLs, and the previous agent's complete summary. The array alone identifies the required record versions selected for this result. It can be empty or include previously accepted versions. A summary citation may match a selected URL but does not establish selection.
-An action predecessor supplies a separate kind of handoff, the action observation. In either case, the optional edge prompt follows in its own message, then any selected typed inputs in a final message.
-The destination session receives the handoff once at entry. It can recur as conversation history, not as prepared context. Accepted facts, record evidence, and still-applicable instructions remain applicable after delivery. A later node prepares its own node text and generated outcome/tool contract; neither old rows nor summary prose select graph position.
-No accumulated graph state is persisted.
-
-One hidden corrective loop owns plain text, malformed or unknown results, record violations, pending notifications, planning completion, and reviewer currentness. Its single per-node-task budget permits at most 16 corrective re-arms across all of those causes; ordinary tool invocations and blocked or provider-error outcomes do not consume it.
-Terminal completion is enforced by strict actor verification and these acceptance gates, not by a provider terminal phase.
-Corrections remain in the same logical node, session, baseline, and role.
-For any schema-valid recipient `emit_result`, including a nonterminal outcome, the runtime selects pending notices before running node acceptance checks. If initially empty, the queue can still receive notices while acceptance awaits native source preparation or verification. A positive recheck there returns the same call to notification selection. Either selection can lead to same-node correction without a result claim.
-
-A nonrecipient DONE candidate validates records, descendant freshness, completion, and promotion, then synchronously tests only whether context is pending and either claims the ordinary terminal result when none exists or selects its compiled conditional event without claiming when context exists. Queue entries are not exposed to that nonrecipient. This decision occurs before record close or any asynchronous boundary. The conditional route closes the same accepted records, settles `emit_result` successfully, retains the real accepted result for transition context, and leaves queue selection/removal to recipient entry. Notifications admitted during that record close remain queued for recipient entry. After a no-pending result claim, enqueue is denied. Other terminal edges synchronously claim before record close, accepted tool settlement, cleanup, and later supervisor-owned publication through the exact activation owner.
-Intermediate edges retain the same close/settle/node-local cleanup ordering.
-
-At entry, the descendant message precedes the transition. Inventory delivery
-lists descendants with card stamps and accepted record pointers or absence.
-On-demand delivery substitutes a fixed evidence-navigation cue, even for an
-empty tree. Both capture the same private, ordered, root-inclusive snapshot.
-When unchanged inputs are required, acceptance compares fresh selections,
-not the message. Missing required bootstraps or corrupt consumed inputs fail.
-
-On stale rejection with a corrective re-arm remaining, the runtime discards
-the stale open review, reprepares records and captures a fresh snapshot and
-message in the same mode. The failed result, any recipient notifications,
-refreshed message and correction append in that order. Only known append
-success permits notification removal and snapshot replacement. The same node
-continues; identical cues can accompany different selections.
-In bundled `classic-typed`, the Reviewer is not the notification recipient.
-Its correction guidance calls for fresh assessment and recreation of `review.md`
-after stale rejection, even when the cue looks unchanged.
-
-Later terminal promotion of an accepted descendant-freshness review compares its
-original configured descendant records and required bootstrap observations,
-including exact record head and accepted-entry identities. Ordered root/descendant
-card IDs and selected immutable ordinary entry UUID/version must match; mailbox-only
-card head UUID/revision changes do not invalidate promotion. Both current-review
-and later promotion also compare the reviewed card's configured accepted bootstrap
-by card ID, record name and immutable accepted UUID/version, not its record head.
-Equal-text reacceptance is a new assignment selection; own status/review output
-and draft-only bootstrap edits do not change that accepted input. Changed reviewed inputs refuse the old promotion through
-the current node's ordinary violation continuation: obtain a fresh review (or
-replan first when work remains). Native source verification does not replace this
-input check; it runs after writer settlement and again before terminal effects.
-Before terminal claim or record close, a latest-node freshness-review promotion
-also refuses when this settlement would accept an open own-bootstrap draft through
-its validated required candidates or written non-required records. Correction
-retains that draft: a configured nonterminal route may accept it and obtain fresh
-review. Custom self-bootstrap grants and current/direct judgments remain legal;
-this is not a blanket draft ban or an all-operation freshness certificate.
-A later semantic change may reject again; unchanged refreshed context may succeed.
 
 ## Conversations and instruction evidence
 
@@ -3749,6 +3736,8 @@ decisions without expiring unsuperseded obligations. Neither unseen split-source
 portions nor the retained tail have been consumed by a fold. Prepared orientation
 is not historical evidence and implies no later completion or permission.
 
+### Compaction settings
+
 Compaction is mandatory for a bootable server.
 Configuration requires literal `enabled: true`, finite `context_utilization_fraction` `U` with `0 < U <= 1` (default `0.80`), `trigger_fraction` `T` (default `0.90`), `tail_fraction` `F` (default `0.25`) with `0 <= F <= T`, and a strict structured `summarizer_candidate` with exact non-empty `provider` and `model` plus required nullable `account`. Removed absolute-budget and completion-reserve keys are invalid.
 Omission, false, incomplete or malformed fields, and a candidate not emitted by the configured Provider Registry fail startup.
@@ -4378,9 +4367,56 @@ Diagnostic, control-action, and agent-session tool result bodies remain arbitrar
 
 ## Compaction construction and exact provider admission
 
+### Which successor qualifies
+
+A **provider candidate** is a choice of where to send a request. A
+**successor proposal** is a possible replacement for the current conversation
+segment. A cut divides the history into a prefix to cover and a suffix to
+retain verbatim. Each summary **fold** replaces the accumulated summary with
+one incorporating more source. It doesn't publish a segment. Even a very
+short summary may leave a large suffix, protected instructions and images.
+
+Compare the complete prospective projection with the input, not just the
+two summaries. The estimated message token count drives preventive work
+and provider context recovery. Local size recovery compares image-aware
+accounting bytes instead. Image accounting includes encoded part weight and
+raster reservation; text-only accounting is unchanged. The **trigger** is
+the preventive target, not the **hard ceiling** for message capacity.
+
+For ordinary complete, valid proposals, try the [preferred cut then the
+furthest legal cut](#source-endpoints-and-candidate-selection) if distinct:
+
+| What starts compaction? | What qualifies? | When does the search stop? |
+| --- | --- | --- |
+| Preventive: estimated message tokens **≥ trigger** | Strictly fewer estimated tokens and **≤ hard ceiling** | Stop at the first qualifying estimate **≤ trigger**. Otherwise choose the smallest qualifying estimate, even above trigger. |
+| Authoritative recovery: provider reports input context exhaustion | Strictly fewer estimated tokens | Take the first reduction. |
+| Local exact admission: a size-fixable local rejection | Strictly fewer accounting bytes | Compare qualifying proposals and take the smallest byte count. |
+
+Both minimum comparisons break ties toward the furthest cut. For example,
+with a trigger of 900 and a ceiling of 1,000, reducing 980 estimated tokens
+to 920 qualifies preventively but leaves reason to try a further cut. At
+900 the search stops. If accounting bytes stay unchanged, **neither** reduction
+qualifies for local recovery. Even a byte reduction doesn't prove that the
+new serialized request will pass exact admission.
+
+Only a known publication selects a successor. [Failure and omission rules](#summary-cancellation-refusal-and-declared-omission)
+distinguish keeping an earlier qualifying proposal from trying a declared
+loss of narrative, which takes the first qualifying cut rather than a minimum.
+
 ### Capacity arithmetic and frozen preparation
 
-For a candidate declaring context window `C`, output limit `M`, and exact positive configured output request `O <= M`, the shared arithmetic is `I = floor(U * C) - O`. Binding excludes missing limits, unsupported output requests, and nonpositive `I`, then freezes the maximum eligible `I` for each participating route. Preparation validates positive static capacity and derives `floor(T * I) - S` as the message trigger, `I - S` as the message hard ceiling, and `floor(F * I)` as the tail budget for static estimate `S`. Requested output is exact and is never clamped.
+The [compaction settings](#compaction-settings) supply utilization `U`,
+trigger fraction `T` and tail fraction `F`. For a provider candidate declaring
+context window `C`, output limit `M` and exact positive configured output
+request `O <= M`, usable input is `I = floor(U * C) - O`. Binding excludes
+missing limits, unsupported output requests and nonpositive `I`, then freezes
+the maximum eligible `I` for each participating route. Output is never clamped.
+
+Preparation validates positive static capacity. With static estimate `S`,
+the message trigger is `floor(T * I) - S`, the message hard ceiling `I - S`
+and the source-tail target `floor(F * I)`. The last guides where to cut,
+not whether the resulting projection qualifies.
+
 Prepared stable card context contains canonical `{cardId,cardType,title}` orientation, the complete selected current-node text and actual parent direction where present. It contains no node-entry bootstrap body. Each newly armed initial/tool/corrective logical operation consumes current accepted bootstrap and declared records once per distinct name, after exact deferred invocation admission. Its immutable record blocks then remain fixed through preventive/local/authoritative compaction, admission and pinned/transport retries. A subsequent logical operation may select B in place of A without changing the role/tools/node/parent. Globals retain bounded ordinary preparation without automatic card-record feeding; confirmed restart is model-free. Tool effects, canonical results and broadcasts remain outside retry seams.
 Current-node text creates no new durable row. Previously written node-looking text remains unchanged, unrecognized ordinary history and can still appear in suffix or accumulated summary; exact textual duplication does not make it current. Measurement uses the actual node block after marked-text projection. An oversized node fails admission rather than being truncated or compacted away.
 Tool-result and repair continuations retain the activation's exact prefix, tools and stable blocks while refreshing source input ID, canonical projection and the new logical operation's record blocks and projection inputs together.
@@ -4435,7 +4471,14 @@ Before construction, the preferred endpoint accounts for all canonical agent-ses
 When the newest round's estimate is at most the target, selection walks backward retaining wholly fitting newest rounds. At the first older straddler, `keep_straddler_verbatim` retains that round whole and `compact_straddler` covers it whole, then selection stops. No older round is partially split. The desired covered prefix includes the preamble and earlier rounds; this branch uses that exact boundary only if safe, otherwise zero.
 Only when the newest round exceeds the target, selection walks its rows backward, retaining the newest suffix until its existing token estimates reach or cross the target. The crossing row is retained whole; exact equality stops without adding another older row. At zero target the desired suffix is empty. The desired prefix includes all earlier rounds/preamble and the older part of the newest round, then snaps backward to the greatest validator-owned `safeSourcePrefixEnds` count at or below it, or zero. Both snap settings use this same conservative interior policy: tool call/result and private/visible bundles are never split, so a large atomic group may retain more than the target or the entire newest round. Existing zero-token structural/private estimates remain unchanged.
 Compaction selects at most two distinct positive increasing safe endpoints: this preferred endpoint and the unchanged furthest legal closed/open atomic fallback. Empty inherited rounds contribute no artificial endpoint. Equal, absent, and zero endpoints are omitted; no endpoint ladder, all-cutoff array, intermediate-summary search, or candidate memo exists. Both endpoints advance the same accumulator over one contiguous prefix, consuming only newly covered rows with the genuine accumulated summary; repeated compaction consumes only current segment and inherited genesis. The source-tail target is a preference, not a capacity or retention guarantee: summary output can force fallback covering the whole settled tail, or construction can fail. No API, configuration, schema, or durable-format change or reset is required by this selection policy.
-Preventive compaction accepts a strictly estimated-token-shrinking hard-budget-fitting preferred candidate immediately when it reaches the trigger; otherwise it retains that complete candidate while trying furthest, then chooses the smallest qualifying estimated-token projection even above the trigger. Authoritative recovery retains its first strict estimated-token reduction. Local exact admission retains the smallest complete image-aware accounting-byte projection strictly below rejected, tying toward furthest; eligible later output/size/capacity failure does not destroy it. Measures include encoded image-part weight and raster reservation, while text-only values remain unchanged. With no qualifying complete candidate, authoritative and local successful construction return `no_smaller_projection`; expected failed construction is distinct. Infrastructure, protocol, cancellation, invariant, and evidence failures never use a retained candidate.
+
+At each endpoint the [strategy comparison](#which-successor-qualifies)
+uses the complete proposed successor. A later eligible output, size or
+capacity failure need not destroy a qualifying proposal already built.
+Infrastructure, protocol, cancellation, invariant and evidence failures
+never use a retained proposal.
+
+### What a fold receives
 
 Every ordinary refine request contains, in order, the dedicated replacement-summary instruction, every selected frozen prepared current block labeled `prepared_context`, every currently selected protected instruction labeled `protected_instruction` as read-only orientation, the genuine accumulated history when present, and labeled new source. Static agent instruction is not duplicated. Protected rows remain in atomic source-prefix validation but are excluded from summary source. A later false occurrence of an exact key releases only the older inherited occurrence; ordinary refine includes it as `released_protected_instruction` source once on the first demanded successful positive advance, while the new occurrence remains orientation whether covered or still in the tail. Declared omission may discard the released older occurrence's compactable narration instead. Anonymous false occurrences never replace one another. Without a positive legal endpoint, release alone publishes nothing.
 
@@ -4475,7 +4518,15 @@ first body's request order and full UTF-8 length, not repeating its event or
 outcome. It claims no verbatim range. A partial range, including a suffix,
 an inherited summary or a previous probe cannot supply the body.
 
-For literal text the packer labels each immutable projected component with identity/kind, exact UTF-8 byte ranges at code-point boundaries local to the part when partitioned, total bytes, and `omitted_source_bytes=0`, without a source-component checksum; empty components carry an explicit empty range. It exact-admits whole-component prefixes at geometrically growing widths, clamped to the remaining count, until EOF fits or an endpoint rejects, then bisects component widths to the greatest fitting whole prefix. A cursor already inside text starts with that component's remainder. A rejected duplicate reference flushes the fitting prefix without probing a partial duplicate; the next request compares afresh. Only the next rejected splittable nonempty text component is refined: test its next code point appended to the fitting prefix, then double and bisect code-point endpoints to the greatest admitted range, reusing the known rejected whole endpoint. A rejected minimum, empty component, or indivisible image-bearing component flushes the fitting prefix; without one, it fails capacity. Images and their accompanying ordered text/metadata are never split or skipped. Resolving same-request references and joining ranges and parts in order reconstructs each projected text or guidance field without gaps or overlaps. The exact winning input and admitted serialized body/hash are retained, without accumulator-side regeneration; existing service re-admission verifies the hash before send.
+### Packing a fold for exact admission
+
+For literal text the packer labels each immutable projected component with identity/kind, exact UTF-8 byte ranges at code-point boundaries local to the part when partitioned, total bytes, and `omitted_source_bytes=0`, without a source-component checksum; empty components carry an explicit empty range.
+
+1. Try whole-component prefixes at geometrically growing widths, clamped to the remaining count, until EOF fits or an endpoint rejects. Bisect widths to the greatest fitting whole prefix. A cursor inside text starts with that component's remainder.
+2. A rejected duplicate reference flushes the fitting prefix without probing a partial duplicate; the next request compares afresh. Only the next rejected splittable nonempty text component is refined: test its next code point appended to the fitting prefix, then double and bisect code-point endpoints to the greatest admitted range, reusing the known rejected whole endpoint.
+3. A rejected minimum, empty component or indivisible image-bearing component flushes the fitting prefix; without one, it fails capacity. Images and their accompanying ordered text/metadata are never split or skipped.
+
+Resolving same-request references and joining ranges and parts in order reconstructs each projected text or guidance field without gaps or overlaps. The exact winning input and admitted serialized body/hash are retained, without accumulator-side regeneration; existing service re-admission verifies the hash before send.
 
 Every probe includes actual wrappers, escaping, range-label digits, prepared orientation, genuine accumulator, and requested output through the real serializer. The fixed summarizer independently uses `I_s = floor(U * C_s) - 2000`; the primary route ceiling never constrains it. The successful packed admission carries that same configured U with its serialization/hash through normal, split, and corrective folds, production composition, and service admission. Send checks the one candidate's retained request hash against that admission and uses unchanged bytes, without another margin or repacking. Prepared orientation and inherited summary are never split, trimmed, or hypothetically reserved. A representative production-composition test covers the 1,050,000-token Astra preparation and 120,000-token Sol summarizer case at `U=.80`, including full-window source, both endpoints, correction, strict coverage, and the unchanged 16-call ceiling; this is mechanical feasibility evidence, not a universal compactability, provider-token, quality, or latency guarantee.
 
@@ -4490,15 +4541,65 @@ Summary exchanges retain the internal evidence ID `internal:compaction-summary:<
 Each logical summary request has a fresh input UUID and independent zero-based index sequence. Its owner publishes each intermediate failure before continuing and any remaining settlement before propagating cancellation, converting a refusal or validating completion. No summary exchange links conversation output or emits a primary freshness hint.
 Refine calls execute sequentially, with at most one summarizer provider call in flight. One correction is eligible only for empty/tool output, Chat `length`, actual typed provider output-token capacity, a completed fold blocking the next minimum range, or a final no-reduction/residual-capacity obstruction. Actual provider input capacity gains no correction. Exhausted owned result validation, construction capacity/fold limit, actual typed provider output/input capacity, and completed nonreducing/over-hard-ceiling candidates permit a qualifying completed candidate or local omission. The same narrow decision applies at endpoint and final-correction boundaries. Cancellation, transport/auth/rate-limit exhaustion, unknown/parse/protocol, configuration/capability/invariant, strict source/image/projection/freshness, internal-summary admission-integrity and evidence errors permit neither retained success nor omission; capacity-like prose or nested causes grant no eligibility.
 
-The first actual typed summary `content_policy` (including `cyber_policy`), exact `isPromptPolicyRejection` flag, or typed completion `content_filter` ends summary attempts immediately. There is no identical policy retry, correction, prompt change, range search or model/route failover after refusal. `SummaryPolicyRefusalError` carries the exact summary request UUID and original cause; only actual provider-attempt failures and typed completion validation produce it, not prose or recursive cause searches. The summarizer captures the provider outcome separately, publishes its real exchanges exactly once outside refusal/construction catches, then converts eligible refusal. Successful filtered completion retains its actual successful-exchange metadata. `SummaryEvidencePublicationError` retains the exact publisher exception as cause so even a misleadingly typed exception cannot become fallback eligibility; unknown publication escapes unchanged before any follow-up or progress cleanup.
+#### When summary attempts stop
+
+The first actual typed summary `content_policy` (including `cyber_policy`), exact `isPromptPolicyRejection` flag, or typed completion `content_filter` ends summary attempts immediately. There is no identical policy retry, correction, prompt change, range search or model/route failover after refusal.
+
+`SummaryPolicyRefusalError` carries the exact summary request UUID and original cause; only actual provider-attempt failures and typed completion validation produce it, not prose or recursive cause searches. The summarizer captures the provider outcome separately, publishes its real exchanges exactly once outside refusal/construction catches, then converts eligible refusal. Successful filtered completion retains its actual successful-exchange metadata. `SummaryEvidencePublicationError` retains the exact publisher exception as cause so even a misleadingly typed exception cannot become fallback eligibility; unknown publication escapes unchanged before any follow-up or progress cleanup.
 
 The fixed summary candidate uses the ordinary outage schedule and separate four-failure finite budget. Qualifying outages can repeat the same packed summary bytes/hash/UUID indefinitely inside one logical call. The shared bound remains 16 logical calls and one correction, not 64 wire attempts. Outage retries add no completed fold, correction or omission eligibility. An outage followed by actual refusal permits only existing completed-candidate/local omission; auth, protocol or exhausted finite failure permits no omission. Primary triggering-context exchanges remain separate.
 
-When no qualifying fully completed ordinary candidate remains after an eligible outcome, local omission evaluates only the already selected positive preferred endpoint, then the existing distinct furthest endpoint if needed. It accepts the first qualifying local candidate even if furthest would be smaller, performs no provider call, source repacking, image materialization or historical read, and adds zero completed LLM folds. Its fixed code-owned nonempty notice declares that covered compactable narrative and all inherited compactable summary prose were omitted without semantic preservation, establishes no tool effect/completion/approval/authorization, and recommends only ordinary authorized source reads when context is missing. `EMPTY_COVERAGE_SUMMARY` remains distinct. Exact active protected occurrences/extraction coordinates, newest canonical primary refusal/recovery facts, activation input/marker/initial-or-repair continuation, atomic bundles, unmatched call and physical suffix, frozen complete accepted brief/full actual node/static instruction/tools, fresh source and one successor identity remain mandatory. No permanent omission mode or maintenance-refusal slot is added. Prior indexed segment bytes remain unchanged and available only through existing strict historical reads, not automatic active recall.
+#### Declaring omitted narrative
+
+Only when no qualifying completed ordinary proposal remains after an eligible
+outcome does local omission try the selected positive preferred cut, then the
+distinct furthest cut if needed. It takes the **first** qualifying proposal
+even if the next would be smaller. It makes no provider call, repacks no
+source, materializes no image, reads no history and adds no completed LLM fold.
+
+The fixed nonempty notice declares the loss of covered compactable narrative
+and all inherited compactable summary prose without semantic preservation.
+It establishes no tool effect, completion, approval or authorization and
+recommends only ordinary authorized source reads for missing context.
+`EMPTY_COVERAGE_SUMMARY` is distinct. Prior indexed segment bytes remain
+unchanged and accessible only through strict historical reads, not automatic
+active recall.
+
+Omission still preserves exact active protected occurrences and extraction
+coordinates, newest canonical primary refusal and recovery facts, activation
+input, marker and initial-or-repair continuation. Atomic bundles, unmatched
+call and physical suffix remain subject to the same rules. The complete
+accepted brief, full actual node, static instruction and tools stay frozen;
+fresh source and one successor identity remain mandatory. There is no
+permanent omission mode or maintenance-refusal slot.
 
 Preventive local omission must strictly reduce complete prepared estimated tokens and fit the message hard ceiling; local exact admission must strictly reduce complete image-aware accounting bytes; authoritative recovery must strictly reduce estimated tokens. Ordinary candidate preferences remain unchanged. Only known successor and index publication returns ordinary `compacted` and permits existing exact primary admission or the existing single authoritative retry. A successful result carries nullable call-local `{summaryInputId}` refusal metadata: its existing invocation operation passes that to any later maintenance strategy in the same primary invocation, which skips summary construction entirely and uses only local omission. It expires with that invocation, not a new synthetic primary turn, durable latch or registry. A genuinely later new turn starts fresh. Maintenance is not task-safety classification or provider approval, changes no primary-refusal policy, and guarantees neither fit, semantic fidelity nor useful remaining context.
 
-Only when neither a retained completed candidate nor local omission qualifies does the consuming actor handle the unified refusal before generic provider/construction wrapping. No positive safe endpoint publishes nothing; remembered refusal retains safe settlement, owned construction failures retain `CompactionSummaryConstructionError`, other provider failures retain their provider identity, and merely nonreducing successful construction in recovery returns `no_smaller_projection`, never uncompressed continuation. Preventive and local-exact failed-refusal strategies create no primary turn/error row. In authoritative recovery the primary context failure is already published without a link before compaction starts. Neither refusal nor success republishes it. Failed summary exchanges are never reprojected as primary attempts. Autonomous-card failure returns the unchanged strict `compaction-summary-blocked` literal/schema with source session and summary UUID through the ordinary BLOCKED path. Global failure returns the existing fixed-safe error and settles its lease: Analyst appends the ordinary safe notice and accepts a later explicit submission; Oversight settles failed and creates a fresh check only at its later normal cadence. Successful omission does none of that blocked settlement. Publication uncertainty remains fatal before handoff, notice, lifecycle settlement, cleanup, reuse or retry.
+#### When nothing qualifies
+
+No positive safe endpoint means no publication. If neither a completed
+proposal nor local omission qualifies, distinguish the reason:
+
+- Successful but nonreducing construction in authoritative or local recovery
+  returns `no_smaller_projection`, never uncompressed continuation. Preventive
+  failure to find a fitting reduction is a construction failure.
+- Owned construction failures retain `CompactionSummaryConstructionError`;
+  other provider failures retain their provider identity.
+- The consuming actor handles a remembered summary refusal before generic
+  provider or construction wrapping. Preventive and local-exact failed-refusal
+  paths create no primary turn/error row. In authoritative recovery the primary
+  context failure is already published without a link before compaction starts.
+  Neither refusal nor success republishes it. Failed summary exchanges never
+  become primary attempts.
+
+An unresolved summary refusal on an autonomous card returns the strict
+`compaction-summary-blocked` literal/schema with source session and summary
+UUID through the ordinary BLOCKED path. Global failure returns the fixed-safe
+error and settles its lease: Analyst appends the ordinary safe notice and
+accepts a later explicit submission; Oversight settles failed and creates a
+fresh check only at its later normal cadence. Successful omission does none
+of that blocked settlement. Publication uncertainty remains fatal before
+handoff, notice, lifecycle settlement, cleanup, reuse or retry.
 
 ### Exact context and compaction limits
 
@@ -5501,7 +5602,7 @@ eligible candidates and independently satisfy the exact summary selection.
 
 The independent `paad-typed` tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). The independent `newloop` tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
 
-Newloop's operating policy connects critical interpretation of accepted intent, appropriate design, progressive planning, delivery and evidence-grounded assessment for code **or other assets**. These are existing-node responsibilities, not mandatory stages/documents. Planner examines relevant facts and premises, resolves ordinary choices autonomously, details the next coherent slice while retaining the full remainder, and executes the plan through direct children—not delivery edits/builds/tests. Architecture or research children may inform implementation when useful. Meaningful returns distinguish execution mistakes, plan gaps, design faults and requirement decisions; correction goes to the actual owner and revisits a faulty premise rather than reopening unchanged work. Necessary out-of-authority decisions use truthful BLOCKED with evidence, impact, options and the decision needed. Parent direction cannot amend a child's accepted brief; requirement changes reach the actual requirement owner through supported operations. A failed tactic is not automatic objective failure, but conclusive failure and evidenced exhaustion remain honest boundaries; uncertain effects never justify replay, and refusal recovery follows the check, retry, then cancel-and-recreate policy without circumventing security or admission limits.
+Newloop's operating policy connects critical interpretation of accepted intent, appropriate design, progressive planning, delivery and evidence-grounded assessment for code **or other assets**. These are existing-node responsibilities, not mandatory stages/documents. Planner examines relevant facts and premises, resolves ordinary choices autonomously, details the next coherent slice while retaining the full remainder, and executes the plan through direct children—not delivery edits/builds/tests. Architecture or research children may inform implementation when useful. Meaningful returns distinguish execution mistakes, plan gaps, design faults and requirement decisions; correction goes to the actual owner and revisits a faulty premise rather than reopening unchanged work. Necessary out-of-authority decisions use truthful BLOCKED with evidence, impact, options and the decision needed. Parent direction cannot amend a child's accepted brief; requirement changes reach the actual requirement owner through supported operations. A failed tactic is not automatic objective failure, but conclusive failure and evidenced exhaustion remain honest boundaries; uncertain effects never justify replay, and [refusal recovery](#provider-refusal-and-replacement) cannot circumvent security or admission limits.
 
 Planner/Reviewer assess intent against analysis/design, intent/design against plan, design/plan against actual output, and useful delivery against authorized need—even when all artifacts agree on a mistaken premise. Evidence follows the asset: behavior/integration for code, credible method/sources/limits for research, factual consistency and audience/task usability for documentation, meaning/provenance and required validation for data, system fit/feasibility for designs and authorized observed effects for operations. Independent assessment is substantive when warranted; required review remains binding and legitimate low-risk direct-evidence completion remains available. Relevant introduced/exposed structural debt may require in-scope correction; sound structure merits no change and unrelated cleanup is not a completion gate. These are instruction policies, not stronger enforced guarantees, new records or measured quality improvement. [Prompt handling](../architecture/prompts.md#optional-newloop-guidance) records ownership, PAAD conceptual input and source-versus-model evidence limits; installed adoption remains separately authorized stopped reconciliation with identity/format assessment.
 
@@ -5516,6 +5617,7 @@ Nodes reference card-scoped named agents; the configured global Analyst uses one
 Creation authority is the named agent's compiled `create_card` grant on the existing parent intersected with that parent's `permitted_child_types`; activation separately requires its own selected `activate_card` grant and functional immediate-parent admission.
 See the [source-derived agent tool inventories](../architecture/system-architecture.md#agent-tools) for exact shipped selections.
 Analyst/Executor select `mcp_server_control`, `mcp_tools` and `mcp_tool_call` as independent permissions; explicitly configured Reviewer may select them, but Oversight admits none. Annotations are descriptive only.
+Default Reviewer omits MCP, while default Analyst and Executor list unrestricted configured `mcp_tool_call`.
 
 In `classic-typed`, `paad-typed` and `newloop`, `project` and `goal` permit all eight non-root types in declaration order; every other type is a leaf.
 `project`, `goal`, and `architecture` declare `brief.md`, `status.md`, and `review.md`; all other types declare `brief.md` and `status.md`.
@@ -5806,6 +5908,121 @@ separately consented destructive reset. This source change has no durable bump
 and does not establish compatibility for any installation.
 Node IDs use the exact lowercase hyphenated form, notably `assess-completion`, goal `handle-notifications`, `add-coverage`, `component-review`, and `system-review`; underscore-bearing outcome IDs remain exact outcomes rather than node IDs.
 
+### Shipped decisions about work and evidence
+
+The bundled roles describe how to exercise existing authority. They add no
+runtime gate, outcome, grant, notification guarantee, feeding or retention
+change or durable contract. Prepared text and scripted feasibility prove
+neither model compliance nor better results. Materialized or custom roles
+need authorized stopped reconciliation and fresh compilation; existing-config
+init and Run don't install these changes.
+
+#### Choosing the scope of a remedy
+
+Planner, Executor and Reviewer distinguish a warranted finding and its
+impact from the proposed remedy. The [simplicity guidance](../architecture/prompts.md#simplicity-within-existing-role-decisions)
+favors the simplest coherent design meeting actual requirements. Removing
+machinery can be a correction. For optional availability, diagnostic detail
+or rare-failure recovery, explicit failure at a safe boundary, capacity
+rejection before admission or omission of optional diagnostics may suffice.
+
+That choice still has to preserve failure and effect facts, owned resource
+identity and cleanup, independent control, authentication, authorization and
+confidentiality. Contention doesn't permit cross-session destruction; unknown
+effects don't permit replay or a success claim. Assigned and exhaustive
+criteria, original-owner correction, supported early return and bounded
+throughput remain binding. Stronger guarantees or weaker requirements need
+the requirement owner's decision.
+
+Oversight can advise reconsideration during evidenced non-progress diagnosis.
+Default `classic-typed` also covers unnecessary agent-added work noticed in
+ordinary inspection while delivery progresses. It uses normal advice, not a
+complexity patrol, separate audit or transfer of strategy.
+
+#### Choosing tools and versioned work
+
+The shared [file-tool preference](../architecture/prompts.md#dedicated-file-tool-preference)
+favors available dedicated tools for authorized inspection, search and small
+reviewable changes. Executor prefers available `apply_patch` for deliberate
+source edits over shell replacements or heredoc rewrites, retaining appropriate
+selected `write` and `edit` use, including permitted record work.
+
+Shell remains appropriate within grants for builds, tests, Git, external
+commands, generators, legitimate pipelines and operations dedicated tools
+can't reasonably serve. Oversight remains inspection-only; Analyst retains
+its no-delivery and source-shell restrictions. Absolute reads and discovery
+add no mutation rights. Failure or conflict never bypasses tool contracts,
+record permissions or confidentiality.
+
+For authorized Git work, Executor favors ordinary high-level operations
+that preserve unrelated files and staged work. Ad-hoc advancement of a
+checked-out branch ref can leave the checkout and index out of sync.
+Destructive cleanup and history rewriting need authorization. This neither
+grants Git authority nor requires a commit for every assignment.
+
+Ordinary versioned work favors meaningful source, small faithful fixtures
+and goldens, pinned deterministic generators and concise reproducible
+research and provenance. Authored non-secret configuration and necessary
+full test data remain eligible. Credentials, secret or runtime configuration,
+generated runtime state, caches, build outputs, full logs, exhaustive
+exploratory captures and duplicated large results stay out by default.
+Compact representations still preserve every applicable workload and
+assertion. Raw evidence can remain at referenced locations without promised
+permanence, mandatory hashes, storage mechanisms or approvals. This doesn't
+authorize evidence deletion or change acceptance.
+
+#### Deciding what a check proves
+
+Default `classic-typed` Planner, Executor and Reviewer rely on ordinary OS
+and tool contracts from first use unless a binding requirement, concrete
+trust boundary or malfunction evidence calls a guarantee into question.
+Across nodes, activations and candidate changes they reuse each result by
+reference only for claims still supported on matching relevant inputs and
+criteria. Material doubt or contrary evidence calls for investigation.
+
+The default Executor verifies actual delivery. Even with unchanged
+implementation, changed callers, fixtures or oracle can need focused checks.
+Mandatory checks, including explicit fresh runs, remain due. Git object IDs
+establish identity and the diff shows changes; ordinary reads and transfers
+need no second hash. A commit alone doesn't establish a mutable checkout,
+untracked inputs, built artifacts or what ran. Required custody checks still
+apply: a pinned external archive is checked against its admission digest,
+then that admission can be reused for the same established input.
+
+The Executor enforces actual timeouts, batch bounds and cumulative limits.
+`run_command`'s `timeout_ms` bounds waiting, not command lifetime. With
+launcher, arguments and relevant environment unchanged, established limit
+behavior and confirmation of the invocation can suffice. Terminal status
+and separate stdout and stderr distinguish passes, failures, partial or
+unreached cases and unknowns. Running previews aren't final results.
+
+Where supported, concise reports give totals, failures and exact evidence
+locations without changing command semantics or replacing required full
+output or diagnostics. Like Analyst, Executor uses sufficient inline evidence
+directly and follows captures within grants for missing detail or partial
+streams. A known relevant range can be read directly with the whole returned
+`work:///` URL; narrow search is optional and full capture reads remain
+appropriate when needed. This adds no output limit or verification gate.
+
+#### After an interrupted project call
+
+With or without a recovery notice, an interrupted call without a recorded
+result proves neither success nor absence of effects. Authorized inspection of the affected target
+can establish what is complete even without attribution to a particular call.
+Phase entry, a commit, process settlement or a partial view alone cannot.
+Planner uses selected readers and immediate children; Executor verifies
+delivery within its assignment. A safe fresh attempt at remaining authorized
+work is distinct from replay.
+
+Observation grants no ownership, mutation or cleanup. A possible live writer,
+uncertain release, conflicting evidence, access denial or risk of duplicating
+a non-repeatable effect can prevent an action and the claims depending on it.
+Safe work can continue with failed checks, uncertainty, attribution limits,
+missing prerequisites and known owners explicit. A project tool result with
+`outcome_unknown:true` differs from uncertain Saivage-owned durable publication:
+the latter stops the owner or process before **any** follow-up, including
+reads, reporting, cleanup or release.
+
 ### Planning, assessment and current status
 
 Prepared role guidance makes the current-node exit actionable: after its work and
@@ -5818,7 +6035,43 @@ brief/gates; complete-scope terminal criteria and independent review remain bind
 Native source correction follows its own verification contract, not product status
 or subtree completion. These are instructions, not deterministic loop prevention.
 
+The [convergence guidance](../architecture/prompts.md#convergence-within-existing-role-decisions)
+values coherent delivery against requirements over activity volume. Executor
+continues permitted actionable work: incompleteness alone isn't conclusive
+failure. Research, no-change, typed handoffs and exhausted or unavailable-input
+returns retain their evidence and node-specific criteria. Reviewer judges
+the requested combined input, not isolated successes or historical verdicts.
+Correction concerns the attempted result and diagnostics, not future task
+selection or proof of fulfillment or impossibility.
+
+In bundled `classic-typed`, a Planner or recipient Executor corrects reported
+violations and required records while retaining valid work. A submission typo
+alone doesn't require fresh delivery. Material new evidence calls for revising
+affected decisions, work, checks or status before resubmission. Reviewer is
+not the recipient: stale rejection calls for fresh assessment and recreation
+of `review.md` even if the cue looks unchanged. None of this increases the
+[corrective allowance](#exact-node-corrective-budget).
+
+#### Assigning work and amending a brief
+
 Across all shipped profiles, the dispatching parent (Manager in Lean, otherwise Planner) accounts for every immediate child before creation, using current evidence and inspecting missing details as needed. This does not require rereading every body. Accepted obligations and completion criteria determine ownership, not titles, familiar files or prior reviews. Unfinished work and corrections stay with the responsible child. Work outside the current parent's scope returns to its responsible parent through ordinary outcomes or directions, without grandchild administration or a new approval gate.
+
+Shared Analyst and Planner guidance leads briefs, activation directions and
+advisory notices with the useful outcome, necessary scope, evidence and
+meaningful acceptance or next action. Parents maintain the enduring child
+brief at creation, material amendment and preparation for reuse. They
+consolidate superseded wording, distinguish dated snapshots and preserve
+applicable obligations, evidence, failures, refusals and uncertainty. This
+means correcting relevant stale or confusing assignments, not cosmetic
+rewrites of completed work or every brief on every activation. Headings,
+short paragraphs and bullets are choices, not a required form.
+
+Prohibitions need a reason and scope grounded in a requirement, authority
+boundary or evidenced proportionate risk. Ordinary implementation choices
+stay open. Historical failures and refusals aren't permanent bans on related
+work. Fresh direction can replace conflicting agent-added direction within
+the author's authority, not accepted constraints or independent assessment.
+Changing requirements still needs their authorized owner.
 
 The combined Planner duties below describe the six non-Lean profiles. Lean
 splits design from dispatch and status as specified [above](#lean-design-and-delivery).
@@ -5832,9 +6085,43 @@ An owning Planner with the configured card-scoped `reopen_card` capability may r
 An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
 
+For default `classic-typed`, a misassigned or omitted in-scope requirement
+calls for authorized `write` or `edit` acceptance at the same inactive child's
+current `brief.md` URL, after admitted reopening for DONE or FAILED and
+before separate activation. `written:true` with
+`propagation:{ok:false,partial:true,error}` establishes acceptance and failed
+propagation, not CHANGED, a particular entry or absence of other effects.
+Planner can inspect current card and record and proceed under ordinary
+admission without repeating the accepted write. Activation follows the
+configured entry (for example `red` for code), not a historical phase.
+
+An edit rejection ends that invocation. A missing or ambiguous match can
+lead to a freshly scoped authorized edit with sufficient current context,
+not automatic widening, source switching to evade refusal, conflict overwrite
+or bypass of denial. Unchanged content doesn't meet an update requirement.
+Neither reopening nor direction bypasses record, result or acceptance gates.
+
+#### Project and goal decisions in the six combined profiles
+
 These six templates use one shared Planner instruction per template for `project` and `goal`, interpreted against the frozen card-type context supplied at invocation. At `project`, Planner owns the coherent strategy for carrying the owner's complete objective to evidenced acceptance: it maintains coverage, assumptions, risks, dependencies, integration, progress, remaining work, and acceptance evidence through the existing `brief.md` and `status.md` records. The owner's outcome and acceptance remain stable unless the owner changes them. At `goal`, Planner owns local decomposition, ordering, coordination, and repair within the delegated outcome and reports evidence and genuinely cross-scope implications upward; routine local choices do not require root approval.
 
 Goals may add planning value for uncertain or evolving work, several coordinated deliverables, or decisions that should remain outside root context, including serial workstreams; independent review and parallelism are benefits rather than admission requirements. A bounded defect with implementation and regression coverage can remain one terminal assignment, and a small project or isolated bounded crosscutting assignment may use direct root leaves. Even with workspace tools, the Planner's role is coordination, investigation through selected readers, evidence assessment and permitted record work. Delivery edits, commands, builds and tests belong to executing children.
+
+Project Planner weighs apparent tension against owner intent, accepted
+objectives, benefit, cost, impact, reversibility, materiality and binding
+constraints. Ordinary technical, architectural, sequencing and tradeoff
+decisions belong there. Material objective or binding acceptance changes
+and genuinely external choices go to the owner with a focused question and
+any useful recommendation. Goal Planner returns cross-scope remedies or
+needed requirement decisions to its parent with evidence, impact and the
+decision needed, retaining independent obligations. Safe authorized work
+can continue.
+
+Planner retains integration and the parent remainder when delegating bounded
+outcomes. Narrowing acceptance requires actual brief-owner adoption through
+supported operations. Actual authorized admission can fulfill the same
+preparation-only wait, never a distinct approval or accepted constraint.
+Readiness, notices and quoted claims establish neither.
 
 With an explicit rationale, Planner may use its existing `cancel_card` tool for an abandoned, superseded, or unproductive direct-child approach only when that makes the work obsolete or explicitly rejected and current tool and lifecycle admission permits cancellation; cancellation is not scheduling deferral. Cancellation is terminal and cannot be reopened. It does not supply missing work products, review or acceptance and cannot hide failed tests or unfinished obligations.
 
@@ -5842,13 +6129,96 @@ The Planner assesses findings separately from proposed remedies and considers si
 
 A failed tactic does not disprove the strategy. A different goal needs evidence of a substantively different useful path to the unchanged outcome, not relabelled failure. For ordinary in-scope correction of DONE work the owning Planner normally reopens the same immediate child and separately activates it with corrective direction. Another attempt after FAILED or BLOCKED needs a reason it can now help, not necessarily a redesign. STOPPED is interruption, not evidence that the tactic failed.
 
-An explicit operator override of the reuse/anti-cloning policy under the shared scoped-override rule may instead request supported cancellation and fresh replacement with the same intended assignment, without invented novelty. Refusal-driven recreation under the refusal policy needs no separate operator override. There is no atomic recreation, history transfer or inherited acceptance: the replacement has a new identity, cancellation does not delete or erase the old card, and useful work, failed checks, review findings, refusal facts and accepted records retain their true applicability while unresolved obligations remain outstanding. Ordinary caller-specific tool and lifecycle limits, including terminal cancellation, still apply.
+#### Ordinary failure or a missing prerequisite
+
+At return or recovery Planner compares actual work, errors and known effects
+with the accepted brief, criteria, direction and upstream objectives. FAILED
+or BLOCKED isn't automatically the parent verdict. A different in-scope tactic
+needs no new brief, goal or approval by itself. A locally absent tool may
+still be available through authorized delegation. A genuine missing prerequisite
+or safely evidenced absence of an admissible path can justify stopping;
+proportionate investigation requires neither exhaustive search nor forced
+success. Each profile retains its own review obligations, not self-approval.
+
+In default `classic-typed`, after an ordinary failed or inconclusive step
+each active ancestor reassesses its own obligations. Planner pursues the unmet
+requirement, not necessarily the failed method: investigate, arrange inputs,
+delegate, adapt or resequence. Independent work can go first without an
+intervening action or discharge of the gap. This does not govern safety or
+[provider refusals](#provider-refusal-and-replacement).
+
+At project `assess-completion`, actionable work returns to `plan` via
+`replan`, not direct dispatch. Where dispatch is permitted, new evidence,
+corrected direction, available inputs or a cleared transient obstacle can
+justify another attempt through the responsible immediate child after FAILED
+or BLOCKED. Reopening alone can't. This is judgment, not runtime admission.
+
+When no useful authorized route remains for an item, `status.md` and the
+handoff identify the gap, evidence, impact, what would enable progress and
+who can supply it, including unknown ownership. Planner updates status and
+submits for the whole node. `blocked` needs a necessary missing external
+input, authority, capability or decision and no admissible progress there.
+`failed` denotes conclusive failure under the generated contract, including
+infeasibility under binding constraints.
+
+Leaf returns have narrower scope. In `classic-typed`, independent test
+findings needing another owner's correction can warrant `blocked`.
+`code-green`, `data-implement` and `test-repair` also allow `failed` after
+materially distinct reasonable attempts without convergence or a justified
+next attempt. Local exhaustion doesn't establish global impossibility.
 
 Root can reactivate an actionable BLOCKED goal or reopen and separately activate its own DONE/FAILED goal so that goal's Planner can repair its children. Root cannot reopen grandchildren or reparent cards. The Planner considers reasonable in-scope alternatives without having to try every tool or prove that a remedy will succeed. It escalates a necessary external decision or unavailable input, authority or capability, not incidental tension or routine engineering judgment. A gap holds up dependent work; `blocked` requires no admissible progress at the planning node.
 
-Planning records and available evidence inform when the Planner explicitly selects an eligible immediate child. Neither sibling order nor another card's status alone starts that child or proves that usable inputs are available. Where work needs actual delivery, the Planner still needs the applicable completion, export, review or incorporation evidence before dispatching the consumer. Permitted brief amendments use record write/edit on the same inactive child, not metadata or activation direction. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden; refusal recovery follows the check, retry, then cancel-and-recreate policy and does not permit evidently disallowed work.
+Planning records and available evidence inform when the Planner explicitly selects an eligible immediate child. Neither sibling order nor another card's status alone starts that child or proves that usable inputs are available. Where work needs actual delivery, the Planner still needs the applicable completion, export, review or incorporation evidence before dispatching the consumer. Fake metadata, pretend credit, weakened upstream acceptance, cancelling failures to hide progress, and bypass of cancellation, security, or enforced admission limits remain forbidden.
 
-Planner and Executor author current `status.md` as a synthesis against the accepted brief, not a diary or prepended continuation inventory. Conversation is the work history: its timeline must not be relocated into a separate log/history record or document; actual deliverables and necessary primary evidence remain permitted work products and records. Status distinguishes actual delivery from proposals/in-progress work, acceptance from still-unaccepted work, and names remaining obligations and next scoped actions. Superseded current sections are consolidated while actionable scope, material decisions/blockers/uncertainty, partial or failed validation qualifications and evidence applicability remain explicit. In `classic-typed`, identities and provenance identify the candidate or release, relevant tests, fixtures, oracle, scope, results and limits as they bear on the decision, retaining useful accurate references without reconstructing chronology or requiring every old capture. Other profiles retain their existing identity wording. Preserve current resource ownership, unresolved effects and applicable cumulative accounting when needed for current conclusions or safe continuation; consolidation neither confirms release/cleanup nor restarts an accounting period. A passing check on another input does not resolve a prior gap. Existing work products and retained accepted record history supply detail through precise references; references must not hide outstanding work or load-bearing qualifications. This guidance imposes no fixed headings, length quota, new artifact-per-action requirement or acceptance gate, and a summary cannot replace substantive required deliverables. A genuinely complete status still states delivery/acceptance and supporting evidence. See the single [illustrative before/after example](../architecture/prompts.md#illustrative-status-consolidation). No historical content, permissions, record mechanics or retention rules change; Reviewer independently evaluates evidence and writes its own review, not status.
+#### Provider refusal and replacement
+
+Unlike ordinary correction, shared refusal guidance first calls for a brief
+check of whether the requested work is evidently disallowed. It never permits
+such work, concealment or misrepresentation to avoid refusal. Otherwise the
+card is retried to resume work. A second refusal calls for cancellation and
+recreation from scratch under a new card. This is role policy, not automatic
+runtime recreation or a change to provider retry limits.
+
+Refusal-driven recreation needs no separate operator override. Independently,
+an explicit [scoped override](#scoped-operator-overrides-of-local-guidance)
+of reuse/anti-cloning can request supported cancellation and fresh replacement
+of the same assignment without invented novelty. Both retain caller-specific
+tool and lifecycle limits, including terminal cancellation. There is no
+atomic recreation, history transfer or inherited acceptance. Cancellation
+doesn't erase the old card. The replacement has a new identity; failed
+attempts, refusal facts, useful outputs, failed checks, findings and accepted
+records retain their true applicability and unresolved obligations remain.
+
+#### Current status and evidence handoff
+
+Planner and Executor use `status.md` to answer what has been delivered and
+accepted against the brief, what is proposed or still in progress, and what
+remains to do next. Even a complete status identifies delivery, acceptance
+and supporting evidence. Reviewer independently evaluates evidence and
+writes its own review, not status.
+
+Conversation remains the work history. Status is neither a diary nor a
+prepended continuation inventory, and a separate log or history document
+cannot take over that timeline. Actual deliverables and necessary primary
+evidence remain permitted. Consolidating superseded sections keeps actionable
+scope, material decisions, blockers, uncertainty, failed or partial checks
+and evidence applicability explicit. Precise references to work products and
+accepted record history can supply detail, not hide outstanding obligations
+or qualifications.
+
+In `classic-typed`, provenance identifies the candidate or release, tests,
+fixtures, oracle, scope, results and limits relevant to the decision without
+reconstructing chronology or requiring every old capture. Other profiles
+retain their own identity wording. A pass on another input doesn't close a
+gap. Current ownership, unresolved effects and cumulative accounting remain
+visible where needed for the conclusion or safe continuation. Consolidation
+neither confirms cleanup or release nor restarts an accounting period.
+
+The [before/after example](../architecture/prompts.md#illustrative-status-consolidation)
+imposes no headings, length quota, artifact per action or acceptance gate.
+A summary can't replace a required deliverable. History, permissions,
+record mechanics and retention are unchanged.
 
 In bundled `classic-typed`, the Planner and authorized Analyst keep the complete
 enduring assignment and essential evidence in `brief.md`, not a transcript or
@@ -5856,6 +6226,15 @@ general procedure. The Planner's nonblank activation `instructions` supplement
 the brief with current inputs, interactions, remaining criteria and checks,
 distinguishing independent assessment from authorized repair. Neither direction
 nor a result summary amends the brief.
+
+This Planner ties added checks, proofs and approvals to requirements,
+authority boundaries, concrete effects or evidenced proportionate risks.
+Leaving unrelated work untouched doesn't itself require auditing it. Planner
+can revise unnecessary agent-added constraints and planning assumptions within
+its authority. Direction replaces superseded direction; accepted briefs bind
+until properly amended. Correcting the means neither passes failed checks nor
+waives another owner's requirements, concrete controls, required evidence or
+independent acceptance. This default guidance adds no runtime gate.
 
 The default Planner and Executor continue and update `status.md` after preparation
 even on adverse outcomes. Status describes the current result without relying on
@@ -5880,6 +6259,16 @@ node outcome without crediting delivery. Missing optional scratch does not by
 itself block progress or reopen settled work. This is bundled prompt
 guidance, not a new runtime gate or a claim about installed prompts.
 
+The default Executor keeps disposable output in work. A [qualifying current
+reference](../runbook/work-gc.md#record-a-concrete-dependency) can protect
+an exact concrete card-work dependency from collection; global stash and
+capture citations confer no advisory protection. A required lasting product
+belongs at its ordinary authorized destination outside `.saivage/work`,
+without guaranteed availability or persistence. This grants no additional
+access and doesn't require copying or committing a product.
+
+#### Recovery and dispatch
+
 Shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome. In the other typed profiles, recover rebuilds that assessment from durable facts without reconstructing a discarded graph position.
 
 In `classic-typed`, project and goal Planners in `recover` assess the current accepted brief against durable facts, applicable evidence and delivered context. The shared role supplies the `status.md` update requirement; each task distinguishes its own outcomes. The task for a given card type is the same on fresh STOPPED entry and urgent interruption. The `AgentExecutor` transition preludes, not the tasks, distinguish the two: the fresh STOPPED prelude describes the discarded prior graph position; the urgent interruption prelude describes the interrupted node and preserved activation. Selecting `recover` on interruption does not start a new activation. The node prompts do not repeat or replace the shared child-management policy.
@@ -5894,7 +6283,11 @@ In `classic` and `classic-git`, a `test` child uses `execute`. Unfinished indepe
 
 Classic goal plan likewise coordinates remaining work against current evidence before direct completion or review; child count alone does not choose the outcome. Project plan/recover instead request assessment or review before closure. Classic execute satisfies the scoped brief with relevant verification and evidence, permitting a justified no-change result rather than manufactured edits. The typed code refactor handoff carries accepted green or already-green evidence into the existing conditional verification policy; it imposes no unconditional rerun. Correction guidance repairs the diagnosed result or required-record violations using the supplied remaining attempts, without automatically repeating otherwise valid delivery.
 
-In the classic/classic-typed/paad-typed/classic-git/newloop family, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective. Assessment updates `status.md` (`continue/updated`) with actual fulfillment/acceptance, evidence and applicability, meaningful authorized work remaining and the next scope or precise blocker. It neither implements nor activates children. If actionable authorized work remains under the current objective, including work explicitly required beyond an accepted milestone, the Planner submits `replan` as soon as `status.md` reflects that assessment. No further readiness edits or additional review are needed merely to return to planning.
+#### Assessing the whole objective
+
+In the classic/classic-typed/paad-typed/classic-git/newloop family, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective.
+
+Assessment updates `status.md` (`continue/updated`) with actual fulfillment/acceptance, evidence and applicability, meaningful authorized work remaining and the next scope or precise blocker. It neither implements nor activates children. If actionable authorized work remains under the current objective, including work explicitly required beyond an accepted milestone, the Planner submits `replan` as soon as `status.md` reflects that assessment. No further readiness edits or additional review are needed merely to return to planning.
 
 In `classic`, `paad-typed`, `classic-git` and `newloop`, assessment calls for `admit_review` when the objective appears fulfilled but necessary independent acceptance is absent or no longer applicable; the bundled `classic-typed` decision is described below. Legitimate direct-evidence completion remains available, never as a bypass of required review or outstanding findings. A fulfilled finite objective with no continuing obligation can finish. If a material conflict or unclear continuing scope needs an owner decision and prevents further admissible progress, the Planner returns BLOCKED with that exact decision and known accomplishments rather than inventing goals or cycling indefinitely. Incidental tension alone does not block useful work. This is a configured assessment responsibility, not a deterministic product-quality guarantee. Newloop2 instead uses the separate objective-assessment and current final debt contract above.
 

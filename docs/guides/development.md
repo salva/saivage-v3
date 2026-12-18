@@ -27,20 +27,54 @@ npm run test:direct -- --runInBand --runTestsByPath tests/runtime/card-process/w
 
 Look for passing tests for distinct typed branches, input binding and rejected
 destinations. Open the [test fixture](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/workflow-action-compilation.test.ts)
-and follow `acme-analysis.inspect`:
+at `compiles real plugin cases into distinct events while preserving outcomes and binding selected values`.
+It expects `{ findings: 3 }` for the `assess` agent. If you rename that input,
+what else has to change?
 
-1. `compile` passes the plugin explicitly. The `inspect` node gets literal
-   `scope: project`. On `finished`, the `partial` case goes to `assess` before
-   the positive-count case can send work to `repair`; otherwise the fallback
-   goes to `assess`.
-2. Follow `count` across the edge. The receiving agent gets `findings: 3` in
-   the binding assertion. Using private `paths` instead must fail. In the
-   separate shell fixture even a named stdout record like `brief.md` fails
-   if it is the bootstrap record.
-3. Compare the smaller [operation declaration](#add-an-action-without-inventing-a-plugin-service).
-   Compiling and selecting routes doesn't run the method, commit a node or
-   exercise cancellation. For that boundary see the
-   [execution tests](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/actors/operation-execution.test.ts).
+First work out why `assess` gets the value at all. The fixture's `compile`
+passes the plugin explicitly to `compileProjectWorkflows` in
+`src/runtime/card-process/card-process-config.ts`. The `inspect` node supplies
+literal `scope: project` to `acme-analysis.inspect`. The test supplies a
+`finished` result with `status: PARTIAL_STATUS` and `count: 3`. Both cases
+match, but `selectOperationRoute` in `operation-routing.ts` takes the first:
+`partial` leads to `assess`. Only a positive count that misses `partial`
+goes to `repair`. If neither case matches, `otherwise` also leads to `assess`.
+
+Now follow the value, not the case name:
+
+1. The operation exposes `count` on `finished` as a workflow-visible integer
+   from 0 through 1000. `paths` is private (`workflow: false`), so even a
+   receiver expecting a list couldn't use it as an edge input.
+2. The selected branch maps `findings: { output: 'count' }`. The key names
+   the receiving input. The second case's ID `findings` names a branch, not
+   a supplier.
+3. `assess.execution.data_inputs` accepts `findings` over the entire integer
+   range. A maximum of 10 would admit this particular `3` but fail compilation:
+   the producer can also return 11.
+
+Try the rename **only in this test**. Start with `const config = fixture();`
+and edit `config.card_types.code!.workflow` before calling `compile(config)`
+instead of `compile()`:
+
+1. Rename `findings` to `total` in the `assess` agent's `data_inputs`, keeping
+   the integer bounds.
+2. On `inspect.edges.finished`, replace the input mapping on **both** `partial`
+   and `otherwise` with `total: { output: 'count' }`. Leaving the fallback
+   unchanged breaks compilation even though this result never takes it.
+   Keep the producer's `count`, the second case ID and the mapping and input
+   on `repair`.
+3. Expect `{ total: 3 }` in this test's binding assertion.
+
+Leave the shared `fixture()` factory unchanged. Another test replaces `assess`
+with the action `acme-analysis.receive`, which still needs `findings` on both
+incoming routes. The private-output and duplicate-supplier rejection cases
+also need that key so they don't fail merely because the input is unknown.
+
+The test checks the route ID, then explicitly passes the first branch's inputs
+and the result values to `resolveExecutionInputs` in `operation-routing.ts`
+for `assess`. That proves the binding for this example, not that a live node
+ran or committed. Compare the smaller [operation declaration](#add-an-action-without-inventing-a-plugin-service)
+or [choose checks for the changed boundary](#which-workflow-check-proves-the-change).
 
 Next, [find your owner](#pick-the-owner-before-editing), trace
 [image inspection](#trace-one-feature-end-to-end), [change a workflow](#change-a-workflow-at-its-compiler-boundary)
@@ -73,35 +107,6 @@ connects these responsibilities to their exact contracts and source paths.
 Backend/source code is TypeScript ESM; root and `web/` have separate package
 ownership. The web runtime/build dependency relationship is described in
 [browser presentation and build ownership](../architecture/system-architecture.md#browser-presentation-and-build-ownership).
-
-<a id="contributor-tooling" name="contributor-tooling"></a>
-
-## Find the checkout's contributor guidance
-
-In OpenCode V2, you can work from the checkout root or a subdirectory such as
-`src/`. The root `opencode.json` is the checkout's only OpenCode config, and its
-only instruction entry is the relative `AGENTS.md`. OpenCode searches upward
-within the project for that file. It also discovers the project's
-`.opencode/skills/<ID>/SKILL.md` files natively by searching upward from the
-active directory; the checkout does not set an explicit skill path.
-
-In the original `/home/salva/g/ml/saivage-v3` checkout, OpenCode also merges the
-ancestor config at `/home/salva/g/ml/.opencode/opencode.json`. That config
-supplies the private workspace `AGENTS.md`, `WORKSPACE_HANDOFF.md`,
-`CODEX_PROJECT_MEMORY.md`, and a separate skill set whose IDs do not overlap this
-checkout's. A checkout moved outside `/home/salva/g/ml` still selects its own
-guidance from the root or a subdirectory without pointing back to the original
-workspace. Other sources applicable at the new location can still affect
-selection: a later explicit definition with the same skill ID can override this
-checkout's native definition. These are selection rules for
-contributor tooling, not a check of what an existing session loaded or a change
-to installed Saivage.
-
-For GitHub Copilot, the manual route is `.github/copilot-instructions.md` → the
-checkout's `AGENTS.md` → **Shared Skills** → the matching
-`.opencode/skills/<ID>/SKILL.md`. Copilot's [documented skill locations](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)
-do not include `.opencode/skills/`; open the file in the checkout rather than
-relying on automatic discovery. Both tools use the same files, not separate trees.
 
 ## Pick the owner before editing
 
@@ -279,38 +284,75 @@ Return validation requires a nonempty≤2000-character summary and exact declare
 values. [Typed input/routing constraints](../reference/configuration.md#typed-inputs-and-routes)
 govern cases/handoff. No nested JSON, coercion or private-field routing.
 
-For an integrated example, read
-[`workflow-action-compilation.test.ts`](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/workflow-action-compilation.test.ts):
-it explicitly passes `operationPlugins`, supplies a typed count from action to
-agent and rejects invalid stdout destinations/private routes. Then inspect
-[`operation-execution.test.ts`](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/actors/operation-execution.test.ts)
-for actual owner/cancellation/acceptance evidence. Neither an execution log nor a
-missing result authorizes replay of unknown effects.
+To see a declaration used in a graph, [follow the count into an agent input](#follow-a-typed-action-through-the-compiler).
+That handoff uses a field of the result. Saving [shell stdout in a record](#where-can-shell-stdout-go)
+requires separate authority.
 
 ## Change a workflow at its compiler boundary
 
-1. Start from a complete profile/type fixture, not a partial deep merge. Keep one
-   bootstrap record and a closed permitted-child map.
-2. Add/adjust a node in `card_types.<type>.workflow`. Choose agent versus action;
-   all graph nodes must be reachable and have a terminal path.
-3. Supply every exact action outcome. For agent nodes, generated `emit_result`
-   schema/description owns outcome names; don't handwrite an alternate contract.
-4. Check every lifecycle entry, STOPPED recipient recovery, terminal promotion,
-   pending-notification alternative, typed incoming supplier and record/context
-   gate. For stdout, declare the nonbootstrap destination and continue/updated.
-5. Compile using actual `effectiveSaivageConfigSchema` and
-   `compileProjectWorkflows`, as the existing tests do. Structural compilation is
-   offline. Runtime `bindRuntimeWorkflows` separately resolves model/tool capability
-   and positive input capacity, without probing credentials or calling providers.
-6. Update `compiled-graphs-projection.ts` and `workflow-presentation-projection.ts`
-   only if their contract changes; action identity must not disclose executable
-   script/config, and action nodes must not fabricate agent sessions.
+Start with a complete profile/type fixture, not a partial deep merge. Keep one
+bootstrap record per type and a closed permitted-child map. Edit
+`card_types.<type>.workflow` and compile the whole graph offline with
+`effectiveSaivageConfigSchema` and `compileProjectWorkflows`. The change tells
+you where to look first; all compiler requirements still apply.
 
-Useful tests: [config compilation](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/card-process-config.test.ts),
-[action compilation](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/workflow-action-compilation.test.ts),
-[record initialization](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/record-initialization.test.ts),
-[offline CLI compilation](https://github.com/salva/saivage-v3/blob/HEAD/tests/cli/offline-workflow-compilation.test.ts), and
-[workflow routes](https://github.com/salva/saivage-v3/blob/HEAD/tests/server/operator-workflow-routes.test.ts).
+**Changing what a node receives?** Trace every incoming route, including
+fallbacks, as in the [rename of `findings`](#follow-a-typed-action-through-the-compiler).
+Each required input needs exactly one supplier on each path, counting the
+node's own bindings. An entry has no previous result to supply an output.
+For an action, route every exact declared outcome. For an agent, the generated
+`emit_result` schema and description give the outcome names; don't handwrite
+an alternate contract.
+
+**Moving a node or changing its agent?** Trace BACKLOG, CHANGED, BLOCKED and
+STOPPED from their entry targets. Every node must be reachable from an entry
+and have a path to a terminal. STOPPED needs a recovery prompt and must reach
+the notification recipient directly at an agent node. If the source of a DONE
+edge is not the recipient, `pending_notifications` must provide an alternative
+to a node running that recipient. No other edge may declare it.
+
+**Changing which result a terminal edge promotes?** `current` uses the
+current result. For `latest_node`, trace a path from the named node to the
+terminal edge's source. A path in the graph isn't evidence that a particular
+run produced a promotable result. Check the edge's record exports too.
+
+**Changing a record?** Follow its declaration to initialization, the node's
+record mode and acceptance gate, and any context that reads it. For instance,
+a record requested through `descendant_context` must be declared by every
+reachable descendant type, not just the child in your example. See the
+[record initialization tests](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/record-initialization.test.ts).
+
+### Where can shell stdout go?
+
+In `stdoutFixture` in the [action compilation tests](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/workflow-action-compilation.test.ts),
+`brief.md` is declared but is the bootstrap record, so it cannot receive
+stdout. The `shell.run` node instead sets `output_record: 'check-report.md'`
+and requires that declared nonbootstrap record with `mode: 'continue'` and
+`gate: 'updated'`. The destination belongs to the node, not the script or
+an agent grant. The fixture routes `passed`, `failed`, `signalled` and
+`timed_out` to `assess`. If you remove `output_record` but keep the record
+requirement, compilation rejects `updated`: without a destination the action
+can require an accepted record with `continue`/`exists`, not an update.
+
+### Which workflow check proves the change?
+
+Use [config compilation](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/card-process/card-process-config.test.ts)
+for graph constraints and [offline CLI compilation](https://github.com/salva/saivage-v3/blob/HEAD/tests/cli/offline-workflow-compilation.test.ts)
+for the CLI path. The `findings` assertion checks a value on a selected route.
+Other boundaries need different observations:
+
+- **Runtime binding:** `bindRuntimeWorkflows` resolves model/tool capability
+  and positive input capacity separately, without probing credentials or
+  calling providers.
+- **Execution:** inspect [operation execution](https://github.com/salva/saivage-v3/blob/HEAD/tests/runtime/actors/operation-execution.test.ts)
+  for invocation, cancellation and acceptance. Neither an execution log nor
+  a missing result authorizes replay of unknown effects.
+- **Presentation:** the action fixture separately compares branch IDs and
+  tests in the compiled graph and workflow presentation. Update
+  `compiled-graphs-projection.ts` and `workflow-presentation-projection.ts`
+  only if their contract changes. Expose action identity without executable
+  script/config or fabricated agent sessions. Check the [workflow routes](https://github.com/salva/saivage-v3/blob/HEAD/tests/server/operator-workflow-routes.test.ts)
+  for API changes and the consuming view for changes to what operators see.
 
 Source edits do not update a running installation. Participating retained identity
 changes have [adoption consequences](../runbook/state-adoption.md#participating-identity-changes)
@@ -352,20 +394,38 @@ freshness, the single implementation lock and aggregate checks, is the
 carries its own procedure in its agent body. Read the protocol to understand or
 change that workflow. It is contributor material, not runtime Saivage behavior.
 
-Development assignments follow purpose. Ordinary documentation has its own author and
-reviewer. Model-facing instructions, prompts, agent bodies, skills, and AGENTS wording
-have a separate prompt author and reviewer. Design review stays separate from both. The
-[author and reviewer pair](../development/issue-fix-protocol.md#choosing-the-author-and-reviewer-pair)
-section explains author model selection and independent review. The
-[canonical roles and transition](../development/issue-fix-protocol.md#canonical-roles-and-transition)
-section names the canonical identities for new work and records the former pre-transition
-profiles, which have been removed. Do not rename an in-flight session to normalize its identity.
+Who consumes the change? Explaining a prompt to maintainers takes the
+documentation pair; changing what the prompt tells a model takes the prompt
+pair. See [choosing the author and reviewer pair](../development/issue-fix-protocol.md#choosing-the-author-and-reviewer-pair)
+for mixed files and independent review. Design review replaces neither.
+The [current roles](../development/issue-fix-protocol.md#canonical-roles-and-transition)
+identify who can invoke each role, not a model to select. For work already
+under way, [ordinary resume](../development/issue-fix-protocol.md#ordinary-resume)
+keeps the original session identity.
+
+<a id="contributor-tooling" name="contributor-tooling"></a>
+
+## Find the checkout's contributor guidance
+
+OpenCode V2 searches upward from the active directory. The checkout's only
+config, root `opencode.json`, selects the relative `AGENTS.md`; project skills
+under `.opencode/skills/<ID>/SKILL.md` are discovered natively. This works
+from the root or a subdirectory even after relocation. Other applicable
+sources can change selection: a later explicit definition of the same skill
+ID can override the native one.
+
+GitHub Copilot's [documented skill locations](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)
+don't include that tree. The manual path is `.github/copilot-instructions.md`
+→ `AGENTS.md` → **Shared Skills** → the same `.opencode/skills/<ID>/SKILL.md`.
+Discovery doesn't establish what an existing session loaded, and loading
+contributor guidance doesn't update installed Saivage.
 
 ## Choose validation and deliver the documentation
 
-Trace the change to its consumers. For example, the
-[compiler test](#follow-a-typed-action-through-the-compiler) can cover a new
-rejection but not how a changed outcome appears in the operator UI.
+For an input rename, check the new binding and rejection of an unchanged
+fallback. If an outcome also changes on screen, follow it through the
+[graph and API to the view](#which-workflow-check-proves-the-change).
+A passing compiler assertion can't show what the operator sees.
 
 For a broader owner, choose a focused set such as
 `npm run test:focus:execution -- --runInBand`; select applicable typechecking,

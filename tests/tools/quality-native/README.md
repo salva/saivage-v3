@@ -2,23 +2,34 @@
 
 For product tests, follow [native setup and build](../../../docs/validation.md#isolated-native-quality-prerequisites)
 to provision the tools and export the paths in the consuming shell. The manual
-trace harnesses here qualify the tools themselves. Neither path automatically
+trace harnesses here qualify the tools themselves. Only the implementation
+manager runs them, after the license gate passes. This restriction does not
+apply to contributor or CI provisioning for product tests. Neither path automatically
 installs tools at runtime or grants them by default. See the
-[qualification reference](../../../docs/reference/quality-tool-qualification.md).
+[evidence status](../../../docs/reference/quality-tool-qualification.md#evidence-status)
+for the measured cases, failed attempts, reruns and limits.
 
-From the checkout root, choose an **absolute target outside this repository**
-that does not yet exist:
+Before provisioning, review the [pins](../../../docs/reference/quality-tool-qualification.md#pins-and-isolated-provisioning)
+and [license obligations](../../../docs/reference/quality-tool-qualification.md#bounded-license-qualification).
+Use Node 24.22.0/npm 11.19.1, Python 3 with venv/ensurepip, Linux x86_64/glibc>=2.17
+and curl. Use [finite deadlines and fresh traces](../../../docs/reference/quality-tool-qualification.md#repeat-native-qualification)
+for the commands below (GNU timeout on the project host). Stop on failure.
+
+From the checkout root, substitute an **absolute target outside this repository**
+that does not yet exist under an existing parent:
 
 ```bash
-bash tests/tools/quality-native/provision.sh /absolute/scratch/quality-native
+quality_root='/absolute/scratch/quality-native' &&
+  bash tests/tools/quality-native/provision.sh "$quality_root" &&
+  cd "$quality_root"
 ```
 
-Use Node24.22.0/npm11.19.1, Python with venv/ensurepip, Linux x86_64/glibc>=2.17,
-and curl. Provisioning downloads only official locked packages and the hash-pinned
+Provisioning downloads only official locked packages and the hash-pinned
 wheel; it does not execute analyzers. It never installs into the source checkout.
 Fixture `.fixture` suffixes keep deliberately invalid TS out of repository tsc.
 
-After reviewing the license reference and provisioning, from that scratch tree:
+**Implementation manager only, after license approval:** run the manual
+harnesses from that fresh scratch tree:
 
 ```bash
 NODE_DISABLE_COMPILE_CACHE=1 node qualify-eslint.mjs
@@ -26,15 +37,9 @@ python3 qualify-ruff.py
 NODE_DISABLE_COMPILE_CACHE=1 node qualify-extra.mjs
 ```
 
-Each command needs a finite outer deadline (GNU timeout on the project host).
 Qualification writes only scratch results. Keep first-run/failure traces; later
 runs are not permission to erase evidence. To repeat, provision a fresh directory.
 Use syscall tracing for observed network/filesystem behavior, not a sandbox claim.
-
-Manager qualification passed the refined basic harnesses and extra scope/sentinel
-checks on the exact pinned local installation. Original compile-cache observations
-and the first extra harness return-field failure remain documented in the reference;
-neither is retroactively a pass. This is not product/runtime qualification.
 
 Provisioning retains complete upstream package contents, including LICENSE,
 NOTICE, README grants and source headers; do not strip these after installation.

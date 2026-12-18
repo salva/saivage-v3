@@ -903,6 +903,19 @@ pivot.ui-cards-diff-current-request = {"currentness":{"abortPreviousOwner":true,
 
 ## Conversation readers
 
+When a provider wait appears beside old messages, the two observations answer
+different questions. The [selected segment](#selection-and-cursors) determines
+which entries you can inspect. The [wait](#provider-wait-and-freshness) belongs
+to the selected session, not to that point in its history.
+
+Start with [participant navigation](#participant-navigation) to find the reader,
+or [following arrivals](#following-arrivals) to check why it stayed put.
+To distinguish recorded evidence from later observations, compare
+[activation entries](#recorded-activation-entries) and
+[compacted context](#compacted-context) with
+[session disclosures](#latest-exchange-and-current-instructions).
+For a call and its result, see [tool exchanges](#tool-exchanges-and-diagnostics).
+
 ### Recorded preparation and record observations
 
 Prepared activation evidence uses `activation_id`, `caller`, `card`,
@@ -940,22 +953,71 @@ does not decode or rescan it; canonical history remains unchanged.
 
 ### Segment selection, reading and tool exchanges
 
+Choose the transcript first. Its source positions govern both
+[activation links](#activation-index) and [paired results](#tool-exchanges-and-diagnostics),
+even when the visual grouping changes. A different question, what the session
+is waiting for now, needs [selected detail](#provider-wait-and-freshness).
+
 Explicit JSON tool data and context/technical JSON use the
 [shared JSON data-display contract](#shared-json-data-display); string-valued
 prose and output heads remain text. Safe-original strings are not reconstructed.
 
-- Cockpit orientation reads **Conversation · current segment N** or **Conversation · exact
-  segment N**. Retained conversation and compacted context are used in request
-  assembly, not an exact model request. Recorded prepared role/node evidence is
-  inspectable at source boundaries; tool definitions, arbitrary dynamic context,
-  protocol encoding and private replay are not reconstructed here.
+#### Selection and cursors
+
+Cockpit orientation reads **Conversation · current segment N** or **Conversation · exact
+segment N**. These can show the same number without behaving alike. With no
+`segment`, the reader tracks current content. With `segment=N`, it opens
+Segment history and reads the requested version even if N is current. Live
+hints, auto-scroll and current refresh failures do not take over an accepted
+explicit selection. Loading, error and retained-stale states for current
+content belong to the current reader.
+
+`/agents/:id?segment=N&entry=ID` selects ordinal N in the present catalog
+and optionally its exact row. Cold load, reload and Back retain the selection;
+a changed route retargets even if the content hasn't changed.
+
+- `segment` must be a scalar decimal `[1-9][0-9]*` with a positive safe integer
+  value. Otherwise show **Invalid segment selection** without a version-content
+  request or current fallback.
+- `entry` is any nonempty scalar router-decoded string, preserved verbatim: no
+  trim, case folding, extra decoding, UUID restriction, prefix parsing or
+  reconstructed ID. Missing, empty or nonscalar values give no target. Vue
+  Router builds encoded query values.
+- Distinguish a missing exact segment from a failed read. Only after a successful
+  read can an unknown opaque ID mean an absent entry in that segment. An
+  entry-only link reports absence only **in the current segment**. There is no
+  catalog crawl, adjacent-version guess, all-history search, stitched transcript
+  or second conversation owner.
+
+**Can the reader append?** The number alone cannot answer that. Catalog and
+content retain immutable `entry_id`; numeric navigation is not a handle to an
+old identity. Current REST responses and cursors carry `segment_id` (immutable
+entry UUID) and displayed `segment_version`. Incremental queries require both
+plus `since`. Segment-changed errors report requested and current IDs and
+versions before cursor lookup.
+
+Append requires the same session, segment identity and version. Even if the
+ordinal and cursor survive, a new UUID requires a replacement baseline, not
+an append. Refetch for changed identity, including a lower ordinal. Sync
+coalesces in accepted connection order, not greatest numeric version, and
+keeps existing epoch protection.
+
+#### Recorded activation entries
+
+To see what was prepared, inspect the marker for that occurrence, not the
+latest configuration for the same node. Retained conversation and compacted
+context contribute to request assembly but are not an exact model request.
+The reader shows prepared role/node evidence at source boundaries without
+reconstructing tool definitions, arbitrary dynamic context, protocol encoding
+or private replay.
+
 - Each prepared source activation keeps one marker at its own transcript position,
   even when the same node appears again. Its visible header wraps and shows
   **Activation entry recorded**, **Prepared instructions**, the recorded agent,
   the node ID when recorded, the exact recorded timestamp and the qualification
   “not proof of model delivery or interpretation.” Without parent direction the
   header also shows **No parent direction · &lt;caller kind&gt; caller**.
-  Independent native disclosures wrap in this order: **Role instructions**,
+- Independent native disclosures wrap in this order: **Role instructions**,
   **Node &lt;id&gt; instructions** when recorded, **Parent activation direction**
   when present, **Caller and card orientation**, and **Recorded activation details**.
   Each open disclosure takes the full available width inline, with its content
@@ -966,13 +1028,14 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   all public text in those disclosures. Raw activation details contain only
   projected public provenance and JSON, with no separate Copy action. Admission,
   cancellation, routing failure, turn-start or successful exchange never upgrades
-   preparation to Delivered.
-   Prepared, recorded and retained instructions show their full public text,
-   including repeats. Currently configured text likewise shows the full loaded
-   render. None reproduces per-request suppression or exposes `show_once` spans.
+  preparation to Delivered.
+- Prepared, recorded and retained instructions show their full public text,
+  including repeats. Currently configured text likewise shows the full loaded
+  render. None reproduces per-request suppression or exposes `show_once` spans.
 - Explicit absence reads **Historical instructions unavailable — not recorded**;
   non-model ingress reads **No model invocation for this ingress**. Never substitute
-  current templates. Marked user text is **Recorded workflow instruction** at its
+  current templates.
+- Marked user text is **Recorded workflow instruction** at its
   existing source position, with **Recorded context — delivery not established**,
   full safe text/copy, links, source anchors and time. For a `record_prompt`,
   the text and exposure describe the recorded occurrence, not an exact provider
@@ -990,6 +1053,72 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   the same renderer. Incremental arrival never relocates or duplicates instruction
   rows; changed segment identity replaces the baseline as before. Existing current
   configuration, technical/exchange, tool/image, search/jump and follow features remain.
+
+#### Activation index
+
+The initially closed **Activation entries · N** counts public markers in
+physical source order in this segment. Each shows **Activation entry recorded**,
+configured participant, recorded time, copyable recorded identities and
+**Open entry**. Links carry the observed numeric segment and full marker row
+ID. Even marker-only rounds have actual escaped transcript anchors, focused
+and highlighted by exact identity.
+
+Inside the index, coverage says **Markers retained in this segment only;
+earlier entries may have been compacted. Entry does not prove a provider call
+or completion.** Empty accepted coverage says **No activation markers retained
+in this segment**. A claimed but malformed marker produces explicit projection
+failure outside the disclosure, not empty coverage.
+
+An inherited open round starts with **Continuation context**, not a new
+marker. Infer no node, time or location and do not search for omitted markers.
+This index applies only to the ordinary exact reader, not the
+[identity-resolved Analyst inspector](#participant-navigation).
+
+#### Compacted context
+
+What looks like the beginning of a conversation may be the starting context
+of a later segment. Keep that context, retained instructions, current content
+and explicitly selected history distinct. A summary is historical context,
+not evidence of execution or acceptance.
+
+The selected segment's compacted starting state (its genesis) appears apart
+from source rows under initially closed **Compacted context · from segment N**.
+Inside are counts, source and selected segments, required-fact presence and
+whether the segment starts between rounds or continues an open round.
+The following disclosures are independent, keyboard-operable and initially closed:
+
+- **Accumulated summary** shows full safe text without preview truncation or
+  interpretation. It can be a fixed code-owned notice declaring an omission,
+  not a completed LLM summary or task approval. Internal-summary refusal evidence
+  is distinct from canonical primary-refusal counters. Completed-fold progress
+  counts validated LLM calls only; local omission adds zero. No new API field,
+  screen or counter is required.
+- **Retained instructions (N)** keeps all instructions in order without preview
+  truncation. Each discloses full content, protection and exact source coordinates
+  and identity. Original adjacency to summarized prose is not preserved.
+- **Required model facts** are retained context, not fresh occurrences or liveness.
+  Current readers may show notices derived from those facts, not fresh physical events.
+- **Source and continuation** explains the boundary. Continuation is not another
+  activation entry.
+
+Null context means no selected compacted genesis, not no system prompt.
+Ordinary segments return `segment_context:null`. Compacted current/history REST
+reads and `read_agent_session` share exactly `{kind,source_version,
+covered_through_message_id,summary_text,protected_prompts,required_model_facts,
+continuation}`. Protected messages retain explicit outbound projection;
+their projected extraction coordinates use `segment_version` and `row_index`,
+required-model-fact members retain camelCase, and inherited-continuation
+activation retains snake_case. No recursive key conversion occurs. There are
+no compaction checksum, lineage, group-count, disposition or coverage objects.
+This changes no rendered history needs, segment identities, cursors, catalog
+navigation or separation of context from transcript evidence.
+
+Prepared provider-private context is not exposed. Private Responses producer
+identifiers and their field are excluded from public current/history/context
+DTOs and copied transcript values; existing public routing/account aliases remain.
+
+#### Reading the transcript
+
 - One conversation-owned scroll surface contains orientation, context, disclosures and
   timeline; expanded prose, code, instructions, stdout/stderr and raw payloads grow in
   normal flow, not nested vertical scrollports. Tree and Analyst remain independent panes.
@@ -1000,28 +1129,20 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   full selectable prose stay visible without an extra disclosure or navigation step.
   Same-author continuations do not repeat the label; other openings keep their existing
   presentation.
-- Actual selected compacted genesis is separate from source rows, under initially closed
-  **Compacted context · from segment N**. Counts, source/selected segments, required-fact
-  presence and between-rounds or inherited-open-round continuation appear inside.
-  **Accumulated summary**,
-  **Retained instructions (N)**, **Required model facts**, and **Source and continuation**
-  are independent, keyboard-operable and initially closed. Accumulated summary may
-  be a fixed code-owned declared-omission notice, not a completed LLM summary or
-  task approval. Render its full safe text without interpreting it. Internal-summary
-  refusal evidence is distinct from canonical primary-refusal counters. Completed-fold
-  progress counts validated LLM calls only; local omission adds zero. No new API
-  field, screen or counter is required. Full safe summary and all
-  ordered instructions remain inspectable without preview truncation; individual
-  instructions disclose full content, protection and exact source coordinates/identity.
-  Original adjacency to summarized prose is not preserved. Facts are retained context,
-  not fresh occurrences or liveness; continuation is not another activation entry.
-  Current readers may include notices derived from compacted facts, not fresh physical
-  events. Ordinary null context means no selected compacted genesis, not no system prompt.
 - Only ordinary typed system-role text uses **Recorded system context**, initially
   closed at its exact source position with full safe content, role, identity and time.
   Node-looking prose is not interpreted as current compiled authority. Diagnostics,
   refusals, activation entries and tool statuses remain visible. Exact entry targeting
   reveals the needed disclosure and focuses/highlights its original anchor.
+
+#### Following arrivals
+
+First check which reader is mounted. A result can arrive without adding a
+visible row, and a route can keep Cockpit on an earlier entry even when the
+reader is at the bottom.
+
+**Analyst Chat and System**
+
 - Analyst Chat and **System → Agent sessions → Conversation** open at the bottom
   after the first accepted current segment renders. For later appends or changes
   to the last entry, follow only if the pane was at the bottom **before** rendering
@@ -1039,6 +1160,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   replacement segment follows only from the old bottom; its baseline is not an
   arrival. Changing session or accepted segment identity (even at the same ordinal)
   or leaving resets disclosures and counts. No cross-visit viewing state is retained.
+
+**Cockpit**
+
 - In the Cockpit reader, a new untargeted current selection starts at the bottom.
   Explicit segment and invalid selections never auto-follow. A current entry target,
   even pending or missing, takes precedence over following even at the bottom.
@@ -1051,66 +1175,37 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   available without session status or an agent title. The full title and counted
   label wrap as needed without covering transcript text.
 
-- Current REST responses and cursors carry `segment_id` (immutable entry UUID) and
-  displayed `segment_version`; incremental queries require both plus `since`.
-  Segment-changed errors carry requested/current IDs and versions before cursor lookup.
-  Append requires the same session and segment identity/version. Changed identity,
-  including a lower ordinal or a new UUID at the same ordinal and retained cursor,
-  forces baseline replacement/refetch. Sync coalesces in accepted connection order,
-  not greatest numeric version, and keeps existing epoch protection. Catalog/content
-  retain immutable `entry_id`; numeric navigation alone is not an old-identity handle.
-- `/agents/:id?segment=N&entry=ID` selects ordinal N in the present catalog and optionally
-  its exact row. `segment` is a scalar decimal `[1-9][0-9]*` with a positive safe
-  integer value; absence selects current. Invalid values render **Invalid segment
-  selection** without a version-content request or current fallback. Explicit selection
-  reads the requested version even when equal to current and opens Segment history.
-  `entry` is any nonempty scalar router-decoded string, preserved verbatim: no trim,
-  case folding, extra decoding, UUID restriction, prefix parsing, or reconstructed ID.
-  Missing, empty, or nonscalar values give no target; unknown opaque IDs reach ordinary
-  missing-entry presentation. Vue Router builds encoded query values.
-- The segment-local activation index is initially closed with summary **Activation entries
-  · N**, and coverage inside; explicit malformed-marker warnings remain outside. It projects public markers in
-  physical source order and labels each **Activation entry recorded**, configured
-  participant and recorded time, with copyable recorded identities and **Open entry**.
-  Every link carries the observed numeric segment and full marker row ID; marker-only
-  rounds render actual escaped transcript anchors, focused/highlighted by exact identity.
-  Coverage says **Markers retained in this segment only; earlier entries may have been
-  compacted. Entry does not prove a provider call or completion.** Empty accepted coverage
-  says **No activation markers retained in this segment**. Claimed malformed markers
-  produce explicit projection failure, not empty coverage. Inherited-open-round genesis
-  is **Continuation context**, not a new marker, inferred node, timestamp or location;
-  omitted markers are not searched for. This index applies only to the ordinary exact
-  reader, not the unchanged identity-resolved Analyst inspector exception.
-- Current loading/error/retained-stale state follows the current reader; an accepted
-  explicit segment is independent of current refresh failures and arrivals. Missing exact
-  segment, failed read, and entry absent within a successfully accepted segment are distinct.
-  Entry-only links report absence only **in the current segment**. Route changes retarget
-  even without content changes; cold load, reload and Back retain exact selection.
-  Historical inspection is not stolen by live hints or auto-scroll. No stitched transcript,
-  second conversation owner, catalog crawl, adjacent-version guess or all-history search exists.
-- Evidence links, card participant selection, and Analyst `transcript`
-  navigation open the canonical `agent-detail` route (`/agents/:id`) and mount
-  the exact session reader in Cockpit. **System > Agent sessions** instead
-  mounts its reader inline, keyed by exact session ID and reader kind:
-  **Conversation** or **Provider exchange metadata**. Selecting either in
-  System does not change the route or select a historical segment.
-  The workspace does not mount both exact session readers at once. The
-  conversation readers share store selection, with owner-local request
-  lifetimes and teardown before a newer selection. Reading offsets and
-  arrival counters are discarded on leaving the inspector.
-- Direct card and global Cockpit conversations and the **Conversation** view in
-  **System > Agent sessions** show **Waiting for provider** from current
-  `agents.detail`. The indicator names the exact source session and card or
-  **Global session**. In the Cockpit reader, this remains a current-session
-  observation even when a historical segment is selected; it is not evidence
-  about that segment.
-  The purpose is **Ordinary request** (`primary`) or **Compacting history**
+### Present session observations
+
+#### Provider wait and freshness
+
+**Waiting for provider** beside a historical segment describes the selected
+session now, not a wait recorded in that segment. Direct card and global
+Cockpit conversations and **System > Agent sessions** → **Conversation**
+use `agents.detail`, not the participant rail. The indicator names the exact
+source session and card or **Global session**.
+
+Check freshness before interpreting the reason. A connection alone is not a
+status read. The Agents lease interval is the period covered by the current
+acknowledged subscription.
+
+- Only a successful detail response accepted for the selected session in that
+  interval makes status current. Without accepted detail, status is unavailable.
+- A disconnect or failed refresh makes retained status last-known. A retained
+  wait says **Last-known provider wait**. Reconnection, expiry of the displayed
+  time and obsolete responses cannot resolve it.
+- A current null removes the indicator without implying dispatch, success or
+  failure. A last-known null does not confirm there is no wait. Terminal and
+  error evidence remain separate.
+
+**What is scheduled?** The purpose is **Ordinary request** (`primary`) or **Compacting history**
   (`internal-summary`). The fixed reason labels are **Retry delay** (`standard`),
   **Provider overloaded** (`overload`), **Provider outage** (`outage`),
   **Provider rate limit** (`rate_limit`), and
   **No eligible provider available** (`availability`). **Scheduled reevaluation**
   shows `reevaluate_at`, not a countdown or the time of a promised send.
-  Show **Pending outage** only for non-null `provider_wait.outage`. It describes
+
+**Which failures count?** Show **Pending outage** only for non-null `provider_wait.outage`. It describes
   the earliest-due local candidate streak (route order breaks ties), even if
   another candidate causes an earlier scheduled reevaluation. **Consecutive failed
   attempts** is `attempts` for that streak, starting at one. **Elapsed at
@@ -1121,24 +1216,62 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   **Request inactivity**, and `temporary_service` to **Service temporarily
   unavailable**. **Outage eligibility check** shows `eligible_at`. These details
   share the wait's freshness and do not indicate progress or recovery time.
-- Status becomes current only on accepted detail success for the selected session
-  in the current acknowledged Agents lease interval. Disconnect or refresh failure
-  makes retained status last-known; a retained wait is labeled **Last-known provider
-  wait**. Without accepted detail, current status is unavailable. Reconnection,
-  timestamp expiry and obsolete responses cannot resolve a wait. A current null
-  removes the indicator without implying dispatch, success or failure; last-known
-  null is not confirmation of no wait. Terminal and error evidence remain separate.
-- Canonical entries preserve physical source order; visual tool grouping brings an exact
-  matched result to its call position. Corrections, recovery and other messages remain
-  separate in their original relative order. Tool call, successful result, failed result,
-  and **No result recorded** are distinct; the last proves neither pending
-  execution nor permission to replay. Compaction is presented as separate
-  system activity (completed summary calls, logical call state, elapsed, last-known
-  when detail is not current), never as agent liveness, heartbeat, percentage, or
-  ETA. An internal-summary wait is shown as a logical call waiting for the provider,
-  not a wire request in flight. Backoff does not add a completed fold.
-  `model_recovered` uncertainty, failed uncertainty-only
-  mates, later activation, and lifecycle corrections remain separate facts.
+
+**Is compaction progressing?** Compaction is separate system activity. Show
+completed summary calls, logical call state and elapsed time, last-known when
+detail is not current. These are not agent liveness, a heartbeat, percentage
+or ETA. An internal-summary wait means a logical call is waiting for the
+provider, not that a wire request is in flight. Backoff adds no completed fold.
+
+#### Latest exchange and current instructions
+
+Neither disclosure follows the historical segment back in time. To check a
+particular activation, use **Activation entry recorded** in the transcript.
+The prepared marker keeps its timestamp visible when closed; **Recorded
+activation details** opens its public provenance, including identities and
+time, and JSON inline.
+
+**Technical details** starts closed in Cockpit. Opening it mounts the
+session's provider exchange panel. This loads the latest recorded primary
+exchange metadata, not historical-segment metadata or an exact request.
+The panel's own live subscription triggers metadata reads. It also offers Refresh.
+Unmounting releases the subscription and clears that selection. A late
+response cannot replace a newer selection.
+
+**Currently configured instructions** is a separate initially closed inline
+disclosure in both conversation readers. `agents.currentInstructions` reads
+composed static text from loaded server configuration, not latest disk bytes,
+historical snapshots or in-flight inputs. Historical views explicitly say
+**Current server configuration — not the instructions recorded for this
+historical segment.** Recorded system text and compacted context stay separate.
+
+- Show the selected global binding once or all matching workflow nodes in
+  declaration order. Never infer a node from a marker or deduplicate distinct
+  bindings. Retained tombstones say retained-card orientation using current
+  templates.
+- Opening reads once. While open this is the last fetched observation, not live
+  tracking. Only explicit Refresh reads it again; same-session transcript or
+  history refresh does not refetch, reset or jump this view. Closing, leaving
+  or changing session aborts the request and discards content and error. Stale
+  completions are ignored locally; reopening reads afresh.
+- Refresh failure leaves an error and no current content. Invalid identity makes
+  no request. Loading and 401/404/503 stay inside the disclosure without replacing
+  retained history.
+- Copy gives the complete safe received instruction string. Existing operator
+  authentication and explicit output selection apply. There is no dynamic
+  context, tool definition, private replay, wire body, provider/auth configuration,
+  raw original escape hatch, polling or cross-visit cache.
+
+### Tool exchanges and diagnostics
+
+Read a combined row as a link between two source positions. It does not
+change when the result became known. Canonical entries keep physical source
+order; corrections, recovery and other messages remain separate in their
+original relative order. `model_recovered` uncertainty, failed uncertainty-only
+mates, later activation and lifecycle corrections remain separate facts.
+
+#### Pairing calls and results
+
 - A matched exchange renders once at the call position, suppressing only its standalone
   result: matching requires equal session/source-input/call identity recovered from
   canonical message IDs. Provider call-ID reuse alone neither pairs nor suppresses rows;
@@ -1147,13 +1280,14 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   `combined → prose → correction`; **Result recorded later** marks intervening entries.
   Details preserve both original source positions/times and intervening-entry count,
   never backdated knowledge, invented duration or author attribution. Interleaved calls
-  each own their row. In Cockpit (card and global sessions, current and exact
+  each own their row.
+- In Cockpit (card and global sessions, current and exact
   segments), Analyst Chat and System → Agent sessions → Conversation, the compact
   row shows the disclosure action, then the target when applicable, then the
   recorded outcome, not repeated exact tool codes, routine timestamps or stdout
   badges. **Stop project**, for example, needs no second “Project”
   label. **No target supplied** distinguishes a missing expected target.
-  An unmatched call says **No result recorded**; independently evidenced live Analyst
+- An unmatched call says **No result recorded**; independently evidenced live Analyst
   pending state may say **Awaiting result**. An unmatched result stays at its source
   position with **Requested context unavailable**. A mate arrival updates the call-keyed
   row inline, preserving expansion and reading location without a duplicate visual row.
@@ -1163,32 +1297,44 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   scroll/focus. No hidden duplicate result or unconstrained ancestor scrolling exists.
   Each image action retains its exact matched result's message/content/image identity
   and selected session/segment provenance, including when provider call IDs repeat.
+
+#### What the outcome proves
+
+Distinguish a call, a successful result, a failed result and **No result
+recorded**. The last proves neither pending execution nor permission to replay.
+Even a successful tool result can report an unsuccessful operation.
+
 - The outcome leads with **Effects uncertain** in preference to **Failed**,
   retaining known effects and limitations even on failure. Prefer the returned
   section and status, selected-page counts (including zero), source bytes or
   recorded HTTP status over a generic success message. Page coverage, selection
   limits and incomplete content are independent: a complete page can cover
   only a selected tail. MCP tool calls report **Effects opaque**.
-  Tool settlement is distinct from domain outcome: **Running at observation** is
+- Tool settlement is distinct from domain outcome: **Running at observation** is
   not completion; **Process failed · exit N** can accompany successful settlement;
   **Exited · exit 0** is not proof that tests passed. **Effects uncertain** proves
-  neither execution nor non-execution and implies no replay. Errors, refusal,
+  neither execution nor non-execution and implies no replay.
+- Errors, refusal,
   partial propagation, confirmation and uncertainty stay visible outside disclosure.
   Essential qualifiers (including delivery not reported, restart required/not contained,
   and omitted/truncated/partial coverage) are never clipped or hidden to shorten a row.
   At most one short faithful reason/observation supplements the outcome; full error,
   refusal and propagation prose belongs in expanded semantic detail, not the default.
-  A draft update is not acceptance; its accepted URL may select a retained older
+- A draft update is not acceptance; its accepted URL may select a retained older
   version. Accepted principal effects and partial propagation are separate facts.
-  Restart `confirmation_required` is not restarted. For `navigate_workspace` and
+  Restart `confirmation_required` is not restarted.
+- For `navigate_workspace` and
   `navigate_back`, **Navigation intent published · Browser receipt not reported**
   requires a successful result whose `data` passes the strict
   `workspaceNavigationIntentSchema` and whose `intent` exactly matches the tool name.
   Publication does not prove browser receipt. Failed, rejected or uncertain results
   retain their diagnostics without claiming publication in the status or **Result**.
-  Unexpected projection shapes, including malformed or mismatched navigation data
+- Unexpected projection shapes, including malformed or mismatched navigation data
   on success, show **Presentation unavailable**, not a green completion or a
   normalized alternate payload. **Effects uncertain** still comes first when present.
+
+#### Request, result and safe copy
+
 - First expansion shows **Request** then **Result**. **Request** presents the
   supplied operation, target, arguments and content in named tool-specific
   sections; an argument absent from these fields may still have been submitted.
@@ -1196,11 +1342,11 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   in omitted ordinary request options with execution defaults. Presenter explanations, such as the
   default working directory when `run_command` omits `cwd`, are not submitted
   fields. Supplied edit old/new strings are not complete before/after snapshots.
-  Stdout and stderr disclose independently with actual output
+- Stdout and stderr disclose independently with actual output
   links and recorded head completeness/byte coverage. Slices, selected pages/tails,
   omissions and truncation remain explicit; opening Files does not fill historical
   evidence. Expansion performs no content fetch or current-data enrichment.
-  When rendered, **Safe original request** and **Safe original result** copy the
+- When rendered, **Safe original request** and **Safe original result** copy the
   complete received public strings unchanged through the final character, not
   reserialized summaries, private durable bytes or provider wire. A public
   history row does not guarantee a disclosure: the conversation view has no
@@ -1208,7 +1354,7 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   call's public arguments as a JSON object. All content and
   supported links use the same source-owned public projection for current and
   selected history.
-  Ordinary recorded workspace locations in Request, safe-original JSON and full
+- Ordinary recorded workspace locations in Request, safe-original JSON and full
   copy are not scanned for private text. The server explicitly projects private
   input slots such as `webfetch.url` and `resolve_workspace_url.url`, including
   on rejected calls and calls with no recorded result. **Safe original** refers
@@ -1221,6 +1367,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   markup, a link or an action. Keep errors and ordered result blocks distinct.
   **Safe original result** includes the guidance as received, not a shortened
   model copy or internal span metadata.
+
+#### Workspace resolution and numbered reads
+
 - **Resolve workspace URL** shows the projected URL under **Requested workspace URL**,
   separately from the result. On success, the chip shows **Resolution recorded**.
   **Recorded workspace resolution** presents **Kind**, **Path** and, for a file
@@ -1238,6 +1387,13 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   its page item number, not an inferred source line number. Even a final fragment
   with `next:null` is not a complete line. The reader neither fetches more pages
   nor reassembles fragments into line text.
+
+#### Session reads and diagnostic coverage
+
+For `read_agent_session`, a last page of diagnostics can still omit earlier
+failures and contain incomplete previews. Check the selection, the page
+within that selection and the text within each item separately.
+
 - `read_agent_session` has a dedicated Result projection for its four returned
   sections. Request names only the supplied `session_id`, `section`, `last_n`,
   `position`, `response_bytes` and, for exact lookup, the complete supplied
@@ -1249,17 +1405,19 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   payload is normalized. Common metadata is labelled **Recorded observation (not a
   live monitor)** and shows session, ownership, segment identity (`segment_id`,
   `segment_version`), section, `has_segment_context` and **Full visible message count**.
-  Diagnostics keep three scopes visibly separate. The **Diagnostic selection scope
+- The **Diagnostic selection scope
   (separate from page coverage)** section shows the supplied `scope`, pre-tail
   `total_diagnostic_entries`, selected and omitted counts, selected endpoints and
-  scope flags verbatim; null endpoints, false flags and zero counts stay visible. The
-  page **recorded coverage** (`total`, `position`, `returned`, `next`) covers only the
-  selected tail transport page. Each diagnostic item is complete JSON; a preview
+  scope flags verbatim; null endpoints, false flags and zero counts stay visible.
+- Page **recorded coverage** (`total`, `position`, `returned`, `next`) covers only the
+  selected tail transport page.
+- Each diagnostic item is complete JSON; a preview
   is a UTF-8-safe prefix of the public entry whose `preview_complete` may be false. The outcome
   adds **N earlier diagnostics omitted** when the supplied omitted count is positive
   and **Incomplete previews** when a shown preview is incomplete, even when `next` is
   null. `next:null` exhausts only the selected tail, and an empty selection means zero
-  selected diagnostic rows, not absence of earlier failure. Exact message detail shows
+  selected diagnostic rows, not absence of earlier failure.
+- Exact message detail shows
   `entry_origin` and `original_event_metadata` outside the entry body, including for a
   sliced entry. A carried synthesized notice is headed **Carried synthesized notice —
   not original event metadata** with `original_event_metadata: not_available`; its
@@ -1269,6 +1427,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   summary; an exact-message not-found failure shows only the supplied segment locator,
   and other failures keep the shared error rendering. Safe original request and result
   stay the complete received public strings.
+
+#### Target identity and keyboard operation
+
 - The request determines a paired row's target. For `get_card`, the link opens
   the requested `id`. Its label can use a nonblank recorded `card.title` only
   for a successful, non-uncertain summary whose valid `card_id` and `card.id`
@@ -1301,54 +1462,30 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   Full commands, paths, queries, results and errors are directly available in expanded
   Request/Result semantic sections, not only tooltips or RAW. Secondary safe-original
   disclosures preserve complete request/result strings and exact copy through the final character.
-- Diagnostics remain at their original source anchors. **Model issue** keeps a faithful
+
+#### Transcript diagnostics
+
+Diagnostics remain at their original source anchors. **Model issue** keeps a faithful
   error excerpt visible; **Repair instruction recorded** is neutral, not achieved repair;
   **Interrupted activation · effects uncertain** is not recovery success. Initially closed
   full safe technical bodies retain role/time/identity, are selectable/copyable and open
   on exact targeting. Refusal and uncertainty remain visible without expansion. This
   changes no runtime repair/recovery behavior.
-- **Technical details** is initially closed and lazily fetches existing session-scoped
-  latest recorded primary exchange metadata, with Refresh; it is not historical-segment metadata
-  or an exact request. The transcript marker remains visible as **Activation entry
-  recorded**. A prepared marker shows its recorded time even when all disclosures
-  are closed; raw provenance (including identities and time) and JSON are available
-  inline by opening **Recorded activation details**.
-- **Currently configured instructions** is a separate initially closed inline disclosure
-  in both readers. `agents.currentInstructions` reads composed static text from loaded
-  server configuration, not latest disk bytes, historical snapshots or in-flight inputs.
-  Show the selected global binding once or all matching workflow nodes in declaration
-  order, never infer a node from a marker or deduplicate distinct bindings. Retained
-  tombstones say retained-card orientation using current templates. Historical views
-  explicitly say **Current server configuration — not the instructions recorded for
-  this historical segment.** Recorded system text and compacted context stay separate.
-  Opening reads once; while open Refresh explicitly reads again. Close/departure/session
-  change aborts and discards content/error, reopening reads afresh, and stale completions
-  are fenced locally. Same-session transcript/history refresh does not refetch, reset or
-  jump this view. A held-open value is a last fetched observation, not live tracking.
-  Refresh failure leaves an error/no-current-content, not a silently fresh retained value.
-  Invalid identity makes no request; loading/401/404/503 remain inside the disclosure
-  without replacing retained history. Copy is the complete safe received instruction
-  string. There is no dynamic context, tool definition, private replay, wire body,
-  provider/auth configuration, raw original escape hatch, polling or cross-visit cache.
-  Existing operator authentication and explicit output selection apply.
-- Current content, compacted summary context, retained instructions, and an
-  explicitly selected historical segment remain separate; no stitched
-  cross-segment transcript. Summary prose is inspectable historical context, not
-  execution/acceptance evidence; prepared provider-private context is not exposed.
-  Private Responses producer identifiers and their field
-  are excluded from public current/history/context DTOs and copied transcript
-  values; this does not remove existing public routing/account aliases.
-- Ordinary segments return `segment_context:null`. Compacted current/history REST
-  reads and `read_agent_session` share exactly `{kind,source_version,
-  covered_through_message_id,summary_text,protected_prompts,required_model_facts,
-  continuation}`. Protected messages retain explicit outbound projection;
-  their projected extraction coordinates use `segment_version` and `row_index`,
-  required-model-fact members retain camelCase, and inherited-continuation
-  activation retains snake_case. No recursive key
-  conversion occurs. There are no compaction checksum, lineage, group-count,
-  disposition, or coverage objects. This changes no rendered history needs,
-  segment identities, cursors, catalog navigation, or separation of context from
-  transcript evidence.
+
+### Participant navigation
+
+Evidence links, card participant selection and Analyst `transcript` navigation
+open the canonical `agent-detail` route (`/agents/:id`) and mount the exact
+session reader in Cockpit. **System > Agent sessions** instead mounts its
+reader inline, keyed by exact session ID and reader kind: **Conversation** or
+**Provider exchange metadata**. Selecting either in System does not change
+the route or select a historical segment.
+
+The workspace does not mount both exact session readers at once. The
+conversation readers share store selection, with owner-local request
+lifetimes and teardown before a newer selection. Reading offsets and
+arrival counters are discarded on leaving the inspector.
+
 - The Conversations participant rail shows the shared liveness label
   (**Active session** for `active · busy`) alongside the exact backend pair.
   The label is a session summary, not progress or provider-wait evidence.
@@ -1359,8 +1496,9 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
   labels are workflow facts; one agent on several nodes shows every
   association with one exact session selection. The browser does not use
   actor state, process state, or these workflow mappings to infer agent/session
-  liveness, ownership, provider wait, or progress. See
-  [the selected-detail wait contract](#segment-selection-reading-and-tool-exchanges).
+  liveness, ownership, provider wait, or progress. To check a wait, open the
+  session and check [provider wait and freshness](#provider-wait-and-freshness).
+  Even beside old messages, the wait belongs to selected-session detail.
 - For a direct session entry, the exact session scope resolves first. Card scope
   then claims the existing CardStore selection/detail owner; no detached card
   context reader exists, while the transcript remains independently usable.

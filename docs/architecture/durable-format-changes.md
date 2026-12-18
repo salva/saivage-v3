@@ -64,37 +64,12 @@ directories are not assigned invented versions or certified by this table. Files
 current/history wrappers are projections, not durable families. Existing unversioned
 inputs are not retrofitted.
 
-Relative to `0ef2774dd71569e7f3980ab98ce6486e58ac8299`,
-`src/schemas/saivage-config.ts` adds optional
-`agents.<name>.project_descendant_delivery: on_demand` to unversioned
-operator YAML for card agents. Omission retains inventory delivery. This
-changes future message text in the existing user envelope, not the shape or
-meaning of workflow 7, capabilities 3 or conversation 15. No new family or
-retained-input migration is needed. Earlier inventories can remain visible.
-Older strict readers reject the key; see
-[selection and rollback](../runbook/state-adoption.md#selected-configuration-and-prompts).
-
-Relative to `7450aa74`, `src/schemas/saivage-config.ts` adds optional
-`models.routes.<name>.reasoning_effort` to unversioned operator YAML. Existing
-inputs need no conversion. Generated state, exchange evidence and versioned
-workflow contracts are unchanged. The older strict schema rejects the key;
-before a separately authorized rollback, omit it from the stopped installation's
-input and match server and web assets. Reverting code cannot undo provider costs,
-published history or prior startup effects.
-
-Relative to `3ec2a5a71e989f40c479a6d3f292da45f7e6a625`, fresh-only `lean`
-in `src/config/system-templates/lean/template.ts` selects existing workflow 7,
-capability 3 and record initialization 1 values. The additional named sessions
-and Markdown records use existing conversation indexes, record heads and
-accepted versions. No retained interpretation changes, new family or version
-bump. `tests/config/lean.test.ts` and `tests/cli/init-provisioning.test.ts`
-cover declarations and fresh selection, not installed compatibility. Neither
-source rollback nor a YAML edit converts retained identities.
-
 ## Find historical source evidence
 
 | Family or adoption question | Evidence |
 | --- | --- |
+| Unversioned operator YAML | [Project descendant delivery](#project-descendant-delivery); [route reasoning effort](#route-reasoning-effort). |
+| Fresh profile selection | [Newloop and Newloop2](#selected-profiles-and-graphs); [Lean](#fresh-lean-selection). |
 | Conversation index, retained rows and images | [Optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
 | Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-cutover); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-cutover). |
 | Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-cutover); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
@@ -443,6 +418,28 @@ Supervisor admission and new refusal data. `ToolResultSchema.data` remains
 opaque; historical projection tests preserve old Start successes and failures
 and leave unknown effects unknown. This change alone requires no conversion.
 
+### Project descendant delivery
+
+Relative to `0ef2774dd71569e7f3980ab98ce6486e58ac8299`,
+`src/schemas/saivage-config.ts` adds optional
+`agents.<name>.project_descendant_delivery: on_demand` to unversioned
+operator YAML for card agents. Omission retains inventory delivery. This
+changes future message text in the existing user envelope, not the shape or
+meaning of workflow 7, capabilities 3 or conversation 15. No new family or
+retained-input migration is needed. Earlier inventories can remain visible.
+Older strict readers reject the key; see
+[selection and rollback](../runbook/state-adoption.md#selected-configuration-and-prompts).
+
+### Route reasoning effort
+
+Relative to `7450aa74`, `src/schemas/saivage-config.ts` adds optional
+`models.routes.<name>.reasoning_effort` to unversioned operator YAML. Existing
+inputs need no conversion. Generated state, exchange evidence and versioned
+workflow contracts are unchanged. The older strict schema rejects the key;
+before a separately authorized rollback, omit it from the stopped installation's
+input and match server and web assets. Reverting code cannot undo provider costs,
+published history or prior startup effects.
+
 ### Selected profiles and graphs
 
 The opt-in `newloop` profile, from source parent
@@ -459,8 +456,7 @@ installed graph or reinterpret recorded strings and results. See the
 `newloop2` fresh-profile addition: original examined/implementation baseline
 `a1e890a7611349c110a11c5b489486f57f5c4af2` (November 10, 2026);
 continuation/precommit parent `60456369fc0dbebe0ab221fb6bdb8e93175a3da7`.
-Intervening commits `34fcef68` and `60456369` were unrelated migration-skill
-edits. Legal new graph names use the existing workflow6 input and template marker
+Legal new graph names use the existing workflow6 input and template marker
 contracts, as evidenced by the template, registry/compiler/init/marker consumers
 and profile tests. There is no new approval/routing family or retained
 interpretation change.
@@ -491,6 +487,17 @@ reverting the package neither rewrites an installed graph or materialized
 prompts nor reverses project effects. Any separately authorized retained use
 requires matching selected workflow and effective prompts under the existing
 [stopped adoption procedure](../runbook/state-adoption.md#selected-configuration-and-prompts).
+
+#### Fresh Lean selection
+
+Relative to `3ec2a5a71e989f40c479a6d3f292da45f7e6a625`, fresh-only `lean`
+in `src/config/system-templates/lean/template.ts` selects existing workflow 7,
+capability 3 and record initialization 1 values. The additional named sessions
+and Markdown records use existing conversation indexes, record heads and
+accepted versions. No retained interpretation changes, new family or version
+bump. `tests/config/lean.test.ts` and `tests/cli/init-provisioning.test.ts`
+cover declarations and fresh selection, not installed compatibility. Neither
+source rollback nor a YAML edit converts retained identities.
 
 ### Configured direct-object authority
 
