@@ -1579,7 +1579,8 @@ workers/deadlines/diagnostics, suppress warnings or promise timing savings.
 The real consumer `web/src/components/content/MarkdownText.vue` synchronously
 parses Marked GFM to a string, default-DOMPurify sanitizes it, then Vue `v-html`
 renders it. No hooks/XHTML/IN_PLACE/SAFE_FOR_TEMPLATES/DOM-returning mode is used.
-Locks select Marked 18.1.1 and DOMPurify 3.4.17; web's sanitizer range remains ^3.4.16.
+`web/package-lock.json` selects Marked 18.1.1 and DOMPurify 3.5.1.
+The DOMPurify range in `web/package.json` remains `^3.4.16`.
 
 ```bash
 npm --prefix web run test -- src/__tests__/content/markdown-text.test.ts src/__tests__/card-records-section.test.ts
