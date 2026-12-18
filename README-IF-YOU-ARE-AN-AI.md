@@ -69,17 +69,18 @@ this fresh-install task into an upgrade/reset/migration by inference.
 ## Stage 2 — Build the release and fix mounts
 
 Select a coherent, identified release. Preserve unrelated source changes; do not
-silently deploy an evolving shared development checkout. From its host build root:
+silently deploy an evolving shared development checkout. Verify Node `>=24 <25`
+and npm `>=10 <12` on the host; prefer the latest supported Node 24 LTS patch.
+Run the whole chain and stop setup if any step fails:
 
 ```bash
-cd "<SAIVAGE_HOST_PATH>"
-npm ci
-npm --prefix web ci
-npm run build
+cd "<SAIVAGE_HOST_PATH>" &&
+  npm ci &&
+  npm --prefix web ci &&
+  npm run build
 ```
 
-Require Node `>=24 <25` and npm `>=10 <12`; prefer the latest supported Node 24 LTS
-patch. Preserve native optional dependencies, packaged prompts, compiled modules,
+Preserve native optional dependencies, packaged prompts, compiled modules,
 web assets and built docs. See [build/install and native image prerequisites](docs/runbook/deployment.md#build-and-install).
 
 Plan one read-only release bind and one read-write target bind. The target holds
@@ -114,20 +115,31 @@ mapping, guest sudo, exact mounts/modes and runtime-user probe result.
 
 ## Stage 4 — Initialize and configure without state loss
 
-Only a fresh target follows this initialization path. From `<TARGET_GUEST_PATH>`,
-as runtime user, run the selected built entrypoint:
+Only a fresh target follows this path. [Choose the profile](docs/guides/configuration.md#choose-a-fresh-profile)
+**before init**. Bare `init` selects `classic-typed` with native Git off.
+For simpler graphs append `--profile classic` to the init command instead.
+Other OFF choices use `--profile NAME`: `paad-typed` and `newloop` change
+guidance on the typed graphs; `newloop2` and `lean` change the graphs.
+Newloop covers code or other assets; source qualification is not evidence of model
+compliance or improved quality.
+
+For `classic-git`, follow the [separate provisioning and commissioning rules](docs/guides/configuration.md#commission-native-git)
+instead of the default command. Require specific native-Git authority and all
+four provisioning options; ordinary setup permission is insufficient.
+
+In the guest as the **runtime user**, enter the verified target and invoke the
+built entrypoint in one chain. Init acts on the current directory:
 
 ```bash
-node "<SAIVAGE_GUEST_PATH>/bin/saivage.js" init
+cd -- "<TARGET_GUEST_PATH>" &&
+  node "<SAIVAGE_GUEST_PATH>/bin/saivage.js" init
 ```
 
-The default is `classic`. Select optional `--profile classic-typed`,
-`--profile paad-typed` or `--profile newloop` only before configuration exists;
-they share typed graphs, while PAAD and newloop supply distinct prose methods.
-Newloop covers code or other assets; source qualification is not evidence of model
-compliance or improved quality. `classic-git` is a separate provision-required
-choice: use its [explicit provisioning and commissioning rules](docs/guides/configuration.md),
-never infer native-Git authority from ordinary setup permission.
+Require exit 0, `Project layout initialized at` with the expected canonical
+target path and `Configuration materialized from template` with the chosen
+profile. Stop on failure, mismatch or unexpected existing inputs. Init may
+already have written files; don't clean up or blindly retry.
+
 Existing-config init preserves YAML, prompts and marker; an explicit profile must
 match retained template metadata. It does not switch profiles. Later changes use
 [authorized stopped reconciliation](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
@@ -203,13 +215,16 @@ table inet saivage {
 After installing nftables, all these checks must succeed **before Saivage starts**:
 
 ```bash
-nft -c -f /etc/nftables.conf
-systemctl enable nftables.service
-systemctl restart nftables.service
-systemctl is-enabled --quiet nftables.service
-systemctl is-active --quiet nftables.service
-nft list table inet saivage
+nft -c -f /etc/nftables.conf &&
+  systemctl enable nftables.service &&
+  systemctl restart nftables.service &&
+  systemctl is-enabled --quiet nftables.service &&
+  systemctl is-active --quiet nftables.service &&
+  nft list table inet saivage
 ```
+
+Compare the loaded rules with the approved host-only policy above. A successful
+listing alone doesn't prove confinement. Stop on any failed check or difference.
 
 Install this complete unit at `/etc/systemd/system/saivage.service`. Substitute
 verified runtime user/group, Node executable and absolute paths. Retain
@@ -230,29 +245,55 @@ Group=TARGET_OWNER_RUNTIME_GROUP
 WorkingDirectory=<TARGET_GUEST_PATH>
 EnvironmentFile=/etc/saivage/saivage.env
 ExecStart=/absolute/path/to/node <SAIVAGE_GUEST_PATH>/bin/saivage.js start
-Restart=on-failure
-RestartSec=5
+Restart=no
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Verify the installed file and systemd's effective user/group, cwd, environment
-**source**, command, `Requires` and `After`, without exposing secret values. Reload
-and start only after those checks:
+Verify the installed file, then reload systemd without enabling or starting the
+unit. Check the effective settings including drop-ins: user/group, cwd, environment
+**source**, command, `Requires`, `After` and `Restart=no`. Keep values secret.
+Enablement allows the separately authorized guest boot test, not automatic
+retries after failure. Proceed only with those inputs unchanged and permission
+to stop and disable the service if commissioning fails.
+
+**Failure handling for Stages 5–6.** [Uncertain Saivage publication](docs/runbook/state-adoption.md#stop-on-uncertainty)
+is fatal and takes precedence throughout setup. Stop immediately without
+follow-up inspection, diagnosis, containment actions, cleanup, retry or rollback.
+
+Otherwise, halt setup if enablement, startup, binding, readiness or any required
+pre-restart check fails, or the guest restart cannot be completed and verified.
+Do not retry or continue to the next test. If the unit may be enabled or running:
+
+* For a confirmed running, accessible guest, use classic `lxc-attach` to
+  **stop and disable `saivage.service`**. Verify both inactive and disabled.
+* For a confirmed stopped guest, keep it stopped. The unit may still be enabled.
+  Block further boot pending an authorized safe disposition; do not boot to attach.
+* If guest state is uncertain, access is unavailable or containment fails or
+  cannot be verified, report containment unverified and escalate to the deployment
+  administrator without retry.
+
+Report setup incomplete, known effects and unresolved enablement or exposure.
+For ordinary startup failures follow [diagnosis](docs/runbook/diagnosis.md#startup-does-not-reach-readiness)
+using bounded, secret-safe unit/journal observations only. Never dump effective
+environment or provider config, bypass locks, attempt a compatibility start or reset.
+
+**First start.** With all prerequisites satisfied, run this chain once:
 
 ```bash
-systemctl daemon-reload
-systemctl enable --now saivage.service
-systemctl is-active --quiet nftables.service
-systemctl is-active --quiet saivage.service
-nft list table inet saivage
+systemctl is-active --quiet nftables.service &&
+  nft list table inet saivage &&
+  systemctl daemon-reload &&
+  systemctl enable --now saivage.service &&
+  systemctl is-active --quiet nftables.service &&
+  systemctl is-active --quiet saivage.service &&
+  nft list table inet saivage
 ```
 
-Use bounded, secret-safe unit/journal observations on failure. Do not dump effective
-environment or provider config. Startup may settle an interrupted current-format
-chain but leaves execution stopped; readiness never authorizes Run. Failed startup
-permits no compatibility start, automatic reset or repeated uncertain operation.
+Check the loaded rules again and [verify startup](docs/runbook/deployment.md#verify-startup-without-starting-work).
+Startup may settle an interrupted current-format chain but leaves execution
+stopped; readiness never authorizes Run.
 
 **Checkpoint:** loaded canonical confinement before first listener, correct unit
 dependency/identity and exact-process health. Continue to durable restart testing;
@@ -269,17 +310,15 @@ The enabled tokenless baseline requires an **actual guest restart**, through the
 authorized classic-LXC administrator path, then rediscovery of its dynamic IP:
 
 ```bash
-sudo lxc-stop -n "<CONTAINER_NAME>"
-sudo lxc-start -n "<CONTAINER_NAME>"
+sudo lxc-stop -n "<CONTAINER_NAME>" &&
+  sudo lxc-start -n "<CONTAINER_NAME>"
 ```
 
 After restart, reverify nftables success/exact table, active Saivage with its required
-unit satisfied, loopback/host health/readiness/UI/API, available negative probes,
-root/current records and configured session readability, and absence of a current
-restart-required error. If restart cannot be performed, or a mandatory rule,
-dependency or positive reachability check fails, use classic `lxc-attach` to
-**stop and disable `saivage.service`**. Report incomplete; do not leave or describe
-an enabled tokenless installation as durably confined.
+unit satisfied and effective `Restart=no`, loopback/host health/readiness/UI/API,
+available negative probes, root/current records and configured session readability,
+and absence of a current restart-required error. Apply Stage 5 failure handling
+if restart or verification fails; never claim durable confinement on partial evidence.
 
 With actual provider-call authorization, require one benign real Analyst interaction
 to distinguish working credentials from offline validation. Teach
@@ -299,7 +338,8 @@ and report its actual result, never infer it from service readiness.
 
 ## Stage 7 — Hand off and separate later operations
 
-Leave a secret-free handoff: URL/access boundary, exact container/unit/release,
+Leave a secret-free handoff: actual profile (`classic-typed` for bare fresh init,
+`classic` only by explicit selection), URL/access boundary, exact container/unit/release,
 runtime user, both mappings, provider/model names, credential location, health/log/
 rebuild commands, verification evidence, unresolved items and whether execution is
 stopped or separately authorized Run actually occurred. Link the installed `/docs/`

@@ -2,120 +2,55 @@
 
 # Saivage — Autonomous Software Development
 
-The original is Saivage's default identity. All six logo/badge pairs are available
-in [Brand assets](docs/brand.md), including usage [for projects made with Saivage](docs/brand.md#for-projects-made-with-saivage).
+Give Saivage an objective, constraints and acceptance criteria. Check the
+accepted project brief, then explicitly authorize a Run. The team plans,
+delegates, changes files in your target workspace, tests and corrects work.
+Saivage keeps project records and conversation evidence under `.saivage/`.
 
-The opt-in `classic-git` profile requires explicit clean-repository commissioning.
-Its source-file admission is fail-closed:
-global source writes require stopped, clean commissioned delivery; OFF profiles
-retain existing behavior. See [policy declarations](docs/reference/configuration.md#native-git-policy-declarations).
+Use the web control room to compare files, test results and reviews with the
+brief. Intervene when a decision or missing input blocks progress, scope
+changes or you need to stop work. You don't dispatch every task. Workflow
+acceptance is not independent proof of correctness or a guarantee of completion.
 
-Synthetic provisioning example (choose actual project values, do not copy these
-as an existing project's policy):
+**Use an externally isolated environment**, normally LXC. Saivage does not
+supply isolation. Trusted agents can run commands, change Git state, use
+external tools and spend provider credits. Evidence can be incomplete and
+interruption or corruption can lose data.
 
-```bash
-saivage init --profile classic-git --git-delivery-branch main \
-  --git-private-ref-namespace refs/saivage/example \
-  --git-source-roots '["."]' --git-excluded-paths '[".git",".saivage"]'
-```
+**[Try the default project](docs/guides/getting-started.md)** — judge a Node
+greeting program and its tests in a disposable directory. Or first read
+**[how the team works](docs/overview.md)**.
 
-The delivery branch must be attached and clean, with the exact private ref absent.
-Init leaves that checkout selected and starts no Run. A preauthored complete ON
-configuration is also accepted and preserved; supplied CLI values must match it.
-See [validation](docs/validation.md) for functional constituent qualification and
-known aggregate/security limits; source delivery is not deployment authorization.
+## Start safely
 
-Give Saivage an objective, constraints and acceptance criteria, then explicitly
-start a Run. The Planner designs the work. In `lean`, a Manager delegates and
-sequences it; elsewhere the Planner also does that job. Executors implement,
-investigate and test, and configured Reviewers assess evidence. Parents coordinate
-correction. The team can change tactics or
-work order without dropping unfinished obligations. Material changes to the
-objective or binding acceptance criteria still need the owner's decision.
-
-After an interrupted project operation, a missing result does not tell you
-what took effect. Authorized inspection can include the affected destination itself.
-The team credits verified progress and tackles only the safe, authorized remainder
-without replaying the call. Uncertain Saivage-owned durable publication is
-different: the affected owner or process stops before any follow-up.
-Existing projects need [separate prompt adoption](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
-
-Fresh `classic-typed` and `lean` projects give the root Reviewer a guide to finding evidence
-on demand instead of listing every descendant. Review still covers the whole
-brief and subtree, with the same freshness and completion checks. See the
-[agent setting](docs/reference/configuration.md#agents) and
-[adoption for existing projects](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
-
-Workflows can also use non-LLM actions for finite commands. Output-capable actions
-can publish factual reports through the ordinary record owner using
-[`output_record`](docs/guides/configuration.md); command stdout and returned text
-retain distinct provenance, not automatic acceptance of the work.
-
-All seven profiles (`classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop`, `newloop2`, `lean`)
-use [configured direct-object grants](docs/reference/configuration.md#direct-object-capabilities)
-with `capabilities.format_version: 3`. Planner and Analyst no longer have a
-sibling reorder tool. The current tree still follows the committed order, omitting
-tombstones, and the parent still chooses eligible work explicitly. For existing
-YAML and external Analyst launch inputs, see
-[capability input adoption](docs/runbook/state-adoption.md#current-agent-capability-input-cutover).
-Defaults give Planner self status and immediate-child briefs. Parents maintain
-readable current assignments with task-appropriate structure, preserving full
-scope and acceptance; activation direction supplies the immediate work delta,
-not replacement requirements. Children propose
-requirement changes through BLOCKED, parents amend the same inactive child without
-weakening upstream obligations, and root decisions reach Analyst/operator. Custom
-scopes may deliberately differ, including self bootstrap drafts. Graph choices and
-native/evidence gates remain intact. Workflow7 additionally ties freshness-review
-promotion to the reviewed card's accepted bootstrap and refuses simultaneous
-bootstrap acceptance under an older review; legitimate self authorship remains
-available through ordinary nonterminal acceptance and fresh review. The earlier
-capabilities1/workflow7 and accepted-record6/conversation13 input and state boundaries
-are recorded in the [historical adoption notes](docs/runbook/state-adoption.md#historical-adoption-notes);
-record-head3 was unchanged. For the separate, current conversation format 15
-requirement, see [current conversation adoption](docs/runbook/state-adoption.md#current-conversation-cutover).
-Optional `show_once` and tool `guidance` need no conversion of valid prior
-format-15 state, but older readers at 15 can reject new writes.
-For current immutable card history format 8, see
-[current card history adoption](docs/runbook/state-adoption.md#current-card-history-cutover).
-Old or mixed selections remain a stopped blocker; installed applicability is unknown.
-Explicit [JS/typed-TS/Python quality actions](docs/reference/configuration.md#quality-actions)
-require preprovisioned pinned native tools; they are not enabled by default.
-Optional per-agent quality tools use the same engines with strict empty requests
-and operator-bound scope; they do not accept records or inherit action publication.
-
-The goal is convergence from direction to useful coherent deliverables satisfying
-the objective, not activity volume or continual human dispatch. Use the web control
-room to understand results or intervene when needed. Reduced supervision is an aim,
-not a guarantee of unattended success.
-Shipped [current-node handoff guidance](docs/architecture/prompts.md#convergence-within-existing-role-decisions)
-distinguishes explicit result submission from readiness prose and downstream
-acceptance. It changes no runtime gate and does not hot-update installed prompts;
-[installed adoption](docs/architecture/prompts.md#loaded-configuration-and-installed-adoption)
-is a separate authorized operation.
-
-Agents can edit files, run commands, use configured external tools and spend
-provider credits. Deploy inside an **externally isolated environment**, normally
-LXC: Saivage does not supply the isolation. Review and retained evidence help you
-judge results; they do not guarantee correct delivery, complete recording or no
-data loss. See [how the work model fits together](docs/overview.md).
+1. Use Node `>=24 <25` (prefer the latest supported Node 24 LTS patch) and
+   npm `>=10 <12`. In the Saivage source checkout, **not** the target,
+   [install root and web dependencies](docs/guides/getting-started.md#before-you-begin)
+   before running `npm run build`.
+2. Initialize a separate new target with the fresh `classic-typed` default.
+   Bundles ship no provider. [Configure all five routes and the fixed summary](docs/guides/configuration.md#wire-provider-routes-and-summary)
+   and supply credentials privately. During an outage, retries can continue
+   indefinitely, incurring repeated charges and growing evidence on disk.
+   [Check the wait](docs/runbook/diagnosis.md#provider-unavailable-or-overloaded)
+   before submitting more work.
+3. [Start with the exact target and YAML](docs/guides/getting-started.md#start-and-check-readiness).
+   Verify readiness, project identity and stopped runtime. Confine
+   [browser access](docs/runbook/deployment.md#browser-access-across-namespaces)
+   even in the auth-disabled trial. For bearer installations use
+   [private browser setup](docs/runbook/deployment.md#browser-credential-setup);
+   tokens belong in headers, never URLs.
+4. Settle the brief, request Run separately and inspect the result.
+   Project Stop leaves the server and Analyst available; later calls can
+   still cost money. [Close the application separately](docs/runbook/runtime-control.md#project-stop-and-application-close).
 
 ## Choose your path
-
-Optional [observed source preparation](docs/runbook/observed-collections.md) emits
-configuration and units for native automatic code/docs/skill observation. Adoption
-is separate from source installation; native embeddings are uneven and originals
-remain authoritative. Preparation does not walk sources or create indexes.
-After explicit adoption, agents can discover logical views with
-`list_observed_collections`, query useful references with
-`query_observed_collections`, then read originals. Native watchers maintain these
-observations without agent refresh commands; missing/stale search is not a
-completeness verdict or an indexing chore.
 
 | You want to… | Start here |
 | --- | --- |
 | Try a first objective | [Fresh-project tutorial](docs/guides/getting-started.md) — prepare, explicitly Run, understand a result, end the trial |
 | Understand autonomous development | [Overview](docs/overview.md) — delegation, configured review, correction and evidence-qualified completion |
 | Follow work and assess outcomes | [Work tour](docs/guides/operating.md) — objective, results and evidence; [runbook decision map](docs/runbook/index.md) when control or diagnosis is needed |
+| Configure a project | [Configuration tasks](docs/guides/configuration.md) and [exact field lookup](docs/reference/configuration.md) |
 | Develop Saivage | [Developer guide](docs/guides/development.md) — trace owners, extend contracts and select checks |
 | Change how development agents fix issues | [Issue-fix protocol](docs/development/issue-fix-protocol.md) — maintainer workflow for development agents, not runtime operator behavior |
 | Retrieve an exact fact | [Reference map](docs/reference/index.md) and [agent navigation](docs/reference/agent-navigation.md) — requirements, procedures and source owners |
@@ -125,109 +60,7 @@ sources served at `/docs/` by a built running instance. For an authorized,
 AI-assisted LXC installation, use [the standalone setup task](README-IF-YOU-ARE-AN-AI.md).
 It does not authorize deployment merely by being opened.
 
-Download the pixel-art logos and “Made with Saivage” badges from [Brand assets](docs/brand.md).
-
-## Start safely
-
-Use Node `>=24 <25` and npm `>=10 <12`; prefer the latest supported Node 24 LTS
-patch. Build from the Saivage source checkout, not the managed target:
-
-```bash
-npm ci
-npm --prefix web ci
-npm run build
-```
-
-Then follow the [tutorial](docs/guides/getting-started.md) in a disposable target
-inside the isolated deployment. It separates these decisions:
-
-1. **Initialize** from the disposable target directory with `"$SAIVAGE_BIN" init`.
-   As in the tutorial, set `SAIVAGE_BIN` to the absolute guest path to
-   `bin/saivage.js` in the built checkout. The default is `classic-typed`;
-   explicit `classic` remains available, while
-   [paad-typed](src/config/system-templates/paad-typed/README.md) and
-   [newloop](src/config/system-templates/newloop/README.md) share the same typed
-   base without the default's `resolve_workspace_url` grants for Planner, Executor
-   and Reviewer. Existing materialized configurations are not updated by this
-   source change. Newloop foregrounds critical intent examination, design,
-   progressive planning, delivery and evidence-grounded assessment for code **or
-    other assets**, without adding stages or gates. PAAD and newloop retain
-    separate original adaptations; these are not an exhaustive comparison with
-    the current default. This is source guidance, not proof of model compliance or improved output quality.
-
-   Choose [lean](src/config/system-templates/lean/README.md) with
-   `"$SAIVAGE_BIN" init --profile lean` on a fresh target (native Git OFF).
-   It separates design review from final acceptance on projects and goals,
-   but gives each leaf a single execution node. Seven agents share five routes.
-
-   Opt in to [newloop2](src/config/system-templates/newloop2/README.md) with
-   `"$SAIVAGE_BIN" init --profile newloop2` on a fresh target. It adds explicit
-   alignment, integrated acceptance and debt review, with whole-objective
-   reconciliation at the root. A goal can return a reviewed candidate to delivery
-   for outstanding authorized incorporation before DONE; the root has no such
-   return. Native Git remains OFF and shared capabilities are unchanged. These
-   are review opportunities, not a quality guarantee.
-   `classic-git` separately requires the explicit provisioning described above.
-   Existing-config init preserves inputs; it is not a profile switch or upgrade.
-   Later adoption requires [separately authorized stopped prompt reconciliation](docs/runbook/state-adoption.md#selected-configuration-and-prompts)
-   and a fresh process, with whole-release identity/format assessment.
-   An explicit `--profile` must match its retained template metadata. Fresh init
-   compiles the selected source configuration and prompt overrides before writing
-   configuration or copying bundle prompts, then reloads canonical inputs.
-2. **Configure** providers, all required model routes and the fixed summarizer.
-   Bundled templates ship no provider. Use the [configuration tasks](docs/guides/configuration.md)
-   and [exact field lookup](docs/reference/configuration.md); keep credentials private.
-   During a temporary outage, an admitted request can retry indefinitely,
-   incur repeated charges and keep adding attempt evidence to disk.
-   [Check the provider wait](docs/runbook/diagnosis.md#provider-unavailable-or-overloaded)
-   before submitting more work.
-3. **Start and inspect** readiness and the stopped project before authorizing work.
-   Pin the [exact target and YAML](docs/guides/getting-started.md#start-and-check-readiness),
-   choose the [guest-to-browser access path](docs/runbook/deployment.md#browser-access-across-namespaces),
-   and, for bearer deployments, complete [private browser setup](docs/runbook/deployment.md#browser-credential-setup).
-   Startup does not imply Run. The auth-disabled trial still requires deployment-owned
-   confinement; bearer credentials belong in headers, never URLs.
-4. **Supply the objective, then explicitly Run.** Project Stop contains project
-   work but leaves the server, Analyst and optional inbound listener available.
-   [Closing the application](docs/runbook/runtime-control.md#project-stop-and-application-close)
-   is a different operation.
-
-Optional direct access to the external Analyst MCP listener from a specific address
-(for example a container address) is a startup choice with its own bearer, not operator
-`--host`: see [inbound MCP](docs/runbook/mcp.md#configure-the-inbound-listener).
-
-For retained state, do not use fresh init, reset or repair as a default upgrade
-step. Start with [the adoption decision](docs/runbook/state-adoption.md#choose-the-operation).
-Immutable card history format 7 is incompatible with the current format 8,
-even for cards with no declared prerequisites.
-Reset is destructive; exact current-format repair is not migration; external
-offline migration requires an explicit identified-project request and its full gates.
-
 ## Documentation authorities
-
-Preview [explicit work reclamation](docs/runbook/work-gc.md) before authorizing a
-separate, irreversible delete. Each invocation selects afresh only from reached
-live cards currently `done` or `cancelled`, including `project`. Other cards
-and global work remain in accounted bytes and can leave a target shortfall.
-GC uses current selections, not a history audit.
-Advisory references can protect concrete files or subtrees in a specific card's
-work area. Global stash and capture URLs add no advisory marks; GC excludes
-those files regardless. Card
-compaction horizons and operational, unfinished-execution and process-owner
-protections apply independently. GC stops before selection if it cannot bound
-a recognized operational dependency. Save receipt addresses are advisory:
-each valid address can protect work independently, but a broken current
-receipt alone may leave a needed file eligible for irreversible deletion.
-Needed old files mentioned only by basename in prose, in excluded
-shell syntax or in history can also disappear without changing canonical history.
-Neither retention of every needed file nor reclamation is guaranteed. GC is not
-startup cleanup or repair.
-Collection uses paused/stopped server maintenance or confirmed offline lifecycle
-exclusion. It has no elapsed deadline; cancellation is cooperative. Root package
-dependencies pin the Node-24-compatible direct Undici transport used only for GC.
-CLI progress and offline prompts use stderr; final stdout is one JSON response
-after settlement/release. The paired API/client success contract is NDJSON progress
-then one terminal result plus EOF; transport loss does not certify deletion effects.
 
 | Owner | Exact responsibility |
 | --- | --- |
@@ -242,6 +75,55 @@ then one terminal result plus EOF; transport loss does not certify deletion effe
 Guides teach tasks; they do not replace these owners. Public docs are not
 automatically injected into runtime agents. Source edits alone do not update
 materialized prompts or authorize installed-state adoption.
+
+## Existing projects
+
+Start with [the adoption decision](docs/runbook/state-adoption.md#choose-the-operation).
+Init preserves existing configuration; it isn't a switch or upgrade. Old or
+mixed state blocks startup. Reset destroys data, current-format repair isn't
+migration, and external offline migration needs an explicit identified-project
+request and full safeguards. Check [capability inputs](docs/runbook/state-adoption.md#current-agent-capability-input-cutover),
+[conversation](docs/runbook/state-adoption.md#current-conversation-cutover),
+[card history](docs/runbook/state-adoption.md#current-card-history-cutover)
+and [historical cutovers](docs/runbook/state-adoption.md#historical-adoption-notes).
+
+[Current-node guidance](docs/architecture/prompts.md#convergence-within-existing-role-decisions)
+distinguishes result submission from acceptance. [Installed adoption](docs/architecture/prompts.md#loaded-configuration-and-installed-adoption)
+requires separate [stopped reconciliation](docs/runbook/state-adoption.md#selected-configuration-and-prompts)
+and a fresh process. Missing results don't justify replay. For uncertain
+Saivage-owned durable publication, [stop before any follow-up](docs/runbook/diagnosis.md#publication-uncertainty).
+
+## Optional choices
+
+- [Choose before fresh init](docs/guides/configuration.md#choose-a-fresh-profile):
+  `classic` simplifies leaves; [paad-typed](src/config/system-templates/paad-typed/README.md)
+  and [newloop](src/config/system-templates/newloop/README.md) adapt guidance
+  on the unextended typed base. [newloop2](src/config/system-templates/newloop2/README.md)
+  adds explicit challenge and debt review. [lean](src/config/system-templates/lean/README.md)
+  separates design and delivery reviews; Manager delegates instead of Planner.
+  These choices don't guarantee quality. Check [direct grants](docs/reference/configuration.md#direct-object-capabilities)
+  and the default and Lean [on-demand root review setting](docs/reference/configuration.md#agents).
+- Only `classic-git` enables native Git. [Commission a clean repository](docs/guides/configuration.md#commission-native-git)
+  explicitly; global source writes require stopped, clean commissioned
+  delivery. [Policy declarations](docs/reference/configuration.md#native-git-policy-declarations)
+  don't authorize deployment.
+- [Observed source preparation](docs/runbook/observed-collections.md) creates
+  configuration and units, not indexes. Watcher adoption is separate; coverage
+  can be uneven and originals remain authoritative.
+- [JS/typed-TS/Python quality checks](docs/reference/configuration.md#quality-actions)
+  need pinned native tools. Optional agent calls accept only `{}` within
+  bound scope and cannot publish records. An action's
+  [`output_record`](docs/guides/configuration.md#add-an-action-before-acceptance)
+  distinguishes stdout from returned text; neither proves acceptance.
+- Preview [work reclamation](docs/runbook/work-gc.md) before separately
+  authorizing irreversible deletion under server maintenance or offline
+  exclusion. Each call selects afresh only on reached live `done` or `cancelled`
+  cards, including `project`. Global work stays. Broken receipts, history-only
+  references or excluded shell text can leave needed files unprotected.
+  Neither retention nor reclamation is guaranteed; transport loss doesn't
+  establish effects. GC isn't startup cleanup or repair.
+- [Brand assets](docs/brand.md) include all six logo/badge pairs and usage
+  [for projects made with Saivage](docs/brand.md#for-projects-made-with-saivage).
 
 ## Choose validation
 
@@ -277,6 +159,7 @@ high/critical gate. `npm run lint` and `npm run deps:review` have their own
 [coverage and applicability](docs/validation.md#select-a-profile).
 Local results do not establish exact-SHA CI success, provider behavior or deployment
 readiness. Validation grants no live restart, Run, reset or migration permission.
+
 ## Scoped MCP services
 
 Outbound MCP services have a controller-card anchor and card/subtree audience,
@@ -286,3 +169,5 @@ project Stop do **not** clean them up: explicitly stop/unregister or close the
 application. The System MCP view is manual observation, not a topology editor.
 See the [MCP runbook](docs/runbook/mcp.md) and
 [operator contracts](docs/spec/operator-ui-contracts.md#configured-mcp-presentation).
+The [inbound Analyst listener](docs/runbook/mcp.md#configure-the-inbound-listener)
+has its own startup address and bearer, separate from operator `--host`.

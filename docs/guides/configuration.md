@@ -1,103 +1,37 @@
 # Configure an instance
 
-Init preserves an existing configuration when `--profile` is omitted. An explicit
-profile must match the retained `.saivage/config/template.json` selection; a missing
-selection cannot be guessed. Fresh configuration is compiled against its selected
-bundled prompts and existing project overrides before configuration/prompt effects,
-then reloaded canonically after publication.
+**Fresh target:** choose the team's workflow before [trial initialization](getting-started.md).
+Already initialized for the trial? [Wire the models](#wire-provider-routes-and-summary).
 
-The native provisioning CLI accepts four singleton values together:
-`--git-delivery-branch`, `--git-private-ref-namespace`, `--git-source-roots` and
-`--git-excluded-paths`. The last two take JSON arrays of literal paths, not globs;
-explicit exclusions include `.git` and `.saivage`. Partial/duplicate values,
-OFF-profile use and conflicting retained policy are errors, never merged defaults.
-The `classic-git` registry entry requires provisioning rather than exposing a sample
-effective configuration. Its shared classic builder supplies fixed squash,
-preservation and review/correction bindings. Init compiles the complete selected
-bundle before materialization and commissions only through the lifecycle owner.
-
-## Opt in to native quality evidence
-
-Preprovision the [qualified native tools](../reference/quality-tool-qualification.md)
-and an offline native configuration first. This partial YAML adds a JavaScript
-binding to an existing agent; preserve its other fields/tools. Paths are examples,
-not installed defaults. Do not place credentials in native configuration.
-
-```yaml
-tools: [code_quality_javascript_eslint]
-quality_tools:
-  format_version: 1
-  code_quality_javascript_eslint:
-    cwd: .
-    native_config: analysis/eslint.config.mjs
-    source_paths: [src]
-    exclusions: [src/generated]
-    node_binary: /opt/node/bin/node
-    eslint_module: analysis/node_modules/eslint
-    timeout_ms: 30000
-    terminate_grace_ms: 2000
-```
-
-The selected agent invokes `code_quality_javascript_eslint({})`. TS/Ruff use the
-corresponding named binding and the [same action config schemas](../reference/configuration.md#quality-actions).
-Requests cannot replace configuration or narrow/widen its scope. For an automated
-workflow alternative, use this node execution excerpt with that same config:
-
-```yaml
-execution:
-  kind: action
-  action: code-quality.javascript.eslint
-  contract_version: 1
-  config: # insert the same JavaScript config above
-    cwd: .
-    native_config: analysis/eslint.config.mjs
-    source_paths: [src]
-    exclusions: [src/generated]
-    node_binary: /opt/node/bin/node
-    eslint_module: analysis/node_modules/eslint
-    timeout_ms: 30000
-    terminate_grace_ms: 2000
-  inputs: {}
-```
-
-Complete the node with all five outcome routes, routing clean/findings to ordinary
-assessment and failures to diagnosis, not automatic DONE. An optional action
-`output_record` additionally requires the ordinary declared nonbootstrap record and
-updated-record gate. Tools do not borrow that publication authority.
-
-Optional [observed source definitions](../reference/configuration.md#optional-observed-source-inputs)
-select logical code/docs/skill views. The [prepare/adopt procedure](../runbook/observed-collections.md)
-generates private native deployment inputs without indexing or starting services.
-Native watcher adoption is separate; lexical-only small-file coverage is valid,
-and original-source inspection remains authoritative.
-
-Configure the models, capabilities and workflows that enable autonomous work;
-this is not a per-task dispatch checklist. Use this page for configuration tasks
-and the [field reference](../reference/configuration.md)
-for exact keys, defaults and constraints. Saivage loads one selected strict YAML
-document, normally `<target>/.saivage/saivage.yaml`. Unknown keys fail; there is no
-legacy overlay. Initial templates are starting points, not ongoing authorities
-over an installation's materialized YAML/prompts.
-
-For a fresh target follow the [tutorial](getting-started.md). For retained state,
-read [selected configuration and prompts](../runbook/state-adoption.md#selected-configuration-and-prompts)
-before editing identities. The guide's examples are synthetic/source-reviewed;
-they do not authorize provider calls, deployment or state adoption.
+**Existing project:** the selected strict YAML (normally
+`<target>/.saivage/saivage.yaml`) controls the instance. Unknown keys fail.
+Init preserves existing YAML, prompts and marker; an explicit profile must match
+`.saivage/config/template.json`, not guess a missing selection. Use
+[stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts),
+not re-init. See the [field reference](../reference/configuration.md) for exact constraints.
 
 ## Choose a fresh profile
 
-Run `saivage init --profile NAME` from the fresh target directory, or omit
-`--profile` for `classic-typed`:
+Bare fresh `init` selects `classic-typed`. To choose another bundle, specify
+`--profile NAME` at that same step. Only `classic-git` enables native Git.
 
-| Profile | Choose it for | Difference |
-| --- | --- | --- |
-| `classic` | A simpler first project | Planning/review on project and goal; most leaf types use one execute node |
-| `classic-typed` (default) | Specialized work loops | Typed code/test/research/data/doc/ops and architecture graphs; Planner, Executor and Reviewer select `resolve_workspace_url`; root Reviewer gets evidence navigation instead of a descendant list |
-| `paad-typed` | The same typed graphs with optional adapted planning guidance | Shared unextended typed base, without the default's resolver grants; PAAD-adapted role and architecture-review guidance; [attribution and scope](../architecture/prompts.md#optional-paad-typed-guidance) |
-| `classic-git` | Native source ownership on classic graphs | Requires all four explicit `--git-*` provisioning options and clean-repository commissioning described above; not an OFF-profile toggle |
-| `newloop` | Intent-to-delivery quality for code or other assets | Same unextended typed base as `paad-typed`; adapted guidance foregrounds critical analysis, progressive planning and substantive assessment; [method and limits](../architecture/prompts.md#optional-newloop-guidance) |
-| `newloop2` | Explicit early challenge, integrated acceptance and debt decision | Independent nine-type graph, selective reentry, shared native-OFF capabilities; extra goal handoffs, not proven model quality. [Exact loop and limits](../spec/system-specification.md#newloop2-explicit-review-loop) |
-| `lean` | Separate design and acceptance reviews; flexible leaf methods | `saivage init --profile lean` (native Git OFF). Four sessions per project or goal; Manager handles dispatch and reentry. One Executor node per leaf. [Graph and tradeoffs](../spec/system-specification.md#lean-design-and-delivery) |
+- **Specialized steps by work type:** keep `classic-typed`. For simpler
+  project/goal planning and review with single-node leaves, choose `classic`.
+- **Different guidance on the same typed graphs:** `paad-typed` adapts
+  [planning and architecture review](../architecture/prompts.md#optional-paad-typed-guidance);
+  `newloop` emphasizes [intent, progressive planning and evidence](../architecture/prompts.md#optional-newloop-guidance)
+  for code or other assets. Both use the unextended typed base.
+- **Explicit challenge, acceptance and debt decisions:** [newloop2](../spec/system-specification.md#newloop2-explicit-review-loop)
+  changes the graph, including a goal-only return for incorporation.
+- **Separate design and delivery reviews with fewer prescribed leaf steps:**
+  [lean](../spec/system-specification.md#lean-design-and-delivery) gives each project
+  and goal four sessions: Planner writes `plan.md`, Design Reviewer checks the
+  design, Manager writes child briefs and dispatches work, Acceptance Reviewer
+  assesses delivery. Each leaf has a single Executor. With Analyst and Oversight
+  that's seven agents on five routes: `manager` shares `planner` and
+  `design-reviewer` shares `reviewer`.
+- **Native source ownership on classic graphs:** `classic-git` needs
+  [separate commissioning](#commission-native-git), not the empty-directory trial.
 
 All include nine types: project, goal, architecture, code, test, doc, data, research
 and ops. Root review returns to Planner assessment except in `newloop2`
@@ -108,15 +42,18 @@ shows the outcomes rather than relying on role names.
 Newloop and PAAD are optional instruction policies, not measured model-quality
 improvements. Newloop remains native-Git OFF and enables no optional quality tools.
 
-Fresh default and `lean` initialization set `agents.reviewer.project_descendant_delivery: on_demand`.
+Only the default (Planner, Executor, Reviewer) and Lean (all five card agents)
+grant `resolve_workspace_url` out of the box. Both set `agents.reviewer.project_descendant_delivery: on_demand`
+for root review instead of sending a detailed descendant inventory.
 This changes the automatic message, not review scope, access or acceptance.
 Leaving the [agent setting](../reference/configuration.md#agents) out keeps
 the detailed inventory, even if `card_types` is omitted too. Goal reviews
 still get the inventory. For existing projects, see
 [selected configuration and prompts](../runbook/state-adoption.md#selected-configuration-and-prompts).
 
-`init` with existing configuration preserves it and existing prompt destinations;
-it is not a profile switch/upgrade. Omitting `card_types` selects the complete
+With YAML absent, init compiles against selected prompts and existing overrides,
+copies missing prompts without overwriting existing destinations, writes the
+marker and publishes YAML last. Omitting `card_types` selects the complete
 bundled classic-typed type map, not a merge with a partial custom map. Supply a complete
 closed map when defining it yourself. Verify the compiled result in **System →
 Installed workflows** after an authorized fresh start, not merely saved YAML.
@@ -126,47 +63,18 @@ safe adoption of retained state.
 
 ## Wire provider, routes and summary
 
-Fresh configurations from all seven bundled profiles, including provisioned
-`classic-git`, start with `providers: {}`. Provision compatible providers and
-credentials for the primary routes and verify the fixed compaction candidate
-separately. Project and delegated goal Planners share one direct route:
-`candidates: [gpt-6.3-astra]`, `temperature: 0.7`, `max_tokens: 4096`.
-Only Oversight uses `planning`, which prefers `gpt-5.6`. Analyst and Executor
-select `gpt-6.2-sol` directly; Reviewer uses `review`, which prefers that same ID.
-In `lean`, seven agents share five routes. Changes to `planner` also affect
-Manager, and changes to `reviewer` also affect Design Reviewer.
+All bundles start with `providers: {}`. In the trial target's generated
+`.saivage/saivage.yaml`, **replace only the three top-level sections**
+`providers`, `models` and `compaction` with this adapted excerpt, once each.
+Keep `agents`, `analyst_agent`, `oversight`, `card_types` and all other sections.
 
-To keep these defaults, list each exact ID in the serving provider's `models`.
-Add `gpt-6.3-astra` to each intended named account's restricted `models` list
-too. An account alone cannot enable a model. If no named account qualifies,
-Saivage uses the provider's implicit account, not a different model. Planner
-needs native tools (including `emit_result`), exclusive tool choice and enough
-capacity for 4,096 output tokens with positive usable input after budgeting.
-It does not need images for its bundled tools.
-
-Existing installations keep their saved YAML. To adopt the split, reconcile
-the configuration separately while the service is stopped, then restart it
-when authorized. Replace only the Planner route's `profile` selector with the
-direct `candidates` list above; changing a shared `planning` profile would
-also move Oversight. Check provider and account eligibility, credentials,
-capabilities, limits and the fixed summary before restarting.
-
-For GPT-6.3 Astra planning and GPT-6.2 tool and image use with OpenAI's API,
-choose a compatible Responses configuration. Qualify Codex and custom gateways
-separately.
-Do not infer native tools, exclusive tool choice or image support from a provider
-brand, a custom URL or an ordinary successful chat request. Binding checks local
-capabilities; it does not probe credential validity. See the
-[capability defaults and overrides](../reference/configuration.md#capability-object)
-and [transport behavior and published limits](../spec/system-specification.md#explicit-image-observations).
-
-The following **custom example replaces all five routes and the summary**.
-It is a three-section excerpt, not the bundled split or a standalone configuration.
-Retain `agents`, `analyst_agent`,
-`oversight`, `card_types` and other desired generated sections. Replace the example
-URL, model ID and limits with verified facts for your chosen service. It assumes
-an image-capable Responses endpoint with native tools/exclusive choice; the
-400000/65536 limits are illustrative, not inferred or recommended model limits.
+Use the actual trusted Responses base URL, the service's exact model ID in
+every position and verified context/output limits, not these synthetic values.
+The model must support the requested temperatures, native tools including
+`emit_result`, exclusive tool choice, images (or make the [text-only edit](#text-only-trial))
+and the requested outputs with usable input left. Keep the environment
+placeholder; supply its nonempty API key privately to the actual server process.
+Never put credentials in commands, reports or shared output.
 
 ```yaml
 providers:
@@ -202,10 +110,51 @@ compaction:
   summarizer_candidate: { provider: trial-provider, account: null, model: trial-model }
 ```
 
-Provide the key privately in the actual server environment; never publish the
-effective credentials. An `authProfile` may select an already established stored
-authentication profile instead. Multiple credentials belong in an `accounts` map;
-see [providers and accounts](../reference/configuration.md#providers-and-accounts).
+### Text-only trial
+
+For a fresh text-only model set `imageInput: false` and remove this **entire**
+list item from `agents.<name>.capabilities.grants` for `analyst`, `reviewer`
+and `executor`, plus `design-reviewer` in Lean:
+
+```yaml
+- tools: [view_image]
+  resources: [{kind: workspace}]
+```
+
+Keep unrelated grants. In a custom multi-tool grant remove only `view_image`
+and keep valid resources for the remaining tools. Leave no empty `tools`
+or orphan `resources`. Chat cannot carry images. Removing the tool does not
+convert retained image history: later primary and summary requests containing
+images still need compatible candidates.
+
+### Check the wiring
+
+1. Check all five route names and provider model membership. Verify output
+   capacity for up to 8,192 tokens here and positive input after budgeting.
+2. Check the fixed summary provider/account/model independently of route
+   fallback. It must handle a 2,000-token output and any required images.
+   `account: null` means implicit. Eligible named accounts displace it;
+   omitting their model lists inherits provider eligibility.
+3. Responses rejects a nonempty `authProfile` on account **or** provider,
+   even with a key. An absent account key inherits the provider key; an empty
+   one does not. This is checked at request setup. Startup binding checks local
+   declarations, not credentials or remote support. See [account rules](../reference/configuration.md#providers-and-accounts)
+   and [capability overrides](../reference/configuration.md#capability-object).
+
+**Trial:** [return to Start and check readiness](getting-started.md#start-and-check-readiness).
+The remaining options are not required.
+
+### Keep the bundled model split instead
+
+Keep generated routes and compaction and populate providers instead. Project
+and goal Planner use `candidates: [gpt-6.3-astra]`, `temperature: 0.7`,
+`max_tokens: 4096`. Planner needs tools and exclusive choice, not images.
+Only Oversight uses `planning` (prefers `gpt-5.6`). Analyst and Executor
+select `gpt-6.2-sol` directly; Reviewer uses `review`, preferring that same ID.
+List each exact model at provider level and on any intended restricted account.
+Qualify transports, including Codex or custom gateways, separately.
+
+### Expand routes and budget for fallback
 
 Every named agent selects a `model_route`. Each route uses **either** candidates
 or a profile, with required temperature/output limit. Profiles expand preferred
@@ -227,17 +176,15 @@ fallbacks. Verify its own context and output capacity for the fixed 2,000-token
 output request and the configured utilization. See
 [context budgets](#set-context-budgets-and-oversight).
 
-Image-bearing sessions need compatible primary **and summary** candidates,
-including when retained images outlast the tool that produced them. Chat never
-admits images, and Saivage does not automatically switch transports.
-
 ### Request different reasoning levels from one model
 
 Use separate routes if Planner and Reviewer need different effort. This
 **custom excerpt** assumes their `model_route` values are `planner` and
 `reviewer` and both resolve to the same qualified `openai-responses` account
 and model. It replaces Reviewer's `review` profile selection. None of the seven
-bundles sets `reasoning_effort`.
+bundles sets `reasoning_effort`. Qualify `gpt-6.3-astra` separately from
+the trial model, including explicit image capability for image-enabled Reviewer;
+the model ID alone does not supply it.
 
 ```yaml
 models:
@@ -323,14 +270,9 @@ prompt injection. This runtime catalog is separate from OpenCode development ski
 Enabling skills supplies no content. For a new or existing project, an operator
 may explicitly copy the matching-release source document
 `docs/runbook/analyst-recovery.md` to
-`.saivage/skills/analyst-runtime-recovery.md`. From the exact project root, with
-`/path/to/matching-release-source` replaced by that source checkout:
-
-```sh
-mkdir -p .saivage/skills
-# Only when this destination is absent; reconcile any customized file deliberately.
-cp /path/to/matching-release-source/docs/runbook/analyst-recovery.md .saivage/skills/analyst-runtime-recovery.md
-```
+`.saivage/skills/analyst-runtime-recovery.md` under the verified target root.
+Create the skills directory if absent and install only to an absent destination
+with a no-overwrite operation. Reconcile any existing customization separately.
 
 Add this entry to the existing `index.json` array, retaining unrelated entries
 and their order (this is an entry, not a replacement catalog):
@@ -380,6 +322,99 @@ owns the bytes/raster reservation formula and documented Sol/Astra model limits;
 those estimates are not billing, provider preprocessing equivalence or guaranteed fit.
 Recorded snapshots remain retained evidence even when compaction omits narrative;
 there is no image garbage-collection promise.
+
+## Opt in to native quality evidence
+
+First provision the [qualified pinned tools](../reference/quality-tool-qualification.md)
+and offline native configuration. These paths are examples, not installed
+defaults. Treat configuration and plugins as trusted code; keep secrets out.
+
+For the generated default Executor, make **both** inserts. Append this item to
+`agents.executor.capabilities.grants` (format 3), without `resources`:
+
+```yaml
+- tools: [code_quality_javascript_eslint]
+```
+
+Under `agents.executor`, beside `capabilities`, add this binding. Keep the
+other fields and grants. Neither half is valid alone.
+
+```yaml
+quality_tools:
+  format_version: 1
+  code_quality_javascript_eslint:
+    cwd: .
+    native_config: analysis/eslint.config.mjs
+    source_paths: [src]
+    exclusions: [src/generated]
+    node_binary: /opt/node/bin/node
+    eslint_module: analysis/node_modules/eslint
+    timeout_ms: 30000
+    terminate_grace_ms: 2000
+```
+
+`code_quality_javascript_eslint` accepts only `{}`. Requests cannot change
+scope or publish a record. For TS or Ruff use the corresponding
+[binding and strict config](../reference/configuration.md#quality-actions).
+
+**Alternative:** for a workflow check without the tool grant or binding,
+use this node execution excerpt. The exact registered ID includes a namespace
+and dotted operation key.
+
+```yaml
+execution:
+  kind: action
+  action: code-quality.javascript.eslint
+  contract_version: 1
+  config:
+    cwd: .
+    native_config: analysis/eslint.config.mjs
+    source_paths: [src]
+    exclusions: [src/generated]
+    node_binary: /opt/node/bin/node
+    eslint_module: analysis/node_modules/eslint
+    timeout_ms: 30000
+    terminate_grace_ms: 2000
+  inputs: {}
+```
+
+Supply all five routes: `clean` and `findings` to ordinary assessment,
+`analysis_failed`, `timed_out` and `signalled` to diagnosis, not automatic
+DONE. Optional `output_record` needs a declared nonbootstrap record with
+`continue/updated`; [action publication](#add-an-action-before-acceptance)
+is separate from tool evidence.
+
+## Commission native Git
+
+Only for a separately authorized **fresh** target in a qualified clean Git
+checkout, verify the attached delivery branch and absence of the exact private
+ref. Review [native policy and repository limits](../reference/configuration.md#native-git-policy-declarations)
+first. Substitute verified guest paths and actual project policy in this
+synthetic example. It neither provisions Git nor grants permission to use it.
+
+```bash
+cd -- "/absolute/path/to/fresh-delivery" &&
+  node "/absolute/path/to/saivage-v3/bin/saivage.js" init --profile classic-git \
+  --git-delivery-branch main --git-private-ref-namespace refs/saivage/example \
+  --git-source-roots '["."]' --git-excluded-paths '[".git",".saivage"]'
+```
+
+Supply all four values once. Both arrays contain literal paths, not globs;
+explicit exclusions include `.git` and `.saivage`. Partial, duplicate or
+OFF-profile options fail. Supplied values must match any preserved complete
+ON policy exactly. The classic builder supplies squash, preservation and
+review/correction bindings. Compilation alone does not commission a repository:
+the lifecycle-held initializer does, leaving the delivery checkout selected
+without a Run. Global source writes require stopped, clean commissioned
+delivery. This is not a switch for retained projects or deployment consent.
+
+## Observe sources
+
+Optional [observed source definitions](../reference/configuration.md#optional-observed-source-inputs)
+select logical code/docs/skill views. The [prepare/adopt procedure](../runbook/observed-collections.md)
+generates private native deployment inputs without indexing or starting services.
+Native watcher adoption is separate; lexical-only small-file coverage is valid,
+and original-source inspection remains authoritative.
 
 ## Configure workflows and records
 

@@ -1450,7 +1450,7 @@ Each workflow designates one existing card-scoped notification recipient. Agent
 nodes select one card-scoped named agent, node/correction prompts, `{mode,gate}`
 requirements, optional descendant context and strict outcome edges. Action nodes
 instead select an exact compiled operation contract; they create no agent session.
-Every prompt reference is a strict declaration object. Static `agents.<name>.prompt` and node `prompt` use `{reference,compactable?}`; omitted `compactable` resolves to true, explicit true/false is preserved, and `compaction_key` is forbidden. Durable lifecycle-entry, `correction_prompt`, nonterminal edge, and pending-notification prompt sites additionally allow `compaction_key`. At those sites omitted/true forbids a key, false without a key protects every occurrence, and false with a nonempty exact key protects only the latest occurrence of that key. Keys are exact and are never trimmed, normalized, interpolated, or synthesized. A consuming site owns this policy independently of the shared referenced prompt text. Static and current-node flags never change their exact prepared delivery or create durable model-context occurrences; once-recorded structural activation evidence is distinct.
+Every prompt reference is a strict declaration object. Static `agents.<name>.prompt` and node `prompt` use `{reference,compactable?}`; omitted `compactable` resolves to true, explicit true/false is preserved, and `compaction_key` is forbidden. Durable lifecycle-entry, `correction_prompt`, record, nonterminal edge, and pending-notification prompt sites additionally allow `compaction_key`. At those sites omitted/true forbids a key, false without a key protects every occurrence, and false with a nonempty exact key protects only the latest occurrence of that key. Under `card_types.*.workflow`, keys are never trimmed, normalized, interpolated, or synthesized. A consuming site owns this policy independently of the shared referenced prompt text. Static and current-node flags never change their exact prepared delivery or create durable model-context occurrences; once-recorded structural activation evidence is distinct.
 Every descendant-context record must be declared by every transitively reachable permitted descendant type, though schemas may differ; arbitrary dynamic record names cannot enter descendant context.
 
 Only a card agent may declare `agents.<name>.project_descendant_delivery: on_demand`.
@@ -1465,11 +1465,16 @@ Classic `project` adds objective assessment to the visible plan/review loop; `go
 These names are configuration values, not runtime classifications.
 Default Reviewer omits MCP, while default Analyst and Executor list unrestricted configured `mcp_tool_call`.
 
-Workflow input format4 preserves the exact parsed YAML `compaction_key` at every
-durable declaration, including record prompts and conditional cases/defaults and
+Card workflow format 7 preserves the exact parsed YAML `compaction_key` at every
+durable site: entries, node corrections, record prompts, direct edges, conditional cases/defaults and
 their pending alternatives. Environment variables and body/fragment rendering do
-not alter that string. Empty fails; whitespace-only remains nonempty. History
-retains actual stored keys without reconstructing their source spelling. See
+not alter that string. Empty fails; whitespace-only remains nonempty.
+The separate `git_workflow.correction.correction_prompt.compaction_key` expands
+before schema validation, even in quotes. `${NAME}` can change identity or,
+if missing, substitute an empty string (warning on successful load; wholly
+empty keys fail). Prefer stable nonsecret keys without substitutions, only with
+`compactable: false`. History compares actual stored keys without re-expanding
+them or reconstructing their source spelling. See
 [declaration-owned retention](../architecture/prompts.md#declaration-owned-retention)
 and [workflow3 adoption](../runbook/state-adoption.md#workflow3-literal-protection-keys).
 

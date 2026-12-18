@@ -1,5 +1,16 @@
 # Configuration field reference
 
+For a first project, follow the [trial](../guides/getting-started.md) and
+[choose a profile](../guides/configuration.md#choose-a-fresh-profile) before init.
+For an existing project, check [which input the command selects](#command-specific-input-selection)
+and [state adoption](../runbook/state-adoption.md) before changing it.
+Jump to [YAML fields](#yaml-keys), [providers](#providers-and-accounts),
+[agents](#agents) or [workflows](#workflow-object).
+
+This is the current source contract, not a supported-version matrix. Objects
+are strict: unknown keys are rejected. “Required” means no source-schema
+default; bundled template values are listed separately from defaults.
+
 Init provisioning uses the same field validators as native `git_workflow` for
 delivery branch, private namespace, source roots and exclusions. Its four
 `--git-*` options are singleton/all-or-none; JSON path arrays preserve their exact
@@ -76,7 +87,10 @@ ON requires all of:
 - `correction: {agent, prompt, correction_prompt}`: an actual card Executor
   participant without child authority, with command/write tools and diagnostic
   `git-correction.md` permission; task and result-correction prompts use the existing
-  static and durable declarations respectively;
+   static and durable declarations respectively. Unlike card workflow keys,
+   `git_workflow.correction.correction_prompt.compaction_key` undergoes
+   [environment expansion](#owners-and-selected-input). Use a stable nonsecret
+   string without substitutions and only with `compactable: false`;
 - `review_bindings`: every configured card type explicitly maps to
   `{node, approved_outcome}` or null for a type without review. Bound review uses
   unchanged descendant context and routes approval to DONE or root completion
@@ -165,7 +179,8 @@ The source/effective agent input accepts optional `quality_tools` with explicit
 `format_version: 1`. It requires at least one of `code_quality_javascript_eslint`,
 `code_quality_typescript_eslint`, `code_quality_python_ruff`, whose values use the
 same strict action configs described below. Each binding requires that exact tool
-name in the agent's `tools` list, and a selected quality tool requires its binding.
+name in `agents.<name>.capabilities.grants[].tools`, and each selected quality
+tool requires its matching binding in the same agent's `quality_tools`.
 Unknown entries/versions fail. Omission configures and grants nothing. Outbound
 effective configuration omits the entire provisioning section, including paths and
 scope, while ordinary selected tool names remain visible.
@@ -304,13 +319,6 @@ controls. Failures do not expose content; rotation requires adoption/client rest
 See [prepare/adopt](../runbook/observed-collections.md) for build selection,
 external qualification, CLI, generated units and uneven native embedding limits.
 
-Lookup for the **current source contract**, not a supported-version matrix or a
-second behavior specification. For tasks and coordinated examples use
-[Configure an instance](../guides/configuration.md). For existing-state changes use
-[state adoption](../runbook/state-adoption.md). All objects below are strict:
-unknown keys are rejected, not ignored. “Required” means no source-schema default;
-bundled template values are listed separately from defaults.
-
 ## Owners and selected input
 
 | Concern | Actual owner |
@@ -328,13 +336,18 @@ Default path is `<project>/.saivage/saivage.yaml`. Ordinary string values expand
 `${ENV_VAR}` from the captured startup environment. Missing variables substitute
 empty strings and, after successful loading, produce advisory warnings without
 environment values. Keys are not expansion hosts. Record initializer `template` and
-action execution `config`/`inputs` and durable prompt `compaction_key` values remain
-literal. The latter exception applies to lifecycle entry, correction, record,
-direct/conditional route and pending-notification declarations, not arbitrary
-fields sharing that name. Prompt references still expand normally. Dynamic MCP connection values
+action execution `config`/`inputs` remain literal. Under `card_types.*.workflow`,
+`compaction_key` stays literal for lifecycle entries, node corrections, record
+prompts, direct and conditional edges and their pending-notification alternatives.
+Prompt references still expand normally. Dynamic MCP connection values
 are also literal, independently of YAML.
 
-The source schema decodes first; an omitted `card_types` gets the complete classic-typed
+Interpolation precedes schema validation. In the separate
+`git_workflow.correction.correction_prompt.compaction_key`, quoting `${NAME}`
+does not prevent substitution. A different environment can change the key;
+a missing variable leaves an empty substitution and a wholly empty key fails.
+
+After source schema decoding, an omitted `card_types` gets the complete classic-typed
 map; the effective schema and workflow compiler then validate it. There is no
 partial-map merge. Reconfigure publishes validated next-start YAML and reports
 restart required; it does not hot-load workflows/prompts. Hand-authored inputs relying
@@ -470,9 +483,9 @@ Path `providers.<provider>`, source `providerEntrySchema`:
 | --- | --- | --- |
 | `priority` | Optional integer; runtime50 | Lower provider priority selected first |
 | `models` | Optional string array; runtime empty | Model IDs this provider offers |
-| `apiKey` | Optional string | Credential; prefer environment substitution/private input |
+| `apiKey` | Optional string in schema | Nonempty effective key required for `openai-responses`; supply privately |
 | `baseUrl` | Optional string | Protocol endpoint override, not a universal URL default |
-| `authProfile` | Optional string | Stored auth-profile reference |
+| `authProfile` | Optional string | Stored profile reference; nonempty values rejected by `openai-responses` at either level |
 | `capabilities` | Optional object | Provider-level declarations below |
 | `modelCapabilities` | Optional map model→capability object | Highest-priority capability overrides |
 | `accounts` | Optional map name→account | Explicit candidate credentials/configuration |
@@ -484,6 +497,13 @@ ordered lower-priority first; when none serves it, the provider's implicit accou
 can serve it from provider settings. With no explicit accounts the implicit account
 is used. Its candidate `account` is `null`; named candidates carry the account name.
 Model routes do not select a named account; the fixed summarizer candidate can.
+
+At request setup, not as a startup credential probe, `openai-responses` first
+rejects a nonempty account **or provider** `authProfile` (`invalid_account`),
+even with a key. Then `account.apiKey ?? provider.apiKey` must be nonempty
+(`missing_required_credential` otherwise). An empty account key does not inherit.
+Chat and Codex use standard credential resolution instead; Codex OAuth is
+not a substitute for a Responses API key. Never disclose credential values.
 
 For example, `gpt-6.3-astra` must appear in the provider's `models` and in
 any restricted account list intended to serve it. Excluding it from every
@@ -738,12 +758,15 @@ host or fragment controls repeated text within one model request. There is no
 YAML switch. Neither the directive nor text equality protects an occurrence or
 replaces a `compaction_key`.
 
-Under workflow7, a key remains the exact parsed YAML string, not quote delimiters or
+Under `card_types.*.workflow` format 7, a key remains the exact parsed YAML string, not quote delimiters or
 escape spelling. `${POLICY_KEY}`, embedded substitutions, whitespace, case and
 Unicode remain literal whether variables exist or not; no key-only missing-variable
 warning is emitted. Empty is invalid; whitespace-only is nonempty and is not
 trimmed. Static declarations still forbid keys. Body rendering and fragment
-inclusion do not transform key identity. See [protection semantics](../architecture/prompts.md#declaration-owned-retention)
+inclusion do not transform key identity. The separate Git correction key
+[expands before validation](#owners-and-selected-input); prefer stable nonsecret
+keys without substitutions. History compares exact stored keys without
+re-expansion. See [protection semantics](../architecture/prompts.md#declaration-owned-retention)
 and [workflow adoption](../runbook/state-adoption.md#workflow3-literal-protection-keys).
 
 References select `.md` files by the actual override tiers, not by agent name
@@ -825,7 +848,7 @@ and [baseline0/draft/accepted semantics](../runbook/evidence.md#baseline0-drafts
 
 | Field | Required/default | Constraint |
 | --- | --- | --- |
-| `format_version` | Required | Literal4, independent of operation/initializer versions |
+| `format_version` | Required | Literal `7`, independent of operation/initializer versions |
 | `notification_recipient` | Required | Existing card agent used by a workflow node |
 | `entries` | Required | Exactly BACKLOG, CHANGED, BLOCKED, STOPPED |
 | `entries.<entry>.node` | Required | Existing node; compiler validates identifier |
@@ -897,8 +920,10 @@ If the file is absent, a bundled host selected instead can change with the relea
 | `config` | Required; selected operation's strict schema |
 | `inputs` | Required map, including explicit args supplier for shell.run |
 
-No model, prompt or session is selected by an action. Operation IDs use exactly
-two dot-separated components, each letter-led lowercase letters/digits/hyphens≤48.
+No model, prompt or session is selected by an action. An operation ID consists
+of a namespace and a possibly dotted operation key: at least two dot-separated
+components, each matching `[a-z][a-z0-9-]{0,47}`. Use an exact registered ID
+such as `shell.run` or `code-quality.javascript.eslint`; syntax alone registers nothing.
 Trusted plugin declarations are explicitly compiled modules, not a YAML-installed
 service. Reserved shell/git/saivage namespaces do not imply operations exist.
 Owner: [operation contracts](https://github.com/salva/saivage-v3/blob/HEAD/src/runtime/card-process/operation-contract.ts).

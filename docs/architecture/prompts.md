@@ -336,11 +336,17 @@ own these policies:
 | false, no key | Retain every actual occurrence. |
 | false, exact nonempty key | Retain the newest occurrence; older occurrence becomes summary material. |
 
-Keys preserve the exact parsed YAML string: `${POLICY_KEY}` and embedded
+Under `card_types.*.workflow` format 7, keys preserve the exact parsed YAML string: `${POLICY_KEY}` and embedded
 substitutions remain literal with present or absent environment variables. Case,
 Unicode and whitespace are unchanged; empty keys fail, whitespace-only keys remain
 nonempty. This applies to entries, correction and record prompts, direct routes,
-conditional cases/defaults and their pending alternatives. See the
+conditional cases/defaults and their pending alternatives.
+
+The separate `git_workflow.correction.correction_prompt.compaction_key`
+expands before validation, even in quotes. `${NAME}` can change identity;
+a missing variable substitutes an empty string (warning on successful load,
+rejection for a wholly empty key). Use a stable nonsecret key without
+substitutions, only with `compactable: false`. See the
 [loading exception](../reference/configuration.md#owners-and-selected-input).
 
 The compiler freezes keys separately from prompt bodies. Host/fragment selection

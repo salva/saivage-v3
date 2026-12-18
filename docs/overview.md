@@ -1,20 +1,23 @@
 # What is Saivage?
 
-Saivage is for **autonomous software development**: you establish the objective,
-constraints and acceptance criteria, then explicitly authorize a Run. Configured
-agents plan, implement, investigate, test, review and correct work in the target
-workspace. The aim is to make routine supervision mostly unnecessary, whether for
-a bounded fix or a larger project—not to guarantee completion, correctness or
-minimal intervention. The control room provides visibility and a way to intervene
-when needed; it does not require you to dispatch each task.
+Saivage is a software development team of agents that works in your target
+workspace. You decide what counts as success and authorize a Run. The team
+can plan, implement, test and correct work without asking you to dispatch
+each task. You can inspect the result or intervene when a decision is yours.
 
-This is an explanation. Exact behavior belongs to the [system specification](spec/system-specification.md),
-presentation to the [UI contracts](spec/operator-ui-contracts.md), and operating
-procedures to the [runbook](runbook/index.md).
+Consider the [first project](guides/getting-started.md): a Node 24 program
+that prints `Hello, world!` or, given `Ada`, `Hello, Ada!`. You want one line,
+exit 0 in both cases and tests for both. The deliverables are `greet.mjs` and
+`greet.test.mjs`, without dependencies, publishing or deployment. How does a
+conversation turn into those files, and how would you know they work?
 
 ## From objective to cards and workflows
 
-The work tree begins with one **project card**, whose fixed identity is `project`.
+The **Analyst** can turn that request into a change to `brief.md`, the
+accepted assignment on the root **project card** (`project`). This Markdown
+document is a **record**, not an ordinary workspace file. A chat reply is
+not the record. Check the accepted text before requesting Run separately.
+
 A card is a unit of work with a title, lifecycle state, records and a configured
 **workflow**. An authorized parent agent can create children such as `card-a` and `card-a-b`.
 Identity describes ancestry, not display order or a task's mutable title.
@@ -24,9 +27,9 @@ named agent or runs a finite action. Its edges determine the next node or termin
 outcome. An **activation** is one execution of this graph, admitted and coordinated
 by the runtime; it is not the same thing as an agent's persistent conversation.
 
-For example, a project might delegate a code task, then inspect its result and
-request review. The `classic` profile gives most leaf types one execution node;
-`classic-typed` and `paad-typed` give them specialized graphs, such as
+The Planner might delegate the greeting and tests together to a code child.
+The explicit `classic` profile gives leaves one execution node;
+the fresh default `classic-typed`, `paad-typed` and `newloop` use specialized graphs, such as
 code red→green→refactor and test diagnose/coverage/repair/verify paths. Those paths
 are configured work policies, not a hard-coded universal development lifecycle.
 See [profile selection](guides/configuration.md#choose-a-fresh-profile).
@@ -69,15 +72,17 @@ advisory and cannot turn an accepted DONE into an unaccepted result.
    explicitly select an eligible immediate child to activate with current direction.
    That agent decides when the child has usable inputs. Sibling order does not
    start work, and the runtime does not enforce declared card prerequisites.
-3. Agents use their tools; actions use their declared capabilities. Record gates
-   and configured outcomes still govern acceptance.
-4. Results return to the parent. It assesses delivery and can arrange configured
-   review, reopen its own done/failed child for justified correction, replan, or
-   report a missing decision. Reviewer assessment is a distinct responsibility,
-   not a universal extra node on every leaf.
+3. An Executor might write the two files, run the tests and summarize the
+   results in `status.md`. A tool result is evidence of that check; the
+   workflow separately decides whether to accept the record and outcome.
+4. Suppose both tests pass, but review finds they ignore an extra output line.
+   The parent can reopen its own done child for correction: check exact output,
+   fix the program if necessary and gather fresh results. Another option is
+   to replan or report a missing decision. Not every leaf has a Reviewer.
 5. In the default and other classic-based root workflows, approved review returns
    to Planner assessment. `newloop2` ends with a Reviewer debt decision. In
-   `lean`, a Design Reviewer examines the plan before dispatch and a separate
+   `lean`, a Design Reviewer examines Planner's `plan.md` before Manager
+   dispatches single-Executor leaves, and a separate
    Acceptance Reviewer judges delivery against the brief. Changed, blocked or
    stopped projects and goals return to the Manager to decide what still needs
    doing. A finished child alone does not establish project completion.
@@ -90,11 +95,11 @@ authorize work beyond the brief. See the exact
 
 ## Understand the outcome
 
-The useful result is the work in the target workspace: for example, changed source,
-tests, documentation or an investigation's findings. Accepted status and review
-records point to what was delivered and the evidence supporting it. Compare those
-products and actual test results with the accepted objective, not merely with the
-number of completed cards.
+Open both files in **Files**. Compare the actual default and named greetings,
+exit codes and settled `node --test greet.test.mjs` result with the accepted
+brief. Read the accepted status and any review findings. If the tests check
+only the default greeting, a green test run leaves the `Ada` case unanswered.
+Look at the root decision, not just the code child's result.
 
 **DONE means configured workflow acceptance.** A completed child or milestone need
 not complete the project, and a completed project is not independent proof of
@@ -209,6 +214,10 @@ repair or migration permission.
 | Lifecycle lock | Exceptional process-exclusion boundary; [five ownership outcomes](runbook/runtime-control.md#five-ownership-outcomes) |
 
 ## Next steps
+
+Exact behavior belongs to the [system specification](spec/system-specification.md),
+presentation to the [UI contracts](spec/operator-ui-contracts.md), and operating
+procedures to the [runbook](runbook/index.md).
 
 [Try a disposable project](guides/getting-started.md), [follow the work](guides/operating.md),
 [configure an instance](guides/configuration.md), or [trace the implementation](guides/development.md).

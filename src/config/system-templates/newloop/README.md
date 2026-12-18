@@ -50,8 +50,8 @@ and [prompt handling](../../../../docs/architecture/prompts.md).
 
 ## Configuration and adapted hosts
 
-All six registered profiles use `capabilities.format_version: 3`. The shared
-defaults give Planner self/status and children/brief, Reviewer self/review\*,
+Newloop's unextended typed base, shared with `paad-typed`, uses
+`capabilities.format_version: 3`. Its grants give Planner self/status and children/brief, Reviewer self/review\*,
 Executor self/status, and global Analyst all/brief, with broad explicit reads.
 Custom scopes may grant self bootstrap drafts. See
 [capability input adoption](../../../../docs/runbook/state-adoption.md#current-agent-capability-input-cutover)
