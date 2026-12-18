@@ -22,6 +22,8 @@ import {
 import { providerExchangeFile } from '../../src/persistence/layout.js';
 import { readCommittedCardCurrent } from '../../src/persistence/card-files.js';
 import { parseToolCallMessageForModel } from '../../src/contracts/persisted-tool-call.js';
+import type { OutboundHttpEvent, ProviderWait } from '../../src/contracts/index.js';
+import { outboundSessionReference } from '../../src/observability/index.js';
 import {
   loggedToolCallIdentity,
   loggedToolResultIdentity,
@@ -623,6 +625,7 @@ describe('disposable production-composition smoke', () => {
       }
     });
     const providerPort = await listen(provider.server);
+    const originalMembership = SyncHub.prototype.agentMembershipChanged;
     const membership = jest.spyOn(SyncHub.prototype, 'agentMembershipChanged');
     const runtime = jest.spyOn(SyncHub.prototype, 'runtimeChanged');
     try {
@@ -695,15 +698,67 @@ describe('disposable production-composition smoke', () => {
         expect(analystCalls).toBe(4);
         expect((await agentDetail(app, analyst)).provider_wait).toBeNull();
       } else {
-        await new Promise((resolve) => setTimeout(resolve, Math.max(0, reevaluation - Date.now())));
-        await waitUntil(() => plannerResponses.length === 2, 'resumed Planner send with response held');
-        expect(await agentDetail(app, planner)).toMatchObject({
-          session: { status: 'active', activity: 'busy' },
-          provider_wait: null,
-        });
-        expect(membership.mock.calls).toEqual([[{ scope: 'card', cardId: 'project' }]]);
-        expect(runtime).not.toHaveBeenCalled();
+        // A timer can wake before eligibility. Pair each short re-entry and clear
+        // with its own scheduler sleep; detail polling alone can miss both edges.
+        const { runtimeApplication, fastify } = app.server;
+        const samples: (ProviderWait | null | undefined)[] = [];
+        const info = jest.spyOn(fastify.log, 'info');
+        try {
+          membership.mockImplementation(function (this: SyncHub, ...args) {
+            samples.push(runtimeApplication.captureExecutingLlmSnapshots().get(planner)?.providerWait);
+            originalMembership.apply(this, args);
+          });
+          await new Promise((resolve) => setTimeout(resolve, Math.max(0, reevaluation - Date.now())));
+          await waitUntil(() => plannerResponses.length === 2, 'resumed Planner send with response held');
+          expect(await agentDetail(app, planner)).toMatchObject({
+            session: { status: 'active', activity: 'busy' },
+            provider_wait: null,
+          });
+          expect(plannerResponses.length).toBe(2);
+          expect(plannerResponses[1]!.writableEnded).toBe(false);
+          expect(plannerResponses[1]!.destroyed).toBe(false);
+          expect(runtime.mock.calls.length).toBe(0);
+
+          type WakeEvent =
+            | { args: Parameters<SyncHub['agentMembershipChanged']>; wait: ProviderWait | null | undefined }
+            | { event: 'outbound_http_retry_wait' | 'outbound_http_dispatch'; attempt_index: number | undefined };
+          const trace: { order: number; value: WakeEvent }[] = membership.mock.calls.map((args, index) => ({
+            order: membership.mock.invocationCallOrder[index]!,
+            value: { args, wait: samples[index] },
+          }));
+          const hint = (wait: ProviderWait | null): WakeEvent => ({ args: [{ scope: 'card', cardId: 'project' }], wait });
+          const expected: WakeEvent[] = [hint(null)];
+          const session = outboundSessionReference(planner);
+          const due = asleep.provider_wait.reevaluate_at;
+          for (const [index, call] of info.mock.calls.entries()) {
+            const record = call[0] as OutboundHttpEvent | undefined;
+            if (record?.event !== 'outbound_http_retry_wait' && record?.event !== 'outbound_http_dispatch') continue;
+            const { event, service, purpose, source_session, invocation_session, source_card, attempt_index } = record;
+            expect({ service, purpose, source_session, invocation_session, source_card }).toStrictEqual({
+              service: 'provider', purpose: 'primary', source_session: session, invocation_session: session, source_card: 'project',
+            });
+            trace.push({ order: info.mock.invocationCallOrder[index]!, value: { event, attempt_index } });
+            if (record.event === 'outbound_http_retry_wait') {
+              const { delay_ms, retry_reason, outage_attempts, outage_elapsed_ms, outage_last_failure, outage_eligible_at } = record;
+              expect(delay_ms).toBeGreaterThan(0);
+              expect(outage_elapsed_ms).toBeGreaterThanOrEqual(0);
+              expect({ retry_reason, outage_attempts, outage_last_failure, outage_eligible_at }).toStrictEqual({
+                retry_reason: 'overload', outage_attempts: 1, outage_last_failure: 'server_overloaded', outage_eligible_at: due,
+              });
+              expected.push({ event: 'outbound_http_retry_wait', attempt_index: 0 }, hint({
+                purpose: 'primary', reason: 'overload', reevaluateAt: due,
+                outage: { attempts: 1, elapsedMs: outage_elapsed_ms!, lastFailure: 'server_overloaded', eligibleAt: due },
+              }), hint(null));
+            }
+          }
+          expected.push({ event: 'outbound_http_dispatch', attempt_index: 1 });
+          expect(trace.sort((a, b) => a.order - b.order).map(({ value }) => value)).toStrictEqual(expected);
+        } finally {
+          info.mockRestore();
+          membership.mockImplementation(originalMembership);
+        }
         expect((await api(app, '/api/runtime/stop-project', { method: 'POST' })).status).toBe(200);
+        expect(plannerResponses.length).toBe(2);
       }
     } finally {
       membership.mockRestore();

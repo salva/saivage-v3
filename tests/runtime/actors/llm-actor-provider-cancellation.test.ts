@@ -156,6 +156,60 @@ describe('real InvocationService actor settlement ownership', () => {
     ]);
   });
 
+  it('clears and re-enters the overload wait when the timer wakes one millisecond before eligibility', async () => {
+    jest.useFakeTimers({ now: Date.UTC(2026, 9, 1, 0, 0, 1) });
+    const sleeps: { delay: number; attempt: number | undefined }[] = [];
+    const f = fixture(event => {
+      if (event.event === 'outbound_http_retry_wait')
+        sleeps.push({ delay: event.delay_ms, attempt: event.attempt_index });
+    });
+    const samples = () => f.projections.filter(({ change }) => change === 'wait-only').map(({ wait }) => wait);
+    const turn = f.actor.turn(f.input, undefined, jest.fn());
+    await f.started;
+    f.release(new Response('{"error":{"code":"server_is_overloaded"}}', { status: 503 }));
+    await jest.advanceTimersByTimeAsync(0);
+    const due = Date.now() + 30_000;
+    const reevaluateAt = new Date(due).toISOString();
+    const overload = (elapsedMs: number): ProviderWait => ({
+      purpose: 'primary', reason: 'overload', reevaluateAt,
+      outage: { attempts: 1, elapsedMs, lastFailure: 'server_overloaded', eligibleAt: reevaluateAt },
+    });
+    const initial = overload(0);
+    const residual = overload(29_999);
+    expect(samples()).toStrictEqual([initial]);
+    jest.setSystemTime(Date.now() - 1);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(Date.now()).toBe(due - 1);
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(1);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { attempt_index: 0, payload: { status: 'error', response_status: 503, terminal_conversation_output_id: null } } },
+    ]);
+    expect(samples()).toStrictEqual([initial, null, residual]);
+    const expectedSleeps = [{ delay: 30_000, attempt: 0 }, { delay: 1, attempt: 0 }];
+    expect(sleeps).toStrictEqual(expectedSleeps);
+
+    let atDispatch: { wait: ProviderWait | null; samples: ReturnType<typeof samples> } | undefined;
+    f.fetch.mockImplementationOnce(async () => {
+      atDispatch = { wait: f.actor.providerWait(), samples: samples() };
+      return chatSuccess('retry result');
+    });
+    await jest.advanceTimersByTimeAsync(1);
+    const edges = [initial, null, residual, null];
+    expect(atDispatch).toStrictEqual({ wait: null, samples: edges });
+    await expect(turn).resolves.toMatchObject({ type: 'result' });
+    f.actor.dispose(new Error('test complete'));
+    await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
+    expect(samples()).toStrictEqual(edges);
+    expect(sleeps).toStrictEqual(expectedSleeps);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+    expect(f.exchangeChanged).toHaveBeenCalledTimes(2);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)).toMatchObject([
+      { data: { attempt_index: 0, payload: { status: 'error', terminal_conversation_output_id: null } } },
+      { data: { attempt_index: 1, payload: { status: 'ok' } } },
+    ]);
+  });
+
   it('retains the wait through graceful cancellation until the owning delay aborts', async () => {
     jest.useFakeTimers({ now: Date.UTC(2026, 9, 1, 0, 0, 1) });
     const f = fixture();
