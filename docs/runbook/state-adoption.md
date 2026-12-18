@@ -2,46 +2,43 @@
 
 ## Choose the operation
 
-**Unknown publication, move or truncation? [Stop immediately](#stop-on-uncertainty).**
-Otherwise identify the project, selected inputs and exact source and target
-releases. A failed startup, build, plan or backup authorizes no operation.
+Can you keep working with the project's history after a change? Compare
+the release that wrote it with the one you intend to run. Don't start a
+binary to find out. **If publication, movement, truncation, durability or
+release is uncertain, [stop immediately](#stop-on-uncertainty) without
+any follow-up.**
 
-- **All contracts and identities match:** retain the state and follow
-  [deployment](./deployment.md#identify-the-deployment-boundary). For an existing
-  server, choose a [runtime control](./runtime-control.md#choose-the-control).
-- **Only configuration or prompt text needs changing:** [reconcile stopped
-  inputs](#selected-configuration-and-prompts), including [outside inputs](#outside-boundary-inputs)
-  and [MCP definitions](#scoped-mcp-input-adoption). Verify the new process separately.
-- **Known current-format damage:** consider [exact-target repair](#current-format-repair).
-  A recognizable unsupported card artifact is not a restoration or discard case.
-- **Unknown or incompatible state:** stay stopped. Compare the
-  [source baseline](../architecture/durable-format-changes.md#current-source-baseline),
-  [participating identities](#participating-identity-changes), [storage rules](#storage-and-interruption)
-  and applicable cutovers: [conversation](#current-conversation-cutover),
-  [card history](#current-card-history-cutover), [capabilities](#current-agent-capability-input-cutover)
-  and [earlier changes](#historical-adoption-notes). Resolve unknowns first.
-  For old `shell` paths check [workspace adoption](#card-workspace-pathname-adoption)
-  before the first WORK-01 upgrade or any later upgrade without conversion.
-- **Incompatible retained history or identities:** choose a separately consented
-  [destructive reset](#destructive-reset) or an explicitly owner-requested
-  [external offline migration](#explicit-external-offline-migration), if feasible.
-  Startup is not a probe. There is no packaged conversion, old reader,
-  normalization, generated compatibility alias, dual path, automatic reset or
-  selective restore. Rollback needs separately authorized matching state and
-  release, not just an older binary.
+**Nothing about the inputs, identities or stored contracts changes.**
+Keep the state. [Deploy the matching release](./deployment.md#identify-the-deployment-boundary)
+or [control the current server](./runtime-control.md#choose-the-control).
 
-[Work GC](./work-gc.md#preview-first-delete-separately) has its own exclusion
-rules. It neither commissions source nor settles historical calls or running
-cards. Its limited projections can be skipped when unnecessary; success proves
-no compatibility. There is no elapsed deadline or replay on interruption.
-See [Storage Policy](https://github.com/salva/saivage-v3/blob/HEAD/AGENTS.md#storage-policy)
-or [choose another task](./index.md#choose-the-safe-next-task).
+**Only configuration or prompts should change.** Follow [the stopped
+input comparison](#selected-configuration-and-prompts). For example, an
+unchanged service command can still name a tool that the new release
+removed. Running init again won't update it.
+
+**A current selection is damaged.** If the contracts match and strict
+consumption identified the failure, [inspect that exact target](#current-format-repair).
+An unsupported card format isn't damage that repair or discard can fix.
+
+**Compatibility is unknown.** Stay stopped. [Compare all intervening
+changes](#compare-retained-state) using known source evidence. Matching
+numbers, a previous healthy boot or a [work GC preview](./work-gc.md#preview-first-delete-separately)
+can't settle this. Don't scan for old histories.
+
+**The contracts or identities conflict.** Stay on a matching combination
+or stay stopped. To carry history forward, the project owner must explicitly
+request an [external offline migration](#explicit-external-offline-migration),
+which may prove infeasible. To start over, review [exactly what reset
+destroys](#destructive-reset) and get separate loss consent.
+There's no automatic conversion, fallback reader, selective restore or binary-only rollback.
 
 ## Stop on uncertainty
 
 `PublicationOutcomeUnknownError` means the primitive may have committed. Fatal
 delivery writes a fixed stderr diagnostic and exits without application cleanup.
-An uncertain Saivage publication, move or truncation overrides every procedure:
+An uncertain Saivage publication, move, truncation, durability or release
+overrides every procedure, even safety Stop:
 **no follow-up read, write, logging, response, effect, inspection, retry, rollback,
 replay, reconciliation, cleanup or release**, including report updates, temporary
 file inspection, descriptor cleanup and lock or prompt release.
@@ -55,31 +52,62 @@ prefix. Never automatically repeat failed startup. Only an explicit Run launches
 
 ## Selected configuration and prompts
 
-1. Identify the exact target, service, source and intended release, selected YAML,
-   compiled workflow identities and selected prompt closure. Use the
-   [configuration guide](../guides/configuration.md) and actual release contracts.
-2. With reconciliation authorized, stop the exact service and establish
-   [offline exclusion](./deployment.md#offline-exclusion-and-complete-backups).
-   Preserve customization, credentials, identity, operator objectives, source and docs.
-3. Author one complete current configuration. `agents`, `analyst_agent` and
-   `models.routes` are named catalogs, not old role-key overlays. Supply the complete
-   closed `card_types` map including `project`, or omit the whole map for the
-   registry's current `classic-typed` default. There is no deep merge or invalid-map
-   fallback. Each child type, scoped agent, route, operation, record and prompt must
-   resolve. Omission or bundled fallback can resolve differently or fail after upgrade.
-4. Reconcile selected role, node, edge and fragment hosts, preserving instance
-   guidance. Source updates do not replace materialized prompts. The non-native
-   bundled fallback uses the current `classic-typed` closure, not a cross-profile
-   union. Resolve references through the actual instance and bundled roots.
-   See [prompt architecture](../architecture/prompts.md).
-5. Check [participating identities](#participating-identity-changes) and all
-   cumulative durable differences before using retained state. Compilation
-   and startup alone cannot establish compatibility.
-6. Only when authorized, start a new process. Compare **System → Installed workflows**
-   (compiled graph) with the intended graph and **System → Configuration**
-   (saved inputs) with the intended inputs. Stop on mismatch. Neither a marker
-   nor saving, browser reload, Project Stop/Run, Pause/Resume or MCP refresh
-   establishes adoption.
+Start with the exact service command and managed root. Identify both
+releases and the YAML, interpolation environment, workflows and prompts
+actually selected. With reconciliation authorized, [stop the service,
+exclude writers and complete a preserved backup](./deployment.md#offline-exclusion-and-complete-backups)
+before correcting inputs. Preserve local customization, credentials,
+identity, operator objectives, source and docs.
+
+### Compare the inputs together
+
+**Configuration.** Work from one [complete configuration](../guides/configuration.md).
+Check named `agents`, the `analyst_agent` selection and `models.routes`.
+Supply the complete `card_types` map including `project`, or omit the
+whole map for today's `classic-typed` default. Nothing deep-merges or
+rescues an invalid map. Resolve every child type, scoped agent, route,
+operation, record and prompt. Compare [offline command selection](#offline-command-inputs)
+if the service uses an alternate YAML.
+
+**Profile and overrides.** Follow actual role, node, edge and fragment
+references through the installed and bundled roots. Source updates don't
+replace local copies. The non-native bundled fallback uses `classic-typed`,
+not a union of profiles. Check [prompt changes](#check-selected-prompt-changes),
+[review delivery](#check-profile-and-delivery-choices) and [profile-specific
+inputs](#other-selected-inputs) against the intended graph.
+
+**Tool access.** Check [capability YAML and the external launch list](#current-agent-capability-input-cutover)
+independently. Every capability block needs version 3. Remove `reorder_child`
+and any grant left empty without widening the others. In `external` or
+`both`, the unversioned `--analyst-mcp-tools` list also rejects that name.
+If it was the only entry, stop for an explicit valid nonempty selection.
+
+**Connections.** Check [both outbound MCP sources](#scoped-mcp-input-adoption)
+before installation or credentials: YAML entries use version 1 and dynamic
+definitions version 2. With native Git on, an enabled peer in either source
+can block startup, even without autostart. Check [native Git boundaries](#native-git-initialization-boundaries)
+and [outside inputs](#outside-boundary-inputs), including skill targets.
+
+### Compare retained state
+
+Does each [participating identity](#participating-identity-changes) still
+mean the same thing? Removing even an unused node from a reached workflow
+can break continuity without failing startup. Compare actual schemas and
+consumers across every intervening change with the [source baseline](../architecture/durable-format-changes.md#current-source-baseline).
+Check [conversations](#current-conversation-cutover), [card history](#current-card-history-cutover),
+[storage layout and provenance](#storage-and-interruption) and applicable
+[earlier cutovers](#historical-adoption-notes), including [action output](#generalized-action-output).
+If old `shell` paths matter, resolve [pathname continuity](#card-workspace-pathname-adoption)
+even if the format numbers match. Unknown or incompatible? [Return to the
+operation decision](#choose-the-operation) and stay stopped.
+
+### Verify the new process
+
+Only with compatible state and authorized startup, [start the matching
+release](./deployment.md#verify-startup-without-starting-work). Compare
+**System → Installed workflows** with the intended compiled graph and
+**System → Configuration** with the intended saved inputs. Stop on mismatch.
+A template marker, browser reload, Run, Resume or MCP refresh can't do this.
 
 `reconfigure` validates and publishes selected next-start YAML and reports
 `requires_restart`; it does not install a new live workflow/prompt binding.
@@ -88,7 +116,9 @@ or authorize repair. Correct variables in the actual service environment.
 
 ### Check selected prompt changes
 
-**Record selection text.** Check the selected record hosts and fragments
+#### Record selection text
+
+Check the selected record hosts and fragments
 offline, including unchanged materialized overrides. Future `recordSelection`
 substitutions are plain text. Check for surrounding JSON or references to
 fields of the former observation objects. Existing-config `init` does not
@@ -107,7 +137,9 @@ For source rollback, revert the matching code, tests and docs together and
 rebuild. The same mismatch can occur in reverse. This does not roll back
 installed inputs or retained history.
 
-**Retiring temporary Planner or interruption workarounds.** A release changes
+#### Retiring temporary Planner or interruption workarounds
+
+A release changes
 the bundled guidance and the way the runtime presents historical interruptions.
 It does not replace installed prompt overrides or a separately provisioned
 skill. Neither existing-config `init` nor Run performs that upgrade.
@@ -115,7 +147,7 @@ skill. Neither existing-config `init` nor Run performs that upgrade.
 1. Under stopped exclusion compare materialized and custom Planner, Executor
    and Analyst roles, process hosts and included fragments with the matching
    release and profile. Compare any separately provisioned
-   [Analyst recovery skill](../guides/configuration.md#optional-analyst-recovery-skill).
+    [optional Analyst recovery guidance](../guides/configuration.md#optional-analyst-recovery-skill).
 2. Check what each workaround protects. A temporary ban on reading an interrupted
    checkout may be redundant where authorized verification is available and
    unsafe writes still wait for settlement. A specific access restriction or
@@ -129,6 +161,8 @@ skill. Neither existing-config `init` nor Run performs that upgrade.
 This wording change alone needs no durable conversion. For source rollback,
 revert coordinated prompt and presentation changes, fixtures and docs together
 and rebuild. This cannot restore installed inputs, change summaries or undo effects.
+
+#### Check before reverting a prompt
 
 The [show-once directive](../architecture/prompts.md#show-once-text) belongs to
 selected prompt files, not YAML. No shipped prompt opts in. A changed template
@@ -187,9 +221,8 @@ The version-2 display copy was not original provider evidence; removing it can
 still lose historical display content. Assess concrete loss and obtain explicit
 consent before effecting it.
 
-Source completion authorizes no migration, deployment or [destructive reset](#destructive-reset).
-There is no binary-only upgrade over incompatible state; once format 15 has
-been written, reverting only to a binary that requires format 14 or 13 is unsupported.
+Once format 15 has been written, a binary requiring format 14 or 13 can't
+read it. [Continue the cumulative comparison](#compare-retained-state).
 
 ## Current card history cutover
 
@@ -215,9 +248,8 @@ evidence; this card change alone does not require rewriting that evidence.
 
 Deliberately reconcile selected materialized or custom Planner prompts with
 explicit activation on usable inputs, and update external clients to the current
-create and inspection schemas. Source completion does not update installations,
-supply a converter or authorize migration, reset, deployment, start or Run.
-Binary-only rollback after format-8 writes is unsupported.
+create and inspection schemas. Binary-only rollback after format-8 writes
+is unsupported. [Continue the cumulative comparison](#compare-retained-state).
 
 ## Current agent capability input cutover
 
@@ -251,9 +283,8 @@ format 2. See the [source record](../architecture/durable-format-changes.md#sibl
 Pair the intended release with matching inputs. A rollback to the preceding
 release is a separate authorized operation requiring matching format 2 YAML
 and matching launch inputs; reverting only the binary over format 3 YAML is
-unsupported. That rollback restores the reorder capability. Source completion
-does not update installed inputs, supply a converter, or authorize deployment,
-migration, reset, start, restart or Run.
+unsupported. That rollback restores the reorder capability. Next check
+[outbound peers](#scoped-mcp-input-adoption), even for an internal Analyst.
 
 ## Native Git initialization boundaries
 
@@ -275,16 +306,18 @@ For fresh provisioning see [commission native Git](../guides/configuration.md#co
 
 ## Other selected inputs
 
-Adopting optional `agents.<name>.quality_tools` requires a matching release supporting
-its initial format1 input, paired tool grant and preprovisioned pinned dependencies.
-Old binaries reject this section. Source completion is not installation adoption,
-migration consent, reset consent or permission to start/Run. No runtime probing,
-download or fallback converts an older configuration.
+### Optional analysis and search
+
+For `agents.<name>.quality_tools`, check that the release supports its
+format 1 input, that the tool is granted and that the pinned dependencies
+are already installed. Old binaries reject this section.
 
 Optional observed source inputs use a distinct
 [native prepare/adopt procedure](./observed-collections.md). Definitions, private
 deployment descriptor and fixed key are operator inputs preserved by generated-state
 reset. Native storage is external derived state, not a Saivage migration/reset root.
+
+### Check the selected profile
 
 `init --profile classic|classic-typed|paad-typed|classic-git|newloop|newloop2|lean` selects a complete template only
 when YAML is absent. It materializes missing prompt files, writes provenance, then
@@ -380,7 +413,9 @@ The [format reference](../architecture/durable-format-changes.md#purpose-and-evi
 provides only selected evidence. Neither a missing entry nor matching format numbers
 establishes compatibility. If applicability is unclear, stop; do not start to test it.
 
-**Old filename only, by separate authorization.** This is not a startup step
+#### Old filename only, by separate authorization
+
+This is not a startup step
 or a migration utility. Verify the exact target and selected inputs, exclude
 writers while stopped and successfully complete and preserve a full backup first.
 
@@ -396,6 +431,8 @@ writers while stopped and successfully complete and preserve a full backup first
 3. After known success, reconcile the selected inputs privately. JSON syntax
    does not establish current schema validity. Runtime provides no rename or fallback.
 
+#### Check workflow and prompt references
+
 Reconcile notification recipients/urgency/conditional edges and required disabled
 Oversight policy as well as enabled behavior. Prompt filenames follow references,
 not agent names; shared references share content. Direct one-level includes and
@@ -407,11 +444,15 @@ create-if-absent data, not permission to backfill old baselines or relabel autho
 
 ## Current-format repair
 
-**Trigger:** strict consumption rejects a current selector, selected document,
-required index or current segment. Supported repair uses only the exact previous
-slot, immediate indexed conversation predecessor, reported current torn tail or
-separately eligible synthetic card discard. It launches no work, appends no semantic
-closing, scans no history and never regenerates a head.
+Use repair when strict reading rejects a current selector, selected
+document, required index or current segment in an otherwise matching
+format. It can restore a previous selection, roll back one indexed
+conversation segment or truncate a reported current torn tail. It can't
+find earlier history, reconstruct a head, close unanswered calls or start
+work. [Discarding a card](#separately-confirmed-card-loss) is a separate
+loss decision, never the default after refusal.
+
+### Prepare one inspection
 
 1. Stop the exact service, prevent automatic restarts and positively verify no owner
    or project process. Every pre-existing lifecycle lock blocks, even positively
@@ -424,13 +465,15 @@ closing, scans no history and never regenerates a head.
 3. Resolve the [offline effective inputs](#offline-command-inputs) before inspection.
    From the exact root use the positively identified matching current build, choosing
    **one** target. [Review possible losses](#what-restoration-can-lose) first.
-   Backup and report paths must be absolute and outside cards, agents, logs, work, repair-attic
-   and locks, lexically and through resolved aliases. Report must be fresh, absent
-   and outside the declared backup. Ordinary source-side project paths are allowed;
-   prevent recursive self-inclusion in a full backup. Strict identity/config/workflow
-   loading and exclusive bound lifecycle ownership with null control endpoint apply
-   throughout. There is no unattended/`--yes`, all-target, arbitrary-file or resume mode.
-   [Uncertainty](#stop-on-uncertainty) stops everything, including reporting.
+
+Use absolute backup and report paths outside cards, agents, logs, work,
+repair-attic and locks, both as spelled and through resolved aliases.
+Choose a fresh absent report path outside the backup. Ordinary source-side
+project paths are allowed; avoid recursive self-inclusion in a full backup.
+The CLI loads identity, configuration and workflows strictly and holds the
+exclusive bound lock with a null control endpoint. There's no unattended
+`--yes`, all-target, arbitrary-file or resume mode. [Uncertainty](#stop-on-uncertainty)
+stops everything including reporting.
 
 For step 3, choose just one of these alternatives:
 
@@ -452,17 +495,40 @@ saivage repair --target record:card-a/brief.md --backup /absolute/preserved-back
 saivage repair --target conversation:agent:executor:card-a --backup /absolute/preserved-backup --report /absolute/fresh-report.md
 ```
 
-4. Type `BACKUP COMPLETE <target>` before inspection. If inspection succeeds,
-   read the proposal and external provisional report, including exact moves,
-   losses and tail effects. If the CLI proposes changes, type
-   `REPAIR <target>` only to consent to those effects. The CLI then rechecks exact
-   inspected bytes/absence; a change aborts. Refusal leaves candidate bytes untouched,
-   including torn tails. Reports expose safe identities/paths/counts, not corrupt
-   contents or credentials.
-5. Read known completed steps and the final exact-owner validation. Another independent
-   defect may still block startup. Restart is separate and only when authorized;
-   repair or startup is not Run. Existing semantic owners may append their authorized
-   uncertainty mates/recovery notices at restart/actual use, never replay old calls.
+### Read the inspection result before consenting
+
+Type `BACKUP COMPLETE <target>` only to acknowledge the completed backup
+before inspection. Use the exact target, for example `card:card-a`.
+
+**Inspection refused.** There's no provisional report or action consent
+prompt. A head that disagrees with a readable document can stop inspection
+before the previous slot is checked. That's not evidence both are unusable.
+[Keep the project stopped](#repair-failure-and-retained-attic).
+
+**Report with no proposed steps.** A healthy selection can give a successful
+no-op. There is no `REPAIR` prompt or applied-step validation. That result
+doesn't explain an independent startup failure.
+
+**Report with proposed steps.** Read the external provisional report.
+Check the exact moves, losses and tail effects against [the order below](#what-restoration-can-lose).
+It gives safe identities, paths and counts, not corrupt contents or
+credentials. Refusing leaves candidate bytes untouched, even torn tails.
+Only to accept those effects type `REPAIR <target>`. Discard requires
+[additional confirmation](#separately-confirmed-card-loss).
+
+### Check completion
+
+The CLI rechecks the inspected bytes and absences before acting. A change
+aborts. Each successful step precedes its `Completed:` report update.
+Require the final `Exact repaired owner validated.` entry and successful
+command completion. A missing update doesn't prove the step didn't happen.
+For any failure [stop at the first error](#repair-failure-and-retained-attic);
+on [uncertainty](#stop-on-uncertainty) don't even check the report.
+
+Another defect can still block startup. [Verify any separately authorized
+restart](./deployment.md#verify-startup-without-starting-work). Startup
+doesn't Run the project. [Session settlement](./runtime-control.md#startup-and-run-recovery)
+can record unanswered calls without replaying them.
 
 ### What restoration can lose
 
@@ -495,6 +561,7 @@ are blockers, not permission for discovery, normalization or synthetic history.
 
 ### Separately confirmed card loss
 
+**Discard loses the card's own data and permanently unlinks every descendant.**
 Only independently unusable **current AND previous card selections** qualify.
 Disagreement can make one card selection unusable, but a usable previous
 selection blocks discard even if ordinary restoration refused.
@@ -504,8 +571,7 @@ selection refuses discard without inspecting the previous slot.
 Strict ancestor membership must prove reachability; repair a broken ancestor
 separately. Apply **all** [repair gates](#current-format-repair), including
 exclusion, fresh backup, effective inputs, report, consent and recheck.
-Discard loses the card's own data and unlinks all its descendants permanently.
-Choose only one target:
+Record-only damage never qualifies. Choose only one target:
 
 **Non-root:** type is explicit operational input, not recovered evidence.
 It must be compiled and parent-permitted; depth twelve requires a leaf type.
@@ -538,19 +604,23 @@ No metadata, old approval or requirements are recovered. FAILED prevents direct
 activation only while FAILED: a later explicit healthy-ancestor Run may let its
 parent agent (Manager in Lean) reopen it to CHANGED and execute placeholder requirements. Replace lost
 requirements first; this is recommended, not an operator-only enforced hold.
+[Check completion](#check-completion) or [handle failure](#repair-failure-and-retained-attic).
 
 ### Repair failure and retained attic
 
-**Stay stopped and keep automatic restarts disabled.** Preserve the backup.
+On [uncertainty](#stop-on-uncertainty), stop immediately, even before
+reading or updating the report, closing descriptors or releasing the lock
+or prompt. Otherwise **stay stopped and keep automatic restarts disabled**.
+Preserve the backup.
 If inspection refuses before a proposal, there is no provisional report or
 action consent prompt. Repair leaves both slots and selected bodies untouched.
 That refusal is not permission to discard a card or edit files by hand.
 
-Repair is nontransactional. Known completed steps are reported only after success;
-the first known failure, including report failure, ends the attempt without retry
-or compensation. Partial moves/bootstrap may require a new backup and separately
-consented attempt. [Uncertainty](#stop-on-uncertainty) forbids report updates,
-descriptor cleanup and lock/prompt release as well as reads/writes/logging.
+If the initial report failed, don't proceed to consent. If an update failed
+after a move, the move can stand even though the report doesn't list it.
+Keep confirmed steps distinct from unresolved effects. The first failure
+ends the attempt without retry or compensation. Any separate attempt needs
+fresh exclusion checks, backup and consent, not a continuation from the report.
 
 Attic retains only the procedure's exact corrupt-path/eligible six-root moves.
 Never inspect, restore or adopt old attic contents. Files refuses attic and resolved
@@ -559,7 +629,8 @@ Reset preserves it. Unsupported damage is not implicit discard or migration cons
 
 ## Destructive reset
 
-**Consequence:** loss of generated cards, authored records/drafts, conversations and
+Choose reset only if the owner accepts starting over. It destroys generated
+cards, authored records and drafts, conversations and
 selected images, logs, captures and work beneath exactly `.saivage/cards`,
 `.saivage/agents`, `.saivage/logs`, `.saivage/work`. A preserved backup does not retain
 continuity in the reset installation. Reset is not target-project cleanup.
@@ -590,16 +661,21 @@ Reset acquires the lifecycle lock, removes the four trees wholesale and publishe
 fresh project/root-participant/selected-Analyst state under the lock. It does not
 selectively inspect, rename, restore or normalize histories.
 
-5. Verify preserved outside inputs, canonical new root, required bootstrap selections
-   and released exact lock. Other roots remain absent until their owners establish
-   them. Keep target outputs, `.saivage-search-ignore`, dynamic MCP definitions,
-   diagnostics, repair-attic and lock siblings unchanged. Never copy old logs/history
-   back or use `git clean` to make a semantic target blank slate. Target cleanup needs
-   a separate source/fixture/output/backup decision under that project's rules.
-6. Only if authorized, start the same build and verify artifact/configured Analyst,
-   health/readiness and benign authorized fresh behavior without disclosing secrets
-   or transcript content. A provider test spends and needs permission. Run/resume
-   remains separate. Reset cannot establish why state was missing or prove no old effects.
+### What should survive reset?
+
+After known success, verify the preserved inputs, new root, required
+bootstrap records and release of the exact lock. Other roots stay absent
+until their owners create them. Keep target outputs, `.saivage-search-ignore`,
+dynamic MCP definitions, diagnostics, repair-attic and lock siblings unchanged.
+Never copy old logs or history back or use `git clean` to empty a target.
+Cleaning up source, fixtures, outputs or backups is a separate decision
+under that project's rules.
+
+Only if authorized, [start the same build](./deployment.md#verify-startup-without-starting-work)
+and verify the release, configured Analyst, health and readiness. Keep any
+authorized behavior check private. A provider test can cost money and
+requires permission. A Run is separate. Reset can't establish why state
+was missing or undo old effects.
 
 ## Explicit external offline migration
 
@@ -608,6 +684,8 @@ release authorizes this external workflow. Deployment/update/repair/reset permis
 is not migration consent; migration permission is not blanket loss consent. Choose
 manual transformation or narrow task-specific scripting under `/home/salva/g/ml/tmp/`.
 No shipped/tracked reusable migration utility or core compatibility path.
+
+### Before examining generated content
 
 1. **Resolve scope:** exact project/service/container/workspace, known source release
    and contracts, pinned intended release, complete boundary and intended input,
@@ -625,7 +703,10 @@ No shipped/tracked reusable migration utility or core compatibility path.
    complete stopped target-project backup under workspace `tmp/`, preserve unchanged.
    Existence is insufficient. No descendant inspection to select a partial backup;
    backup is evidence, not candidate or operational authority.
-4. **Build an independent complete candidate:** outside installation and backup,
+
+### Build and assess the independent copy
+
+1. **Build an independent complete candidate:** outside installation and backup,
    without writable aliases/hardlinks back. Copy canonical source state and transform
    that copy, including historical rows/documents, or rebuild current-format state.
    No in-place edits or selective merges into retained roots. Cover cards/agents/logs/work
@@ -636,7 +717,7 @@ No shipped/tracked reusable migration utility or core compatibility path.
    interpretation or promotion of temporary, unlinked, attic or uncertain artifacts.
    Preserve established empty directories or derive them from target bootstrap
    owners; genuinely lazy roots stay lazy. Regular files alone are insufficient.
-5. **Evidence fidelity:** preserve representable identity/order/attribution/content/
+2. **Evidence fidelity:** preserve representable identity/order/attribution/content/
    references. New selectors/IDs, renamed paths, re-encoded rows and derived
    commitments are structural transformations, not automatically historical loss,
    but cannot masquerade as observed tool effects, acceptance, producer provenance
@@ -645,7 +726,7 @@ No shipped/tracked reusable migration utility or core compatibility path.
    losslessness beforehand nor categorically deny equivalence. Disclose concrete
    unavoidable loss and obtain explicit owner confirmation before loss/cutover.
    Unresolved required provenance or representability blocks, never weaken validation.
-6. **Strictly validate all canonical candidate history:** use actual pinned release
+3. **Strictly validate all canonical candidate history:** use actual pinned release
    schemas and semantic consumers, not mirrored/weakened validators. Include card/
    record relationships, lifecycle/provenance, configured card/global sessions,
    all indexed segments/context/tool results, provider/app-log evidence, exact
@@ -654,14 +735,18 @@ No shipped/tracked reusable migration utility or core compatibility path.
    is not assumed pure validation. Offline validation calls no providers/tools and
    mutates neither original nor backup. Failure blocks cutover. Correct known
    candidate-construction mistakes externally, then revalidate the complete candidate.
-7. **Cut over only the authorized complete boundary to the matching pin:** exclusion,
+
+### Decide whether to cut over
+
+1. **Cut over only the authorized complete boundary to the matching pin:** exclusion,
    successful preserved backup, fidelity/loss confirmation and strict validation
    must hold. No mixed roots, binary-only downgrade, selective backup restore or
    multi-root atomicity/recovery promise. First failure stops; uncertainty permits
    no artifact inspection, retry, rollback, reconciliation or automatic continuation.
-   Report known successes separately from uncertainty and seek a separately scoped
-   next operation.
-8. **Authorized start and report:** start only if actually authorized, only the
+   [Publication uncertainty](#stop-on-uncertainty) precludes even reporting.
+   For an ordinary failure report only known effects, distinguish unresolved
+   steps and seek a separately scoped next operation.
+2. **Authorized start and report:** start only if actually authorized, only the
    matching tested release, then verify separately. Health proves neither history
    fidelity nor continuation/unchanged chain. Never automatically Run/resume. Keep
    authentication and outbound confidentiality. Preserve an external task-local
@@ -675,9 +760,9 @@ supports execution under policy; reading it grants no consent.
 
 ### Card workspace pathname adoption
 
-Before upgrading an existing installation to the first release containing
-WORK-01, or any later release if not yet converted, establish which old
-`shell` paths need continuity. Fresh installations use `public` and `repos`;
+Will old references to `shell` still open the right files? Resolve this
+before moving to the `public` and `repos` layout, even if you're skipping
+the release that introduced it. Fresh installations use those names;
 neither runtime, `init`, deployment hooks nor packaged utilities create or
 check an old-path link. The `SAIVAGE_CARD_SHELL_ROOT` variable in the new
 release names `public` directly, regardless of whether the old pathname exists.
@@ -743,18 +828,20 @@ release names `public` directly, regardless of whether the old pathname exists.
    [outcome uncertainty](#stop-on-uncertainty), stop immediately without
    inspection, retry, cleanup, rollback, further effect or reconciliation.
    A binary downgrade cannot undo the rename, restore old paths or recover
-   deleted files. This procedure authorizes no installation, migration, loss
-   or service action by itself.
+    deleted files.
 
 ## Storage and interruption
 
-Saivage promises no persistence-loss bound, including authoritative/non-reconstructible
-state. Current card/record reads validate exact heads and selected documents, not
+Why can a project start yet fail when you open old history? Current
+card and record reads validate exact heads and selected documents, not
 every unconsumed predecessor. Historical traversal validates each reached link;
 missing referenced history fails without fallback. Startup follows current committed
 linked membership, terminates at tombstones and retains required indexes/current
 sessions/evidence/records/app-log admission, including stopped-card streams. It is
-not all-history or future-publication-layout certification.
+not all-history or future-publication-layout certification. Interruption
+can lose even irreplaceable data; there's no upper bound on loss.
+
+### What can a normal read correct?
 
 Growing canonical JSONL owners validate the complete retained prefix before
 truncating only an identifiable unterminated final physical suffix. Parseable JSON
@@ -769,6 +856,8 @@ gain no permission. Tail truncation is not semantic settlement or recovery.
 Required established empty session roots/`versions/` and initial card `mailbox/`
 must survive. Missing publication parents fail at actual use; no startup sweep or
 manual mkdir remedy. See [established directories](../spec/system-specification.md#established-conversation-and-card-owner-directories).
+
+### Compare meaning as well as version numbers
 
 The [current source baseline](../architecture/durable-format-changes.md#current-source-baseline) owns applicability
 and historical changes, not a supported-version matrix or installation inventory.
@@ -814,14 +903,10 @@ repair. No database, generic recovery protocol or persistence coordination is im
 
 ## Historical adoption notes
 
-These are source boundaries, not installed facts or a list of supported releases.
-Compare the [current source baseline](../architecture/durable-format-changes.md#current-source-baseline)
-and [choose the operation](#choose-the-operation). Keep incompatible or mixed
-state stopped. None of these changes supplies a converter, authorizes deployment,
-service actions, Run, migration or reset, or permits binary-only rollback across
-incompatible writes. Match release, configuration and prompts. Retained-state
-conversion requires the complete [external migration gates](#explicit-external-offline-migration);
-[reset](#destructive-reset) requires separate loss consent.
+Use these notes to explain differences between pinned releases. “Unchanged
+then” describes one transition, not today's required version or an
+installation. Include every later boundary in [the retained-state comparison](#compare-retained-state).
+Keep mixed state stopped; an older binary alone can't reverse new writes.
 
 **Own-assignment review, workflow 6→7.** From parent
 `678c0536487d65a9adda1a4e78a335cbbbb9a995`, an accepted freshness review
@@ -895,6 +980,14 @@ not generated-file edits or binary-only rollback.
 
 ## Scoped MCP input adoption
 
+Check two places, even if the configuration view shows no peers:
+
+- Each operator YAML `mcpServers` entry requires `format_version:1` and
+  `policy:{controllerCardId,exposure:'card'|'subtree'}`.
+- `.saivage/config/mcp-servers.json` uses format 2 with `{connection,policy}`
+  per dynamic definition. Reset preserves it. A duplicate name across
+  sources is a conflict, not an override.
+
 Before credentials, installation or another start, check [compilation and
 startup reconciliation](./mcp.md#saivage-tools-to-configured-mcp-servers).
 Native Git ON rejects enabled YAML peers even without autostart. Separately
@@ -902,16 +995,10 @@ retained dynamic peers never autostart but are enabled and can block later
 reconciliation after earlier startup effects. Check both sources privately;
 disabling one entry neither clears conflicts nor changes grants.
 
-The earlier scoped MCP cutover introduced dynamic definitions format 2 records
-`{connection,policy}` and capability input format 2 for scoped-card versus global
-operation interpretation. Dynamic definitions remain at format 2; current agent
-capabilities follow the [format 3 cutover](#current-agent-capability-input-cutover).
-Operator `mcpServers` entries use initial per-entry format 1 and required
-`policy:{controllerCardId,exposure:'card'|'subtree'}`. Installed applicability of the
-source contracts is unknown; no deployment is certified by this source change.
-Old/mixed inputs fail strict admission, without policy inference or autostart.
-Reset preserves MCP configuration and cannot solve old definitions. Deliberate
-matching release/input selection is required; retained-state transformation requires
-the separately requested external offline migration gates, not startup conversion.
-After adoption, binary-only rollback is unsupported; matched release/input restoration
-is a separate authorized operation. No deployment/migration/reset is authorized here.
+The earlier scoped MCP change also moved capability input to format 2
+for card versus global authority. That number no longer matches: [agent
+capabilities now use 3](#current-agent-capability-input-cutover). Don't infer
+missing policies or edit version numbers alone. Old or mixed definitions
+fail strict admission. Return to [the cumulative checks](#compare-retained-state)
+before startup. Reverting also requires a matching release and inputs;
+any retained-state conversion needs [external migration](#explicit-external-offline-migration).

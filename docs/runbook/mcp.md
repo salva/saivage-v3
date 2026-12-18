@@ -1,19 +1,21 @@
 # MCP: connect in the correct direction
 
-- **A client needs Analyst operations:** [select the inbound listener](#configure-the-inbound-listener),
-  then [verify project and tools](#initialize-inspect-context-and-discover-tools).
-  Check [receipt limits](#calls-disconnect-and-lifecycle) before acting.
-- **An agent needs a peer's tools:** [check outbound eligibility](#saivage-tools-to-configured-mcp-servers)
-  before [granting access](#define-a-connection-and-grant-tools),
-  [starting](#start-discover-and-call), [restarting or refreshing](#stop-replace-restart-or-refresh)
-  or [setting up a browser](#pinned-browser-recipe).
+Who needs to call whom? If your own client needs to read a Saivage card,
+connect **to** the Analyst below. Adding `mcpServers` won't open that
+listener. If a team member needs a tool such as a browser, Saivage is the
+client: [check outbound eligibility](#saivage-tools-to-configured-mcp-servers).
 
-These are independent listeners/clients. Adding YAML `mcpServers` does not enable
-external Analyst access; an Analyst MCP credential does not authenticate operator
-REST or configure remote tools. Deployment/provider/browser activity needs actual
-authorization. [Return to operator tasks](./index.md#choose-the-safe-next-task).
+Already connected but seeing yesterday's tools? [Refresh the right catalog](#refresh-a-ready-catalog)
+instead of restarting a shared service. On [publication uncertainty](./diagnosis.md#publication-uncertainty),
+stop immediately without follow-up.
 
 ## External client to Analyst
+
+The client calls selected operations directly, not through an Analyst chat.
+Choose `external` to disable new internal submissions, or `both` to keep
+chat available alongside external callers. There's no exclusive client
+lease. Decide who holds the separate credential and which operations that
+holder needs before exposing plain HTTP.
 
 ### Configure the inbound listener
 
@@ -24,7 +26,8 @@ including both outbound definition sources. Pin the verified root and YAML.
 Use only a trusted isolated network: this is plain HTTP. Confirm the principal,
 free port and both exact configured, bindable Analyst grants before selecting
 **one** example. Never put secrets in URLs, source or output. The Bash guards
-check presence and length only. For same-namespace access:
+check presence and length only. For same-namespace access, this example
+selects just `get_status` and `get_card`:
 
 ```bash
 [[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 &&
@@ -35,6 +38,12 @@ saivage start --project-root /work/project --config /work/project/.saivage/saiva
   --analyst-mode external --analyst-mcp-port 8082 \
   --analyst-mcp-principal local-operator --analyst-mcp-tools get_status,get_card
 ```
+
+Look for `Analyst MCP: http://127.0.0.1:8082/mcp/analyst/<projectIdentityDigest>`.
+Use the printed endpoint, not a path built from the project name. If that's
+your binding, [check the project in the client](#initialize-inspect-context-and-discover-tools).
+
+#### Check a missing operation
 
 This tool subset is valid only if both canonical names are in the configured,
 bindable Analyst inventory. For an authorized mutation use, a selection such as
@@ -74,6 +83,8 @@ workflow authority. Repair, reset, migration and work GC have separately authori
 operator routes and prerequisites; start with the [runbook choices](./index.md#choose-the-safe-next-task),
 not an Analyst tool or an assumed chat substitute.
 
+#### Bind the listener in a different namespace
+
 Read the printed exact endpoint: `http://<authority>/mcp/analyst/<projectIdentityDigest>`.
 Omitting `--analyst-mcp-host` selects loopback
 (`http://127.0.0.1:8082/...`), reachable only from the same network namespace. The MCP
@@ -110,8 +121,7 @@ is not inherited.
 If the configured address later becomes unavailable (for example after a container
 address changes), listen fails and startup fails; Saivage does not bind elsewhere or
 advertise another address. Recovery is a separately authorized restart with a corrected
-flag or with the flag omitted for loopback. This page authorizes no restart, network change
-or client configuration.
+flag or with the flag omitted for loopback.
 
 A successful bind proves only that Saivage listens on the configured address. It does not
 prove routing, firewall or client reachability, and no live connection is claimed here.
@@ -126,6 +136,9 @@ same-address origin, is rejected.
 ### Initialize, inspect context and discover tools
 
 Use a non-browser MCP Streamable HTTP client supporting protocol **2025-11-25**.
+Keep the exact printed Host, omit Origin and send the separate MCP bearer
+only over the verified isolated path. Check the returned project digest and
+principal before using tools. On a mismatch disconnect without calling.
 The following SDK module is a connection/read-only example for an environment with
 the project's installed `@modelcontextprotocol/sdk`. Supply the exact printed URL
 as `ANALYST_MCP_URL` and the independently provisioned secret as
@@ -162,6 +175,8 @@ and use selected tools for actual current state/history. No internal Analyst
 conversation has been loaded into the external client; its instruction/context
 retention belongs to that client. Fresh observations never carry write authority.
 
+#### Check a raw handshake
+
 For a raw protocol implementation, the SDK-compatible exchange is:
 
 1. POST one JSON-RPC `initialize` with
@@ -187,13 +202,18 @@ is `tests/server/external-analyst-mcp.test.ts`.
 
 ### Calls, disconnect and lifecycle
 
+If the connection drops after a call, **don't repeat it**. You may have
+lost the response while the operation continued. Compare fresh authorized
+reads with any [settled receipt](./evidence.md#control-events-notifications-and-external-receipts).
+Neither reconstructs every earlier effect.
+
 External-only disables internal submission **before ingress/provider/actor work**,
 but keeps required internal history inspectable and strict startup unchanged.
 Both allows concurrent internal chat and multiple direct external calls; it is
 neither shared chat nor exclusive lease. Principal attributes the credential holder,
 not a verified person/model. Ordinary Analyst lifecycle/record/writer gates still apply.
 
-Disconnect loses response delivery, not admitted work. Background commands remain
+Background commands remain
 application-owned/manageable across calls and reconnections. Project Stop leaves
 the listener alive; App close closes admission, joins work and contains direct
 processes. Never automatically replay a dropped call. Fresh authorized reads can
@@ -229,7 +249,10 @@ restriction does not itself prohibit inbound Analyst.
 
 ### Define a connection and grant tools
 
-For an enabled connection first establish [native Git OFF and both definition sources](#saivage-tools-to-configured-mcp-servers).
+Once you've established [native Git OFF and checked both sources](#saivage-tools-to-configured-mcp-servers),
+decide who manages the connection and who should see its tools. In the
+examples below `name({...})` shows a **tool name and arguments**, not a
+shell command or a batch. Check each result before choosing another operation.
 
 YAML `mcpServers` owns operator definitions: required per-entry `format_version:1`
 and `policy:{controllerCardId,exposure:'card'|'subtree'}`, stdio
@@ -248,7 +271,9 @@ request to hand-edit a running installation):
 {"format_version":2,"type":"mcp-server-definitions","servers":{"local":{"connection":{"transport":"stdio","command":"node","args":["peer.js"]},"policy":{"controllerCardId":"project","exposure":"subtree"}}}}
 ```
 
-Each named role must explicitly grant the required operations independently.
+#### Can this participant use the connection?
+
+Check each operation against the named role's grants.
 In the classic shared OFF defaults Analyst and Executor have lifecycle control,
 discovery and invocation; Reviewer requires selection and Oversight has none.
 `classic-git` explicitly removes `mcp_tools`, `mcp_tool_call` and
@@ -278,16 +303,19 @@ metadata, not remote catalogs/counts/statistics until exposed. Globals have proj
 reach for each selected operation but must explicitly choose a live registration
 anchor; there is no Analyst exemption. External Analyst retains its selected subset.
 
+#### Can the parent use a child's service?
+
 Card registration defaults to self/subtree; explicit destinations are self or linked
 live descendants. A child cannot appoint parent/sibling/project. After a child
-returns terminal and releases its parent, the parent can adopt the same service:
+returns terminal and releases its parent, the authorized parent can adopt
+the same dynamic service. Substitute its actual card ID:
 
 ```text
 mcp_server_set_scope({serverName:"local",policy:{controllerCardId:"<parent card>",exposure:"subtree"}})
-mcp_tools({serverName:"local"})
 ```
 
-This one action changes policy only, preserving binding/catalog/process/session and
+Check the new policy before separate discovery with `mcp_tools({serverName:"local"})`.
+The scope change preserves binding/catalog/process/session and
 statistics. Replace changes only connection, preserving policy. Narrowing to a child
 removes ancestor invocation but preserves its management. Queued work rechecks policy
 at dispatch; revoked calls send no bytes or collateral stop. Dispatched calls retain
@@ -307,17 +335,18 @@ authorized external offline migration where required; no default policy/converte
 Require [native Git OFF](#saivage-tools-to-configured-mcp-servers), a permitted
 live anchor and separate grants for each operation. This example is a **card
 caller** registering an authorized local peer (self/subtree); a global caller
-must specify an explicit live anchor. Stop at any rejection. Wait for successful
-discovery and substitute observed IDs and an actually listed schema before calling:
+must specify an explicit live anchor. These are individual tool arguments,
+not shell input. Stop on any rejection. Register only if the definition
+doesn't already exist:
 
 ```text
 mcp_server_register({serverName:"local",connection:{transport:"stdio",command:"node",args:["peer.js"]}})
-mcp_server_control({serverName:"local",action:"start"})
-mcp_tools({serverName:"local"})
-mcp_tool_call({serverName:"local",bindingId:"<observed binding UUID>",catalogId:"<observed catalog UUID>",toolName:"ping",args:{}})
 ```
 
 For HTTP use `connection:{transport:'streamable-http',url:'https://example.com/mcp'}`.
+Registration saves the definition without launching. If installation and
+launch are intended, use `mcp_server_control({serverName:"local",action:"start"})`.
+
 Start has one 180-second total budget covering fetch/install/initialize, initialized
 notification and **every** tools/list page; HTTP requires no preliminary HEAD.
 Running means discovery complete. Identical ready Start is idempotent. An unknown
@@ -328,7 +357,16 @@ containment/join; correct it then choose a **new** explicit start. Unclassified/
 containment failures remain errors; REST discovery failure is 500, not an agent result.
 Autostart rejection blocks startup reconciliation/readiness.
 
-Discover current `bindingId`, `catalogId`, tool name and exact argument schema.
+Once running, use separately granted `mcp_tools({serverName:"local"})`.
+Read the current `bindingId`, `catalogId`, name and argument schema.
+Only if invocation is authorized and this exact `ping` accepts an empty
+object, substitute both observed IDs in this example:
+
+```text
+mcp_tool_call({serverName:"local",bindingId:"<observed binding UUID>",catalogId:"<observed catalog UUID>",toolName:"ping",args:{}})
+```
+
+Check the [native result](#native-results-and-image-limits), including `isError`.
 Calls recheck catalog/schema at dispatch, including queued stdio calls. Stale
 identities fail **before dispatch**; discover and author a new call, never replay.
 Schemas without `$schema` mean 2020-12. Explicit 2020-12/draft-07 select their engines;
@@ -338,27 +376,101 @@ coercion/default insertion, remote-reference loading or fallback.
 
 ### Stop, replace, restart or refresh
 
-**Restart can launch a peer for the first time.** Never use it as a probe.
-Check [eligibility](#saivage-tools-to-configured-mcp-servers), authority and the
-[retained connection lifecycle](../spec/system-specification.md#discovery-and-retained-connection-lifecycle).
-The distinction is whether the manager retains a runtime owner, not whether the
-peer ran before. Both cases can show `stopped`/`not_started`.
+Choose **one** goal. These examples show individual tools and their
+arguments, not commands to run in order. Check [eligibility](#saivage-tools-to-configured-mcp-servers),
+management scope and the specific grant. With `mcp_servers` where granted,
+identify the definition and [retained owner](../spec/system-specification.md#discovery-and-retained-connection-lifecycle).
+`stopped`/`not_started` alone doesn't distinguish a saved definition from
+an installed owner. Never probe with Restart: it can launch for the first time.
 
-- Registration alone creates no owner. With an otherwise admitted ownerless
-  definition, Restart returns owner 404. Use separately authorized Start.
-- Reconciliation installs the owner before deciding whether to launch.
-  Even for a never-launched enabled peer, Restart joins Stop, rechecks admission,
-  cancellation and owner identity, then delegates to fresh Start. This can
-  install, spawn or connect. Expect new binding and catalog IDs on success;
-  failure can leave the peer stopped. Never replay calls.
+#### Stop a peer or replace its connection
 
-| Operation | Required state and effect |
-|---|---|
-| Stop | Retained owner; closes admission/readiness/catalog and joins starts/calls/containment. Project Stop does not do this. |
-| Replace definition | Existing exclusively dynamic definition, complete connection not patch. Unstarted or successfully contained owner only; omitting args/env removes them. Publishes stopped, launches nothing. |
-| Unregister | Exclusively dynamic definition. Removal publishes **before** containment; failure may leave absent definition and closed blocker. No rollback. |
-| Restart | Retained owner, including successfully stopped. Stop and fresh Start are not atomic. |
-| Catalog refresh | Ready unchanged definition/exact binding. Paginated tools/list only; same connection, always fresh catalog UUID even identical schemas. No restart/install/config reload. |
+Project Stop leaves peers alone. To end a retained connection, first
+account for every user of its shared context. Then use:
+
+```text
+mcp_server_control({serverName:"local",action:"stop"})
+```
+
+Admission, readiness and the catalog close. Wait for starts, calls and
+containment to settle. `stopping` or pending isn't success. Require stopped
+and successful containment for a used peer. On failure the name stays
+blocked; don't replace it or infer safety from leader exit.
+
+For an unstarted or successfully contained **dynamic-only** definition,
+replacement needs its own grant and the **whole** new connection. Omitted
+arguments and environment entries are removed. Check for omissions first.
+
+```text
+mcp_server_replace({serverName:"local",connection:{transport:"stdio",command:"node",args:["peer-b.js"]}})
+```
+
+Expect `replaced:true` and `stopped`, with policy unchanged. No launch.
+On failure stop here. To use it later, [Start and discover separately](#start-discover-and-call).
+
+#### Refresh a ready catalog
+
+If only the tool list changed, keep the same ready connection and unchanged
+definition. With discovery authority obtain its current binding ID, then
+with the refresh grant request:
+
+```text
+mcp_catalog_refresh({serverName:"local",bindingId:"<observed binding UUID>"})
+```
+
+Refresh fetches every `tools/list` page within one 30-second budget
+including queue time. It can reject busy. Only a complete catalog replaces
+the previous one. On success expect the same binding and a new catalog
+UUID even for identical schemas. [Discover again](#start-discover-and-call)
+and use the new ID and actual schema for any separately authorized call.
+
+Failure can leave the old list visible. Don't call from it as if freshly
+verified. Stop prevents late publication. Queued cancellation leaves earlier
+stdio work alone; active stdio timeout, cancellation or uncorrelated failure
+closes the connection and waits for containment. HTTP cancellation affects
+only that request, not necessarily its remote effects.
+
+#### Reconnect a retained owner
+
+Use Restart only if a fresh launch is intended and everyone sharing the
+peer can lose context. Registration alone creates no owner (owner 404);
+use separately authorized Start instead. Reconciliation can install an
+owner without launching, so even a never-used peer may install, spawn or
+connect now.
+
+```text
+mcp_server_control({serverName:"local",action:"restart"})
+```
+
+Restart waits for Stop, checks admission, cancellation and owner identity
+again, then attempts Start. It's not atomic. Cancellation before entry does
+nothing; during Stop it waits for Stop and rejects before Start. A changed
+owner conflicts. A closed application cannot restart a peer. A missing,
+disabled or conflicting definition or launch failure can leave it stopped.
+Failed containment blocks replacement.
+
+On success expect **new binding and catalog IDs**. HTTP reconnects locally,
+not by restarting a remote service. Old queued calls don't transfer.
+[Discover afresh](#start-discover-and-call); never replay calls or assume
+prior effects were undone.
+
+#### Retire a dynamic peer
+
+Check that the definition is exclusively dynamic. **Removal publishes
+before containment**. If it matters that the definition stay available
+until containment succeeds, [stop and verify first](#stop-a-peer-or-replace-its-connection).
+With unregister authority:
+
+```text
+mcp_server_unregister({serverName:"local"})
+```
+
+Expect `unregistered:true` and `stopped`. An ordinary containment failure
+can leave the definition absent but the old owner blocking reuse. Escalate
+that failure; there's no rollback. On publication uncertainty stop without
+any further action.
+
+#### Operator HTTP versus UI Refresh
 
 Lifecycle operator alternatives are authenticated
 `POST /api/mcp/servers/:name/start`, `/stop`, `/restart` with strict `{}` body.
@@ -379,43 +491,7 @@ local requests/connection only. Stdio requires a foreground server: same-group
 workers are covered, escaped/new-session workers require external supervision.
 Leader exit, EOF or absent process ID never proves group absence. Stderr is drained
 and discarded; protocol stdout must remain protocol-only. Cleanup failure remains
-failure, not a successful stopped result. The following illustrates separately
-authorized operations, not a batch. Check containment before replacement and
-discovery before calls. Restart may lose shared context; HTTP reconnects locally,
-not by restarting a remote service. Stop at any failure.
-
-```text
-mcp_server_control({serverName:"local",action:"stop"})
-mcp_server_replace({serverName:"local",connection:{transport:"stdio",command:"node",args:["peer-b.js"]}})
-mcp_server_control({serverName:"local",action:"start"})
-mcp_tools({serverName:"local"})
-mcp_catalog_refresh({serverName:"local",bindingId:"<observed binding UUID>"})
-mcp_tools({serverName:"local"})
-mcp_tool_call({serverName:"local",bindingId:"<same binding UUID>",catalogId:"<new catalog UUID>",toolName:"ping",args:{}})
-mcp_server_control({serverName:"local",action:"restart"})
-mcp_tools({serverName:"local"})
-mcp_server_control({serverName:"local",action:"stop"})
-mcp_server_unregister({serverName:"local"})
-```
-
-Restart is non-atomic, not idempotent replay: each completed request reconnects.
-If owner changes during join it conflicts, not adopts the successor. Cancellation
-before entry does nothing; during stop it still joins, then rejects before start.
-Closed application cannot resurrect a server. Failed/disabled/missing/conflicting
-definition or start may leave stopped/failed ownership; errors never imply stop
-was undone. Failed containment retains the blocker and forbids replacement. Stdio
-contains only its exact local scope; HTTP closes local requests/session and
-reconnects, **not the remote service**. Context may be lost, not preserved/reset by
-guarantee. Old queued/prepared calls cannot target the successor; completed native
-responses keep their original facts. No retries, compensation or remote replay.
-
-Refresh has one 30-second budget **including queue wait/pagination**, rejects busy,
-and publishes only a complete catalog. Failure can leave the old complete catalog
-as the last observation, not proof remote tools exist. Stop fences late publication.
-Queued cancellation does not interrupt a prior stdio call; active stdio timeout/
-cancel or uncorrelated failure closes/contains/joins; HTTP cancel is request-local.
-Errors disclose known local status, never deny remote effects. Ephemeral identity
-changes need no reset; recorded old arguments remain historical, not replay inputs.
+failure, not a successful stopped result.
 
 ### Deadlines, roots and process ownership
 
@@ -505,7 +581,5 @@ pages. Deployment owns confidentiality and browser isolation. Inspect recorded
 occurrences in Conversations, current files separately; missing snapshot never
 falls back to the original source.
 
-Source owners: `src/mcp/mcp-manager.ts`, `server-runtime.ts`, `stdio-transport.ts`,
-`streamable-http-transport.ts`, `src/tools/mcp-native-result.ts`. Installed custom
-guidance/tool contracts need deliberate matching input adoption; this recipe grants
-no deployment/reset/migration/Run authority.
+When the shared browser is no longer needed, [stop the peer](#stop-a-peer-or-replace-its-connection).
+Don't assume finishing the card closed the browser.

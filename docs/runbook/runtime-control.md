@@ -1,26 +1,33 @@
 # Control project work and server lifetime
 
-On [publication uncertainty](./state-adoption.md#stop-on-uncertainty), stop before
-any follow-up. Otherwise verify [lifecycle ownership](#five-ownership-outcomes),
-current state and authority for the intended action. [Deploying](./deployment.md)
-and [offline changes](./state-adoption.md) are separate [operator tasks](./index.md#choose-the-safe-next-task).
+Do you want to hold the next model call, end this Run, or take the server
+down? Only the last of those closes the Analyst and listeners.
+
+**Exception:** an uncertain Saivage publication, move, truncation or related
+durability or release failure overrides even safety Stop. [Stop immediately](./diagnosis.md#publication-uncertainty):
+no further read, inspection, logging, report, effect, retry, replay,
+reconciliation, rollback, cleanup or release.
 
 ## Choose the control
 
-- **Stopped:** only a fresh stopped observation supports requesting a new
-  [Run](#run-and-pause) with Analyst `start_project({})`. Success means launch,
-  not completion. Check [refusals](#when-analyst-start-is-refused) or
-  [interrupted work](#startup-and-run-recovery) rather than repeating.
-- **Running:** [steer or cancel](#steering-and-cancellation), or gate autonomous
-  provider admission with `pause_runtime({})` / `saivage pause`. Wait for
-  `paused`; `pausing` is not enough.
-- **Settled paused:** continue that same Run with `resume_runtime({})` /
-  `saivage resume`, not Start.
-- **Contain card execution:** [project Stop](#project-stop-and-application-close)
-  uses `stop_project({})` / `saivage stop`. Inspect `contained`, not just HTTP success.
-  To dispose the server and its integrations use authorized application close instead.
-- **Replace the process:** [confirmed bearer-only restart](#confirmed-server-restart)
-  requires separate verification of exit and replacement.
+Check the project and fresh runtime state. For CLI controls, [verify the
+owner](#five-ownership-outcomes) first.
+
+- **Hold future autonomous provider calls:** [Pause](#run-and-pause) with
+  `pause_runtime({})` or `saivage pause`. A retry can keep costing money
+  indefinitely. Only `paused` lets `resume_runtime({})` or `saivage resume`
+  continue the same Run.
+- **End project execution:** [Stop](#project-stop-and-application-close)
+  with `stop_project({})` or `saivage stop`. Read `contained`. The global
+  Analyst can still incur charges.
+- **End the application:** [close the foreground process or exact service](#close-the-application).
+  To replace it instead, use [confirmed server restart](#confirmed-server-restart).
+
+To change course without ending work, [steer the team](#steering-and-cancellation).
+If work ended unexpectedly, [decide who can continue](#decide-who-can-continue)
+before asking for another Run.
+
+### HTTP control requests
 
 HTTP Pause/Resume/Stop must **omit body and JSON Content-Type**. Any payload is
 400 before control mutation. Restart alone uses exact JSON
@@ -28,23 +35,50 @@ HTTP Pause/Resume/Stop must **omit body and JSON Content-Type**. Any payload is
 schemas. Wrong-state Pause/Resume are ordinary failed tool results; Stop joins its
 existing halt including closing/error cases. Stopped needs Run, not Resume.
 
-### When Analyst Start is refused
+## Decide who can continue
 
-For ambiguous failure or interruption see the optional [Analyst recovery skill](./analyst-recovery.md).
-For a diagnosed strict failed-root incident use the [stricter stopped procedure](#reopen-a-failed-root-then-explicitly-run).
-Neither grants authority. On publication uncertainty stop without investigation.
+Start with the exact card, current runtime and dated evidence, not just
+the last line of chat. If a failed root might be under strict incident
+handling, stop for the incident owner's determination **before** ordinary
+inspection or intervention. FAILED alone isn't that diagnosis.
+
+**A tool call lost its answer.** Unless the fatal exception above applies,
+compare the [recorded result](./evidence.md#choose-the-evidence-surface)
+with current evidence of effects. A command may have changed files before
+the interruption. Withhold dependent work that would be unsafe either way.
+Leave the effects unresolved if you can't tell. [Session recovery](#startup-and-run-recovery)
+can record a failure without answering that question. STOPPED needs no reopen.
+
+**A child failed or needs correction.** If the assignment stands, take the
+specific gap to the active parent (Planner, or Manager in `lean`). It can
+reopen its authorized immediate DONE or FAILED child once that child has
+no activation owner. Verify CHANGED; activation with fresh direction is
+separate. For BLOCKED, resolve the obstacle first. The parent can activate
+directly when progress is possible. No edit or notification is needed to
+manufacture a transition.
+
+**The root won't start.** For an ordinary DONE or FAILED `project`, assess
+the remaining work first. Leave a satisfactory result alone. With unchanged
+requirements and authority to continue, the Analyst can use
+`reopen_card({cardId:'project'})` while stopped or fully paused. Verify
+success and CHANGED. Reopening doesn't launch anything. A paused Run still
+needs Resume. For a new Run check `get_status` afresh for **stopped**, then
+use separately authorized `start_project({})`. One request can already cover
+both operations. An actionable BLOCKED root can enter directly on Run.
+CANCELLED cannot reopen; ask the project owner how to proceed.
+
+**The incident owner has diagnosed a strict failed root.** Use only the
+[stopped incident procedure](#reopen-a-failed-root-then-explicitly-run).
+Missing proof blocks it; don't fall back to ordinary reopening.
+
+### When Analyst Start is refused
 
 `start_project` success proves launch, not completion. Expected refusal returns an
 ordinary settled failed tool result with `status`, `started:false`, `stopped` and
 `refusal.reason`; the Analyst can explain it and continue in the same turn.
 
 - `root_not_startable` includes `card_id:'project'` and the observed terminal
-  `card_status`. For FAILED/DONE, inspect `get_card`, current requirements and the
-   actual failure evidence. An authorized Analyst `reopen_card({cardId:'project'})`
-   may be admitted stopped or settled paused. It does not launch work. Recheck
-   status: a separately authorized `start_project({})` requires **stopped**.
-   Paused still belongs to the same Run. An existing request can cover both actions;
-  no ceremonial reconfirmation is required. DONE may correctly remain done.
+  `card_status`. No launch. [Distinguish ordinary assessment from a strict incident](#decide-who-can-continue).
 - CANCELLED is not startable or reopenable by this operation. Ask the operator
   for the intended disposition; do not automatically reset or replace it.
 - `runtime_not_stopped`: settled paused uses authorized `resume_runtime({})` for
@@ -69,12 +103,10 @@ If containment starts, `closing` means it is still underway. Successful containm
 leaves the runtime `stopped`; retained `error` blocks Run and requires a separately
 authorized service restart.
 
-Use selected `read_agent_session` diagnostics and exact-message inspection for
-dated evidence; retained failure text is not a fresh execution. These are
-matching-source tools, not proof any particular installation (including PM) has
-adopted them. Unexpected handler failures can still produce HTTP 500; unknown
-effects and fatal publication failures must not be blindly replayed. Refusal
-metadata grants no reopen, Resume, Run, deployment or migration authority.
+Where available, `read_agent_session` diagnostics and exact messages can
+date the failure. Neither retained text nor HTTP 500 proves a new attempt.
+Don't repeat an unresolved request. [Optional Analyst guidance](./analyst-recovery.md)
+addresses what the agent can safely do with incomplete evidence.
 
 ## Five ownership outcomes
 
@@ -123,66 +155,65 @@ Removal does not repair state, certify containment or authorize start/Run.
 
 ## Run and Pause
 
-The UI lifecycle chip's **Runtime guidance** disclosure explains the last accepted
-observation, not reserved admission. Running/pausing refuse ordinary Analyst record
-edits; wait for observed Paused before requesting them through the enabled Analyst
-conversation or configured external runtime controls. Pausing can wait indefinitely
-for admitted provider attempts/retries, tools or processes to reach the next
-provider-admission frontier. Paused means autonomous admission is parked, not all
-processes/global work stopped: use authorized **Resume** for the same Run, not new
-Run/Start. Stopped Start is separate. Operations recheck current state and their
-own permissions; other holds may still refuse them. Availability faults and REST
-refresh failures remain independent observations, not hidden by lifecycle help.
+From a freshly **stopped** runtime, ask the Analyst for `start_project({})`
+only when you want autonomous work. It may first settle an interrupted
+chain, then starts at `project`, not the old leaf. Each child needs fresh
+direction from its immediate parent. Check launch, then actual progress.
 
-Run installs one prepared root owner, reports starting, and may first settle the
-durable interrupted running chain. It launches only project; descendants need
-ordinary immediate-parent activation with fresh explicit direction. It never
-rediscovers an old leaf/node or replays an old call. Application close permanently
-closes Run admission. Intervention-ready means stopped or settled paused, not
-starting/running/pausing/closing/error.
+Need to edit a record mid-Run? Request Pause and wait for `paused`.
+`pausing` still refuses the edit. The **Runtime guidance** chip explains
+the last observation, not guaranteed access: operations check state, holds
+and permissions again. Only stopped or settled paused is intervention-ready.
 
-Pause is cooperative, run-scoped **provider admission control**, not SIGSTOP or
-universal action suspension. An admitted provider can keep retrying; actions/hooks
-can finish and an action chain can advance until the next autonomous provider
-frontier or natural completion. A natural root completion can win from running,
-pausing or paused, clear the old Pause request and leave stopped. Do not Resume
-an old Run after it completed. Use project Stop when containment is required.
+Pause works by waiting for the next autonomous provider call. An admitted
+attempt may retry indefinitely. Tools, processes, actions and hooks can
+continue; even a chain of actions can finish. If the root finishes during
+Pause, the runtime can become stopped and clear the request. Don't Resume
+that Run. If you need containment rather than a wait, use Stop.
 
 ## Project Stop and application close
 
-Stop freezes the exact ownership graph, installs closing/intervention rejection,
-interrupts/disposes work and joins processors and runtime-card processes through
-one retained halt. It is not `cancel_card` and writes no Stop-fabricated card/root
-outcome, ToolResult or provider round. Near-terminal result/cancellation may have
-published or be abandoned. Continuation fences prevent post-freeze publication.
-Known enqueue results have a narrow matching-result settlement ordering before
-disposal; that result never certifies complete halt.
+Use `saivage stop` from the verified project or Analyst `stop_project({})`.
+Read the reply before deciding you're finished:
 
-Start can reject before Stop finishes. Stop can fail separately, for example
-if a closing notification fails even though the interrupted Start received
-`RuntimeStoppedInterruption`.
+- `status:'stopped', contained:true` means the project halt completed.
+  It waits for card processes and admitted finite actions and hooks,
+  including cleanup and evidence consumption, not just a leader's exit.
+- `status:'stopped', contained:false` means there was no live halt to
+  complete. It doesn't establish fresh containment or whole-service exit.
+- `closing` means containment is underway. Concurrent Stop joins the same
+  halt. A rejected Start, even `RuntimeStoppedInterruption`, doesn't tell
+  you whether Stop succeeded. A closing notification can fail separately.
+- Missing or rejected reply? Don't infer a halt or repeat the request.
+  For ordinary failures check ownership and runtime. A retained `error`
+  blocks intervention and Run; later Stop rejects with the same cause.
+  Escalate to the deployment owner for separately authorized service restart.
 
-`{status:'stopped',contained:true}` means that halt completed; no live runtime
-returns `contained:false`, not a new containment claim. Failed halt retains error,
-rejects intervention/repeated Stop with the retained cause and requires separately
-authorized service action. Stop waits for admitted finite raw actions/hooks,
-cleanup/evidence and matching consumer, not just leader exit. Scope termination
-cannot prove remote/escaped effects ended. See [unavailable process evidence](./evidence.md#process-state-and-missing-output).
+Stop isn't `cancel_card` or card repair. A result or cancellation near
+completion may or may not have been published. Stop invents no result and
+a card can still say `running` until [later recovery](#startup-and-run-recovery).
+The server, Analyst, external listener and outbound MCP services remain
+available. Further Analyst work can still cost money.
 
-Project Stop leaves the server, Analyst, outbound MCP services and external Analyst
-listener alive. Durable running cards may remain for the next explicit Run's shared
-recovery; Stop does not replay or perform full-chain corrective settlement.
+### Close the application
 
-Application close additionally closes every application admission permanently,
-contains Analyst/direct-external processes and MCP owners, and closes HTTP/listeners/
-subscriptions/lock. Concurrent Stop joins the same runtime halt, not duplicate cleanup.
-The terminal coordinator attempts synchronous closers independently before awaits,
-then bounded reverse component cleanup. A timed-out leaf can continue under its
-disjoint root while later leaves proceed. Fixed `closer_failed`, `cleanup_failed`,
-`cleanup_timeout` reports require inspection; they are not aggregate containment
-proof or process-exit guarantee. Exact bounds remain in the
-[cleanup timing contract](../spec/system-specification.md#exact-cleanup-timing-contract).
-[Publication uncertainty](./state-adoption.md#stop-on-uncertainty) exits before all cleanup.
+For an authorized shutdown, identify the process by project, release and
+launch command. In the [foreground trial](../guides/getting-started.md#end-the-trial),
+press Ctrl+C in **A** and wait for the shell prompt. For a managed installation
+have the deployment owner stop the **exact unit**, not every Node process.
+
+Verify actual exit and check for surviving work and cleanup warnings.
+Close shuts admission permanently and attempts project containment, cleanup
+of Analyst, direct external and MCP processes, listener and subscription
+shutdown and lock release. `closer_failed`, `cleanup_failed` or
+`cleanup_timeout` means escalate the affected component to the deployment
+owner. Timed-out work can continue. Neither local exit nor containment
+proves that [remote or escaped work ended](./evidence.md#process-state-and-missing-output).
+See the [cleanup timing contract](../spec/system-specification.md#exact-cleanup-timing-contract)
+for ordering and limits.
+
+Before offline work, [exclude restarts and positively establish absence of writers](./deployment.md#offline-exclusion-and-complete-backups).
+On publication uncertainty none of these checks or cleanup steps follows.
 
 ## Confirmed server restart
 
@@ -197,11 +228,13 @@ confirmation; its credential is not restart authority. Accepted intent enters Ap
 terminal cleanup, not project Stop. REST acknowledgement is response-finish-based;
 the live server exits with code 75 after cleanup. The delegating CLI prints acknowledgement
 and returns normally. Verify the authorized service manager's replacement and
-health/readiness separately; scheduling, acknowledgement and exit 75 are not boot proof.
+[health and readiness](./deployment.md#verify-startup-without-starting-work)
+separately; scheduling, acknowledgement and exit 75 are not boot proof.
 
 ## Steering and cancellation
 
-Normal notifications can queue while running without Pause. Enqueue success means
+If the team just needs context, leave it running. Normal notifications can
+queue without Pause. Enqueue success means
 admission, not delivery, understanding or model action. Urgent notifications can
 interrupt an eligible exact active owner, settle/join it and enter recipient-first
 recovery; parent direction survives, descendants need later ordinary activation.
@@ -256,36 +289,48 @@ when the runtime is `stopped`. Only startup or a new explicit Run can settle
 that interrupted chain. Each service action or Run needs its own authorization;
 both recovery and fresh activation can fail.
 
-After lifecycle exclusion and required config/canonical admission, server startup
-strictly consumes configured Analyst, then Oversight only if its exact index is
-established (even disabled). A sole strict-valid final unmatched tool call gets
-one permanent uncertainty-only failed mate, preserving identity/policy, without
-new ingress/check/recovery notice/provider/tool work. Absent Oversight stays absent;
-missing Analyst/reference/malformed/multiple/nonfinal-unmatched history blocks.
-CLI init performs no global settlement.
+**What happened to the unanswered call?** The failure result added during
+recovery means “the outcome is unknown.” It doesn't say whether effects
+happened, and adding that result doesn't run the tool again.
 
-The sole Supervisor startup/Run operation selects the complete linked running set,
-rejecting branching/discontinuous topology, and works leaf-to-root: stabilize that
-card's configured sessions, immediately publish its stopped artifact/head, then
-advance to its ancestor. Startup creates no activation owner and publishes usable
-stopped only after success, before MCP/listener/readiness/operator admission.
-Run selects STOPPED for project when it must recover a running chain. Without
-one, the project card's lifecycle selects BACKLOG, CHANGED, BLOCKED or STOPPED.
-For example, a still-blocked project selects BLOCKED even when the runtime is
-`stopped`. Ordinary launch passes the selected entry to the root processor;
-native entry refusal skips processor activation. A recovery notice is not
-resume/redispatch authority. Existing broader startup/init reads of
-stopped sessions/evidence/records remain strict; the suspect set bounds corrective
-writers, not consumption.
+### Global sessions at startup
 
-At actual use, an ordinarily selected card session can receive its sole valid final
-uncertainty mate before fresh activation. Later newly admitted internal Analyst
-submission can do likewise before ingress. Neither proves whether old effects
-occurred or resumes/replays old work. Do not manually append mates. Malformed or
-nonfinal/multiple unmatched history still fails. Repeated HTTP500 proves neither
-repeated execution nor persistent poisoned-session state.
+Once the server holds the lock and has admitted configuration and required
+state, it checks the configured Analyst conversation first. It then checks
+Oversight if its index exists, even when checks are disabled. An absent
+Oversight index stays absent; a missing Analyst index or broken reference
+blocks startup.
 
-Recovery is nontransactional: permitted tail truncations/global mates can precede
+Only a single unanswered call at the end of otherwise valid history can
+receive the permanent failure result. It keeps the call's identity and
+policy. There's no new submission, Oversight check, recovery notice,
+provider request or tool execution. CLI init doesn't do this.
+
+### Running cards at startup or Run
+
+The Supervisor checks that all linked running cards form one continuous
+chain. A fork or gap stops recovery. Starting with the leaf, it settles
+that card's configured sessions and publishes its stopped history and head
+before moving to the parent. Other startup and init reads, including
+stopped sessions, records and evidence, still apply in full.
+
+Successful startup leaves execution stopped, before MCP setup, listeners
+and operator access. It doesn't activate any card. A Run that had to
+recover a chain enters `project` at STOPPED. Otherwise the card selects
+BACKLOG, CHANGED, BLOCKED or STOPPED. So a blocked project still enters
+at BLOCKED even though the runtime was `stopped`. A native entry refusal
+skips activation. A recovery notice doesn't dispatch a child.
+
+### When a session is next used
+
+Just before fresh activation, the selected card session can get that same
+failure result for its sole valid final unanswered call. A newly admitted
+internal Analyst submission can do likewise before recording the new message.
+Neither resumes old work. Never append results manually. Malformed history,
+multiple unanswered calls or one before the end still fail. Repeated HTTP
+500 responses prove neither repeated execution nor permanent session failure.
+
+Recovery is nontransactional: permitted tail truncations and global corrections can precede
 a later topology/read failure. First failure stops that attempt, without rollback
 or processing later ancestors. A genuinely new process may consume a valid committed
 prefix; no lossless/exactly-once guarantee. Later MCP/listener failure does not undo
@@ -294,9 +339,21 @@ requires its own gates. Outcome uncertainty permits no subsequent halt/cleanup.
 
 ## Reopen a failed root, then explicitly Run
 
-This conservative incident procedure is for a diagnosed **strict failed root**
-where ordinary reopen/new Run is explicitly determined appropriate. It is not
-generic startup admission or a reset recipe. Require current matching build,
+Use this only when the incident owner explicitly diagnoses a **strict
+failed-root incident** and determines that reopening and a new Run are
+appropriate. There's no UI flag. If applicability is unclear, stop for that
+owner's direction. For a known ordinary case [return to the decision](#decide-who-can-continue).
+
+The incident owner's authorized deployment/evidence specialist must compare
+the unchanged linked-card projection and audit settled calls byte for byte.
+No general public interface for this audit is established. Bounded UI
+views, events and chat aren't substitutes. If sufficient proof isn't
+available through authorized means, block here. Don't inspect generated
+streams or create a new access path. Don't read or change the root brief.
+
+### Establish the incident baseline
+
+Require current matching build,
 verified live owner/published control authority, **stopped** runtime at entry
 and positive evidence of no running card process. Record exact deployment/cause
 and incident counts outside this reusable procedure.
@@ -315,10 +372,12 @@ settled; Run need not select all participants, and FAILED is not a running-chain
 target. Conservatively require selected global Analyst
 `agent:<analyst-name>:global` settled with no unmatched call for this procedure.
 
+### Check before each submission
+
 Capture the strict active-linked projection without scanning. Before each submission
 re-establish expected failed/changed root, valid participant histories, settled global
 Analyst, unchanged projection, same owner/control authority, freshly stopped
-runtime and no running card process. Do not read/mutate the root brief; no brief
+runtime and no running card process. No brief
 head/content/version assertion is required.
 
 1. Submit exactly one Analyst `reopen_card({cardId:'project'})`, no read/control call,

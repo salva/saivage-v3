@@ -1,28 +1,23 @@
 # Explicit work garbage collection
 
-Use this optional operation to reclaim eligible regular files under
-`.saivage/work/cards/<card-id>/`. Only a live card reached through current
-membership and now `done` or `cancelled` qualifies. `project` is a card too.
-Each card stands on its own: a cancelled child can qualify under a running
-parent. Pausing or stopping execution does not qualify a card. Global work,
-including Webfetch stashes and non-card captures, is never selected. There is
-no wider mode.
+Short of space? Preview how much card work Saivage could remove before you
+decide whether the loss is worth it. If the large files are global Webfetch
+stashes or non-card captures, this command won't help. There's no wider mode.
 
-This is not startup cleanup, canonical-state
-repair, reset or migration. It never removes directories, publication temporaries,
-attic, backups or canonical history. Deletion is irreversible and not transactional;
-code rollback cannot recover files. Consider a separately prepared preserved backup
-before destructive use. [Preview first](#preview-first-delete-separately); a later
-delete needs separate authorization and makes a fresh selection. Preview requires
-no backup. This operation does not replace the stopped/excluded/complete-backup gates for
-[offline operations](./state-adoption.md).
+Only regular files under `.saivage/work/cards/<card-id>/` on a live card
+reached through current membership and now `done` or `cancelled` can qualify.
+`project` counts too. A cancelled child can qualify under a running parent;
+pausing or stopping execution doesn't change eligibility. Even a qualifying
+card can [keep every file](#a-completed-preview-that-selects-nothing).
 
 ## Preview first, delete separately
 
 On [publication, deletion-durability or release uncertainty](./state-adoption.md#stop-on-uncertainty),
-stop before any readback, logging, cleanup, hold or lock release or resume.
-Otherwise verify authority, project root, matching release and the
-[lifecycle lock](./runtime-control.md#five-ownership-outcomes) before either mode.
+stop immediately without follow-up, including readback, logging, cleanup,
+hold or lock release or resume. Otherwise identify the project root and
+matching release. Preview needs no backup, but it can hold up live work.
+Check the [lifecycle lock](./runtime-control.md#five-ownership-outcomes)
+to find out which procedure applies.
 
 - **Verified live owner:** use only its published endpoint and auth mode,
   never a URL token. Running work must park; paused must be fully paused,
@@ -42,14 +37,7 @@ Otherwise verify authority, project root, matching release and the
 - **Other lock outcome or unavailable endpoint:** stop. No takeover or offline
   fallback after delegation failure.
 
-The file's mtime must predate the earliest current compacted genesis across
-the card's configured sessions. No horizon (including an empty or uncompacted
-session) retains the whole area. Current references across the project matter,
-even on excluded cards. Old mtimes on new files, shell-only or historical
-references, broken receipts and missed patterns can expose needed work,
-including Git metadata. Review [dependencies](#record-a-concrete-dependency)
-and [filter details](#selection-risks-and-filters). Preserve irreplaceable files
-separately before considering deletion.
+### Choose the question
 
 From the identified project root, preview with a per-file minimum of
 400000000 logical bytes and no optional cutoff or remaining-byte target:
@@ -67,39 +55,113 @@ saivage gc-work --dry-run --before 2026-10-01T00:00:00Z --min-file-bytes 4000000
 
 ### Decide from the result
 
-Wait for the [terminal result and restoration](#results-cancellation-and-restoration),
-not stderr progress or an idle status. Online the initiating POST needs a valid
-terminal frame and EOF. Offline the result follows successful lock release.
-Cancellation is cooperative, not rollback. Only GC that paused a running project
-can resume that same Run. No elapsed deadline applies.
+Wait for the final JSON. Online, the initiating POST must receive a valid
+terminal frame **and EOF**. Offline, the CLI reports after successful lock
+release. Silence, stderr progress and idle status aren't results. There's
+no elapsed deadline. While waiting, [check online progress separately](#observe-an-online-collection).
+If the response is missing or malformed, stop; don't replay the request.
 
-Require `completed` preview. Compare `would_delete_count`,
-`would_delete_logical_bytes`, `retained` and `accounted_target_shortfall`.
-Excluded files still count toward remaining bytes; even zero shortfall does
-not certify free space. On refusal, interruption, missing result or unclear
-effects stop; do not retry. A preview is neither a saved selection nor proof
-that files are disposable.
+Read `disposition` and `restoration` before the byte counts:
 
-**Delete only with separate irreversible-loss authorization** after reviewing
-the matching preview, re-establishing the applicable online or offline gates
-and accepting that fresh selection can differ. Before authorizing offline deletion,
-recheck [effective inputs](#without-a-server-owner). If differences remain unresolved
-or the comparison is incomplete, do not delete, even after a successful preview.
-This example corresponds only to the combined filters:
+- `refused` with `result:null` gives **no accounting**, not a zero selection.
+  Check the [failure reason](#when-the-collection-stops-early).
+- `interrupted` gives incomplete accounting. Stop here. If this was a
+  delete, known deletions stand even after cancellation.
+- `completed` in `dry_run` mode lets you compare `would_delete_count` and
+  `would_delete_logical_bytes` with the amount you need. Check `retained`
+  for files left out and `accounted_target_shortfall` for excess remaining
+  above the target. Without a target the shortfall is null.
+
+Only `resumed` reports that GC restored the same Run it paused. Don't
+infer a Resume or issue a Run from `not_acquired` or `not_resumed`.
+Check [what happened to execution](#did-work-resume) independently.
+
+### A completed preview that selects nothing
+
+Suppose the second preview runs offline. The only observed file is
+1,200,000,000 bytes on a `done` card, older than the cutoff. It's well
+above the 400,000,000-byte minimum. But one of the card's configured
+sessions hasn't compacted yet. There's no common time boundary for
+deleting old files, so the entire card area stays.
+
+```json
+{
+  "mode": "dry_run",
+  "disposition": "completed",
+  "reason": "completed",
+  "restoration": "not_resumed",
+  "failure": null,
+  "result": {
+    "mode": "dry_run",
+    "observed_count": 1,
+    "observed_logical_bytes": 1200000000,
+    "opaque_entries": 0,
+    "whole_work_size_known": false,
+    "first_global_protection": null,
+    "retained": {
+      "protected": 1,
+      "recent": 0,
+      "stale": 0,
+      "opaque": 0,
+      "target": 0,
+      "below_min_file_bytes": 0
+    },
+    "would_delete_count": 0,
+    "would_delete_logical_bytes": 0,
+    "deleted_count": 0,
+    "deleted_logical_bytes": 0,
+    "expected_accounted_logical_bytes_remaining": 1200000000,
+    "accounted_target_shortfall": 126258176
+  }
+}
+```
+
+Here `first_global_protection:null` means GC established no [whole-work
+mark](#interpret-whole-work-protection). It doesn't mean all files were
+eligible. `protected:1` accounts for the
+file before size is tested. Lowering the minimum won't help. Here we know
+about the session; **the counts alone don't identify the cause**. With
+nothing selected, the excess is 1,200,000,000 − 1,073,741,824 =
+126,258,176 logical bytes. Even zero shortfall wouldn't certify free space.
+
+### Decide whether to delete
+
+If preview can't help, stop there. Otherwise check [why files may be
+missed](#selection-risks-and-filters) and [how to name a dependency](#record-a-concrete-dependency).
+A new file with an old mtime, Git metadata or a file mentioned only in
+history, a script or a broken receipt can be lost. Preserve irreplaceable
+files separately and consider a preserved backup. The collector keeps
+directories, publication temporaries, attic, backups and canonical history,
+not necessarily the files that history points to.
+
+**Deletion is irreversible.** Code rollback can't restore the bytes.
+Get separate authorization for that loss after reviewing a matching preview.
+Re-establish the [live or offline gates](#preview-first-delete-separately).
+Offline, [compare effective inputs again](#without-a-server-owner); if
+incomplete or unresolved, don't delete. Selection starts over, so even
+the same filters can choose different files. This command corresponds
+only to the second preview:
 
 ```bash
 saivage gc-work --delete --before 2026-10-01T00:00:00Z --min-file-bytes 400000000 --target-bytes 1073741824
 ```
 
-Check `deleted_count`, `deleted_logical_bytes`, shortfall and restoration.
-Known partial deletions stand. Never replay a lost response.
+Read the [final response](#decide-from-the-result), this time in `delete`
+mode. Check `deleted_count`, `deleted_logical_bytes`, shortfall and
+restoration. Known partial deletions stand. Never replay a lost response.
 [Return to operator tasks](./index.md#choose-the-safe-next-task).
 
 ## What protects work
 
-Task-justified external command directories are outside `gc-work` coverage. Their
-task owner handles owned cleanup and keeps needed evidence and its location clear
-before disposal; this operation neither inventories nor collects those directories.
+First check the card's **horizon**. Take the earliest current compacted
+genesis time across its distinct configured card-session agents. If there
+are none, or even one session is empty or still has ordinary uncompacted
+genesis, there's no horizon. All that card's work stays. Otherwise the file's
+mtime must be strictly earlier. Missing required indexes are failures,
+not empty sessions.
+
+Next consider references across the whole project. Even a running card
+whose files can't be collected can protect another card's work.
 
 Retention follows current semantic use, not the union of historical references.
 After separately authorized deletion, historical-only attachments on qualifying cards may be
@@ -120,7 +182,8 @@ selections and process owners independently protect their selected scopes,
 including applicable global files and roots. Commissioned
 Git source roots are filters, not blanket work protection: a commissioned `.`
 does not override the `.saivage` source exclusion. No reclamation or historical
-availability is promised.
+availability is promised. External command directories aren't inventoried;
+their task owner handles any separate cleanup.
 
 ### Record a concrete dependency
 
@@ -142,6 +205,8 @@ like `./.saivage/work/cards/card-e/tmp/report.md` names that card using the proj
 root. A supported exact locator, an absolute path or a bounded alias can also
 name a specific card other than the originating one.
 
+#### What does a receipt protect?
+
 For `resolve_workspace_url`, GC considers the call's `url` once as an advisory
 locator only if its spelling passes the resolver's filesystem syntax
 (`project:///`, `work:///`, `system:///`, `tmp:///` or `cardwork:///`).
@@ -160,6 +225,8 @@ If both name different eligible paths, both can receive protection. GC skips
 non-text values and never tries a bad `cardwork_url` as a native path, prose,
 part of a path or a pattern. If alias lookup fails, GC can still protect the
 literal path it can bound, but not an unknown alias target.
+
+#### Literal names versus patterns
 
 A whole canonical `cardwork:///card-n/public/case%3F.ts` names `case?.ts`,
 not its neighbors. In the same directory, `case%2A.ts` names `case*.ts` and
@@ -187,6 +254,8 @@ fixed prefix; it does not substitute a card-local default for an unresolved
 directory. For example, an absolute alias to `cards/card-e/tmp/nested` paired
 with `../*.log` can match logs directly under that card's `tmp`.
 
+#### Why a broader match can protect less
+
 `*` and `?` stay within a segment; a whole `**` segment crosses levels. Matching
 uses inventory names relative to the effective scope. GC starts counting if a
 candidate file matches directly or through an ancestor, is not already marked
@@ -203,6 +272,8 @@ nothing. Zero matches also add nothing. At 1–50 matches a marked concrete
 directory protects its subtree; an independent exact reference is unaffected
 by the matcher cutoff.
 
+#### Search calls versus their results
+
 Tool calls and their results can contribute separately under these advisory
 rules. They do not change project-relative tool execution. A concrete explicit
 in-card `grep.path` can protect a subtree even with a filename filter or empty
@@ -216,6 +287,23 @@ packing or redaction. GC neither reconstructs original bytes nor treats byte
 slices as paths.
 
 ## Selection risks and filters
+
+To explain a retained file, follow the checks in order. Each processed
+file counts once. GC works oldest mtime first, breaking ties by relative
+path. It doesn't select from a partial view of required protections.
+
+1. Whole-work protection counts as `protected`. Otherwise if all files
+   are at or after `--before`, marking can be skipped and all count as `recent`.
+2. In a normal pass, global files are `protected`. Unreached or tombstoned
+   owners count as `opaque`. For a reached card, any status except `done`
+   or `cancelled`, a matching protection, no [horizon](#what-protects-work)
+   or mtime at or after it counts as `protected`.
+3. Files at or after the optional cutoff are `recent`. Files that fail
+   the fresh identity check (including ctime) are `stale`.
+4. Test size (`below_min_file_bytes`) before checking whether the target
+   is already met (`target`). Only the remainder can be selected.
+
+### Checkouts and old paths
 
 Card `run_command` lazily creates `public` and `repos` under
 `.saivage/work/cards/<card-id>/`. `SAIVAGE_CARD_PUBLIC_ROOT` and
@@ -241,6 +329,8 @@ for unseen dependencies. If required work is known to rely solely on an old-name
 glob for protection, block cutover unless a separately authorized normal current
 reference protecting that work is established under the linked adoption procedure.
 
+### Choose age, minimum and target
+
 The [preview examples](#preview-first-delete-separately) are not universal thresholds. Omit `--before`
 to remove the optional cutoff; card status and horizon still apply. Otherwise it must be
 RFC3339 with an explicit zone and regular-file **mtime must be strictly earlier**.
@@ -257,13 +347,10 @@ not a per-file minimum or desired bytes freed. Omit it to select all eligible
 files. Oldest mtime comes first, with relative-path tie-break. Both byte options
 take nonnegative safe integers.
 
-For each reached live card, GC uses the minimum current compacted-genesis timestamp
-across its unique configured card-session agents. An empty agent set, an established
-empty session or ordinary genesis means no horizon and retains the entire card work
-area. Otherwise a file on a `done` or `cancelled` card must predate both its
-horizon and any supplied cutoff and have no other protection. The clock is mtime,
-not access time or ctime; ctime is used for fresh identity checking.
-Preserving an old mtime can make a newly introduced, still-needed file eligible.
+The clock is mtime, not access time or ctime. Preserving an old mtime can
+make a newly introduced, still-needed file eligible.
+
+### Which shell references can be missed?
 
 GC does not infer references from `run_command`'s `command`, `shell.run`'s
 `config.script` (including literal wrappers in node actions and the
@@ -279,6 +366,8 @@ complete slash-bearing paths, supported locators and nested structured reference
 Unlabelled snippets are not classified as shell; their lexical references can still
 protect work. Otherwise eligible card files referenced only by excluded shell
 syntax can be deleted.
+
+### Why preview and deletion can differ
 
 Omitting both effect flags is exactly `--dry-run`. Combining `--dry-run` and
 `--delete` fails before a runtime request. An offline preview can also
@@ -300,10 +389,9 @@ an exact locator instead. If losing a file would be unacceptable, preserve it
 separately before authorizing deletion. A delete can permanently remove needed
 card work missed by inference, discarded at the match cutoff or shown only in
 lossy output. There is no estimated
-error rate or rollback. This collection policy applies to a fresh invocation
-using the changed collector. It requires no conversion or reset on matching
-durable contracts. Source changes do not update an installed release or authorize
-any live operation.
+error rate or rollback. [Return to the deletion decision](#decide-whether-to-delete).
+
+### How the CLI selects the owner
 
 Without `--list-files`, the CLI delegates only through the verified live lifecycle
 lock's published endpoint/auth mode. Listing refuses a verified live owner before
@@ -514,6 +602,11 @@ still protect its own target.
 
 ## Results, cancellation and restoration
 
+For the first decision, [read the preview](#decide-from-the-result).
+The details below distinguish progress from a complete response.
+
+### Read progress without treating it as completion
+
 Progress goes to **stderr**, as concise newline-delimited text. Except in
 [`--list-files` mode](#list-selected-files-offline), final **stdout** is exactly
 one JSON response line after successful settlement (offline: after lock release).
@@ -541,6 +634,8 @@ the last phase can include later settlement/release silence.
 records; `inspected_sessions` counts completed necessary session projections. These
 are not validation certificates. Inventory skips reserved temporary entries without counting them.
 
+### Interpret whole-work protection
+
 Every POST progress snapshot, active GET status and non-null final/partial result
 includes `first_global_protection`: null or exactly `{reason,source}`. The first sufficient
 global protection is retained for this attempt; it is neither the sole cause nor a
@@ -567,6 +662,8 @@ a partial result is not completion, and `result:null` refusals do not fabricate 
 mark even if earlier progress observed one. Attribution changes no retention,
 validation, cancellation or fatal-publication boundary.
 
+### Verify the online response
+
 POST HTTP 200 is one `application/x-ndjson` stream with `Cache-Control: no-store` and
 `X-Content-Type-Options: nosniff`: zero or more
 `{type:'progress', progress: ...}` frames, exactly one last
@@ -582,6 +679,8 @@ its hold release, never holding maintenance open for delivery.
 The terminal response carries `mode`, `disposition` (`completed`,
 `interrupted`, `refused`), `reason`, `restoration`, nullable `failure` and nullable `result`.
 `completed` does not mean every file was eligible or the target was reached.
+
+### When the collection stops early
 
 A missing, malformed or unknown lifecycle status encountered on a reached live
 card stops collection before selection, even on a card with no old files.
@@ -622,22 +721,14 @@ storage capacity, read-only storage or I/O. These labels do not identify the fai
 file or prove a root cause. Do not automatically retry deletion, change permissions,
 bypass protections, modify history or launch another live sweep to obtain details.
 
+### Reconcile the byte counts
+
 * `observed_count` / `observed_logical_bytes` describe the phase-1 accounted
   regular files, not a coherent current snapshot. `opaque_entries` does not count
   descendants or measure excluded bytes; `whole_work_size_known` is always false.
-* `retained` counts accounted candidates by `protected`, `recent`, `stale`,
-  `opaque`, `target` (eligible but not needed), or `below_min_file_bytes`
-  (otherwise eligible but smaller than the minimum). Each processed file counts
-  once. Whole-work protection takes precedence (`protected`). Otherwise, when
-  every file meets or exceeds the cutoff time and marking is skipped, all count
-  as `recent`. In the normal pass, global files count as `protected`, unreached
-  or tombstoned card files as `opaque`. For reached cards, any status other
-  than `done` or `cancelled`, resolver protection, no horizon or mtime at or
-  after the horizon counts as `protected`. GC then checks the optional cutoff
-  (`recent`) and whether the file is unchanged (`stale` if not) before the
-  minimum. It checks the minimum
-  before the target. Whenever a minimum was requested, every non-null result
-  (including a known partial result) includes this count, even if zero. Without
+* `retained` counts files by the [first applicable filter](#selection-risks-and-filters).
+  Whenever a minimum was requested, every non-null result
+  (including a known partial result) includes `below_min_file_bytes`, even if zero. Without
   a minimum, the count is omitted.
 * Preview reports `would_delete_count` / `would_delete_logical_bytes`, with actual
   deleted fields zero. Delete reports `deleted_count` / `deleted_logical_bytes`,
@@ -652,12 +743,16 @@ bypass protections, modify history or launch another live sweep to obtain detail
   physical blocks or free space. Opaque/new/changed files
   leave actual totals unknown; conservative protection may yield no reclamation.
 
+### Did work resume?
+
 On success or known failure/cancellation, only GC may restore the pause it initiated
 on the same Run (`restoration: resumed`). Already-paused stays paused; stopped and
 offline stay stopped (`not_resumed` after exclusion). Any ordinary
 Pause withdraws auto-resume intent; Stop/server close/restart or natural Run
 settlement defeats it. Public Start/Resume cannot release the hold. `not_resumed`
 and `not_acquired` are not instructions to start a new Run: inspect current state.
+
+### Cancellation and lost responses
 
 Requester disconnect or Stop cancels online GC; CLI SIGINT/SIGTERM forwards
 cancellation online and cancels offline collection cooperatively. During offline
@@ -673,5 +768,5 @@ or infer lossless recovery. Follow [uncertainty handling](./state-adoption.md#st
 
 The [operator API reference](../architecture/system-architecture.md#operator-routes)
 and [configuration reference](../reference/configuration.md#explicit-work-gc-inputs)
-describe collection and status. Using this optional command changes no
-durable format and authorizes no automatic collection or live deployment.
+describe collection and status. If the attempt completed, [return to the
+result](#decide-from-the-result) rather than inferring success from a quiet terminal.

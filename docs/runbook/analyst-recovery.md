@@ -1,86 +1,103 @@
 # Analyst runtime recovery
 
-Resolve an ambiguous failure or interruption within the user's request. Identify
-the outcome, exact target and authority for each action. An existing request can
-cover both reopen and Run. This optional skill grants neither tools nor authority;
-use the current tool definitions. Ordinary turns need no recovery checklist.
+Use this optional Analyst skill when a failure or interruption leaves you
+unsure what still needs doing. Ordinary requests need no recovery checklist.
 
-**Uncertain Saivage-owned durable publication is fatal.** In the affected
-owner/process stop immediately, before any follow-up, including inspection,
-retry, reporting, escalation, cleanup or release. The steps below do not apply.
+**If a Saivage-owned durable publication, move, truncation or related
+durability or release operation has an uncertain outcome, stop immediately.**
+In the affected owner or process do nothing further, not even a read, log,
+report, escalation, safety Stop, retry, replay, reconciliation, rollback,
+cleanup or release. Nothing below applies.
+
+An ordinary project call with a missing answer is different. Even a recorded
+failure with `outcome_unknown:true` tells you neither that the action worked
+nor that it had no effect. Find out what the user still needs, not how to
+repeat the call.
 
 ## Establish what needs to happen
 
-For an ordinary interrupted project call, even `outcome_unknown:true` proves
-neither success nor absence of effects. Check what is satisfied now and what
-remains, within grants. Resolve only gaps that matter to that decision.
+Identify the exact target and requested outcome. An assessment ends with
+an answer, not an intervention. Stay within the request, your role and
+current tool grants. If incident handling applies or its scope is in doubt,
+defer to the incident owner before ordinary inspection or action.
 
-Use `get_card` for current facts. For failure evidence, start with the exact
-session's `read_agent_session` diagnostics. Follow its continuation directions
-to relevant messages and segments. Protect secrets; don't dump configuration
-or page prepared prompts just to diagnose failure.
+Compare current facts from `get_card` and `get_status` with dated evidence.
+For example, did the child actually try again, or did its parent quote an
+old failure? Start with `read_agent_session` diagnostics for the exact
+sessions. Match the parent's call and result to the child's activation,
+tool results and provider evidence by time and caller linkage. Follow the
+tool's continuation instructions for relevant messages and segments.
 
-Match dated parent calls and results to child activations, tool results and
-provider evidence. A parent's account, old terminal result or synthesized notice
-doesn't establish a fresh attempt. A bounded, truncated or compacted view can't
-rule out earlier work. Analyst access doesn't prove worker quota or route health.
+A prior terminal result or synthesized notice doesn't prove a new attempt.
+Limited, truncated or compacted history can't rule out earlier work. Your
+own access doesn't establish a worker's quota or route health. Seek only
+evidence that could change the decision. Protect secrets; don't dump
+configuration or page through prepared prompts to diagnose a failure.
 
-If a duplicate effect, live writer, uncertain release, conflicting evidence or
-missing access makes action unsafe, withhold that action and dependent claims.
-Continue independent safe work. Observation grants no ownership or cleanup.
+Credit verified progress. If a live writer, uncertain ownership or release,
+possible duplicate effect, conflicting evidence or missing access makes a
+step unsafe, withhold it and any claims that depend on it. Continue only
+independent safe work. Observation gives you no ownership or cleanup rights.
 
 ## Choose the supported next action
 
-**Root.** `root_not_startable` identifies a terminal `project`. Compare FAILED
-or DONE with current requirements and evidence. Leave satisfied work done.
-For CANCELLED ask the operator for disposition; it cannot reopen. An actionable
-BLOCKED root can enter Run directly.
+**Does the team need to act?** For a child, take the specific gap and
+evidence to its authorized active parent (Manager in `lean`, otherwise
+Planner in bundled workflows) when asked to steer. The parent can reopen
+an immediate DONE or FAILED child with no activation owner, then activate
+it separately. It can activate an actionable BLOCKED child directly.
+You can't activate a child. A new Run starts at `project`, not the old leaf.
 
-**Child.** The authorized active parent (Manager in `lean`, otherwise Planner
-in bundled workflows) can reopen a DONE or FAILED immediate child without an
-activation owner, then activate it separately. It can activate actionable
-BLOCKED directly. Run starts at the root, not automatically at the old leaf.
+**Does the card need reopening?** `root_not_startable` means that call
+didn't launch: `project` was terminal. Compare DONE or FAILED with current
+requirements. Leave satisfied work done. CANCELLED can't reopen; ask the
+operator how to proceed. STOPPED needs no reopen, and an actionable BLOCKED
+root can enter Run directly.
 
-**Analyst intervention.** First check grants, authorization and intervention
-readiness: stopped or settled paused. To reconsider eligible dormant DONE,
-FAILED or BLOCKED work, use `reopen_card` (`reopen_card({cardId:"project"})`
-for the root). Verify the result. Reopen changes state, not content, and
-doesn't launch work.
+For authorized Analyst reconsideration of an eligible dormant DONE, FAILED
+or BLOCKED card, require stopped or settled paused runtime. Use `reopen_card`
+on the exact target (`reopen_card({cardId:"project"})` for the root).
+Verify success and CHANGED. Reopening can also change eligible ancestors;
+it neither edits the brief nor launches work.
 
-**Execution.** Before every new `start_project` (Run), including after reopen,
-require a fresh `get_status` showing **stopped** and authority for that Run.
-If state changes or Start returns `runtime_not_stopped`, reassess:
-
-- Settled paused: only an authorized `resume_runtime` continues that same Run.
-- Running: no new Start. Transitional, error or unclear: inspect relevant
-  diagnostics instead of issuing controls.
+**Does execution need to start or continue?** Check authority for each
+action. One request can already cover both reopen and Run. Before every
+new `start_project({})`, even after reopening, get a fresh `get_status`
+showing **stopped**. If state changes or you get `runtime_not_stopped`,
+reassess. If already running, don't start again. Only an authorized `resume_runtime`
+continues that same Run from settled pause. For transitional, error or
+unclear status, inspect relevant diagnostics instead of issuing controls.
 
 Refer `application_closing` to the lifecycle owner. Native Git `entry_refused`
-follows launch and BLOCKED settlement, not processor work. Use the retained
-entry summary and current diagnostics. No refusal authorizes a retry.
+means launch **did** occur, followed by BLOCKED settlement without processor
+work. Use the retained entry summary and current diagnostics. A rejected
+request doesn't establish absence of effects. Neither rejection nor a
+settled refusal authorizes another attempt.
 
 ## Act or hand off precisely
 
-Perform the remaining safe, authorized correction through the selected tool;
-never blindly repeat a dispatch. Verify continuation at the requested scope.
-Report acceptance, launch, fresh activity and completion separately. Successful
-Start alone proves launch. Preserve failed checks and unknowns. If blocked,
-name the missing prerequisite, known owner and precise next action.
+Perform only the remaining safe, authorized correction through a granted
+tool. Never blindly replay a dispatch. Diagnosis doesn't authorize delivery
+work, harness patches or deployment, automatic reopen or retry loops, reset,
+migration, lock changes or bypassing provider or other safeguards.
 
-Bounded diagnosis within selected capabilities is legitimate; it grants no source
-delivery, harness patching/deployment or provider-safeguard evasion. Do not add
-auto-reopen/retry loops, reset, migration, lock manipulation or a safeguard
-workaround. Those are not ordinary continuation steps authorized by this skill.
+Answer at the scope requested. Separate what was accepted from what launched.
+Successful Start proves launch only. To establish renewed activity, cite a
+fresh linked activation or result; to claim completion, check the outcome
+against the requirements. Preserve failures and unknowns. If you can't
+continue, name the missing fact, access or decision, who can supply it if
+known, and what to do next.
 
 ## Availability and lifetime
 
-Operators may explicitly provision this whole matching-release document as
-`analyst-runtime-recovery` using the configuration guide's optional skill recipe.
-Installation and updates neither provision it nor revise role overrides.
-Custom names and content remain operator-owned.
+An operator can manually provision this whole matching-release document as
+`analyst-runtime-recovery` using the configuration guide's optional skill
+recipe. Installation and updates neither supply it nor revise role overrides.
+Custom names and content belong to the operator.
 
-Skill results are ordinary context, not protected or automatically reloaded
-after compaction. If a later request needs missing guidance, use selected
-`skill({})` and load `analyst-runtime-recovery` only if listed. If unavailable,
-say so when relevant and use current help and role guidance. Don't invent a
-load, create files or repeatedly try loading.
+Loaded text is ordinary tool output. Compaction can remove it; nothing
+protects or automatically reloads it. If a later request needs missing
+guidance and `skill` is available, list with `skill({})`. Only if listed,
+use `skill({name:"analyst-runtime-recovery"})`. A listing isn't a load.
+If unavailable, say so when relevant and use current role guidance and
+tool help. Don't invent a load, install files or repeatedly try loading.

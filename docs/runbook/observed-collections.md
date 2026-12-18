@@ -1,23 +1,19 @@
 # Observed source collections: prepare and adopt
 
-Optional observed collections use deployment-owned native XERJ for initial
-indexing and Linux inotify maintenance. Original files/read/grep/glob remain
-authoritative. Small or structured files may have **lexical-only** coverage;
-observations can be incomplete or stale. Source delivery does not install or
-start anything in an existing instance. Live adoption requires separate authority.
+Can the team find a guide after you edit it? A search hit tells you
+where to look. Open the original to find out what it says now. If the
+watcher is already installed, [test it against a known source](#verify-the-engine-and-original)
+or [diagnose a miss](#when-the-original-and-search-disagree).
 
-1. [Qualify the build](#select-and-qualify-a-native-build) with [offline model assets](#offline-model-assets).
-2. [Prepare offline](#define-and-prepare) for exact approved roots.
-3. Only with separate permission, [install and start](#authorized-installation-and-automatic-start).
-   Watchers start automatically. [Verify the engine and original](#verify-the-engine-and-original)
-   before trusting hits.
-4. For a change, check [independent lifetimes](#lifetimes-resources-and-limits)
-   and [replacement gates](#replacement-and-reversion). For other needs,
-   [return to operator tasks](./index.md#choose-the-safe-next-task).
+For a new installation, first qualify the native XERJ build away from the
+project. Then [prepare a bundle offline](#define-and-prepare). That produces
+files, not a running index. [Installing and starting the target](#authorized-installation-and-automatic-start)
+is a separate decision: it starts watchers that can read the approved
+trees even while Saivage is stopped.
 
 ## Select and qualify a native build
 
-Before adoption, select an unmodified public-source build and qualify it with the
+Choose a build you can reproduce. Qualify unmodified public source with the
 matching compiled Saivage in a separate, disposable environment. Prefer the
 latest public release at selection where feasible. Resolve the tag to a fixed
 commit and record the source, toolchain, target, features and actual build
@@ -25,7 +21,9 @@ output. A moving `latest`, a version string or a successful offline prepare is
 not qualification. Keep the selected executable unchanged in use: Saivage
 records provenance but does not detect executable byte changes.
 
-Verify the [pinned model files](#offline-model-assets), served identity,
+Use private disposable inputs and logs. Native startup logs can contain
+bootstrap credentials. Verify the actual network boundary; offline model
+settings don't prove absence of egress. Check the [pinned model files](#offline-model-assets), served identity,
 listener ownership, readiness, authentication, initial indexing and watched
 edits against originals. Unresolved ownership, timeout or incomplete evidence
 blocks qualification. See the [dated build](#dated-build-and-fixture),
@@ -34,6 +32,8 @@ blocks qualification. See the [dated build](#dated-build-and-fixture),
 
 ## Define and prepare
 
+Choose only directories approved for private indexing. Don't count on
+ignore rules to protect sensitive files: nested rules can override them.
 With offline preparation authorized, verify the exact project, approved roots,
 [qualified build](#select-and-qualify-a-native-build) and [model files](#offline-model-assets).
 On [publication uncertainty](./state-adoption.md#stop-on-uncertainty) stop before
@@ -69,6 +69,9 @@ saivage observed-collections prepare \
   --port 19880 --rest-port 19881 --grpc-port 19882
 ```
 
+### Check what prepare produced
+
+Look in the selected output for the private bundle, not search hits.
 An omitted provenance field is recorded as `null`. Prepare resolves the absolute
 executable path to the exact canonical path, checks for an executable regular
 file, and does not read or run the binary.
@@ -85,14 +88,16 @@ creation uses ordinary umask.
 
 ## Authorized installation and automatic start
 
-Successful prepare is not external functional qualification or permission to
-install. Proceed only with separate authorization, a separately qualified
-build, matching Saivage and the complete prepared bundle. For a different native
+Before installing, match the authorized target, approved source roots,
+qualified build, Saivage release and complete prepared bundle. Keep native
+logs and storage private. For a different native
 build, **prepare a new bundle and use a fresh native data base** unused by old
 engine or watch state, even when the executable path, release and source are
 unchanged. Changing only `--output` does not rotate engine/watch storage under
 the supplied base. Do not replace the executable in place as a substitute for
-adoption.
+adoption. For an existing installation, [exclude the old units first](#replacement-and-reversion).
+
+### Bind the private key
 
 1. Install the private descriptor at
    `.saivage/config/observed-collections-native.json`. Do not expose it through
@@ -111,17 +116,19 @@ adoption.
    existing-admin-key input, not a second credential family. Do not allow missing
    input to select native automatic credential generation. Preparation creates
    neither the link nor the key.
-4. Before enabling or starting the target, establish deployment-owned exclusion
+### Start the engine and watchers
+
+1. Before enabling or starting the target, establish deployment-owned exclusion
    of unintended listeners on all three exact selected loopback ports (ES, REST
    and gRPC). If exclusion cannot be established, do not start the target.
-5. Install the generated services/target and reload systemd under operational
+2. Install the generated services/target and reload systemd under operational
    authority. Enable/start the target named in `ADOPT.txt`: it starts the private
    engine and all root watchers automatically. At startup the watchers read the
    fixed key into private `XERJ_API_KEY`; it never appears in argv. Keep
    scripts/flags intact. The qualification fixture checks listener ownership and
    readiness before launching watchers; the generated units do not enforce that
    gate.
-6. Before any manual probe, positively verify ownership by the
+3. Before any manual probe, positively verify ownership by the
    selected engine and loopback binding of all three actual listeners. This
    check does not gate the already-started watchers. Check readiness separately;
    a socket alone does not establish it. Stop if uncertain. Verify that each interface
@@ -130,52 +137,76 @@ adoption.
    catalog root/prefix/dataset associations; query a selected destination and
    read the original source to assess attribution. Empty catalog means
    initializing/unknown, not proven completely empty indexing.
-7. After installing the matching inputs, start or restart the matching Saivage
+4. After installing the matching inputs, start or restart the matching Saivage
    only under separate authorization. Saivage reads the private descriptor and
    key when it composes the query owner; replacing the files does not update a
    running client.
 
 ### Verify the engine and original
 
-Require [listener ownership, readiness, authentication and actual model identity](#authorized-installation-and-automatic-start)
-first. Compare the selected source with the original, then verify that a known
-authorized watched change leads to the updated original. If attribution or
-freshness cannot be established, rely on ordinary source reads, not the index.
+Require [listener ownership, readiness, authentication and actual model identity](#start-the-engine-and-watchers)
+first. Pick a known passage in an approved file. For example, suppose a
+guide describes cancelling just one request.
 
-With the shipped Analyst/Planner/Executor/Reviewer grants (or explicit custom
-grants), call `list_observed_collections({})`, then for example
-`query_observed_collections({collections:["guides","skills"],query:"cancel only the current request",intent:"conceptual",limit:10})`.
-Use ordinary `read` on an admitted returned path. Conceptual intent can produce
-lexical-only references when no semantic fields exist; inspect channel/coverage
-facts rather than assuming embeddings. Node ceilings and external Analyst
-allowlists can still deny a configured role tool. Oversight gains no grant.
+1. Use `list_observed_collections({})`. Look for the actual collection
+   `name`, not its description or an inferred dataset prefix. A listing
+   reports metadata, not successful searches.
+2. Use the names you found. For the sample definitions one query is
+   `query_observed_collections({collections:["guides","skills"],query:"cancel only the current request",intent:"conceptual",limit:10})`.
+3. Follow an admitted path with ordinary `read`. Compare the original with
+   the excerpt and attribution. A conceptual search can still return only
+   lexical evidence, especially for small or structured files.
+4. With separate authority for a known edit in the watched tree, check
+   that a query finds the change and leads back to the updated original.
+   That tests ongoing observation, not just initial indexing.
 
-Use the returned collection `name` in queries. A listed `purpose` may be only
-a prefix, which can set `coverage.output_truncated` even though listing returns
-no hits. Check each collection's `limitations` and `coverage.limitations`
-separately from truncation: an untruncated result can still have unknown coverage.
+Use the shipped Analyst, Planner, Executor or Reviewer grants where
+available, or explicit custom grants. Node ceilings and external Analyst
+allowlists can still deny the operation. Oversight has no such grant.
+If attribution or freshness is uncertain, use the originals with ordinary
+`read`, `grep` or `glob` instead.
 
-`limit:10` caps visible hits, not search work. Short or empty pages leave room
-to search later destinations. Those extra requests can take more time, including
-neural processing. If the shared 15-second deadline expires, the query fails
-rather than returning earlier hits.
+## When the original and search disagree
 
-Check `coverage.candidate_limit_reached` even with few or no hits. One full
-field response can set it, as can too little budget to search every neural
-field or a later channel. Duplicates and filtered rows count toward the 1,600
-candidate budget, and a failed search uses its full allocation. Raising the
-hit limit does not restore skipped searches.
+**The query failed.** Check access, readiness and the destinations that
+were actually discovered. Suppose `guides` is `unavailable` and `skills`
+is `initializing`. If only `guides` has a destination and its mapping
+can't be read or lacks supported fields, the query fails. Including
+`skills` doesn't turn failure into a successful empty search.
 
-For example, the list may show `guides` as `unavailable` and `skills` as
-`initializing`. If discovery finds only a `guides` destination and its mapping
-cannot be read or has no supported fields, the two-collection query fails.
-`skills` has no destination to search, so including it cannot turn that failure
-into an empty result. The list reports metadata, not search outcomes.
+**The query succeeded with no hits.** With no destinations, both collections
+can be `initializing` with `unknown` coverage. With destinations, a search
+can succeed but find no admitted matches. Check `coverage.failed_channels`:
+even a zero-hit lexical search counts as success if neural search fails.
+In the [dated Python example](#what-passed-on-the-selected-inputs), a
+`keyword` field matched the whole value. Marker searches missed a row
+that a full-value control retrieved. A miss doesn't establish absence.
 
-If discovery succeeds but finds no destinations for either collection, both
-remain `initializing` with `unknown` coverage. Empty hits can also mean a search
-succeeded but yielded no admitted matches. Check `coverage.failed_channels`:
-a lexical search with zero hits still counts as a success if neural search fails.
+**Only some results came back.** Compare each collection's `limitations`
+with `coverage.limitations`, `coverage.failed_channels` and
+`coverage.candidate_limit_reached`. `metadata_unavailable` can leave
+coverage unknown despite useful hits. Postfilter removals can reduce the
+count without truncating output. Conversely a clipped `purpose` alone can
+set `coverage.output_truncated` even in a listing.
+
+**The result predates the edit.** A live watcher can fail a pass and wait
+for another event. Check the actual root, dataset and watcher privately.
+Don't force restarts on a timer or on ambiguous HTTP outcomes. Use the
+updated original until [the watched-change check](#verify-the-engine-and-original)
+succeeds.
+
+### Search budgets
+
+`limit:10` caps visible hits, not search work. Short or empty pages leave
+room to search later destinations. If the shared 15-second deadline expires,
+the query fails rather than returning earlier hits.
+
+A full field response or too little budget for another neural field or
+channel can set `coverage.candidate_limit_reached`. Duplicates and filtered
+rows count toward 1,600 candidates. Failed searches spend their entire
+allocation. Raising the hit limit doesn't recover skipped searches.
+
+### Which excerpts can appear?
 
 Supported excerpt carriers are native `impl`, `body` and `text`, in that precedence
 order. Short-line notes/checklists may be native `text` windows rather than prose
@@ -196,6 +227,8 @@ describes its cap. Postfilter loss can leave fewer hits without output
 truncation. Use the admitted path to inspect the original; the excerpt is not
 proof of exact source bytes.
 
+### How watchers track changes
+
 No manual indexes/mappings, copy pipelines/templates, dry-run/walk-only or
 future-index monitor. Watchers use `--watch --no-graph --no-default-ignores
 --code-analyzer code`, no symlink following or excluded-tree deep counting.
@@ -211,12 +244,8 @@ for native catch-up. Actual failures use `Restart=on-failure`, a 5-second delay 
 per 120 seconds. Review CPU/memory/task limits with unit drop-ins and size disk/inotify
 limits for approved roots. Native preparation can be O(N), not O(changed bytes).
 
-An alive failed pass may wait for another event and stay stale. Do not force
-restart on timers or ambiguous HTTP outcomes. Incomplete walks/incompatible-file
-skip/drop may remove derived observations, not originals. Search misses do not
-prove source absence. Native startup logs may contain bootstrap credentials:
-keep them private, never forward raw logs/payloads. Offline model settings alone
-do not prove zero egress; qualify the actual deployment network boundary.
+An incomplete walk or skipped incompatible file can remove a derived
+observation without changing the source. Keep raw logs and payloads private.
 
 ## Replacement and reversion
 
@@ -238,8 +267,8 @@ of Saivage, descriptor, bundle and credential binding. Switching native builds
 still requires a new bundle and fresh data base, not reuse of the previous index
 or watch state. There is no automated cutover, rollback, cleanup, scan or
 migration. Saivage generated-state reset preserves definitions, descriptor and
-key and does not own external native indexes. This page authorizes no live
-service action.
+key and does not own external native indexes. After replacement, [verify
+the new observation against its source](#verify-the-engine-and-original).
 
 ## Dated build and fixture
 
@@ -310,6 +339,10 @@ python3 tests/retrieval/native/qualify.py \
 ```
 
 ### What passed on the selected inputs
+
+The fixture distinguished a running engine from a working search. In
+particular, Python body-marker searches missed on both live and restarted
+views. Don't treat the other successes as proof of general recall.
 
 The initial run stopped at restart: the owned ES listener returned 503 on the
 first missing-auth probe, before a key was sent to the restarted listener. The

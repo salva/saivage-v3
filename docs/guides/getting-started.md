@@ -1,27 +1,34 @@
 # Your first project
 
-Ask Saivage for two files. `greet.mjs` should print `Hello, world!` by
-default and `Hello, Ada!` when you pass it `Ada`. `greet.test.mjs` should
-check both. You'll read the saved assignment before starting work, then
-judge the result from the files and a test run.
+Can the team write a greeting and prove it works? You'll ask for two files:
+`greet.mjs` to print `Hello, world!` by default or `Hello, Ada!` when you
+pass `Ada`, and `greet.test.mjs` to test both cases. Before the team starts,
+you'll check what it agreed to deliver. At the end you'll open the files
+and see whether a passing test really covers both greetings.
 
 ## Before you begin
 
-Use one fresh, externally isolated Ubuntu 24.04 LXC container for this
-disposable, non-sensitive project. Saivage provides no isolation. Agents
-can run commands even as root and reach what the container can reach.
+Agents can run commands even as root and reach what the guest can reach.
+That's why this is a throwaway project with no sensitive data, in one fresh
+Ubuntu 24.04 LXC container that you isolate externally. Saivage doesn't
+provide that isolation.
 
-Inside it, open a trusted desktop browser and two Bash terminals as `ubuntu`.
-**A** builds and runs Saivage; **B** checks and stops it. Have Node 24, npm
-10 or 11 with native optional dependencies supported, an editor, curl, `cmp` and
-free loopback port 8080. Saivage includes no provider: you'll need a private
-API key and a trusted [Responses model](../reference/configuration.md#public-responses-requests)
-with native tools, image input and known limits.
+You'll need:
+
+- **For the build:** Node 24 and npm 10 or 11 with native optional dependencies enabled.
+- **For the team:** a private API key and access to a trusted Responses model
+  with native tools, image input and known limits. No provider is included.
+  [Step 3](#provider-routes-and-summary) explains how to check the fit.
+
+On **that guest's desktop**, open a trusted browser and two Bash terminals
+as `ubuntu`. Terminal **A** will build Saivage and stay open running the
+server in the foreground. That leaves **B** free for checks and project Stop.
 
 ## 1. Build Saivage
 
-**A:** Start with the source in `/home/ubuntu/saivage-v3`, a writable
-`/home/ubuntu` and no `/home/ubuntu/greeting` yet. Build in the source checkout:
+**A:** You'll create the project beside the source checkout, so make sure
+`/home/ubuntu` is writable and `/home/ubuntu/greeting` doesn't exist.
+With the source in `/home/ubuntu/saivage-v3`, build it there:
 
 ```bash
 cd /home/ubuntu/saivage-v3 &&
@@ -139,7 +146,8 @@ Save the file with the three section names flush left.
 
 ## 4. Start and check readiness
 
-**A:** This trial deliberately turns operator authentication **off** inside
+**A:** Make sure loopback port 8080 is free in the guest.
+This trial deliberately turns operator authentication **off** inside
 the isolated container. Loopback alone isn't isolation. Exclude untrusted
 users, pages and browser origins and use a clean browser profile without
 stale credentials. For other installations use the
@@ -171,7 +179,7 @@ Leave A occupied. If the address differs or startup fails, stop here and
 use [startup diagnosis](../runbook/diagnosis.md#startup-does-not-reach-readiness).
 Don't try another listener or widen access.
 
-**B:** Check both endpoints:
+**B:** Use `curl` to check both endpoints:
 
 ```bash
 curl -fsS http://127.0.0.1:8080/health &&
@@ -294,12 +302,13 @@ If the files meet the constraints, both exits and complete outputs are
 demonstrated and findings resolved, the evidence supports accepting the
 brief as met. A wrong line or missing test contradicts it. A missing or
 stale result leaves the current behavior unproven, even with root DONE.
+If the test skipped Ada, [follow that gap back to the team](operating.md#start-with-the-work-and-outcome).
 
 ### Check independently
 
 In **B**, only if you've inspected and trust the code, verified the target
 and established that the files are no longer changing, you can compare
-the output byte for byte before running the tests:
+the output byte for byte with `cmp` before running the tests:
 
 ```bash
 (
@@ -342,7 +351,7 @@ the server. The Analyst can still incur charges.
 
 **A:** Press Ctrl+C to request application close. Verify the foreground
 server actually exits and the shell prompt returns. Check for cleanup
-warnings and surviving work; if in doubt follow
+warnings and surviving work. If close fails, or for a managed service, follow
 [project Stop and application close](../runbook/runtime-control.md#project-stop-and-application-close).
 
 For an existing installation, use the [runbook](../runbook/index.md)

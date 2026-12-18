@@ -1,27 +1,29 @@
 # Diagnose without inventing outcomes
 
-**Unknown Saivage publication, move or truncation? [Stop immediately](#publication-uncertainty).**
-No follow-up reads, effects, logging, inspection, retry, rollback, reconciliation,
-cleanup or release. Otherwise identify the project, release and observation time.
+If Saivage can't tell whether it published, moved or truncated data, or
+durability or release is uncertain, [stop immediately](#publication-uncertainty).
+No follow-up, even to diagnose or shut down.
 
-- **Not ready:** start with process stderr or journal, command and
-  [startup stage](#startup-does-not-reach-readiness). Stay stopped on strict
-  failure; compare [state contracts](./state-adoption.md#choose-the-operation).
-- **UI loads but access fails:** check [auth mode, status and assets](#unauthorized-ui-or-api),
-  not reset. For a stale MCP catalog check [binding and owner](./mcp.md#stop-replace-restart-or-refresh).
-- **Waiting or pausing:** check [session phase and availability](#provider-unavailable-or-overloaded),
-  [request deadlines](#request-deadlines-and-credential-refresh) or
-  [Oversight eligibility](#oversight-is-unavailable-or-a-check-failed). Do not resubmit.
-- **Request refused:** compare [capacity](#capacity-and-accounting),
-  [summary outcomes](#refusal-and-summary-outcomes) and [network events](#network-exchange-observations).
-  Never edit history. Check [private capture limits](#private-failed-request-captures)
-  and [commissioning limits](#provider-commissioning-limits) before collecting anything.
-- **Missing output:** inspect the [exact stream or occurrence](./evidence.md);
-  absence does not prove completion. [Other operator tasks](./index.md#choose-the-safe-next-task).
+Otherwise note the project, release and time. What can you see?
+
+- No ready server: [find the startup stage](#startup-does-not-reach-readiness).
+  UI but no data: [check browser access](#unauthorized-ui-or-api).
+- **Waiting for provider** or a Pause that won't finish: [decide whether
+  to keep paying for retries](#provider-unavailable-or-overloaded).
+- A refused request or a forgotten decision: [check which context failed](#compaction-and-context-capacity).
+  A missing scheduled check: [look at Oversight](#oversight-is-unavailable-or-a-check-failed).
+- Missing command output: [check the process](./evidence.md#process-state-and-missing-output).
+  Old tool list: [check the binding](./mcp.md#stop-replace-restart-or-refresh).
+  Interrupted, FAILED or BLOCKED work: [decide who can continue](./runtime-control.md#decide-who-can-continue).
 
 ## Startup does not reach readiness
 
-Exclude [publication uncertainty](#publication-uncertainty) before any reads.
+Use the exact foreground error or private service journal. Don't start
+again to reproduce it. The lock is acquired early, before full environment
+validation. Normal failure cleanup can release it; containment failure can
+leave it behind. Neither proves which project writes completed.
+
+### Did the right service start?
 
 1. Identify exact release/project/config/service command and actual environment
    selection; do not print provider credentials/config or whole environment.
@@ -31,7 +33,10 @@ Exclude [publication uncertainty](#publication-uncertainty) before any reads.
    unavailable; malformed/indeterminate is fail-closed, not absence. An existing
    lock is never automatically removed. Follow separately authorized
    [abandoned-lock handling](./runtime-control.md#abandoned-locks).
-3. Locate the failure in the [ordered startup chain](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
+
+### Which stage failed?
+
+1. Locate the failure in the [ordered startup chain](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
    If the `Configuration validation failed:` message reports a missing agent
    model route, [check the selected configuration's agent route bindings](../reference/configuration.md#check-a-missing-agent-model-route).
    Structural config/tool/route compilation precedes optional initial publication;
@@ -42,18 +47,18 @@ Exclude [publication uncertainty](#publication-uncertainty) before any reads.
    with an empty operational list; Analyst does not. Correct intended inputs through
    [stopped reconciliation](./state-adoption.md#selected-configuration-and-prompts).
    Remote credentials/network are tested at actual invocation, not by binding.
-4. For generated-state rejection, distinguish current damage, missing required index,
+2. For generated-state rejection, distinguish current damage, missing required index,
    unsupported contract and partial initial publication. No replacement empty
    Analyst/card history, head promotion, prefix salvage or degraded UI. Valid empty
    index is legitimate; absent lazy Oversight differs from broken selected references.
    [State adoption](./state-adoption.md) is the only applicable operation map.
-5. Account for known startup effects: exclusion already publishes a lock;
+3. Account for known startup effects: exclusion already publishes a lock;
    authorized Start `--create-runtime` can publish initial state before binding;
    init can materialize prompts/YAML/identity;
-   ordinary consuming reads can truncate validated torn tails; bounded global mates
+   ordinary consuming reads can truncate validated torn tails; global session corrections
    and leaf-to-root card correction can precede a later failure. Listener failure
    does not roll them back. Repeated speculative starts are not diagnosis.
-6. Distinguish [two MCP failure stages](./mcp.md#saivage-tools-to-configured-mcp-servers).
+4. Distinguish [two MCP failure stages](./mcp.md#saivage-tools-to-configured-mcp-servers).
    Native Git ON rejects enabled YAML peers at compilation, even without
    autostart. After global settlement and runtime startup, reconciliation
    also checks retained dynamic definitions. These never autostart but can
@@ -68,6 +73,8 @@ evidence/records/shared log retain their consumption scope, including stopped ca
 Healthy readiness cannot certify unconsumed history, established empty publication
 parents, identity adoption or productive execution. Doctor's `issues_found` is a
 bounded ordinary cards-read diagnostic, not repair or global certification.
+
+After an authorized correction and launch, [verify the new server](./deployment.md#verify-startup-without-starting-work).
 
 ### Locate a reasoning effort failure
 
@@ -93,7 +100,9 @@ public `/health`, `/health/ready` or `/docs/`, check the actual namespace, bind 
 [confined access path](./deployment.md#browser-access-across-namespaces), not tokens.
 Public assets loading does not prove protected API access.
 
-For a 401, verify the published server auth mode and that the browser is loading
+### The operator API returns 401
+
+This isn't a model request. Verify the published server auth mode and that the browser is loading
 trusted assets that match the server release. Check the exact origin (scheme,
 host and port); a different hostname or forwarded port has separate storage.
 In bearer mode, follow [private browser credential setup](./deployment.md#browser-credential-setup)
@@ -118,6 +127,8 @@ exposed a credential, recall older assets, or revoke credentials. If exposure
 is independently established, credential and asset remediation require separate
 authorization.
 
+### The page loads but updates stop
+
 If REST succeeds but observation disconnects, inspect the separate HTTP ticket and
 WebSocket connection, not a second login: sockets are observation-only and old chat
 frames close with code 1008. Auth rejection precedes request validation. Strict response-schema
@@ -127,33 +138,59 @@ these failures calls for state reset or proves project work stopped.
 
 ## Provider unavailable or overloaded
 
-Open the affected card or global conversation in Cockpit, or select the exact
-session in **System > Agent sessions** and open **Conversation**.
-**Waiting for provider** means the named source session was observed sleeping
-before rechecking eligibility. It distinguishes an ordinary
-request from compacting history and shows the scheduler's reason (retry delay,
-overload, other outage, rate limit, or no eligible provider) and scheduled reevaluation time.
-That time is a planned check, not a send time or an estimate of recovery. Do not
-resubmit while the existing invocation is in backoff.
+Open **System → Agent sessions → Conversation** for the exact participant.
+**Waiting for provider** means the request was waiting to check eligibility
+again. **Scheduled reevaluation** isn't a send time or recovery estimate.
+**Last-known provider wait** is older evidence: even if that time has
+passed or the socket reconnected, current status is unknown.
 
-**Pending outage** shows the local outage due first, not totals across the route.
-The count starts at one failed model attempt. Elapsed seconds are measured from
-that candidate's first consecutive outage failure when the sleep was selected.
-The latest failure can change without resetting the count. **Outage eligibility
-check** is that candidate's due time; **Scheduled reevaluation** can be earlier
-for a different candidate or a finite deadline.
+**Don't send it again.** Outage retries can continue indefinitely, incur
+new charges and grow the evidence file on disk. Check whether this is a
+card session or a global one (Analyst or Oversight), and whether it's
+waiting for an ordinary reply or a summary of older messages.
 
-**Last-known provider wait** means current status is unavailable. A time that has
-already passed does not clear the observation, and reconnecting does not confirm
-that the wait ended. A fresh observation with no wait clears the indicator but says
-nothing about whether a request was sent, succeeded or failed.
-A brief wait can end before the browser displays it, so a missing indicator does
-not mean the invocation never backed off.
+If you can keep waiting, monitor spending, space and the session's actual
+results. A fresh view without a wait proves neither success nor failure.
+Short waits can go unseen. Avoid rapid polling: startup, init and each
+latest-exchange read validate the full selected stream.
 
-Inspect actual configured route/candidate and current-process availability alongside
-the source session's settled provider evidence. Availability starts empty after
-restart and is routing advice, not durable health or a promised next send. A long
-outage streak does not require reopen, restart or another Run.
+If you need to interrupt, Pause won't stop a request already admitted. It
+can stay `pausing` indefinitely. [Project Stop](./runtime-control.md#project-stop-and-application-close)
+interrupts card requests, not unrelated global work. To interrupt owned
+global requests too, arrange [authorized application close](./runtime-control.md#close-the-application).
+
+**Provider recovery exhausted** is different: that recovery attempt has
+ended. Check whether the finite deadline expired or no eligible route or
+retry budget remained. It isn't an outage retry limit. Check the last
+failure and [what work remains](./runtime-control.md#decide-who-can-continue).
+
+For service diagnosis, compare [model HTTP classifications](#which-model-responses-count-as-outages)
+with [request timers and credential refresh](#request-deadlines-and-credential-refresh).
+Use [private network observations](#network-exchange-observations) for
+transport phases, not as evidence of completion.
+
+### Read the wait and attempt counters
+
+Compare the stated reason (retry delay, overload, other outage, rate limit
+or no eligible provider) with the selected route. Ordinary requests can
+use an eligible alternative; summaries have only `summarizer_candidate`.
+Process-local availability starts empty after restart. It's routing advice,
+not durable health or a reason to restart.
+
+**Pending outage** describes just the candidate due first. Its count
+starts at one failed model attempt. Elapsed seconds run from its first
+consecutive outage failure to the moment the wait was chosen, then stay
+fixed. The latest failure can change without resetting the count. Another
+candidate or finite deadline can put **Scheduled reevaluation** before
+this candidate's **Outage eligibility check**.
+
+Check **Provider exchange metadata** for the latest primary attempt. A
+failure can be recorded before fallback or sleep. `none` means no terminal
+link, not a final outcome. Interruption can leave gaps. Neither the record
+nor its absence proves remote receipt. Continuation retries don't replay
+completed tools or results.
+
+### Which model responses count as outages?
 
 Bare model HTTP 502/503/504 responses qualify as temporary service outages,
 even with Retry-After. Conflicting evidence such as an authentication challenge
@@ -177,15 +214,16 @@ Key order and extra outer response fields do not matter. Extra keys inside
 `error`, nested matches, and wording variations do not qualify. Any
 `WWW-Authenticate` header, even empty, excludes the exception. Retry/reset
 timing neither creates nor prevents a match. The exchange still records HTTP
-401, with the same diagnostic protections. In the two December 7 JSQLite2
-incidents, the status and body were observed, but the original challenge headers
-are unknown, so neither incident can be confirmed to have matched. Opened
+401, with the same diagnostic protections. Without the original headers,
+the status and message alone can't establish a match. Opened
 terminals, OAuth refresh and operator/control authentication do not use this rule.
 
 Other model 401s remain terminal authentication failures. Verify the selected
 provider/account and its credential through authorized auth checks; do not
 expose credentials in diagnostics. The exception does not prove upstream overload or
 that a summary failed for the same reason, and waiting does not guarantee recovery.
+
+### Outage schedule versus finite recovery
 
 For ordinary and summary requests, confirmed overload, a rejected Codex read
 (even without a native code), recognized temporary network failures, qualifying
@@ -199,8 +237,7 @@ network problem; even request construction can fail that way.
 Another kind of failure on that candidate ends the streak without restoring
 spent retries. Four finite failures per candidate and the original two-hour
 availability deadline still apply to finite recovery. A finite wait can expire
-immediately after a long outage. **Provider recovery exhausted** distinguishes
-the finite deadline from a lack of eligible routes or retry budget. Read its
+immediately after a long outage. In **Provider recovery exhausted**, read the
 settled model attempt count (not refreshes), total invocation elapsed milliseconds
 and last failure kind together. It does not mean an outage hit a retry limit.
 Immediate exhaustion can link the last failure to the conversation error.
@@ -208,29 +245,12 @@ Expiry during a wait adds no attempt and leaves the earlier failure unlinked.
 The count measures recorder settlements, not HTTP sends: cancellation as the
 recorder opens can leave an error without a send or private diagnostic capture.
 
-Ordinary work can use a healthy admitted alternative. A compaction summary
-shares process-local availability but has only its fixed `summarizer_candidate`.
+An ordinary request and a summary share process-local availability.
 Shared cooling alone permits only a finite availability wait. A new invocation
 cannot inherit another's streak. Once established, a local outage uses its own
 schedule. A content-policy pin repeats only for confirmed overload, not the
 other outage classes.
 If authentication is the only blocker, the summary fails without waiting.
-Pause gates the next autonomous provider admission, not an admitted invocation;
-`pausing` may persist indefinitely. Project Stop interrupts card requests and
-waits, not unrelated global sessions. Application close interrupts its owned
-requests and waits, including globals.
-
-Check **Provider exchange metadata** alongside the wait. A primary failure is
-recorded before backoff or fallback, so it can appear while the invocation
-sleeps. **none** means no terminal link on that attempt, not a final outcome.
-Interruption can leave incomplete evidence. Neither an exchange nor its absence
-proves provider receipt, useful progress or permission to resend. Continuation
-retries do not replay completed tools or results.
-
-Repeated failures keep growing the session evidence file on disk. Startup,
-init and each latest-exchange read validate the full selected stream; frequent
-refreshes can become expensive. A provider wait implies neither a countdown
-nor a tool/child/process wait barrier.
 
 ### Request deadlines and credential refresh
 
@@ -282,11 +302,41 @@ not permission to fabricate it.
 
 ## Compaction and context capacity
 
-Open exact selected Conversations context: Accumulated summary, Retained instructions,
-Required model facts, Source and continuation; Segment history is independent.
-These explain prepared context, not actual wire delivery. Ordinary null context
-has no fabricated summary. Current instructions are loaded config, not historical
-templates. Internal summary evidence belongs to the **known canonical source session**
+When a conversation grows, Saivage can replace older material in the next
+request with a summary. First determine **which request** had trouble.
+Don't resend, edit history or reset the project to make a message fit.
+
+**Local capacity refusal.** Ask the service owner for the bounded capacity
+diagnostic in the private process log, not chat, System or the application
+log. No primary request went out for that rejected attempt. The Analyst's
+mandatory instructions can fail before the message is recorded, but a
+later fit check can fail *after* a message, tool effect or result. Check
+the conversation before assuming nothing happened. Compare the selected
+route with [the input budget](#capacity-and-accounting); restarting won't
+make it larger.
+
+**Provider rejection.** An actual attempt can fail even after local fit.
+Compare the latest primary exchange with the session result. Check for a
+structured context error rather than guessing from words about tokens.
+Saivage may already have tried a smaller request. Check the [recovery
+limits](#refusal-and-summary-outcomes) before deciding what's still blocked.
+
+**The summary failed.** The primary exchange doesn't show how the separate
+summary request ended. Have the service owner check the fixed summarizer's
+capacity and [source-session evidence](#locate-a-summary-attempt). A
+configured wrapper that fits at startup might not fit real history.
+
+**A decision seems lost.** Open **Conversations → Compacted context**.
+Compare **Accumulated summary**, **Retained instructions**, **Required model
+facts** and **Source and continuation**. A declared omission can remove
+days of reasoning from active context. A later summary may even omit the
+warning. Use **Segment history** to find the original decision, check it
+against accepted records and [re-establish consequential context](../guides/operating.md#supply-context-and-steer-while-running)
+before relying on it. Prepared context isn't proof of delivery or recall.
+
+### Locate a summary attempt
+
+Internal summary evidence belongs to the **known canonical source session**
 in its exact `provider-exchange.jsonl`, with invocation identity
 `internal:compaction-summary:<source-session-sha256>` and summary UUID; no separate
 internal conversation/app log or session scan. Card paths are under that card's
@@ -298,6 +348,12 @@ before authoritative compaction. It stays unlinked even if the summary fails
 or no smaller request can be sent.
 
 ### Capacity and accounting
+
+Let `C` be the candidate's context window, `O` the exact requested output
+and `U` the utilization fraction. Usable input is `I = floor(U * C) - O`.
+Exclude missing limits, unsupported output and nonpositive `I`; don't
+clamp the output. For static estimate `S`, the message ceiling is `I - S`
+and the trigger is `floor(trigger_fraction * I) - S`.
 
 Required compaction uses utilization default 0.8, trigger 0.9, tail 0.25 and a fixed
 structured Registry candidate, with enabled true. Removed absolute-budget/reserve/
@@ -330,6 +386,8 @@ retained original membership, context-failed candidate first and viable admitted
 alternatives. No third pass, second compaction of either kind or fan-out. Accepted
 tool effects/results stay outside this seam and never replay.
 
+#### How much of the original survives?
+
 Preferred tail is `floor(I * tail_fraction)` in marker-defined rounds, including
 newest open/inherited round. Whole fitting rounds remain; older straddler is wholly
 kept/covered by snap. Only oversized newest round uses a recent row suffix, retaining
@@ -343,13 +401,18 @@ image-aware bytes, ties furthest. None guarantees fit or source retention.
 
 ### Refusal and summary outcomes
 
-Message wording/token language/nested markers/malformed responses/output-token
-exhaustion do not authorize context recovery. Eligible parsed 400/failed terminal
-direct code/type/param does; actual opened status remains 200 for streamed errors.
+#### Was the provider error eligible?
+
+Message wording, nested markers, malformed responses and output-token
+exhaustion don't trigger context recovery. An eligible direct code, type
+or parameter on a parsed 400 or failed terminal can. The actual opened
+status remains 200 for streamed errors.
 The separate supported direct invalid_prompt phrase on an opened 200 terminal is
 summary prompt-flag evidence, not primary retry permission.
 
-Content-policy pin preflights only the refusing candidate; ineligible/oversize pin
+#### Why did the same candidate receive another request?
+
+A content-policy pin checks only the refusing candidate; an ineligible or oversize pin
 terminates without local compaction, wait, substitution or I/O. Only confirmed
 overload repeats identical admitted bytes; every other pin failure, including
 context/timeout, is terminal without authoritative recovery/failover/third request.
@@ -373,6 +436,8 @@ or omitted detail does not fall back to a serialized body. A later ordinarily
 authorized tool/plaintext continuation is a fresh logical input with the
 original ordinary chain, not another pin.
 
+#### Did the summary get a correction?
+
 Each compaction allows at most 16 logical summary calls, including **one correction
 shared across both endpoints and all reasons**. This is not a wire-attempt limit.
 Outage recovery repeats the packed bytes and summary UUID inside one call;
@@ -395,6 +460,8 @@ refusal, prompt flag or content filter stops summary attempts without regenerati
 refusal text. Fully completed qualifying candidates remain preferred; a partial
 advance grants no coverage. Unknown or inconsistent Chat completion metadata is terminal.
 
+#### Did Saivage omit history or stop?
+
 Eligible exhausted construction/capacity/refusal can select declared **local omission**
 at preferred then furthest safe endpoint, without provider call or fold. It may lose
 all inherited summary and compactable narration—potentially days of decisions,
@@ -415,15 +482,9 @@ retains original primary evidence once. Analyst can accept a later explicit subm
 Oversight waits normal cadence, no immediate automatic check. Other terminal provider
 exhaustion retains its safe unavailable error and triggering evidence exactly once.
 
-Analyst mandatory/static orientation capacity can reject **before ingress**; primary
-local capacity can reject after durable ingress/compaction/tool effect/result. A fresh
-explicit send can be reusable yet fail again under unchanged pressure. Bounded typed
-capacity diagnostics are in the service process log, not chat, System or the app log. Correct
-the actual primary or fixed-summary capacity; restart does not erase pressure.
-Internal-summary/config-only/owner-integrity failures retain their own poisoning
-policy; repeated 500 responses alone do not identify it. No manual compact, selective
-conversation deletion/edit or ordinary reset/migration remedy. Destructive adoption
-needs its own explicit decision, not a capacity-recovery shortcut.
+Repeated HTTP 500 responses don't establish whether the session remains
+usable. Have the service owner [reconcile the affected route or summarizer](./state-adoption.md#selected-configuration-and-prompts)
+while stopped. There's no manual compaction step.
 
 ## Network exchange observations
 
@@ -439,6 +500,8 @@ SERVICE_UNIT='<actual-service-unit>'
 timeout --kill-after=2s 10s journalctl --unit "$SERVICE_UNIT" --since '15 minutes ago' --no-pager --output=cat
 timeout --kill-after=2s 10s jq -R 'fromjson? | select(.event == "outbound_http_terminal" and .request_id == "<request-UUID>")' '<local-process-log>'
 ```
+
+### Find the last observed phase
 
 Production (NODE_ENV absent/empty) emits structured JSON; development uses
 pino-pretty if available, otherwise JSON. LOG_LEVEL absent/empty defaults info;
@@ -458,6 +521,8 @@ Only when `overload` or `outage` owns that check does the log include
 `outage_last_failure` and `outage_eligible_at` (ISO time). A finite check
 instead carries `deadline_ms` (availability deadline in Unix milliseconds),
 even when the session also shows a pending outage.
+
+### Why did a Codex 200 fail?
 
 For a Codex HTTP 200, use `error_code` on `outbound_http_terminal` to identify the
 failure class and `body_disposition` to see how far consumption got. Neither
@@ -479,6 +544,8 @@ native code even with private captures off. The code is optional; a timeout-like
 native code does not mean Saivage's request timer expired. Neither a rejected
 read nor a `protocol` failure assigns responsibility. An independent abort is
 not a request-owned timeout or owner cancellation.
+
+### Match the observation to the caller
 
 Correlate request_id/input_id, source_session/card and invocation_session. Source is
 initiating agent/card, not destination MCP or saved-record card; globals omit card,
@@ -503,15 +570,20 @@ Publication uncertainty is fatal before any next observation or operation.
 
 ## Private failed-request captures
 
-Disabled by default. Before enabling, verify [Start inputs](./deployment.md#start-inputs)
+If existing metadata can't explain a failed model request, a service owner
+can arrange a private capture of **future** failures. It can't reconstruct
+the earlier request. Before enabling, verify [Start inputs](./deployment.md#start-inputs)
 and private storage and access. Never share raw captures; projection is not
 proof that the contents are secret-free. A separately authorized
 `start --failed-provider-diagnostics <fresh-UUID>` arms one finite local capture
-session; no YAML/env/REST/UI toggle.
+session; no YAML/env/REST/UI toggle. If diagnosis would involve paid
+requests, first [set commissioning limits](#provider-commissioning-limits).
 Use a new UUID, not a recurring service argument. Exact destination is
 `.saivage/diagnostics/failed-provider-requests/<activation-UUID>/<diagnostic-UUID>.json`.
 Exclusive activation mkdir consumes the UUID even on later failure; reuse disables
 capture without opening old content. Normal canonical startup gates still apply.
+
+### Budget space and interpret missing captures
 
 The current source owner `src/agents/failed-provider-request-diagnostics.ts` emits
 `format_version:7` with `privacy_policy:failed-provider-request-privacy-5`.
@@ -549,7 +621,7 @@ captures. Session `.gitignore` containing `*` protects likely accidental staging
 not forced add/root access. Diagnostic content/hashes/
 dynamic errors are not public reports/log output.
 
-Inspect disposition before making fidelity claims:
+### How closely does the capture match the request?
 
 * Source is exact submitted serialized string, not reconstructed transcript.
   `source_session_id` identifies the canonical source session;
@@ -595,6 +667,8 @@ Inspect disposition before making fidelity claims:
   that text is safe to copy into a log or report. Submission/hash proves neither
   provider receipt, replayability nor the refusal-triggering passage.
 
+### End capture without exposing old files
+
 Older captures remain untouched and may retain structural values that would be
 redacted now. Treat all versions as sensitive and keep them out of shared output.
 Reverting the source changes only future captures; it does not remove sensitive
@@ -607,13 +681,16 @@ keep it outside that exposure or remain patched, alongside matching-state obliga
 
 ## Provider commissioning limits
 
+If you're evaluating cache reuse, offline composition tests can't tell you
+whether a provider gave a cache hit. Live checks can cost money.
+
 Codex stable opaque owner-session affinity is in admitted prompt_cache_key/session-id,
 derived from absolute project root and owner, not input UUID. Primary/summary owners
 differ; moved roots change label, equal root/session across installations is not
 globally unique. No setting/durable cache state to reset; not encryption/auth or hit,
 retention/cost/quota guarantee. Cold/evicted/changed prefixes can reduce reuse.
 
-Offline tests prove composition, not backend hits. Never retain obsolete context,
+Never retain obsolete context,
 suppress compaction, expand budgets or expose bodies/headers for a metric. Commissioning
 requires explicit deployment/provider/spending authorization, validated pin, normal
 stopped safeguards, preserved accounts/budgets, finite pre-agreed time/attempt/input-
@@ -625,6 +702,12 @@ contain expenditure and report unresolved, not silently continue.
 
 ## Oversight is unavailable or a check failed
 
+First open **System → State → Project Oversight**. Refresh **Remaining timer
+wait at last observation** for a new sample. **No armed wait** means null;
+**Timer wait elapsed; check not yet observed** means zero. Neither proves
+dispatch or failure. Host sleep can pause the monotonic timer. Check the
+actual attempt and session rather than treating an old sample as a deadline.
+
 Oversight's selected policy, prompt, allowed read-only tools, model route and
 capacity compile even when checks are disabled; disabled policy performs no
 credential/network probe. An eligible service epoch waits one full interval after
@@ -633,14 +716,6 @@ attempt settles. Restart restores conversation, not due time, last-attempt/succe
 or catch-up schedule; it does not Run. Unavailability during ineligibility
 is not failed service health. Read bounded session messages and page the separate
 context when needed, not an assumed stable complete snapshot.
-
-Open **System → State → Project Oversight**. **Remaining timer wait at last
-observation** samples server monotonic time; it is not a live countdown.
-Null displays **No armed wait**. Zero displays **Timer wait elapsed; check not
-yet observed**. Neither proves dispatch or failure. Host sleep can pause the
-wait. Refresh for a new sample and inspect actual attempt and session evidence.
-An old sample or last-success date alone never authorizes force-checks or
-restarts. There is no wall-clock deadline or promised catch-up.
 
 Expected provider/refusal/admission failure is an ordinary failed attempt, not
 authority for immediate force-check/retry. Fixed `[oversight] owner failure;
@@ -652,9 +727,11 @@ reconstruction, reset or unauthorized deployment. Owners:
 
 ## Publication uncertainty
 
-The fixed PublicationOutcomeUnknownError stderr diagnostic means fatal exit before
-cleanup. Never inspect/reread/retry its artifact, append logs/receipts, clean descriptors,
-take over locks or reconcile the outcome. See the complete
+**Stop immediately.** `PublicationOutcomeUnknownError` on stderr means
+fatal exit before cleanup. An uncertain Saivage publication, move, truncation,
+durability or release overrides every procedure, even safety Stop. No further
+read, inspection, logging, report, effect, retry, replay, reconciliation,
+rollback, descriptor cleanup or release. Never take over locks. See the complete
 [no-follow-up boundary](./state-adoption.md#stop-on-uncertainty). A separately authorized
 new process may consume valid canonical state after positive exclusion/exact lock
 handling; it does not inspect or replay the uncertain operation. Run remains separate.

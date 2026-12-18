@@ -1,28 +1,23 @@
 # Deploy and start Saivage
 
-First [identify the authorized deployment](#identify-the-deployment-boundary),
-including isolation and authentication. On [publication uncertainty](./state-adoption.md#stop-on-uncertainty)
-stop before any follow-up.
+Your goal is a browser connected to the right project, with the server
+ready and project execution **stopped**. For a first disposable project,
+follow the [greeting trial](../guides/getting-started.md). For an existing
+installation skip init. Check [compatibility](./state-adoption.md#choose-the-operation)
+before changing releases or inputs.
 
-- **Fresh target:** [build the release](#build-and-install) and
-  [initialize once](#initialize-only-a-fresh-target). For a trial use the
-  [fresh-project tutorial](../guides/getting-started.md).
-- **Existing target:** [check compatibility](./state-adoption.md#choose-the-operation)
-  before a release change. Do not initialize to upgrade.
-- **Ready to start:** choose [browser access](#browser-access-across-namespaces)
-  and [Start inputs](#start-inputs), [provision private access](#browser-credential-setup)
-  and [verify stopped runtime](#verify-startup-without-starting-work).
-- **Taking a service offline:** distinguish [application close](./runtime-control.md#project-stop-and-application-close)
-  from [writer exclusion and backup](#offline-exclusion-and-complete-backups).
-  [Other operator tasks](./index.md#choose-the-safe-next-task).
+Taking a service down instead? [Close the application](./runtime-control.md#project-stop-and-application-close)
+before [excluding writers](#offline-exclusion-and-complete-backups).
+An [uncertain publication](./diagnosis.md#publication-uncertainty) overrides
+even shutdown: stop immediately without any follow-up.
 
 ## Identify the deployment boundary
 
-Record the target project root, service/container, service user, selected release
-and entrypoint, Node executable, selected YAML, network bind/auth mode and writable
-mounts. Distinguish the Saivage source/release from the target it may modify. Verify
-the actual unit/process command and mounts; service names/IPs in historical notes
-are not current authority. Never share a project between old/new running binaries.
+Find the foreground terminal or the exact service unit that will own this
+project. Check its command, Node executable and user inside the intended
+container. Trace writable mounts back to the host. Which directory contains
+the release? Which is the project it can modify? Which YAML will it load?
+Don't rely on an old address or let two releases run against one project.
 
 Saivage expects externally isolated deployment, normally an LXC guest. It neither
 creates nor verifies that isolation. In-container agents are trusted and may run as
@@ -45,17 +40,17 @@ npm --prefix web ci &&
 npm run build
 ```
 
-Stop on any failure. See
-[validation](../validation.md) for profile selection. Preserve runtime dependencies,
-packaged prompt closures, web assets and built docs beside compiled ESM. Deploy a
-positively identified release, not an implicitly changing development tree.
-Validation does not authorize deployment or provider spending.
+Stop on failure. Keep the [validated release](../validation.md) together:
+compiled ESM, runtime dependencies, packaged prompts, web assets and built docs.
+The build doesn't give you a global command. Throughout this chapter,
+`saivage` means the installed executable you've traced to that release.
+Otherwise substitute `node /absolute/matching-release/bin/saivage.js` with
+the real release path. Its wrapper loads `dist/src/cli.js` relative to itself,
+so you can invoke it from the project directory.
 
-For a release change to the WORK-01 workspace layout, or a later release if
-an existing target has not adopted it, resolve
-[card workspace pathname adoption](./state-adoption.md#card-workspace-pathname-adoption)
-before starting the release. Equal durable discriminators do not settle this
-pathname decision. Deployment consent does not authorize an offline conversion.
+If existing card work used `shell`, settle [pathname continuity](./state-adoption.md#card-workspace-pathname-adoption)
+before startup. Fresh layouts use `public` and `repos`; the release looks
+for `public` directly. Matching format numbers won't redirect an old path.
 
 ### Native image dependencies
 
@@ -64,35 +59,48 @@ Do not install with `--omit=optional`. Sharp requires Node-API v9/Node >=20.9;
 Linux x64 prebuilds require glibc >=2.28 or musl >=1.2.5 and SSE4.2. npm
 multi-platform lockfiles have native optional-package caveats: validate a clean
 install/import and PNG/JPEG conversion on the intended platform. There is no
-ImageMagick, Python, browser or alternate-platform decode fallback. These facts
-do not authorize changes to an installed deployment.
+ImageMagick, Python, browser or alternate-platform decode fallback.
 
 ## Initialize only a fresh target
 
-Verify separate init authority, exact target cwd, matching executable and
-absence of all four generated roots. For `classic-git`, follow
+From the exact target root, check that `.saivage/cards`, `.saivage/agents`,
+`.saivage/logs` and `.saivage/work` are all absent before authorizing first
+publication. If only some exist, stay stopped. Neither selective deletion
+nor `--create-runtime` can merge a partial layout. [Choose the applicable
+state procedure](./state-adoption.md#choose-the-operation).
+
+Choose the [fresh profile](../guides/configuration.md#choose-a-fresh-profile)
+before writing. For `classic-git`, follow
 [native Git commissioning](../guides/configuration.md#commission-native-git)
-instead of ordinary init. From the intended target root, `saivage init` defaults to `classic-typed`. Explicit
-`--profile classic`, `classic-typed`, `paad-typed`, `newloop`, `newloop2` or `lean` selects
-the complete fresh OFF template; `classic-git` requires separate provisioning and
-commissioning. Existing YAML means config, prompts and template marker are preserved,
-not upgraded. Init can write inputs, project identity and a first-publication
-prefix before a later failure. Do not assume failure rolled effects back.
+instead of ordinary init. Existing YAML preserves configuration, prompts
+and template marker; init isn't an upgrade. Failure can leave inputs, an
+identity and some generated state behind. Stop rather than repeating it.
+
+For the default with native Git off, run `saivage init`. Expect exit 0,
+`Project layout initialized at` the intended root and `Configuration
+materialized from template classic-typed`. An existing-layout or preserved
+configuration message means this wasn't the fresh setup you expected.
 
 For `saivage init --profile lean`, omit native Git options. Check the effective
 graph and selected prompts together: Manager, not Planner, controls children.
 Five routes serve seven identities; sharing a route does not merge sessions.
 
-Initial root publication requires all four generated roots absent. A partial
-generated-state rejection remains stopped; `--create-runtime` is not repair or a
-merge operation. Use the [adoption decision](./state-adoption.md#choose-the-operation)
-instead of selectively deleting roots. Configure real providers/routes/summarizer
-before first server use; [configuration](../guides/configuration.md) owns that task.
+Now [configure providers, routes and the summarizer](../guides/configuration.md).
 
 ## Start inputs
 
-Select both the target and YAML explicitly for an identified deployment. Credentials must already be
-provisioned privately in the service environment/credential file.
+First decide where the browser will run. For guest loopback, use a browser
+in the guest or an [authorized private forward](#browser-access-across-namespaces).
+Check network confinement before the listener can start, including after
+reboot. Verify the trusted browser profile and exact origin (scheme, host
+and port). A port change gives you a different origin.
+
+Choose [operator authentication](#authentication-and-public-docs). An unset
+`SAIVAGE_API_TOKEN` disables it; only do that deliberately in a confined
+environment with trusted users and origins. Blank or padded values fail.
+For bearer mode provision a nonempty value privately for the service and
+plan [separate browser setup](#browser-credential-setup) once the trusted
+assets are available. Keep provider credentials private and separate.
 
 Provider OAuth refresh can replace the project's `.saivage/auth-profiles.json`.
 A private mode on the original file is not enough: Saivage creates a fresh file
@@ -108,18 +116,11 @@ Native Git ON rejects enabled YAML peers during compilation; retained dynamic
 peers can independently block reconciliation after runtime startup effects.
 Resolve conflicts before installing peers or provisioning peer credentials.
 
-**Bearer mode:** this Bash example requires a nonempty existing value without
-printing it. Stop if the guard fails. Do not drop it: an unset token disables
-authentication. Choose disabled mode only deliberately under external confinement,
-never as a fallback. Blank or padded values fail startup.
+Ready? [Launch and verify the stopped runtime](#verify-startup-without-starting-work).
+If your service supplies its own flags, compare them below first.
 
-```bash
-[[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 ]] &&
-export SAIVAGE_API_TOKEN &&
-saivage start --project-root /work/project --config /work/project/.saivage/saivage.yaml --host 127.0.0.1 --port 8080
-```
+### Select command options
 
-Only for an authorized initial publication may `--create-runtime` be added.
 The [command-selection reference](../reference/configuration.md#command-specific-input-selection)
 owns precedence and the different offline/control roots. Cwd alone does not pin
 Start's root or YAML against inherited selectors. Intentional alternate service
@@ -260,25 +261,42 @@ still sends a nonempty stored value. For mismatched or older assets, see
 
 ## Verify startup without starting work
 
-1. Verify the exact launched executable, service user, project/config path and
-   ownership. Startup takes lifecycle exclusion before full environment validation.
-   Structural config/tool/route compilation precedes optional first root publication
-   and strict current-state admission. Concrete capability/capacity binding happens
-   **after** those steps in server composition. The lock is already a write effect;
-   first publication and permitted admission tail truncations may remain after a
-   binding failure. Credential/network validity remains a real-invocation concern,
-   not a startup probe. See the [ordered startup owners](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
-2. Check actual bound announcement, public `/health` and `/health/ready`. Inspect
-   `serverAvailability.components` even for HTTP 200 and `ready`; [investigate
-   component failures](#authentication-and-public-docs) before relying on them.
-   Static UI and docs are public. Verify protected runtime and configured identity
-   separately against the intended project and release. Expected runtime
-   is **stopped**, after any bounded authorized startup settlement. No automatic Run.
-3. A listener/readiness failure remains a stopped incident; preserve known startup
-   effects and use [diagnosis](./diagnosis.md#startup-does-not-reach-readiness).
-   Do not loop starts, bypass locks or infer all-history fidelity from health.
-4. Give the objective/brief and Run only under separate actual authorization. A
-   benign provider check is also a provider call, not included in offline validation.
+Before launching, finish [Start inputs](#start-inputs), including confinement,
+credentials and both MCP checks. Use `--create-runtime` only for authorized
+initial publication with all four generated roots absent, never to fix startup.
+
+Start acquires the lifecycle lock **before** full environment validation.
+It normally holds it for the server lifetime. Ordinary startup failure can
+release it during shutdown; failed process containment can leave it in place.
+Don't infer ownership from exit alone. Initial writes, permitted torn-tail
+truncations and corrections to interrupted sessions or running cards can
+survive later failure. See the [startup sequence](../architecture/system-architecture.md#startup-select-compile-admit-bind-listen).
+
+For a managed installation, use the authorized unit and follow its output.
+For a foreground **bearer** launch in private Bash without tracing, substitute
+your verified executable and paths. Keep the guard attached: if it fails,
+stop rather than starting with authentication disabled.
+
+```bash
+[[ -v SAIVAGE_API_TOKEN && ${#SAIVAGE_API_TOKEN} -gt 0 ]] &&
+export SAIVAGE_API_TOKEN &&
+saivage start --project-root /work/project --config /work/project/.saivage/saivage.yaml --host 127.0.0.1 --port 8080
+```
+
+1. Match `Saivage server listening on` to the intended listener. Use the
+   announced port, not a guessed one. Check the actual process, user and
+   paths against the planned launch.
+2. Read `/health` then `/health/ready`. Even at `ready`, inspect
+   `serverAvailability.components`: expect `api` and `runtime` available;
+   distinguish idle MCP from failure. [Investigate a failed component](#authentication-and-public-docs).
+3. [Set up the browser](#browser-credential-setup) and verify protected
+   runtime and configuration against the intended release and project.
+   Expect **stopped**. If anything differs, [diagnose startup](./diagnosis.md#startup-does-not-reach-readiness)
+   without looping starts or bypassing locks.
+
+That's a running server, not a Run or a check of remote model credentials.
+Even a trial request can cost money. [Agree on the brief](../guides/getting-started.md#change-only-the-assignment)
+before separately requesting autonomous work.
 
 For [confirmed replacement](./runtime-control.md#confirmed-server-restart), map server exit 75 to the deployment's
 restart policy deliberately. Delegating `saivage restart_server` returns an acknowledgement;
@@ -289,8 +307,9 @@ install that confinement or certify an existing unit's policy.
 
 ## Offline exclusion and complete backups
 
-Before repair/reset/external migration, stop the exact service through its deployment
-owner, prevent automatic restart and positively establish no server/project-owning
+Before changing installed inputs, repairing, resetting or migrating, have
+the deployment owner [close the application](./runtime-control.md#project-stop-and-application-close),
+prevent automatic restart and positively establish no server/project-owning
 process or relevant descendant remains. Service inactivity alone is insufficient.
 Use the [five-way lock classification](./runtime-control.md#five-ownership-outcomes);
 live, malformed, indeterminate or ambiguous ownership blocks. Exact abandoned-lock

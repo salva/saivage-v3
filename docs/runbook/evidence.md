@@ -2,9 +2,10 @@
 
 ## Choose the evidence surface
 
-On [publication uncertainty](./state-adoption.md#stop-on-uncertainty) do not
-investigate. Otherwise choose the exact card and question. Interruption can
-lose evidence; no surface records every effect.
+The status says the tests passed. Was that the current brief? Did the
+command finish? Start with the exact card and follow the claim back to
+its source. Interruption can lose evidence. On [publication uncertainty](./diagnosis.md#publication-uncertainty)
+stop immediately without investigating.
 
 - **What was requested and accepted?** Compare [Records & History](#baseline0-drafts-and-accepted-documents)
   with the result. [Authorship](#authorship-is-not-a-verdict) does not prove correctness.
@@ -31,75 +32,45 @@ an old screenshot, tool observation or reviewer verdict is not current authority
 
 ## Baseline0, drafts and accepted documents
 
-In Records/Overview inspect the label, document number, author and immutable source:
+Suppose `review.md` already has text when the reviewer arrives. In
+**Records & History**, look at the label before reading that text as a
+verdict.
 
-* **Baseline v0 — not authored or accepted** is automatic create-if-absent template
-  data. It is not an agent verdict, accepted document or historical seed.
-* Opening baseline 0 yields draft 0 targeting document 1. A changed substantive edit authors draft 1,
-  eligible for acceptance as document 1. An untemplated first draft starts at 1; later acceptance
-  is n+1, independent of mutable head revision. Accepted backing cannot satisfy
-  draft 0 or an empty draft; opening alone cannot satisfy an updated gate.
-* Current draft URLs are reusable current selections, never immutable draft locators.
-  Versionless latest-effective reads can return newer content or an open draft.
-* Accepted provenance retains source document version/entry/time, author, observed
-  card mutation revision and ordinary historical card reference as distinct facts.
-  History/diff validates each reached predecessor; current reads do not certify all
-  unconsumed history.
+1. **Baseline v0 — not authored or accepted** is a starter. Opening it
+   creates draft 0 targeting document 1. Nobody has authored a review yet.
+2. A substantive change produces draft 1, eligible for acceptance as
+   document 1. Without a starter the first draft starts at 1. Opening alone
+   doesn't meet an `updated` requirement. Neither an empty draft nor draft 0
+   can borrow an older acceptance.
+3. In **Evidence → Accepted record versions**, choose **Load accepted
+   versions** for `review.md`. Note the cited version and its publication
+   time. Open that version and check the author under **Selected accepted
+   document**. A draft URL or versionless link might now return different text.
+4. Note **Observed card mutation revision** and follow the **ordinary history**
+   version link. Compare the card at that point with what the reviewer
+   described. The card revision, card history version and accepted document
+   number can differ. Check the actual outcome too: accepting a document
+   that reports a defect doesn't resolve it.
 
-An initializer renders only with exact head absence. Any present baseline/draft/
-accepted/empty-after-discard head suppresses it, including after restart/template
-changes. Clean discards the draft and opens existing baseline0 or empty while keeping
-accepted backing, without rerendering; Continue preserves work. Startup/reads/free
-writes/creation do not backfill templates. Existing-config init does not install
-new declarations/guidance. [Configuration](../guides/configuration.md) owns templates,
-macros, write permissions and node-entry selection.
+The UUID after `#entry=` in the `card:///` locator identifies the **card
+history entry** (`card_history_entry_id`). The record's own source entry
+UUID is in `artifact.accepted.source_entry_id` in the record version
+response. This view doesn't display it.
 
-::: v-pre
-
-For example, this is a **declaration/node excerpt**, not complete YAML or a field
-overlay; place it in the complete owning card type:
-
-```yaml
-records:
-  status.md:
-    format: markdown
-    schema: status-summary.v1
-    bootstrap: false
-    initialization:
-      format_version: 1
-      template: |
-        # Current assessment
-
-        {{cardTitle}} — not yet assessed at {{nodeId}}.
-workflow:
-  nodes:
-    plan:
-      # Other required node fields omitted.
-      initialize_records: [status.md]
-```
-
-Only `{{cardType}}`, `{{cardId}}`, `{{cardTitle}}`, `{{nodeId}}`,
-`{{recordName}}` and direct `{{> fragment-id}}` includes are supported here.
-Nested includes, arbitrary paths, unknown/malformed macros fail; inserted bytes
-are opaque, not reparsed. `${NAME}` is literal in initializer/selected fragment
-text, unlike ordinary config interpolation. Each selection requires declared
-nonbootstrap initializer, matching self record capability and direct write (edit is not
-enough); duplicate/unknown selections, extra keys, old content/at and empty
-templates fail. Omission/null disables future initialization, not retained text.
-Shipped profiles use brief-relative status starters and neutral review starters,
-including both typed architecture reviews. First review entry is unassessed, not
-a verdict; later clean entries preserve accepted evidence without regenerating it.
-Creation-time initialization is deferred (GitHub issue4), not implemented by this
-example. Normal Analyst acceptance suppresses future initialization; it does not
-take over an open workflow draft.
-
-:::
+**Why didn't the template change?** Continue preserves work. Clean discards
+the draft, keeps accepted backing and opens the existing starter or an
+empty draft. It doesn't regenerate a starter. Only absence of the record
+head permits initialization, not even a head left empty after discard.
+Restart, reads, creation and ordinary writes don't backfill templates.
+Analyst acceptance prevents later initialization without taking over a
+workflow draft. See [how starters are selected](../guides/configuration.md#initialize-records-without-inventing-authorship).
 
 ### Authorship is not a verdict
 
 | Author | What it establishes |
 |---|---|
-| `agent` | The configured named agent authored the acceptance; no independent correctness guarantee |
+| `card-agent` | `Agent · <agent> · <card_id>` identifies the agent and the card it acted from. That can differ from the card whose record you're reading. |
+| `agent` | `Agent · <agent>` names the agent without an author card. Don't supply the target card by inference. |
 | `external-agent` | The configured external credential-holder principal, not verified person/model identity |
 | `runtime:bootstrap` / `runtime:repair` | Procedure-owned structural bootstrap or visibly synthetic repair, not old work/approval |
 | `action-output` | Exact operation/contract/provider, activation/invocation/node/ordinal, actual nullable process/leader facts, outcome and body-bound source/byte-size/SHA256; returned-text is not native stdout |
@@ -113,12 +84,19 @@ FAILED card has placeholder requirements, not recovered acceptance; see
 
 ## Exact activation and instruction evidence
 
-Open a card participant in Conversations or configured global participant in
+To check a claim about a particular turn, open the card participant in Conversations or configured global participant in
 System. **Activation entries · N** lists retained markers in the selected accepted
 segment. The count is markers, not distinct card activations, provider calls or
 completed work. Card Evidence's segment catalog selects the exact numeric segment.
 **Open entry** focuses its actual marker, including marker-only rounds. Share the
 router-built `/agents/:id?segment=N&entry=ID` link; reload/Back retain exact selection.
+
+**Activation entry recorded** establishes only that the marker was saved.
+It doesn't give duration, completion, present execution or proof of a
+provider call. A segment without markers doesn't rule out earlier work.
+Inherited open-round context isn't a second activation.
+
+### When a shared link misses
 
 `segment` is a single decimal positive safe integer. Omission means current.
 Entry IDs are opaque nonempty scalar strings, including composite IDs: preserve
@@ -128,14 +106,10 @@ missing entry within accepted segment are distinct; none searches other segments
 or substitutes current. Arrivals do not displace historical selection. The special
 identity-resolved Analyst inspector does not promise the ordinary activation index.
 
-**Activation entry recorded** proves publication, not current execution, invocation,
-duration, completion or old node position. Coverage is one retained segment, not
-every activation. No markers is not “never activated.” Inherited open-round genesis
-is continuation context, not another activation/time/location.
-
 ### Prepared, current and historical instructions
 
-At each recorded card agent-node entry, **Prepared instructions** retains rendered
+To answer “what was prepared then?”, use **Prepared instructions**, not
+the current template. At each recorded card agent-node entry it retains rendered
 historical role and full node text, with agent/node/time. Multiple entries can share
 one card activation and configured session. Model-backed global Analyst submissions
 and Oversight checks record prepared role text at ingress, without node text.
@@ -151,7 +125,8 @@ never substitute today's template, private diagnostics, a hash or similar text.
 An entry outside the tail is different: **Inspect source segment N** opens its
 known source, then choose successive sources explicitly if needed. No chain crawl.
 
-**Currently configured instructions** lazily renders composed static instructions
+To answer “what would the loaded configuration supply now?”, open
+**Currently configured instructions**. It renders composed static instructions
 from **server-loaded configuration**, covering each matching current node binding
 or global participant. Refresh explicitly while open; close discards observation,
 reopen reads anew. Edited files not loaded by a new server are not that config.
@@ -204,9 +179,19 @@ explicit authorized reads, not automatic recall. See [compaction diagnosis](./di
 
 ## Action execution and stdout
 
-Executions is retained **non-LLM** action/hook or explicitly native Git evidence, separate from real agent
-Conversations. Entry does not prove spawn. An unmatched start means **no completion
-retained; effects unknown**, not “running”; absent evidence does not mean never ran.
+Open **Executions** for a workflow action, hook or native Git step. For an
+agent command, expand its result in **Conversations** instead. Match the
+invocation's start with its finish. A start doesn't prove a process spawned.
+Without a finish, **effects are unknown**. Don't run it again to find out.
+
+Check the outcome and both stream errors before trusting a report. A
+`failed`, `signalled` or `timed_out` shell command can leave a perfectly
+valid report. Conversely, an `unavailable` finish with exit zero and intact
+stdout can't produce a report if stderr capture failed. Neither tells you
+all the external effects.
+
+### What can I still open?
+
 Captured runner stdout/stderr is distinct from declared artifact paths, which are
 mutable **current workspace sources**, not historical snapshots. Missing files stay
 unavailable; absent artifacts have no invented link. Preview selects bounded Files
@@ -214,6 +199,8 @@ text; **Download text** returns the same text encoded as UTF-8. Both keep Files
 source protections, including resolved-alias and attic refusal, with no raw-byte
 bypass. Ordinary output can contain sensitive text; do not copy it into a report
 without checking it. Never replay logs or infer a verdict from capture presence.
+
+### Did the whole Git step finish?
 
 For opted-in, [commissioned native Git](../guides/configuration.md#commission-native-git)
 (`classic-git`), inspect sequential command starts and finishes under one logical
@@ -225,6 +212,8 @@ inferred from individual exits. A settled [entry refusal](./runtime-control.md#w
 (`entry_refused`) follows launch: the root committed BLOCKED and released
 without processor activation or a provider turn.
 
+### Did this check affect acceptance?
+
 Required checks belong before DONE in ordinary workflow nodes. The optional single
 `after_activation_commit` hook runs only for matching natural done/blocked/failed
 publication, before owner release. It is advisory: report failure cannot undo DONE.
@@ -234,48 +223,27 @@ queue/replay. Actions select no LLM prompt/session/provider and invent no conver
 For accepted action output, check the operation's declared source and explicit
 `output_record` binding to its own nonbootstrap record with `continue`/`updated`.
 Agents and hooks cannot use this binding. An open draft blocks launch or later
-publication. The following **`shell.run`** example binds stdout, not the
-returned text of [quality actions](#quality-evidence). Use a full shell node
-with all four configured outcomes/edges; this is only an excerpt:
+publication. Without the binding, a capture isn't an accepted document.
+See [how to add a check before acceptance](../guides/configuration.md#add-an-action-before-acceptance)
+and **shell.run config** under [action execution](../reference/configuration.md#agent-and-action-execution).
 
-```yaml
-# Enclosing type declares nonbootstrap check-report.md:
-# {format: markdown, schema: check-report.v1, bootstrap: false}
-output_record: check-report.md
-records:
-  check-report.md: {mode: continue, gate: updated}
-```
-
-Capture-only shell nodes omit `output_record` and use `records: {}`.
 For bound `shell.run`, completed stdout alone must be substantive valid UTF-8
 of at most 1 MiB.
 Nonregular/missing/unreadable/invalid/NUL/empty/whitespace/oversize output fails without
 truncation, stderr fallback or placeholder. BOM/CRLF/Unicode/trailing newline survive.
-Complete stdout from a `failed`, `signalled` or `timed_out` shell outcome can
-still produce a factual report, not a success verdict. For an `unavailable`
-finish, check both stream errors before interpreting a known leader exit.
-Even exit zero with intact stdout cannot produce a report if stderr capture
-failed. External effects remain unknown. Retirement from the process list
-neither erases retained observations nor authorizes replay.
 
 Cancellation before publication writes no report; later gate failure may leave a
 report without node acceptance. Equal text from a new shell invocation can become a
 new accepted version with different provenance/empty diff. Accepted text no longer
 depends on capture availability; that is not capture deletion permission.
 
-`shell.run` uses a Bash script and separate args (quote `"$@"`), project-relative
-cwd, explicit nonsecret `env` values and at most 16 exact artifact paths (no
-globs). It runs
-`bash --noprofile --norc -o pipefail`, no implicit `set -e`. Timeout defaults to
-120,000 ms (maximum 600,000); TERM grace defaults to 2,000 ms (maximum 10,000);
-the post-group capture settlement deadline is 5,000 ms.
-The runner supplies `PROJECT_ROOT` and `SAIVAGE_ROOT`; `env` cannot override
-either exact name. YAML does not substitute `${NAME}` in action config or inputs,
-but Bash still expands the script at runtime. Config (including `env` and
-artifacts) and argv are not supported secret-delivery channels. Full authoring belongs in
-[configuration](../guides/configuration.md).
-
 ### Quality evidence
+
+Does a count of zero mean the code was clean? Check the outcome, files
+actually covered and errors first. Unmatched or ignored files, missing
+typed observations and native or configuration errors can leave gaps.
+Follow the report's Files links for full findings and metadata while the
+files are still available.
 
 Native analysis is optional. [Qualify and preprovision the pinned dependencies](../reference/quality-tool-qualification.md)
 and trusted offline configuration before [opting in](../guides/configuration.md#opt-in-to-native-quality-evidence).
@@ -285,15 +253,23 @@ record. A [quality action](../reference/configuration.md#quality-actions) appear
 in Executions; only an explicit output binding can produce accepted action output
 from its declared returned text, not from shell stdout.
 
-Read outcome, actual coverage and errors **before counts**. Missing typed
-observation, ignored or unmatched scope and native or configuration errors
-cannot establish a clean result. Use the bounded report's Files links for full
-native findings and metadata. Those work files can change or disappear. Neither
-zero findings nor acceptance proves correctness.
-
 ## Process state and missing output
 
-In **Processes**, **Timed out: Yes** means the command owner chose to terminate
+Choose **System → Processes → Refresh**. Match the exact launch with
+its recorded result. Check the leader's exit, signal or error, the process
+group, timeout and each stream's state and capture error. Look for the
+returned `stdout_url` and `stderr_url` in the tool result.
+
+- **Done and complete:** use each complete inline head directly.
+- **Running or partial:** follow the whole returned URL for that stream
+  with an admitted reader. An open pipe isn't a finished capture.
+- **No URL:** don't construct one. Check the recorded finish in
+  [Executions](#action-execution-and-stdout) where applicable. If needed
+  output remains unavailable, leave that part of the result unproven.
+- **URL but no file:** [check what the link selected](#the-file-is-missing).
+- **Evidence unavailable:** [escalate containment](#the-group-cannot-be-verified).
+
+**Timed out: Yes** means the command owner chose to terminate
 the command at its execution deadline. Check the leader's exit code or signal
 and the group state separately. The leader may have exited successfully while
 descendants remained, and the label does not confirm that the group is gone.
@@ -303,6 +279,12 @@ the label. After a wait expires, the command may still be running.
 **Refresh** can miss a timeout if the owner has already retired the row.
 For the recorded outcome, check the execution finish evidence when available.
 A saved process list shows only what was reported at the time.
+
+### The file is missing
+
+A 404 doesn't tell you why. The recorded result can survive while the
+attachment changes or disappears. Webfetch stash text is disposable too.
+Don't delete history or repeat a command to fill the gap.
 
 [Explicit work GC](./work-gc.md) selects files afresh only on reached live
 `done` or `cancelled` cards, including `project`. Other cards and global work
@@ -317,11 +299,7 @@ presentation is not permission to delete selected evidence. GC does not promise
 source availability or lossless retention and does not delete canonical history
 or canonical images.
 
-Inspect actual process status/evidence, leader exit/error, stream open/EOF/closed,
-capture errors and returned canonical stdout/stderr URLs independently. Running
-or partial output calls for the returned links; done+complete inline heads can be
-used directly. Never synthesize an omitted URL or infer completion from missing
-output. Retained webfetch stash text is disposable, not guaranteed permanent work.
+### The group cannot be verified
 
 EPERM group probes or failed signal dispatch permanently revoke that launch's
 numeric-PGID authority. **Evidence unavailable** exposes the first safe diagnostic;
@@ -341,6 +319,12 @@ an unavailable process.
 
 ## Current file versus recorded image
 
+To compare a screenshot with today's file, use **Inspect image** on the
+recorded result and **Current source** in Files. Different pixels needn't
+mean a broken record: the source can change. Neither view proves what the
+model perceived. Never capture credentials, configuration or authenticated
+operator pages; pixels can't be certified secret-free by pattern matching.
+
 Ordinary text `read` is not image inspection. `view_image` and successful native MCP
 images normalize static PNG/JPEG/WebP, orientation/size/sRGB and select ordered PNG
 occurrences only at the real LLM settlement boundary. Snapshot descriptors carry
@@ -351,18 +335,20 @@ unselected bytes remain ignored. Full backups include selected snapshots; reset
 removes their roots; eligible card discard moves conversations wholesale.
 
 In current or historical Conversations, **Inspect image** resolves exact session,
-segment UUID/version, result row, content index and image UUID. Use Fit or1:1;
+segment UUID/version, result row, content index and image UUID. Use Fit or 1:1;
 Previous/Next stays within that result, Escape returns to reading position. Ordinary
 Files eligible PNG/JPEG/WebP uses the viewer labeled **Current source**, freshly
 decoded dimensions; it can differ from the recorded model-input pixels. Image row
 metadata is not inspected pixels. The viewer is neither provider delivery receipt
 nor model perception. Compaction summary is lossy prose, not permanent visual recall.
 External callers receive call-local bytes, not fabricated internal snapshots.
-Never use credentials/config/authenticated operator pages as screenshot subjects;
-pixels cannot be regex-certified secret-free. [MCP limits](./mcp.md#native-results-and-image-limits)
+[MCP limits](./mcp.md#native-results-and-image-limits)
 and [native dependencies](./deployment.md#native-image-dependencies) apply.
 
 ## Filesystem reads and tool observations
+
+Why could a tool open a file that search didn't find? Search can skip
+directories without blocking a direct read. Check the address and caller.
 
 Native absolute `read({path:'/work/sibling/docs/notes.md'})`,
 `glob({directory:'/work/sibling',pattern:'**/*.md'})`,
@@ -409,12 +395,13 @@ decision depends on them. If required bytes cannot be read, record what is missi
 and what it prevents, and route the gap to the responsible owner rather than
 crediting delivery. Missing optional scratch alone does not reopen settled work.
 
-Current glob/grep envelopes are512..32768 requested bytes with stateless
+Current glob/grep envelopes are 512..32768 requested bytes with stateless
 `matches.next`; historical opaque results are not rewritten/retroactively bounded.
 
 ## Control events, notifications and external receipts
 
-For direct Pause/Resume/Stop/Restart, use **System > Events** (`/api/events`).
+**Did the operator's request reach the handler?** For direct
+Pause/Resume/Stop/Restart, use **System > Events** (`/api/events`).
 It can show bounded `operator_runtime_control.result` rows, including when a
 delegated CLI call reaches the handler. They describe returned status or containment,
 restart scheduling, or an explicit handler rejection, not complete
@@ -424,7 +411,7 @@ prehandler auth/routing/schema denial, thrown failures and transport loss have
 no promised row. Event append can fail after effect; no undo/retry. Restart
 append precedes finish-ack installation.
 
-Analyst controls/confirmation keep their own conversation/tool evidence without
+**Was it the Analyst?** Analyst controls and confirmation keep their own conversation/tool evidence without
 duplicate direct-control events. **System > Control history** (`/api/control-actions`)
 shows retained settlements from the bounded audited Analyst mutation surface
 and valid historical Planner rows, with recorded actor, target, time, and result.
@@ -438,12 +425,14 @@ the operation.
 Use authenticated `/api/events` or `read_runtime_events` for explicit event queries;
 **System → State** shows current observations, not a timeline of commands,
 activations, actionable errors or recovery. There is no content-supervision endpoint.
-Notification success is enqueue, not delivery; even interrupted does not promise
+
+**Did anyone act on the message?** Notification success is enqueue, not delivery; even interrupted does not promise
 model action. Queue bodies/counts/membership/history are not ordinary query resources.
 Generic revision/time/diff hints are not a supported queue API. On a failed enqueue
 request use existing call/result/audit/runtime evidence, never blind resend.
 
-External settled receipts contain invocation ID, configured principal/project digest,
+**Which external client called?** External settled receipts identify the
+configured principal, not the person or application. They contain invocation ID, principal, project digest,
 selected tool (unsupported fixed marker), timestamp, execution class and outcome.
 An authenticated SDK call to the retired name can record `<unsupported>`,
 `rejected_before_execution`, `error`; this is not a successful mutation audit.
