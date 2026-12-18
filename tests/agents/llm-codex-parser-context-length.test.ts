@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
+import { CodexCalls, handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 
 describe('OpenAI Codex SSE error classification', () => {
@@ -27,7 +27,7 @@ describe('OpenAI Codex SSE error classification', () => {
   function failureFor(event: Record<string, unknown>, responseStatus = 200) {
     const dataText = JSON.stringify(event);
     try {
-      handleOpenAICodexEvent(dataText, responseStatus, new Map(), new Set(), [], () => { throw new Error('Unexpected completed message.'); }, () => { throw new Error('Unexpected terminal usage.'); });
+      handleOpenAICodexEvent(dataText, responseStatus, new CodexCalls(), [], () => { throw new Error('Unexpected completed message.'); }, () => { throw new Error('Unexpected terminal usage.'); });
     } catch (error) {
       expect(error).toBeInstanceOf(LlmRequestError);
       return (error as LlmRequestError).failure;

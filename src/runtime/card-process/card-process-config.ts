@@ -2013,8 +2013,8 @@ export function nodeResultToolDefinition(
       description:
         process.states.get(stateId)?.kind === 'node' &&
         (process.states.get(stateId) as CompiledNodeContract).purpose === 'git-correction'
-          ? 'Report source correction readiness or inability to continue; readiness requires native verification and is not product acceptance.'
-          : 'Emit the configured process-node result as the final action of this turn.',
+          ? 'Call emit_result as the only tool call in this response to report source correction readiness or inability to continue. Readiness requires native verification and is not product acceptance.'
+          : 'Emit the configured process-node result as the final action of this turn. Make emit_result the only tool call in this response.',
       parameters: zodToJsonSchemaMini(nodeResultSchema(process, stateId)) as Record<
         string,
         unknown

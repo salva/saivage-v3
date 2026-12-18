@@ -72,6 +72,31 @@ it('decodes only the selected current conversation entry and payloads, without r
   writeFileSync(path, JSON.stringify(envelope) + '\n');
   expect(() => readWorkGcConversation(root, 'agent:planner:project')).toThrow();
 });
+it('projects each pending and skipped call once without joining private replay or requiring settlement', () => {
+  const root = fixture();
+  compactWorkGcCard(root, TEST_WORKFLOWS);
+  const session = 'agent:planner:project';
+  const segment = readCurrentConversationSegment(root, session)!;
+  const path = cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename);
+  const envelope = JSON.parse(readFileSync(path, 'utf8'));
+  const names = ['tmp/failed', 'tmp/skipped', 'tmp/pending'];
+  const calls = names.map((path, block_index) => ({
+    session_id: session, kind: 'tool_call', tool: 'read', block_index,
+    content: JSON.stringify({ tool_calls: [{ function: { name: 'read', arguments: JSON.stringify({ path }) } }] }),
+  }));
+  envelope.rows.push(
+    { session_id: session, kind: 'provider_private', content: JSON.stringify(calls) },
+    ...calls.slice(0, 2),
+    ...['execution_failed', 'rejected_before_execution'].map((settlement_origin, block_index) => ({
+      session_id: session, kind: 'tool_result', tool: 'read', block_index, context_policy: { settlement_origin },
+      content: JSON.stringify({ success: false, error: 'failed' }),
+    })),
+    calls[2],
+  );
+  writeFileSync(path, JSON.stringify(envelope) + '\n');
+  const references = [...readWorkGcConversation(root, session).references];
+  expect(references.filter(ref => ref.kind === 'address')).toEqual(names.map(value => ({ kind: 'address', syntax: 'native', value })));
+});
 it.each(['torn', 'envelope', 'row', 'association'] as const)('refuses required execution %s without truncating', kind => {
   const root = fixture(), path = cardExecutionFile(root, 'project');
   const row = { kind: kind === 'association' ? 'process_started' : 'unknown',
@@ -121,7 +146,7 @@ it('distinguishes established empty and required absent conversations', () => {
   expect(() => readWorkGcConversation(root, 'agent:absent:project')).toThrow();
   expect(readWorkGcConversation(root, 'agent:absent:project', true).horizon).toBeNull();
 });
-it.each([13, 14].flatMap(version => (['index', 'envelope', 'genesis'] as const).map(part => ({ version, part }))))('refuses a format-$version selected conversation $part without truncating', ({ version, part }) => {
+it.each([13, 14, 15].flatMap(version => (['index', 'envelope', 'genesis'] as const).map(part => ({ version, part }))))('refuses a format-$version selected conversation $part without truncating', ({ version, part }) => {
   const root = fixture(); compactWorkGcCard(root, TEST_WORKFLOWS);
   const session = 'agent:planner:project';
   const current = readCurrentConversationSegment(root, session)!;

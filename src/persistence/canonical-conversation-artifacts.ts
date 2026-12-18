@@ -8,7 +8,7 @@ import {
   uuidV4Schema,
 } from '../schemas/index.js';
 
-export const CONVERSATION_FORMAT_VERSION = 15;
+export const CONVERSATION_FORMAT_VERSION = 16;
 
 const jsonlVersionFilenameSchema = z
   .string()

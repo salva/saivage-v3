@@ -68,7 +68,7 @@ function parseOpenAIResponsesObject(
   providerResponse: string,
   presentation: ProviderOutcomePresentation,
 ): ParsedOpenAIResponsesCompletion {
-  const status = response.status;
+  const status = response?.status;
   if (typeof status !== 'string' || !KNOWN_STATUSES.has(status))
     throw new LlmRequestError({
       kind: 'parse_error',
@@ -103,6 +103,12 @@ function parseOpenAIResponsesObject(
       });
       continue;
     }
+    if (item?.type === 'function_call')
+      throw new LlmRequestError({
+        kind: 'parse_error',
+        provider: ctx.provider,
+        message: 'Invalid OpenAI Responses function call.',
+      });
     collectOutputText(item, textParts);
   }
   const usage = extractResponsesUsage(response.usage, ctx.provider);
@@ -234,6 +240,7 @@ function isFunctionCall(
     item !== null &&
     typeof item === 'object' &&
     (item as { type?: unknown }).type === 'function_call' &&
+    (!Object.hasOwn(item, 'status') || (item as { status?: unknown }).status === 'completed') &&
     typeof (item as { call_id?: unknown }).call_id === 'string' &&
     typeof (item as { name?: unknown }).name === 'string' &&
     typeof (item as { arguments?: unknown }).arguments === 'string'

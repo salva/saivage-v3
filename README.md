@@ -40,6 +40,10 @@ Read the [documentation site](https://salva.github.io/saivage-v3/) or open
   Project Stop leaves the server and Analyst available;
   [close the application separately](docs/runbook/runtime-control.md#project-stop-and-application-close).
 - **Maintain an existing project:** [choose how to adopt changes](docs/runbook/state-adoption.md#choose-the-operation).
+  This source requires [conversation format 16](docs/runbook/state-adoption.md#current-conversation-cutover).
+  Keep format 15 stopped, even with only single calls. Adoption needs a separately
+  authorized offline migration or destructive reset. Never downgrade the binary
+  alone after writing format 16.
   Init isn't an upgrade. Interruption or corruption can lose data. If a save
   has an [unknown outcome](docs/runbook/diagnosis.md#publication-uncertainty),
   stop before any follow-up. [Preview work reclamation](docs/runbook/work-gc.md)

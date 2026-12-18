@@ -12,7 +12,7 @@ import { AdmittedProviderTurnFailure, ProviderTurnFailure, type ObserveProviderW
 import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
-import { handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
+import { CodexCalls, handleOpenAICodexEvent } from '../../src/agents/llm-codex-parser.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../helpers/invocation-provider-fixture.js';
@@ -1131,7 +1131,7 @@ function retainedState(root: unknown) {
 
 function codexOverloadFailure(): LlmRequestError {
   try {
-    handleOpenAICodexEvent(JSON.stringify({ type: 'error', error: { code: 'server_is_overloaded', message: 'busy' } }), 200, new Map(), new Set(), [], () => { throw new Error('Unexpected completed message.'); }, () => { throw new Error('Unexpected terminal usage.'); });
+    handleOpenAICodexEvent(JSON.stringify({ type: 'error', error: { code: 'server_is_overloaded', message: 'busy' } }), 200, new CodexCalls(), [], () => { throw new Error('Unexpected completed message.'); }, () => { throw new Error('Unexpected terminal usage.'); });
   } catch (error) {
     if (error instanceof LlmRequestError) return error;
     throw error;

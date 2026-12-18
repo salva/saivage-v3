@@ -1,4 +1,14 @@
-import type { ToolDefinition } from '../contracts/index.js';
+import {
+  isExclusiveTool,
+  type LlmCompleteOptions,
+  type ToolDefinition,
+} from '../contracts/index.js';
+
+export function allowsParallelToolCalls(options: LlmCompleteOptions): boolean {
+  return options.tools.some(
+    (tool) => !isExclusiveTool(tool.function.name, options.terminalToolOffered),
+  );
+}
 
 export interface WireToolDefinitionChat {
   readonly type: 'function';

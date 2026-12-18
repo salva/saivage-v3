@@ -441,7 +441,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       expect(stopped).toEqual(expected);
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(readProviderExchangeEntries(h.projectRoot, session)[0]!.data).toMatchObject({ attempt_index: 0, session_id: expect.stringMatching(/^internal:/), payload: { status: 'error', terminal_conversation_output_id: null } });
-      expect(readConversation(h.projectRoot, session).unmatchedCall).toBeNull();
+      expect(readConversation(h.projectRoot, session).outstandingCalls).toHaveLength(0);
       const owners = (h.supervisor as unknown as { activationOwners: Map<string, CardActivationOwner> }).activationOwners;
       expect([...owners.keys()]).toEqual(['project']);
       for (const lease of oldLeases) {
@@ -843,6 +843,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     const before = readConversation(h.projectRoot, `agent:planner:${childId}`).physicalRows;
     expect(
       control().activateChild({
+        signal: new AbortController().signal,
         authority: testPlannerAuthority(),
         childCardId: childId,
         instructions: 'MUST NOT OVERWRITE',
@@ -855,6 +856,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     );
     expect(() =>
       control().activateChild({
+        signal: new AbortController().signal,
         authority: testPlannerAuthority(),
         childCardId: childId,
         instructions: 'MUST NOT OVERWRITE',
@@ -1085,7 +1087,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     appendStartupPendingCall(h.projectRoot, 'agent:planner:project', input);
     h.cards.stopRunning('project');
     await h.supervisor.start();
-    expect(readConversation(h.projectRoot, 'agent:planner:project').unmatchedCall).not.toBeNull();
+    expect(readConversation(h.projectRoot, 'agent:planner:project').outstandingCalls).toHaveLength(1);
     checkRunning = () => {
       expect(h.cards.read('project')!.lifecycle.status).toBe('running');
     };
@@ -1100,7 +1102,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     expect(events[0]).toBe('running');
     expect(events[1]).toBe(`${input}:tool-result:pending`);
     expect(events.at(-1)).toBe('provider');
-    expect(readConversation(h.projectRoot, 'agent:planner:project').unmatchedCall).toBeNull();
+    expect(readConversation(h.projectRoot, 'agent:planner:project').outstandingCalls).toHaveLength(0);
     await h.supervisor.stopProject();
   });
 
@@ -2196,9 +2198,9 @@ describe('Supervisor notification admission at terminal ownership', () => {
   it('skips an ancestor with a real claimed result winner without stealing its settlement', async () => {
     const held = deferred();
     const claimEntered = deferred();
-    const original = ConversationLLMActor.prototype.settleToolResultWithoutContinuation;
+    const original = ConversationLLMActor.prototype.publishToolWave;
     jest
-      .spyOn(ConversationLLMActor.prototype, 'settleToolResultWithoutContinuation')
+      .spyOn(ConversationLLMActor.prototype, 'publishToolWave')
       .mockImplementation(function (this: ConversationLLMActor, ...args) {
         const settled = original.apply(this, args);
         claimEntered.resolve();
@@ -3706,7 +3708,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       (row) => row.kind === 'tool_result' && row.tool_call_id === 'parked-write',
     );
     expect(results).toHaveLength(1);
-    expect(results[0]!.content).toContain('Tool execution was cancelled before entry.');
+    expect(results[0]!.content).toContain('operation was cancelled before it started');
     expect(results[0]!.content).not.toContain('must not be written');
     await h.supervisor.stopProject();
   });
@@ -4175,10 +4177,10 @@ describe('Supervisor notification admission at terminal ownership', () => {
   it('rejects after the real result claim while durable state is still running and performs no card append', async () => {
     const held = deferred();
     const entered = deferred();
-    const original = ConversationLLMActor.prototype.settleToolResultWithoutContinuation;
+    const original = ConversationLLMActor.prototype.publishToolWave;
     let settledResults = 0;
     jest
-      .spyOn(ConversationLLMActor.prototype, 'settleToolResultWithoutContinuation')
+      .spyOn(ConversationLLMActor.prototype, 'publishToolWave')
       .mockImplementation(function (this: ConversationLLMActor, ...args) {
         const settled = original.apply(this, args);
         if (++settledResults === 1) return settled; // Ordinary plan -> assessment is not a terminal claim.

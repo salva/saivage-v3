@@ -340,9 +340,14 @@ Opening or closing details does not force a jump.
 Retained content is request-assembly basis, not an exact request or private reasoning viewer.
 
 **F13 — Must — Understand tool effects.** Distinguish a tool call, successful result,
-failed result, and final call with no recorded result; inspect the safe projected request
+failed result, and each call with no recorded result; inspect the safe projected request
 and recorded response. Check all four, including an unknown tool. “No result recorded”
 must not imply pending execution, failure, success, or permission to replay.
+Follow each call in request order, even when several calls precede the first
+result. Distinguish an explicit skip before execution from a recovery failure
+with unknown effects and from independently observed live waiting. A delivered
+`activate_card` result can report a failed or blocked child. A bounded view
+may omit the other half of an exchange.
 Always-visible compact summaries identify the action, its target when applicable
 and the most useful recorded fact, such as a section's status or the number of
 matches returned from a selection. A recorded name helps identify the target

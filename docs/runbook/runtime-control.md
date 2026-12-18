@@ -289,9 +289,10 @@ when the runtime is `stopped`. Only startup or a new explicit Run can settle
 that interrupted chain. Each service action or Run needs its own authorization;
 both recovery and fresh activation can fail.
 
-**What happened to the unanswered call?** The failure result added during
-recovery means “the outcome is unknown.” It doesn't say whether effects
-happened, and adding that result doesn't run the tool again.
+**Which calls ran?** All calls in a turn are recorded before the first can
+run. A recorded skip means that call didn't run. A recovery failure means
+the outcome is unknown: the call might have finished, started or never
+entered. Recovery doesn't repeat it or infer effects from child status.
 
 ### Global sessions at startup
 
@@ -301,9 +302,12 @@ Oversight if its index exists, even when checks are disabled. An absent
 Oversight index stays absent; a missing Analyst index or broken reference
 blocks startup.
 
-Only a single unanswered call at the end of otherwise valid history can
-receive the permanent failure result. It keeps the call's identity and
-policy. There's no new submission, Oversight check, recovery notice,
+Only the last turn can have missing results. Its 1–16 calls must all be
+declared together, followed by results in order up to the interruption
+(possibly none). For each session, startup keeps that prefix and appends
+one permanent uncertainty failure per remaining call in a single append
+in call order, preserving identities, positions and policies.
+There's no new submission, Oversight check, recovery notice,
 provider request or tool execution. CLI init doesn't do this.
 
 ### Running cards at startup or Run
@@ -314,6 +318,10 @@ that card's configured sessions and publishes its stopped history and head
 before moving to the parent. Other startup and init reads, including
 stopped sessions, records and evidence, still apply in full.
 
+An outstanding group must belong to the latest interrupted activation.
+Even if the last recorded result succeeded, the Supervisor closes the
+unanswered suffix before adding the session's recovery notice.
+
 Successful startup leaves execution stopped, before MCP setup, listeners
 and operator access. It doesn't activate any card. A Run that had to
 recover a chain enters `project` at STOPPED. Otherwise the card selects
@@ -323,11 +331,12 @@ skips activation. A recovery notice doesn't dispatch a child.
 
 ### When a session is next used
 
-Just before fresh activation, the selected card session can get that same
-failure result for its sole valid final unanswered call. A newly admitted
-internal Analyst submission can do likewise before recording the new message.
-Neither resumes old work. Never append results manually. Malformed history,
-multiple unanswered calls or one before the end still fail. Repeated HTTP
+Just before fresh activation, the selected card session can receive the same
+ordered failures for its unanswered suffix. A newly admitted ordinary internal
+Analyst submission can do likewise before recording the new message.
+Neither resumes old work or adds a recovery notice. Confirmed restart, live
+Oversight, reading, Stop and repair don't close the suffix. Never append
+results manually. Split declarations, gaps and later unrelated rows fail. Repeated HTTP
 500 responses prove neither repeated execution nor permanent session failure.
 
 Recovery is nontransactional: permitted tail truncations and global corrections can precede
@@ -366,8 +375,8 @@ overrides even audit and safety Stop.
 
 Derive every root card participant from the current compiled workflow, not default
 role names or directory enumeration. Require strict root histories
-`agent:<configured-name>:project`. A pre-existing sole valid final unmatched root
-call is not itself a blocker: actual workflow selection determines if/when it is
+`agent:<configured-name>:project`. A pre-existing valid unanswered suffix in a root
+session is not itself a blocker: actual workflow selection determines if/when it is
 settled; Run need not select all participants, and FAILED is not a running-chain
 target. Conservatively require selected global Analyst
 `agent:<analyst-name>:global` settled with no unmatched call for this procedure.
@@ -411,6 +420,6 @@ receipt nor licenses another action.
 
 Unknown submission/start/active relationship/Stop/settlement authorizes no safety
 Stop, retry, compensation, stream mutation or further recovery submission. Report
-the blocker. Newly submitted calls must settle exactly; permissive treatment of one
-pre-existing unmatched call does not waive this audit. Installing a tool-target fix
+the blocker. Newly submitted calls must settle exactly; allowing a pre-existing
+unanswered suffix does not waive this audit. Installing a tool-target fix
 or global startup settlement alone does not recover the failed root.

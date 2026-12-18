@@ -245,7 +245,7 @@ describe('sequential contextual refine accumulator', () => {
       ['c', 'fixture', { success: true, content: blocks }],
     ] as const) {
       const content = canonicalJson({ ...result, guidance: `${word} ${id}` });
-      const [call, response] = settledToolRows(id, rows.length, '{}', content, tool);
+      const [call, response] = settledToolRows(id, rows.length, '{}', content, tool, undefined, `11111111-1111-4111-8111-11111111111${rows.length}`);
       rows.push(call!, marked(response!, [{ start: 0, end: word.length }]));
     }
     const conversation = validateConversation(SESSION, rows);
@@ -811,7 +811,7 @@ describe('sequential contextual refine accumulator', () => {
     expect(accumulator.canCorrectLatestFold).toBe(false);
   });
 
-  it('sends original process bytes, bounded resolver arguments and typed evidence without private prose', async () => {
+  it('refines a private batch only at its end, retaining process bytes, bounded resolver arguments and typed evidence', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const privateId = `${id}:provider-private:openai-responses`;
     const processBytes = '  ' + JSON.stringify({ success: true, data: {
@@ -823,12 +823,14 @@ describe('sequential contextual refine accumulator', () => {
     const privateRow = agentMessageSchema.parse({
       ...activation(), id: privateId, kind: 'provider_private', context_policy: STRUCTURAL_ROW_POLICY.responses_private,
       content: JSON.stringify({ transport: 'openai-responses', producer_account_id: 'a'.repeat(64), source_input_id: id,
-        projection_message_id: call!.id, provider: 'openai', model: 'gpt-5.6', output: [
+        projection_message_ids: [call!.id, `${id}:tool-call:resolve`], provider: 'openai', model: 'gpt-5.6', output: [
           { type: 'reasoning', encrypted_content: 'private-prose' },
           { type: 'function_call', call_id: 'run', name: 'run_command', arguments: '{}' },
+          { type: 'function_call', call_id: 'resolve', name: 'resolve_workspace_url', arguments: '{"invalid":"unsafe-value"}' },
         ] }),
     });
     const failure = '{"success":false,"error":"Workspace URL rejected."}';
+    const [resolve, rejected] = settledToolRows('resolve', 3, '{"invalid":"unsafe-value"}', failure, 'resolve_workspace_url');
     const evidence = { kind: 'canonical_locator', locator: 'card://project/version/3#entry=e1', sha256: 'a'.repeat(64) } as const;
     const body = '{"success":true,"data":"evidence-body"}';
     const policies = toolRowPolicies({ content: body, evidence, template: {
@@ -836,10 +838,13 @@ describe('sequential contextual refine accumulator', () => {
     } });
     const rows = [
       activation(), privateRow,
-      agentMessageSchema.parse({ ...call, provider_projection: { kind: 'openai_responses', source_input_id: id, private_message_id: privateId, projection_kind: 'assistant_tool_call' } }),
+      ...[call!, resolve!].map((row, block_index) => agentMessageSchema.parse({
+        ...row, block_index, context_policy: { ...row.context_policy, batch_size: 2 },
+        provider_projection: { kind: 'openai_responses', source_input_id: id, private_message_id: privateId, projection_kind: 'assistant_tool_call' },
+      })),
       result!,
-      ...settledToolRows('resolve', 3, '{"invalid":"unsafe-value"}', failure, 'resolve_workspace_url'),
-      ...settledToolRows('inspect', 5, '{}', body, 'get_card_version', policies),
+      { ...rejected!, block_index: 1 },
+      ...settledToolRows('inspect', 5, '{}', body, 'get_card_version', policies, '33333333-3333-4333-8333-333333333333'),
     ];
     const sent: SummaryInput[] = [];
     const provider = recordingProvider({
@@ -847,6 +852,9 @@ describe('sequential contextual refine accumulator', () => {
       complete: async input => { sent.push(input); return 'summary'; },
     });
     const accumulator = createSequentialRefineAccumulator({ conversation: validateConversation(SESSION, rows), inheritedHistory: null, preparedBlocks: [], summarizerProvider: provider, budget: BUDGET, signal: new AbortController().signal });
+    await expect(accumulator.materializeThrough(5)).rejects.toThrow(/split a provider turn/);
+    expect(accumulator.materializedThrough).toBe(0);
+    expect(sent).toHaveLength(0);
     await accumulator.materializeThrough(rows.length);
     expect(sent).toHaveLength(1);
     expect(sourceRanges(sent[0]!)).toEqual([
@@ -855,8 +863,8 @@ describe('sequential contextual refine accumulator', () => {
       ['resolve:arguments', 'tool_arguments:resolve_workspace_url', 'assistant', '{"url":"[OMITTED_WORKSPACE_URL]"}'],
       ['resolve:result', 'tool_result:resolve_workspace_url', 'user', failure],
       ['tool-call:inspect', 'evidence:canonical_locator', 'user', canonicalJson(evidence)],
-    ].map(([suffix, sourceKind, role, content]) => ({
-      source: `${id}:${suffix}`, sourceKind, role, content, start: 0, end: Buffer.byteLength(content!), totalBytes: Buffer.byteLength(content!),
+    ].map(([suffix, sourceKind, role, content], index) => ({
+      source: `${index < 4 ? id : '33333333-3333-4333-8333-333333333333'}:${suffix}`, sourceKind, role, content, start: 0, end: Buffer.byteLength(content!), totalBytes: Buffer.byteLength(content!),
     })));
     expect(realSerialization(sent[0]!, 'openai-responses').serializedRequest).not.toMatch(/private-prose|unsafe-value|evidence-body/);
   });
@@ -864,7 +872,8 @@ describe('sequential contextual refine accumulator', () => {
   it('preserves exact projected source semantics for mixed Unicode and legitimate empty tool components', async () => {
     const mixed = `A\u0000é中🙂\uD800B\uDC00Z`;
     const settledResult = '{"success":true}';
-    const emptyBundles = Array.from({ length: 12 }, (_, index) => settledToolRows(`empty-call-${index + 1}`, 2 + index * 2, '', settledResult)).flat();
+    const sourceId = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
+    const emptyBundles = Array.from({ length: 12 }, (_, index) => settledToolRows(`empty-call-${index + 1}`, 2 + index * 2, '', settledResult, undefined, undefined, sourceId(index))).flat();
     const rows = [
       activation(),
       text('mixed-source', mixed),
@@ -888,8 +897,8 @@ describe('sequential contextual refine accumulator', () => {
       ...Array.from({ length: 12 }, (_, index) => {
         const callId = `empty-call-${index + 1}`;
         return [
-          { source: `11111111-1111-4111-8111-111111111111:${callId}:arguments`, sourceKind: 'tool_arguments:empty_tool', role: 'assistant' as const, content: '' },
-          { source: `11111111-1111-4111-8111-111111111111:${callId}:result`, sourceKind: 'tool_result:empty_tool', role: 'user' as const, content: settledResult },
+          { source: `${sourceId(index)}:${callId}:arguments`, sourceKind: 'tool_arguments:empty_tool', role: 'assistant' as const, content: '' },
+          { source: `${sourceId(index)}:${callId}:result`, sourceKind: 'tool_result:empty_tool', role: 'user' as const, content: settledResult },
         ];
       }).flat(),
     ];
@@ -1669,8 +1678,7 @@ function protectedText(id: string, content: string, compactionKey?: string): Age
   return agentMessageSchema.parse({ id, session_id: SESSION, role: 'user', kind: 'text', context_policy: { ...TEXT_ROW_POLICY, compactable: false, ...(compactionKey === undefined ? {} : { compaction_key: compactionKey }) }, content, round_id: `r-user-${'1'.repeat(32)}`, message_index: 1, block_index: 0, timestamp: '2026-09-08T00:00:01.000Z' });
 }
 
-function settledToolRows(callId: string, firstMessageIndex: number, argumentsJson: string, resultContent: string, tool = 'empty_tool', policies = toolRowPolicies({ content: resultContent })): AgentMessage[] {
-  const sourceInputId = '11111111-1111-4111-8111-111111111111';
+function settledToolRows(callId: string, firstMessageIndex: number, argumentsJson: string, resultContent: string, tool = 'empty_tool', policies = toolRowPolicies({ content: resultContent }), sourceInputId = '11111111-1111-4111-8111-111111111111'): AgentMessage[] {
   const roundId = `r-user-${'1'.repeat(32)}`;
   return [
     agentMessageSchema.parse({

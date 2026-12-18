@@ -483,8 +483,8 @@ describe('ConversationLLMActor authoritative admitted recovery', () => {
 
     const outcome = await fixture.actor.turn(fixture.input, undefined, terminal);
 
-    expect(outcome.type).toBe('tool_call');
-    if (outcome.type !== 'tool_call') throw new Error('Expected tool call.');
+    expect(outcome.type).toBe('tool_turn');
+    if (outcome.type !== 'tool_turn') throw new Error('Expected tool call.');
     const capturedRecoveryInput = fixture.prepareRecovery.mock.calls[0]![0].input;
     const waitingInput = fixture.actor.waitingToolInput(outcome);
     expect(waitingInput).toStrictEqual(capturedRecoveryInput);
@@ -712,7 +712,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       : { kind: 'message', content: 'needs correction' }, chatFinishControl: 'absent', provider_exchanges: [] });
     f.execute.mockResolvedValueOnce({ result: { kind: 'message', content: 'second logical result' }, chatFinishControl: 'absent', provider_exchanges: [] });
     try {
-      await f.actor.turn(f.input, undefined, terminal, supplier);
+      const delivered = await f.actor.turn(f.input, undefined, terminal, supplier);
       const first = f.prepare.mock.calls[0]![0];
       expect(first.preparedContext.recordBlocks[0]!.content).toContain('A ACCEPTED BODY');
       expect(supplier).toHaveBeenCalledTimes(1);
@@ -721,8 +721,9 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       expect(recordedA.record_observations![0]!.observed.exposure).toEqual({ kind: 'full_body' });
       expect(recordedA.content).toBe('');
       store.acceptRecord('project', 'brief.md', 'B ACCEPTED BODY {{opaque-data}}', { kind: 'agent', agent: 'analyst' });
-      if (continuation === 'tool')
-        await f.actor.appendToolResult('call-new', { kind: 'executed', execution: executedToolOutcome('observational_query', toolSucceeded('known tool observation')) });
+      if (continuation === 'tool' && delivered.type !== 'tool_turn') throw new Error('Expected tool turn.');
+      if (delivered.type === 'tool_turn')
+        await f.actor.appendToolWave([{slot:delivered.slots[0]!,settlement:{ kind: 'executed', execution: executedToolOutcome('observational_query', toolSucceeded('known tool observation')) }}]);
       else
         await f.actor.continueAfterPlainText([{ role: 'user', content: 'Correct the result.' }], undefined, terminal);
       const second = f.prepare.mock.calls[1]![0];

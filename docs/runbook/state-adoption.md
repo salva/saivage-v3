@@ -192,14 +192,27 @@ only; do not rewrite history. Old inventories can still occupy context.
 
 ## Current conversation cutover
 
-The current source requires conversation format **15** for current and previous
-indexes, ordinary and compacted genesis, and segment envelopes, with nested
-refusal marker version **3**. Keep earlier or mixed state stopped. Startup does
-not convert it; neither repair nor work GC is a converter or fallback. Installed
-applicability is unknown. See the [format reference](../architecture/durable-format-changes.md#private-refusal-evidence-cutover).
+Keep earlier or mixed conversation state stopped. This source requires **16**
+for current and previous indexes (even empty ones), ordinary and compacted
+genesis, and segment envelopes. Refusal marker version **3** is unchanged.
+Even singleton-only format 15 is incompatible: the [ordered tool turn contract](../architecture/durable-format-changes.md#ordered-tool-turns)
+changes call policy, positions, private projection links and how an interrupted
+turn is interpreted. Installed applicability is unknown. Startup, repair and
+work GC do not convert state.
+
+Compare the exact source and target releases. Adoption of incompatible state
+requires an explicitly requested [external offline migration](#explicit-external-offline-migration)
+with a complete preserved stopped backup and strict complete candidate validation
+against the matching release, or a separately consented [destructive reset](#destructive-reset)
+that loses generated history. Don't infer execution from missing results.
+After format 16 writes, do not downgrade the binary alone. Revert coordinated
+source, tests and docs together and use only a release matching the retained
+state. Source rollback cannot undo effects or restore lost bytes.
+
+### Earlier conversation changes
 
 The [optional conversation extension](../architecture/durable-format-changes.md#conversation-15-retained-optional-extension)
-needs no conversion of valid format-15 state from the preceding source.
+needed no conversion of valid format-15 state from the preceding source at that time.
 Absent `show_once` means unmarked; absent tool `guidance` adds no text.
 New occurrences can coexist with those rows. This does not relax the 14→15
 cutover or establish that a previous format-15 build can read new writes.
@@ -243,7 +256,7 @@ strict complete candidate validation. It also requires an explicit fidelity
 decision for historical declarations and the enforcement they represented.
 Do not silently remove or reinterpret those facts, or fabricate acceptance.
 Disclose unavoidable concrete loss and obtain explicit consent before effecting
-it. Retained conversation format 15 still records past tool calls and results as
+it. Retained conversation history still records past tool calls and results as
 evidence; this card change alone does not require rewriting that evidence.
 
 Deliberately reconcile selected materialized or custom Planner prompts with
@@ -274,7 +287,7 @@ Installed applicability is unknown.
    substitute a binding, widen authority or change mode.
 
 This input change alone needs no retained-state migration. Card history remains
-format 8, card heads format 1, conversations format 15 and the shared app log
+format 8, card heads format 1, conversations format 16 and the shared app log
 envelope version 2. Existing sibling sequences, historical reorder transitions,
 calls, results and audit rows remain intact. The live tree filters tombstones and
 new links append to the existing sequence. Dynamic MCP definitions remain

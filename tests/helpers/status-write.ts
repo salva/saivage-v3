@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { admitRecordMutation, mutateRecord } from '../../src/application/record-mutation-service.js';
 import type { CardService } from '../../src/cards/card-service.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
-import { appendLlmTurnToolCallBatch, appendToolResult } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResults } from '../../src/runtime/actors/llm-delivery-log.js';
 import type { CanonicalLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import { llmToolDefinition } from '../../src/tools/invocation.js';
 import { workspaceToolBinders } from '../../src/tools/workspace-provider.js';
@@ -29,14 +29,14 @@ export function plannerStatusWriter(projectRoot: string, store: CardService) {
     };
     const args = { path: 'record:///status.md?card=project', content };
     const id = randomUUID();
-    appendLlmTurnToolCallBatch({ projectRoot }, input, {
+    appendLlmTurnToolCallBatch({ projectRoot }, input, [{ toolCall: {
       id, type: 'function', function: { name: 'write', arguments: JSON.stringify(args) },
-    }, resultPolicy);
+    }, resultPolicy: resultPolicy }]);
     const execution = await tool.executor(args, new AbortController().signal);
-    const result = appendToolResult({ projectRoot }, {
+    const result = appendToolResults({ projectRoot }, [{ block_index: 0,
       session_id: input.sessionId, source_input_id: input.inputId, tool_call_id: id, tool_name: 'write',
       resultPolicy, settlement: { kind: 'executed', execution },
-    });
+    }])[0]!;
     if (!result.providerResult.success) throw new Error('Expected successful status write');
   }
   return { definition, resultPolicy, write };

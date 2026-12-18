@@ -11,22 +11,16 @@ import {
   loggedToolResultIdentity,
 } from '../../schemas/index.js';
 import { appendRecoveryNotice, isExactRecoveryNotice } from './conversation-session.js';
-import { appendUncertainPriorToolResult } from './llm-delivery-log.js';
+import { appendUncertainPriorToolResults } from './llm-delivery-log.js';
 import { readConversation, type ConversationFileContext } from '../../persistence/session-api.js';
 import { type ValidatedConversation } from '../../contracts/index.js';
 
-export function settleFinalUnmatchedCall(
+export function settleOutstandingToolSuffix(
   conversations: ConversationFileContext,
   sessionId: ConversationSessionId,
 ): void {
   const conversation = readConversation(conversations.projectRoot, sessionId);
-  if (conversation.unmatchedCall)
-    appendUncertainPriorToolResult(
-      conversations,
-      sessionId,
-      conversation.unmatchedCall,
-      'actual-use',
-    );
+  appendUncertainPriorToolResults(conversations, conversation, 'actual-use');
 }
 
 type ConversationImplicitState =
@@ -56,7 +50,7 @@ const recoveryVisibilityByKind = {
 function classifyConversation(
   messages: readonly AgentMessage[],
   terminalToolNames: ReadonlySet<string>,
-  unmatchedToolCall: AgentMessage | null,
+  hasOutstandingCalls: boolean,
 ): ConversationImplicitState {
   const recoveryVisibilities = messages.map((message) => recoveryVisibility(message.kind));
 
@@ -65,8 +59,7 @@ function classifyConversation(
   );
   if (recoveryVisible.length === 0) return 'empty';
 
-  if (unmatchedToolCall && recoveryVisible.some((message) => message.id === unmatchedToolCall.id))
-    return 'awaiting_tool_result';
+  if (hasOutstandingCalls) return 'awaiting_tool_result';
 
   if (lastModelVisibleExchangeIsSettledTerminal(recoveryVisible, terminalToolNames))
     return 'settled_terminal';
@@ -92,11 +85,11 @@ export function stabilizeAgentSession(args: {
   const sourceRows = conversation.sourceRows;
   const latestRound = conversation.rounds.at(-1);
   if (!latestRound) {
-    validateCallSettlementPairs(conversation, null, false);
+    validateOutstandingSuffix(conversation, null, false);
     const state = classifyConversation(
       sourceRows,
       args.terminalToolNames,
-      conversation.unmatchedCall?.message ?? null,
+      conversation.outstandingCalls.length > 0,
     );
     if (state !== 'empty' && state !== 'settled_terminal')
       throw new Error(`Non-clean role session '${args.sessionId}' has no activation marker.`);
@@ -135,11 +128,11 @@ export function stabilizeAgentSession(args: {
       throw new Error(
         `Activation '${marker.inputId}' has rows after or colliding with its terminal content-policy refusal marker.`,
       );
-    validateCallSettlementPairs(conversation, activationPhysicalIndex, false);
+    validateOutstandingSuffix(conversation, activationPhysicalIndex, false);
     return;
   }
   if (coveredRefusal) {
-    validateCallSettlementPairs(conversation, activationPhysicalIndex, false);
+    validateOutstandingSuffix(conversation, activationPhysicalIndex, false);
     return;
   }
   const exactFinalRecovery =
@@ -152,26 +145,24 @@ export function stabilizeAgentSession(args: {
   if (exactFinalRecovery) {
     if (recoveryRows.length !== 1)
       throw new Error(`Interrupted activation '${marker.inputId}' has colliding recovery notices.`);
-    validateCallSettlementPairs(conversation, activationPhysicalIndex, false);
+    validateOutstandingSuffix(conversation, activationPhysicalIndex, false);
     return;
   }
   if (coveredRecovery) {
-    validateCallSettlementPairs(conversation, activationPhysicalIndex, false);
+    validateOutstandingSuffix(conversation, activationPhysicalIndex, false);
     return;
   }
   const state = classifyConversation(
     activationRows,
     args.terminalToolNames,
-    conversation.unmatchedCall?.message ?? null,
+    conversation.outstandingCalls.length > 0,
   );
   if (state === 'settled_terminal') {
-    validateCallSettlementPairs(conversation, activationPhysicalIndex, false);
+    validateOutstandingSuffix(conversation, activationPhysicalIndex, false);
     return;
   }
-  const unmatched = validateCallSettlementPairs(conversation, activationPhysicalIndex, true);
-  if (unmatched) {
-    appendUncertainPriorToolResult(args.conversations, args.sessionId, unmatched, 'recovery');
-  }
+  validateOutstandingSuffix(conversation, activationPhysicalIndex, true);
+  appendUncertainPriorToolResults(args.conversations, conversation, 'recovery');
   appendRecoveryNotice(args.conversations, args.sessionId, marker.inputId);
 }
 
@@ -217,20 +208,21 @@ function physicalIndexForSource(
   return index;
 }
 
-function validateCallSettlementPairs(
+function validateOutstandingSuffix(
   conversation: ValidatedConversation,
   latestActivationIndex: number | null,
   interrupted: boolean,
-): ValidatedConversation['unmatchedCall'] {
-  const call = conversation.unmatchedCall;
-  if (!call) return null;
+): void {
+  const calls = conversation.outstandingCalls;
+  if (!calls.length) return;
   if (!interrupted)
     throw new Error('A cleanly closed or empty role session contains an unmatched tool call.');
-  if (latestActivationIndex === null || call.physicalIndex < latestActivationIndex)
-    throw new Error(
-      'Interrupted role session contains an unmatched tool call in an older activation round.',
-    );
-  return call;
+  const first = calls[0]!;
+  if (
+    latestActivationIndex === null ||
+    first.physicalIndex - first.message.block_index < latestActivationIndex
+  )
+    throw new Error('Interrupted role session contains a tool turn in an older activation round.');
 }
 
 function parseResultPayload(message: AgentMessage): { success?: unknown; data?: unknown } {

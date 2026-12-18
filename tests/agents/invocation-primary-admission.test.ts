@@ -126,16 +126,17 @@ describe('ordinary primary-request local admission', () => {
     const native = JSON.parse(bundle[0]!.content);
     const nativeCall = native.output.at(-1);
     nativeCall.name = 'write';
-    nativeCall.arguments = JSON.stringify({ path: 'record:///status.md?card=project', content: 'different-native-only' });
+    nativeCall.id = 'different-native-only';
+    nativeCall.arguments = JSON.stringify({ path: 'record:///status.md?card=project', content: 'different-write' });
     bundle[0]!.content = JSON.stringify(native);
     const visible = agentMessageSchema.parse({
       ...message(`${native.source_input_id}:message`, 'Visible assistant text'), role: 'assistant',
       provider_projection: { ...bundle[1]!.provider_projection, projection_kind: 'assistant_message' },
     });
-    const textPair = [{ ...bundle[0]!, content: JSON.stringify({ ...native, projection_message_id: visible.id }) }, visible];
+    const textPair = [{ ...bundle[0]!, content: JSON.stringify({ ...native, projection_message_ids: [visible.id] }) }, visible];
     const inputId = call.id.split(':')[0]!;
     const marked = responsesBundle(SESSION, inputId, B, '{"success":true,"data":"ok"}');
-    const privateRow = { ...marked[0]!, content: JSON.stringify({ ...native, source_input_id: inputId, projection_message_id: call.id }) };
+    const privateRow = { ...marked[0]!, content: JSON.stringify({ ...native, source_input_id: inputId, projection_message_ids: [call.id] }) };
     const markedCall = { ...call, provider_projection: marked[1]!.provider_projection };
     function check(history: readonly AgentMessage[], hit: boolean, hasNative: boolean, prepared = first) {
       const projection = providerConversationProjection(validateConversation(SESSION, history),
@@ -186,10 +187,15 @@ describe('ordinary primary-request local admission', () => {
     });
     const protectedMessages = check([...before, call, settlement, protectedOccurrence], false, false);
     expect(protectedMessages.some(m => m.kind === 'synthetic_context' && m.block_identity.startsWith('current-accepted:'))).toBe(false);
+    expect(() => validateConversation(SESSION, bundle)).toThrow(/private function item/);
+    bundle[1] = agentMessageSchema.parse({ ...bundle[1], tool: 'write', content: JSON.stringify({ role: 'assistant', tool_calls: [
+      { type: 'function', id: nativeCall.call_id, function: { name: nativeCall.name, arguments: nativeCall.arguments } },
+    ] }) });
+    bundle[2] = agentMessageSchema.parse({ ...bundle[2], tool: 'write' });
     check([...before, call, settlement, ...bundle, acceptance], false, true);
-    check([...before, call, settlement, ...textPair, acceptance], false, true);
-    check([...before, privateRow, markedCall, settlement, acceptance], false, true);
-    check([...before, call, ...textPair, settlement, acceptance], false, true);
+    expect(() => validateConversation(SESSION, [...before, call, settlement, ...textPair, acceptance])).toThrow();
+    expect(() => validateConversation(SESSION, [...before, privateRow, markedCall, settlement, acceptance])).toThrow();
+    expect(() => validateConversation(SESSION, [...before, call, ...textPair, settlement, acceptance])).toThrow();
     const failed = '{"success":false,"error":"synthetic failed write"}';
     const policies = toolRowPolicies({ content: failed, settlementOrigin: 'execution_failed' });
     const failureId = randomUUID();

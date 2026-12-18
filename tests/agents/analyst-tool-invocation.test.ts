@@ -124,6 +124,26 @@ function analyst(
 }
 
 describe('Analyst parsed tool invocation', () => {
+  it('returns the exact ordered receipts, including skipped members, before a single corrective answer', async () => {
+    const executor = jest.fn(async () => executedToolOutcome('none', toolSucceeded({ retained: true })));
+    const test = analyst('{}', executor, {toolCount: 0});
+    test.completeTurn.mockResolvedValueOnce({
+      chatFinishControl: 'tool_stop', provider_exchanges: [],
+      result: {kind:'tool_calls', tool_calls:['{"value":"first"}','{','{"value":"third"}'].map((raw,i)=>({
+        type:'function',id:`batch-${i}`,function:{name:'demo',arguments:raw},
+      }))},
+    });
+    const response = await test.runtime.submit({userContent:'batch'});
+    await test.runtime.awaitNaturalTurnCompletion();
+    const results = readConversation(test.projectRoot,'agent:analyst:global').sourceRows.filter(row=>row.kind==='tool_result');
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(test.completeTurn).toHaveBeenCalledTimes(2);
+    expect(response.toolInvocations?.map(entry=>entry.params)).toEqual([{value:'first'},{},{value:'third'}]);
+    expect(response.toolInvocations?.map(entry=>entry.toolCallId)).toEqual(['batch-0','batch-1','batch-2']);
+    expect(response.toolInvocations?.map(entry=>entry.result)).toEqual(results.map(row=>JSON.parse(row.content)));
+    expect(results[2]!.content).toContain('earlier tool call failed');
+  });
+
   it('settles full safe prose once per call and only shortens the continuation view', async () => {
     const renders = [
       joinRenderedText([{ text: '😀', show_once: true }, { text: 'é', show_once: true }, { text: '\n"\\' }]),
@@ -192,8 +212,8 @@ describe('Analyst parsed tool invocation', () => {
     expect(changed).not.toHaveBeenCalled();
     expect(readFileSync(path)).toEqual(before);
     const history = readConversation(test.projectRoot, 'agent:analyst:global');
-    expect(history.unmatchedCall?.message).toBe(history.physicalRows.at(-1));
-    expect(history.unmatchedCall?.toolCallId).toBe('call-1');
+    expect(history.outstandingCalls[0]?.message).toBe(history.physicalRows.at(-1));
+    expect(history.outstandingCalls[0]?.toolCallId).toBe('call-1');
     expect(history.sourceRows.some(row => row.kind === 'tool_result')).toBe(false);
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
     expect(executor).toHaveBeenCalledTimes(1);
@@ -248,7 +268,7 @@ describe('Analyst parsed tool invocation', () => {
       const response = await test.runtime.submit({ userContent: 'Try the selected operation once.' });
       await test.runtime.awaitNaturalTurnCompletion();
       const history = readConversation(test.projectRoot, 'agent:analyst:global');
-      expect(history.unmatchedCall).toBeNull();
+      expect(history.outstandingCalls).toHaveLength(0);
       const results = history.sourceRows.filter(row => row.kind === 'tool_result');
       expect(results).toHaveLength(1);
       const [result] = results;
@@ -394,7 +414,7 @@ describe('Analyst parsed tool invocation', () => {
       expect(response.toolInvocations).toHaveLength(1);
       expect(response.toolInvocations![0]!.result).toMatchObject(expected);
       const history = readConversation(test.projectRoot, 'agent:analyst:global');
-      expect(history.unmatchedCall).toBeNull();
+      expect(history.outstandingCalls).toHaveLength(0);
       expect(history.sourceRows.filter(row => row.kind === 'tool_call')).toHaveLength(1);
       const results = history.sourceRows.filter(row => row.kind === 'tool_result');
       expect(results).toHaveLength(1);
@@ -626,7 +646,7 @@ describe('Analyst parsed tool invocation', () => {
     expect(response.toolInvocations).toStrictEqual([{
       tool, params, result, sourceInputId: initial.inputId, toolCallId: 'call-1',
     }]);
-    expect(history.unmatchedCall).toBeNull();
+    expect(history.outstandingCalls).toHaveLength(0);
     const pair = history.sourceRows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
     const identity = { tool, tool_call_id: 'call-1' };
     expect(pair).toMatchObject([
@@ -737,7 +757,7 @@ describe('Analyst parsed tool invocation', () => {
     await test.runtime.awaitNaturalTurnCompletion();
     expect(executor).not.toHaveBeenCalled();
     const conversation = readConversation(test.projectRoot, response.sessionId);
-    expect(conversation.unmatchedCall).toBeNull();
+    expect(conversation.outstandingCalls).toHaveLength(0);
     const rows = conversation.sourceRows.filter(row => row.kind === 'tool_call' || row.kind === 'tool_result');
     if (refused) {
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -886,7 +906,7 @@ describe('Analyst parsed tool invocation', () => {
     await expect(test.runtime.submit({ userContent: 'perform once' })).rejects.toBe(failure);
     await expect(test.runtime.awaitNaturalTurnCompletion()).rejects.toThrow('Analyst tool invocation escaped');
     const stranded = readConversation(test.projectRoot, 'agent:analyst:global');
-    expect(stranded.unmatchedCall?.toolCallId).toBe('call-1');
+    expect(stranded.outstandingCalls[0]?.toolCallId).toBe('call-1');
     expect(stranded.sourceRows.filter((row) => row.kind === 'tool_result')).toHaveLength(0);
     expect(effects).toBe(1);
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
@@ -927,7 +947,7 @@ describe('Analyst parsed tool invocation', () => {
     expect(publicationOutcomeUnknown).toHaveBeenCalledWith(publication);
     expect(abandonParkedTurn).not.toHaveBeenCalled();
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
-    expect(readConversation(test.projectRoot, 'agent:analyst:global').unmatchedCall?.toolCallId).toBe('call-1');
+    expect(readConversation(test.projectRoot, 'agent:analyst:global').outstandingCalls[0]?.toolCallId).toBe('call-1');
 
     await expect(test.runtime.submit({ userContent: 'must not recover' })).rejects.toBe(publication);
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
@@ -960,7 +980,7 @@ describe('Analyst parsed tool invocation', () => {
     await expect(test.runtime.submit({ userContent: 'first' })).rejects.toBe(abandonmentFailure);
     await expect(test.runtime.submit({ userContent: 'later' })).rejects.toBe(abandonmentFailure);
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
-    expect(readConversation(test.projectRoot, 'agent:analyst:global').unmatchedCall?.toolCallId).toBe('call-1');
+    expect(readConversation(test.projectRoot, 'agent:analyst:global').outstandingCalls[0]?.toolCallId).toBe('call-1');
   });
 
   it.each(['settlement', 'following ingress'] as const)('keeps %s publication uncertainty fatal without replay or provider continuation', async (boundary) => {
@@ -990,20 +1010,20 @@ describe('Analyst parsed tool invocation', () => {
     expect(test.completeTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['complete malformed data', 'nonfinal unmatched call', 'multiple unmatched calls'] as const)('strictly rejects %s at fresh Analyst submission before ingress or provider work', async (fixture) => {
+  it.each(['complete malformed data', 'nonfinal unmatched call', 'second outstanding turn'] as const)('strictly rejects %s at fresh Analyst submission before ingress or provider work', async (fixture) => {
     const firstFailure = new Error('seed unmatched call');
     const test = analyst('{"value":"seed"}', jest.fn(async () => { throw firstFailure; }));
     await expect(test.runtime.submit({ userContent: 'seed' })).rejects.toBe(firstFailure);
     const segment = readCurrentConversationSegment(test.projectRoot, 'agent:analyst:global')!;
     const path = globalAgentConversationVersionFile(test.projectRoot, 'analyst', segment.entry.filename);
     if (fixture === 'complete malformed data') {
-      appendFileSync(path, '{"version":15,"type":"conversation-segment","rows":[{"broken":true}]}\n');
+      appendFileSync(path, '{"version":16,"type":"conversation-segment","rows":[{"broken":true}]}\n');
     } else if (fixture === 'nonfinal unmatched call') {
       const marker = readConversation(test.projectRoot, 'agent:analyst:global').sourceRows.find((row) => row.kind === 'activity')!;
       const inputId = '22222222-2222-4222-8222-222222222222';
       appendRaw(path, { ...marker, id: `${marker.id}-later`, content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'analyst', input_id: inputId, timestamp: marker.timestamp }), round_id: deterministicRoundId('pre', inputId) });
     } else {
-      const call = readConversation(test.projectRoot, 'agent:analyst:global').unmatchedCall!.message;
+      const call = readConversation(test.projectRoot, 'agent:analyst:global').outstandingCalls[0]!.message;
       const inputId = '33333333-3333-4333-8333-333333333333';
       appendRaw(path, { ...call, id: `${inputId}:tool-call:call-2`, tool_call_id: 'call-2', round_id: deterministicRoundId('assistant', inputId), content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call-2', type: 'function', function: { name: 'demo', arguments: '{"value":"again"}' } }] }) });
     }
@@ -1034,10 +1054,10 @@ describe('Analyst parsed tool invocation', () => {
     expect(mate).toMatchObject({ context_policy: { kind: 'tool_result', call_policy_sha256: oldPolicy.template_sha256, settlement_origin: 'execution_failed', evidence: { kind: 'none' } } });
     const mateIndex = rows.indexOf(mate!);
     expect(rows[mateIndex + 1]).toMatchObject({ kind: 'activity' });
-    expect(readConversation(test.projectRoot, 'agent:analyst:global').unmatchedCall).toBeNull();
+    expect(readConversation(test.projectRoot, 'agent:analyst:global').outstandingCalls).toHaveLength(0);
   });
 });
 
 function appendRaw(path: string, row: unknown): void {
-  appendFileSync(path, `${JSON.stringify({ version: 15, type: 'conversation-segment', rows: [row] })}\n`);
+  appendFileSync(path, `${JSON.stringify({ version: 16, type: 'conversation-segment', rows: [row] })}\n`);
 }

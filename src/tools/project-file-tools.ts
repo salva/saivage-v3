@@ -7,7 +7,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  readSync,
+  read,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -135,28 +135,21 @@ function resolveProjectPath(
   return { absolutePath: resolved.absolutePath, relativePath: resolved.relativePath };
 }
 
-function readFileHead(absolutePath: string, maxBytes: number): Buffer {
-  const fd = openSync(absolutePath, 'r');
-  try {
-    const buffer = Buffer.alloc(maxBytes);
-    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function readLineCandidate(absolutePath: string): Buffer {
+async function readFileCandidate(absolutePath: string, limit: number): Promise<Buffer> {
   const fd = openSync(absolutePath, 'r');
   try {
     const chunks: Buffer[] = [];
-    const limit = MAX_READ_FILE_BYTES + 1;
     let total = 0;
     while (total < limit) {
       const chunk = Buffer.allocUnsafe(Math.min(LINE_READ_CHUNK_BYTES, limit - total));
       let filled = 0;
       while (filled < chunk.length) {
-        const count = readSync(fd, chunk, filled, chunk.length - filled, null);
+        const count = await new Promise<number>((resolve, reject) => {
+          read(fd, chunk, filled, chunk.length - filled, null, (error, bytes) => {
+            if (error) reject(error);
+            else resolve(bytes);
+          });
+        });
         if (count === 0) {
           if (filled > 0) chunks.push(chunk.subarray(0, filled));
           return Buffer.concat(chunks, total + filled);
@@ -729,20 +722,18 @@ export async function readProject(
     return { data, record_observations: [] };
   };
   if (st.size > MAX_READ_FILE_BYTES) {
-    assertText(readFileHead(absolutePath, READ_HEAD_SAMPLE_BYTES));
+    assertText(await readFileCandidate(absolutePath, READ_HEAD_SAMPLE_BYTES));
     return tooLarge(st.size);
   }
+  const buffer = await readFileCandidate(absolutePath, MAX_READ_FILE_BYTES + 1);
+  assertText(buffer.subarray(0, READ_HEAD_SAMPLE_BYTES));
+  if (buffer.length > MAX_READ_FILE_BYTES) return tooLarge();
   if (linePosition) {
-    const buffer = readLineCandidate(absolutePath);
-    assertText(buffer.subarray(0, READ_HEAD_SAMPLE_BYTES));
-    if (buffer.length > MAX_READ_FILE_BYTES) return tooLarge();
     return {
       data: packReadLines(buffer, baseRecord.path, linePosition, cap),
       record_observations: [],
     };
   }
-  const buffer = readFileSync(absolutePath);
-  assertText(buffer.subarray(0, READ_HEAD_SAMPLE_BYTES));
   const content = buffer.toString('utf8');
   const { data } = packTextSliceData({
     text: content,

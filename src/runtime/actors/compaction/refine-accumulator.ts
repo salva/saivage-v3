@@ -242,6 +242,8 @@ export function createSequentialRefineAccumulator(args: {
           `Sequential refine cutoff must be an integer greater than ${materializedThrough} and no greater than ${args.conversation.sourceRows.length}; received ${cutoffCount}.`,
         );
 
+      if (!args.conversation.safeSourcePrefixEnds.includes(cutoffCount))
+        throw new Error('Sequential refine cutoff would split a provider turn.');
       const incrementRows = args.conversation.sourceRows.slice(materializedThrough, cutoffCount);
       const superseded = supersededSlotComponents({
         inheritedHistory: args.inheritedHistory,

@@ -12,6 +12,8 @@ import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-t
 import { surfaceToolDefinitions } from '../../src/tools/invocation.js';
 import { compileProjectWorkflows, nodeResultToolDefinition, processNodeOutcomes } from '../../src/runtime/card-process/card-process-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { materializeSystemTemplate, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { makeCodexJwt, unusedMcpToolInvocation } from '../helpers/llm-test-helpers.js';
 import type { EffectiveProviderCapabilities, ProviderConversationProjection } from '../../src/contracts/index.js';
 import { sha256Hex } from '../../src/schemas/index.js';
@@ -129,7 +131,33 @@ describe('OpenAI Chat adapter request shape', () => {
     expect(error.failure.message).not.toContain('request_section_sizes');
   });
 
-  it('preserves the ordered operational and terminal tool surface with auto choice and parallel calls disabled', () => {
+  it('counts serialized barrier and singleton guidance, including native correction', () => {
+    const config = effectiveSaivageConfigSchema.parse(materializeSystemTemplate(resolveSystemTemplate('classic-git'), {
+      delivery_branch: 'main', private_ref_namespace: 'refs/saivage/test', source_roots: ['.'], excluded_paths: ['.git', '.saivage'],
+    }));
+    const process = compileProjectWorkflows(config).cardTypes.get('project')!;
+    const surface = new BoundAgentToolSet([
+      resolveRuntimeTool('card', 'activate_card', [{ kind: 'card', scopes: ['children'] }]),
+    ]).bind({ scope: 'card', agentName: 'planner', projectRoot: '/unused' } as never);
+    for (const correction of [false, true]) {
+      const terminal = nodeResultToolDefinition(process, correction ? 'node:git-rebase-correction' : 'node:plan');
+      const tools = correction ? [terminal] : [...surfaceToolDefinitions(surface), terminal];
+      const { request } = buildCandidateRequest({
+        candidate: CANDIDATE, capabilities: CAPABILITIES, adapter: ADAPTER, systemPrompt: SYSTEM,
+        providerConversation: { sourceSessionId: 'agent:planner:project', messages: [] },
+        options: { ...options(), tools, terminalToolOffered: ['emit_result'] },
+      });
+      const wire = JSON.parse(request.serializedBody);
+      expect(wire.parallel_tool_calls).toBe(!correction);
+      expect(wire.tools.at(-1).function.description).toContain('only tool call in this response');
+      if (correction) expect(wire.tools.at(-1).function.description).toContain('native verification');
+      else expect(wire.tools[0].function.description).toMatch(/16 tool calls.*later calls wait.*depends on a result/);
+      expect(request.estimatedWireInputTokens).toBe(Math.ceil(Buffer.byteLength(request.serializedBody) / 4));
+      expect(request.requestHash).toBe(sha256Hex(request.serializedBody));
+    }
+  });
+
+  it('preserves the ordered operational and terminal tool surface with auto choice and parallel calls enabled', () => {
     const opts: LlmCompleteOptions = {
       providerSessionId: 'synthetic-provider-session', inputId: 'test:input:1',
       temperature: 0.2,
@@ -144,7 +172,7 @@ describe('OpenAI Chat adapter request shape', () => {
 
     expect(JSON.stringify(body)).not.toContain('response_format');
     expect(Object.prototype.hasOwnProperty.call(body, 'response_format')).toBe(false);
-    expect(body.parallel_tool_calls).toBe(false);
+    expect(body.parallel_tool_calls).toBe(true);
     expect(body.temperature).toBe(0.2);
     expect(body.max_tokens).toBe(1234);
     expect(body.stream).toBe(false);

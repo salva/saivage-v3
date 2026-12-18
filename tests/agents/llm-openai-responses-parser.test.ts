@@ -6,6 +6,12 @@ import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 const CTX = { provider: 'openai', producerAccountId: responsesProducerAccountId({ provider: 'openai', account: null }), model: 'gpt-5.6', sourceInputId: 'input-1', responseStatus: 200 };
 
 describe('OpenAI Responses parser', () => {
+  it.each([{ arguments: null }, { arguments: {} }, { name: 7 }, { call_id: null }, { status: 'incomplete' }, { status: 'in_progress' }])(
+    'refuses a malformed later function item %# without selecting a prefix', invalid => {
+      const call = { type: 'function_call', call_id: 'a', name: 'write', arguments: '{}' };
+      expect(failureFor({ status: 'completed', output: [call, { ...call, call_id: 'b', ...invalid }] }))
+        .toMatchObject({ kind: 'parse_error' });
+    });
   it('uses only compatible direct service markers on failed public Responses, not embedded status', () => {
     expect(failureFor({ status: 'failed', error: { code: null, type: 'TEMPORARILY_UNAVAILABLE' } }))
       .toMatchObject({ kind: 'server_transient', status: 200, outage: 'temporary_service' });

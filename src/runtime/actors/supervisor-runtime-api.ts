@@ -975,11 +975,13 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     };
     return Object.freeze({
       activateChild: ({
+        signal,
         authority,
         childCardId,
         instructions,
         invocation,
       }: {
+        signal: AbortSignal;
         authority: DirectObjectAuthority;
         childCardId: string;
         instructions: string;
@@ -992,7 +994,14 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
               invocation,
               new Error('Planner capability anchor does not match its activation.'),
             );
-          return this.activateChild(parent, childCardId, instructions, invocation, authority);
+          return this.activateChild(
+            parent,
+            childCardId,
+            instructions,
+            invocation,
+            authority,
+            signal,
+          );
         } catch (error) {
           const halt = this.halt;
           if (halt && error === halt.interruption)
@@ -1070,6 +1079,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     instructions: string,
     lease: ChildInvocationLease,
     authority: DirectObjectAuthority,
+    signal: AbortSignal,
   ): Promise<import('../../contracts/tool-api.js').CardActivationOutcome> {
     this.assertWorkGcNotCollecting();
     if (this.halt?.owners.includes(parent)) return this.rejectLease(lease, this.halt.interruption);
@@ -1098,6 +1108,9 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         return lease.activation;
       throw new Error(`Child '${childCardId}' already has a different activation owner.`);
     }
+    if (lease.phase() !== 'reserved')
+      throw new Error('Child activation requires a fresh invocation reservation.');
+    if (signal.aborted) return this.rejectLease(lease, signal.reason);
     this.requireOwnerAuthority(parent);
     const initialChild = this.behavior.actorStore.read(childCardId);
     if (!initialChild)
@@ -1128,10 +1141,12 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
           throw new Error('Child source handoff requires the current parent node.');
         const current = () => {
           this.requireOwnerAuthority(parent);
+          signal.throwIfAborted();
           const now = parent.processor.processPosition();
           if (
             parent.terminalWinner !== 'open' ||
             parent.childCardId !== null ||
+            !parent.processor.canInterruptNode(position.executionOrdinal) ||
             now.kind !== 'node' ||
             now.executionOrdinal !== position.executionOrdinal
           )
@@ -1148,7 +1163,11 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
               step: 'checkpoint',
               expected: { branch_ref: facts.branch_ref, observed_tip: facts.observed_tip },
             });
-            current();
+            // A completed checkpoint still belongs to the interrupted parent. Record it
+            // before declining child admission; a hard halt revokes even that authority.
+            if (signal.aborted && signal.reason instanceof CardInterruptedError)
+              this.requireOwnerAuthority(parent);
+            else current();
             if (saved.kind !== 'completed') throw new Error('Parent checkpoint did not complete.');
             this.publishSource(parent, {
               ...this.sourceFacts(parent),
@@ -1169,6 +1188,15 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         } catch (error) {
           if (error instanceof PublicationOutcomeUnknownError)
             this.behavior.fatalPort.publicationOutcomeUnknown(error);
+          if (
+            !this.halt &&
+            signal.aborted &&
+            signal.reason === error &&
+            error instanceof CardInterruptedError
+          ) {
+            this.rejectLease(lease, error);
+            return;
+          }
           if (!this.halt)
             void this.beginHalt('runtime_failure', parent, error as Error).catch(() => undefined);
           throw error;

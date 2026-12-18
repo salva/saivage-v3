@@ -166,7 +166,7 @@ export { ProcessRunner } from './process-runner.js';
 export { ProcessEvidenceUnavailableError } from './process-runner.js';
 export type { ProcessCategory, ProcessRecord, ProcessWaitResult } from './process-runner.js';
 export { RuntimeGate } from './runtime-gate.js';
-export { settleFinalUnmatchedCall } from './actors/conversation-recovery.js';
+export { settleOutstandingToolSuffix } from './actors/conversation-recovery.js';
 export {
   AnalystRuntime,
   AnalystSession,

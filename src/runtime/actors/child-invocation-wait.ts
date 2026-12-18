@@ -89,7 +89,8 @@ export class ChildInvocationLease {
 
   isConsumable(): boolean {
     return (
-      this.#phase === 'released' || this.#phase === 'rejected' || this.#phase === 'interrupted'
+      this.#delivered &&
+      (this.#phase === 'released' || this.#phase === 'rejected' || this.#phase === 'interrupted')
     );
   }
 

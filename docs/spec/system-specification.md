@@ -2047,8 +2047,8 @@ receipt, establishes acceptance.
   prompt reference must match. Rendering the selected host with that prior,
   acceptance and exact data must reproduce the entire stored prompt. Any later
   write before the prompt displaces the candidate, even a failed write elsewhere.
-  Neither side of a Responses private/visible pair can provide or carry write
-  evidence across the pair on any route.
+  Neither the private Responses row nor any marked projection can provide or
+  carry write evidence across the group on any route.
 - Only a smaller JSON-serialized text replaces the ordinary text in the request.
   Without proof, including when compaction covers only the write, the prompt
   stays intact. Each qualifying occurrence keeps its role, order, instructions,
@@ -2302,14 +2302,51 @@ explicit baseline/draft version and target, including nested observations and co
 backing stays separate. Historical rendering uses recorded facts, not today's template.
 Missing current-format facts and unsupported old/mixed contracts fail.
 
-One canonical durable conversation state machine owns exact session and message identity, source classification, tool call/result settlement and ordering, source rounds/segments, provider bundles, atomic compaction-prefix validation, protected prompts, required model facts, and the zero-or-one final-source unmatched-call rule.
+One canonical durable conversation state machine owns exact session and message identity, source classification, tool call/result settlement and ordering, source rounds/segments, provider bundles, atomic compaction-prefix validation, protected prompts, required model facts, and the outstanding suffix of the final tool turn.
 Its in-memory adapter returns immutable `ValidatedConversation` physical/source rows and derived durable facts.
 Append admission, `readConversation`, complete Agent transcripts, bounded `read_agent_session`, compaction source selection, ordinary provider source selection, Supervisor card-chain recovery, and exact selected card-session activation settlement consume this grammar or its facts.
 `GET /api/agents/:id/conversation` returns exactly `{session_id,segment_id,segment_version,segment_context,entries,cursor:{segment_id,segment_version,message_id}}` only after complete exact validation. `segment_id` is the selected immutable segment's `entry_id` UUID, not a generated read token. Selected conversation history returns exactly `{session_id,version,entry_id,published_at,segment_context,entries}`. Its ordinal selects from the present catalog; it is not an immutable identity handle. An ordinary current-format segment has `segment_context:null`; each compacted version has exactly `{kind,source_version,covered_through_message_id,summary_text,protected_prompts,required_model_facts,continuation}` as strict separately projected context, also shared by `read_agent_session`. No checksum-only lineage, group counts, disposition accounting, or coverage objects are exposed by these transcript responses. Segment identity, cursors, and navigation are unchanged.
 Incremental reads require `segment_id`, `segment_version`, and opaque equality token `since` together; omission of all three selects a complete current read. Identity or version mismatch returns `409 conversation_segment_changed` with requested/current IDs and versions before any cursor lookup, even if both incarnations retain that row. A missing token within the matching segment is `400 conversation_cursor_not_found`, carrying the segment ID/version. Later outward rows are selected only after complete validation, and the cursor advances over filtered provider-private rows. An empty established catalog still has no current segment or segment identity; no placeholder UUID is invented.
-A sole final unmatched call has no active, waiting, pending, or snapshot meaning. When a later ordinary card workflow selects that exact configured session for imminent activation, or a later explicit submission is newly admitted to the configured global Analyst session in an already-running server, the consuming owner may pair it with one permanent synthetic failed result stating exactly `Prior activation ended without a recorded tool result. External or domain effects may or may not have happened. The prior call will not be replayed.` The result preserves the old source input, call, tool, and persisted result-policy template bytes/hash, carries exactly `{outcome_unknown:true}` and evidence `none`, and is appended immediately before the fresh activation marker. It neither continues nor replays the old invocation and appends no recovery notice.
+
+**One declaration, ordered results.** A tool turn declares all 1–16 calls
+for one source input together in one physical envelope. Each assistant
+`tool_call` row still wraps exactly one member in `tool_calls`. Each call's
+internal `context_policy.batch_size` gives the same count outside the result
+template bytes and hash. Public policy omits `batch_size`. Calls have contiguous
+zero-based `block_index` values. Each `tool_result` repeats its call position,
+session, source input, call ID and name and must satisfy its own stored policy,
+hash and evidence commitments. No additional batch ID is needed.
+
+For private Responses output, one `provider_private` row immediately precedes
+the entire projection in that envelope. Its ordered `projection_message_ids`
+identify either one assistant text row (no native calls) or all call rows.
+Every `provider_projection` must agree on session, source input, projection
+kind and private identity. Native function items must match the complete
+ordered calls by ID, name and original argument string, before request-only
+masking. Partial, duplicate and stray projections fail strict consumption.
+
+Results follow the declaration contiguously in call order, possibly across
+appends. Only EOF can interrupt them, after any prefix including none.
+An incomplete declaration, gap, reused group input, crossed activation
+(including an inherited boundary) or intervening row is invalid. Until
+closure, only the next matching results can be appended, not even fresh
+ingress for confirmed restart or live Oversight. Missing results imply
+neither liveness nor execution. A bounded display need not contain both
+halves of every exchange. Work GC independently considers current semantic
+payloads, including unanswered and skipped calls, not private duplicates;
+this grants no new traversal or deletion authority.
+
+The configured card session selected for imminent activation and the
+configured global Analyst session on newly admitted ordinary explicit
+submission in an already-running server can close that exact suffix before
+the fresh marker. The owner preserves the result prefix and appends all
+missing results once in order, as permanent `execution_failed` results
+stating exactly `Prior activation ended without a recorded tool result. External or domain effects may or may not have happened. The prior call will not be replayed.`
+Each preserves its original identity, position and result-policy template
+bytes/hash, with exactly `{outcome_unknown:true}` and evidence `none`.
+There is no resumption, replay or recovery notice.
 Fresh [startup recovery](#startup-and-run-recovery) uses the same permanent
-uncertainty-only mate for configured Analyst and established Oversight before
+uncertainty-only results for configured Analyst and established Oversight before
 readiness. It creates no marker, ingress, submission, check or recovery notice.
 
 Successful `GET /api/agents/:id/llm-exchange` returns exactly `{session_id,exchange}`.
@@ -2333,13 +2370,67 @@ guidance before serialization. Invalid guidance or spans fail as an invariant
 before result append, continuation hooks or companion rows, including on
 the no-continuation path. Effects, including image publication, may already
 have occurred. There is no fabricated rejection, fallback, replay, compensation
-or inspection or cleanup of unselected images. A parked final call remains
-unmatched; only the existing authorized exact-session uncertainty settlement
-can close it. Publication uncertainty is fatal before any follow-up, including
+or inspection or cleanup of unselected images. The unpublished suffix remains
+outstanding; only authorized uncertainty settlement can close it after abandonment.
+Publication uncertainty is fatal before any follow-up, including
 inspection, logging or cleanup.
 
 Ordinary tool dispatch through `invokeTool` records unsupported names as `unsupported_tool` and malformed/schema-invalid or already-cancelled calls as `rejected_before_execution` without executor entry. A typed argument-validation or response-packing failure thrown after executor entry is instead an executed failed result with no evidence. A returned execution result remains executed even if cancellation arrived meanwhile; only an entered throw identical to the signal's exact cancellation reason becomes synthetic `execution_failed`. Publication uncertainty, missing MCP installation, unrelated I/O, canonical corruption, and every other unclassified rejection propagate unchanged.
 `AgentExecutor` handles `emit_result` directly: even an argument rejection has origin `executed`. Cancellation before entry and recovery of an unmatched call are not direct decisions.
+
+**Dispatch and continuation.** Card agents, internal Analyst and Oversight
+park one admitted turn. No call enters until the whole declaration and
+provider evidence have been published. The 16-call limit bounds decisions
+made without feedback, not result bytes. A call needing an earlier result
+as input requires another model response.
+
+Only consecutive, explicitly enabled workspace `read`, `grep` and `glob`
+observations on non-record filesystem inputs can overlap, in waves of at
+most two. Each still passes its ordinary schema, path and authority checks
+at entry. There is no snapshot isolation. Record operations, image tools,
+writes, process, web, control, MCP, custom and other calls run alone.
+External Analyst MCP has no batch interface. Each wave drains and publishes
+its actual results in request order in one envelope before the next starts.
+Pause gates autonomous provider entry, not tool dispatch.
+
+`activate_card` is a barrier, not a terminal. Each activation waits alone
+through fresh admission, child settlement and lease release. Its result is
+published before rechecking parent and node authority for later calls.
+Only `done` permits further dispatch. A `failed` or `blocked` child can
+still have a successfully delivered result. Any non-`done` child or failed
+tool outcome stops unstarted calls. Started peers keep their actual results;
+untouched calls receive ordered `rejected_before_execution` results explaining
+the skip. Earlier effects stand, including a principal mutation with partial
+propagation.
+
+Only the final continuing wave prepares a fresh input and appends its results
+with continuation-hook rows. After known success and while authorized, callbacks
+can remove notifications or refresh Reviewer context; the complete turn feeds
+one continuation, including ordinary correction after failure. Intermediate
+waves trigger no record refresh, compaction or provider request. A pinned
+answer returns to the ordinary continuation route. Request recovery never
+re-enters a turn. Accepted `emit_result` retains direct result claim and
+record finalization without continuation; rejected submissions retain their
+existing correction limits. Successful singleton `restart_server` ends
+the exchange; only owned success installs confirmation, not a schedule.
+Analyst receipts include skipped members in order after append; only entered
+audited actions generate their action audit.
+
+Graceful urgent interruption, Analyst teardown and Oversight cancellation
+stop new dispatch and continuation. The owner joins entered calls, preserves
+returned outcomes, rejects untouched calls before execution and settles
+without new hooks or rearming before propagating cancellation. An exact
+entered cancellation throw yields `execution_failed`, including cancellation
+before publishing produced images. An entered writer or terminal claim keeps
+ownership. Hard Stop or revocation instead fences late results and effects:
+started local reads still join, raw external work can be abandoned, and the
+unpublished suffix remains for authorized recovery.
+
+An unexpected invocation rejection stops dispatch and drains started reads.
+An independent failure beats ordinary abort; peer failures resolve in request
+order. The whole unpublished wave and remainder stay outstanding, with no
+invented results or continuation across the gap. Publication uncertainty
+is immediately fatal, before even waiting for peers or attempting cleanup.
 
 For an internal input schema rejection, `invokeTool` puts the complete ordered
 array of schema issues in the `error` string as compact JSON, preserving nested
@@ -2426,13 +2517,13 @@ Unmarked, malformed, wrong-agent/card, or mixed history fails strict ordinary re
 
 `AnalystSession` is a plain serial coordinator with `idle | conversing | failed | disposed` ownership.
 
-An error escaping the exact invoked-tool await after its durable call and before its result rejects that submission with the original error. When the error is not publication uncertainty, the parked provider turn is successfully abandoned, and application disposal has not won, the session returns to idle with restart confirmation cleared so a later explicit submission is a fresh activation. Strict preparation/project-context failures, result/continuation publication errors, failed abandonment, and cleanup errors still poison the session; the narrow capacity exceptions below do not weaken those boundaries. Publication uncertainty remains fatal. The later submission strict-reads only its selected global session and applies the final-unmatched rule above before fresh ingress. It never automatically retries or continues the old tool.
+An error escaping the exact invoked-tool await after its durable call and before its result rejects that submission with the original error. When the error is not publication uncertainty, the drained parked turn is successfully abandoned, and application disposal has not won, the session returns to idle with restart confirmation cleared so a later explicit submission is a fresh activation. Strict preparation/project-context failures, result/continuation publication errors, failed abandonment, and cleanup errors still poison the session; the narrow capacity exceptions below do not weaken those boundaries. Publication uncertainty remains fatal. The later submission strict-reads only its selected global session and applies the outstanding-suffix rule above before fresh ingress. It never automatically retries or continues the old tools.
 One accepted operation owns its caller deferred, tracker, abort controller, current step, and immutable `acceptedOperationId`; its registered tracker consumer is the only caller-delivery authority.
 That accepted identity marks ingress and confirmed-restart publication.
 Initial, tool-continuation, and plain-text-repair provider invocations each allocate a distinct fresh source ID and carry the exact canonical input in the direct LLM phase.
 Deferred startup rechecks exact operation authority before ingress and nested admission.
 Positively typed orientation mandatory-budget and prepared static-surface capacity failures are reusable pre-ingress preparation rejections, alongside the existing returned focus-budget rejection. They preserve prior restart confirmation and publish no ingress or substitute context. Invalid topology, numerical/configuration invariants and strict consuming failures remain poisoning.
-An initial or continuation `LocalExactAdmissionError` restores reusable Analyst admission only with both `source:primary_local` and `reason:capacity`, after the exact inner invocation lease, owned progress/observers and internal settlement have completed normally. The original rejection is delivered only then; restart confirmation is cleared. Already accepted ingress, tool effects, the one canonical tool result and published compaction remain durable; the rejected pass creates no fabricated primary error/evidence row and replays nothing. Each later explicit submission prepares fresh tree/focus/static context on the same retained conversation, with no automatic resend or guarantee of fit. Internal-summary admission (even typed capacity), configuration-only primary admission, wrapped summary construction, persistence, observer, cleanup, invariant, outcome-unknown and unclassified rejection retain poisoning/fatal precedence.
+An initial or continuation `LocalExactAdmissionError` restores reusable Analyst admission only with both `source:primary_local` and `reason:capacity`, after the exact inner invocation lease, owned progress/observers and internal settlement have completed normally. The original rejection is delivered only then; restart confirmation is cleared. Already accepted ingress, tool effects, published compaction and all already-published tool results, if any, remain durable; the rejected pass creates no fabricated primary error/evidence row and replays nothing. Each later explicit submission prepares fresh tree/focus/static context on the same retained conversation, with no automatic resend or guarantee of fit. Internal-summary admission (even typed capacity), configuration-only primary admission, wrapped summary construction, persistence, observer, cleanup, invariant, outcome-unknown and unclassified rejection retain poisoning/fatal precedence.
 There is no Analyst-turn cancellation authority, backend method or callback, response flag, transcript notice, fabricated tool result, or hidden generic terminal/cancellation winner.
 Closing an observation socket does not cancel an accepted global turn.
 Application teardown instead closes admission, cancels and settles an accepted Analyst operation that owns an initial or continuation provider handoff, and joins owned completion before final Conversation LLM disposal. Every returned tool call is matched without executor entry or model continuation before the submission rejects with the exact disposal reason.
@@ -2451,7 +2542,7 @@ If disposal instead re-enters synchronously from an already-entered `RestartPort
 Neither outcome appends fallback or cancellation rows, duplicates publication or scheduling, or implies process restart acknowledgement.
 
 Conversation tool settlement has only caller-supplied result settlement, optional ordinary continuation, and direct owner disposal.
-If disposal re-enters after an ordinary tool-result writer starts, that writer appends exactly one `tool_result` row with ID `<sourceInputId>:tool-result:<toolCallId>`, role `tool`, the original tool name and call ID, and content equal to the JSON encoding of the caller-supplied result.
+If disposal re-enters after an ordinary tool-result writer starts, that writer appends one `tool_result` row per wave member with ID `<sourceInputId>:tool-result:<toolCallId>`, role `tool`, the original tool name and call ID, and content equal to the JSON encoding of the caller-supplied result.
 The result settlement and outer Analyst submission then reject with the exact disposal reason, while internal settlement, the outer tracker, and Conversation LLM joins succeed; later admission is closed and no continuation context, conversation reread for continuation, nested provider call, fabricated failure, or cancellation text is admitted.
 Successful `restart_server` settlement without continuation has the same entered-writer ownership and a distinct public outcome: its one row has that exact identity/shape and the caller-supplied successful `restart_server` result, the no-continuation settlement and outer submission reject with the exact disposal reason, internal settlement and joins succeed, later admission is closed, and no restart confirmation is installed.
 In both cases Analyst application cleanup succeeds when its process-containment branches succeed.
@@ -2502,8 +2593,8 @@ The selected global Analyst index is required even before its first segment or o
 Valid settled, final-assistant-text, and other text-ended history remains byte-identical; no text position proves interruption.
 After lifecycle exclusion, required config/canonical admission and workflow binding,
 composition strictly consumes configured Analyst current history, then configured
-Oversight current history only if its exact index exists. Each sole valid final
-unmatched call receives the [permanent uncertainty-only mate](#retained-conversation-contracts).
+Oversight current history only if its exact index exists. Each owner closes its
+[outstanding suffix with permanent uncertainty-only results](#retained-conversation-contracts).
 Missing required Analyst state, missing indexed Oversight segment and malformed
 catalogs fail. Only exact optional Oversight-index absence permits a no-op; it stays absent.
 Complete malformed or invalid history also fails unchanged.
@@ -2514,13 +2605,13 @@ Startup and explicit Run use the same Supervisor selection across all canonical 
 Every selected card is then processed as one leaf-to-root unit.
 Its distinct configured agent sessions stabilize in graph order, skipping action nodes; immediately after all of that card's sessions stabilize, that card is published stopped before recovery advances to its ancestor. Execution logs are not recovery inputs.
 Planner/Reviewer/Executor are the default named agents, not runtime roles.
-The one Supervisor operation is the only broad card-chain corrective-recovery owner, invoked during startup and during explicit Run after same-process Stop; it accepts only configured card-scoped sessions and consumes canonical `ValidatedConversation` call facts before applying its card policy. Separately, the exact consuming card-session activation owner and, in an already-running server, the configured global Analyst owner for a newly admitted explicit submission may settle only the sole strict-valid final unmatched call of the exact session selected for imminent actual use. The bounded configured-global fresh-startup operation above has the same limited call-settlement policy. Each bounded operation performs no chain selection, state classification, notice append, old continuation, or session scan.
+The Supervisor alone recovers the card chain at startup or explicit Run after same-process Stop. It accepts only configured card-scoped sessions and consumes canonical `ValidatedConversation` call facts before applying card policy. Separate actual-use and configured-global startup settlement covers only the exact session's outstanding suffix, without chain selection, state classification, notice, old continuation or session scan. Ordinary reads, Stop, repair, confirmed restart and live Oversight checks do not authorize settlement.
 Recovery makes an explicit local visibility decision for every current message kind before classification and rejects an unsupported runtime kind before filtering or state derivation.
 `activity` and `provider_private` are ignored when deriving implicit state; every other current kind is recovery-visible.
-For an OpenAI Responses bundle, the marked visible projection alone controls text, tool, and terminal state, while the private row remains persisted for provider replay.
+For an OpenAI Responses bundle, only the marked visible rows control text, tool, and terminal state, while the private row remains persisted for provider replay.
 Empty, system-prompt-only, settled-terminal, and exact settled-recovery sessions are read-only.
-Tool-pending sessions receive the ordinary interrupted `outcome_unknown:true` failed tool result and then a recovery notice; provider/text-pending sessions receive only the notice.
-Multiple or nonfinal unmatched calls and malformed canonical data fail directly at card-activation or Analyst-submission use, before its activation marker or provider request. Lifecycle admission is unchanged. Settlement publication uncertainty, or uncertainty while publishing the following activation, is fatal and authorizes no read, retry, second result, context append, provider request, cleanup, or reconciliation.
+An outstanding suffix takes precedence over even a successful last result. The entire group must belong to the latest interrupted activation, including compacted continuations. The Supervisor preserves the prefix, appends the missing `outcome_unknown:true` failures in order in one append, then adds one recovery notice. A fresh process finding all results but no notice classifies the session normally without duplicating results. Provider/text-pending sessions receive only the notice.
+Gaps, nonfinal outstanding calls and malformed canonical data fail directly at card-activation or Analyst-submission use, before its activation marker or provider request. Lifecycle admission is unchanged. Settlement publication uncertainty, or uncertainty while publishing the following activation, is fatal and authorizes no read, retry, second result, context append, provider request, cleanup, or reconciliation.
 An unfinished `activate_card` is always ordinary interruption: a running child is independently in the reset set, while a terminal or other non-running child is unchanged.
 No child result is read, formatted, reconstructed, or replayed.
 Ordinary read-only projections never enter bounded settlement; global fresh startup does not enter the card interruption-classification/notice path.
@@ -3539,7 +3630,7 @@ Conversation indexes and indexed segments remain their separate durable authorit
 Every exact consuming owner of app-log, provider-evidence and current-conversation JSONL validates the complete retained prefix before discarding an identifiable unterminated final physical suffix. A present empty file or a file without a complete prefix fails unchanged. The suffix may include interrupted UTF-8 or parseable JSON without its terminating newline; every complete malformed envelope, blank line, unsupported format, invalid row, identity/transition/duplicate-ID error, or independent row-policy hash mismatch prevents truncation and remains present. The owner truncates the exact file to the validated byte offset, fsyncs, closes once, and returns that already validated projection without rereading. Open failure is ordinary; failure from truncation onward is publication-unknown and fatal before any follow-up effect. This applies at ordinary API/tool use as well as existing selected startup consumption, not through a sweep or repair command. Card/record heads and immutable JSON documents gain no truncation permission.
 The shared conversation loader applies this rule to the indexed current version even when selected through a historical route. Older indexed segments are immutable strict reads: an unterminated historical segment is unavailable without mutation. Indexes, identity, configuration, process text logs, unlinked namespaces, and temporary files gain no truncation permission.
 First-segment and compaction publication use the shared first-envelope publisher: one `lstat` of the exact selected segment refuses every present object, including a dangling symlink, without inspecting it; only `ENOENT` admits publication. One fresh UUID same-directory temporary is exclusively opened, written/fsynced/closed, renamed to the exact segment, then its parent is opened/fsynced/closed. Successful segment directory synchronization precedes a separate cumulative-index replacement with its own fresh temporary; only successful index publication grants discoverability and permits freshness hints. Target admission, temporary allocation/open/write/zero-progress/fsync/close failures retain their ordinary exact errors. The segment rename attempt and every subsequent parent-sync failure are publication-outcome-unknown and reach the existing fatal boundary unchanged; index replacement retains the same phase distinction. Every failure ends that publication attempt immediately, without follow-up read, close-after-failure, retry, cleanup, or reconciliation. An unindexed allocation remains ignored forever. These ordered publications are not a transaction and provide no crash-loss guarantee. The publication alignment alone changes neither the current format nor adoption requirements for independently incompatible cutovers.
-Conversation current/previous index, ordinary/compacted genesis, and segment envelope all use strict format 15. It includes the nested refusal marker version 3 and retains the format-14 process-head interpretation used at primary composition. Earlier or mixed formats are rejected, not migrated. GC projects only its existing required current selections; repair uses only its existing exact previous/indexed-predecessor scope. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
+Conversation current/previous index, ordinary/compacted genesis, and segment envelope all use strict format 16, even for empty indexes or singleton-only sessions. It includes the nested refusal marker version 3 and retains the format-14 process-head interpretation used at primary composition. Earlier or mixed formats are rejected, not migrated. GC projects only its existing required current selections; repair uses only its existing exact previous/indexed-predecessor scope. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
 Canonical JSON still recursively orders object keys by JavaScript string/code-unit comparison, preserves array order and ordinary JSON.stringify behavior including numeric integer-index enumeration, and performs no Unicode normalization or locale collation. Shared synchronous browser-safe SHA-256 and canonical-value hashing remain for independent contracts: tool-row `template_sha256`, `call_policy_sha256`, `result_content_sha256` and settled evidence; per-block replacement/evidence and orientation hashes; admitted request bytes/hash and capability/recovery bindings; identity generation, card/record artifacts, tool observations, MCP revisions, and external backup fingerprints. Their exact inputs and validation remain unchanged.
 Complete malformed or invalid canonical data remains unchanged and fails.
 There are no repositories, caches, queues, registries, transactions, scans, orphan adoption, or compatibility readers. Only explicit exact-canonical-path repair/wholesale own-root attic moves described above are permitted; normal orphan handling remains forbidden.
@@ -3836,9 +3927,9 @@ rendered JSON to 8192 bytes; optional-child admission measures the actual render
 Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{card_id,version_seq}` pairs for the complete strict observation, including omitted cards, plus runtime `{status,current_card_id}`. This unchanged identity/version/runtime commitment contains no title bytes and remains version-sensitive. Separately, the composer-verifiable `contentSha256` hashes the actual final JSON bytes; callers supply neither hash.
 
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
-`text`, `model_repair` and `record_prompt` supply primary and summarizer content. Only the primary copy of an eligible `record_prompt` can substitute a write reference. A non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` is structural provider failure whose following recovery notice owns semantics; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with its one marked visible mate; `tool_call` and `tool_result` form one bundle projecting the pre-execution call template and the settled pair. No role, filename, content match, or adjacency infers protection.
+`text`, `model_repair` and `record_prompt` supply primary and summarizer content. Only the primary copy of an eligible `record_prompt` can substitute a write reference. A non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` records a structural issue, not necessarily a transport failure; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with all its marked visible rows. Each `tool_call` has its own pre-execution template and pairs with its `tool_result` by session, source input and call ID. No role, filename, content match, or adjacency infers protection.
 
-**Marked text in conversation 15.** Optional `context_policy.show_once` on
+**Marked text in conversation 16.** Optional `context_policy.show_once` on
 `content` addresses `message.content` only for independent user/system `text`,
 user `model_repair` and user `record_prompt`. Direct content with audience
 `evidence_only` cannot carry `show_once`. On `tool_result` the spans address
@@ -3897,7 +3988,13 @@ even while the warning remains. The canonical notice and retained facts do not
 change.
 
 An uncovered `summarizer_only` or `evidence_only` bundle remains primary-visible; only successful compaction over a validated atomic source prefix may omit it, and an unmatched call is never coverable.
-OpenAI Responses private/visible rows and tool call/result pairs remain atomic units in canonical composition and compaction. Protocol-owned candidate replay may omit encrypted reasoning items within a selected bundle; it never splits its canonical pairing or duplicates its marked visible mate.
+Primary composition preserves all calls followed by their ordered results.
+Chat replay groups one input's calls into one assistant `tool_calls` array
+followed by tool messages. Codex and non-private Responses emit each function
+call and matched output once. For private Responses replay the first marked
+projection emits the native output once; later marked copies are skipped.
+Producer filtering and argument masking apply within that output. Composition
+neither repairs an outstanding suffix nor sends an incomplete exchange.
 
 Each new Responses private row records the successful candidate's required `producer_account_id`: lowercase 64-hex SHA-256 of `JSON.stringify(['openai-responses-account', candidate.provider, candidate.account])`. This is an opaque local configuration comparison identity, not encryption, anonymization, organization discovery, or proof of credential sameness. Provider namespaces and explicit account aliases differ; null denotes the existing implicit provider account. Model is excluded. Changed credentials under the same alias still compare equal; two aliases sharing credentials compare different. Operators intending a distinct boundary must use distinct local account identities.
 
@@ -4466,7 +4563,14 @@ Removed raw provider-response bytes are unavailable and never reconstructed.
 
 Only successful compaction over a validated atomic source prefix removes that prefix from the active suffix; no durable coverage attestation is required.
 A `summarizer_only` or `evidence_only` bundle below the trigger remains selected for primary projection even after its round closes. Closure alone changes only eligibility. Sharing marked wording within a request never covers a row or changes the source groups.
-The logically open round is never treated as complete because its physical rows are all observed. Explicit open-round inheritance may publish an empty physical tail after strict structural selection of every currently safe settled row through ordinary semantic refine or declared local omission. An unmatched call cannot be covered and remains in the exact tail.
+The logically open round is never treated as complete because its physical rows are all observed. Explicit open-round inheritance may publish an empty physical tail after strict structural selection of every currently safe settled row through ordinary semantic refine or declared local omission. The entire outstanding turn remains in the exact tail, including its private row and any successful result prefix.
+
+Both snap modes, sequential refine coverage, local omission and successor
+publication use exact contiguous source prefixes ending only at safe boundaries.
+No cutoff separates a private row from its text or falls anywhere within a tool
+turn. Refinement can pack or slice semantic components but accounts for each
+settled member once in request order; a component boundary does not authorize
+partial coverage.
 Before construction, the preferred endpoint accounts for all canonical agent-session conversation rounds, including the newest open/inherited round, against the source-tail target `floor(I * tail_fraction)`. Rounds are defined by exact `activation_open` markers: the next marker closes its predecessor; they are not provider calls, tool continuations, or card lifecycle activations.
 When the newest round's estimate is at most the target, selection walks backward retaining wholly fitting newest rounds. At the first older straddler, `keep_straddler_verbatim` retains that round whole and `compact_straddler` covers it whole, then selection stops. No older round is partially split. The desired covered prefix includes the preamble and earlier rounds; this branch uses that exact boundary only if safe, otherwise zero.
 Only when the newest round exceeds the target, selection walks its rows backward, retaining the newest suffix until its existing token estimates reach or cross the target. The crossing row is retained whole; exact equality stops without adding another older row. At zero target the desired suffix is empty. The desired prefix includes all earlier rounds/preamble and the older part of the newest round, then snaps backward to the greatest validator-owned `safeSourcePrefixEnds` count at or below it, or zero. Both snap settings use this same conservative interior policy: tool call/result and private/visible bundles are never split, so a large atomic group may retain more than the target or the entire newest round. Existing zero-token structural/private estimates remain unchanged.
@@ -4656,6 +4760,59 @@ Once an ordinary or pinned attempt returns known success, racing abort does not 
 In contained production, normal actor output persistence and per-attempt projected owner-session evidence publication execute inside the admitted raw lifecycle callback before wrapper settlement and consumer delivery.
 Immediate wrapper abort may abandon unresolved work; later runner settlement remains possible internally, but currentness fences every late outcome from actor persistence, provider-exchange publication, read-model hints, actor-level retry/reconciliation, and delivery. Revocation does not erase published rows or suppress fatal publication uncertainty.
 
+### Native tool turns and primary admission
+
+Chat, Responses and Codex omit tool fields without tools. With native tools,
+`tool_choice: auto` permits `parallel_tool_calls: true` whenever at least one
+ordinary tool is offered (including repeated calls of one tool), otherwise
+`false`. Exclusive choice support remains a route prerequisite, not a forced
+choice. The actual body determines admission and hashing; neither remote
+acceptance nor use of batching is guaranteed.
+
+Wire parsing checks every function member, never just a usable prefix.
+Chat accepts absent, null or string `finish_reason`; absent, null or empty
+`tool_calls` means no calls. Invalid wire types, including non-string
+arguments, are parse failures. Responses requires `completed`. Codex requires
+`response.completed` without contradictory status. It assembles by real
+call/item identity, using output index order when supplied and otherwise
+first declaration, not completion order. Consistent redundant completion
+signals for one item do not make a second call. Ambiguous identities, mixed
+ordering, collisions, conflicting finals or unfinished calls fail. Neither
+native Responses protocol accepts explicitly incomplete final function items.
+Active-credential checks cover every member and private output.
+
+Before any primary message or declaration, including continuations, recovery
+and pinned answers, the actor checks the original Chat finish classification
+even if the displayed reason is hidden:
+
+- With calls, only `tool_calls` or absent/null finish passes this check.
+  `length`, `content_filter`, contradictory `stop` and any other explicit
+  string refuse the whole turn, even a singleton with valid arguments.
+- Without calls, `tool_calls` is a conflict even with prose. Other primary
+  prose behavior is unchanged. Non-Chat successes use the absent classification.
+  Internal summaries retain their separate completeness and correction rules.
+
+A tool turn requires 1–16 native function calls in array order with distinct
+nonempty string IDs within the input, nonempty string names and string
+arguments. IDs and names are not invented, trimmed or coerced. `emit_result`,
+any offered terminal and `restart_server` must each be alone, irrespective of
+argument validity or availability of the reserved names. `activate_card` is
+not a terminal. On a complete admitted turn, malformed JSON in a string or
+schema-invalid arguments instead follow per-call rejection and correction:
+an earlier mutation may already have run.
+
+A parsed finish or structural refusal records one safe `model_issue`, not
+raw arguments or metadata. The `ok` attempt keeps its usage, presented
+finish, terminal-name observation and eligible filter diagnostic. Only the
+issue ID appears in `assistant_output_ids`; the terminal error link is null.
+There is no private replay row, declaration, dispatch, audit, confirmation,
+result, hook, continuation, retry, fallback, policy marker or blocked outcome
+from this decision. The card executor throws, Analyst adds its separate notice
+and retains prior receipts, and Oversight fails the check, subject to existing
+cancellation and fatal precedence. On admission, one attempt links all visible
+call row IDs in order, never private or native item IDs. Usage is not repeated
+per member. Terminal-name observation alone is not acceptance.
+
 ### Provider failure classification and transport completion
 
 Provider input-context evidence is strict and structured.
@@ -4713,10 +4870,11 @@ recorder exceptions cannot establish network outages.
 On accepted ordinary output the attempt projects visible message text before
 recording and publishing the completion. It matches only the exact nonempty
 active credential, and omits affected display text if replacement cannot safely
-remove it. A matched exchange finish reason becomes null. Summary control uses
-the original Chat reason classified into an in-memory tag, not the projected
-exchange value; a hidden `length` still allows correction and a hidden
-`content_filter` still selects the existing refusal behavior.
+remove it. A matched exchange finish reason becomes null. Primary admission
+and summary control use the original Chat reason classified into an in-memory
+tag, not the projected exchange value. Hidden `length` and `content_filter`
+both preclude primary tool dispatch. For summaries, `length` still allows
+correction and `content_filter` still selects the existing refusal behavior.
 Exact HTTP 400 gates context eligibility only at the non-OK HTTP boundary; typed opened-terminal context evidence remains eligible after HTTP 200.
 Direct content-policy evidence precedes residual embedded-403 authentication evidence, and every classified result reports the actual HTTP response status rather than an embedded terminal status.
 Exact direct lower-cased `code` or `type` tokens `server_is_overloaded` and `overloaded` classify as `server_overloaded`, including supported Codex `error` and `response.failed` events received after an HTTP 200 stream opens; the exchange retains response status 200. For objects containing either alias, HTTP/embedded 401 or 403 and recognized direct auth take precedence, then 429/exact rate limit, then eligible context/content ambiguity, exact context, content policy and opened-200 prompt-policy rejection. Surviving alias evidence takes precedence over timing-only rate limiting or residual 408; generic 5xx/transient evidence is compatible. Retry hints alone, arbitrary prose, nested values and bare 503/529 do not establish overload.
@@ -4790,10 +4948,10 @@ independently of the failure classification. Representative terminal observation
 The lifecycle carries no native exception text or code. Provider-declared terminal failures retain their separate classification. Request-owned inactivity/deadline timeouts and owner cancellation retain `timeout` with `inactivity` or `deadline`, and `cancelled` with `owner_abort`, respectively.
 
 The Codex parser validates every recognized output-text delta but never assembles deltas into returned text, and nested content-part/output-text done forms are not completion authorities.
-Function items require a real nonempty string `call_id`, or, only when absent, a real nonempty string `id`; no identifier is fabricated or stringified. Argument deltas require a usable real call/item reference resolving to a pending function and a string delta; unknown targets and malformed deltas fail at consumption. Real item aliases are removed on finalization, and arguments-done followed by item-done deduplicates under the real call identity. A self-contained completed function item remains supported.
-Provisional function names remain raw and may be absent or malformed until replaced by a valid late completion name. Each new finalization selects the completion name when non-nullish, otherwise the pending name, and requires a string of length greater than zero; missing, empty, or non-string selected names fail as typed `parse_error` without exposing the raw value. Explicit non-nullish invalid completion names override pending names and fail immediately. Names are not trimmed or checked against a tool registry, and already-finalized identities are ignored before name validation.
+Function items require a real nonempty string `call_id`, or, only when absent, a real nonempty string `id`; no identifier is fabricated or stringified. Argument deltas require a usable real call/item reference resolving to a pending function and a string delta; unknown targets, late deltas and malformed deltas fail at consumption. Aliases remain bound through completion. A self-contained completed function item can declare a call. If any call has an `output_index`, all must have distinct nonnegative safe integer indices. Otherwise first declaration sets order.
+Provisional function names may be absent or malformed until replaced by a valid late completion name. Finalization selects the completion name when non-nullish, otherwise the stored name, and requires a nonempty string. Names are not trimmed or checked against a registry. Supplied arguments must be strings; finalization needs supplied or accumulated arguments. Repeated completion signals (including arguments-done then item-done) must agree on final name and arguments. Any supplied terminal output array must match the complete ordered function list. Conflicts fail as typed `parse_error` without exposing raw values.
 Its message candidate is the latest complete assistant `response.output_item.done`, replacing any prior completed message in full.
-Only `response.completed` carrying a non-null, non-array object `response` with a string `response.id` permits success; a malformed completion is a typed parse failure even when a message or finalized tool candidate exists.
+Only `response.completed` carrying a non-null, non-array object `response` with a string `response.id` and, if supplied, `status: 'completed'` permits success; a malformed completion is a typed parse failure even when a message or finalized tool candidate exists.
 `[DONE]` before that valid completion is typed truncation even with a candidate. At physical EOF the parser first processes any final dispatched event; if that processing neither completes nor reports a failure, the missing completion is typed truncation.
 A pre-completion `error` or `response.failed` supersedes every candidate.
 After valid completion the parser returns finalized tools before the latest message, or fails with `parse_error` if neither exists. It does not await physical closure or consume later framed or physical events.
@@ -5111,7 +5269,7 @@ a matching result row. Bounded `read_agent_session` observations pack projected
 rows afresh, so different public argument bytes can change byte-slice offsets in
 a new response without rewriting any stored result.
 
-The canonical assistant call row for the single model call accepted for logging
+Each canonical assistant call row in a turn accepted for logging
 retains the admitted `function.arguments` string, not a reserialization of the
 operator's projected argument object and not necessarily the raw provider
 response bytes. The earlier refusal of provider responses with a detected
@@ -6456,7 +6614,7 @@ When outcomes are known and every required publication succeeds, ordinary cancel
 It requires no final model report or immediate retry and does not fail cards or disrupt Analyst; a later check waits the next full interval.
 An unknown effect or failed/outcome-unknown required result, evidence, or terminal publication retains the exact fatal owner policy: no follow-up effect, read, inspection, retry, repair, invented settlement, or admission release.
 Strict history remains strict; startup reconstructs no check/known outcome. Its
-bounded configured-global final-unmatched mate states uncertainty only, not a check.
+bounded configured-global suffix settlement records uncertainty only, not a check.
 
 ### Read-only intervention boundary
 

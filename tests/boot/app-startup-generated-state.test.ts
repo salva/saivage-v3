@@ -224,7 +224,7 @@ describe('application startup generated-state admission', () => {
       expect(existsSync(index)).toBe(!initiallyEstablished);
       if (!initiallyEstablished) {
         const conversation = readConversation(root, sessionId);
-        expect(conversation.unmatchedCall).toBeNull();
+        expect(conversation.outstandingCalls).toHaveLength(0);
         expect(conversation.physicalRows.at(-1)!.kind).toBe('tool_result');
       }
     },
@@ -322,7 +322,7 @@ describe('application startup generated-state admission', () => {
     const restarted = await start(root, false);
     apps.push(restarted);
     expect(paths.map((path) => readFileSync(path))).toEqual(before);
-    expect(readConversation(root, sessionId).unmatchedCall?.toolCallId).toBe('pending');
+    expect(readConversation(root, sessionId).outstandingCalls[0]?.toolCallId).toBe('pending');
     apps.pop();
     await restarted.stop();
     appendFileSync(conversationPath, '{"complete":"invalid"}\n');
@@ -491,7 +491,7 @@ describe('application startup generated-state admission', () => {
         this: CardService,
         id: string,
       ) {
-        expect(readConversation(root, sessionId).unmatchedCall).toBeNull();
+        expect(readConversation(root, sessionId).outstandingCalls).toHaveLength(0);
         return stopRunning.call(this, id);
       });
       const reconcile = jest

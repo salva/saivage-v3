@@ -51,7 +51,7 @@ import {
   appendLlmTurnMessageBatch,
   appendLlmTurnStarted,
   appendLlmTurnToolCallBatch,
-  appendToolResult,
+  appendToolResults,
   buildModelRepairMessage,
   buildSettledToolResult,
   selectInvocationResultPolicy,
@@ -103,18 +103,11 @@ import {
   PublicationOutcomeUnknownError,
   type ApplicationFatalPort,
 } from '../../contracts/index.js';
-import { isCardInterruptedError } from './card-interrupted-error.js';
+import { isValidToolTurn } from '../../contracts/index.js';
 
 export type LLMActorOutcome =
   | { type: 'result'; agentId: string; result: Extract<LlmCompleteResult, { kind: 'message' }> }
-  | {
-      type: 'tool_call';
-      agentId: string;
-      inputId: string;
-      toolCallId: string;
-      toolName: string;
-      args: unknown;
-    }
+  | ToolTurn
   | { type: 'blocked'; agentId: string; result: RuntimeOwnedBlockedResult }
   | { type: 'error'; agentId: string; error: string };
 
@@ -194,7 +187,15 @@ type Callbacks = Readonly<{
   terminal: LlmTerminalHandoff;
   recordContextSupplier?: RecordContextSupplier;
 }>;
-type WaitingToolCall = Readonly<{
+export type ToolTurn = Readonly<{
+  type: 'tool_turn';
+  agentId: string;
+  inputId: string;
+  slots: readonly ToolSlot[];
+}>;
+export type ToolWave = readonly Readonly<{ slot: ToolSlot; settlement: ToolSettlementInput }>[];
+export type ToolSlot = Readonly<{
+  index: number;
   sourceInputId: string;
   toolCallId: string;
   toolName: string;
@@ -227,10 +228,10 @@ type InvocationOperation = {
 type ParkedOperation = {
   input: CanonicalLlmInvocationInput;
   callbacks: Callbacks;
-  outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>;
-  waiting: WaitingToolCall;
+  outcome: ToolTurn;
+  cursor: number;
   disposition: Disposition;
-  toolContext: LlmToolInvocationContext | null;
+  entered: number;
   childLease: ChildInvocationLease | null;
 };
 type RetainedOperation = {
@@ -246,11 +247,11 @@ type ToolSettlementBase = {
 };
 type OrdinaryToolSettlementOperation = ToolSettlementBase & {
   kind: 'ordinary_continuation';
-  result: Deferred<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts }>;
+  result: Deferred<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts[] }>;
 };
 type NoContinuationToolSettlementOperation = ToolSettlementBase & {
   kind: 'no_continuation';
-  result: Deferred<SettledToolResultFacts>;
+  result: Deferred<SettledToolResultFacts[]>;
 };
 type ToolSettlementOperation =
   | OrdinaryToolSettlementOperation
@@ -273,7 +274,7 @@ type ConversationPhase =
 type ConversationDisposalDisposition =
   | 'revoked_before_owned_completion'
   | 'joining_owned_completion';
-type LLMToolContinuationContextHook = (
+export type LLMToolContinuationContextHook = (
   continuationInputId: string,
 ) =>
   | { messages: readonly ProviderVisibleUserContextMessage[]; afterAppend?: () => void }
@@ -311,6 +312,7 @@ export class ConversationLLMActor {
   #executingActivity: ExecutingLlmActivity = Object.freeze({ mode: 'active', barrier: null });
   #compactionProgress: CompactionProgress | null = null;
   #compactionOwner: InvocationOperation | null = null;
+  #localReads: Promise<void> | null = null;
 
   constructor(args: ConversationLLMActorArgs) {
     this.agentId = parseConversationSessionId(args.agentId);
@@ -365,14 +367,30 @@ export class ConversationLLMActor {
     return this.#arm(input, signal, { terminal, recordContextSupplier }, disposition);
   }
 
-  waitingToolArguments(outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>): string {
-    return this.#requireParked(outcome).waiting.toolCallArguments;
+  waitingToolInput(outcome: ToolTurn): CanonicalLlmInvocationInput {
+    return this.#requireParked(outcome).input;
   }
 
-  waitingToolInput(
-    outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>,
-  ): CanonicalLlmInvocationInput {
-    return this.#requireParked(outcome).input;
+  async joinLocalReads<T>(turn: ToolTurn, launch: () => Promise<T>): Promise<T> {
+    if (this.#requireParked(turn).entered || this.#localReads)
+      throw new Error('Tool wave already entered.');
+    const drain = deferred<void>();
+    this.#localReads = drain.promise;
+    try {
+      const results = await launch();
+      this.#localReads = null;
+      drain.resolve();
+      return results;
+    } catch (error) {
+      this.#deliverPublicationFatal(error);
+      this.#localReads = null;
+      drain.resolve();
+      throw error;
+    }
+  }
+
+  deliverToolFatal(error: unknown): void {
+    this.#deliverPublicationFatal(error);
   }
 
   executingActivity(): ExecutingLlmActivity {
@@ -402,21 +420,35 @@ export class ConversationLLMActor {
   }
 
   toolInvocationContext(
-    outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>,
+    outcome: ToolTurn,
+    slot: ToolSlot,
+    read: boolean,
   ): LlmToolInvocationContext {
     const parked = this.#requireParked(outcome);
-    if (parked.toolContext) return parked.toolContext;
+    if (parked.disposition.kind !== 'open') throw parked.disposition.reason;
+    if (
+      slot !== outcome.slots[parked.cursor + parked.entered] ||
+      read !== (this.#localReads !== null) ||
+      parked.entered >= (read ? 2 : 1)
+    )
+      throw new Error('Tool slot is not current.');
+    parked.entered++;
+    const assertSerial = () => {
+      this.#requireExactParked(parked);
+      if (read || slot !== outcome.slots[parked.cursor] || parked.disposition.kind !== 'open')
+        throw new Error('Tool invocation cannot acquire a wait.');
+    };
     const identity = Object.freeze({
       sessionId: this.agentId,
-      sourceInputId: parked.waiting.sourceInputId,
-      toolCallId: parked.waiting.toolCallId,
-      toolName: parked.waiting.toolName,
+      sourceInputId: slot.sourceInputId,
+      toolCallId: slot.toolCallId,
+      toolName: slot.toolName,
     });
-    const waits = this.#externalAndProcessWaits(identity, parked);
+    const waits = this.#externalAndProcessWaits(identity, parked, assertSerial);
     const childInvocation: ChildInvocationReservation = Object.freeze({
       identity,
       reserveChild: (childCardId: string) => {
-        this.#requireExactParked(parked);
+        assertSerial();
         if (parked.childLease) {
           if (parked.childLease.childCardId !== childCardId)
             throw new Error(
@@ -432,19 +464,18 @@ export class ConversationLLMActor {
         return parked.childLease;
       },
     });
-    parked.toolContext = Object.freeze({ kind: 'llm', ...identity, waits, childInvocation });
-    return parked.toolContext;
+    return Object.freeze({ kind: 'llm', ...identity, waits, childInvocation });
   }
 
-  appendToolResult(
-    toolCallId: string,
-    settlement: ToolSettlementInput,
+  appendToolWave(
+    wave: ToolWave,
     signal?: AbortSignal,
     continuationContextHook?: LLMToolContinuationContextHook,
-  ): Promise<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts }> {
-    const parked = this.#claimParked(toolCallId);
+    onPublished?: (facts: SettledToolResultFacts[]) => void,
+  ): Promise<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts[] }> {
+    const parked = this.#claimParked(wave, true, signal);
     if (parked instanceof Error) return Promise.reject(parked);
-    const direct = deferred<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts }>();
+    const direct = deferred<{ outcome: LLMActorOutcome; settled: SettledToolResultFacts[] }>();
     observe(direct.promise);
     const operation: OrdinaryToolSettlementOperation = {
       kind: 'ordinary_continuation',
@@ -455,17 +486,14 @@ export class ConversationLLMActor {
     };
     observe(operation.settlement.promise);
     this.#phase = { kind: 'settling_tool', operation };
-    void this.#runToolSettlement(operation, settlement, signal, continuationContextHook);
+    this.#runToolSettlement(operation, wave, signal, continuationContextHook, onPublished);
     return direct.promise;
   }
 
-  settleToolResultWithoutContinuation(
-    toolCallId: string,
-    settlement: ToolSettlementInput,
-  ): Promise<SettledToolResultFacts> {
-    const parked = this.#claimParked(toolCallId, true);
+  publishToolWave(wave: ToolWave): Promise<SettledToolResultFacts[]> {
+    const parked = this.#claimParked(wave, false);
     if (parked instanceof Error) return Promise.reject(parked);
-    const direct = deferred<SettledToolResultFacts>();
+    const direct = deferred<SettledToolResultFacts[]>();
     observe(direct.promise);
     const operation: NoContinuationToolSettlementOperation = {
       kind: 'no_continuation',
@@ -477,12 +505,14 @@ export class ConversationLLMActor {
     observe(operation.settlement.promise);
     this.#phase = { kind: 'settling_tool', operation };
     try {
-      const facts = this.#appendClaimedToolResult(operation, settlement);
+      const facts = appendToolResults(this.conversations, this.#records(parked, wave));
       if (operation.disposal) {
         this.#settleDisposedTool(operation);
         return direct.promise;
       }
-      this.#releaseTool(operation);
+      parked.cursor += wave.length;
+      if (parked.cursor === parked.outcome.slots.length) this.#releaseTool(operation);
+      else this.#phase = { kind: 'waiting_tool', operation: parked };
       operation.result.resolve(facts);
       operation.settlement.resolve();
       return direct.promise;
@@ -560,12 +590,10 @@ export class ConversationLLMActor {
     return direct.promise;
   }
 
-  claimResultAndCloseContinuation(
-    outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>,
-    reason: unknown,
-    claim: () => void,
-  ): void {
+  claimResultAndCloseContinuation(outcome: ToolTurn, reason: unknown, claim: () => void): void {
     const parked = this.#requireParked(outcome);
+    if (parked.disposition.kind !== 'open') throw parked.disposition.reason;
+    if (outcome.slots.length !== 1) throw new Error('Terminal claim requires a singleton.');
     claim();
     parked.disposition = { kind: 'continuation_closed', reason };
   }
@@ -579,6 +607,7 @@ export class ConversationLLMActor {
     if (this.#phase.kind !== 'waiting_tool')
       throw new Error(`LLMActor '${this.agentId}' cannot abandon '${this.#phase.kind}'.`);
     const parked = this.#phase.operation;
+    if (this.#localReads) throw new Error('Cannot abandon an undrained read wave.');
     if (parked.childLease)
       throw new Error(
         `LLMActor '${this.agentId}' cannot abandon a turn with a child invocation lease.`,
@@ -690,6 +719,7 @@ export class ConversationLLMActor {
   async join(): Promise<InvocationJoinOutcome> {
     const phase = this.#phase;
     const settlements: Promise<unknown>[] = [];
+    if (this.#localReads) settlements.push(this.#localReads);
     if (
       phase.kind === 'arming' ||
       phase.kind === 'invoking' ||
@@ -929,21 +959,14 @@ export class ConversationLLMActor {
       if (this.#phase.kind !== 'invoking' || this.#phase.operation !== operation)
         throw new Error('Provider completion lost direct operation authority.');
       const outcome = this.#outcomeFromPersisted(persisted);
-      if (outcome.type === 'tool_call') {
-        const waiting = {
-          sourceInputId: persisted.input.inputId,
-          toolCallId: outcome.toolCallId,
-          toolName: outcome.toolName,
-          toolCallArguments: persisted.toolCallArguments!,
-          resultPolicy: (persisted as { resultPolicy: InvocationResultPolicy }).resultPolicy,
-        };
+      if (outcome.type === 'tool_turn') {
         const parked: ParkedOperation = {
           input: { ...persisted.input, routePass: operation.continuationRoutePass },
           callbacks: operation.callbacks,
           outcome,
-          waiting,
+          cursor: 0,
           disposition: operation.disposition,
-          toolContext: null,
+          entered: 0,
           childLease: null,
         };
         this.#phase = { kind: 'waiting_tool', operation: parked };
@@ -1119,72 +1142,74 @@ export class ConversationLLMActor {
     operation.settlement.reject(failure);
   }
 
-  async #runToolSettlement(
+  #records(parked: ParkedOperation, wave: ToolWave) {
+    return wave.map(({ slot, settlement }) => ({
+      session_id: parked.input.sessionId,
+      source_input_id: slot.sourceInputId,
+      block_index: slot.index,
+      tool_call_id: slot.toolCallId,
+      tool_name: slot.toolName,
+      resultPolicy: slot.resultPolicy,
+      settlement,
+    }));
+  }
+
+  #runToolSettlement(
     operation: OrdinaryToolSettlementOperation,
-    settlement: ToolSettlementInput,
+    wave: ToolWave,
     signal?: AbortSignal,
     hook?: LLMToolContinuationContextHook,
-  ): Promise<void> {
+    onPublished?: (facts: SettledToolResultFacts[]) => void,
+  ): void {
     try {
-      if (signal?.aborted && !isCardInterruptedError(signal.reason)) signal.throwIfAborted();
-      const built = buildSettledToolResult({
-        session_id: operation.parked.input.sessionId,
-        source_input_id: operation.parked.input.inputId,
-        tool_call_id: operation.parked.waiting.toolCallId,
-        tool_name: operation.parked.waiting.toolName,
-        resultPolicy: operation.parked.waiting.resultPolicy,
-        settlement,
-      });
-      const facts = built.facts;
-      if (operation.disposal) {
-        appendConversationBatch(this.conversations, [built.message]);
-        return this.#settleDisposedTool(operation);
-      }
-      if (operation.parked.disposition.kind === 'graceful_cancellation') {
-        const reason = operation.parked.disposition.reason;
-        appendConversationBatch(this.conversations, [built.message]);
+      const parked = operation.parked;
+      const built = this.#records(parked, wave).map(buildSettledToolResult);
+      const facts = built.map((entry) => entry.facts);
+      const open = () =>
+        parked.disposition.kind === 'open' && !operation.disposal && !signal?.aborted;
+      const stop = () => {
+        if (operation.disposal) return this.#settleDisposedTool(operation);
         this.#releaseTool(operation);
-        operation.result.reject(reason);
+        operation.result.reject(
+          parked.disposition.kind !== 'open' ? parked.disposition.reason : signal?.reason,
+        );
         operation.settlement.resolve();
-        return;
-      }
-      let continuationInput = {
-        ...operation.parked.input,
-        inputId: randomUUID(),
       };
-      const continuation = hook?.(continuationInput.inputId);
-      if (operation.disposal) {
-        appendConversationBatch(this.conversations, [built.message]);
-        return this.#settleDisposedTool(operation);
-      }
-      const contextRows = (continuation?.messages ?? []).map((message, index) =>
-        buildUserContextMessage(
-          continuationInput.sessionId,
-          continuationInput.inputId,
-          'continuation_hook',
-          index,
-          message,
-        ),
-      );
-      appendConversationBatch(this.conversations, [built.message, ...contextRows]);
-      if (operation.disposal) return this.#settleDisposedTool(operation);
+      const inputId = open() ? randomUUID() : null;
+      const continuation = inputId ? hook?.(inputId) : undefined;
+      if (operation.disposal) return stop();
+      const contextRows =
+        inputId && open()
+          ? (continuation?.messages ?? []).map((message, index) =>
+              buildUserContextMessage(
+                parked.input.sessionId,
+                inputId,
+                'continuation_hook',
+                index,
+                message,
+              ),
+            )
+          : [];
+      appendConversationBatch(this.conversations, [
+        ...built.map((entry) => entry.message),
+        ...contextRows,
+      ]);
+      if (operation.disposal) return stop();
+      onPublished?.(facts);
+      if (!inputId || !open()) return stop();
       continuation?.afterAppend?.();
-      if (operation.disposal) return this.#settleDisposedTool(operation);
-      continuationInput = {
-        ...continuationInput,
+      if (!open()) return stop();
+      const continuationInput = {
+        ...parked.input,
+        inputId,
         providerConversation: providerConversationProjection(
-          readConversation(this.conversations.projectRoot, continuationInput.sessionId),
-          ...requiredProjectionInputs(continuationInput),
+          readConversation(this.conversations.projectRoot, parked.input.sessionId),
+          ...requiredProjectionInputs(parked.input),
         ),
       };
-      this.#releaseChild(operation.parked);
+      if (!open()) return stop();
       operation.settlement.resolve();
-      const nested = this.#arm(
-        continuationInput,
-        signal,
-        operation.parked.callbacks,
-        operation.parked.disposition,
-      );
+      const nested = this.#arm(continuationInput, signal, parked.callbacks, parked.disposition);
       nested.then(
         (outcome) => operation.result.resolve({ outcome, settled: facts }),
         (error: unknown) => operation.result.reject(asError(error)),
@@ -1193,20 +1218,6 @@ export class ConversationLLMActor {
       this.#deliverPublicationFatal(error);
       this.#failTool(operation, error);
     }
-  }
-
-  #appendClaimedToolResult(
-    operation: ToolSettlementOperation,
-    settlement: ToolSettlementInput,
-  ): SettledToolResultFacts {
-    return appendToolResult(this.conversations, {
-      session_id: operation.parked.input.sessionId,
-      source_input_id: operation.parked.input.inputId,
-      tool_call_id: operation.parked.waiting.toolCallId,
-      tool_name: operation.parked.waiting.toolName,
-      resultPolicy: operation.parked.waiting.resultPolicy,
-      settlement,
-    });
   }
 
   #settleDisposedTool(operation: ToolSettlementOperation): void {
@@ -1237,21 +1248,28 @@ export class ConversationLLMActor {
     if (operation.disposition.kind !== 'open') throw asError(operation.disposition.reason);
   }
 
-  #claimParked(toolCallId: string, allowClosed = false): ParkedOperation | Error {
+  #claimParked(wave: ToolWave, continuing: boolean, signal?: AbortSignal): ParkedOperation | Error {
     if (this.#phase.kind !== 'waiting_tool')
       return new Error(`LLMActor '${this.agentId}' is not waiting for a tool result.`);
     const parked = this.#phase.operation;
-    if (parked.waiting.toolCallId !== toolCallId)
-      return new Error(
-        `LLMActor '${this.agentId}' is waiting for '${parked.waiting.toolCallId}', not '${toolCallId}'.`,
-      );
+    if (
+      this.#localReads ||
+      !wave.length ||
+      wave.length < parked.entered ||
+      wave.some(({ slot }, i) => parked.outcome.slots[parked.cursor + i] !== slot) ||
+      (continuing && parked.cursor + wave.length !== parked.outcome.slots.length)
+    )
+      return new Error('Tool result does not match the current delivered slots.');
     if (
       parked.disposition.kind === 'disposed' ||
-      (!allowClosed && parked.disposition.kind !== 'open')
+      (continuing &&
+        parked.disposition.kind !== 'open' &&
+        !(parked.disposition.kind === 'graceful_cancellation' && signal?.aborted))
     )
       return new Error(`LLMActor '${this.agentId}' continuation admission is closed.`);
     try {
       this.#releaseChild(parked);
+      parked.entered = 0;
     } catch (error) {
       return asError(error);
     }
@@ -1262,29 +1280,16 @@ export class ConversationLLMActor {
     if (!parked.childLease) return;
     if (!parked.childLease.isConsumable())
       throw new Error(
-        `LLMActor '${this.agentId}' cannot settle tool call '${parked.waiting.toolCallId}' while child lease is '${parked.childLease.phase()}'.`,
+        `LLMActor '${this.agentId}' cannot settle tool call '${parked.childLease.identity.toolCallId}' while child lease is '${parked.childLease.phase()}'.`,
       );
     parked.childLease = null;
-    parked.toolContext = null;
   }
 
-  #requireParked(outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>): ParkedOperation {
+  #requireParked(outcome: ToolTurn): ParkedOperation {
     if (this.#phase.kind !== 'waiting_tool')
       throw new Error(`LLMActor '${this.agentId}' is not waiting for a tool call.`);
     const parked = this.#phase.operation;
-    if (outcome.agentId !== this.agentId)
-      throw new Error(
-        `Tool call '${outcome.toolCallId}' belongs to '${outcome.agentId}', not '${this.agentId}'.`,
-      );
-    if (
-      outcome !== parked.outcome &&
-      (outcome.inputId !== parked.input.inputId ||
-        outcome.toolCallId !== parked.waiting.toolCallId ||
-        outcome.toolName !== parked.waiting.toolName)
-    )
-      throw new Error(
-        `Tool call '${outcome.toolCallId}' does not match the current delivered call.`,
-      );
+    if (outcome !== parked.outcome) throw new Error('Tool turn is not the current delivery.');
     return parked;
   }
   #requireExactParked(parked: ParkedOperation): void {
@@ -1302,9 +1307,10 @@ export class ConversationLLMActor {
   #externalAndProcessWaits(
     identity: ToolInvocationIdentity,
     parked: ParkedOperation,
+    assertSerial: () => void,
   ): ExternalAndProcessWaits {
     const wait = async <T>(barrier: ExactWaitBarrier, promise: Promise<T>): Promise<T> => {
-      this.#requireExactParked(parked);
+      assertSerial();
       if (this.#executingActivity.mode !== 'active' || parked.childLease?.isWaitingBarrier())
         throw new Error(`LLMActor '${this.agentId}' already owns a wait barrier.`);
       this.#executingActivity = Object.freeze({ mode: 'waiting', barrier: Object.freeze(barrier) });
@@ -1596,7 +1602,7 @@ export class ConversationLLMActor {
         marker_id: marker.id,
         evidence_url: contentPolicyEvidenceUrl(retryInput.sessionId, marker.id),
       };
-      return { kind: 'content-policy-blocked', input: retryInput, result, toolCallArguments: null };
+      return { kind: 'content-policy-blocked', input: retryInput, result };
     }
   }
 
@@ -1611,7 +1617,25 @@ export class ConversationLLMActor {
       completion,
       pinnedCandidate(input),
     );
-    const result = completion.result;
+    const { result, chatFinishControl } = completion;
+    const finishConflict =
+      result.kind === 'message'
+        ? chatFinishControl === 'tool_stop'
+        : chatFinishControl !== 'absent' && chatFinishControl !== 'tool_stop';
+    if (
+      finishConflict ||
+      (result.kind === 'tool_calls' && !isValidToolTurn(result.tool_calls, input.terminalToolNames))
+    ) {
+      const error = finishConflict
+        ? 'The provider finish reason is inconsistent with a complete tool turn. No tool calls from this response were executed.'
+        : 'Invalid tool turn. Use 1–16 well-formed function calls with distinct call IDs. Each terminal tool and restart_server must be called alone. No tool calls from this response were executed.';
+      const appended = appendLlmTurnError(this.conversations, input, error);
+      this.#projectProviderExchange(operation, current, {
+        assistantOutputIds: [appended.id],
+        terminalConversationOutputId: null,
+      });
+      return { kind: 'error', input, error };
+    }
     if (result.kind === 'message') {
       const appended = appendLlmTurnMessageBatch(
         this.conversations,
@@ -1623,37 +1647,40 @@ export class ConversationLLMActor {
         assistantOutputIds: [appended.id],
         terminalConversationOutputId: null,
       });
-      return { kind: 'message', input, result, toolCallArguments: null };
+      return { kind: 'message', input, result };
     }
-    if (result.tool_calls.length !== 1) {
-      const error = `Provider returned ${result.tool_calls.length} tool calls; exactly one supported tool call is required.`;
-      const appended = appendLlmTurnError(this.conversations, input, error);
-      this.#projectProviderExchange(operation, current, {
-        assistantOutputIds: [appended.id],
-        terminalConversationOutputId: null,
-      });
-      return { kind: 'error', input, error, toolCallArguments: null };
-    }
-    const call = result.tool_calls[0]!;
-    const resultPolicy = selectInvocationResultPolicy(input, call.function.name);
+    const calls = result.tool_calls.map((toolCall) => ({
+      toolCall,
+      resultPolicy: selectInvocationResultPolicy(input, toolCall.function.name),
+    }));
+    const outcome: ToolTurn = Object.freeze({
+      type: 'tool_turn',
+      agentId: this.agentId,
+      inputId: input.inputId,
+      slots: Object.freeze(
+        calls.map(({ toolCall, resultPolicy }, index) =>
+          Object.freeze({
+            index,
+            sourceInputId: input.inputId,
+            toolCallId: toolCall.id,
+            toolName: toolCall.function.name,
+            toolCallArguments: toolCall.function.arguments,
+            resultPolicy,
+          }),
+        ),
+      ),
+    });
     const appended = appendLlmTurnToolCallBatch(
       this.conversations,
       input,
-      call,
-      resultPolicy,
+      calls,
       completion.provider_private_context,
     );
     this.#projectProviderExchange(operation, current, {
-      assistantOutputIds: [appended.id],
+      assistantOutputIds: appended.map((row) => row.id),
       terminalConversationOutputId: null,
     });
-    return {
-      kind: 'tool_call',
-      input,
-      result,
-      toolCallArguments: call.function.arguments,
-      resultPolicy,
-    };
+    return { kind: 'tool_turn', input, outcome };
   }
   #assertEvidenceOwner(operation: InvocationOperation): AbortSignal {
     if (
@@ -1825,15 +1852,7 @@ export class ConversationLLMActor {
       return { type: 'result', agentId: this.agentId, result: persisted.result };
     if (persisted.kind === 'error')
       return { type: 'error', agentId: this.agentId, error: persisted.error };
-    const call = persisted.result.tool_calls[0]!;
-    return {
-      type: 'tool_call',
-      agentId: this.agentId,
-      inputId: persisted.input.inputId,
-      toolCallId: call.id,
-      toolName: call.function.name,
-      args: parseToolArguments(call.function.arguments),
-    };
+    return persisted.outcome;
   }
 }
 
@@ -1842,21 +1861,17 @@ type PersistedProviderCompletion =
       kind: 'message';
       input: CanonicalLlmInvocationInput;
       result: Extract<LlmCompleteResult, { kind: 'message' }>;
-      toolCallArguments: null;
     }
   | {
-      kind: 'tool_call';
+      kind: 'tool_turn';
       input: CanonicalLlmInvocationInput;
-      result: Extract<LlmCompleteResult, { kind: 'tool_calls' }>;
-      toolCallArguments: string;
-      resultPolicy: InvocationResultPolicy;
+      outcome: ToolTurn;
     }
-  | { kind: 'error'; input: CanonicalLlmInvocationInput; error: string; toolCallArguments: null }
+  | { kind: 'error'; input: CanonicalLlmInvocationInput; error: string }
   | {
       kind: 'content-policy-blocked';
       input: CanonicalLlmInvocationInput;
       result: ContentPolicyRefusalBlockedResult;
-      toolCallArguments: null;
     };
 type AuthoritativeContentPolicyFailure = ProviderTurnFailure & {
   originalFailure: LlmRequestError & {
@@ -1924,13 +1939,6 @@ function compactionSummaryBlockedResult(
     session_id: sessionId,
     summary_input_id: summaryInputId,
   });
-}
-function parseToolArguments(raw: string): unknown {
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return raw;
-  }
 }
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));

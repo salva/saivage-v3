@@ -17,6 +17,9 @@ jest.setTimeout(childTimeoutMs + 5_000);
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 function child(mode: string, value?: string) {
+  if (mode.startsWith('batch-')) return spawnSync(process.execPath, [
+    '--import', 'tsx', 'tests/fixtures/tool-batch-fatal.ts', mode, value!,
+  ], { encoding: 'utf8', timeout: childTimeoutMs });
   const selected = mode.startsWith('read-owned-') || mode === 'log-append-torn' || mode === 'external-analyst-receipt-publication' ? join(process.cwd(), 'tests', 'fixtures', 'growing-read-fatal-boundaries.ts') : fixture;
   return spawnSync(process.execPath, ['--import', 'tsx', selected, mode, ...(value ? [value] : [])], { cwd: process.cwd(), encoding: 'utf8', timeout: childTimeoutMs });
 }
@@ -36,6 +39,22 @@ function expectFatalOwner(mode: string, expectedDiagnostic = diagnostic): void {
 }
 
 describe('publication fatal owner boundaries', () => {
+  it.each([
+    ['declaration', 'send declaration'],
+    ['evidence', 'send declaration evidence'],
+    ['middle', 'send declaration evidence enter first enter middle'],
+    ['final', 'send declaration evidence enter first enter middle enter final'],
+    ['recovery', 'recovery'],
+  ])('halts batch-%s publication before any follow-up', (boundary, sequence) => {
+    const root = mkdtempSync(join(tmpdir(), 'batch-fatal-')); roots.push(root);
+    const marker = join(root, 'marker');
+    const result = child(`batch-${boundary}`, marker);
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe(diagnosticWithCause(`batch-${boundary}`));
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(readFileSync(marker, 'utf8')).toBe(`${sequence} `);
+  });
   it.each(['native-entry-blocked-head', 'native-source-head', 'native-parent-delivery-head', 'native-parent-delivery-ordinary'])('halts actual Supervisor %s without follow-up or parent continuation', mode => {
     // Deliberately preserved, including failed receipts; not part of roots cleanup.
     const root = mkdtempSync(join(tmpdir(), 'native-source-frontier-'));

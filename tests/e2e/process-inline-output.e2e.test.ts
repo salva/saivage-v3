@@ -255,8 +255,8 @@ describe('process inline output production composition', () => {
 
       const durableRows = readConversation(projectRoot, 'agent:executor:project').physicalRows;
       const segment = readCurrentConversationSegment(projectRoot, 'agent:executor:project')!;
-      expect(segment.index.format_version).toBe(15);
-      expect(segment.genesis.format_version).toBe(15);
+      expect(segment.index.format_version).toBe(16);
+      expect(segment.genesis.format_version).toBe(16);
       expect(readHistoricalConversationSegment(projectRoot, 'agent:executor:project', 1).rows).toEqual(segment.rows);
       const markers = durableRows.filter(row => row.kind === 'activity' && parseActivationOpenPayload(row.content,row.session_id,row.timestamp));
       expect(markers).toHaveLength(1);
@@ -362,7 +362,7 @@ describe('process inline output production composition', () => {
         cutoffSourceIndex: rows.length - 1, cutoffMessageId: rows.at(-1)!.id, continuation: { kind: 'between_rounds' },
       });
       expect(readHistoricalConversationSegment(projectRoot, session, 1).rows).toEqual(rows);
-      expect(readCurrentConversationSegment(projectRoot, session)!.genesis.format_version).toBe(15);
+      expect(readCurrentConversationSegment(projectRoot, session)!.genesis.format_version).toBe(16);
       expect(readConversation(projectRoot, session).effectiveRequiredModelFacts).toEqual(facts);
     } finally {
       jest.restoreAllMocks(); syncBuiltinESMExports();

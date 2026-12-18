@@ -159,7 +159,8 @@ describe('shared LLM provider attempt', () => {
     const value = realFixture('openai-chat-completions', apiKey);
     const call = { id: 'example-call', type: 'function', function: { name: 'done', arguments: argumentsJson } };
     const http = capturedHttp();
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { tool_calls: [call] }, finish_reason: 'content_filter' }] })));
+    const first = { id: 'first', type: 'function', function: { name: 'probe', arguments: '{}' } };
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { tool_calls: [first, call] }, finish_reason: 'content_filter' }] })));
     const pending = executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext, outboundHttp: http.sink });
     if (refused) {
       const failure = await pending.catch((error: unknown) => error);
@@ -171,8 +172,31 @@ describe('shared LLM provider attempt', () => {
       expect(JSON.stringify((failure as ProviderTurnFailure).provider_exchanges)).not.toContain(apiKey);
       expect(http.records.at(-1)).toMatchObject({ outcome: 'failed', error_code: 'provider_failure', status: 200 });
     } else {
-      expect((await pending).result).toMatchObject({ kind: 'tool_calls', tool_calls: [call] });
+      expect((await pending).result).toMatchObject({ kind: 'tool_calls', tool_calls: [first, call] });
     }
+  });
+
+  it.each([[42, '{}'], ['length', null], ['tool_calls', 5], ['tool_calls', {}]] as const)(
+    'rejects invalid Chat wire types before parsed admission %#', async (finish_reason, args) => {
+      const value = realFixture('openai-chat-completions');
+      const first = { id: 'one', type: 'function', function: { name: 'write', arguments: '{}' } };
+      const second = { id: 'two', type: 'function', function: { name: 'read', arguments: args } };
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+        choices: [{ finish_reason, message: { tool_calls: [first, second] } }],
+      })));
+      await expect(executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }))
+        .rejects.toMatchObject({ originalFailure: { failure: { kind: 'parse_error' } }, provider_exchanges: [{ status: 'error' }] });
+    });
+
+  it('rejects active credential content in a later finalized Codex call', async () => {
+    const value = realFixture('openai-codex-backend', 'example-alpha');
+    const events = ['{}', '{"value":"example-alpha"}'].map((args, index) => ({
+      type: 'response.output_item.done', item: { type: 'function_call', id: `item-${index}`, name: 'probe', arguments: args },
+    }));
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+      [...events, { type: 'response.completed', response: { id: 'done' } }].map(event => `data: ${JSON.stringify(event)}\n\n`).join('')));
+    await expect(executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext }))
+      .rejects.toMatchObject({ originalFailure: { failure: { kind: 'provider_protocol_error' } }, provider_exchanges: [{ status: 'error' }] });
   });
 
   it('admits only safe completed Codex text, not its streamed provisional delta', async () => {
@@ -197,11 +221,11 @@ describe('shared LLM provider attempt', () => {
   it.each([
     ['native member name', String.raw`{"type":"reasoning","example-\u0061lpha":"trace"},`],
     ['assembled text', '{"type":"message","content":[{"type":"output_text","text":"example-al"},{"type":"output_text","text":"pha"}]},'],
-    ['native argument', String.raw`{"type":"function_call","arguments":"{\"key\":\"example-\\u0061lpha\","},`],
+    ['native argument', String.raw`{"type":"function_call","name":"read","call_id":"second","arguments":"{\"key\":\"example-\\u0061lpha\","},`],
     ['safe control', String.raw`{"type":"reasoning","example-\u0062eta":"trace"},`],
   ] as const)('evaluates exact replay eligibility for %s alongside a safe executable call', async (witness, native) => {
     const value = realFixture('openai-responses', 'example-alpha');
-    const serialized = `{ "status":"completed","output":[${native}{"type":"function_call","id":"item","call_id":"next","name":"done","arguments":"{}"}] }`;
+    const serialized = `{ "status":"completed","output":[{"type":"function_call","id":"item","call_id":"next","name":"done","arguments":"{}"},${native.slice(0, -1)}] }`;
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(serialized, { status: 200 }));
     const pending = executeLlmProviderAttempt({ projectRoot: '.', ...value, capabilityRequest, options: options(), attemptContext });
     if (witness === 'safe control') {

@@ -46,7 +46,7 @@ function callRow(template: ToolResultPolicyTemplate = UNSUPPORTED_TOOL_RESULT_PO
     tool: name,
     tool_call_id: 'call-1',
     content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call-1', type: 'function', function: { name, arguments: '{"id":"card-a"}' } }] }),
-    context_policy: { kind: 'tool_call', template, template_bytes, template_sha256: createHash('sha256').update(template_bytes, 'utf8').digest('hex') },
+    context_policy: { kind: 'tool_call', batch_size: 1, template, template_bytes, template_sha256: createHash('sha256').update(template_bytes, 'utf8').digest('hex') },
   });
 }
 

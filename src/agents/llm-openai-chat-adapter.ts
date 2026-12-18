@@ -15,6 +15,7 @@ import {
 import { classifyHttpFailure } from './llm-failure-classifiers.js';
 import { extractChatUsage } from './llm-usage.js';
 import {
+  allowsParallelToolCalls,
   serializeToolsForChat,
   type WireToolDefinitionChat,
 } from './tool-definition-serializer.js';
@@ -33,11 +34,11 @@ interface ChatCompletionRequest {
   stream: false;
   tools?: readonly WireToolDefinitionChat[];
   tool_choice?: 'auto';
-  parallel_tool_calls?: false;
+  parallel_tool_calls?: boolean;
 }
 interface ChatCompletionResponse {
   choices: Array<{
-    message?: { content: string | null; tool_calls?: ToolCall[] };
+    message?: { role?: string; content?: string | null; tool_calls?: ToolCall[] | null };
     finish_reason?: string | null;
   }>;
   usage?: unknown;
@@ -99,14 +100,35 @@ export const openAIChatAdapter: LlmProtocolAdapter = {
         message: 'Failed to parse chat completions response.',
       });
     }
-    if (!parsed.choices?.length)
+    if (!Array.isArray(parsed?.choices) || !parsed.choices.length)
       throw new LlmRequestError({
         kind: 'parse_error',
         provider: candidate.provider,
         message: 'Chat completions response contains no choices',
       });
     const choice = parsed.choices[0]!;
-    const toolCalls = choice.message?.tool_calls ?? [];
+    const toolCalls = choice?.message?.tool_calls ?? [];
+    if (
+      !choice?.message ||
+      typeof choice.message !== 'object' ||
+      Array.isArray(choice.message) ||
+      (choice.message.role !== undefined && choice.message.role !== 'assistant') ||
+      (choice.message.content != null && typeof choice.message.content !== 'string') ||
+      (choice.finish_reason != null && typeof choice.finish_reason !== 'string') ||
+      !Array.isArray(toolCalls) ||
+      toolCalls.some(
+        (call) =>
+          call?.type !== 'function' ||
+          typeof call.id !== 'string' ||
+          typeof call.function?.name !== 'string' ||
+          typeof call.function.arguments !== 'string',
+      )
+    )
+      throw new LlmRequestError({
+        kind: 'parse_error',
+        provider: candidate.provider,
+        message: 'Invalid chat completions choice.',
+      });
     const usage = extractChatUsage(parsed.usage, candidate.provider);
     const result: LlmCompleteResult = toolCalls.length
       ? { kind: 'tool_calls', tool_calls: toolCalls, usage }
@@ -123,32 +145,25 @@ function buildOpenAIChatRequest(
 ): ChatCompletionRequest {
   if (providerConversationRequiresImages(providerConversation))
     throw new Error('Chat image input is unsupported.');
-  const messages: ChatMessage[] = [
-    { role: 'system', content: systemPrompt },
-    ...providerConversation.messages
-      .filter((m) => m.kind !== 'provider_private')
-      .map((m): ChatMessage => {
-        assertProviderItemImageMaterialized(m);
-        if (m.kind === 'synthetic_context') return { role: m.role, content: m.content };
-        if (m.role === 'assistant' && m.kind === 'tool_call') {
-          const call = parseToolCallMessageForModel(JSON.parse(m.content));
-          return {
-            role: 'assistant',
-            content: '',
-            tool_calls: [
-              {
-                id: call.id,
-                type: 'function',
-                function: { name: call.name, arguments: call.arguments },
-              },
-            ],
-          };
-        }
-        if (m.role === 'tool')
-          return { role: 'tool', content: m.content, tool_call_id: m.tool_call_id };
-        return { role: toChatRole(m.role), content: m.content };
-      }),
-  ];
+  const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
+  for (const m of providerConversation.messages) {
+    if (m.kind === 'provider_private') continue;
+    assertProviderItemImageMaterialized(m);
+    if (m.kind === 'tool_call') {
+      // Canonical declarations are contiguous, separated by their result runs.
+      const call = parseToolCallMessageForModel(JSON.parse(m.content));
+      const member: ToolCall = {
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: call.arguments },
+      };
+      const group = messages.at(-1)?.tool_calls;
+      if (group) group.push(member);
+      else messages.push({ role: 'assistant', content: '', tool_calls: [member] });
+    } else if (m.role === 'tool')
+      messages.push({ role: 'tool', content: m.content, tool_call_id: m.tool_call_id });
+    else messages.push({ role: toChatRole(m.role), content: m.content });
+  }
   const body: ChatCompletionRequest = {
     model: candidate.model,
     messages,
@@ -161,7 +176,7 @@ function buildOpenAIChatRequest(
   if (opts.tools.length) {
     body.tools = serializeToolsForChat(opts.tools);
     body.tool_choice = opts.tool_choice;
-    body.parallel_tool_calls = false;
+    body.parallel_tool_calls = allowsParallelToolCalls(opts);
   }
   return body;
 }

@@ -77,7 +77,7 @@ describe('card version provider', () => {
     expect(await invokeTestTool(missing, 'list_card_versions', { card_id: child.id })).toMatchObject({ success: false, error: expect.stringContaining('not authorized') });
   });
 
-  it('preserves opaque old card-result facts through format-15 retained history, materialization, outbound and actual OpenAI serialization', async () => {
+  it('preserves opaque old card-result facts through format-16 retained history, materialization, outbound and actual OpenAI serialization', async () => {
     const root = mkdtempSync(join(tmpdir(), 'saivage-card-opaque-history-')); roots.push(root); initProjectTree(root);
     const cards = new CardService(root);
     const child = cards.create(childInput('Useful card'));
@@ -107,7 +107,7 @@ describe('card version provider', () => {
     ];
     appendConversationBatch({ projectRoot: root }, rows);
     const segment = readCurrentConversationSegment(root, session)!;
-    expect(segment.index.format_version).toBe(15); expect(segment.genesis.format_version).toBe(15);
+    expect(segment.index.format_version).toBe(16); expect(segment.genesis.format_version).toBe(16);
     expect(segment.rows).toEqual(rows);
     const materialized = readConversation(root, session);
     expect(materialized.physicalRows).toEqual(rows);

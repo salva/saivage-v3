@@ -40,6 +40,7 @@ export {
 } from './context-compaction.js';
 export {
   DURABLE_PRIMARY_CONTENT_POLICY,
+  MAX_TOOL_BATCH_SIZE,
   durablePrimaryContentPolicy,
   joinRenderedText,
   parseShowOnce,

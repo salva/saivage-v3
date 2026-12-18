@@ -1,7 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { deriveRequiredModelFacts, validateAtomicCoveredSourcePrefix, validateCompactedHistorySuccessor, validateConversation } from '../../src/contracts/conversation-validation.js';
-import { RESPONSES_A, responsesBundle } from '../helpers/responses-producer-fixture.js';
+import { RESPONSES_A, responsesBundle, responsesTurn } from '../helpers/responses-producer-fixture.js';
+import { isValidToolTurn } from '../../src/contracts/tool-turn.js';
 import { agentMessageSchema, canonicalJson, compactedHistorySchema, CONTENT_POLICY_RETRY_TEXT, STRUCTURAL_ROW_POLICY, type AgentMessage, type CompactedHistory, type ConversationSessionId, type LatestRecordObservation, type RecordObservation, type RequiredModelFactSlots, type ToolSettlementOrigin } from '../../src/schemas/index.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { historicalOpaqueToolResults } from '../fixtures/historical-opaque-tool-results.js';
@@ -13,6 +14,92 @@ import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../src/tools/invoc
 
 const SESSION = 'agent:planner:project' as const;
 describe('canonical conversation validation', () => {
+  it('admits only structurally complete tool arrays, leaving argument decoding to dispatch', () => {
+    const member = (name: string, id = name) => ({ id, type: 'function' as const, function: { name, arguments: '{' } });
+    const full = Array.from({ length: 16 }, (_, index) => member('read', `slot:${index}`));
+    expect(isValidToolTurn(full, [])).toBe(true);
+    expect(isValidToolTurn([member('activate_card'), member(' ')], [])).toBe(true);
+    for (const calls of [[], [...full, member('other')], [member(''), member('read')],
+      [member('read', '')], [member('read'), member('write', 'read')],
+      [member('read'), { ...member('write'), function: { name: 'write', arguments: null as never } }]])
+      expect(isValidToolTurn(calls, [])).toBe(false);
+    for (const name of ['emit_result', 'restart_server', 'custom_terminal']) {
+      expect(isValidToolTurn([member(name)], ['custom_terminal'])).toBe(true);
+      for (const calls of [[member('read'), member(name)], [member(name), member('read')], [member(name), member(name, 'other')]])
+        expect(isValidToolTurn(calls, ['custom_terminal'])).toBe(false);
+    }
+  });
+
+  it.each([1, 16])('permits every ordered result prefix but only whole-turn coverage for %i calls', size => {
+    const { privateRow, calls, results } = responsesTurn(SESSION, INPUT, size);
+    for (const declaration of [[privateRow, ...calls], calls.map(({ provider_projection: _projection, ...row }) => row)]) {
+      for (let count = 0; count <= size; count++) {
+        const rows = [activation(), ...declaration, ...results.slice(0, count)].map(row => agentMessageSchema.parse(row));
+        const conversation = validateConversation(SESSION, rows);
+        expect(conversation.outstandingCalls).toEqual(conversation.calls.slice(count));
+        expect(Object.isFrozen(conversation.outstandingCalls)).toBe(true);
+        expect(conversation.calls.map(call => call.resultSourceIndex)).toEqual(calls.map((_, i) => i < count ? 1 + declaration.length + i : null));
+        expect(conversation.safeSourcePrefixEnds).toEqual(count === size ? [1, rows.length] : [1]);
+        for (let end = 2; end <= rows.length; end++) {
+          const cover = () => validateAtomicCoveredSourcePrefix(conversation, rows.slice(0, end));
+          if (end === rows.length && count === size) expect(cover).not.toThrow();
+          else expect(cover).toThrow(/split/);
+        }
+      }
+    }
+  });
+
+  it('rejects holes, cross-input declarations, unrelated rows, late calls and inherited activation splits', () => {
+    const group = responsesTurn(SESSION, INPUT, 2);
+    const [a, b] = group.calls.map(({ provider_projection: _projection, ...row }) => row) as [AgentMessage, AgentMessage];
+    const [x, y] = group.results as [AgentMessage, AgentMessage];
+    const rows = [a, b, x, y];
+    const other = responsesTurn(SESSION, OTHER_INPUT, 2);
+    expect(validateConversation(SESSION, [...rows, other.privateRow, ...other.calls]).outstandingCalls).toHaveLength(2);
+    for (const bad of [[a], [b, a], [a, x], [a, { ...b, block_index: 0 }], [a, { ...b, id: b.id.replace(INPUT, OTHER_INPUT) }],
+      [a, { ...b, context_policy: a.context_policy.kind === 'tool_call' ? { ...a.context_policy, batch_size: 1 } : a.context_policy }],
+      [a, b, y], [a, b, { ...x, block_index: 1 }], [a, b, x, x], [a, b, x, activation()], [a, b, text('hook')],
+      [a, b, x, ...exchange('{"success":true}')], [...rows, ...exchange('{"success":true}')]])
+      expect(() => validateConversation(SESSION, bad)).toThrow();
+    for (const name of ['emit_result', 'restart_server']) {
+      const wrapper = JSON.parse(b.content);
+      wrapper.tool_calls[0].function.name = name;
+      expect(() => validateConversation(SESSION, [a, { ...b, tool: name, content: JSON.stringify(wrapper) }])).toThrow(/terminal/);
+    }
+    for (const startOrdinal of [1, 2, 3])
+      expect(() => validateConversation(SESSION, rows, { markerId: 'marker', inputId: OTHER_INPUT, activeSegmentKind: 'repair', startOrdinal })).toThrow();
+  });
+
+  it('matches every original native item and every projection once in order', () => {
+    const { privateRow, calls } = responsesTurn(SESSION, INPUT, 2);
+    const { output, projection_message_ids: ids } = JSON.parse(privateRow.content);
+    const mutate = (changes: object) => ({ ...privateRow, content: JSON.stringify({ ...JSON.parse(privateRow.content), ...changes }) });
+    for (const bad of [
+      { projection_message_ids: ids.slice(1) }, { projection_message_ids: [...ids].reverse() },
+      { projection_message_ids: [ids[0], ids[0]] }, { projection_message_id: ids[0] },
+      { output: [...output].reverse() }, { output: [...output, { type: 'function_call' }] },
+      ...[{ arguments: '{"index":1}' }, { arguments: null }, { status: 'incomplete' }, { call_id: 'other' }, { name: 'other' }]
+        .map(change => ({ output: [...output.slice(0, -1), { ...output.at(-1), ...change }] })),
+    ]) expect(() => validateConversation(SESSION, [mutate(bad), ...calls])).toThrow();
+    expect(() => validateConversation(SESSION, [privateRow, calls[0]!, { ...calls[1]!, provider_projection: undefined }])).toThrow();
+    expect(() => validateConversation(SESSION, [privateRow, text('interposed'), ...calls])).toThrow();
+    expect(() => validateConversation(SESSION, calls)).toThrow();
+  });
+
+  it('covers private text only together and rejects a second projection or turn for that input', () => {
+    const { privateRow, calls } = responsesTurn(SESSION, INPUT, 1);
+    const visible = agentMessageSchema.parse({ ...text(`${INPUT}:message`), provider_projection: {
+      ...calls[0]!.provider_projection, projection_kind: 'assistant_message',
+    } });
+    const payload = JSON.parse(privateRow.content);
+    const hidden = { ...privateRow, content: JSON.stringify({ ...payload,
+      projection_message_ids: [visible.id], output: [{ type: 'message', content: [] }] }) };
+    const rows = [hidden, visible];
+    expect(validateConversation(SESSION, rows).safeSourcePrefixEnds).toEqual([2]);
+    expect(() => validateConversation(SESSION, [...rows, ...exchange('{"success":true}')])).toThrow(/reuses/);
+    expect(() => validateConversation(SESSION, [...rows, privateRow, ...calls])).toThrow(/duplicated/);
+    expect(() => validateConversation(SESSION, [hidden, visible], undefined, undefined, new Set([1]))).toThrow(/split/);
+  });
   it('limits marks to independent direct text and checks UTF-16 boundaries on the whole string', () => {
     const show_once = [{ start: 0, end: 2 }, { start: 2, end: 3 }];
     const context_policy = { ...TEXT_ROW_POLICY, show_once };
@@ -109,7 +196,7 @@ describe('canonical conversation validation', () => {
     const conversation = validateConversation(SESSION, rows);
     expect(conversation.sourceRows).toEqual(rows);
     expect(conversation.calls).toMatchObject([{ sourceIndex: 2, physicalIndex: 2, resultSourceIndex: 3 }]);
-    expect(conversation.unmatchedCall).toBeNull();
+    expect(conversation.outstandingCalls).toHaveLength(0);
     expect(conversation.safeSourcePrefixEnds).toEqual([1, 4, 5]);
     expect(conversation.rounds[0]!.segments.map(segment => ({ kind: segment.kind, ids: segment.rows.map(row => row.id) }))).toEqual(
       JSON.parse(content).success
@@ -207,7 +294,7 @@ describe('canonical conversation validation', () => {
     expect(() => validateAtomicCoveredSourcePrefix(ordinaryConversation, ordinary.slice(0, 2))).toThrow(/split/);
     expect(() => validateAtomicCoveredSourcePrefix(ordinaryConversation, ordinary)).not.toThrow();
     const unmatched = validateConversation(SESSION, ordinary.slice(0, 2));
-    expect(unmatched.unmatchedCall?.message.id).toBe(bundle[1]!.id);
+    expect(unmatched.outstandingCalls[0]?.message.id).toBe(bundle[1]!.id);
     expect(() => validateAtomicCoveredSourcePrefix(unmatched, ordinary.slice(0, 2))).toThrow(/complete settled exchange/);
     expect(() => validateConversation(SESSION, [...ordinary.slice(0, 2), text('after-unmatched')])).toThrow(/non-final unmatched/);
   });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { NodeExecution as AgentNodeExecution } from '../../../src/runtime/actors/node-execution.js';
 import { MAX_NODE_CORRECTIVE_REARMS, NodeCorrectiveBudgetExceededError } from '../../../src/runtime/actors/agent-executor.js';
-import type { LLMActorOutcome } from '../../../src/runtime/actors/llm-actor.js';
+import type { LLMActorOutcome, ToolWave } from '../../../src/runtime/actors/llm-actor.js';
 import type { ManagedProcessScope, ProcessRunner } from '../../../src/runtime/process-runner.js';
 import { PublicationOutcomeUnknownError } from '../../../src/contracts/publication-outcome.js';
 import { defineTool, executedNoneSettlement, executedToolOutcome, OPERATIONAL_RESULT_POLICY_TEMPLATE, type InvocationSurface, type ToolProviderCleanupReason } from '../../../src/tools/invocation.js';
@@ -13,7 +13,7 @@ import { toolFailed, toolSucceeded } from '../../../src/contracts/tool-result.js
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../../src/tools/tool-api.js';
 import { describeNodeResultContract } from '../../../src/runtime/card-process/card-process-config.js';
 
-type ToolOutcome = Extract<LLMActorOutcome, { type: 'tool_call' }>;
+type ToolOutcome = Extract<LLMActorOutcome, { type: 'tool_turn' }>;
 
 const resultOutcome: Extract<LLMActorOutcome, { type: 'result' }> = {
   type: 'result',
@@ -21,13 +21,18 @@ const resultOutcome: Extract<LLMActorOutcome, { type: 'result' }> = {
   result: { kind: 'message', content: 'plain text' },
 };
 
+function delivered(id: string, toolName: string, args: unknown): ToolOutcome {
+  const resultPolicy = { resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE, resultPolicyTemplateBytes: '', resultPolicyTemplateSha256: '' };
+  return { type: 'tool_turn', agentId: 'agent:planner:project', inputId: id, slots: [{index: 0, sourceInputId:id, toolCallId: id, toolName, toolCallArguments:JSON.stringify(args), resultPolicy}] };
+}
+
 function terminal(id: string, ...provided: [unknown?]): ToolOutcome {
   const args = provided.length === 0 ? { outcome: 'complete', summary: 'finished' } : provided[0];
-  return { type: 'tool_call', agentId: 'agent:planner:project', inputId: id, toolCallId: id, toolName: 'emit_result', args };
+  return delivered(id, 'emit_result', args);
 }
 
 function nonterminal(id: string): ToolOutcome {
-  return { type: 'tool_call', agentId: 'agent:planner:project', inputId: id, toolCallId: id, toolName: 'lookup', args: {} };
+  return delivered(id, 'lookup', {});
 }
 
 function harness(args: {
@@ -77,15 +82,16 @@ function harness(args: {
       captureHook(context, correction);
       return next();
     },
-    appendToolResult: async (toolCallId: string, result: unknown, _signal: AbortSignal, context: Hook) => {
+    appendToolWave: async ([{slot:{toolCallId}, settlement:result}]: ToolWave, _signal: AbortSignal, context: Hook) => {
       events.push(`append:${toolCallId}`);
       appendedToolResults.push({ toolCallId, result });
       captureHook(context);
       return { outcome: next(), settled: {} };
     },
+    deliverToolFatal: (error: unknown) => { if (error instanceof PublicationOutcomeUnknownError) throw error; },
     toolInvocationContext: () => { events.push('tool-context'); return {}; },
     claimResultAndCloseContinuation: (_outcome: ToolOutcome, _reason: Error, claim: () => void) => { events.push('claim-continuation'); claim(); },
-    settleToolResultWithoutContinuation: async (toolCallId: string, result: unknown) => { events.push('settle-terminal'); settledToolResults.push({ toolCallId, result }); },
+    publishToolWave: async ([{slot:{toolCallId}, settlement:result}]: ToolWave) => { events.push('settle-terminal'); settledToolResults.push({ toolCallId, result }); },
   };
   const provider = {
     providerName: 'node-test',
@@ -164,6 +170,7 @@ function harness(args: {
     selectLlm: () => undefined,
     freshInputId: () => 'input-1',
     assertCurrentActivation: () => { events.push('current'); },
+    assertCurrentNode: () => undefined,
     assertPromotionAvailable: () => { events.push('promotion'); },
     claimResultHandoff: () => undefined,
     claimedNodeInterruption: () => false,
@@ -489,7 +496,7 @@ describe('AgentNodeExecution contract repair behavior', () => {
       type: 'function',
       function: {
         name: 'emit_result',
-        description: 'Emit the configured process-node result as the final action of this turn.',
+        description: 'Emit the configured process-node result as the final action of this turn. Make emit_result the only tool call in this response.',
         parameters: {
           type: 'object',
           properties: {

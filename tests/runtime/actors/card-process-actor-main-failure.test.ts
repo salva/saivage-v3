@@ -293,7 +293,7 @@ describe('real CardProcess actor-main fatal containment', () => {
       expect(edit).not.toHaveBeenCalled();
       expect(h.cards.read('project')).toMatchObject({ lifecycle: { status: 'done', error: null } });
       const history = readConversation(h.projectRoot, 'agent:planner:project');
-      expect(history.unmatchedCall).toBeNull();
+      expect(history.outstandingCalls).toHaveLength(0);
       const call = history.sourceRows.find(
         (row) => row.kind === 'tool_call' && row.tool_call_id === 'planner-call-1',
       )!;

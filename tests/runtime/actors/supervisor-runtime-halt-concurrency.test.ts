@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { CardActivationOwner } from '../../../src/runtime/actors/card-activation-owner.js';
 import type { CardProcessActor } from '../../../src/runtime/actors/card-process-actor.js';
 import { ChildInvocationLease } from '../../../src/runtime/actors/child-invocation-wait.js';
+import { CardInterruptedError } from '../../../src/runtime/actors/card-interrupted-error.js';
 import { RuntimeStoppedInterruption } from '../../../src/runtime/actors/runtime-stopped-interruption.js';
 import { createSupervisorRuntimeApi } from '../../../src/runtime/actors/supervisor-runtime-api.js';
 import { createObservedCollections } from '../../../src/retrieval/index.js';
@@ -138,6 +139,7 @@ interface SupervisorInternals {
     instructions: string,
     lease: ChildInvocationLease,
     authority: import('../../../src/tools/direct-object-authority.js').DirectObjectAuthority,
+    signal: AbortSignal,
   ): Promise<CardActivationOutcome>;
   createOwner(...args: never[]): CardActivationOwner;
   activateProcessor(owner: CardActivationOwner): void;
@@ -285,6 +287,32 @@ async function nextTurn(): Promise<void> {
 }
 
 describe('Supervisor bound direct-object authority at effects', () => {
+  it('joins source writers before rejecting interrupted child admission and refuses lease reuse', async () => {
+    const h = harness();
+    Object.assign((h.internals as unknown as {behavior: object}).behavior, {workflows: {gitPolicy: {}}});
+    h.lifecycle.set('card-a', 'backlog');
+    const writers = barrier<void>();
+    const processor = h.rootProcessor.actor;
+    processor.executingLlmSnapshot = () => ({ sessionId: interruptionIdentity.sessionId } as never);
+    processor.processPosition = () => ({ kind: 'node', executionOrdinal: 1 } as never);
+    processor.settleSourceWriters = () => writers.promise;
+    const control = h.internals.boundParentControl('project', h.root.activationId);
+    const lease = new ChildInvocationLease(interruptionIdentity, 'card-a');
+    const controller = new AbortController();
+    const request = { signal: controller.signal, authority: testPlannerAuthority(), childCardId: 'card-a', instructions: 'work', invocation: lease };
+    const pending = control.activateChild(request);
+    const reason = new CardInterruptedError();
+    controller.abort(reason);
+    expect(lease.phase()).toBe('reserved');
+    writers.resolve();
+    await expect(pending).rejects.toBe(reason);
+    expect(lease.isConsumable()).toBe(true);
+    expect(() => control.activateChild(request)).toThrow('fresh invocation reservation');
+    expect(h.internals.halt).toBeNull();
+    expect(h.internals.activationOwners.has('card-a')).toBe(false);
+    expect(h.store.setStatus).not.toHaveBeenCalled();
+  });
+
   it('refuses reopen/cancel and source checkpoint before publication, containment or writer settlement', async () => {
     const h = harness();
     h.lifecycle.set('card-a', 'done');
@@ -312,7 +340,7 @@ describe('Supervisor bound direct-object authority at effects', () => {
     const control = h.internals.boundParentControl('project', h.root.activationId);
     const lease = new ChildInvocationLease(interruptionIdentity as never, 'card-a');
     const authority = { anchorCardId: 'project', tools: [resolveRuntimeTool('card', 'activate_card', [{ kind: 'card', scopes: ['self'] }])] };
-    await expect(control.activateChild({ authority, childCardId: 'card-a', instructions: 'Denied', invocation: lease })).rejects.toThrow(/not authorized/);
+    await expect(control.activateChild({ signal: new AbortController().signal, authority, childCardId: 'card-a', instructions: 'Denied', invocation: lease })).rejects.toThrow(/not authorized/);
     expect(lease.phase()).toBe('rejected');
     expect(h.internals.activationOwners.has('card-a')).toBe(false);
     expect(h.store.setStatus).not.toHaveBeenCalled();
@@ -1053,7 +1081,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
     void lease.activation.catch(() => undefined);
 
     expect(() =>
-      h.internals.activateChild(h.root, 'card-a', 'Complete the child task.', lease, testPlannerAuthority()),
+      h.internals.activateChild(h.root, 'card-a', 'Complete the child task.', lease, testPlannerAuthority(), new AbortController().signal),
     ).toThrow(
       new Error(
         'Runtime invariant failed: operation=activate_child parent=project parent_status=blocked child=card-a child_status=running parent_activation=root-activation.',
@@ -1784,6 +1812,7 @@ describe('Supervisor singular runtime halt concurrency', () => {
       'Complete the child task.',
       lease,
       testPlannerAuthority(),
+      new AbortController().signal,
     );
 
     await expect(within(activation)).rejects.toBe(h.internals.halt!.interruption);

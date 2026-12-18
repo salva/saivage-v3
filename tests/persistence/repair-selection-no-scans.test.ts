@@ -194,7 +194,7 @@ it.each(['discard-no-previous', 'discard-unsupported-previous', 'restore-usable-
   },
 );
 
-it.each([13, 14])('repair primitives refuse old format %s and use only exact supplied selectors without scans or inspection write descriptors', version => {
+it.each([13, 14, 15])('repair primitives refuse old format %s and use only exact supplied selectors without scans or inspection write descriptors', version => {
   const root = fs.mkdtempSync(join(tmpdir(), 'repair-no-scans-')); roots.push(root); initProjectTree(root);
   const cards = new CardService(root);
   const card = cards.create({type:'code', parent:'project', title:'first', bootstrap_content:'brief', created_by:'analyst'});
@@ -208,7 +208,7 @@ it.each([13, 14])('repair primitives refuse old format %s and use only exact sup
   const indexBytes = fs.readFileSync(indexPath);
   const previous = conversationPreviousIndexFile(indexPath);
   const previousIndex = JSON.parse(fs.readFileSync(previous, 'utf8'));
-  expect(previousIndex.format_version).toBe(15);
+  expect(previousIndex.format_version).toBe(16);
   fs.unlinkSync(previous);
   const oldIndexBytes = Buffer.from(JSON.stringify({ ...previousIndex, format_version: version }));
   fs.writeFileSync(previous, oldIndexBytes);

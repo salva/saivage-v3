@@ -25,7 +25,7 @@ import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { invokeToolForLlm, llmToolDefinition, syntheticToolSettlement } from '../../src/tools/invocation.js';
-import { appendLlmTurnToolCallBatch, appendToolResult } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResults } from '../../src/runtime/actors/llm-delivery-log.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import { noCompactionProgress } from '../helpers/executing-llm-snapshot.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
@@ -85,7 +85,7 @@ describe('Stage-I versioned compaction', () => {
         const definition = surface.tools.get(name)!;
         const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
         const toolCall = {id:`external-observation-${index}`,type:'function' as const,function:{name,arguments:JSON.stringify(args)}};
-        appendLlmTurnToolCallBatch({projectRoot:root}, input, toolCall, resultPolicy);
+        appendLlmTurnToolCallBatch({projectRoot:root}, input, [{ toolCall: toolCall, resultPolicy: resultPolicy }]);
         const settlement = expected === 'historical'
           ? syntheticToolSettlement('execution_failed', historicalError)
           : expected === 'indented'
@@ -93,7 +93,7 @@ describe('Stage-I versioned compaction', () => {
           : await invokeToolForLlm(surface, name, args, testLlmToolInvocationContext({
               sessionId: SESSION, sourceInputId: input.inputId, toolCallId: toolCall.id, toolName: name,
             }));
-        const facts = appendToolResult({projectRoot:root}, {session_id:SESSION,source_input_id:input.inputId,tool_call_id:toolCall.id,tool_name:name,resultPolicy,settlement});
+        const facts = appendToolResults({projectRoot:root}, [{ block_index: 0,session_id:SESSION,source_input_id:input.inputId,tool_call_id:toolCall.id,tool_name:name,resultPolicy,settlement}])[0]!;
         if (expected === 'rejected') {
           const parsed = definition.inputSchema.safeParse(args);
           if (parsed.success) throw new Error('Expected invalid position.');
@@ -105,7 +105,7 @@ describe('Stage-I versioned compaction', () => {
         results.push(facts.settledResultBytes);
       }
       const before = readCurrentConversationSegment(root, SESSION)!;
-      expect(before.genesis.format_version).toBe(15);
+      expect(before.genesis.format_version).toBe(16);
       const recordResult = before.rows.find(row=>row.kind==='tool_result' && row.tool==='read')!;
       expect(recordResult.record_observations?.length).toBeGreaterThan(0);
       expect(recordResult.record_observations?.every(({observed})=>!('author' in observed))).toBe(true);
@@ -129,7 +129,7 @@ describe('Stage-I versioned compaction', () => {
       expect(historical.rows.filter(row => row.kind === 'tool_result').map(row => row.content)).toEqual(results);
       expect(historical.rows).toEqual(source.sourceRows);
       const current = readCurrentConversationSegment(root, SESSION)!;
-      expect(current.genesis.format_version).toBe(15);
+      expect(current.genesis.format_version).toBe(16);
       if (current.genesis.kind !== 'compacted_segment_genesis') throw new Error('Expected compacted genesis.');
       const cutoffId = current.genesis.source.covered_through_message_id;
       const covered = source.sourceRows.slice(0, source.sourceRows.findIndex(row => row.id === cutoffId) + 1);
@@ -560,13 +560,13 @@ describe('Stage-I versioned compaction', () => {
       expect(classifyConversationRounds(before).rounds.at(-1)?.state).toBe('open');
       // Explicit fixture cutoff: the oversized open round retains tool bundles 27–55.
       // The crossing result is kept whole, and safe snapping also retains its call.
-      const preferred = before.sourceRows.findIndex(({ id }) => id === '20000000-0000-4000-8000-000000000010:tool-result:audit-10-26') + 1;
+      const preferred = before.sourceRows.findIndex(({ id }) => id === '20000000-0000-4000-8000-000000001026:tool-result:audit-10-26') + 1;
       const furthest = before.sourceRows.length;
       const endpoints = [preferred, furthest];
       expect(preferred).toBeGreaterThan(0);
       expect(before.safeSourcePrefixEnds).toContain(preferred);
       expect(before.safeSourcePrefixEnds).toContain(furthest);
-      const crossingResult = before.sourceRows.findIndex(({ id }) => id === '20000000-0000-4000-8000-000000000010:tool-result:audit-10-27');
+      const crossingResult = before.sourceRows.findIndex(({ id }) => id === '20000000-0000-4000-8000-000000001027:tool-result:audit-10-27');
       const suffixTokens = (start: number) => before.sourceRows.slice(start).reduce((sum, row) => sum + estimateMessageTokens(row), 0);
       expect(suffixTokens(crossingResult)).toBeGreaterThanOrEqual(preparedCompaction.tailBudgetTokens);
       expect(suffixTokens(crossingResult + 1)).toBeLessThan(preparedCompaction.tailBudgetTokens);
@@ -806,6 +806,7 @@ function buildFullWindowFixture(prepared: PreparedLlmInvocationInput['preparedCo
       const toolCount = round === 10 ? 55 : 6;
       let messageIndex = 2;
       for (let toolOrdinal = 1; toolOrdinal <= toolCount; toolOrdinal++) {
+        const inputId = `20000000-0000-4000-8000-${String(round * 100 + toolOrdinal).padStart(12, '0')}`;
         const callId = `audit-${round}-${toolOrdinal}`;
         const argumentsJson = JSON.stringify({ path: `src/segment-${round}-${toolOrdinal}.ts`, query: realisticPayload('query', 850) });
         const requestedResultBytes = 18_000 + (round === 10 && toolOrdinal === toolCount ? extraBytes : 0);
@@ -818,7 +819,7 @@ function buildFullWindowFixture(prepared: PreparedLlmInvocationInput['preparedCo
         if (round === 10 && toolOrdinal === toolCount) finalBundleStart = rows.length;
         const isPrivateVisiblePair = toolOrdinal === 1;
         if (isPrivateVisiblePair) {
-          rows.push(agentMessageSchema.parse({ id: privateId, session_id: SESSION, role: 'system', kind: 'provider_private', context_policy: STRUCTURAL_ROW_POLICY.responses_private, content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId({ provider: 'astra-fixture', account: null }), source_input_id: inputId, projection_message_id: callRowId, provider: 'astra-fixture', model: 'astra-root', output: privateOutput }), round_id: roundId, message_index: messageIndex++, block_index: 0, timestamp }));
+          rows.push(agentMessageSchema.parse({ id: privateId, session_id: SESSION, role: 'system', kind: 'provider_private', context_policy: STRUCTURAL_ROW_POLICY.responses_private, content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId({ provider: 'astra-fixture', account: null }), source_input_id: inputId, projection_message_ids: [callRowId], provider: 'astra-fixture', model: 'astra-root', output: privateOutput }), round_id: roundId, message_index: messageIndex++, block_index: 0, timestamp }));
         }
         rows.push(agentMessageSchema.parse({ id: callRowId, session_id: SESSION, role: 'assistant', kind: 'tool_call', tool: 'audit_source', tool_call_id: callId, context_policy: policies.call, content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: callId, type: 'function', function: { name: 'audit_source', arguments: argumentsJson } }] }), ...(isPrivateVisiblePair ? { provider_projection: { kind: 'openai_responses' as const, source_input_id: inputId, private_message_id: privateId, projection_kind: 'assistant_tool_call' as const } } : {}), round_id: roundId, message_index: messageIndex++, block_index: 0, timestamp }));
         rows.push(agentMessageSchema.parse({ id: resultId, session_id: SESSION, role: 'tool', kind: 'tool_result', tool: 'audit_source', tool_call_id: callId, context_policy: policies.result, content: resultContent, round_id: roundId, message_index: messageIndex++, block_index: 0, timestamp }));

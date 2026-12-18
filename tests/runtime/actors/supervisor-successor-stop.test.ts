@@ -154,7 +154,7 @@ describe('Stop after an ordinary successful node', () => {
       // Runner execution starts before session/record/scope preparation. No successor
       // execute call plus the untouched review record proves preparation was fenced.
       expect(cards.readRecordCurrent('project', 'review.md')).toMatchObject({ kind: 'found', value: { projection: null } });
-      expect(readConversation(projectRoot, 'agent:planner:project').unmatchedCall).toBeNull();
+      expect(readConversation(projectRoot, 'agent:planner:project').outstandingCalls).toHaveLength(0);
       expect(outcome).toEqual({ result: operation === 'Stop' ? { status: 'stopped', contained: true } : { warnings: [] } });
       expect(errors).not.toHaveBeenCalled();
       expect(supervisor.getStatus().status).toBe('stopped');

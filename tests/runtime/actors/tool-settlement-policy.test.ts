@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { appendConversationBatch, readConversation, readCurrentConversationSegme
 import { cardConversationVersionFile } from '../../../src/persistence/layout.js';
 import { validateConversation } from '../../../src/contracts/conversation-validation.js';
 import { canonicalJson, joinRenderedText, type AgentMessage, type ConversationSessionId, type RenderedText } from '../../../src/schemas/index.js';
-import { appendLlmTurnToolCallBatch, appendUncertainPriorToolResult, appendToolResult, InvocationResultPolicy, selectInvocationResultPolicy, settleToolResultForConversation } from '../../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendUncertainPriorToolResults, appendToolResults, InvocationResultPolicy, selectInvocationResultPolicy, settleToolResultForConversation } from '../../../src/runtime/actors/llm-delivery-log.js';
 import type { PreparedLlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
 import { compileInvocationToolContract, buildPreparedInvocationContext } from '../../../src/runtime/actors/context/context-blocks.js';
 import { prepareCompaction } from '../../../src/runtime/actors/compaction/compactor.js';
@@ -127,12 +127,12 @@ describe('typed tool settlement', () => {
     const inputId = randomUUID();
     const input = invocation(inputId, [cardToolContract()]);
     const policy = selectInvocationResultPolicy(input, 'get_card');
-    const appended = appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(inputId, 'call-1'), policy);
+    const appended = appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(inputId, 'call-1'), resultPolicy: policy }]);
     const row = readConversation(root, SESSION).physicalRows.find((message) => message.kind === 'tool_call')!;
-    expect(row.id).toBe(appended.id);
-    expect(row.context_policy).toEqual({ kind: 'tool_call', template: policy.resultPolicyTemplate, template_bytes: policy.resultPolicyTemplateBytes, template_sha256: policy.resultPolicyTemplateSha256 });
+    expect(row.id).toBe(appended[0]!.id);
+    expect(row.context_policy).toEqual({ kind: 'tool_call', batch_size: 1, template: policy.resultPolicyTemplate, template_bytes: policy.resultPolicyTemplateBytes, template_sha256: policy.resultPolicyTemplateSha256 });
     const tampered: InvocationResultPolicy = { ...policy, resultPolicyTemplateBytes: '{}', resultPolicyTemplateSha256: hash('{}') };
-    expect(() => appendLlmTurnToolCallBatch({ projectRoot: root }, invocation(randomUUID(), [cardToolContract()]), call(randomUUID(), 'call-2'), tampered)).toThrow(/does not commit to its canonical bytes/);
+    expect(() => appendLlmTurnToolCallBatch({ projectRoot: root }, invocation(randomUUID(), [cardToolContract()]), [{ toolCall: call(randomUUID(), 'call-2'), resultPolicy: tampered }])).toThrow(/does not commit to its canonical bytes/);
   });
 
   it('settles an executed result against its call pair and persists exactly the settled bytes', () => {
@@ -140,15 +140,15 @@ describe('typed tool settlement', () => {
     const inputId = randomUUID();
     const input = invocation(inputId, [cardToolContract()]);
     const policy = selectInvocationResultPolicy(input, 'get_card');
-    appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(inputId, 'call-1'), policy);
-    const facts = appendToolResult({ projectRoot: root }, {
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(inputId, 'call-1'), resultPolicy: policy }]);
+    const facts = appendToolResults({ projectRoot: root }, [{ block_index: 0,
       session_id: SESSION,
       source_input_id: inputId,
       tool_call_id: 'call-1',
       tool_name: 'get_card',
       resultPolicy: policy,
       settlement: { kind: 'executed', execution: { providerOutcome: toolSucceeded({ card: 'a' }), evidence: { kind: 'observational_result_bytes' } } },
-    });
+    }])[0]!;
     const conversation = readConversation(root, SESSION);
     const result = conversation.physicalRows.find((message) => message.kind === 'tool_result')!;
     expect(result.content).toBe(facts.settledResultBytes);
@@ -194,11 +194,11 @@ describe('typed tool settlement', () => {
     const policy = selectInvocationResultPolicy(input, 'get_card');
     const rows = () => readConversation(root, SESSION).physicalRows;
     const appendSettled = (sourceInputId: string, toolName: string, resultPolicy: InvocationResultPolicy) =>
-      appendToolResult({ projectRoot: root }, { session_id: SESSION, source_input_id: sourceInputId, tool_call_id: 'shared-call', tool_name: toolName, resultPolicy, settlement: { kind: 'executed', execution: { providerOutcome: toolSucceeded({}), evidence: { kind: 'observational_result_bytes' } } } });
+      appendToolResults({ projectRoot: root }, [{ block_index: 0, session_id: SESSION, source_input_id: sourceInputId, tool_call_id: 'shared-call', tool_name: toolName, resultPolicy, settlement: { kind: 'executed', execution: { providerOutcome: toolSucceeded({}), evidence: { kind: 'observational_result_bytes' } } } }]);
 
-    appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(firstInput, 'shared-call'), policy);
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(firstInput, 'shared-call'), resultPolicy: policy }]);
     expect(() => appendSettled(firstInput, 'get_card', policy)).not.toThrow();
-    appendLlmTurnToolCallBatch({ projectRoot: root }, invocation(secondInput, [cardToolContract()]), call(secondInput, 'shared-call'), policy);
+    appendLlmTurnToolCallBatch({ projectRoot: root }, invocation(secondInput, [cardToolContract()]), [{ toolCall: call(secondInput, 'shared-call'), resultPolicy: policy }]);
     expect(() => appendSettled(secondInput, 'get_card', policy)).not.toThrow();
     expect(() => validateConversation(SESSION, rows())).not.toThrow();
     expect(() => appendSettled(firstInput, 'get_card', policy)).toThrow(/duplicate tool result identity|already exists/);
@@ -207,17 +207,18 @@ describe('typed tool settlement', () => {
   it.each<[string, RegExp]>([
     ['source-input orphan', /no matching earlier call/],
     ['call-ID orphan', /no matching earlier call/],
-    ['name mismatch', /same identity and tool name/],
+    ['name mismatch', /same identity, position and tool name/],
     ['commitment mismatch', /does not commit to its call's policy template hash/],
-  ])('strictly rejects durable %s on consumption, not by a prospective append fold', (fault, expected) => {
+  ])('strictly rejects durable %s on append and consumption', (fault, expected) => {
     const root = newRoot(); const inputId = randomUUID(); const input = invocation(inputId, [cardToolContract()]);
     const policy = selectInvocationResultPolicy(input, 'get_card');
-    appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(inputId, 'shared-call'), policy);
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(inputId, 'shared-call'), resultPolicy: policy }]);
     const segment = readCurrentConversationSegment(root, SESSION)!;
     const path = cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename);
     const result = settledRow(fault === 'source-input orphan' ? randomUUID() : inputId, fault === 'call-ID orphan' ? 'orphan' : 'shared-call', fault === 'name mismatch' ? 'read' : 'get_card');
     if (fault === 'commitment mismatch' && result.context_policy.kind === 'tool_result') result.context_policy = { ...result.context_policy, call_policy_sha256: '0'.repeat(64) };
-    expect(() => appendConversationBatch({ projectRoot: root }, [result])).not.toThrow();
+    expect(() => appendConversationBatch({ projectRoot: root }, [result])).toThrow(expected);
+    appendFileSync(path, `${JSON.stringify({ version: 16, type: 'conversation-segment', rows: [result] })}\n`);
     const before = readFileSync(path);
     expect(() => readConversation(root, SESSION)).toThrow(expected);
     expect(readFileSync(path)).toEqual(before);
@@ -228,16 +229,16 @@ describe('typed tool settlement', () => {
     const inputId = randomUUID();
     const input = invocation(inputId, [cardToolContract()]);
     const policy = selectInvocationResultPolicy(input, 'get_card');
-    appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(inputId, 'waiting'), policy);
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(inputId, 'waiting'), resultPolicy: policy }]);
     const conversation = readConversation(root, SESSION);
-    expect(conversation.unmatchedCall?.toolCallId).toBe('waiting');
-    expect(conversation.unmatchedCall?.message).toBe(conversation.physicalRows.at(-1));
+    expect(conversation.outstandingCalls[0]?.toolCallId).toBe('waiting');
+    expect(conversation.outstandingCalls[0]?.message).toBe(conversation.physicalRows.at(-1));
     const segment = readCurrentConversationSegment(root, SESSION)!;
     const path = cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename);
-    const second = invocation(randomUUID(), [cardToolContract()]);
-    expect(() => appendLlmTurnToolCallBatch({ projectRoot: root }, second, call(second.inputId, 'waiting-2'), selectInvocationResultPolicy(second, 'get_card'))).not.toThrow();
     const before = readFileSync(path);
-    expect(() => readConversation(root, SESSION)).toThrow(/more than one unmatched tool call/);
+    const second = invocation(randomUUID(), [cardToolContract()]);
+    expect(() => appendLlmTurnToolCallBatch({ projectRoot: root }, second, [{ toolCall: call(second.inputId, 'waiting-2'), resultPolicy: selectInvocationResultPolicy(second, 'get_card') }])).toThrow(/late/);
+    expect(readConversation(root, SESSION).outstandingCalls).toHaveLength(1);
     expect(readFileSync(path)).toEqual(before);
   });
 
@@ -246,8 +247,8 @@ describe('typed tool settlement', () => {
     const inputId = randomUUID();
     const input = invocation(inputId, [cardToolContract()]);
     const policy = selectInvocationResultPolicy(input, 'get_card');
-    appendLlmTurnToolCallBatch({ projectRoot: root }, input, call(inputId, 'call-1'), policy);
-    appendUncertainPriorToolResult({ projectRoot: root }, SESSION, readConversation(root, SESSION).unmatchedCall!, 'recovery');
+    appendLlmTurnToolCallBatch({ projectRoot: root }, input, [{ toolCall: call(inputId, 'call-1'), resultPolicy: policy }]);
+    appendUncertainPriorToolResults({ projectRoot: root }, readConversation(root, SESSION), 'recovery');
     const result = readConversation(root, SESSION).physicalRows.find((message) => message.kind === 'tool_result')!;
     expect(result.context_policy).toMatchObject({ kind: 'tool_result', settlement_origin: 'execution_failed', evidence: { kind: 'none' }, call_policy_sha256: policy.resultPolicyTemplateSha256 });
     expect(JSON.parse(result.content)).toEqual({ success: false, error: 'Runtime activation was interrupted before completion. External or domain effects may or may not have happened.', data: { outcome_unknown: true } });

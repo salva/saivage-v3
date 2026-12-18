@@ -18,8 +18,8 @@ import { InvocationService } from '../../../../src/agents/invocation-service.js'
 import { MemoryCandidateAvailability } from '../../../../src/agents/candidate-availability.js';
 import { invocationProviderRegistry } from '../../../helpers/invocation-provider-fixture.js';
 import { initProjectTree } from '../../../helpers/canonical-project.js';
-import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../../../helpers/row-policy-fixtures.js';
-import { RESPONSES_A, responsesBundle } from '../../../helpers/responses-producer-fixture.js';
+import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../../../helpers/row-policy-fixtures.js';
+import { RESPONSES_A, responsesBundle, responsesTurn } from '../../../helpers/responses-producer-fixture.js';
 import { deterministicSummarySerialization } from '../../../helpers/summary-serialization.js';
 import { noCompactionProgress } from '../../../helpers/executing-llm-snapshot.js';
 
@@ -325,6 +325,27 @@ describe('last agent-round tail selection through real publication', () => {
     expect(completed.calls).toHaveLength(1);
     expect(completed.calls[0]!.contents.join('')).not.toContain('atomic-result:');
     expect(completed.calls[0]!.contents.join('')).not.toContain('producer_account_id');
+  });
+
+  it.each(['compact_straddler', 'keep_straddler_verbatim'] as const)('retains the declared turn through a result prefix and recompacts only after closure (%s)', async snap => {
+    const { privateRow, calls, results } = responsesTurn(SESSION, INPUT, 3);
+    const partial = [privateRow, ...calls, results[0]!, results[1]!];
+    const root = fixture([activation(1), body('before', 12000), ...partial]);
+    const first = await run(root, 0, snap);
+    const retained = assertPublished(root, first.conversation, 'before', partial);
+    expect(retained.conversation.outstandingCalls).toHaveLength(1);
+    assertTextSources(first.calls, [first.conversation.sourceRows[1]!]);
+
+    const content = JSON.stringify({ success: false, error: 'failed last member' });
+    const last = { ...results[2]!, content, context_policy: toolRowPolicies({ content, settlementOrigin: 'execution_failed' }).result };
+    const after = body('after', 12000);
+    appendConversationBatch({ projectRoot: root }, [last, after]);
+    const second = await run(root, 0, snap);
+    const compacted = assertPublished(root, second.conversation, after.id, []);
+    expect(compacted.genesis).toMatchObject({ continuation: { active_segment_kind: 'repair' } });
+    const sources = second.calls.flatMap(call => call.contents).join('');
+    expect(sources).toContain('failed last member');
+    expect(sources).not.toMatch(/before:|ciphertext-/);
   });
 
   it.each([false, true])('zero budget covers all settled rows once but not a final unmatched call (unmatched=%s)', async unmatched => {

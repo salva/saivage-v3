@@ -1264,7 +1264,8 @@ content is ordinary tool output, neither protected nor automatically reloaded.
   visible-entry inspection, coverage limits and lossless hex-slice decoding.
 - `queue_notification` distinguishes ordinary Analyst admission from Oversight's
   active check and planning target. Enqueue isn't delivery or a Planner channel.
-- A successful `restart_server` request ends the exchange. Earlier work must
+- The `restart_server` description limits the built-in Analyst to that one
+  call in the response. Success ends the exchange. Earlier work must
   finish first. Scheduling needs separate authenticated operator confirmation
   (`RESTART SERVER`); neither step proves restart.
 
@@ -1283,6 +1284,13 @@ the mechanics:
   and STOPPED, not DONE, FAILED or CANCELLED. The separate `reopen_card`
   lets an active parent change its ownerless DONE or FAILED child to CHANGED.
   Neither grant implies the other or overrides the current node.
+  The generated `activate_card` help describes a barrier within up to 16 calls:
+  earlier calls settle first, and later calls wait for `done`. Failure stops
+  unstarted calls. The model chooses all arguments before seeing any result,
+  so a dependent request belongs in a later response.
+- Both generated `emit_result` descriptions (ordinary node and native source
+  correction) identify it as the only call in its response. That restriction
+  concerns submission, not whether the node accepts the result.
 
 ### Optional analysis and retrieval
 

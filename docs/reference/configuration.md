@@ -546,7 +546,13 @@ The adapter sends `model`, `instructions`, `input` and `max_output_tokens`,
 with `store: false`, `stream: false` and `include: ['reasoning.encrypted_content']`.
 Check support for that request shape, not just the model name. Tool-bearing
 requests use native functions (including the workflow's generated `emit_result`),
-`tool_choice: auto` and `parallel_tool_calls: false` for exclusive choice.
+`tool_choice: auto` and `parallel_tool_calls: true` when any ordinary tool
+is offered, even just one callable repeatedly. Chat, Responses and Codex
+send `false` for exclusive-only offers (`emit_result`, other offered terminals
+and `restart_server`) and omit tool fields without tools. Route admission
+still requires exclusive choice support on mixed surfaces: `parallel_off`
+means the adapter can disable parallel calls, not that it always does.
+The flag neither guarantees provider acceptance nor makes all tools concurrent.
 Image-bearing requests require actual image support. Route `temperature`
 is required locally but isn't sent by this adapter. Check any requested
 `reasoning` separately, including on fallback accounts.

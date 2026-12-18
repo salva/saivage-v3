@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendLlmTurnToolCallBatch, appendUncertainPriorToolResult, appendToolResult, selectInvocationResultPolicy } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendUncertainPriorToolResults, appendToolResults, selectInvocationResultPolicy } from '../../src/runtime/actors/llm-delivery-log.js';
 import { readConversation } from '../../src/persistence/session-api.js';
 import { initProjectTree } from '../helpers/canonical-project.js';
 import type { CanonicalLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
@@ -65,15 +65,15 @@ describe('runtime ledger contract deletions', () => {
     initProjectTree(projectRoot);
     const inputId = '00000000-0000-4000-8000-000000000001';
     const invocation: CanonicalLlmInvocationInput = { inputId, agentId: 'agent:planner:project', agentName: 'planner', sessionId: 'agent:planner:project', systemPrompt: '', providerConversation: { sourceSessionId: 'agent:planner:project', messages: [] }, tools: [], compiledToolContracts: [], terminalToolNames: [], modelParams: { temperature: 0, maxTokens: 2000 }, capabilityRequest: {}, routePass: { kind: 'ordinary', candidateChain: [{ provider: 'test', account: null, model: 'test-model' }] } };
-    appendLlmTurnToolCallBatch({ projectRoot }, invocation, { id: 'call-1', type: 'function', function: { name: 'read', arguments: '{}' } }, selectInvocationResultPolicy(invocation, 'read'));
+    appendLlmTurnToolCallBatch({ projectRoot }, invocation, [{ toolCall: { id: 'call-1', type: 'function', function: { name: 'read', arguments: '{}' } }, resultPolicy: selectInvocationResultPolicy(invocation, 'read') }]);
 
-    const settled = appendToolResult({ projectRoot }, { session_id: 'agent:planner:project', source_input_id: inputId, tool_call_id: 'call-1', tool_name: 'read', resultPolicy: selectInvocationResultPolicy(invocation, 'read'), settlement: { kind: 'executed', execution: { providerOutcome: toolSucceeded(), evidence: { kind: 'none' } } } });
+    const settled = appendToolResults({ projectRoot }, [{ block_index: 0, session_id: 'agent:planner:project', source_input_id: inputId, tool_call_id: 'call-1', tool_name: 'read', resultPolicy: selectInvocationResultPolicy(invocation, 'read'), settlement: { kind: 'executed', execution: { providerOutcome: toolSucceeded(), evidence: { kind: 'none' } } } }])[0]!;
     expect(settled).toMatchObject({ providerResult: { success: true }, settlementOrigin: 'executed', callPolicySha256: selectInvocationResultPolicy(invocation, 'read').resultPolicyTemplateSha256 });
     expect(settled.evidence).toEqual({ kind: 'none' });
 
     const secondInputId = '00000000-0000-4000-8000-000000000002';
-    appendLlmTurnToolCallBatch({ projectRoot }, { ...invocation, inputId: secondInputId }, { id: 'call-2', type: 'function', function: { name: 'write', arguments: '{}' } }, selectInvocationResultPolicy(invocation, 'write'));
-    expect(appendUncertainPriorToolResult({ projectRoot }, 'agent:planner:project', readConversation(projectRoot, 'agent:planner:project').unmatchedCall!, 'actual-use')).toBeUndefined();
+    appendLlmTurnToolCallBatch({ projectRoot }, { ...invocation, inputId: secondInputId }, [{ toolCall: { id: 'call-2', type: 'function', function: { name: 'write', arguments: '{}' } }, resultPolicy: selectInvocationResultPolicy(invocation, 'write') }]);
+    expect(appendUncertainPriorToolResults({ projectRoot }, readConversation(projectRoot, 'agent:planner:project'), 'actual-use')).toBeUndefined();
 
     const delivery = await import('../../src/runtime/actors/llm-delivery-log.js');
     expect('appendLlmTurnMessage' in delivery).toBe(false);

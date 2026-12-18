@@ -11,7 +11,7 @@ import {
 } from '../contracts/index.js';
 import { classifyHttpFailure } from './llm-failure-classifiers.js';
 import { readOpenAICodexStream } from './llm-codex-parser.js';
-import { serializeToolsForCodex } from './tool-definition-serializer.js';
+import { allowsParallelToolCalls, serializeToolsForCodex } from './tool-definition-serializer.js';
 import { openAIContentParts, openAIToolResultOutput } from './openai-content-serializer.js';
 
 interface CodexInputText {
@@ -122,7 +122,7 @@ function buildOpenAICodexRequest(
   if (opts.tools.length) {
     body.tools = serializeToolsForCodex(opts.tools);
     body.tool_choice = opts.tool_choice;
-    body.parallel_tool_calls = false;
+    body.parallel_tool_calls = allowsParallelToolCalls(opts);
   }
   return body;
 }

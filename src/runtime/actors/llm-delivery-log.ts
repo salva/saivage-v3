@@ -26,7 +26,7 @@ import {
   appendConversationBatch,
   type ConversationFileContext,
 } from '../../persistence/session-api.js';
-import { validateResponsesPairs } from '../../contracts/index.js';
+import { isValidToolTurn } from '../../contracts/index.js';
 
 export type InvocationResultPolicy = Readonly<{
   resultPolicyTemplate: ToolResultPolicyTemplate;
@@ -195,7 +195,7 @@ export function buildLlmTurnMessage(
 
 function providerPrivateResponsesMessage(
   input: CanonicalLlmInvocationInput,
-  projectionMessageId: string,
+  projectionMessageIds: string[],
   privateContext: ProviderPrivateContext,
 ): AgentMessage {
   if (privateContext.kind !== 'openai_responses')
@@ -213,7 +213,7 @@ function providerPrivateResponsesMessage(
       transport: 'openai-responses',
       producer_account_id: privateContext.producer_account_id,
       source_input_id: input.inputId,
-      projection_message_id: projectionMessageId,
+      projection_message_ids: projectionMessageIds,
       provider: privateContext.provider,
       model: privateContext.model,
       output: privateContext.output,
@@ -234,15 +234,14 @@ export function appendLlmTurnMessageBatch(
 ): AgentMessage {
   if (!privateContext) return appendLlmTurnMessage(conversations, input, content);
   const visible = buildLlmTurnMessage(input, content);
-  const privateRow = providerPrivateResponsesMessage(input, visible.id, privateContext);
+  const privateRow = providerPrivateResponsesMessage(input, [visible.id], privateContext);
   visible.provider_projection = {
     kind: 'openai_responses',
     source_input_id: input.inputId,
     private_message_id: privateRow.id,
     projection_kind: 'assistant_message',
   };
-  validateResponsesPairs(input.sessionId, [privateRow, visible]);
-  appendVisibleBatch(conversations, [privateRow, visible]);
+  appendConversationBatch(conversations, [privateRow, visible]);
   return visible;
 }
 
@@ -268,6 +267,7 @@ export function appendLlmTurnError(
 }
 
 interface ToolSettlementAppendRecord {
+  readonly block_index: number;
   readonly session_id: ConversationSessionId;
   readonly source_input_id: string;
   readonly tool_call_id: string;
@@ -276,13 +276,16 @@ interface ToolSettlementAppendRecord {
   readonly settlement: ToolSettlementInput;
 }
 
-export function appendToolResult(
+export function appendToolResults(
   conversations: ConversationFileContext,
-  record: ToolSettlementAppendRecord,
-): SettledToolResultFacts {
-  const { facts, message } = buildSettledToolResult(record);
-  appendOne(conversations, message);
-  return facts;
+  records: readonly ToolSettlementAppendRecord[],
+): SettledToolResultFacts[] {
+  const results = records.map(buildSettledToolResult);
+  appendConversationBatch(
+    conversations,
+    results.map((result) => result.message),
+  );
+  return results.map((result) => result.facts);
 }
 
 export function buildSettledToolResult(
@@ -303,8 +306,9 @@ function toolCallAgentMessage(
   input: CanonicalLlmInvocationInput,
   toolCall: ToolCall,
   resultPolicy: InvocationResultPolicy,
-  index = 0,
-  timestamp = new Date().toISOString(),
+  index: number,
+  batchSize: number,
+  timestamp: string,
 ): AgentMessage {
   assertResultPolicyConsistency(resultPolicy, toolCall.function.name);
   return agentMessageSchema.parse({
@@ -315,6 +319,7 @@ function toolCallAgentMessage(
     content: JSON.stringify(toolCallAgentContent(toolCall)),
     context_policy: {
       kind: 'tool_call',
+      batch_size: batchSize,
       template: resultPolicy.resultPolicyTemplate,
       template_bytes: resultPolicy.resultPolicyTemplateBytes,
       template_sha256: resultPolicy.resultPolicyTemplateSha256,
@@ -331,21 +336,37 @@ function toolCallAgentMessage(
 export function appendLlmTurnToolCallBatch(
   conversations: ConversationFileContext,
   input: CanonicalLlmInvocationInput,
-  toolCall: ToolCall,
-  resultPolicy: InvocationResultPolicy,
+  slots: readonly Readonly<{ toolCall: ToolCall; resultPolicy: InvocationResultPolicy }>[],
   privateContext?: ProviderPrivateContext,
-): AgentMessage {
-  if (!privateContext) return appendLlmTurnToolCall(conversations, input, toolCall, resultPolicy);
-  const visible = toolCallAgentMessage(input, toolCall, resultPolicy, 0, new Date().toISOString());
-  const privateRow = providerPrivateResponsesMessage(input, visible.id, privateContext);
-  visible.provider_projection = {
-    kind: 'openai_responses',
-    source_input_id: input.inputId,
-    private_message_id: privateRow.id,
-    projection_kind: 'assistant_tool_call',
-  };
-  validateResponsesPairs(input.sessionId, [privateRow, visible]);
-  appendVisibleBatch(conversations, [privateRow, visible]);
+): AgentMessage[] {
+  if (
+    !isValidToolTurn(
+      slots.map((slot) => slot.toolCall),
+      input.terminalToolNames,
+    )
+  )
+    throw new Error('Invalid tool turn declaration.');
+  const timestamp = new Date().toISOString();
+  const visible = slots.map(({ toolCall, resultPolicy }, index) =>
+    toolCallAgentMessage(input, toolCall, resultPolicy, index, slots.length, timestamp),
+  );
+  if (!privateContext) {
+    appendConversationBatch(conversations, visible);
+    return visible;
+  }
+  const privateRow = providerPrivateResponsesMessage(
+    input,
+    visible.map((row) => row.id),
+    privateContext,
+  );
+  for (const row of visible)
+    row.provider_projection = {
+      kind: 'openai_responses',
+      source_input_id: input.inputId,
+      private_message_id: privateRow.id,
+      projection_kind: 'assistant_tool_call',
+    };
+  appendConversationBatch(conversations, [privateRow, ...visible]);
   return visible;
 }
 
@@ -372,7 +393,7 @@ function buildToolResultMessage(
     tool_call_id: record.tool_call_id,
     round_id: deterministicRoundId('user', record.source_input_id),
     message_index: 2,
-    block_index: 0,
+    block_index: record.block_index,
     timestamp: createdAt,
     ...(facts.recordObservations && facts.recordObservations.observations.length > 0
       ? {
@@ -390,61 +411,47 @@ function buildToolResultMessage(
   });
 }
 
-export function appendUncertainPriorToolResult(
+export function appendUncertainPriorToolResults(
   conversations: ConversationFileContext,
-  sessionId: ConversationSessionId,
-  call: NonNullable<ValidatedConversation['unmatchedCall']>,
+  conversation: ValidatedConversation,
   context: 'actual-use' | 'recovery',
 ): void {
-  const message = call.message;
-  if (
-    message.kind !== 'tool_call' ||
-    message.context_policy.kind !== 'tool_call' ||
-    message.tool !== call.toolName ||
-    message.tool_call_id !== call.toolCallId
-  )
-    throw new Error(
-      `Unmatched tool call '${message.id}' is missing its tool identity or tool_call context policy.`,
-    );
-  appendToolResult(conversations, {
-    session_id: sessionId,
-    source_input_id: call.sourceInputId,
-    tool_call_id: call.toolCallId,
-    tool_name: call.toolName,
-    resultPolicy: Object.freeze({
-      resultPolicyTemplate: message.context_policy.template,
-      resultPolicyTemplateBytes: message.context_policy.template_bytes,
-      resultPolicyTemplateSha256: message.context_policy.template_sha256,
+  const calls = conversation.outstandingCalls;
+  if (!calls.length) return;
+  appendToolResults(
+    conversations,
+    calls.map((call): ToolSettlementAppendRecord => {
+      const message = call.message;
+      if (
+        message.kind !== 'tool_call' ||
+        message.context_policy.kind !== 'tool_call' ||
+        message.tool !== call.toolName ||
+        message.tool_call_id !== call.toolCallId
+      )
+        throw new Error(
+          `Unmatched tool call '${message.id}' is missing its tool identity or tool_call context policy.`,
+        );
+      return {
+        block_index: message.block_index,
+        session_id: call.sessionId,
+        source_input_id: call.sourceInputId,
+        tool_call_id: call.toolCallId,
+        tool_name: call.toolName,
+        resultPolicy: Object.freeze({
+          resultPolicyTemplate: message.context_policy.template,
+          resultPolicyTemplateBytes: message.context_policy.template_bytes,
+          resultPolicyTemplateSha256: message.context_policy.template_sha256,
+        }),
+        settlement: syntheticToolSettlement(
+          'execution_failed',
+          context === 'actual-use'
+            ? 'Prior activation ended without a recorded tool result. External or domain effects may or may not have happened. The prior call will not be replayed.'
+            : 'Runtime activation was interrupted before completion. External or domain effects may or may not have happened.',
+          { outcome_unknown: true },
+        ),
+      };
     }),
-    settlement: syntheticToolSettlement(
-      'execution_failed',
-      context === 'actual-use'
-        ? 'Prior activation ended without a recorded tool result. External or domain effects may or may not have happened. The prior call will not be replayed.'
-        : 'Runtime activation was interrupted before completion. External or domain effects may or may not have happened.',
-      { outcome_unknown: true },
-    ),
-  });
-}
-
-function appendLlmTurnToolCall(
-  conversations: ConversationFileContext,
-  input: CanonicalLlmInvocationInput,
-  toolCall: ToolCall,
-  resultPolicy: InvocationResultPolicy,
-): AgentMessage {
-  return appendToolCallMessage(conversations, input, toolCall, resultPolicy, 0);
-}
-
-function appendToolCallMessage(
-  conversations: ConversationFileContext,
-  input: CanonicalLlmInvocationInput,
-  toolCall: ToolCall,
-  resultPolicy: InvocationResultPolicy,
-  index: number,
-): AgentMessage {
-  const message = toolCallAgentMessage(input, toolCall, resultPolicy, index);
-  appendOne(conversations, message);
-  return message;
+  );
 }
 
 function toolCallAgentContent(toolCall: ToolCall): unknown {
@@ -490,11 +497,4 @@ export function buildModelRepairMessage(
 
 function appendOne(conversations: ConversationFileContext, message: AgentMessage): void {
   appendConversationBatch(conversations, [message]);
-}
-
-function appendVisibleBatch(
-  conversations: ConversationFileContext,
-  messages: AgentMessage[],
-): void {
-  appendConversationBatch(conversations, messages);
 }

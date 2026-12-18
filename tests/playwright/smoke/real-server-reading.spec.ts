@@ -50,6 +50,9 @@ const token = 'synthetic-reader-only-token';
 const analyst = 'agent:analyst:global' as const;
 const planner = 'agent:planner:project' as const;
 const inputId = '00000000-0000-4000-8000-000000000088';
+const failedCommandInput = '00000000-0000-4000-8000-000000000089';
+const failedLocationInput = '00000000-0000-4000-8000-000000000090';
+const orderedContentInput = '00000000-0000-4000-8000-000000000091';
 const timestamp = '2026-10-07T12:00:00.000Z';
 const retainedCommand = `npm test -- ${'long_unbroken_argument_'.repeat(160)} final-command-Z`;
 const longText = Array.from({ length: 40 }, (_, n) => `Retained line ${n}: ${'ordinary readable evidence '.repeat(8)}`).join('\n');
@@ -67,7 +70,7 @@ const sink = createServer((request, response) => {
 });
 
 async function orderedContent(reader: Locator) {
-  const exchange = reader.locator(`[data-tool-entry-id="${inputId}:tool-call:ordered-content"]`);
+  const exchange = reader.locator(`[data-tool-entry-id="${orderedContentInput}:tool-call:ordered-content"]`);
   await expect(exchange).toHaveCount(1);
   await expect(exchange.locator('.tool-chip-status')).toHaveText('Effects opaque');
   const toggle = exchange.locator('.tool-chip-toggle');
@@ -87,8 +90,8 @@ async function orderedContent(reader: Locator) {
   await expect(sections.nth(7)).toContainText('Returned text · content 5');
   await expect(sections.nth(7)).toContainText('ordered-after-Z');
   expect((await sections.allTextContents()).join('|')).toMatch(/ordered-before-Z.*content 2.*plain-text-Z.*content 4.*ordered-after-Z/s);
-  await expect(exchange.locator(`[data-entry-id="${inputId}:tool-call:ordered-content"]`)).toHaveCount(1);
-  await expect(exchange.locator(`[data-entry-id="${inputId}:tool-result:ordered-content"]`)).toHaveCount(1);
+  await expect(exchange.locator(`[data-entry-id="${orderedContentInput}:tool-call:ordered-content"]`)).toHaveCount(1);
+  await expect(exchange.locator(`[data-entry-id="${orderedContentInput}:tool-result:ordered-content"]`)).toHaveCount(1);
   await expect(result.locator('a, img, canvas')).toHaveCount(0);
   await expect(result.locator('.safe-original code')).toContainText('ordered-after-Z');
   await toggle.click();
@@ -96,20 +99,30 @@ async function orderedContent(reader: Locator) {
 
 async function seed(session: ConversationSessionId) {
   let index = 0;
-  const row = (id: string, content: string, role: 'assistant' | 'user' | 'system' | 'tool' = 'assistant') => ({
+  const row = (id: string, content: string, role: 'assistant' | 'user' | 'system' | 'tool' = 'assistant', source = inputId) => ({
     id, session_id: session, role, kind: 'text', content, context_policy: TEXT_ROW_POLICY,
-    round_id: `r-${role === 'system' ? 'pre' : role === 'tool' ? 'assistant' : role}-${inputId.replaceAll('-', '')}`,
+    round_id: `r-${role === 'system' ? 'pre' : role === 'tool' ? 'assistant' : role}-${source.replaceAll('-', '')}`,
     message_index: index++, block_index: 0, timestamp,
   });
-  const pair = (name: string, tool: string, args: object, result: object) => {
-    const content = JSON.stringify(ToolResultSchema.parse(result));
-    const policy = toolRowPolicies({ content,
-      template: tool === 'view_image' ? OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE : OPERATIONAL_RESULT_POLICY_TEMPLATE,
-      ...(tool === 'view_image' ? { evidence: { kind: 'observational_query' as const, observedSha256: createHash('sha256').update(content, 'utf8').digest('hex') } } : {}),
+  const turn = (source: string, ...members: [string, string, object, object][]) => {
+    const slots = members.map(([name, tool, args, result], block_index) => {
+      const content = JSON.stringify(ToolResultSchema.parse(result));
+      const policy = toolRowPolicies({ content,
+        template: tool === 'view_image' ? OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE : OPERATIONAL_RESULT_POLICY_TEMPLATE,
+        ...(tool === 'view_image' ? { evidence: { kind: 'observational_query' as const, observedSha256: createHash('sha256').update(content, 'utf8').digest('hex') } } : {}),
+      });
+      const request = JSON.stringify({ role: 'assistant', tool_calls: [{ id: name, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] });
+      return { slot: { tool, tool_call_id: name, block_index }, request, content, policy };
     });
     return [
-      { ...row(`${inputId}:tool-call:${name}`, JSON.stringify({ role: 'assistant', tool_calls: [{ id: name, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] })), kind: 'tool_call', tool, tool_call_id: name, context_policy: policy.call },
-      { ...row(`${inputId}:tool-result:${name}`, content, 'tool'), kind: 'tool_result', tool, tool_call_id: name, context_policy: policy.result },
+      ...slots.map(({ request, policy, slot }) => ({
+        ...row(`${source}:tool-call:${slot.tool_call_id}`, request, 'assistant', source), ...slot,
+        kind: 'tool_call', context_policy: { ...policy.call, batch_size: slots.length },
+      })),
+      ...slots.map(({ content, policy, slot }) => ({
+        ...row(`${source}:tool-result:${slot.tool_call_id}`, content, 'tool', source), ...slot,
+        kind: 'tool_result', context_policy: policy.result,
+      })),
     ];
   };
   // Valid selected raster; the browser must never request it or the original path.
@@ -122,21 +135,24 @@ async function seed(session: ConversationSessionId) {
     { type: 'text', text: 'ordered-after-Z' },
   ] }, root, new AbortController().signal), testLlmToolInvocationContext({sessionId:session})).providerOutcome).providerResult;
   if (session === executor) imageDescriptor = image;
-  const command = pair('command', 'run_command', { command: retainedCommand, cwd: '.', wait: true }, {
-    success: true, data: { process_id: 'proc-012345abcdef', status: 'exited', exit_code: 0,
-      stdout: `${longText}\nfinal-stdout-Z`, stderr: 'final-stderr-Q', stdout_complete: true, stderr_complete: true,
-      stdout_bytes: Buffer.byteLength(`${longText}\nfinal-stdout-Z`), stderr_bytes: 14 },
-  });
   const rows = [
     { ...row(`${inputId}:activation`, JSON.stringify({ event: 'activation_open', agent_name: session.split(':')[1],
       ...(session === analyst ? {} : { card_id: session.split(':')[2] }), input_id: inputId, timestamp, instructions: { kind: 'unavailable', reason: 'not_recorded' } }), 'system'), kind: 'activity', context_policy: STRUCTURAL_ROW_POLICY.activation_boundary },
     row('recorded-system', `${longText}\nfinal-system-Z`, 'system'),
-    command[0], row('between', 'No result was known at this intervening prose.'), command[1], row('correction', 'Correction after result.'),
-    ...pair('failed-command', 'run_command', { command: 'synthetic-failure' }, { success: false, error: 'Synthetic command failed: final-failure-Z' }),
-    ...pair('failed-location', 'read', readWorkspaceInputSchema.parse({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true }), { success: false, error: 'Synthetic rejected location FINAL-RESULT-Z' }),
-    ...pair('image', 'view_image', { path: 'synthetic-screen.png', max_dimension: 1600 }, { success: true, content: [{ type: 'image', image }],
-      data: ViewImageDataSchema.parse({ source_path: 'synthetic-screen.png', source_dimensions: { width: 1, height: 1 }, oriented_dimensions: { width: 1, height: 1 }, sent_dimensions: { width: 1, height: 1 }, orientation_applied: false, resized: false, scale: { x: 1, y: 1 }, max_dimension: 1600 }) }),
-    ...pair('ordered-content', 'mcp_tool_call', { serverName: 'synthetic', toolName: 'capture' }, nativeResult),
+    // The image result separates the command request and result; prose follows the closed turn.
+    ...turn(inputId,
+      ['image', 'view_image', { path: 'synthetic-screen.png', max_dimension: 1600 }, { success: true, content: [{ type: 'image', image }],
+        data: ViewImageDataSchema.parse({ source_path: 'synthetic-screen.png', source_dimensions: { width: 1, height: 1 }, oriented_dimensions: { width: 1, height: 1 }, sent_dimensions: { width: 1, height: 1 }, orientation_applied: false, resized: false, scale: { x: 1, y: 1 }, max_dimension: 1600 }) }],
+      ['command', 'run_command', { command: retainedCommand, cwd: '.', wait: true }, {
+        success: true, data: { process_id: 'proc-012345abcdef', status: 'exited', exit_code: 0,
+          stdout: `${longText}\nfinal-stdout-Z`, stderr: 'final-stderr-Q', stdout_complete: true, stderr_complete: true,
+          stdout_bytes: Buffer.byteLength(`${longText}\nfinal-stdout-Z`), stderr_bytes: 14 },
+      }],
+    ),
+    row('between', 'Both results were recorded before this prose.'), row('correction', 'Correction after result.'),
+    ...turn(failedCommandInput, ['failed-command', 'run_command', { command: 'synthetic-failure' }, { success: false, error: 'Synthetic command failed: final-failure-Z' }]),
+    ...turn(failedLocationInput, ['failed-location', 'read', readWorkspaceInputSchema.parse({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true }), { success: false, error: 'Synthetic rejected location FINAL-RESULT-Z' }]),
+    ...turn(orderedContentInput, ['ordered-content', 'mcp_tool_call', { serverName: 'synthetic', toolName: 'capture' }, nativeResult]),
     row('tail', `${longText}\nfinal-transcript-Z`),
   ];
   appendConversationBatch({ projectRoot: root }, rows.map(r => agentMessageSchema.parse(r)));
@@ -223,8 +239,8 @@ async function seedRecordEvidence() {
   const execution = await tool.executor(args, new AbortController().signal);
   const template = OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE;
   const templateBytes = canonicalJson(template);
-  const call = agentMessageSchema.parse({ id: `${inputId}:tool-call:record-metadata`, session_id: session, role: 'assistant', kind: 'tool_call', tool: 'read', tool_call_id: 'record-metadata', content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'record-metadata', type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }] }), context_policy: { kind: 'tool_call', template, template_bytes: templateBytes, template_sha256: sha256Hex(templateBytes) }, round_id: `r-assistant-${inputId.replaceAll('-', '')}`, message_index: 0, block_index: 0, timestamp });
-  const result = buildSettledToolResult({ session_id: session, source_input_id: inputId, tool_call_id: 'record-metadata', tool_name: 'read', resultPolicy: { resultPolicyTemplate: template, resultPolicyTemplateBytes: templateBytes, resultPolicyTemplateSha256: sha256Hex(templateBytes) }, settlement: { kind: 'executed', execution } }).message;
+  const call = agentMessageSchema.parse({ id: `${inputId}:tool-call:record-metadata`, session_id: session, role: 'assistant', kind: 'tool_call', tool: 'read', tool_call_id: 'record-metadata', content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'record-metadata', type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }] }), context_policy: { kind: 'tool_call', batch_size: 1, template, template_bytes: templateBytes, template_sha256: sha256Hex(templateBytes) }, round_id: `r-assistant-${inputId.replaceAll('-', '')}`, message_index: 0, block_index: 0, timestamp });
+  const result = buildSettledToolResult({ block_index: 0, session_id: session, source_input_id: inputId, tool_call_id: 'record-metadata', tool_name: 'read', resultPolicy: { resultPolicyTemplate: template, resultPolicyTemplateBytes: templateBytes, resultPolicyTemplateSha256: sha256Hex(templateBytes) }, settlement: { kind: 'executed', execution } }).message;
   appendConversationBatch({ projectRoot: root }, [call, result]);
   const knownB = supplier({ inputId, conversation: readConversation(root, session) });
   expect(knownB.rows.every(row => row.kind !== 'record_prompt')).toBe(true);
@@ -450,11 +466,11 @@ test('rejected workspace request has public location bytes in Request, safe-orig
         const currentDto = parseOperatorResponse('agents.conversation', 200, responseJson);
         return { dto: currentDto, expectedOrientation: `Conversation · current segment ${currentDto.segment_version}` };
       })();
-      const id = `${inputId}:tool-call:failed-location`;
+      const id = `${failedLocationInput}:tool-call:failed-location`;
       const publicCall = dto.entries.find(row => row.id === id)!;
       const argumentsValue = JSON.parse(JSON.parse(publicCall.content).tool_calls[0].function.arguments);
       expect(argumentsValue).toEqual({ path: WORKSPACE_ARGUMENT_PATH, metadata_only: true });
-      expect(dto.entries.find(row => row.id === `${inputId}:tool-result:failed-location`)?.content).toContain('FINAL-RESULT-Z');
+      expect(dto.entries.find(row => row.id === `${failedLocationInput}:tool-result:failed-location`)?.content).toContain('FINAL-RESULT-Z');
       await page.goto(`${origin}/agents/${session}${historical ? '?segment=1' : ''}`);
       const inspector = session === analyst ? page.locator('.global-session-reader') : page.getByTestId('facet-conversations');
       const reader = inspector.locator('.conversation-container');

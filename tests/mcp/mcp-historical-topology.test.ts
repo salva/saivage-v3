@@ -20,6 +20,7 @@ describe('durable-preserving MCP topology history', () => {
     const root = mkdtempSync(join(tmpdir(), 'mcp-historical-'));
     const session = 'agent:planner:project' as ConversationSessionId;
     const input = '11111111-1111-4111-8111-111111111111';
+    const turnInput = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
     const timestamp = '2026-10-10T00:00:00.000Z';
     const facts = [
       {
@@ -92,7 +93,7 @@ describe('durable-preserving MCP topology history', () => {
       const policies = toolRowPolicies({ content });
       const round = `r-assistant-${String(index).padStart(32, '0')}`;
       rows.push({
-        id: `${input}:tool-call:${id}`,
+        id: `${turnInput(index)}:tool-call:${id}`,
         session_id: session,
         role: 'assistant',
         kind: 'tool_call',
@@ -111,7 +112,7 @@ describe('durable-preserving MCP topology history', () => {
         timestamp,
       });
       rows.push({
-        id: `${input}:tool-result:${id}`,
+        id: `${turnInput(index)}:tool-result:${id}`,
         session_id: session,
         role: 'tool',
         kind: 'tool_result',
@@ -130,8 +131,8 @@ describe('durable-preserving MCP topology history', () => {
       appendConversationBatch({ projectRoot: root }, rows);
       expect(readConversationCatalog(root, session).versions).toHaveLength(1);
       const segment = readCurrentConversationSegment(root, session)!;
-      expect(segment.index.format_version).toBe(15);
-      expect(segment.genesis.format_version).toBe(15);
+      expect(segment.index.format_version).toBe(16);
+      expect(segment.genesis.format_version).toBe(16);
       expect(segment.rows).toEqual(rows);
       const materialized = readConversation(root, session);
       expect(materialized.physicalRows).toEqual(rows);
@@ -166,7 +167,7 @@ describe('durable-preserving MCP topology history', () => {
           shape: 'complete',
           identity: {
             sessionId: session,
-            sourceInputId: input,
+            sourceInputId: turnInput(index),
             toolCallId: `call-${index}`,
             toolName: tool,
           },

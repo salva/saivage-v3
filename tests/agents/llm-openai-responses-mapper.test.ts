@@ -58,7 +58,7 @@ describe('OpenAI Responses provider conversation mapper', () => {
   });
   it('maps private output unchanged and appends a matching failed function_call_output unchanged', () => {
     const output = [{ type: 'reasoning', encrypted_content: 'opaque' }, { type: 'function_call', call_id: 'call-1', name: 'read_file', arguments: '{"path":"a"}' }];
-    const privateRow: AgentMessage = { ...base, context_policy: { kind: 'structural', behavior: 'responses_private' }, id: `${SOURCE}:provider-private:openai-responses`, role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: PRODUCER, source_input_id: SOURCE, projection_message_id: `${SOURCE}:tool-call:call-1`, provider: 'openai', model: 'gpt-5.6', output }) };
+    const privateRow: AgentMessage = { ...base, context_policy: { kind: 'structural', behavior: 'responses_private' }, id: `${SOURCE}:provider-private:openai-responses`, role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: PRODUCER, source_input_id: SOURCE, projection_message_ids: [`${SOURCE}:tool-call:call-1`], provider: 'openai', model: 'gpt-5.6', output }) };
     const visible: AgentMessage = { ...base, context_policy: toolRowPolicies({ content: '' }).call, id: `${SOURCE}:tool-call:call-1`, role: 'assistant', kind: 'tool_call', content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } }] }), tool: 'read_file', tool_call_id: 'call-1', provider_projection: { kind: 'openai_responses', source_input_id: SOURCE, private_message_id: privateRow.id, projection_kind: 'assistant_tool_call' } };
     const failedContent = '{"success":false,"error":"read failed"}';
     const result: AgentMessage = { ...base, context_policy: toolRowPolicies({ content: failedContent, settlementOrigin: 'execution_failed' }).result, id: `${SOURCE}:tool-result:call-1`, role: 'tool', kind: 'tool_result', content: failedContent, tool: 'read_file', tool_call_id: 'call-1' };
@@ -81,14 +81,14 @@ describe('OpenAI Responses provider conversation mapper', () => {
 
   it('composition admission rejects orphan private rows, duplicate private rows, and mismatched bidirectional ids', () => {
     const output = [{ type: 'message', content: [{ type: 'output_text', text: 'x' }] }];
-    const privateRow: AgentMessage = { ...base, context_policy: { kind: 'structural', behavior: 'responses_private' }, id: 'input-1:provider-private:openai-responses', role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: PRODUCER, source_input_id: 'input-1', projection_message_id: 'input-1:message', provider: 'openai', model: 'gpt-5.6', output }) };
+    const privateRow: AgentMessage = { ...base, context_policy: { kind: 'structural', behavior: 'responses_private' }, id: 'input-1:provider-private:openai-responses', role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: PRODUCER, source_input_id: 'input-1', projection_message_ids: ['input-1:message'], provider: 'openai', model: 'gpt-5.6', output }) };
     const duplicatePrivate: AgentMessage = { ...privateRow, id: 'input-1:provider-private:openai-responses:duplicate' };
     const visible: AgentMessage = { ...base, id: 'input-1:message', role: 'assistant', kind: 'text', content: 'x', provider_projection: { kind: 'openai_responses', source_input_id: 'input-1', private_message_id: privateRow.id, projection_kind: 'assistant_message' } };
 
     const compose = (uncoveredRows: AgentMessage[], sourceSessionId = base.session_id as AgentMessage['session_id']) => composeContextProjection({ sourceSessionId, uncoveredRows, effectiveHistory: null, dynamicBlocks: [] });
-    expect(() => compose([privateRow])).toThrow(/missing marked visible projection/);
+    expect(() => compose([privateRow])).toThrow(/projection is missing/);
     expect(() => compose([privateRow, duplicatePrivate, visible])).toThrow(/duplicated/);
-    expect(() => compose([privateRow, { ...visible, provider_projection: { ...visible.provider_projection!, private_message_id: 'wrong-private' } }])).toThrow(/missing private row/);
-    expect(() => compose([privateRow, visible], 'agent:planner:project')).toThrow(/not source session 'agent:planner:project'/);
+    expect(() => compose([privateRow, { ...visible, provider_projection: { ...visible.provider_projection!, private_message_id: 'wrong-private' } }])).toThrow(/mismatched/);
+    expect(() => compose([privateRow, visible], 'agent:planner:project')).toThrow(/another session/);
   });
 });

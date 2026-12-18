@@ -14,7 +14,7 @@ import { createFastifyApp } from './fastify-app.js';
 import type { RuntimeProcessIdentity } from '../../runtime/runtime-api.js';
 import type { ManagedProcessGroupRegistry, ProcessRunner } from '../../runtime/runtime-api.js';
 import { bindRuntimeWorkflows } from '../../runtime/runtime-api.js';
-import { settleFinalUnmatchedCall } from '../../runtime/runtime-api.js';
+import { settleOutstandingToolSuffix } from '../../runtime/runtime-api.js';
 import { isConversationCatalogEstablished } from '../../persistence/index.js';
 import { ProviderRegistry, ModelRouter } from '../../agents/execution-api.js';
 import type { ApplicationFatalPort } from '../../contracts/index.js';
@@ -227,7 +227,7 @@ export async function createServerServices(input: {
 
   const settleStartupGlobal = (sessionId: typeof analystSessionId): void => {
     try {
-      settleFinalUnmatchedCall({ projectRoot }, sessionId);
+      settleOutstandingToolSuffix({ projectRoot }, sessionId);
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
       throw new Error(

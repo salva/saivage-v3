@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useAnalystChat } from '../stores/analystChat';
+import { useWorkspaceRouteStore } from '../stores/workspaceRoute';
 import { useFeedbackStore } from '../stores/feedback';
 import type { AgentConversationEntry, AgentConversationResponse } from '../api/types';
 import { DURABLE_PRIMARY_CONTENT_POLICY } from '../api/contracts';
@@ -74,6 +75,24 @@ describe('analyst chat store', () => {
       restart: null,
     });
     await useAnalystChat().resolveIdentity();
+  });
+
+  it('applies successful navigation receipts in order and never treats failure data as an intent', async () => {
+    const store = useAnalystChat();
+    const apply = vi.spyOn(useWorkspaceRouteStore(), 'apply').mockImplementation(() => {});
+    const open = { intent: 'navigate_workspace', target: { kind: 'card', id: 'card-a' } };
+    const back = { intent: 'navigate_back' };
+    apiMocks.sendChatMessage.mockResolvedValueOnce({
+      restart: null,
+      toolInvocations: [
+        { tool: open.intent, result: { success: true, data: open } },
+        { tool: back.intent, result: { success: true, data: back } },
+        { tool: open.intent, result: { success: false, error: 'Skipped', data: open } },
+      ],
+    });
+    store.setDraft('navigate');
+    await store.sendMessage();
+    expect(apply.mock.calls).toEqual([[open], [back]]);
   });
 
   it('resolves the fixed singleton Analyst identity without fetching its transcript', async () => {

@@ -172,6 +172,7 @@ describe('planner control provider ownership delegation', () => {
       ),
     ).resolves.toEqual({ success: true, data: { card_id: CHILD, outcome: 'done', result: workflowResult('DONE', CHILD) } });
     expect(test.activateChild).toHaveBeenCalledWith({
+      signal: expect.any(AbortSignal),
       authority: testPlannerAuthority(PARENT),
       childCardId: CHILD,
       instructions: '  Complete the child task.\n',

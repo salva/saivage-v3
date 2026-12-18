@@ -47,7 +47,7 @@ describe('content-policy conversation rows', () => {
     const marker = buildContentPolicyRefusalMessage({ sessionId, sourceInputId, candidate: { provider: 'test', account: 'account', model: 'model' }, providerResponse: 'RAW-TERMINAL-EVIDENCE' });
     appendConversationBatch({ projectRoot: root }, [marker]);
     const envelope = JSON.parse(readFileSync(currentConversationSegmentPath(root, sessionId), 'utf8').trim());
-    expect(envelope).toMatchObject({ version: 15, type: 'conversation-segment' });
+    expect(envelope).toMatchObject({ version: 16, type: 'conversation-segment' });
     expect(envelope.rows.slice(1)).toEqual([marker]);
     const projected = providerConversationProjection(readConversation(root, sessionId), []);
     expect(projected.messages).toHaveLength(2);
@@ -76,7 +76,7 @@ describe('content-policy conversation rows', () => {
     appendConversationBatch({ projectRoot: root }, [agentMessageSchema.parse(initial)]);
     expect(readConversation(root, sessionId).sourceRows).toEqual([initial]);
     const path = currentConversationSegmentPath(root, sessionId);
-    appendFileSync(path, `${JSON.stringify({ version: 15, type: 'conversation-segment', rows: [old] })}\n{torn`);
+    appendFileSync(path, `${JSON.stringify({ version: 16, type: 'conversation-segment', rows: [old] })}\n{torn`);
     const before = readFileSync(path);
     expect(() => readConversation(root, sessionId)).toThrow();
     expect(readFileSync(path)).toEqual(before);

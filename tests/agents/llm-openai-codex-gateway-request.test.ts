@@ -46,7 +46,7 @@ const SAMPLE_TOOL: ToolDefinition = {
 };
 
 describe('OpenAI Codex adapter request shape', () => {
-  it('preserves the ordered operational and terminal tool surface with auto choice and parallel calls disabled', () => {
+  it('preserves the ordered operational and terminal tool surface with auto choice and parallel calls enabled', () => {
     const opts: LlmCompleteOptions = {
       providerSessionId: 'synthetic-provider-session', inputId: 'test:input:1',
       temperature: 0.2,
@@ -61,7 +61,7 @@ describe('OpenAI Codex adapter request shape', () => {
 
     expect(JSON.stringify(body)).not.toContain('response_format');
     expect(Object.prototype.hasOwnProperty.call(body, 'response_format')).toBe(false);
-    expect(body.parallel_tool_calls).toBe(false);
+    expect(body.parallel_tool_calls).toBe(true);
     expect(body.tool_choice).toBe('auto');
     expect(body.tools).toEqual([
       {

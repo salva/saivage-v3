@@ -148,7 +148,7 @@ export const analystRuntimeToolBinders: readonly ToolBinder<ToolContext, any>[] 
   defineToolBinder({
     name: 'restart_server',
     description:
-      'Request server restart confirmation without scheduling a restart. In the built-in Analyst, success ends the current exchange. Only separate authenticated operator confirmation can schedule the restart.',
+      'Request server restart confirmation without scheduling a restart. In the built-in Analyst, make restart_server the only tool call in this response; success ends the current exchange. Only separate authenticated operator confirmation can schedule the restart.',
     resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
     inputSchema: () => emptyInput,
     executor: (ctx, args) => executeToolAction('none', () => restart_server(ctx, args)),

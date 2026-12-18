@@ -189,12 +189,17 @@ function boundWorkspace(root: string) {
       const input = { sessionId, inputId, compiledToolContracts: surfaceToolContracts(surface) } as
         Parameters<typeof appendLlmTurnToolCallBatch>[1];
       const resultPolicy = selectInvocationResultPolicy(input, tool);
-      const settled = buildSettledToolResult({ session_id: sessionId, source_input_id: inputId,
+      const settled = buildSettledToolResult({ block_index: 0, session_id: sessionId, source_input_id: inputId,
         tool_call_id: toolCallId, tool_name: tool, resultPolicy, settlement: result });
       if (keep !== 'receipt')
         appendLlmTurnToolCallBatch({ projectRoot: root }, input,
-          { id: toolCallId, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }, resultPolicy);
-      if (keep !== 'call') appendConversationBatch({ projectRoot: root }, [settled.message]);
+          [{ toolCall: { id: toolCallId, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }, resultPolicy: resultPolicy }]);
+      if (keep === 'receipt') {
+        // GC projects receipts independently; an orphan is not an admissible canonical append.
+        const segment = readCurrentConversationSegment(root, sessionId)!;
+        const file = cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename);
+        appendFileSync(file, JSON.stringify({ version: 16, type: 'conversation-segment', rows: [settled.message] }) + '\n');
+      } else if (keep === 'both') appendConversationBatch({ projectRoot: root }, [settled.message]);
       return { ...settled.facts, row: settled.message };
     }
     return settleToolActionOutcome(result.kind === 'executed' ? result.execution.providerOutcome : result.providerOutcome);
@@ -1184,7 +1189,7 @@ describe('work GC two-phase selection', () => {
     appendConversationBatch({ projectRoot: root }, rows);
     const current = readCurrentConversationSegment(root, 'agent:planner:project')!;
     const path = cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
-    appendFileSync(path, JSON.stringify({ version: 15, type: 'conversation-segment', rows: [
+    appendFileSync(path, JSON.stringify({ version: 16, type: 'conversation-segment', rows: [
       { session_id: 'agent:planner:project', kind: 'provider_private', content: 'tmp:///project/ignored-only' },
     ] }) + '\n');
     const realpath = fs.realpathSync;
@@ -1685,7 +1690,7 @@ describe('work GC two-phase selection', () => {
     // GC projects each current call without needing a successful process or a result join.
     const rows = [undefined, '.', '.saivage/work/cards/project', path].map(cwd =>
       toolExchange('run_command', '{"success":true}', JSON.stringify({ command, cwd }))[0]);
-    appendFileSync(file, JSON.stringify({ version: 15, type: 'conversation-segment', rows }) + '\n');
+    appendFileSync(file, JSON.stringify({ version: 16, type: 'conversation-segment', rows }) + '\n');
     await parity(root, [inside, elsewhere, shell], [inside]);
   });
 

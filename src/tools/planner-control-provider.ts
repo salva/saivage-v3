@@ -15,6 +15,8 @@ import type { CardRecord, CardTypeName } from '../schemas/index.js';
 import {
   defineToolBinder,
   executeToolAction,
+  executedToolOutcome,
+  type ToolExecutionResult,
   OPERATIONAL_RESULT_POLICY_TEMPLATE,
   type ToolBinder,
 } from './invocation.js';
@@ -79,11 +81,10 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
     defineToolBinder({
       name: 'activate_card',
       description:
-        'Where permitted, activate one immediate child from BACKLOG, CHANGED, BLOCKED or STOPPED and return its result. DONE, FAILED and CANCELLED cannot start directly. When progress is plausible under a sound brief, you can activate a BLOCKED child directly without editing or reopening. Supply nonblank instructions for this activation, not replacement requirements.',
+        'Where permitted, activate one immediate child from BACKLOG, CHANGED, BLOCKED or STOPPED and return its result. DONE, FAILED and CANCELLED cannot start directly. When progress is plausible under a sound brief, you can activate a BLOCKED child directly without editing or reopening. Supply nonblank instructions for this activation, not replacement requirements. Batch up to 16 tool calls per response. Earlier calls settle before activation; later calls wait for the child and run only if its outcome is done. A tool failure stops unstarted calls. If a call depends on a result, wait for that result before requesting it.',
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => activateCardArgumentsSchema,
-      executor: (ctx, args, _signal, invocation) =>
-        executeToolAction('none', async () => activateCard(ctx, args, invocation)),
+      executor: (ctx, args, signal, invocation) => activateCard(ctx, args, signal, invocation),
     }),
     defineToolBinder({
       name: 'reopen_card',
@@ -172,30 +173,41 @@ async function reopenCard(
 async function activateCard(
   ctx: PlannerControlProviderContext,
   record: ActivateCardArguments,
+  signal: AbortSignal,
   invocation?: ToolExecutionContext,
-): Promise<ToolActionOutcome> {
+): Promise<ToolExecutionResult<'none'>> {
+  const reject = (message: string) => executedToolOutcome('none', failure(message));
   if (cardParentId(record.card_id) !== ctx.parentCardId)
-    return failure(`Planner can activate only immediate children of '${ctx.parentCardId}'.`);
+    return reject(`Planner can activate only immediate children of '${ctx.parentCardId}'.`);
   const child = ctx.store.read(record.card_id);
-  if (!child) return failure(`Child '${record.card_id}' not found.`);
+  if (!child) return reject(`Child '${record.card_id}' not found.`);
   assertPlannerTarget(ctx, 'activate_card', child.id);
   if (!ctx.childActivationTypes.has(child.type))
-    return failure(`Child type '${child.type}' is not permitted for activation by this node.`);
+    return reject(`Child type '${child.type}' is not permitted for activation by this node.`);
   if (invocation?.kind !== 'llm')
     throw new Error('activate_card requires an LLM invocation context.');
   const lease = invocation.childInvocation.reserveChild(record.card_id);
   try {
     const activation = await ctx.parentControl.activateChild({
+      signal,
       authority: ctx.authority,
       childCardId: record.card_id,
       instructions: record.instructions,
       invocation: lease,
     });
-    return formatActivateCardResult(record.card_id, activation);
+    const result = executedToolOutcome(
+      'none',
+      formatActivateCardResult(record.card_id, activation),
+    );
+    return activation.status === 'done' ? result : { ...result, stopAfterChild: true };
   } catch (error) {
     throwIfPublicationOutcomeUnknown(error);
-    if (isRuntimeStoppedInterruption(error)) throw error;
-    return toolFailed(error instanceof Error ? error.message : String(error));
+    if (isRuntimeStoppedInterruption(error) || (signal.aborted && error === signal.reason))
+      throw error;
+    return executedToolOutcome(
+      'none',
+      toolFailed(error instanceof Error ? error.message : String(error)),
+    );
   }
 }
 

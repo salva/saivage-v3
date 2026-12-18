@@ -48,8 +48,8 @@ source-era values; the table is not an installation inventory.
 | Agent authority input | Agent YAML `capabilities`; `schemas/agent-capabilities.ts`, workflow compiler | `format_version:3`; singular ordered grants with scoped card/record and workspace clauses; MCP operations interpreted against trusted card/global scope; retired reorder bindings unavailable and old input versions rejected. |
 | Operation selection | Explicit compiled definition; `runtime/card-process/operation-contract.ts`, `shell-operation.ts` | `contract_version:1` for `shell.run` and explicitly declared plugin contracts; retained in action results/execution observations, not package/shared-envelope version. |
 | Card execution evidence | Lazy `records/executions.jsonl`; `persistence/card-execution-log.ts`, action owner and `runtime/git-workflow.ts` | `version:3`, `type:card-execution`; strict action and native start/process/finish associations. Native step/binding, known effects/selections and exact captures/private-index artifacts; unchanged action meanings. Incomplete is valid, not resumable state; artifacts select mutable source. |
-| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:15`; exact catalog/source/cutoff/continuation, record facts and card-agent author projections, protected prompts including optional content-policy `show_once`, excerpts and declared structural omission. |
-| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:15`, `type:conversation-segment`; strict messages/results with optional content/result policy `show_once` and result `guidance`, nested refusal marker version 3 with private response only (no display copy), process heads with byte and line limits but no certified-prefix check at composition, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
+| Conversation index / previous index and ordinary/compacted genesis | Session `index.json`, `index.prev.json`, selected `versions/<ordinal>-<UUID>.jsonl`; `persistence/canonical-conversation-artifacts.ts`, `conversation-file.ts` | `format_version:16`; exact catalog/source/cutoff/continuation, whole tool turns at coverage boundaries, record facts and card-agent author projections, protected prompts including optional content-policy `show_once`, excerpts and declared structural omission. |
+| Conversation segment envelope / selected PNGs | Same versions and `images/<UUID>.png`; above owners plus `contracts/{tool-result,image,view-image,conversation-validation}.ts`, `persistence/conversation-image.ts`, `layout.ts` | `version:16`, `type:conversation-segment`; ordered tool declarations and results, strict messages/results with optional content/result policy `show_once` and result `guidance`, nested refusal marker version 3 with private response only (no display copy), process heads with byte and line limits but no certified-prefix check at composition, private context, activation and ordered result-content selection. Raw PNGs use this identified owning descriptor contract, not an independent image envelope/catalog version. |
 | App log and session provider evidence | `.saivage/logs/app.jsonl`, session `provider-exchange.jsonl`; `contracts/{app-log,provider-exchange-log}.ts`, `persistence/{app-log,provider-exchange-log,growing-file}.ts` | Both use **shared** `version:2`, `type:rows`, with distinct strict row owners. App log includes event/control/external-receipt rows; provider grammar is unchanged by the attribution bump. Not independently numbered envelopes. |
 | Dynamic MCP definitions | `.saivage/config/mcp-servers.json`; `mcp/server-definitions.ts` | `format_version:2`, `type:mcp-server-definitions`; strict `{connection,policy}` map with required controller/exposure, absent means empty, preserved by reset, never autostart/shadow YAML. |
 | Operator MCP entry input | YAML `mcpServers.<name>`; `schemas/saivage-config.ts` | Initial per-entry `format_version:1`; transport/lifecycle fields plus a required policy with `controllerCardId` and `exposure` (`card` or `subtree`). Previously unversioned input, not a new label for the dynamic family. |
@@ -70,7 +70,7 @@ inputs are not retrofitted.
 | --- | --- |
 | Unversioned operator YAML | [Project descendant delivery](#project-descendant-delivery); [route reasoning effort](#route-reasoning-effort). |
 | Fresh profile selection | [Newloop and Newloop2](#selected-profiles-and-graphs); [Lean](#fresh-lean-selection). |
-| Conversation index, retained rows and images | [Optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
+| Conversation index, retained rows and images | [Ordered tool turns 15→16](#ordered-tool-turns); [optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
 | Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-cutover); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-cutover). |
 | Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-cutover); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
 | Private provider captures | [Introduction](#historical-introduction-private-failed-provider-diagnostic-family-2026-10-09); [protocol privacy](#protocol-owned-failed-provider-diagnostic-privacy-f-01-2026-10-09); [structural strings](#private-failed-provider-diagnostic-structural-strings-r03-05). |
@@ -81,6 +81,31 @@ inputs are not retrofitted.
 
 Each entry describes its named source boundary. “Unchanged” compares that
 entry's source and target, not its historical value to the current table.
+
+### Ordered tool turns
+
+Relative to `bf364d4a`, `src/persistence/canonical-conversation-artifacts.ts`
+advances conversation **15→16** on both index slots (including empty catalogs),
+both genesis kinds and every segment envelope. Installed applicability is unknown.
+No other family changes. Segment ordinals, selected PNG ownership and refusal
+marker version 3 are unchanged.
+
+`src/schemas/context-policy.ts` requires `batch_size` on each call outside
+the template hash. `src/contracts/conversation-validation.ts` and
+`src/persistence/conversation-file.ts` require all 1–16 calls for one input in
+one envelope, then contiguous results in call order, with matching zero-based
+`block_index`. `src/contracts/responses-conversation.ts` replaces private
+`projection_message_id` with ordered `projection_message_ids` for the one text
+row or all calls immediately following in that envelope. Coverage cannot split
+the turn. Only EOF after a complete declaration and a possibly empty result
+prefix can leave calls outstanding. `src/runtime/actors/conversation-recovery.ts`
+and `llm-delivery-log.ts` preserve that prefix and close only the missing suffix
+in one ordered append of uncertainty failures, without replay, at authorized
+recovery or actual use.
+
+Even singleton-only format 15 needs the [conversation cutover](../runbook/state-adoption.md#current-conversation-cutover):
+separately authorized matching offline migration or destructive reset, never
+mixed readers or binary-only rollback after format 16 writes.
 
 ### Sibling reorder retirement
 

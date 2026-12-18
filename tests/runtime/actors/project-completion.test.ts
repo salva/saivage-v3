@@ -596,7 +596,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
       signal: new AbortController().signal, progress: noCompactionProgress });
     expect(compacted.kind).toBe('compacted');
     const successor = readCurrentConversationSegment(f.root, session)!;
-    expect(successor.index.format_version).toBe(15); expect(successor.entry.version).toBe(source.entry.version + 1);
+    expect(successor.index.format_version).toBe(16); expect(successor.entry.version).toBe(source.entry.version + 1);
     expect(readHistoricalConversationSegment(f.root, session, source.entry.version).rows).toEqual(source.rows);
     for (const sourceRow of [row, handoff]) {
       const sourceMessages = summaryRequests.flatMap(request => request.providerConversation.messages)

@@ -142,6 +142,7 @@ export type {
   PreparedRecordProjection,
 } from './prepared-invocation.js';
 export { parsePrivateContent, validateResponsesPairs } from './responses-conversation.js';
+export { isExclusiveTool, isValidToolTurn } from './tool-turn.js';
 export { usableInputTokens, requestExceedsSizeLimits } from './context-budget.js';
 export { ProcessToolResultSchema } from './operator-api-processes.js';
 export type { ProcessToolResult } from './operator-api-processes.js';
@@ -294,6 +295,7 @@ export type { AppLogEntry, AppLogEntryOfType, AppLogEntryType } from './app-log.
 export {
   validateCompactedHistorySuccessor,
   validateConversation,
+  validateConversationAppend,
 } from './conversation-validation.js';
 export type { CompactedGenesisSeed, ValidatedConversation } from './conversation-validation.js';
 export {

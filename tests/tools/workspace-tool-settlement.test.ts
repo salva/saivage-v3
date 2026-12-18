@@ -11,7 +11,7 @@ import { analystWorkspaceToolBinders, globalWorkspaceObservationToolBinders, wor
 import type { ToolContext } from '../../src/tools/analyst-tool-types.js';
 import { invokeToolForLlm, llmToolDefinition } from '../../src/tools/invocation.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
-import { appendLlmTurnToolCallBatch, appendToolResult, settleToolResultForConversation } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResults, settleToolResultForConversation } from '../../src/runtime/actors/llm-delivery-log.js';
 import { readConversation } from '../../src/persistence/session-api.js';
 import { projectCanonicalConversationRow } from '../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
@@ -70,13 +70,13 @@ describe('workspace tool settlement', () => {
     const rawArguments = JSON.stringify(args);
     const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
     appendLlmTurnToolCallBatch({ projectRoot }, input,
-      { id: toolCallId, type: 'function', function: { name, arguments: rawArguments } }, resultPolicy);
+      [{ toolCall: { id: toolCallId, type: 'function', function: { name, arguments: rawArguments } }, resultPolicy: resultPolicy }]);
     const settlement = await invokeToolForLlm(surface, name, args,
       testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: name }));
-    const facts = appendToolResult({ projectRoot }, {
+    const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
       session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
       tool_name: name, resultPolicy, settlement,
-    });
+    }])[0]!;
     let error = 'Tool arguments do not match the selected tool schema.';
     if (name !== 'resolve_workspace_url') {
       const parsed = definition.inputSchema.safeParse(args);
@@ -104,7 +104,7 @@ describe('workspace tool settlement', () => {
     expect(execute).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     const reopened = readConversation(projectRoot, sessionId);
-    expect(reopened.unmatchedCall).toBeNull();
+    expect(reopened.outstandingCalls).toHaveLength(0);
     const [call, settled] = reopened.physicalRows.slice(-2);
     expect(JSON.parse(call!.content).tool_calls[0].function.arguments).toBe(rawArguments);
     expect(settled!.content).toBe(content);
@@ -147,13 +147,13 @@ describe('workspace tool settlement', () => {
     const resultPolicy = compileInvocationToolContract(llmToolDefinition(definition), definition.resultPolicyTemplate);
     const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
     appendLlmTurnToolCallBatch({ projectRoot: root }, input,
-      { id: toolCallId, type: 'function', function: { name, arguments: JSON.stringify(args) } }, resultPolicy);
+      [{ toolCall: { id: toolCallId, type: 'function', function: { name, arguments: JSON.stringify(args) } }, resultPolicy: resultPolicy }]);
     const settlement = await invokeToolForLlm(surface, name, args,
       testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: name }));
-    const facts = appendToolResult({ projectRoot: root }, {
+    const facts = appendToolResults({ projectRoot: root }, [{ block_index: 0,
       session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
       tool_name: name, resultPolicy, settlement,
-    });
+    }])[0]!;
     expect(facts.settledResultBytes).not.toContain(privateLine);
     expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
     const row = readConversation(root, sessionId).physicalRows.at(-1)!;

@@ -58,7 +58,7 @@ function prompt(id: string, observed: RecordSelectionObservation, key?: string):
 }
 
 describe('owning record observations', () => {
-  it('retains actual stdout-author reads and old opaque writer facts through conversation15 history, public/provider projection and compaction', async () => {
+  it('retains actual stdout-author reads and old opaque writer facts through conversation16 history, public/provider projection and compaction', async () => {
     const ctx = project();
     const content = 'Factual captured output\napi_key: nested-private-canary';
     const author = { kind: 'action-output' as const, operation: 'shell.run', contract_version: 1 as const,
@@ -73,12 +73,13 @@ describe('owning record observations', () => {
     const binder = workspaceToolBinders.find(t => t.name === 'read')!.bind(ctx);
     const rows: AgentMessage[] = [];
     const add = (id: string, args: object, execution: Parameters<typeof buildSettledToolResult>[0]['settlement'] & { kind: 'executed' }) => {
+      const source = randomUUID();
       const p = policy();
-      const call = agentMessageSchema.parse({ id: `${INPUT}:tool-call:${id}`, session_id: SESSION, role: 'assistant', kind: 'tool_call', tool: 'read', tool_call_id: id,
+      const call = agentMessageSchema.parse({ id: `${source}:tool-call:${id}`, session_id: SESSION, role: 'assistant', kind: 'tool_call', tool: 'read', tool_call_id: id,
         content: JSON.stringify({ role: 'assistant', tool_calls: [{ id, type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }] }),
-        context_policy: { kind: 'tool_call', template: p.resultPolicyTemplate, template_bytes: p.resultPolicyTemplateBytes, template_sha256: p.resultPolicyTemplateSha256 },
-        round_id: `r-assistant-${INPUT.replaceAll('-', '')}`, message_index: rows.length, block_index: 0, timestamp: TS });
-      const result = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: id, tool_name: 'read', resultPolicy: p, settlement: execution }).message;
+        context_policy: { kind: 'tool_call', batch_size: 1, template: p.resultPolicyTemplate, template_bytes: p.resultPolicyTemplateBytes, template_sha256: p.resultPolicyTemplateSha256 },
+        round_id: `r-assistant-${source.replaceAll('-', '')}`, message_index: rows.length, block_index: 0, timestamp: TS });
+      const result = buildSettledToolResult({ block_index: 0, session_id: SESSION, source_input_id: source, tool_call_id: id, tool_name: 'read', resultPolicy: p, settlement: execution }).message;
       rows.push(call, result);
       return result;
     };
@@ -102,7 +103,7 @@ describe('owning record observations', () => {
     appendConversationBatch({ projectRoot: ctx.projectRoot }, rows);
     const source = readConversation(ctx.projectRoot, SESSION);
     expect(source.physicalRows).toEqual(rows);
-    expect(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 1).genesis.format_version).toBe(15);
+    expect(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 1).genesis.format_version).toBe(16);
     const request = openAIChatAdapter.buildRequestBody({ candidate: { provider: 'openai', account: null, model: 'gpt-5.6' }, systemPrompt: 'Record facts.',
       providerConversation: providerConversationProjection(source, []),
       options: { providerSessionId: 'record-proof', inputId: INPUT, temperature: 0, max_tokens: 512, contract_id: 'record-proof', contractName: 'record-proof', terminalToolOffered: [], tools: [], tool_choice: 'auto' },
@@ -123,7 +124,7 @@ describe('owning record observations', () => {
     expect(retained.rows).toEqual(rows);
     expect(JSON.parse(foldHistoricalConversationRows(retained.rows)[1]!.content).data).toEqual(oldData);
     const genesis = readHistoricalConversationSegment(ctx.projectRoot, SESSION, 2).genesis;
-    expect(genesis.format_version).toBe(15);
+    expect(genesis.format_version).toBe(16);
     expect(segmentContext(genesis)!.required_model_facts.latestRecordObservations).toHaveLength(facts.latestRecordObservations.length);
     expect(() => providerConversationProjection(compacted, [])).not.toThrow();
   });
@@ -147,14 +148,14 @@ describe('owning record observations', () => {
     expect(ctx.store.diffRecordVersions('project', 'status.md', { from: 1, to: 2 })).toMatchObject({ kind: 'found', value: { from: { revision: null, headId: null }, to: { revision: null, headId: null }, target: { kind: 'version', version: 2 } } });
     expect(ctx.store.diffRecordVersions('project', 'status.md', { from: 1, to: 'current' })).toMatchObject({ kind: 'found', value: { target: { kind: 'current', revision: second.revision, head_id: second.headId } } });
   });
-  it('carries baseline0 and draft0/target1 through real reads, nested results and compacted latest facts at conversation15', async () => {
+  it('carries baseline0 and draft0/target1 through real reads, nested results and compacted latest facts at conversation16', async () => {
     const ctx = project(); ctx.store.initializeRecord('project', 'status.md', () => 'Non-authored starter');
     const binder = workspaceToolBinders.find(t => t.name === 'read')!.bind(ctx);
     const execution = await binder.executor({ path: 'record:///status.md?card=project' }, new AbortController().signal);
-    const nested = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: 'baseline-read', tool_name: 'read', resultPolicy: policy(), settlement: { kind: 'executed', execution } });
+    const nested = buildSettledToolResult({ block_index: 0, session_id: SESSION, source_input_id: INPUT, tool_call_id: 'baseline-read', tool_name: 'read', resultPolicy: policy(), settlement: { kind: 'executed', execution } });
     expect(nested.message.record_observations![0]!.observed.selection).toMatchObject({ kind: 'baseline', version: 0 });
     expect(() => conversationSegmentEnvelopeSchema.parse({ version: 11, type: 'conversation-segment', rows: [nested.message] })).toThrow();
-    expect(conversationSegmentEnvelopeSchema.parse({ version: 15, type: 'conversation-segment', rows: [nested.message] }).version).toBe(15);
+    expect(conversationSegmentEnvelopeSchema.parse({ version: 16, type: 'conversation-segment', rows: [nested.message] }).version).toBe(16);
     ctx.store.openRecord('project', 'status.md');
     const read = await readProject(ctx, { path: 'record:///status.md?card=project', metadata_only: true });
     const observed = read.record_observations[0]!;
@@ -168,16 +169,16 @@ describe('owning record observations', () => {
     publishCompactedConversationSegment({ projectRoot: ctx.projectRoot }, SESSION, { identity: { genesisId: randomUUID(), entryId, segmentVersion: 2, timestamp: TS, filename: versionFilename(2, entryId) }, history, cutoffSourceIndex: 0, cutoffMessageId: row.id, continuation: { kind: 'between_rounds' } });
     expect(readConversation(ctx.projectRoot, SESSION).effectiveRequiredModelFacts.latestRecordObservations[0]!.observation.observed.selection).toEqual(observed.selection);
     const genesis = readHistoricalConversationSegment(ctx.projectRoot, SESSION, 2).genesis;
-    expect(conversationSegmentEnvelopeSchema.parse({ version: 15, type: 'conversation-segment', rows: [genesis] }).version).toBe(15);
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 15, type: 'conversation-segment', rows: [{ ...genesis, format_version: 13 }] })).toThrow();
+    expect(conversationSegmentEnvelopeSchema.parse({ version: 16, type: 'conversation-segment', rows: [genesis] }).version).toBe(16);
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 16, type: 'conversation-segment', rows: [{ ...genesis, format_version: 13 }] })).toThrow();
     expect(() => conversationSegmentEnvelopeSchema.parse({ version: 12, type: 'conversation-segment', rows: [genesis] })).toThrow();
     if (genesis.kind !== 'compacted_segment_genesis') throw new Error('Missing compacted genesis');
     const oldGenesis = { ...genesis, compaction: { ...genesis.compaction, requiredModelFacts: { ...genesis.compaction.requiredModelFacts,
       latestRecordObservations: genesis.compaction.requiredModelFacts.latestRecordObservations.map(item => ({ ...item, observation: { ...item.observation, observed: { ...item.observation.observed, selection: { ...item.observation.observed.selection, unfilled: true } } } })),
     } } };
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 15, type: 'conversation-segment', rows: [oldGenesis] })).toThrow();
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 16, type: 'conversation-segment', rows: [oldGenesis] })).toThrow();
     const old = { ...row, record_observations: row.record_observations!.map(item => ({ ...item, observed: { ...item.observed, selection: { ...item.observed.selection, unfilled: true } } })) };
-    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 15, type: 'conversation-segment', rows: [old] })).toThrow();
+    expect(() => conversationSegmentEnvelopeSchema.parse({ version: 16, type: 'conversation-segment', rows: [old] })).toThrow();
   });
   it('admits excerpt only for a selected body, independently of source identity', () => {
     const source = { kind: 'prompt', input_id: INPUT, node_id: 'plan', reference: 'changed-record' };
@@ -222,12 +223,12 @@ describe('owning record observations', () => {
     const ctx = project();
     const binder = workspaceToolBinders.find(t => t.name === 'read')!.bind(ctx);
     const execution = await binder.executor({ path: 'record:///brief.md?card=project', metadata_only: true }, new AbortController().signal);
-    const result = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: 'call-read', tool_name: 'read',
+    const result = buildSettledToolResult({ block_index: 0, session_id: SESSION, source_input_id: INPUT, tool_call_id: 'call-read', tool_name: 'read',
       resultPolicy: policy(), settlement: { kind: 'executed', execution } });
     expect(result.message.record_observations).toHaveLength(2);
     expect(result.message.record_observations![0]!.source).toEqual({ kind: 'read', input_id: INPUT, tool_call_id: 'call-read', tool_name: 'read' });
     expect(JSON.parse(result.message.content).data).not.toHaveProperty('record_observations');
-    const fake = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: 'fake', tool_name: 'read',
+    const fake = buildSettledToolResult({ block_index: 0, session_id: SESSION, source_input_id: INPUT, tool_call_id: 'fake', tool_name: 'read',
       resultPolicy: policy(), settlement: { kind: 'executed', execution: executedToolOutcome('observational_query', toolSucceeded({ record_observations: result.message.record_observations })) } });
     expect(fake.message.record_observations).toBeUndefined();
     expect(() => agentMessageSchema.parse({ ...result.message, record_observations: result.message.record_observations!.map(o => ({ ...o, source: { ...o.source, tool_call_id: 'other' } })) })).toThrow();
@@ -259,16 +260,17 @@ describe('source-derived facts and independent protection', () => {
     const callPolicy = policy();
     const call: AgentMessage = agentMessageSchema.parse({ id: `${INPUT}:tool-call:history`, session_id: SESSION, role: 'assistant', kind: 'tool_call',
       content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'history', type: 'function', function: { name: 'read', arguments: '{}' } }] }),
-      tool: 'read', tool_call_id: 'history', context_policy: { kind: 'tool_call', template: callPolicy.resultPolicyTemplate,
+      tool: 'read', tool_call_id: 'history', context_policy: { kind: 'tool_call', batch_size: 1, template: callPolicy.resultPolicyTemplate,
         template_bytes: callPolicy.resultPolicyTemplateBytes, template_sha256: callPolicy.resultPolicyTemplateSha256 },
       round_id: `r-assistant-${'1'.repeat(32)}`, message_index: 1, block_index: 0, timestamp: TS });
-    const result = buildSettledToolResult({ session_id: SESSION, source_input_id: INPUT, tool_call_id: 'history', tool_name: 'read', resultPolicy: callPolicy,
+    const result = buildSettledToolResult({ block_index: 0, session_id: SESSION, source_input_id: INPUT, tool_call_id: 'history', tool_name: 'read', resultPolicy: callPolicy,
       settlement: { kind: 'executed', execution: executedToolOutcome('observational_query', toolSucceeded({ historical: true })) } }).message;
     result.record_observations = [{ observed: { ...selection(1), selection_kind: 'historical', head: null }, source: { kind: 'read', input_id: INPUT, tool_call_id: 'history', tool_name: 'read' } }];
-    const currentCall = agentMessageSchema.parse({ ...call, id: `${INPUT}:tool-call:current`, tool_call_id: 'current',
+    const currentInput = randomUUID();
+    const currentCall = agentMessageSchema.parse({ ...call, id: `${currentInput}:tool-call:current`, tool_call_id: 'current',
       content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'current', type: 'function', function: { name: 'read', arguments: '{}' } }] }) });
-    const currentResult = agentMessageSchema.parse({ ...result, id: `${INPUT}:tool-result:current`, tool_call_id: 'current',
-      record_observations: [{ observed: selection(2), source: { kind: 'read', input_id: INPUT, tool_call_id: 'current', tool_name: 'read' } }] });
+    const currentResult = agentMessageSchema.parse({ ...result, id: `${currentInput}:tool-result:current`, tool_call_id: 'current',
+      record_observations: [{ observed: selection(2), source: { kind: 'read', input_id: currentInput, tool_call_id: 'current', tool_name: 'read' } }] });
     const rows = [a, b, currentCall, currentResult, call, agentMessageSchema.parse(result)];
     const ctx = project();
     appendConversationBatch({ projectRoot: ctx.projectRoot }, rows);

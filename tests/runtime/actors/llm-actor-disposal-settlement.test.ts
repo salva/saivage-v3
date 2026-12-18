@@ -27,10 +27,10 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     const hook=jest.fn((_id:string)=>undefined);
     observer.conversationChanged.mockClear();
     const pending=origin==='executed'
-      ? actor.appendToolResult(outcome.toolCallId,{kind:'executed',execution:{...executedNoneSettlement(toolFailed('failed')).execution,guidance}},undefined,hook)
-      : actor.settleToolResultWithoutContinuation(outcome.toolCallId,syntheticToolSettlement('execution_failed','failed',undefined,guidance));
+      ? actor.appendToolWave([{slot:outcome.slots[0]!,settlement:{kind:'executed',execution:{...executedNoneSettlement(toolFailed('failed')).execution,guidance}}}],undefined,hook)
+      : actor.publishToolWave([{slot:outcome.slots[0]!,settlement:syntheticToolSettlement('execution_failed','failed',undefined,guidance)}]);
     await expect(pending).rejects.toThrow(/show_once/);
-    await expect(actor.appendToolResult(outcome.toolCallId,executedNoneSettlement(toolSucceeded()))).rejects.toThrow('not waiting for a tool result');
+    await expect(actor.appendToolWave([{slot:outcome.slots[0]!,settlement:executedNoneSettlement(toolSucceeded())}])).rejects.toThrow('not waiting for a tool result');
     actor.requestGracefulCancellation(new Error('Close admission after failed settlement'));
     await expect(actor.join()).resolves.toEqual({status:'joined'});
     expect(observer.conversationChanged).not.toHaveBeenCalled();
@@ -38,7 +38,7 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     expect(fixture.completeTurn).toHaveBeenCalledTimes(1);
     const history=readConversation(conversations.projectRoot,input.sessionId);
     expect(history.physicalRows).toEqual(before);
-    expect(history.unmatchedCall?.toolCallId).toBe(outcome.toolCallId);
+    expect(history.outstandingCalls[0]?.toolCallId).toBe(outcome.slots[0]!.toolCallId);
   });
   it.each(['graceful cancellation','disposal'] as const)('honors global %s during turn-start publication before provider entry',async(boundary)=>{
     const projectRoot=mkdtempSync(join(tmpdir(),'llm-graceful-provider-cancel-'));roots.push(projectRoot);initProjectTree(projectRoot);
@@ -77,12 +77,12 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     const settlement=executedNoneSettlement(toolSucceeded({value:'retained'}));
     fixture.actor.requestGracefulCancellation(cancellationReason);
 
-    await expect(fixture.actor.settleToolResultWithoutContinuation(fixture.outcome.toolCallId,settlement)).resolves.toMatchObject({providerResult:{success:true,data:{value:'retained'}}});
+    await expect(fixture.actor.publishToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}])).resolves.toMatchObject([{providerResult:{success:true,data:{value:'retained'}}}]);
 
     expectToolResult(fixture,settlement,'demo');
     expect(fixture.completeTurn).toHaveBeenCalledTimes(1);
     await expect(fixture.actor.turn(fixture.input,undefined,jest.fn())).rejects.toThrow('invocation admission is closed');
-    await expect(fixture.actor.appendToolResult(fixture.outcome.toolCallId,settlement)).rejects.toThrow('not waiting for a tool result');
+    await expect(fixture.actor.appendToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}])).rejects.toThrow('not waiting for a tool result');
     await expect(fixture.actor.join()).resolves.toEqual({status:'joined'});
   });
 
@@ -93,7 +93,7 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     fixture.observer.arm(()=>fixture.actor.dispose(disposalReason));
     const settlement=executedNoneSettlement(toolSucceeded({value:'caller supplied'}));
 
-    await expect(fixture.actor.appendToolResult(fixture.outcome.toolCallId,settlement,undefined,continuation)).rejects.toBe(disposalReason);
+    await expect(fixture.actor.appendToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}],undefined,continuation)).rejects.toBe(disposalReason);
 
     fixture.observer.expectOnePublication();
     expectToolResult(fixture,settlement,'demo');
@@ -101,7 +101,7 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     expect(fixture.completeTurn).toHaveBeenCalledTimes(1);
     await expect(fixture.actor.turn(fixture.input,undefined,jest.fn())).rejects.toThrow('invocation admission is closed');
     await expect(fixture.actor.continueAfterPlainText([{ role: 'user', content: 'repair' }],undefined,jest.fn())).rejects.toThrow('no open plain-text result');
-    await expect(fixture.actor.appendToolResult(fixture.outcome.toolCallId,settlement)).rejects.toThrow('not waiting for a tool result');
+    await expect(fixture.actor.appendToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}])).rejects.toThrow('not waiting for a tool result');
     await expect(fixture.actor.join()).resolves.toEqual({status:'joined'});
   });
 
@@ -111,14 +111,14 @@ describe('ConversationLLMActor disposal after tool-result writer entry',()=>{
     fixture.observer.arm(()=>fixture.actor.dispose(disposalReason));
     const settlement=executedNoneSettlement(toolSucceeded({accepted:true}));
 
-    await expect(fixture.actor.settleToolResultWithoutContinuation(fixture.outcome.toolCallId,settlement)).rejects.toBe(disposalReason);
+    await expect(fixture.actor.publishToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}])).rejects.toBe(disposalReason);
 
     fixture.observer.expectOnePublication();
     expectToolResult(fixture,settlement,'restart_server');
     expect(fixture.completeTurn).toHaveBeenCalledTimes(1);
     await expect(fixture.actor.turn(fixture.input,undefined,jest.fn())).rejects.toThrow('invocation admission is closed');
     await expect(fixture.actor.continueAfterPlainText([{ role: 'user', content: 'repair' }],undefined,jest.fn())).rejects.toThrow('no open plain-text result');
-    await expect(fixture.actor.settleToolResultWithoutContinuation(fixture.outcome.toolCallId,settlement)).rejects.toThrow('not waiting for a tool result');
+    await expect(fixture.actor.publishToolWave([{slot:fixture.outcome.slots[0]!,settlement:settlement}])).rejects.toThrow('not waiting for a tool result');
     await expect(fixture.actor.join()).resolves.toEqual({status:'joined'});
   });
 });
@@ -136,7 +136,7 @@ async function toolCallFixture(toolName:string){
   const preparedCompaction=prepareCompaction({context_utilization_fraction:.8,trigger_fraction:.8,tail_fraction:.25,snap:'compact_straddler'},'system',[],8_000,2_000);
   const input={inputId,agentId:sessionId,agentName:'analyst' as const,sessionId,systemPrompt:'system',providerConversation:{sourceSessionId:sessionId,messages:[]},tools:[],compiledToolContracts:[],terminalToolNames:[],modelParams:{temperature:0},preparedCompaction,preparedContext:buildPreparedInvocationContext({instructionText:'system',terminalToolNames:[],compiledTools:[],stableBlocks:[],preparedCompaction}),capabilityRequest:{},routePass:{kind:'ordinary' as const,candidateChain:[{provider:'test',account:null,model:'test-model'}]}};
   const outcome=await actor.turn(input,undefined,jest.fn());
-  if(outcome.type!=='tool_call')throw new Error('Fixture provider did not produce a tool call.');
+  if(outcome.type!=='tool_turn')throw new Error('Fixture provider did not produce a tool call.');
   return{actor,completeTurn,conversations,input,outcome,observer};
 }
 
@@ -154,7 +154,7 @@ function expectToolResult(fixture:Awaited<ReturnType<typeof toolCallFixture>>,se
   const rows=readConversation(fixture.conversations.projectRoot,fixture.input.sessionId).sourceRows;
   const results=rows.filter(row=>row.kind==='tool_result');
   expect(results).toHaveLength(1);
-  expect(results[0]).toMatchObject({id:`${fixture.input.inputId}:tool-result:${fixture.outcome.toolCallId}`,session_id:fixture.input.sessionId,role:'tool',kind:'tool_result',tool:toolName,tool_call_id:fixture.outcome.toolCallId,content:settleToolActionOutcome(settlement.execution.providerOutcome).settledResultBytes});
+  expect(results[0]).toMatchObject({id:`${fixture.input.inputId}:tool-result:${fixture.outcome.slots[0]!.toolCallId}`,session_id:fixture.input.sessionId,role:'tool',kind:'tool_result',tool:toolName,tool_call_id:fixture.outcome.slots[0]!.toolCallId,content:settleToolActionOutcome(settlement.execution.providerOutcome).settledResultBytes});
   expect(rows.at(-1)).toBe(results[0]);
   expect(rows.some(row=>row.content.includes('confirmation_required'))).toBe(false);
   expect(rows.some(row=>row.content.includes('Cancelled:'))).toBe(false);

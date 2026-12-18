@@ -1276,11 +1276,15 @@ mates, later activation and lifecycle corrections remain separate facts.
   result: matching requires equal session/source-input/call identity recovered from
   canonical message IDs. Provider call-ID reuse alone neither pairs nor suppresses rows;
   current and exact-history readers never borrow a mate from another selected segment.
-  Visually empty rounds are omitted. `call → prose → result → correction` displays
-  `combined → prose → correction`; **Result recorded later** marks intervening entries.
+  Visually empty rounds are omitted. `call A → call B → result A → result B`
+  displays combined A then combined B; **Result recorded later** marks intervening entries.
   Details preserve both original source positions/times and intervening-entry count,
-  never backdated knowledge, invented duration or author attribution. Interleaved calls
-  each own their row.
+  never backdated knowledge, invented duration or author attribution. Each call
+  has its own row in request order. Bounded tails and cursor pages do not expand
+  to find mates. Public policy omits `batch_size`.
+- A skipped call has a recorded rejection before execution, not a pending state.
+  A recovery failure with `outcome_unknown:true` leaves effects unknown. Successful
+  `activate_card` delivery does not turn a `failed` or `blocked` child into `done`.
 - In Cockpit (card and global sessions, current and exact
   segments), Analyst Chat and System → Agent sessions → Conversation, the compact
   row shows the disclosure action, then the target when applicable, then the
@@ -1329,6 +1333,8 @@ Even a successful tool result can report an unsuccessful operation.
   `workspaceNavigationIntentSchema` and whose `intent` exactly matches the tool name.
   Publication does not prove browser receipt. Failed, rejected or uncertain results
   retain their diagnostics without claiming publication in the status or **Result**.
+  Analyst Chat applies only validated, successful navigation intents from the
+  live reply, in invocation order. Skipped calls and history do not navigate.
 - Unexpected projection shapes, including malformed or mismatched navigation data
   on success, show **Presentation unavailable**, not a green completion or a
   normalized alternate payload. **Effects uncertain** still comes first when present.

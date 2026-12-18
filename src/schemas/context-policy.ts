@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const MAX_TOOL_BATCH_SIZE = 16;
+
 export const toolGuidanceSchema = z.string().min(1);
 
 const offset = z.number().int().safe().nonnegative();
@@ -136,6 +138,7 @@ export const rowContextPolicySchema = z
     z
       .object({
         kind: z.literal('tool_call'),
+        batch_size: z.number().int().min(1).max(MAX_TOOL_BATCH_SIZE),
         template: toolResultPolicyTemplateSchema,
         template_bytes: z.string().min(1),
         template_sha256: sha256HexSchema,

@@ -63,7 +63,7 @@ describe('OpenAI Responses request shape', () => {
     expect(body.max_output_tokens).toBe(1234);
     expect(body).not.toHaveProperty('max_tokens');
     expect(body).not.toHaveProperty('previous_response_id');
-    expect(body.parallel_tool_calls).toBe(false);
+    expect(body.parallel_tool_calls).toBe(true);
     expect(body.tool_choice).toBe('auto');
     expect(body.tools).toEqual([
       { type: 'function', name: 'read_file', description: 'read', parameters: { type: 'object', properties: { path: { type: 'string' } } } },

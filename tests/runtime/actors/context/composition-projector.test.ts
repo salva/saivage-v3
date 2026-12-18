@@ -47,7 +47,7 @@ import { workflowResult } from '../../../helpers/workflow-result.js';
 import { projectCanonicalConversationRow } from '../../../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../../../src/tools/tool-invocation-outbound.js';
 import { appendConversationBatch, readCurrentConversationSegment } from '../../../../src/persistence/conversation-file.js';
-import { appendLlmTurnToolCallBatch, appendToolResult } from '../../../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResults } from '../../../../src/runtime/actors/llm-delivery-log.js';
 import { compileInvocationToolContract } from '../../../../src/runtime/actors/context/context-blocks.js';
 import { processToolBinders } from '../../../../src/tools/process-provider.js';
 import { webToolBinders } from '../../../../src/tools/web-tools.js';
@@ -855,7 +855,7 @@ describe('tool bundle indivisibility', () => {
     for (const content of ['{"success":true,"extra":1}', '{"success":true,"content":[{"type":"text","text":1}]}'])
       rejectBoth([call, resultRow(INPUT_A, 'call-1', 'get_card', content, OPERATIONAL_RESULT_POLICY_TEMPLATE)]);
     rejectBoth([row({ id: 'invalid', role: 'tool', kind: 'text', content: 'bad' })], /tool role/);
-    rejectBoth([{ ...call, session_id: 'agent:analyst:global' }], /belongs to session/);
+    rejectBoth([{ ...call, session_id: 'agent:analyst:global' }], /belongs to another session/);
   });
 
   it('keeps text-only settlements as exact argument and full result strings without attachments', () => {
@@ -901,16 +901,16 @@ it('reopens two-count Webfetch history for primary and summarizer composition', 
     appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
       sessionId, INPUT_A, 'Fetch the synthetic text fixture.', { kind: 'not_applicable', reason: 'non_model_ingress' },
     ));
-    appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+    appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], [{ toolCall: {
       id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify({ url }) },
-    }, resultPolicy);
-    appendToolResult({ projectRoot }, {
+    }, resultPolicy: resultPolicy }]);
+    appendToolResults({ projectRoot }, [{ block_index: 0,
       session_id: sessionId, source_input_id: INPUT_A, tool_call_id: toolCallId,
       tool_name: toolName, resultPolicy, settlement: {
         kind: 'executed',
         execution: { providerOutcome: toolSucceeded(oldData), evidence: { kind: 'none' } },
       },
-    });
+    }]);
 
     const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
     const retained = reopened.rows.filter(row => row.kind === 'tool_result');
@@ -988,15 +988,15 @@ describe('primary process-result projection', () => {
       appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
         sessionId, INPUT_A, 'Run the inert output fixture.', { kind: 'not_applicable', reason: 'non_model_ingress' },
       ));
-      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId: INPUT_A } as Parameters<typeof appendLlmTurnToolCallBatch>[1], [{ toolCall: {
         id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(args) },
-      }, resultPolicy);
+      }, resultPolicy: resultPolicy }]);
       const settlement = await invokeToolForLlm(surface, toolName, args,
         testLlmToolInvocationContext({ sessionId, sourceInputId: INPUT_A, toolCallId, toolName }));
-      const facts = appendToolResult({ projectRoot }, {
+      const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
         session_id: sessionId, source_input_id: INPUT_A, tool_call_id: toolCallId,
         tool_name: toolName, resultPolicy, settlement,
-      });
+      }])[0]!;
       expect(facts.settlementOrigin).toBe('executed');
       expect(facts.providerResult).toMatchObject({
         success: true,
@@ -1010,8 +1010,8 @@ describe('primary process-result projection', () => {
       const settledData = facts.providerResult.data as ProcessToolResult;
       const { stderr_url: _omitted, ...primaryData } = settledData;
       const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
-      expect(reopened.index.format_version).toBe(15);
-      expect(reopened.genesis.format_version).toBe(15);
+      expect(reopened.index.format_version).toBe(16);
+      expect(reopened.genesis.format_version).toBe(16);
       const retained = reopened.rows.filter(message => message.kind === 'tool_result');
       expect(retained.map(message => message.content)).toEqual([settledSuccessBytes(settledData)]);
       const primary = providerConversationProjection(reopened.conversation, []).messages.filter(message => message.kind === 'tool_result');
@@ -1152,7 +1152,7 @@ describe('responses private pairs', () => {
       id: `${INPUT_A}:provider-private:openai-responses`,
       role: 'system',
       kind: 'provider_private',
-      content: JSON.stringify({ transport: 'openai-responses', producer_account_id: 'a'.repeat(64), source_input_id: INPUT_A, projection_message_id: `${INPUT_A}:tool-call:call-1`, provider: 'openai', model: 'gpt-5.6', output }),
+      content: JSON.stringify({ transport: 'openai-responses', producer_account_id: 'a'.repeat(64), source_input_id: INPUT_A, projection_message_ids: [`${INPUT_A}:tool-call:call-1`], provider: 'openai', model: 'gpt-5.6', output }),
       context_policy: STRUCTURAL_ROW_POLICY.responses_private,
     });
     const visible = { ...callRow(INPUT_A, 'call-1', 'read', UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE, '{}'), provider_projection: { kind: 'openai_responses' as const, source_input_id: INPUT_A, private_message_id: privateRow.id, projection_kind: 'assistant_tool_call' as const } };

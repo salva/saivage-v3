@@ -65,10 +65,10 @@ describe('ConversationLLMActor purpose authority',()=>{
     const conversations:ConversationFileContext={projectRoot,changes:{conversationChanged:()=>{if(armed){armed=false;effects.push('batch-published');}},agentMembershipChanged:()=>undefined}};
     const actor=new ConversationLLMActor({...common,provider:scriptedAdmissionProvider(completeTurn),conversations,agentId:'agent:planner:project',purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate()});
     const outcome=await actor.turn(input,undefined,jest.fn());
-    if(outcome.type!=='tool_call')throw new Error('Expected tool call.');
+    if(outcome.type!=='tool_turn')throw new Error('Expected tool call.');
     armed=true;
 
-    await actor.appendToolResult(outcome.toolCallId,executedNoneSettlement(toolFailed('rejected')),undefined,()=>({
+    await actor.appendToolWave([{slot:outcome.slots[0]!,settlement:executedNoneSettlement(toolFailed('rejected'))}],undefined,()=>({
       messages:[
         {role:'user',content:'configured correction',protection:{compactable:false,compaction_key:'${POLICY_KEY}'}},
         {role:'user',content:'runtime diagnostic'},

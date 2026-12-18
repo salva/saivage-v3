@@ -65,6 +65,32 @@ async function expectFailure(body: ReadableStream<Uint8Array>, expected: LlmTran
 }
 
 describe('OpenAI Codex stream parser', () => {
+  const member = (id: string, index?: number, extra: Record<string, unknown> = {}, added = false) => event({
+    type: added ? 'response.output_item.added' : 'response.output_item.done',
+    output_index: index, item: { type: 'function_call', call_id: id, id: `item-${id}`, name: 'read', arguments: '{}', ...extra },
+  });
+  it.each([true, false])('orders interleaved declarations independently of reverse finals (indexed %s)', async indexed => {
+    const source = member('a', indexed ? 3 : undefined, { status: 'in_progress' }, true)
+      + member('b', indexed ? 1 : undefined, {}, true)
+      + member('c', indexed ? 2 : undefined)
+      + member('b') + member('a') + completion();
+    const result = await readOpenAICodexStream(stream(source), 200);
+    expect(result).toMatchObject({ kind: 'tool_calls', tool_calls: (indexed ? ['b', 'c', 'a'] : ['a', 'b', 'c']).map(id => ({ id })) });
+  });
+  it.each([
+    member('b'), member('b', 0), member('b', -1), member('b', 2, { id: 'item-a' }),
+    member('item-a', 2), member('a', 2), member('a', 0, { id: 'other' }),
+    member('a', 0, { name: 'other' }), member('a', 0, { arguments: '' }),
+    member('a', 0, {}, true), member('b', 2, {}, true), member('b', 2, { arguments: [] }),
+    member('b', 2, { arguments: null }, true), member('b', 2, { status: 'incomplete' }),
+    event({ type: 'response.output_item.done', output_index: 0, item: { type: 'reasoning' } }),
+    event({ type: 'response.output_item.added', item: { type: 'reasoning', id: 'item-a' } }),
+    event({ type: 'response.incomplete' }),
+    event({ type: 'response.completed', response: { id: 'x', status: 'incomplete' } }),
+    event({ type: 'response.completed', response: { id: 'x', output: [{ type: 'function_call', call_id: 'a', status: 'incomplete' }] } }),
+  ])('does not execute a prefix before ambiguous or incomplete event %#', async later => {
+    await expectParseError(stream(member('a', 0) + later + completion()));
+  });
   it.each([message('done'), finalizedTool()])('uses only the first terminal response usage for either result %#', async (output) => {
     // https://raw.githubusercontent.com/openai/codex/main/codex-rs/codex-api/src/sse/responses.rs
     const terminal = event({ type: 'response.completed', response: { id: 'usage', usage: {

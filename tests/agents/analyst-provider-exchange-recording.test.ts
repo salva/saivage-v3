@@ -1,6 +1,7 @@
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chatCall, chatChoice, chatTurnHttp } from '../helpers/chat-turn-http.js';
 import Fastify from 'fastify';
 import { agentOperatorApiContracts } from '../../src/contracts/operator-api-agents.js';
 import { providerExchangeFile } from '../../src/persistence/layout.js';
@@ -69,7 +70,7 @@ function fakeSocket(): WebSocket {
 }
 
 describe('production-composed Analyst provider-exchange recording', () => {
-  it.each(['recover', 'cancel', 'expire', 'exhaust'] as const)('publishes while asleep and preserves exact terminal joins: %s', async mode => {
+  it.each(['recover', 'cancel', 'expire', 'exhaust', 'length', 'truncated', 'content_filter', 'stop', 'unknown', 'restart', 'mixed', 'empty', 'absent', 'null', 'tool_calls', 'malformed'] as const)('preserves exact terminal joins: %s', async mode => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-provider-exchange-recording-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -79,6 +80,20 @@ describe('production-composed Analyst provider-exchange recording', () => {
     live.add(socket);
     const hub = new SyncHub(live, 10);
     const http = Fastify({ logger: false });
+    const complete = ['absent', 'null', 'tool_calls', 'malformed'].includes(mode);
+    const finish = mode === 'absent' ? undefined : mode === 'null' ? null :
+      mode === 'truncated' ? 'length' : mode === 'restart' ? 'content_filter' :
+      ['mixed', 'empty', 'malformed'].includes(mode) ? 'tool_calls' : mode;
+    const first = chatCall('first', 'write', JSON.stringify({ path: 'batch.txt', content: 'once' }));
+    const restart = chatCall('restart', 'restart_server');
+    const calls = mode === 'restart' ? [restart] : mode === 'mixed' ? [first, restart] :
+      mode === 'empty' ? [] : [
+        first,
+        chatCall('second', 'list_cards', ['truncated', 'malformed'].includes(mode) ? '{' : '{}'),
+        chatCall('last', 'list_cards'),
+      ];
+    const fixture = ['recover', 'cancel', 'expire', 'exhaust'].includes(mode) ? null :
+      await chatTurnHttp(chatChoice(finish, calls), chatChoice('stop', null));
 
     try {
       createEventLog(projectRoot).appendEvent({
@@ -93,7 +108,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
         providers: {
           test: {
             models: ['test-model'],
-            baseUrl: 'https://provider.example.test/v1',
+            baseUrl: fixture?.url ?? 'https://provider.example.test/v1',
             apiKey: 'synthetic-test-key',
             capabilities: {
               transportProtocol: 'openai-chat-completions',
@@ -125,7 +140,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
       await http.ready();
 
       // Keep Fastify's lifecycle and injection queues independent of the provider retry clock.
-      jest.useFakeTimers({
+      if (!fixture) jest.useFakeTimers({
         now: new Date('2026-07-26T12:00:00.000Z'),
         doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate'],
       });
@@ -147,11 +162,52 @@ describe('production-composed Analyst provider-exchange recording', () => {
         runtimeProcessRootScope,
         analystProcessRootScope,
         mcpToolInvocation: unusedMcpToolInvocation,
-        restartCapability: { available: false },
+        restartCapability: { available: true, port: { schedule() { throw new Error('Unexpected restart'); }, async acknowledge() {} } },
         fatalPort: testApplicationFatalPort,
         onOversightOwnerFailure(error) { throw error; },
         analystSessionId: 'agent:analyst:global',
       });
+
+      if (fixture) {
+        const response = await app.analystRuntime.submit({ userContent: 'Exercise fixture tools.' });
+        const rows = readConversation(projectRoot, app.analystSessionId).physicalRows;
+        const exchanges = readProviderExchangeEntries(projectRoot, app.analystSessionId);
+        expect(fixture.requests).toHaveLength(complete ? 2 : 1);
+        expect(exchanges).toHaveLength(fixture.requests.length);
+        expect(fixture.requests[0]!.parallel_tool_calls).toBe(true);
+        expect(fixture.requests[0]!.tools.find(t => t.function.name === 'restart_server')?.function.description)
+          .toContain('In the built-in Analyst');
+        expect(response.restart).toBeNull();
+        const links = rows.filter(r => r.kind === (complete ? 'tool_call' : 'model_issue'));
+        expect(links).toHaveLength(complete ? 3 : 1);
+        expect(exchanges[0]!.data.payload).toMatchObject({
+          status: 'ok', token_usage: { total_tokens: 110 }, terminal_tool_fired: null,
+          ...(finish === undefined ? {} : { finish_reason: finish }),
+          assistant_output_ids: links.map(r => r.id),
+        });
+        expect(exchanges[0]!.data.payload).not.toHaveProperty('terminal_conversation_output_id');
+        const path = join(projectRoot, 'batch.txt');
+        if (!complete) {
+          expect(existsSync(path)).toBe(false);
+          expect(response.toolInvocations).toBeUndefined();
+          expect(rows.some(r => ['tool_call', 'provider_private', 'tool_result'].includes(r.kind))).toBe(false);
+          expect(rows.slice(-2)).toMatchObject([links[0]!, { kind: 'text', content: `Analyst LLM unavailable: ${links[0]!.content}` }]);
+          return;
+        }
+        expect(readFileSync(path, 'utf8')).toBe('once');
+        const ids = ['first', 'second', 'last'];
+        expect(response.toolInvocations!.map(r => r.toolCallId)).toEqual(ids);
+        expect(response.toolInvocations!.map(r => r.result.success)).toEqual([true, mode !== 'malformed', mode !== 'malformed']);
+        const results = rows.filter(r => r.kind === 'tool_result');
+        expect(results.map(r => r.tool_call_id)).toEqual(ids);
+        if (mode === 'malformed') expect(results.slice(1)).toMatchObject([1, 2].map(() => ({
+          context_policy: { settlement_origin: 'rejected_before_execution' },
+        })));
+        const messages = fixture.requests[1]!.messages;
+        expect(messages.filter(m => m.tool_calls)).toMatchObject([{ tool_calls: ids.map(id => ({ id })) }]);
+        expect(messages.filter(m => m.role === 'tool').map(m => m.tool_call_id)).toEqual(ids);
+        return;
+      }
 
       expect(live.handleClientFrame(socket, {
         t: 'subscribe',
@@ -187,7 +243,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
         .mockResolvedValueOnce(toolCalls({ id: 'list-project', name: 'list_cards' }))
         .mockResolvedValueOnce(toolCalls(
           { id: 'unsupported-second-a', name: 'list_cards' },
-          { id: 'unsupported-second-b', name: 'list_cards' },
+          { id: 'unsupported-second-a', name: 'list_cards' },
         ));
 
       const pending = app.analystRuntime.submit({ userContent: 'List the project cards.' });
@@ -267,8 +323,8 @@ describe('production-composed Analyst provider-exchange recording', () => {
       const ingressUser = rows.findIndex((row) => row.role === 'user' && row.content === 'List the project cards.');
       const firstToolCall = rows.findIndex((row) => row.kind === 'tool_call' && row.tool_call_id === 'list-project');
       const firstToolResult = rows.findIndex((row) => row.kind === 'tool_result' && row.tool_call_id === 'list-project');
-      const continuationIssue = rows.findIndex((row) => row.kind === 'model_issue' && row.content === 'Provider returned 2 tool calls; exactly one supported tool call is required.');
-      const analystNotice = rows.findIndex((row) => row.kind === 'text' && row.content === 'Analyst LLM unavailable: Provider returned 2 tool calls; exactly one supported tool call is required.');
+      const continuationIssue = rows.findIndex((row) => row.kind === 'model_issue' && row.content.includes('distinct call IDs'));
+      const analystNotice = rows.findIndex((row) => row.kind === 'text' && row.content === `Analyst LLM unavailable: ${rows[continuationIssue]!.content}`);
       const expectedOrder = [ingressUser, firstToolCall, firstToolResult, continuationIssue, analystNotice];
       expect(expectedOrder.every((index) => index >= 0)).toBe(true);
       expect(expectedOrder).toEqual([...expectedOrder].sort((left, right) => left - right));
@@ -309,6 +365,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
       hub.dispose();
       jest.useRealTimers();
       await http.close();
+      await fixture?.close();
     }
   });
 });

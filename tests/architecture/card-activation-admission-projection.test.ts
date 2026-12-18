@@ -52,11 +52,14 @@ describe('card activation admission call graph', () => {
     expect(snapshot).not.toMatch(/waitChild|waitCallbacks/);
     expect(llm).toMatch(/toolInvocationContext\(\s*outcome/);
     expect(llm).not.toContain('waitCallbacks');
-    expect(autonomous).toContain('llm.toolInvocationContext(outcome)');
-    expect(analyst).toContain('this.#llm.toolInvocationContext(outcome)');
-    expect(analyst).toMatch(
-      /invokeToolForLlm\(\s*surface,\s*outcome\.toolName,\s*parsed\.args,\s*this\.\#llm\.toolInvocationContext\(outcome\),/,
-    );
+    const oversight = readFileSync(join(root, 'src/runtime/actors/oversight-session.ts'), 'utf8');
+    const batch = readFileSync(join(root, 'src/runtime/actors/tool-batch.ts'), 'utf8');
+    for (const owner of [autonomous, analyst, oversight]) {
+      expect(owner).toContain('await runToolBatch(');
+      expect(owner).not.toContain('invokeToolForLlm(');
+    }
+    expect(batch).toContain('const context = llm.toolInvocationContext(turn, slot, read)');
+    expect(batch).toMatch(/invokeToolForLlm\(\s*surface,\s*slot\.toolName,\s*input\.args,\s*context,\s*signal,?\s*\)/);
     expect(analyst).not.toMatch(/childInvocation\s*:/);
   });
 

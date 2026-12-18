@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ServerResponse } from 'node:http';
 
 import type { App } from '../../src/boot/app.js';
 import { CardService } from '../../src/cards/card-service.js';
@@ -53,6 +54,16 @@ import {
 
 const TOKEN = 'supervisor-recovery-e2e-token';
 const CLI = join(process.cwd(), 'src', 'cli.ts');
+
+function interruptibleBatch(response: ServerResponse, id: string, name: string, args: object) {
+  const tool_calls = [
+    { id: 'prefix', name: 'read', args: { path: 'prefix.txt' } },
+    { id, name, args },
+    { id: 'suffix', name: 'read', args: { path: 'prefix.txt' } },
+  ].map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }));
+  response.setHeader('content-type', 'application/json');
+  response.end(JSON.stringify({ choices: [{ message: { content: null, tool_calls }, finish_reason: 'tool_calls' }] }));
+}
 const TSX_LOADER = join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs');
 const roots: string[] = [];
 const apps = new Set<App>();
@@ -470,6 +481,7 @@ describe('Supervisor restart full-chain recovery', () => {
   it('recovers a durably running root and held child leaf-to-root without replaying interrupted inputs', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-supervisor-recovery-e2e-'));
     roots.push(projectRoot);
+    writeFileSync(join(projectRoot, 'prefix.txt'), 'published prefix');
     let fixtureFailure: Error | null = null;
     let analystRequests = 0;
     let rootRequests = 0;
@@ -502,7 +514,7 @@ describe('Supervisor restart full-chain recovery', () => {
           if (analystRequests === 1 || analystRequests === 3) {
             sendToolCall(response, `analyst-start-${analystRequests}`, 'start_project', {});
           } else if (analystRequests === 2) {
-            sendToolCall(response, 'interrupted-global-command', 'run_command', {
+            interruptibleBatch(response, 'interrupted-global-command', 'run_command', {
               command: `${JSON.stringify(process.execPath)} -e 'fetch("http://127.0.0.1:${providerPort}/held-global-command").then(r=>r.text())'`,
               wait: true,
               timeout_ms: 30_000,
@@ -522,7 +534,7 @@ describe('Supervisor restart full-chain recovery', () => {
           const inputId = latestActivationInput(projectRoot, 'agent:planner:project');
           if (rootRequests === 1) {
             preKillRootInput = inputId;
-            sendToolCall(response, 'root-activate-child', 'activate_card', { instructions: 'Complete the scoped child task with current evidence.', card_id: 'card-a' });
+            interruptibleBatch(response, 'root-activate-child', 'activate_card', { instructions: 'Complete the scoped child task with current evidence.', card_id: 'card-a' });
           } else if (rootRequests === 2) {
             if (inputId === preKillRootInput)
               throw new Error('Interrupted root provider input was replayed.');
@@ -746,8 +758,14 @@ describe('Supervisor restart full-chain recovery', () => {
         globalSegment.entry.filename,
       );
       const globalBefore = readFileSync(globalPath);
-      const globalCall = readConversation(projectRoot, 'agent:analyst:global').unmatchedCall!;
+      const globalCall = readConversation(projectRoot, 'agent:analyst:global').outstandingCalls[0]!;
       expect(globalCall.toolCallId).toBe('interrupted-global-command');
+      const parentBefore = readConversation(projectRoot, 'agent:planner:project');
+      expect(parentBefore.outstandingCalls.map(call => call.toolCallId)).toEqual(['root-activate-child', 'suffix']);
+      for (const rows of [parentBefore.physicalRows, globalSegment.rows]) {
+        expect(rows.at(-1)).toMatchObject({ kind: 'tool_result', tool_call_id: 'prefix', block_index: 0 });
+        expect(JSON.parse(rows.at(-1)!.content).success).toBe(true);
+      }
       if (fixtureFailure) throw fixtureFailure;
       const preKillVersions = {
         project: liveCards.read('project')!.version_seq,
@@ -799,20 +817,25 @@ describe('Supervisor restart full-chain recovery', () => {
       expect(readFileSync(stoppedPath)).toEqual(stoppedBytes);
       expect(readFileSync(stoppedEvidencePath)).toEqual(stoppedEvidenceBytes);
       const settledGlobal = readConversation(projectRoot, 'agent:analyst:global');
-      expect(settledGlobal.unmatchedCall).toBeNull();
-      expect(settledGlobal.physicalRows.slice(globalSegment.rows.length)).toEqual([
-        expect.objectContaining({
-          id: `${globalCall.sourceInputId}:tool-result:interrupted-global-command`,
-          kind: 'tool_result',
-          context_policy: expect.objectContaining({
-            settlement_origin: 'execution_failed',
-            evidence: { kind: 'none' },
-          }),
-        }),
-      ]);
-      expect(JSON.parse(settledGlobal.physicalRows.at(-1)!.content).data).toEqual({
-        outcome_unknown: true,
-      });
+      expect(settledGlobal.outstandingCalls).toHaveLength(0);
+      const settledParent = readConversation(projectRoot, 'agent:planner:project');
+      expect(settledParent.physicalRows.slice(0, parentBefore.physicalRows.length)).toEqual(parentBefore.physicalRows);
+      expect(settledParent.outstandingCalls).toHaveLength(0);
+      expect(settledParent.physicalRows.at(-1)!.kind).toBe('model_recovered');
+      for (const [rows, source, interrupted] of [
+        [settledGlobal.physicalRows.slice(globalSegment.rows.length), globalCall.sourceInputId, 'interrupted-global-command'],
+        [settledParent.physicalRows.slice(parentBefore.physicalRows.length, -1), preKillRootInput, 'root-activate-child'],
+      ] as const) {
+        expect(rows).toHaveLength(2);
+        rows.forEach((row, i) => {
+          expect(row).toMatchObject({
+            id: `${source}:tool-result:${i === 0 ? interrupted : 'suffix'}`,
+            kind: 'tool_result', block_index: i + 1,
+            context_policy: { settlement_origin: 'execution_failed', evidence: { kind: 'none' } },
+          });
+          expect(JSON.parse(row.content).data).toEqual({ outcome_unknown: true });
+        });
+      }
       const settledGlobalBytes = readFileSync(globalPath);
       const beforeRunCounters = { analystRequests, rootRequests, childRequests };
       await assertStoppedBeforeRun(

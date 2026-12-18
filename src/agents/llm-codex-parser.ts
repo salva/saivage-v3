@@ -20,7 +20,125 @@ import {
 } from './llm-failure-classifiers.js';
 import { IncrementalSseReader, SSE_DONE, type SseOutput } from './llm-sse.js';
 
-type PendingCodexToolCall = { id: string; itemId?: string; name: unknown; args: string };
+type CodexCall = {
+  id: string;
+  itemId?: string;
+  index?: number;
+  name: unknown;
+  args?: string;
+  final?: ToolCall;
+};
+
+function invalidCall(): never {
+  throw codexParseError('Invalid or ambiguous OpenAI Codex function call.');
+}
+
+export class CodexCalls {
+  readonly #aliases = new Map<string, CodexCall>();
+  readonly #calls: CodexCall[] = [];
+  readonly #otherIds = new Set<string>();
+  readonly #otherIndices = new Set<number>();
+
+  otherItem(item: Record<string, unknown>, index: unknown): void {
+    if (typeof item.id === 'string') this.#otherIds.add(item.id);
+    if (typeof index === 'number') this.#otherIndices.add(index);
+  }
+
+  consume(event: Record<string, unknown>, item?: Record<string, unknown>): void {
+    const source = item ?? event;
+    const id = realCodexIdentity(source, item ? 'id' : 'item_id');
+    const itemId = source[item ? 'id' : 'item_id'];
+    if (itemId !== undefined && (typeof itemId !== 'string' || !itemId)) invalidCall();
+    const added = event.type === 'response.output_item.added';
+    const delta = event.type === 'response.function_call_arguments.delta';
+    const index = event.output_index;
+    if (
+      index !== undefined &&
+      (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0)
+    )
+      invalidCall();
+    let call = this.#aliases.get(id);
+    if (call) {
+      if (
+        added ||
+        (source.call_id !== undefined && call.id !== id) ||
+        (itemId !== undefined && itemId !== call.itemId && call.itemId !== undefined) ||
+        (itemId !== undefined && this.#aliases.has(itemId) && this.#aliases.get(itemId) !== call) ||
+        (index !== undefined && call.index !== undefined && index !== call.index)
+      )
+        invalidCall();
+    } else {
+      if (!item)
+        throw codexParseError(
+          delta
+            ? 'OpenAI Codex argument delta targets an unknown function call.'
+            : 'OpenAI Codex completed arguments target an unknown function call.',
+        );
+      if (itemId !== undefined && this.#aliases.has(itemId)) invalidCall();
+      call = { id, name: source.name };
+      this.#calls.push(call);
+      this.#aliases.set(id, call);
+    }
+    if (itemId !== undefined) {
+      call.itemId = itemId;
+      this.#aliases.set(itemId, call);
+    }
+    if (index !== undefined) call.index = index;
+    const args = source.arguments;
+    if (args !== undefined && typeof args !== 'string') invalidCall();
+    if (added) {
+      call.args = args;
+      return;
+    }
+    if (delta) {
+      if (call.final || typeof event.delta !== 'string') invalidCall();
+      call.args = (call.args ?? '') + event.delta;
+      return;
+    }
+    if (source.status !== undefined && source.status !== 'completed') invalidCall();
+    const name = source.name ?? call.name;
+    if (typeof name !== 'string' || !name)
+      throw codexParseError('OpenAI Codex finalized function name must be a nonempty string.');
+    const finalArgs = args ?? call.args;
+    if (finalArgs === undefined || (call.final && (name !== call.name || finalArgs !== call.args)))
+      invalidCall();
+    call.name = name;
+    call.args = finalArgs;
+    call.final = { id: call.id, type: 'function', function: { name, arguments: finalArgs } };
+  }
+
+  complete(output: unknown): ToolCall[] {
+    if (this.#calls.some((call) => call.index !== undefined)) {
+      const indices = new Set(this.#calls.map((call) => call.index));
+      if (indices.has(undefined) || indices.size !== this.#calls.length) invalidCall();
+      this.#calls.sort((a, b) => a.index! - b.index!);
+    }
+    const calls = this.#calls.map((call) => call.final ?? invalidCall());
+    if (output !== undefined) {
+      if (!Array.isArray(output)) invalidCall();
+      let n = 0;
+      for (const [index, item] of output.entries()) {
+        if (item?.type !== 'function_call') {
+          if (item) this.otherItem(item, index);
+          continue;
+        }
+        const call = this.#calls[n++];
+        if (
+          !call ||
+          (call.index !== undefined && call.index !== index) ||
+          this.#aliases.get(realCodexIdentity(item, 'id')) !== call
+        )
+          invalidCall();
+        this.consume({ type: 'response.output_item.done' }, item);
+      }
+      if (n !== calls.length) invalidCall();
+    }
+    for (const id of this.#otherIds) if (this.#aliases.has(id)) invalidCall();
+    for (const call of this.#calls)
+      if (call.index !== undefined && this.#otherIndices.has(call.index)) invalidCall();
+    return calls;
+  }
+}
 
 export async function readOpenAICodexStream(
   body: ReadableStream<Uint8Array>,
@@ -43,8 +161,7 @@ export async function readOpenAICodexStream(
   const setUsage = (value: LlmUsage | undefined): void => {
     usage = value;
   };
-  const pendingToolCalls = new Map<string, PendingCodexToolCall>();
-  const finalizedToolCalls = new Set<string>();
+  const calls = new CodexCalls();
   const toolCalls: ToolCall[] = [];
   const setMessage = (content: string): void => {
     message = content;
@@ -63,8 +180,7 @@ export async function readOpenAICodexStream(
           consumeCodexEvents(
             sse.finish(),
             responseStatus,
-            pendingToolCalls,
-            finalizedToolCalls,
+            calls,
             toolCalls,
             setMessage,
             setUsage,
@@ -82,8 +198,7 @@ export async function readOpenAICodexStream(
         consumeCodexEvents(
           sse.push(value),
           responseStatus,
-          pendingToolCalls,
-          finalizedToolCalls,
+          calls,
           toolCalls,
           setMessage,
           setUsage,
@@ -160,8 +275,7 @@ function completedCodexResult(
 function consumeCodexEvents(
   outputs: SseOutput[],
   responseStatus: number,
-  pendingToolCalls: Map<string, PendingCodexToolCall>,
-  finalizedToolCalls: Set<string>,
+  calls: CodexCalls,
   toolCalls: ToolCall[],
   setMessage: (content: string) => void,
   setUsage: (usage: LlmUsage | undefined) => void,
@@ -178,8 +292,7 @@ function consumeCodexEvents(
       handleOpenAICodexEvent(
         output.dataText,
         responseStatus,
-        pendingToolCalls,
-        finalizedToolCalls,
+        calls,
         toolCalls,
         setMessage,
         setUsage,
@@ -196,8 +309,7 @@ function consumeCodexEvents(
 export function handleOpenAICodexEvent(
   dataText: string,
   responseStatus: number,
-  pendingToolCalls: Map<string, PendingCodexToolCall>,
-  finalizedToolCalls: Set<string>,
+  calls: CodexCalls,
   toolCalls: ToolCall[],
   setMessage: (content: string) => void,
   setUsage: (usage: LlmUsage | undefined) => void,
@@ -218,60 +330,23 @@ export function handleOpenAICodexEvent(
   if (type === 'response.output_text.delta') {
     if (typeof event['delta'] !== 'string')
       throw codexParseError('OpenAI Codex output text delta must be a string.');
-  } else if (type === 'response.output_item.added') {
-    const item = event['item'] as Record<string, unknown> | undefined;
-    if (item?.['type'] === 'function_call') {
-      const callId = realCodexIdentity(item, 'id');
-      const itemId = optionalCodexItemIdentity(item);
-      const pending = {
-        id: callId,
-        itemId,
-        name: item['name'],
-        args: String(item['arguments'] ?? ''),
-      };
-      pendingToolCalls.set(callId, pending);
-      if (itemId && itemId !== callId) pendingToolCalls.set(itemId, pending);
-    }
-  } else if (type === 'response.output_item.done') {
+  } else if (type === 'response.output_item.added' || type === 'response.output_item.done') {
     const item = directObject(event['item']);
     if (!item) throw codexParseError('OpenAI Codex completed output item must be an object.');
     if (item['type'] === 'function_call') {
-      const callId = realCodexIdentity(item, 'id');
-      const itemId = optionalCodexItemIdentity(item);
-      const pending =
-        pendingToolCalls.get(callId) ?? (itemId ? pendingToolCalls.get(itemId) : undefined);
-      finalizeCodexToolCall(
-        toolCalls,
-        finalizedToolCalls,
-        pending?.id ?? callId,
-        item['name'] ?? pending?.name,
-        String(item['arguments'] ?? pending?.args ?? '{}'),
-      );
-      if (pending) removePendingCodexToolCall(pendingToolCalls, pending);
-    } else if (item['type'] === 'message') {
-      setMessage(completedCodexMessageContent(item));
+      calls.consume(event, item);
+    } else {
+      calls.otherItem(item, event.output_index);
+      if (type === 'response.output_item.done' && item['type'] === 'message')
+        setMessage(completedCodexMessageContent(item));
     }
-  } else if (type === 'response.function_call_arguments.delta') {
-    const id = realCodexIdentity(event, 'item_id');
-    const pending = pendingToolCalls.get(id);
-    if (!pending)
-      throw codexParseError('OpenAI Codex argument delta targets an unknown function call.');
-    if (typeof event['delta'] !== 'string')
-      throw codexParseError('OpenAI Codex argument delta must be a string.');
-    pending.args += event['delta'];
-  } else if (type === 'response.function_call_arguments.done') {
-    const id = realCodexIdentity(event, 'item_id');
-    const pending = pendingToolCalls.get(id);
-    if (!pending)
-      throw codexParseError('OpenAI Codex completed arguments target an unknown function call.');
-    finalizeCodexToolCall(
-      toolCalls,
-      finalizedToolCalls,
-      pending.id,
-      event['name'] ?? pending.name,
-      String(event['arguments'] ?? pending.args),
-    );
-    removePendingCodexToolCall(pendingToolCalls, pending);
+  } else if (
+    type === 'response.function_call_arguments.delta' ||
+    type === 'response.function_call_arguments.done'
+  ) {
+    calls.consume(event);
+  } else if (type === 'response.incomplete') {
+    throw codexParseError('Incomplete OpenAI Codex response.');
   } else if (type === 'response.failed') {
     throw createCodexStreamError(
       'OpenAI Codex response failed',
@@ -299,6 +374,9 @@ export function handleOpenAICodexEvent(
         'OpenAI Codex response.completed must carry an object response with a string id.',
       );
     }
+    if (response.status !== undefined && response.status !== 'completed')
+      throw codexParseError('Contradictory OpenAI Codex completion status.');
+    toolCalls.push(...calls.complete(response.output));
     setUsage(extractResponsesUsage(response['usage'], 'openai-codex'));
     return true;
   }
@@ -310,36 +388,6 @@ function realCodexIdentity(value: Record<string, unknown>, fallbackKey: 'id' | '
   if (typeof selected !== 'string' || selected.length === 0)
     throw codexParseError('OpenAI Codex function call must carry a nonempty real identity.');
   return selected;
-}
-
-function optionalCodexItemIdentity(item: Record<string, unknown>): string | undefined {
-  const id = item['id'];
-  if (id === undefined) return undefined;
-  if (typeof id !== 'string' || id.length === 0)
-    throw codexParseError('OpenAI Codex function item id must be a nonempty string.');
-  return id;
-}
-
-function removePendingCodexToolCall(
-  pendingToolCalls: Map<string, PendingCodexToolCall>,
-  pending: PendingCodexToolCall,
-): void {
-  pendingToolCalls.delete(pending.id);
-  if (pending.itemId) pendingToolCalls.delete(pending.itemId);
-}
-
-function finalizeCodexToolCall(
-  toolCalls: ToolCall[],
-  finalizedToolCalls: Set<string>,
-  id: string,
-  name: unknown,
-  args: string,
-): void {
-  if (finalizedToolCalls.has(id)) return;
-  if (typeof name !== 'string' || name.length === 0)
-    throw codexParseError('OpenAI Codex finalized function name must be a nonempty string.');
-  finalizedToolCalls.add(id);
-  toolCalls.push({ id, type: 'function', function: { name, arguments: args || '{}' } });
 }
 
 function completedCodexMessageContent(item: Record<string, unknown>): string {

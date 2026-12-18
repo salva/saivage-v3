@@ -65,23 +65,23 @@ describe('search result actor/provider envelope', () => {
     const service = new InvocationService({ projectRoot: root, freshness: NO_FRESHNESS_EFFECTS, registry: invocationProviderRegistry([CANDIDATE], { fixture: { contextWindowTokens: 100_000, maxOutputTokens: 100_000 } }), candidateAvailability: new MemoryCandidateAvailability() });
     const actor = new ConversationLLMActor({ purpose: { kind: 'autonomous-card', cardId: 'project' }, gate: new RuntimeGate(), agentId: input.sessionId, provider: createInvocationServiceProvider(service, root), conversations: { projectRoot: root }, compactor: { shouldCompact: () => false, compact: async () => { throw new Error('unexpected compaction'); } }, summarizerProvider: { materializeImage: async () => { throw new Error('Unexpected image.'); }, candidate: CANDIDATE, contextWindowTokens: 100_000, maxOutputTokens: 10_000, serializeSummaryRequest: () => { throw new Error('unexpected summary'); }, completeTurn: async () => { throw new Error('unexpected summary'); }, projectProviderExchange: () => undefined }, fatalPort: { publicationOutcomeUnknown(error): never { throw error; } } });
     const call = await actor.turn(input, undefined, () => undefined);
-    if (call.type !== 'tool_call') throw new Error('Expected search tool call.');
-    const args = JSON.parse(actor.waitingToolArguments(call));
+    if (call.type !== 'tool_turn') throw new Error('Expected search tool call.');
+    const args = JSON.parse(call.slots[0]!.toolCallArguments);
     const legacyEquivalent = toolName === 'glob'
       ? { directory: '.', pattern: '**/*.txt', matches: [join(...Array.from({ length: 4 }, (_, index) => `${index}-${contextual}-${'x'.repeat(70)}`), 'match.txt')], truncated: false }
       : { pattern: 'needle', matches: [{ path: 'match.txt', line: 1, preview: `${contextual} ${'dense '.repeat(90)}`.slice(0, 500) }], truncated: false };
     expect(Buffer.byteLength(canonicalJson({ success: true, data: legacyEquivalent }), 'utf8')).toBeGreaterThan(512);
 
-    const settlement = await invokeToolForLlm(surface, toolName, args, actor.toolInvocationContext(call));
-    const continued = await actor.appendToolResult(call.toolCallId, settlement);
+    const settlement = await invokeToolForLlm(surface, toolName, args, actor.toolInvocationContext(call, call.slots[0]!, false));
+    const continued = await actor.appendToolWave([{slot:call.slots[0]!,settlement:settlement}]);
     expect(continued.outcome.type).toBe('result');
-    expect(Buffer.byteLength(continued.settled.settledResultBytes, 'utf8')).toBeLessThanOrEqual(512);
+    expect(Buffer.byteLength(continued.settled[0]!.settledResultBytes, 'utf8')).toBeLessThanOrEqual(512);
     expect(requests).toHaveLength(2);
     const wire = requests[1]!.messages.find((message) => message.role === 'tool');
-    expect(wire).toEqual({ role: 'tool', content: continued.settled.settledResultBytes, tool_call_id: 'search-call' });
-    expect(JSON.parse(wire!.content)).toEqual(continued.settled.providerResult);
-    expect(canonicalJson(JSON.parse(wire!.content))).toBe(continued.settled.settledResultBytes);
-    const page = (continued.settled.providerResult.data as { matches: { items: Array<{ content_hex?: string }>; next: unknown } }).matches;
+    expect(wire).toEqual({ role: 'tool', content: continued.settled[0]!.settledResultBytes, tool_call_id: 'search-call' });
+    expect(JSON.parse(wire!.content)).toEqual(continued.settled[0]!.providerResult);
+    expect(canonicalJson(JSON.parse(wire!.content))).toBe(continued.settled[0]!.settledResultBytes);
+    const page = (continued.settled[0]!.providerResult.data as { matches: { items: Array<{ content_hex?: string }>; next: unknown } }).matches;
     expect(page.next).not.toBeNull();
     expect(page.items[0]!.content_hex).toMatch(/^(?:[0-9a-f]{2})+$/u);
     expect(wire!.content).not.toContain('synthetic-token-value');

@@ -330,7 +330,7 @@ describe('offline urgent cancellation through summary, Analyst and HTTP owners',
           });
           expect(results).toHaveLength(1);
           expect(JSON.parse(results[0]!.content)).toMatchObject(receipt);
-          expect(analyst.unmatchedCall).toBeNull();
+          expect(analyst.outstandingCalls).toHaveLength(0);
           const audits = listControlActions(projectRoot).filter(
             (event) => event.action === 'notification.queue',
           );

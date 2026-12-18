@@ -38,12 +38,10 @@ import {
   cleanupInvocationSurface,
   EMIT_RESULT_POLICY_TEMPLATE,
   executedNoneSettlement,
-  invokeToolForLlm,
   toolSchemaDiagnostic,
   syntheticToolSettlement,
   surfaceToolDefinitions,
   type InvocationSurface,
-  type ToolSettlementInput,
 } from '../../tools/tool-api.js';
 import {
   buildPreparedInvocationContext,
@@ -72,8 +70,9 @@ import {
 import { toolFailed, toolSucceeded } from '../../contracts/index.js';
 import { isCardInterruptedError } from './card-interrupted-error.js';
 import { isRuntimeStoppedInterruption } from './runtime-stopped-interruption.js';
-import { settleReturnedToolCallWithoutEntry } from './returned-tool-call-settlement.js';
-import { settleFinalUnmatchedCall } from './conversation-recovery.js';
+import type { ToolSlot } from './llm-actor.js';
+import { cancelToolTurn, runToolBatch } from './tool-batch.js';
+import { settleOutstandingToolSuffix } from './conversation-recovery.js';
 
 export const MAX_NODE_CORRECTIVE_REARMS = 16;
 
@@ -190,19 +189,23 @@ export class AgentExecutor {
       nodeContext.captureBaseline();
       const preparedInput = this.enterNodeConversation(prepared);
       const terminalHandoff = () => this.host.assertCurrentActivation(input);
-      const consumeCorrectiveRearm = async (pendingToolCallId: string | null): Promise<number> => {
+      const consumeCorrectiveRearm = async (pendingSlot: ToolSlot | null): Promise<number> => {
         if (correctiveRearmCount < MAX_NODE_CORRECTIVE_REARMS) {
           correctiveRearmCount += 1;
           return MAX_NODE_CORRECTIVE_REARMS - correctiveRearmCount;
         }
-        if (pendingToolCallId !== null) {
+        if (pendingSlot !== null) {
           this.host.assertCurrentActivation(input);
-          await llm.settleToolResultWithoutContinuation(
-            pendingToolCallId,
-            executedNoneSettlement(
-              toolFailed('emit_result was not accepted: the node corrective budget is exhausted.'),
-            ),
-          );
+          await llm.publishToolWave([
+            {
+              slot: pendingSlot,
+              settlement: executedNoneSettlement(
+                toolFailed(
+                  'emit_result was not accepted: the node corrective budget is exhausted.',
+                ),
+              ),
+            },
+          ]);
         }
         throw new NodeCorrectiveBudgetExceededError(node.nodeId, correctiveRearmCount);
       };
@@ -217,11 +220,8 @@ export class AgentExecutor {
           signal.aborted &&
           (isCardInterruptedError(signal.reason) || isRuntimeStoppedInterruption(signal.reason))
         ) {
-          await settleReturnedToolCallWithoutEntry(
-            llm,
-            outcome,
-            'Tool execution was cancelled before entry.',
-          );
+          if (outcome.type === 'tool_turn' && !isRuntimeStoppedInterruption(signal.reason))
+            await cancelToolTurn(llm, outcome);
           throw signal.reason;
         }
         this.host.assertCurrentActivation(input);
@@ -243,26 +243,27 @@ export class AgentExecutor {
           primaryCompletion = { kind: 'success', value: outcome.result };
           break;
         }
-        if (outcome.toolName === TERMINAL_RESULT_TOOL_NAME) {
+        const terminalSlot = outcome.slots[0]!;
+        if (terminalSlot.toolName === TERMINAL_RESULT_TOOL_NAME) {
+          const terminalArgs = parseToolArguments(terminalSlot.toolCallArguments);
           const terminalOutcome = outcome;
           let nodeResult: NodeResult;
           try {
-            if (!outcome.args || typeof outcome.args !== 'object' || Array.isArray(outcome.args)) {
+            if (!terminalArgs || typeof terminalArgs !== 'object' || Array.isArray(terminalArgs)) {
               throw new Error(
-                `Terminal tool '${outcome.toolName}' arguments must be a JSON object.`,
+                `Terminal tool '${terminalSlot.toolName}' arguments must be a JSON object.`,
               );
             }
-            const parsed = resultSchema.safeParse(outcome.args);
+            const parsed = resultSchema.safeParse(terminalArgs);
             if (!parsed.success) throw new Error(toolSchemaDiagnostic(parsed.error));
             nodeResult = parsed.data;
           } catch (error) {
             throwIfPublicationOutcomeUnknown(error);
             const violation = errorMessage(error);
-            const remaining = await consumeCorrectiveRearm(terminalOutcome.toolCallId);
+            const remaining = await consumeCorrectiveRearm(terminalSlot);
             outcome = (
-              await llm.appendToolResult(
-                terminalOutcome.toolCallId,
-                executedNoneSettlement(toolFailed(violation)),
+              await llm.appendToolWave(
+                [{ slot: terminalSlot, settlement: executedNoneSettlement(toolFailed(violation)) }],
                 signal,
                 (inputId) =>
                   this.correctiveContinuationContext(
@@ -279,7 +280,7 @@ export class AgentExecutor {
           }
           const selected = this.selectRecipientNotifications(process, node, input);
           if (selected.length > 0) {
-            const remaining = await consumeCorrectiveRearm(terminalOutcome.toolCallId);
+            const remaining = await consumeCorrectiveRearm(terminalSlot);
             const messages: ProviderVisibleUserContextMessage[] = [
               ...selected.map(notificationMessage),
               ...this.correctionContext(
@@ -292,14 +293,18 @@ export class AgentExecutor {
               ),
             ];
             outcome = (
-              await llm.appendToolResult(
-                terminalOutcome.toolCallId,
-                executedNoneSettlement(
-                  toolFailed(
-                    'emit_result was not accepted because card notifications were pending when the runtime made that decision.',
-                    { reason: 'pending_notifications' },
-                  ),
-                ),
+              await llm.appendToolWave(
+                [
+                  {
+                    slot: terminalSlot,
+                    settlement: executedNoneSettlement(
+                      toolFailed(
+                        'emit_result was not accepted because card notifications were pending when the runtime made that decision.',
+                        { reason: 'pending_notifications' },
+                      ),
+                    ),
+                  },
+                ],
                 signal,
                 () => ({
                   messages,
@@ -312,32 +317,49 @@ export class AgentExecutor {
             ).outcome;
             continue;
           }
-          const acceptance = await nodeContext.accept(
-            nodeResult,
-            () =>
-              reviewerPair
-                ? this.reviewerStaleReason(
-                    input.card.id,
-                    reviewerPair.snapshot,
-                    node.descendantContext!.records.map((record) => record.name),
-                  )
-                : null,
-            (terminal) => {
-              if (terminal)
-                llm.claimResultAndCloseContinuation(
-                  terminalOutcome,
-                  new Error('Terminal result accepted.'),
-                  () => input.claimResult(),
-                );
-            },
-          );
+          let acceptance: Awaited<ReturnType<AgentNodeContext['accept']>>;
+          try {
+            acceptance = await nodeContext.accept(
+              nodeResult,
+              () =>
+                reviewerPair
+                  ? this.reviewerStaleReason(
+                      input.card.id,
+                      reviewerPair.snapshot,
+                      node.descendantContext!.records.map((record) => record.name),
+                    )
+                  : null,
+              (terminal) => {
+                if (terminal)
+                  llm.claimResultAndCloseContinuation(
+                    terminalOutcome,
+                    new Error('Terminal result accepted.'),
+                    () => input.claimResult(),
+                  );
+              },
+            );
+          } catch (error) {
+            throwIfPublicationOutcomeUnknown(error);
+            if (signal.aborted && error === signal.reason && isCardInterruptedError(error))
+              await llm.publishToolWave([
+                {
+                  slot: terminalSlot,
+                  settlement: syntheticToolSettlement('execution_failed', error.message),
+                },
+              ]);
+            throw error;
+          }
           if ('pendingNotifications' in acceptance) continue;
           if ('violations' in acceptance) {
-            const remaining = await consumeCorrectiveRearm(terminalOutcome.toolCallId);
+            const remaining = await consumeCorrectiveRearm(terminalSlot);
             outcome = (
-              await llm.appendToolResult(
-                terminalOutcome.toolCallId,
-                executedNoneSettlement(toolFailed(acceptance.message)),
+              await llm.appendToolWave(
+                [
+                  {
+                    slot: terminalSlot,
+                    settlement: executedNoneSettlement(toolFailed(acceptance.message)),
+                  },
+                ],
                 signal,
                 (inputId) =>
                   this.correctiveContinuationContext(
@@ -354,7 +376,7 @@ export class AgentExecutor {
           }
           if ('stale' in acceptance) {
             const stale = acceptance.stale;
-            const remaining = await consumeCorrectiveRearm(terminalOutcome.toolCallId);
+            const remaining = await consumeCorrectiveRearm(terminalSlot);
             nodeContext.reprepareRecords();
             const refreshed = this.captureReviewerPair(
               input.card.id,
@@ -375,9 +397,15 @@ export class AgentExecutor {
               ),
             ];
             outcome = (
-              await llm.appendToolResult(
-                terminalOutcome.toolCallId,
-                executedNoneSettlement(toolFailed(`Review context is stale: ${stale}.`)),
+              await llm.appendToolWave(
+                [
+                  {
+                    slot: terminalSlot,
+                    settlement: executedNoneSettlement(
+                      toolFailed(`Review context is stale: ${stale}.`),
+                    ),
+                  },
+                ],
                 signal,
                 () => ({
                   messages,
@@ -393,10 +421,12 @@ export class AgentExecutor {
             ).outcome;
             continue;
           }
-          await llm.settleToolResultWithoutContinuation(
-            terminalOutcome.toolCallId,
-            executedNoneSettlement(toolSucceeded({ accepted: true })),
-          );
+          await llm.publishToolWave([
+            {
+              slot: terminalSlot,
+              settlement: executedNoneSettlement(toolSucceeded({ accepted: true })),
+            },
+          ]);
           this.host.assertCurrentActivation(input);
           cleanupStatus = acceptance.cleanupStatus;
           const accepted = reviewerPair
@@ -406,36 +436,29 @@ export class AgentExecutor {
           primaryCompletion = { kind: 'success', value: accepted };
           break;
         }
-        const toolSettlement: ToolSettlementInput = surface.tools.has(outcome.toolName)
-          ? await invokeToolForLlm(
-              surface,
-              outcome.toolName,
-              outcome.args,
-              llm.toolInvocationContext(outcome),
-              signal,
-            )
-          : syntheticToolSettlement(
-              'unsupported_tool',
-              `Unsupported ${execution.agent.name} tool call '${outcome.toolName}'.`,
-            );
-        if (signal.aborted && isCardInterruptedError(signal.reason)) {
-          await llm.settleToolResultWithoutContinuation(outcome.toolCallId, toolSettlement);
-          throw signal.reason;
-        }
-        if (signal.aborted && isRuntimeStoppedInterruption(signal.reason)) {
-          throw signal.reason;
-        }
-        signal.throwIfAborted();
-        this.host.assertCurrentActivation(input);
-        outcome = (
-          await llm.appendToolResult(
-            outcome.toolCallId,
-            toolSettlement,
-            signal,
-            (continuationInputId) =>
-              this.ordinaryNotificationContext(process, node, input, continuationInputId),
-          )
-        ).outcome;
+        const next = await runToolBatch({
+          llm,
+          turn: outcome,
+          surface,
+          signal,
+          assertCurrent: () => {
+            this.host.assertCurrentActivation(input);
+            this.host.assertCurrentNode(args.nodeOrdinal);
+          },
+          prepare: (slot) =>
+            surface.tools.has(slot.toolName)
+              ? { args: parseToolArguments(slot.toolCallArguments) }
+              : {
+                  rejection: syntheticToolSettlement(
+                    'unsupported_tool',
+                    `Unsupported ${execution.agent.name} tool call '${slot.toolName}'.`,
+                  ),
+                },
+          hook: (continuationInputId) =>
+            this.ordinaryNotificationContext(process, node, input, continuationInputId),
+        });
+        if (!next) throw new Error('Card tool turn ended without a continuation.');
+        outcome = next;
       }
     } catch (error) {
       if (error instanceof PublicationOutcomeUnknownError) throw error;
@@ -478,7 +501,7 @@ export class AgentExecutor {
     reviewerPair: ReviewerContextPair | null,
     instructions: import('../../schemas/index.js').ActivationInstructions,
   ): void {
-    settleFinalUnmatchedCall(this.deps.conversations, sessionId);
+    settleOutstandingToolSuffix(this.deps.conversations, sessionId);
     appendActivationMarker(this.deps.conversations, sessionId, {
       event: 'activation_open',
       agent_name: requireAgentExecution(node).agent.name,
@@ -1066,4 +1089,12 @@ function renderedDurablePrompt(
         : { compaction_key: declaration.compactionKey }),
     },
   };
+}
+
+function parseToolArguments(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
 }

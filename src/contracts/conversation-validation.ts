@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  MAX_TOOL_BATCH_SIZE,
   conversationSessionIdentity,
   MODEL_RECOVERY_NOTICE_TEXT,
   parseCanonicalContentPolicyRefusal,
@@ -14,7 +15,8 @@ import { loggedToolCallIdentity, loggedToolResultIdentity } from '../schemas/ind
 import { parseToolCallMessageForModel } from './persisted-tool-call.js';
 import { ToolResultSchema, type ToolResult } from './tool-result.js';
 import { assertViewImageResult } from './view-image.js';
-import { parsePrivateContent } from './responses-conversation.js';
+import { isExclusiveTool } from './tool-turn.js';
+import { validateResponsesPairs } from './responses-conversation.js';
 import { recordObservationKey, type LatestRecordObservation } from '../schemas/index.js';
 
 type SourceSegment = {
@@ -60,7 +62,7 @@ export type ValidatedConversation = {
   readonly rounds: readonly SourceRound[];
   readonly safeSourcePrefixEnds: readonly number[];
   readonly calls: readonly CanonicalConversationCall[];
-  readonly unmatchedCall: CanonicalConversationCall | null;
+  readonly outstandingCalls: readonly CanonicalConversationCall[];
   readonly compactedGenesis: CompactedGenesisIdentity | null;
   readonly effectiveCompactedHistory: CompactedHistory | null;
   readonly effectiveRequiredModelFacts: RequiredModelFactSlots;
@@ -114,20 +116,6 @@ export function selectConversationProtection(args: {
   });
 }
 
-interface CanonicalConversationSourceCheckpoint {
-  readonly id: string;
-  readonly role: AgentMessage['role'];
-  readonly kind: AgentMessage['kind'];
-  readonly opensRound: boolean;
-  readonly repairAnchor: boolean;
-  readonly toolName: string | null;
-  readonly toolCallId: string | null;
-  readonly sourceInputId: string | null;
-  readonly failedToolResult: boolean;
-  readonly projectedPrivateMessageId: string | null;
-  readonly rowOrdinal: number;
-}
-
 interface CanonicalConversationSegmentCheckpoint {
   readonly kind: 'initial' | 'repair';
   readonly start: number;
@@ -142,7 +130,7 @@ interface CanonicalConversationRoundCheckpoint {
   readonly segments: CanonicalConversationSegmentCheckpoint[];
 }
 interface CanonicalToolCallCheckpoint {
-  readonly key: string;
+  readonly position: number;
   readonly toolName: string;
   readonly sourceInputId: string;
   readonly toolCallId: string;
@@ -153,15 +141,18 @@ interface CanonicalToolCallCheckpoint {
   resultOrdinal: number | null;
 }
 
-interface CanonicalConversationValidationState {
+interface ToolTurnState {
+  readonly inputs: Set<string>;
+  readonly pending: CanonicalToolCallCheckpoint[];
+  declaringSize: number;
+}
+
+interface CanonicalConversationValidationState extends ToolTurnState {
   readonly sessionId: ConversationSessionId;
   readonly physicalIds: Set<string>;
-  readonly sources: CanonicalConversationSourceCheckpoint[];
-  readonly sourceOrdinals: Map<string, number>;
   readonly rounds: CanonicalConversationRoundCheckpoint[];
-  readonly toolCalls: Map<string, CanonicalToolCallCheckpoint>;
-  readonly toolResults: Map<string, number>;
-  unmatchedCallKey: string | null;
+  readonly toolCalls: CanonicalToolCallCheckpoint[];
+  readonly safeEnds: number[];
   readonly pendingInheritedActivation: InheritedConversationActivation | null;
 }
 
@@ -186,12 +177,12 @@ function createCanonicalConversationValidationState(
   const state: CanonicalConversationValidationState = {
     sessionId,
     physicalIds: new Set(),
-    sources: [],
-    sourceOrdinals: new Map(),
     rounds: [],
-    toolCalls: new Map(),
-    toolResults: new Map(),
-    unmatchedCallKey: null,
+    toolCalls: [],
+    safeEnds: [],
+    inputs: new Set(),
+    pending: [],
+    declaringSize: 0,
     pendingInheritedActivation: inheritedActivation ?? null,
   };
   return state;
@@ -200,8 +191,8 @@ function createCanonicalConversationValidationState(
 function reduceCanonicalConversationRow(
   state: CanonicalConversationValidationState,
   row: AgentMessage,
-  rowOrdinal: number,
-): CanonicalConversationValidationState {
+  ordinal: number,
+): void {
   if (row.session_id !== state.sessionId)
     throw new Error(
       `Conversation row '${row.id}' belongs to session '${row.session_id}', not source session '${state.sessionId}'.`,
@@ -209,7 +200,6 @@ function reduceCanonicalConversationRow(
   if (state.physicalIds.has(row.id))
     throw new Error('Conversation contains duplicate message ids.');
   state.physicalIds.add(row.id);
-  const ordinal = state.sources.length;
   const inherited = state.pendingInheritedActivation;
   if (inherited && ordinal === inherited.startOrdinal)
     state.rounds.push({
@@ -223,7 +213,6 @@ function reduceCanonicalConversationRow(
 
   const toolResult = validateToolCallOrParseResult(row);
   const failedResult = toolResult?.success === false;
-  if (row.kind === 'provider_private') parsePrivateContent(row);
   const repairAnchor =
     row.kind === 'model_repair' || row.kind === 'content_policy_retry' || failedResult;
   const opensRound = validateActivationOpenMarker(state.sessionId, row);
@@ -252,38 +241,36 @@ function reduceCanonicalConversationRow(
     else round.segments.at(-1)!.end = ordinal + 1;
   }
 
-  const callIdentity = loggedToolCallIdentity(row);
-  const resultIdentity = loggedToolResultIdentity(row);
-  const sourceInputId = callIdentity?.source_input_id ?? resultIdentity?.source_input_id ?? null;
-  const source = Object.freeze({
-    id: row.id,
-    role: row.role,
-    kind: row.kind,
-    opensRound,
-    repairAnchor,
-    toolName: row.tool ?? null,
-    toolCallId: row.tool_call_id ?? null,
-    sourceInputId,
-    failedToolResult: failedResult,
-    projectedPrivateMessageId: row.provider_projection?.private_message_id ?? null,
-    rowOrdinal,
-  });
-  validateToolOrdering(state, source, row, callIdentity, resultIdentity, toolResult);
-  state.sources.push(source);
-  state.sourceOrdinals.set(source.id, ordinal);
-  return state;
+  const call = advanceToolTurn(state, row, ordinal, toolResult);
+  if (call) state.toolCalls.push(call);
+  if (!state.pending.length && row.kind !== 'provider_private') state.safeEnds.push(ordinal + 1);
 }
 
-function finishCanonicalConversationValidation(
-  state: CanonicalConversationValidationState,
-): CanonicalConversationValidationState {
-  const unmatched = [...state.toolCalls.values()].filter((call) => call.resultOrdinal === null);
-  if (unmatched.length > 1)
-    throw new Error('Conversation contains more than one unmatched tool call.');
-  if (unmatched.length === 1 && unmatched[0]!.sourceOrdinal !== state.sources.length - 1)
-    throw new Error('Conversation contains a non-final unmatched tool call.');
-  state.unmatchedCallKey = unmatched[0]?.key ?? null;
-  return state;
+function checkDeclarationBoundary(previous: AgentMessage | undefined, state: ToolTurnState): void {
+  if (previous?.kind === 'provider_private' || state.declaringSize)
+    throw new Error('Conversation contains a split or incomplete provider declaration.');
+}
+
+export function validateConversationAppend(
+  current: ValidatedConversation | undefined,
+  rows: readonly AgentMessage[],
+): void {
+  const state: ToolTurnState = { inputs: new Set(), pending: [], declaringSize: 0 };
+  if (current) {
+    if (rows.some((row) => row.kind === 'tool_call' || row.provider_projection)) {
+      for (const call of current.calls) state.inputs.add(call.sourceInputId);
+      for (const row of current.sourceRows)
+        if (row.kind === 'text' && row.provider_projection)
+          state.inputs.add(row.provider_projection.source_input_id);
+    }
+    for (const call of current.outstandingCalls)
+      state.pending.push(callCheckpoint(call.message, call.sourceInputId, call.sourceIndex));
+  }
+  validateResponsesPairs(rows[0]!.session_id, rows);
+  rows.forEach((row, index) =>
+    advanceToolTurn(state, row, index, validateToolCallOrParseResult(row)),
+  );
+  checkDeclarationBoundary(rows.at(-1), state);
 }
 
 export function validateConversation(
@@ -291,11 +278,20 @@ export function validateConversation(
   physicalRows: readonly AgentMessage[],
   inheritedActivation?: InheritedConversationActivation,
   compactedGenesis?: CompactedGenesisSeed,
+  envelopeStarts?: ReadonlySet<number>,
 ): ValidatedConversation {
   if (compactedGenesis) validateSelfContainedCompactedHistory(sessionId, compactedGenesis);
   const state = createCanonicalConversationValidationState(sessionId, inheritedActivation);
-  physicalRows.forEach((row, rowOrdinal) => reduceCanonicalConversationRow(state, row, rowOrdinal));
-  if (inheritedActivation && state.sources.length === inheritedActivation.startOrdinal)
+  validateResponsesPairs(sessionId, physicalRows);
+  physicalRows.forEach((row, index) => {
+    if (envelopeStarts?.has(index)) checkDeclarationBoundary(physicalRows[index - 1], state);
+    if (inheritedActivation?.startOrdinal === index)
+      checkActivationBoundary(state, physicalRows[index - 1]);
+    reduceCanonicalConversationRow(state, row, index);
+  });
+  checkDeclarationBoundary(physicalRows.at(-1), state);
+  if (inheritedActivation && physicalRows.length === inheritedActivation.startOrdinal) {
+    checkActivationBoundary(state, physicalRows.at(-1));
     state.rounds.push({
       label: inheritedActivation.markerId,
       activationInputId: inheritedActivation.inputId,
@@ -310,7 +306,7 @@ export function validateConversation(
         },
       ],
     });
-  finishCanonicalConversationValidation(state);
+  }
   return materializeValidatedConversation(state, physicalRows, compactedGenesis ?? null);
 }
 
@@ -319,76 +315,17 @@ export function validateAtomicCoveredSourcePrefix(
   coveredRows: readonly AgentMessage[],
 ): void {
   if (coveredRows.length === 0) throw new Error('Compaction coverage requires source rows.');
-  const ordinals = coveredRows.map((row) => {
-    const ordinal = conversation.sourceRows.findIndex((source) => source.id === row.id);
-    if (ordinal < 0)
-      throw new Error(`Covered row '${row.id}' is not a source row of the current conversation.`);
-    return ordinal;
-  });
-  if (
-    ordinals[0] !== 0 ||
-    ordinals.some((ordinal, index) => index > 0 && ordinal !== ordinals[index - 1]! + 1)
-  )
-    throw new Error('Covered rows are not one exact contiguous canonical source prefix.');
-  const coveredSet = new Set(coveredRows.map((row) => row.id));
-  const groups: string[][] = [];
-  for (const row of coveredRows) {
-    if (row.kind === 'tool_call') {
-      if (
-        row.provider_projection?.private_message_id &&
-        coveredSet.has(row.provider_projection.private_message_id)
-      )
-        continue;
-      const call = conversation.calls.find((candidate) => candidate.message.id === row.id);
-      if (!call || call.resultSourceIndex === null)
-        throw new Error(
-          `Covered tool call '${row.id}' is not part of one complete settled exchange.`,
-        );
-      const result = conversation.sourceRows[call.resultSourceIndex]!;
-      if (!coveredSet.has(result.id))
-        throw new Error(
-          `Compaction coverage would split the provider bundle of tool call '${row.id}'.`,
-        );
-      groups.push([row.id, result.id]);
-      continue;
+  for (const [index, row] of coveredRows.entries()) {
+    const source = conversation.sourceRows[index];
+    if (source !== row && (!source || canonicalJson(source) !== canonicalJson(row))) {
+      if (!conversation.sourceRows.some((candidate) => candidate.id === row.id))
+        throw new Error(`Covered row '${row.id}' is not a source row of the current conversation.`);
+      throw new Error('Covered rows are not one exact contiguous canonical source prefix.');
     }
-    if (row.kind === 'tool_result') continue;
-    if (row.kind === 'provider_private') {
-      const mate = coveredRows.find(
-        (candidate) => candidate.provider_projection?.private_message_id === row.id,
-      );
-      if (!mate)
-        throw new Error(
-          `Covered private row '${row.id}' would be split from its marked visible mate.`,
-        );
-      if (mate.kind !== 'tool_call') {
-        groups.push([row.id, mate.id]);
-        continue;
-      }
-      const call = conversation.calls.find((candidate) => candidate.message.id === mate.id);
-      if (!call || call.resultSourceIndex === null)
-        throw new Error(
-          `Covered private tool call '${mate.id}' is not part of one complete settled exchange.`,
-        );
-      const result = conversation.sourceRows[call.resultSourceIndex]!;
-      if (!coveredSet.has(result.id))
-        throw new Error(
-          `Compaction coverage would split the provider bundle of private tool call '${mate.id}'.`,
-        );
-      groups.push([row.id, mate.id, result.id]);
-      continue;
-    }
-    if (
-      row.provider_projection?.private_message_id &&
-      coveredSet.has(row.provider_projection.private_message_id)
-    )
-      continue; // Already included by its preceding canonical private mate.
-    groups.push([row.id]);
   }
-  const flattened = groups.flat();
-  if (JSON.stringify(flattened) !== JSON.stringify(coveredRows.map((row) => row.id)))
+  if (!conversation.safeSourcePrefixEnds.includes(coveredRows.length))
     throw new Error(
-      'Atomic covered source groups do not reassemble the exact covered source order.',
+      'Compaction coverage would split a provider bundle or omit a complete settled exchange.',
     );
 }
 
@@ -562,7 +499,7 @@ function materializeValidatedConversation(
   genesis: CompactedGenesisSeed | null,
 ): ValidatedConversation {
   const physical = Object.freeze([...physicalRows]);
-  const sourceRows = Object.freeze(state.sources.map((source) => physical[source.rowOrdinal]!));
+  const sourceRows = physical;
   if (genesis) {
     const protectedIds = new Set(genesis.history.protectedPrompts.map((entry) => entry.message.id));
     if (sourceRows.some((row) => protectedIds.has(row.id)))
@@ -599,7 +536,7 @@ function materializeValidatedConversation(
     ),
   );
   const calls = Object.freeze(
-    [...state.toolCalls.values()].map(
+    state.toolCalls.map(
       (call): CanonicalConversationCall =>
         Object.freeze({
           sessionId: state.sessionId,
@@ -614,17 +551,8 @@ function materializeValidatedConversation(
         }),
     ),
   );
-  const unmatchedCall =
-    state.unmatchedCallKey === null
-      ? null
-      : (calls.find((call) => toolKey(call) === state.unmatchedCallKey) ?? null);
-  if (state.unmatchedCallKey !== null && unmatchedCall === null)
-    throw new Error('Canonical unmatched tool call fact is missing.');
-  const safeSourcePrefixEnds = Object.freeze(
-    state.sources.flatMap((source, index) =>
-      isSafeFallbackBoundary(source, state.sources[index + 1]) ? [index + 1] : [],
-    ),
-  );
+  const outstandingCalls = Object.freeze(calls.slice(calls.length - state.pending.length));
+  const safeSourcePrefixEnds = Object.freeze(state.safeEnds);
   return Object.freeze({
     segmentVersion: genesis ? genesis.sourceVersion + 1 : 1,
     sourceSessionId: state.sessionId,
@@ -634,7 +562,7 @@ function materializeValidatedConversation(
     rounds,
     safeSourcePrefixEnds,
     calls,
-    unmatchedCall,
+    outstandingCalls,
     compactedGenesis: genesis
       ? Object.freeze({
           id: genesis.id,
@@ -658,43 +586,83 @@ function materializeValidatedConversation(
   });
 }
 
-function validateToolOrdering(
-  state: CanonicalConversationValidationState,
-  source: CanonicalConversationSourceCheckpoint,
+function checkActivationBoundary(state: ToolTurnState, previous: AgentMessage | undefined): void {
+  checkDeclarationBoundary(previous, state);
+  if (state.pending.length) throw new Error('Tool turn crosses an inherited activation boundary.');
+}
+
+function callCheckpoint(
   row: AgentMessage,
-  callIdentity: ReturnType<typeof loggedToolCallIdentity>,
-  resultIdentity: ReturnType<typeof loggedToolResultIdentity>,
+  sourceInputId: string,
+  ordinal: number,
+): CanonicalToolCallCheckpoint {
+  if (row.context_policy.kind !== 'tool_call')
+    throw new Error(`Tool call '${row.id}' is missing its tool_call context policy.`);
+  return {
+    position: row.block_index,
+    toolName: row.tool!,
+    sourceInputId,
+    toolCallId: row.tool_call_id!,
+    templateSha256: row.context_policy.template_sha256,
+    evidenceMode: row.context_policy.template.evidenceMode,
+    sourceOrdinal: ordinal,
+    physicalOrdinal: ordinal,
+    resultOrdinal: null,
+  };
+}
+
+function advanceToolTurn(
+  state: ToolTurnState,
+  row: AgentMessage,
+  ordinal: number,
   toolResult: ToolResult | null,
-): void {
-  if (callIdentity) {
-    if (row.context_policy.kind !== 'tool_call')
-      throw new Error(`Tool call '${row.id}' is missing its tool_call context policy.`);
-    const key = toolKey(callIdentity);
-    if (state.toolCalls.has(key))
-      throw new Error('Conversation contains a duplicate tool call identity.');
-    state.toolCalls.set(key, {
-      key,
-      toolName: source.toolName!,
-      sourceInputId: callIdentity.source_input_id,
-      toolCallId: callIdentity.tool_call_id,
-      templateSha256: row.context_policy.template_sha256,
-      evidenceMode: row.context_policy.template.evidenceMode,
-      sourceOrdinal: state.sources.length,
-      physicalOrdinal: source.rowOrdinal,
-      resultOrdinal: null,
-    });
-    return;
+): CanonicalToolCallCheckpoint | undefined {
+  if (row.kind === 'tool_call') {
+    const identity = loggedToolCallIdentity(row);
+    if (!identity || !row.tool || row.context_policy.kind !== 'tool_call')
+      throw new Error('Conversation tool call lacks identity or policy.');
+    const size = row.context_policy.batch_size;
+    if (
+      !Number.isInteger(size) ||
+      size < 1 ||
+      size > MAX_TOOL_BATCH_SIZE ||
+      (size > 1 && isExclusiveTool(row.tool, []))
+    )
+      throw new Error('Conversation contains an invalid tool batch size or mixed terminal call.');
+    const input = identity.source_input_id;
+    if (!state.pending.length) {
+      if (state.inputs.has(input)) throw new Error('Conversation reuses a tool turn source input.');
+      state.inputs.add(input);
+      state.declaringSize = size;
+    }
+    if (
+      size !== state.declaringSize ||
+      row.block_index !== state.pending.length ||
+      (state.pending.length && state.pending[0]!.sourceInputId !== input)
+    )
+      throw new Error(
+        'Conversation contains a late, out-of-order or inconsistent tool declaration.',
+      );
+    const call = callCheckpoint(row, input, ordinal);
+    state.pending.push(call);
+    if (state.pending.length === size) state.declaringSize = 0;
+    return call;
   }
-  if (resultIdentity) {
+  if (state.declaringSize) throw new Error('Conversation contains an incomplete tool declaration.');
+  if (row.kind === 'tool_result') {
     if (row.context_policy.kind !== 'tool_result')
       throw new Error(`Tool result '${row.id}' is missing its tool_result context policy.`);
-    const key = toolKey(resultIdentity);
-    if (state.toolResults.has(key))
-      throw new Error('Conversation contains a duplicate tool result identity.');
-    const call = state.toolCalls.get(key);
-    if (!call || call.toolName !== source.toolName)
+    const identity = loggedToolResultIdentity(row);
+    const call = state.pending.shift();
+    if (
+      !call ||
+      call.toolName !== row.tool ||
+      call.sourceInputId !== identity?.source_input_id ||
+      call.toolCallId !== identity.tool_call_id ||
+      call.position !== row.block_index
+    )
       throw new Error(
-        'Conversation tool result has no matching earlier call with the same identity and tool name.',
+        'Conversation tool result has no matching earlier call with the same identity, position and tool name in request order.',
       );
     const policy = row.context_policy;
     if (policy.call_policy_sha256 !== call.templateSha256)
@@ -713,10 +681,16 @@ function validateToolOrdering(
     } else if (policy.evidence.kind !== 'none') {
       throw new Error(`Failed tool result '${row.id}' must carry none evidence.`);
     }
-    const resultOrdinal = state.sources.length;
-    state.toolResults.set(key, resultOrdinal);
-    call.resultOrdinal = resultOrdinal;
+    call.resultOrdinal = ordinal;
+  } else if (state.pending.length) {
+    throw new Error('Conversation contains a non-final unmatched tool turn.');
+  } else if (row.kind === 'text' && row.provider_projection) {
+    const input = row.provider_projection.source_input_id;
+    if (state.inputs.has(input))
+      throw new Error('Conversation reuses a provider turn source input.');
+    state.inputs.add(input);
   }
+  return undefined;
 }
 
 function validateToolResultSemantics(row: AgentMessage, result: ToolResult): void {
@@ -736,21 +710,6 @@ function validateToolResultSemantics(row: AgentMessage, result: ToolResult): voi
   } catch (error) {
     throw new Error(`Tool result '${row.id}' has malformed content: ${errorMessage(error)}`);
   }
-}
-
-function toolKey(identity: {
-  session_id?: string;
-  sessionId?: string;
-  source_input_id?: string;
-  sourceInputId?: string;
-  tool_call_id?: string;
-  toolCallId?: string;
-}): string {
-  return JSON.stringify([
-    identity.session_id ?? identity.sessionId,
-    identity.source_input_id ?? identity.sourceInputId,
-    identity.tool_call_id ?? identity.toolCallId,
-  ]);
 }
 
 function validateToolCallOrParseResult(row: AgentMessage): ToolResult | null {
@@ -796,12 +755,4 @@ function isCanonicalUuid(value: unknown): boolean {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-function isSafeFallbackBoundary(
-  last: CanonicalConversationSourceCheckpoint,
-  next: CanonicalConversationSourceCheckpoint | undefined,
-): boolean {
-  if (last.kind === 'tool_call' || next?.kind === 'tool_result') return false;
-  if (last.kind === 'provider_private' || next?.projectedPrivateMessageId === last.id) return false;
-  return true;
 }

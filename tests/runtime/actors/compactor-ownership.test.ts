@@ -164,8 +164,8 @@ describe('ConversationLLMActor compaction ownership', () => {
       const provider = scriptedAdmissionProvider(providerScript);
       const actor = new ConversationLLMActor({ purpose:{kind:'autonomous-card',cardId:'project'},gate:new RuntimeGate(),fatalPort: testApplicationFatalPort, agentId: 'agent:planner:project', provider, conversations: { projectRoot: root }, runtimeProjectionChanged() {}, compactor, summarizerProvider: summarizer(providerScript) });
       const tool = await actor.turn(first, undefined, terminalHandoff);
-      if (tool.type !== 'tool_call') throw new Error('Expected tool call.');
-      await actor.appendToolResult(tool.toolCallId, { kind: 'executed', execution: { providerOutcome: toolSucceeded({ content: 'x'.repeat(4000) }), evidence: { kind: 'none' } } });
+      if (tool.type !== 'tool_turn') throw new Error('Expected tool call.');
+      await actor.appendToolWave([{slot:tool.slots[0]!,settlement:{ kind: 'executed', execution: { providerOutcome: toolSucceeded({ content: 'x'.repeat(4000) }), evidence: { kind: 'none' } } }}]);
 
       expect(checked).toHaveLength(2);
       expect(checked[0]!.preparedCompaction).toBe(prepared);

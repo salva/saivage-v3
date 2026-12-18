@@ -33,7 +33,7 @@ import {
   type LlmTerminalHandoff,
 } from './llm-actor.js';
 import { buildLlmTurnMessage } from './llm-delivery-log.js';
-import { settleFinalUnmatchedCall } from './conversation-recovery.js';
+import { settleOutstandingToolSuffix } from './conversation-recovery.js';
 import {
   appendConversationBatch,
   readConversation,
@@ -41,13 +41,11 @@ import {
 } from '../../persistence/session-api.js';
 import type { PreparedLlmInvocationInput } from './llm-invocation.js';
 import {
-  invokeToolForLlm,
   malformedPrivateToolArguments,
   surfaceToolContracts,
   surfaceToolDefinitions,
   syntheticToolSettlement,
   type InvocationSurface,
-  type ToolSettlementInput,
 } from '../../tools/tool-api.js';
 import { deferred, type Deferred } from './deferred.js';
 import { type PromptTemplateRegistry } from '../../utils/prompt-api.js';
@@ -75,7 +73,7 @@ import type { ExecutingLlmSnapshot } from './executing-llm-snapshot.js';
 import type { CanonicalLlmInvocationInput } from './llm-invocation.js';
 import { randomUUID } from 'node:crypto';
 import type { ProcessStopReport } from '../process-runner.js';
-import { settleReturnedToolCallWithoutEntry } from './returned-tool-call-settlement.js';
+import { runToolBatch } from './tool-batch.js';
 import { sha256Hex } from '../../schemas/index.js';
 
 interface AnalystResponse {
@@ -111,9 +109,8 @@ type AnalystTurnStep =
   | {
       kind: 'waiting_tool';
       input: CanonicalLlmInvocationInput;
-      outcome: Extract<LLMActorOutcome, { type: 'tool_call' }>;
+      outcome: Extract<LLMActorOutcome, { type: 'tool_turn' }>;
     }
-  | { kind: 'fatal_tool_invocation' }
   | { kind: 'confirmed_restart_preparing' }
   | { kind: 'confirmed_restart_publishing'; request: { kind: 'dispose'; reason: unknown } | null }
   | { kind: 'confirmed_restart_published' }
@@ -330,7 +327,7 @@ export class AnalystSession {
       throw error;
     }
     this.assertCurrent(operation, signal);
-    settleFinalUnmatchedCall(this.#conversations, this.#sessionId);
+    settleOutstandingToolSuffix(this.#conversations, this.#sessionId);
     operation.step = { kind: 'starting', ingress: 'publishing' };
     appendConversationBatch(
       this.#conversations,
@@ -364,37 +361,11 @@ export class AnalystSession {
     for (;;) {
       const disposal = this.ownedDisposal(operation);
       const step = operation.step as AnalystTurnStep;
-      if (disposal && step.kind !== 'settling_llm') {
+      if (disposal && step.kind !== 'settling_llm' && outcome.type !== 'tool_turn') {
         if (step.kind !== 'nested' && step.kind !== 'waiting_tool')
           throw new Error(`Analyst cancelled outcome arrived from '${step.kind}'.`);
         if (outcome.type === 'blocked')
           throw new Error('Analyst-purpose LLM actor produced an autonomous-card blocked outcome.');
-        if (outcome.type === 'tool_call') {
-          operation.step = {
-            kind: 'waiting_tool',
-            input: this.#llm.waitingToolInput(outcome),
-            outcome,
-          };
-          const parsed = parseProtocolToolArgs(this.#llm.waitingToolArguments(outcome));
-          const params =
-            parsed.kind === 'ok'
-              ? parsed.args
-              : (malformedPrivateToolArguments(outcome.toolName) ?? {});
-          const settlement = settleReturnedToolCallWithoutEntry(
-            this.#llm,
-            outcome,
-            'Analyst tool execution was cancelled before entry.',
-          );
-          if (!settlement) throw new Error('Analyst cancellation lost its returned tool call.');
-          const settled = await settlement;
-          operation.toolInvocations.push({
-            tool: outcome.toolName,
-            params,
-            result: settled.providerResult,
-            sourceInputId: outcome.inputId,
-            toolCallId: outcome.toolCallId,
-          });
-        }
         operation.step = { kind: 'settled_cancelled' };
         throw disposal.reason;
       }
@@ -408,106 +379,61 @@ export class AnalystSession {
         input: this.#llm.waitingToolInput(outcome),
         outcome,
       };
-      const rawArguments = this.#llm.waitingToolArguments(outcome);
-      const parsed = parseProtocolToolArgs(rawArguments);
-      const malformed =
-        parsed.kind === 'violation' ? malformedPrivateToolArguments(outcome.toolName) : undefined;
-      let params: AnalystToolInvocations[number]['params'];
-      let settlement: ToolSettlementInput;
-      if (!surface.tools.has(outcome.toolName)) {
-        params = parsed.kind === 'ok' ? parsed.args : (malformed ?? {});
-        settlement = syntheticToolSettlement(
-          'unsupported_tool',
-          'The requested tool is not registered on this Analyst surface.',
-        );
-      } else if (parsed.kind === 'violation') {
-        params = malformed ?? {};
-        const violation = buildAgentProtocolViolation({
-          session_id: this.#sessionId,
-          agent_name: this.#agentName,
-          tool_call_id: outcome.toolCallId,
-          tool_name: outcome.toolName,
-          violation: parsed.violation,
-          raw: malformed ?? rawArguments,
-        });
-        settlement = syntheticToolSettlement(
-          'rejected_before_execution',
-          JSON.stringify(violation),
-        );
-      } else {
-        params = parsed.args;
-        try {
-          settlement = await invokeToolForLlm(
-            surface,
-            outcome.toolName,
-            parsed.args,
-            this.#llm.toolInvocationContext(outcome),
-            signal,
-          );
-        } catch (error) {
-          if (this.ownedDisposal(operation)?.reason === error) throw error;
-          if (error instanceof PublicationOutcomeUnknownError) {
-            operation.step = { kind: 'fatal_tool_invocation' };
-            throw error;
-          }
-          throw new AbandonedToolInvocationError(error);
-        }
-        if (
-          signal.aborted ||
-          (this.#phase.kind === 'disposed' && this.#phase.settling === operation)
-        ) {
-          const settled = await this.#llm.settleToolResultWithoutContinuation(
-            outcome.toolCallId,
-            settlement,
-          );
-          operation.toolInvocations.push({
-            tool: outcome.toolName,
-            params,
-            result: settled.providerResult,
-            sourceInputId: outcome.inputId,
-            toolCallId: outcome.toolCallId,
+      const params: AnalystToolInvocations[number]['params'][] = [];
+      const next = await runToolBatch({
+        llm: this.#llm,
+        turn: outcome,
+        surface,
+        signal,
+        assertCurrent: () => this.assertCurrent(operation, signal),
+        finishRestart: true,
+        prepare: (slot) => {
+          const parsed = parseProtocolToolArgs(slot.toolCallArguments);
+          const malformed =
+            parsed.kind === 'violation' ? malformedPrivateToolArguments(slot.toolName) : undefined;
+          params.push(parsed.kind === 'ok' ? parsed.args : (malformed ?? {}));
+          if (!surface.tools.has(slot.toolName))
+            return {
+              rejection: syntheticToolSettlement(
+                'unsupported_tool',
+                'The requested tool is not registered on this Analyst surface.',
+              ),
+            };
+          if (parsed.kind === 'ok') return { args: parsed.args };
+          const violation = buildAgentProtocolViolation({
+            session_id: this.#sessionId,
+            agent_name: this.#agentName,
+            tool_call_id: slot.toolCallId,
+            tool_name: slot.toolName,
+            violation: parsed.violation,
+            raw: malformed ?? slot.toolCallArguments,
           });
-          operation.step = { kind: 'settled_cancelled' };
-          throw this.ownedDisposal(operation)?.reason ?? signal.reason;
-        }
+          return {
+            rejection: syntheticToolSettlement(
+              'rejected_before_execution',
+              JSON.stringify(violation),
+            ),
+          };
+        },
+        invocationFailure: (error) => new AbandonedToolInvocationError(error),
+        published: (slot, facts) =>
+          operation.toolInvocations.push({
+            tool: slot.toolName,
+            params: params[slot.index]!,
+            result: facts.providerResult,
+            sourceInputId: slot.sourceInputId,
+            toolCallId: slot.toolCallId,
+          }),
+      });
+      if (!next) {
         this.assertCurrent(operation, signal);
-      }
-      const actionOutcome =
-        settlement.kind === 'executed'
-          ? settlement.execution.providerOutcome
-          : settlement.providerOutcome;
-      if (outcome.toolName === 'restart_server' && actionOutcome.kind === 'succeeded') {
-        const settled = await this.#llm.settleToolResultWithoutContinuation(
-          outcome.toolCallId,
-          settlement,
-        );
-        operation.toolInvocations.push({
-          tool: outcome.toolName,
-          params,
-          result: settled.providerResult,
-          sourceInputId: outcome.inputId,
-          toolCallId: outcome.toolCallId,
-        });
-        const disposal = this.ownedDisposal(operation);
-        if (disposal) {
-          operation.step = { kind: 'settled_cancelled' };
-          throw disposal.reason;
-        }
         operation.newlyRequestedRestart = true;
         return this.response(operation, {
           status: 'confirmation_required',
           confirmationMessage: 'RESTART SERVER',
         });
       }
-      const appended = await this.#llm.appendToolResult(outcome.toolCallId, settlement, signal);
-      operation.toolInvocations.push({
-        tool: outcome.toolName,
-        params,
-        result: appended.settled.providerResult,
-        sourceInputId: outcome.inputId,
-        toolCallId: outcome.toolCallId,
-      });
-      outcome = appended.outcome;
+      outcome = next;
     }
   }
 
@@ -737,7 +663,11 @@ export class AnalystSession {
     this.#deliverPublicationFatal(failure);
     let cleanupFailure: unknown;
     try {
-      if (operation.step.kind === 'waiting_tool') this.#llm.abandonParkedTurn();
+      if (
+        operation.step.kind === 'waiting_tool' &&
+        !(failure instanceof PublicationOutcomeUnknownError)
+      )
+        this.#llm.abandonParkedTurn();
     } catch (error) {
       this.#deliverPublicationFatal(error);
       cleanupFailure = error;
@@ -800,7 +730,11 @@ export class AnalystSession {
       operation.caller.reject(
         cancelledDisposalReason && !cleanupFailure
           ? cancelledDisposalReason.value
-          : asError(finalFailure),
+          : asError(
+              finalFailure instanceof AbandonedToolInvocationError
+                ? finalFailure.causeValue
+                : finalFailure,
+            ),
       );
     }
     this.pruneRetiredTrackers();

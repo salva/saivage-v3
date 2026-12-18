@@ -1535,6 +1535,41 @@ supplier/compaction, not only when scheduled. Provider completion, canonical wri
 tool parking/result, child lease and terminal handoff each retain exact owning
 input/currentness; no mutable latest-input registry exists.
 
+`llm-provider-attempt.ts` checks executable and private material and classifies
+the original Chat finish. `invocation-service.ts` carries `chatFinishControl`
+separately from the possibly hidden presentation. Before logging primary output,
+`ConversationLLMActor` checks finish against shape (calls require `tool_stop`
+or `absent`; `tool_stop` requires calls) and applies `contracts/tool-turn.ts`
+to the entire array. A parsed conflict or invalid group links one `model_issue`
+to the successful attempt, not a transport retry or a dispatchable prefix.
+Summary validation stays in `compaction/summarizer.ts`.
+
+The actor parks one immutable `ToolTurn` with ordered slots for the same
+source input, including original arguments and per-call policies. Only after
+`llm-delivery-log.ts` appends the whole declaration and the actor publishes
+attempt evidence linking the ordered visible IDs can `tool-batch.ts` dispatch.
+Card, Analyst and Oversight retain their own terminal decisions. Each entry
+checks current authority and uses the exact turn and slot objects, not a
+reusable provider ID. Only the current serial slot's frozen invocation context
+can acquire a process, external or child wait. Each `activate_card` gets its
+own lease; release and result publication precede the next authority check.
+
+`workspace-provider.ts` opts bound filesystem `read`, `grep` and `glob`
+into `concurrentRead`, not logical records or ambiguous inputs. The driver
+starts at most two consecutive eligible observations and joins both before
+advancing. These are active reads, not waits. `project-file-tools.ts` opens
+the admitted file synchronously and reads bounded chunks asynchronously on
+that descriptor. Saivage persistence remains synchronous. No other dispatch
+overlaps within the turn.
+
+The driver buffers only the current wave and publishes results in request
+order. A failed outcome or `stopAfterChild` from a non-`done` activation
+preserves started peer outcomes and rejects untouched slots before execution.
+This child decision belongs to the producer, not a decoder of historical data.
+`publishToolWave` does not rearm. Only the final continuing `appendToolWave`
+prepares one fresh input, appends results and hook rows together and, while
+still authorized, runs post-append work and reconstructs context once.
+
 `tools/invocation.ts` defines `toolSchemaDiagnostic`, shared by `invokeTool`
 and `AgentExecutor`. Before settlement it serializes `error.issues` with
 `z.util.jsonStringifyReplacer` and no indentation. For external calls and
@@ -1547,7 +1582,7 @@ values, constructs a strict success/failure result (optional `guidance` on eithe
 ordered `content` only on success) and serializes exact canonical bytes. Native MCP conversion uses
 mapper-validated JSON directly but does not bypass this shared settlement.
 Domain applied/rejected maps once; Webfetch write data does not nest a second
-envelope. Corrective continuation builds result plus
+envelope. Corrective continuation builds final results plus
 fresh-input continuation rows in one append; only post-append callbacks remove
 notifications or install refreshed Reviewer context. The result retains old
 parked source/call identity. Live Analyst transport receives that complete settled
@@ -1571,14 +1606,21 @@ current guidance as advisory content independently of request visibility.
 
 `conversation-file.ts` strictly validates the selected complete consumed segment
 through the single canonical reducer before any bounded suffix/cursor/public filter.
-Tool results require exact earlier calls; only a sole final unmatched call is valid,
-without liveness meaning. Private/visible pairing, row policies/hashes, rounds,
+`contracts/conversation-validation.ts` checks physical declaration boundaries:
+one optional Responses private row and all 1–16 calls share an envelope.
+`contracts/responses-conversation.ts` checks `projection_message_ids` against
+the following text or complete ordered calls and matches native function items
+to original arguments, not request projections. Results follow in order across
+one or more appends. Only EOF can leave a result suffix outstanding, without
+liveness meaning. Projection links, row policies/hashes, rounds,
 source-prefix atomic boundaries, protection and facts derive together.
 Before reading the index or current segment, `appendConversationBatch` calls
 `validateBatch` to check each incoming message’s schema, require one session
 and reject duplicate message IDs within the batch. Only after strictly reading
 the current segment, if present, does it check incoming IDs against retained
-IDs. It does not replay the combined history and batch for semantic validation.
+IDs. `validateConversationAppend` seeds the same turn transitions from that
+read's `outstandingCalls` and used inputs. Nothing can intervene before the
+next required results. It neither rereads disk nor replays the combined history.
 Bounded tails may start with a result whose call lies earlier;
 they never expand to recover a mate. Initial/global markers bind actual identity/
 timestamp/input and preparation; unmarked/mixed histories fail without inference.
@@ -1595,8 +1637,9 @@ outcomes restore it. REST response finish acknowledges scheduled restart; socket
 cannot. Server composition derives immutable available/unavailable restart capability
 from auth and boot port, passing it unchanged; missing required port fails.
 
-Disposal closes admission and joins exact ownership, not a fabricated cancel/result.
-An entered result writer completes its exact row even if disposal reenters; it admits
+Disposal closes admission and joins exact ownership. Graceful cancellation
+retains returned results and explicitly rejects never-entered slots.
+An entered result writer completes its exact wave even if disposal reenters; it admits
 no continuation/confirmation. Entered provider-error completion retains error row,
 mandatory exchange evidence, terminal handoff and required notice; only later optional
 UI projection suppresses. Ordinary ingress disposal preserves the committed batch
@@ -1705,9 +1748,14 @@ halt may itself need to join the processor making the call. It interrupts
 admitted and settling child leases and rejects remaining owner settlements
 before joins, so a parent cannot stay waiting for natural child delivery.
 
-Controlled interruption preserves parked calls and known evidence for
-truthful no-continuation settlement. App teardown directly disposes/freeze-joins;
-it can take over that same settlement, never revive work.
+Controlled interruption closes dispatch and continuation, joins started work
+and settles without rearming. Hard revocation instead fences late results:
+entered publications stand, raw external work can be abandoned, and the actor
+retains its own `joinLocalReads` drain even if the tracker is revoked.
+An unexpected invocation rejection also drains started reads but leaves the
+unpublished wave and remainder outstanding rather than writing across a gap.
+Publication uncertainty goes directly to the fatal owner before any such wait,
+report or cleanup.
 
 Project Stop is one non-domain halt, not cancel or full-chain durable settlement.
 It freezes owner graph, closes admissions/gate, interrupts leases and rejects owners
@@ -1748,12 +1796,15 @@ See [runtime control](../runbook/runtime-control.md) for operational decisions.
 ### Startup and Run recovery
 
 After strict admission but before usable stopped/readiness, composition settles the
-configured Analyst and established Oversight's sole valid final unmatched call via
-shared `conversation-recovery.ts`, with one permanent uncertainty-only failed mate.
+configured Analyst and then established Oversight via `conversation-recovery.ts`.
+`appendUncertainPriorToolResults` preserves the recorded prefix and appends
+one permanent uncertainty-only failure per outstanding call in order in one
+append, using each original position, identity and stored policy.
 Absent Oversight stays absent; no notice/new ingress/provider/tool/check is started.
-Init does not gain this server-only correction. Separate actual-use owners may do
-the same for only imminent configured card activation or a new explicit internal
-Analyst submission. Malformed/nonfinal/multiple-unmatched history always fails.
+Init does not gain this server-only correction. Actual-use owners may do
+the same only for imminent configured card activation or a newly admitted
+ordinary internal Analyst submission. Split declarations, gaps and nonfinal outstanding
+calls always fail. Live Oversight and confirmed restart cannot close a suffix.
 
 Supervisor's one broader card-chain loop is shared by startup and explicit Run.
 It selects all committed linked running cards and rejects branching or discontinuity.
@@ -1761,7 +1812,9 @@ Working leaf to root, Supervisor stabilizes each card's sessions in the workflow
 `cardSessionAgentNames` order (first occurrence, not sorted), then immediately
 publishes that card as stopped before moving to its parent. Card recovery owns
 classification/recovery notice, not globals. Clean/system-only/settled-terminal/
-exact recovered sessions are read-only; tool-pending gets uncertainty mate+notice,
+exact recovered sessions are read-only. An outstanding group must belong to the
+latest interrupted activation and takes precedence over a successful prefix.
+Tool-pending gets all missing uncertainty results then one notice;
 provider/text-pending notice only. Notice binds latest valid activation and exact
 deterministic source, not child outcome. Actions/logs grant no replay.
 
@@ -1941,7 +1994,7 @@ free-draft recovery or seed-provenance inference exists.
 
 #### Conversation policy and format boundaries
 
-Conversation 15 stores producer choices, not what a model has seen.
+Conversation 16 stores producer choices, not what a model has seen.
 `schemas/context-policy.ts` owns optional `show_once` spans and their
 text-relative check. `agentMessageSchema` in `schemas/validators.ts` applies
 it on incoming append and strict consumption, including protected messages.
@@ -2222,7 +2275,7 @@ After latest-snapshot verification and row selection, `ShowOnceWalk` in
 `context/show-once.ts` compares complete marked strings in emission order.
 The primary walk separates prepared roles, configured user instructions,
 other runtime roles and each tool name. It spans protected history and the
-uncovered suffix, never a private pair. Bookkeeping uses intact rows even
+uncovered suffix, never a private group. Bookkeeping uses intact rows even
 when projection drops an empty standalone copy. The actual emitted dynamic
 count locates supplements; only emitted history needs a boundary. A result
 keeps its pair and merges guidance removal with any process URL projection
@@ -2241,7 +2294,8 @@ shares this map with another.
 Pairing alone does not prove a record write. For primary record projection,
 `context/record-projection.ts` requires the exact pending call row, a successful
 executed write and a matching draft mutation. A later write displaces earlier
-proof; a private row or its marked mate clears both pending and proven writes.
+proof even if skipped or failed; a private row or any marked projection clears
+both pending and proven writes.
 
 `settleToolBundle` in `context/row-policy.ts` checks the row and policy kinds,
 tool name and template hash before decoding the result once. It returns the
@@ -2257,7 +2311,12 @@ result's top-level `content` includes an image. Without an image it emits assist
 `tool_arguments:<tool>` with the projected arguments, then user `tool_result:<tool>`
 with exact `row.content` for unmarked results, including ordered text-only blocks. In `refine-accumulator.ts`,
 `packNextActualRanges` can split either string across folds; `rangeItem` labels
-each range for serialization. Fold boundaries never split canonical pair coverage.
+each range for serialization. Primary keeps all calls then ordered results;
+refine handles each settled member once in request order. Both snap modes,
+refine increments, omission and successor checks use `safeSourcePrefixEnds`
+for whole-turn coverage. No interior cutoff is safe, even after successful
+results. A private row and text also stay together. The complete outstanding
+turn remains visible in history, not repaired or sent by composition.
 
 For marked source the accumulator partitions the direct text or decoded
 guidance into numbered plain and marked parts. Result metadata excludes that
@@ -2297,9 +2356,8 @@ decision. They are not additional refine blocks.
 
 `primaryRecordProjection` in `context/record-projection.ts` tracks one nearest
 write across all keys while walking the uncovered suffix. A later write displaces
-it. Both `provider_private` and its `provider_projection` mate clear pending and
-proven evidence on every route: native Responses replay can contain a write
-absent from the visible projection. Only a matching successful executed write
+it. `provider_private` and every `provider_projection` clear pending and
+proven evidence on every route. Only a matching successful executed write
 can establish the draft mutation. It must still be the prior current observation
 for the key when the changed acceptance appears. With exact argument, identity,
 version, digest and whole-render agreement (including the compact selection
@@ -2480,10 +2538,15 @@ Attempt runner orders cancellation, unconditional body-hash integrity, retained
 capability invariant, credentials, protocol wire derivation, recorder/fetch.
 Integrity error escapes before classification/retry/availability/evidence. Ordered
 tool schemas project frozen Chat nested or Responses/Codex flat layouts. Nonempty
-surface uses auto tool choice/parallel false; no forced terminal phase. Chat/public
+surface uses auto tool choice. `allowsParallelToolCalls` enables parallel calls
+for any ordinary offer, false for exclusive-only surfaces. No tools means no
+tool fields. Exclusive support remains required, not a forced terminal phase. Chat/public
 Responses use JSON; Codex SSE. Chat sends max_tokens, Responses max_output_tokens,
 Codex neither, while admission authority remains exact. Adapters cannot read history
-or choose context. Responses native private replay compares required producer-account
+or choose context. Chat groups each input's calls into one assistant array
+before ordered tool messages. Codex and non-private Responses map each call
+and output once. For private Responses, the mapper emits native output at
+the first marked projection and skips all other marked copies. It compares required producer-account
 hash(provider,account); mismatch omits whole encrypted reasoning objects without
 changing native text, function identities or marked pairing. Independently of
 producer account, `agents/llm-openai-responses-mapper.ts` replays the exact native

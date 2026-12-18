@@ -264,6 +264,16 @@ function auditedWorkspaceMutation<P extends { path: string }>(
   );
 }
 
+function filesystemObservation(name: 'read' | 'grep' | 'glob', args: unknown): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const path = (args as Record<string, unknown>)[name === 'glob' ? 'directory' : 'path'];
+  if (path === undefined) return name === 'grep';
+  if (typeof path !== 'string' || !path || path.trim() !== path) return false;
+  return (
+    !/^[a-z][a-z0-9+.-]*:/iu.test(path) || /^(project|system|tmp|work|cardwork):\/\/\//u.test(path)
+  );
+}
+
 export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderContext, any>[] =
   Object.freeze([
     defineToolBinder({
@@ -293,6 +303,7 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'read',
+      concurrentRead: (args) => filesystemObservation('read', args),
       description: [
         readHelp,
         addressHelp,
@@ -323,6 +334,7 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'glob',
+      concurrentRead: (args) => filesystemObservation('glob', args),
       description: [
         globHelp,
         cardGlobHelp,
@@ -339,6 +351,7 @@ export const workspaceToolBinders: readonly ToolBinder<WorkspaceContentProviderC
     }),
     defineToolBinder({
       name: 'grep',
+      concurrentRead: (args) => filesystemObservation('grep', args),
       description: [
         grepHelp,
         cardGrepHelp,
@@ -369,6 +382,7 @@ export const patchToolBinders: readonly ToolBinder<WorkspaceProviderContext, any
 );
 const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'read',
+  concurrentRead: (args) => filesystemObservation('read', args),
   description: [
     readHelp,
     addressHelp,
@@ -390,6 +404,7 @@ const globalImageBinder = defineToolBinder<typeof viewImageInputSchema, GlobalWo
 });
 const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'glob',
+  concurrentRead: (args) => filesystemObservation('glob', args),
   description: [
     globHelp,
     addressHelp,
@@ -406,6 +421,7 @@ const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, Globa
 });
 const globalGrepBinder = defineToolBinder<typeof grepWorkspaceInputSchema, GlobalWorkspaceContext>({
   name: 'grep',
+  concurrentRead: (args) => filesystemObservation('grep', args),
   description: [
     grepHelp,
     addressHelp,

@@ -8,6 +8,7 @@ import { createInvocationServiceProvider } from '../../../src/application/invoca
 import { LlmRequestError, NO_FRESHNESS_EFFECTS, ProviderTurnFailure, PublicationOutcomeUnknownError, type ApplicationFatalPort } from '../../../src/contracts/index.js';
 import { AgentOperatorReadModelService } from '../../../src/application/read-models/agent-operator-read-model.js';
 import { toolSucceeded } from '../../../src/contracts/tool-result.js';
+import { chatCall, chatChoice, chatTurnHttp } from '../../helpers/chat-turn-http.js';
 import {
   ConversationLLMActor,
   type LlmTerminalHandoff,
@@ -321,13 +322,13 @@ it('sends prepared context and canonical repair/tool results through real admiss
   try {
     await expect(actor.turn(input, undefined, f.handoff, supplier)).resolves.toMatchObject({ type: 'result' });
     const tool = await actor.continueAfterPlainText([{ role: 'user', content: 'CONFIGURED REAL REPAIR' }], undefined, f.handoff);
-    if (tool.type !== 'tool_call') throw new Error('Expected probe call after repair.');
-    const settled = await actor.appendToolResult(tool.toolCallId, executedNoneSettlement(toolSucceeded({ probe: 'KNOWN SETTLED FACT' })));
-    expect(settled).toMatchObject({ outcome: { type: 'result' }, settled: {
+    if (tool.type !== 'tool_turn') throw new Error('Expected probe call after repair.');
+    const settled = await actor.appendToolWave([{slot:tool.slots[0]!,settlement:executedNoneSettlement(toolSucceeded({ probe: 'KNOWN SETTLED FACT' }))}]);
+    expect(settled).toMatchObject({ outcome: { type: 'result' }, settled: [{
       providerResult: { success: true, data: { probe: 'KNOWN SETTLED FACT' } },
       callPolicySha256: input.compiledToolContracts[0]!.resultPolicyTemplateSha256,
-    } });
-    expect(sha256Hex(settled.settled.settledResultBytes)).toBe(settled.settled.resultContentSha256);
+    }] });
+    expect(sha256Hex(settled.settled[0]!.settledResultBytes)).toBe(settled.settled[0]!.resultContentSha256);
     expect(f.admission).toHaveBeenCalledTimes(3);
     for (const [index, call] of f.admission.mock.calls.entries()) {
       const admission = f.admission.mock.results[index]!.value as ReturnType<InvocationService['preparePrimaryRequestAdmission']>;
@@ -483,7 +484,7 @@ describe('content-policy successful pin continuation ownership', () => {
     const first = f.actor.turn(f.input, undefined, f.handoff, supplier);
     await jest.advanceTimersByTimeAsync(1_350_000);
     const outcome = await first;
-    if (outcome.type !== 'tool_call') throw new Error('Expected probe call.');
+    if (outcome.type !== 'tool_turn') throw new Error('Expected probe call.');
     expect(f.pinned).toHaveBeenCalledTimes(1);
     expect(f.requests.slice(1, 9)).toEqual(Array(8).fill(f.requests[1]));
     expect(supplier).toHaveBeenCalledTimes(1);
@@ -494,7 +495,7 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(f.rows().filter(row => row.kind === 'content_policy_retry')).toHaveLength(1);
     expect(f.projection.mock.calls.map(call => call[3].attempt_index)).toEqual(Array.from({ length: 9 }, (_, i) => i));
     const execute = jest.fn(() => executedNoneSettlement(toolSucceeded({ once: true })));
-    const continuation = f.actor.appendToolResult(outcome.toolCallId, execute());
+    const continuation = f.actor.appendToolWave([{slot:outcome.slots[0]!,settlement:execute()}]);
     await jest.advanceTimersByTimeAsync(750_000);
     await expect(continuation).resolves.toMatchObject({ outcome: { type: 'result' } });
     expect(execute).toHaveBeenCalledTimes(1);
@@ -544,7 +545,7 @@ describe('content-policy successful pin continuation ownership', () => {
   it('settles one synthetic tool once and freshly admits the complete original ordinary chain', async () => {
     const f = fixture([() => refusal(), toolResponse, () => chatSuccess('done')]);
     const outcome = await f.actor.turn(f.input, undefined, f.handoff);
-    if (outcome.type !== 'tool_call') throw new Error('Expected probe call.');
+    if (outcome.type !== 'tool_turn') throw new Error('Expected probe call.');
     expect(f.actor.waitingToolInput(outcome)).toMatchObject({
       routePass: f.input.routePass,
     });
@@ -552,8 +553,8 @@ describe('content-policy successful pin continuation ownership', () => {
       expect(args).toEqual({});
       return executedNoneSettlement(toolSucceeded({ probe: 'known synthetic result' }));
     });
-    const settlement = await execute(JSON.parse(f.actor.waitingToolArguments(outcome)));
-    await expect(f.actor.appendToolResult(outcome.toolCallId, settlement)).resolves.toMatchObject({
+    const settlement = await execute(JSON.parse(outcome.slots[0]!.toolCallArguments));
+    await expect(f.actor.appendToolWave([{slot:outcome.slots[0]!,settlement:settlement}])).resolves.toMatchObject({
       outcome: { type: 'result' },
     });
     expect(execute).toHaveBeenCalledTimes(1);
@@ -601,7 +602,7 @@ describe('content-policy successful pin continuation ownership', () => {
     expect(next.providerConversation.messages.length).toBeGreaterThan(
       f.pinned.mock.calls[0]![0].providerConversation.messages.length,
     );
-    await expect(f.actor.appendToolResult(outcome.toolCallId, settlement)).rejects.toThrow(
+    await expect(f.actor.appendToolWave([{slot:outcome.slots[0]!,settlement:settlement}])).rejects.toThrow(
       /not waiting/,
     );
     expect(f.fetch).toHaveBeenCalledTimes(3);
@@ -664,6 +665,69 @@ describe('content-policy successful pin continuation ownership', () => {
     );
   });
 
+  it.each(['pinned', 'hidden', 'mixed', 'contradictory'] as const)('rejects a parsed %s Chat turn before parking', async mode => {
+    const pinned = mode === 'pinned';
+    const finish = mode === 'hidden' ? 'hidden-reason' : mode === 'pinned' ? 'length' : 'tool_calls';
+    const calls = mode === 'contradictory' ? null : [
+      chatCall('first', 'ordinary'),
+      chatCall('second', 'probe', pinned ? '{' : '{}'),
+    ];
+    const http = await chatTurnHttp(...(pinned ? [refusal()] : []), chatChoice(finish, calls));
+    try {
+      const dispatch = globalThis.fetch;
+      const f = fixture([], true, 100_000, testApplicationFatalPort, {
+        baseUrl: http.url, apiKey: 'hidden-reason',
+        dispatch: (url, init) => {
+          expect(new URL(String(url)).origin).toBe(http.url);
+          return dispatch(url, init);
+        },
+      });
+      const outcome = await f.actor.turn(f.input, undefined, f.handoff);
+      expect(outcome).toMatchObject({ type: 'error' });
+      expect(f.handoff).toHaveBeenCalledTimes(1);
+      expect(f.fetch).toHaveBeenCalledTimes(pinned ? 2 : 1);
+      expect(http.requests).toHaveLength(pinned ? 2 : 1);
+      expect(http.requests.at(-1)!.parallel_tool_calls).toBe(false);
+      const rows = f.rows();
+      expect(rows.some(row => ['tool_call', 'tool_result', 'provider_private'].includes(row.kind))).toBe(false);
+      const issue = rows.at(-1)!;
+      expect(issue.kind).toBe('model_issue');
+      expect(issue.content).toContain(mode === 'mixed' ? 'distinct call IDs' : 'finish reason');
+      const exchanges = readProviderExchangeEntries(f.root, f.input.sessionId);
+      expect(exchanges).toHaveLength(http.requests.length);
+      const payload = exchanges.at(-1)!.data.payload;
+      expect(payload).toMatchObject({
+        status: 'ok', finish_reason: mode === 'hidden' ? null : finish,
+        terminal_tool_fired: calls ? 'probe' : null,
+        token_usage: { total_tokens: 110 }, assistant_output_ids: [issue.id],
+      });
+      expect(payload).not.toHaveProperty('terminal_conversation_output_id');
+      expect(JSON.stringify([payload, issue])).not.toContain('hidden-reason');
+    } finally {
+      await http.close();
+    }
+  });
+
+  it('returns from a pinned tool group to one ordinary continuation only after both publications', async () => {
+    const ids = ['one', 'two'];
+    const f = fixture([() => refusal(), () => Response.json(chatChoice('tool_calls',
+      ids.map(id => chatCall(id, 'probe')))), () => chatSuccess('done')]);
+    const turn = await f.actor.turn(f.input, undefined, f.handoff);
+    if (turn.type !== 'tool_turn') throw new Error('Expected tool group.');
+    const wave = turn.slots.map(slot => ({
+      slot, settlement: executedNoneSettlement(toolSucceeded({ known: true })),
+    }));
+    await f.actor.publishToolWave([wave[0]!]);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+    await expect(f.actor.appendToolWave([wave[1]!])).resolves.toMatchObject({ outcome: { type: 'result' } });
+    expectFreshOrdinary(f);
+    for (const body of f.requests) expect(body).toMatchObject({ parallel_tool_calls: true });
+    expect(f.requests[2]!.messages.filter(m => m.tool_calls)).toMatchObject([{ tool_calls: ids.map(id => ({ id })) }]);
+    expect(f.requests[2]!.messages.filter(m => m.role === 'tool').map(m => m.tool_call_id)).toEqual(ids);
+    expect(readProviderExchangeEntries(f.root, f.input.sessionId)[1]!.data.payload)
+      .toMatchObject({ assistant_output_ids: ids.map(id => `${f.input.inputId}:tool-call:${id}`) });
+  });
+
   it('accepts pinned plaintext without creating another turn', async () => {
     const f = fixture([() => refusal(), () => chatSuccess('accepted')]);
     await f.actor.turn(f.input, undefined, f.handoff);
@@ -676,16 +740,16 @@ describe('content-policy successful pin continuation ownership', () => {
   it('settles a pinned terminal tool exactly once without continuation', async () => {
     const f = fixture([() => refusal(), toolResponse], true);
     const outcome = await f.actor.turn(f.input, undefined, f.handoff);
-    if (outcome.type !== 'tool_call') throw new Error('Expected terminal probe.');
+    if (outcome.type !== 'tool_turn') throw new Error('Expected terminal probe.');
     f.actor.claimResultAndCloseContinuation(
       outcome,
       new Error('accepted terminal result'),
       () => undefined,
     );
     const settlement = executedNoneSettlement(toolSucceeded({ accepted: true }));
-    await f.actor.settleToolResultWithoutContinuation(outcome.toolCallId, settlement);
+    await f.actor.publishToolWave([{slot:outcome.slots[0]!,settlement:settlement}]);
     await expect(
-      f.actor.settleToolResultWithoutContinuation(outcome.toolCallId, settlement),
+      f.actor.publishToolWave([{slot:outcome.slots[0]!,settlement:settlement}]),
     ).rejects.toThrow(/not waiting/);
     expect(f.rows().filter((row) => row.kind === 'tool_result')).toHaveLength(1);
     expect(f.fetch).toHaveBeenCalledTimes(2);
@@ -711,16 +775,12 @@ describe('content-policy successful pin continuation ownership', () => {
     f.actor.requestGracefulCancellation(new Error('controlled pinned interruption'));
     release(toolResponse());
     const outcome = await pending;
-    if (outcome.type !== 'tool_call') throw new Error('Expected retained cancelled probe.');
+    if (outcome.type !== 'tool_turn') throw new Error('Expected retained cancelled probe.');
     await expect(
-      f.actor.appendToolResult(
-        outcome.toolCallId,
-        executedNoneSettlement(toolSucceeded({ forbidden: true })),
+      f.actor.appendToolWave([{slot:outcome.slots[0]!,settlement:executedNoneSettlement(toolSucceeded({ forbidden: true }))}],
       ),
     ).rejects.toThrow(/admission is closed/);
-    await f.actor.settleToolResultWithoutContinuation(
-      outcome.toolCallId,
-      syntheticToolSettlement('rejected_before_execution', 'cancelled before execution'),
+    await f.actor.publishToolWave([{slot:outcome.slots[0]!,settlement:syntheticToolSettlement('rejected_before_execution', 'cancelled before execution')}],
     );
     expect(f.rows().filter((row) => row.kind === 'tool_call')).toHaveLength(1);
     expect(f.rows().filter((row) => row.kind === 'tool_result')).toHaveLength(1);
@@ -950,13 +1010,12 @@ describe('content-policy successful pin continuation ownership', () => {
         status: 'error', response_status: 200, terminal_tool_fired: null,
       });
     } else {
-      if (outcome.type !== 'tool_call') throw new Error('Expected a harmless admitted call.');
-      expect(outcome).toMatchObject({ toolCallId: call.id, toolName: 'probe', args: { value: 'native-beta' } });
+      if (outcome.type !== 'tool_turn') throw new Error('Expected a harmless admitted call.');
+      expect(outcome.slots[0]).toMatchObject({ toolCallId: call.id, toolName: 'probe', toolCallArguments: call.function.arguments });
       const row = f.rows().find((row) => row.kind === 'tool_call')!;
       expect(JSON.parse(row.content).tool_calls).toEqual([call]);
       f.actor.claimResultAndCloseContinuation(outcome, new Error('accepted terminal probe'), () => undefined);
-      await f.actor.settleToolResultWithoutContinuation(
-        outcome.toolCallId, executedNoneSettlement(toolSucceeded({ accepted: true })),
+      await f.actor.publishToolWave([{slot:outcome.slots[0]!,settlement:executedNoneSettlement(toolSucceeded({ accepted: true }))}],
       );
       expect(f.rows().filter((row) => row.kind === 'tool_result')).toHaveLength(1);
     }

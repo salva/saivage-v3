@@ -41,9 +41,13 @@ export function parseToolCallMessageForModel(row: unknown): PersistedToolCallFor
   }
   const call = toolCalls[0];
   if (
+    row.role !== 'assistant' ||
+    Object.keys(row).length !== 2 ||
     !isObject(call) ||
+    Object.keys(call).length !== 3 ||
     call.type !== 'function' ||
     typeof call.id !== 'string' ||
+    !call.id ||
     !isObject(call.function)
   ) {
     throw new PersistedRowCorruptError(
@@ -52,7 +56,12 @@ export function parseToolCallMessageForModel(row: unknown): PersistedToolCallFor
     );
   }
   const fn = call.function as { name?: unknown; arguments?: unknown };
-  if (typeof fn.name !== 'string' || typeof fn.arguments !== 'string') {
+  if (
+    Object.keys(fn).length !== 2 ||
+    typeof fn.name !== 'string' ||
+    !fn.name ||
+    typeof fn.arguments !== 'string'
+  ) {
     throw new PersistedRowCorruptError(
       'malformed_tool_call',
       'persisted tool-call function must have string name and string arguments',

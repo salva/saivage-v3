@@ -205,10 +205,10 @@ test.each(['record', 'notification', 'descendant', 'interruption', 'dirty-review
       if (f.store.read('project')!.git!.candidate) terminalClosed = true;
       return result;
     });
-    const settle = ConversationLLMActor.prototype.settleToolResultWithoutContinuation;
-    jest.spyOn(ConversationLLMActor.prototype, 'settleToolResultWithoutContinuation').mockImplementation(async function (this: ConversationLLMActor, ...args) {
+    const settle = ConversationLLMActor.prototype.publishToolWave;
+    jest.spyOn(ConversationLLMActor.prototype, 'publishToolWave').mockImplementation(async function (this: ConversationLLMActor, ...args) {
       const result = await settle.apply(this, args);
-      if (mode === 'dirty-emitted' && args[0] === 'assess-completion-2' && terminalClosed && !injected) {
+      if (mode === 'dirty-emitted' && args[0][0]!.slot.toolCallId === 'assess-completion-2' && terminalClosed && !injected) {
         injected = true; writeFileSync(join(f.root, 'later.txt'), 'after accepted emission\n');
       }
       return result;

@@ -1278,13 +1278,13 @@ describe('specialized production card-type flows', () => {
     });
     appendLlmTurnToolCallBatch({ projectRoot: run.root }, {
       inputId: oldInputId, sessionId, agentName: 'planner',
-    } as never, {
+    } as never, [{ toolCall: {
       id: 'historical-write', type: 'function',
       function: { name: 'write', arguments: '{"path":"uncertain-target.txt","content":"unknown prior effect"}' },
-    }, {
+    }, resultPolicy: {
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       resultPolicyTemplateBytes: policyBytes, resultPolicyTemplateSha256: sha256Hex(policyBytes),
-    });
+    } }]);
     run.cards.enqueueNotification(childId, {
       id: '11111111-1111-4111-8111-111111111111', content: notice, created_at: '2026-11-18T00:00:00.000Z',
     });
@@ -1417,12 +1417,12 @@ describe('specialized production card-type flows', () => {
         event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' },
         agent_name: agent, card_id: card, input_id: inputId,
       });
-      appendLlmTurnToolCallBatch({ projectRoot: run.root }, { inputId, sessionId, agentName: agent } as never, {
+      appendLlmTurnToolCallBatch({ projectRoot: run.root }, { inputId, sessionId, agentName: agent } as never, [{ toolCall: {
         id: `prior-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) },
-      }, {
+      }, resultPolicy: {
         resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
         resultPolicyTemplateBytes: policyBytes, resultPolicyTemplateSha256: sha256Hex(policyBytes),
-      });
+      } }]);
     }
     try {
       expect((await run.supervisor.startProject()).started).toBe(true);

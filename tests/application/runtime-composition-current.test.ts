@@ -806,17 +806,18 @@ describe('current runtime composition', () => {
     const firstResponse = new Promise<Response>((resolve) => {
       resolveFirst = resolve;
     });
-    jest
+    const fetch = jest
       .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected Analyst provider request'))
       .mockImplementationOnce(() => {
         firstRequested();
         return firstResponse;
       })
       .mockResolvedValueOnce(
-        toolCalls(
-          { id: 'unsupported-a', name: 'list_cards' },
-          { id: 'unsupported-b', name: 'list_cards' },
-        ),
+        Response.json({
+          choices: [{ message: { role: 'assistant', content: 'Cards listed.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
       );
 
     const turn = app.analystRuntime.submit({ userContent: 'List project cards.' });
@@ -825,6 +826,7 @@ describe('current runtime composition', () => {
     resolveFirst(toolCalls({ id: 'list-project', name: 'list_cards' }));
     await turn;
 
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(app.captureExecutingLlmSnapshots().size).toBe(0);
     expect(new Set(observations.map(({ target }) => target.scope))).toEqual(
       new Set(['global-session']),

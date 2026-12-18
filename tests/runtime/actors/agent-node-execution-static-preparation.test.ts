@@ -388,19 +388,18 @@ function seedUnmatched(
   appendLlmTurnToolCallBatch(
     { projectRoot: test.projectRoot },
     { inputId, sessionId: test.sessionId, agentName: 'planner' } as never,
-    {
+    [{ toolCall: {
       id: 'old-read',
       type: 'function',
       function: { name: 'read', arguments: '{"path":"work:///"}' },
-    },
-    READ_POLICY,
+    }, resultPolicy: READ_POLICY }],
   );
 }
 function appendRawRows(test: ReturnType<typeof harness>, rows: readonly unknown[]): void {
   const segment = readCurrentConversationSegment(test.projectRoot, test.sessionId)!;
   appendFileSync(
     cardConversationVersionFile(test.projectRoot, 'project', 'planner', segment.entry.filename),
-    `${JSON.stringify({ version: 15, type: 'conversation-segment', rows })}\n`,
+    `${JSON.stringify({ version: 16, type: 'conversation-segment', rows })}\n`,
   );
 }
 
@@ -760,7 +759,7 @@ describe('AgentNodeExecution static preparation', () => {
   it.each([
     'complete malformed data',
     'nonfinal unmatched call',
-    'multiple unmatched calls',
+    'second outstanding turn',
   ] as const)('strictly rejects %s before activation or provider invocation', async (fixture) => {
     const test = harness({ kind: 'capacity', systemPrompt: 'system' });
     seedUnmatched(test);
@@ -774,7 +773,7 @@ describe('AgentNodeExecution static preparation', () => {
     if (fixture === 'complete malformed data') {
       appendFileSync(
         segmentPath,
-        '{"version":15,"type":"conversation-segment","rows":[{"broken":true}]}\n',
+        '{"version":16,"type":"conversation-segment","rows":[{"broken":true}]}\n',
       );
     } else if (fixture === 'nonfinal unmatched call') {
       const marker = readConversation(test.projectRoot, test.sessionId).physicalRows[0]!;
@@ -813,14 +812,14 @@ describe('AgentNodeExecution static preparation', () => {
       };
       const existing = readConversation(test.projectRoot, test.sessionId).physicalRows;
       expect(() => validateConversation(test.sessionId, [...existing, secondCall])).toThrow(
-        'Conversation contains more than one unmatched tool call.',
+        'Conversation contains a late, out-of-order or inconsistent tool declaration.',
       );
       appendRawRows(test, [secondCall]);
     }
     const corruptBytes = readFileSync(segmentPath);
     await expect(test.run()).rejects.toThrow(
-      fixture === 'multiple unmatched calls'
-        ? /more than one unmatched tool call/u
+      fixture === 'second outstanding turn'
+        ? /late, out-of-order or inconsistent tool declaration/u
         : /malformed|invalid|unmatched/u,
     );
     expect(test.llm.turn).not.toHaveBeenCalled();

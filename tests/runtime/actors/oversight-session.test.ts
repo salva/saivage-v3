@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
+import { chatCall, chatChoice, chatTurnHttp } from '../../helpers/chat-turn-http.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -317,6 +318,43 @@ describe('OversightSession owned check settlement', () => {
     },
   );
 
+  it.each(['content_filter', 'length', 'stop', 'other'])('fails one parsed %s check before executor entry', async finish => {
+    const root = projectRoot();
+    const executor = jest.fn(async () => executedToolOutcome('none', toolSucceeded({ known: true })));
+    const definition = defineTool({
+      name: 'probe', description: 'probe', resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: z.object({}).strict(), executor,
+    });
+    const surface: InvocationSurface = {
+      agentName: 'oversight', tools: new Map([[definition.name, definition]]),
+      providers: [{ providerName: 'probe', tools: [definition] }],
+    };
+    const http = await chatTurnHttp(chatChoice(finish, [
+      chatCall('one', 'probe'), chatCall('two', 'probe', finish === 'length' ? '{' : '{}'),
+    ]));
+    try {
+      const service = new InvocationService({
+        projectRoot: root,
+        registry: invocationProviderRegistry([{ provider: 'test', account: null, model: 'test-model' }], {}, {}, { test: http.url }),
+        candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS,
+      });
+      const check = session(root, createInvocationServiceProvider(service, root), () => {}, surface);
+      await expect(check.run()).resolves.toBe('failed');
+      expect(executor).not.toHaveBeenCalled();
+      expect(http.requests).toHaveLength(1);
+      expect(http.requests[0]!.parallel_tool_calls).toBe(true);
+      const rows = readConversation(root, 'agent:oversight:global').physicalRows;
+      expect(rows.some(r => ['tool_call', 'tool_result', 'provider_private'].includes(r.kind))).toBe(false);
+      expect(rows.at(-1)!.kind).toBe('model_issue');
+      expect(readProviderExchangeEntries(root, 'agent:oversight:global')).toMatchObject([
+        { data: { payload: { status: 'ok', token_usage: { total_tokens: 110 }, finish_reason: finish,
+          terminal_tool_fired: null, assistant_output_ids: [rows.at(-1)!.id] } } },
+      ]);
+    } finally {
+      await http.close();
+    }
+  });
+
   it('matches a real-service late successful tool call through existing cancellation settlement without execution or continuation', async () => {
     const root = projectRoot();
     const executor = jest.fn(async () =>
@@ -402,7 +440,7 @@ describe('OversightSession owned check settlement', () => {
     expect(rows.filter((row) => row.kind === 'tool_result')).toHaveLength(1);
     expect(rows.find((row) => row.kind === 'tool_result')).toMatchObject({
       tool_call_id: 'call-real',
-      content: expect.stringContaining('cancelled before tool execution'),
+      content: expect.stringContaining('operation was cancelled before it started'),
     });
     expect(rows.some((row) => row.kind === 'model_issue')).toBe(false);
     expect(executor).not.toHaveBeenCalled();

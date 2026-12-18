@@ -1,5 +1,6 @@
 import { agentExecution } from '../../helpers/workflow-execution.js';
 import { plannerStatusWriter } from '../../helpers/status-write.js';
+import { toolResultRowPolicy } from '../../helpers/row-policy-fixtures.js';
 import { resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
@@ -185,13 +186,13 @@ async function readIntoConversation(
         },
       ],
     }),
-    context_policy: { kind: 'tool_call', template, template_bytes: bytes, template_sha256: hash },
+    context_policy: { kind: 'tool_call', batch_size: 1, template, template_bytes: bytes, template_sha256: hash },
     round_id: `r-assistant-${'1'.repeat(32)}`,
     message_index: 1,
     block_index: 0,
     timestamp: new Date().toISOString(),
   });
-  const result = buildSettledToolResult({
+  const result = buildSettledToolResult({ block_index: 0,
     session_id: SESSION,
     source_input_id: id,
     tool_call_id: callId,
@@ -311,6 +312,33 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(projected.some(item => item.content === old.content)).toBe(protectedOld);
     expect(projected.some(item => item.content === fresh.content)).toBe(false);
     expect(readHistoricalConversationSegment(f.root, SESSION, 2).rows).toContainEqual(old);
+  });
+
+  it.each(['execution_failed', 'rejected_before_execution'] as const)('does not borrow earlier write proof when the last write is %s', async settlementOrigin => {
+    const f = fixture([input('status.md', 'effective')]);
+    f.store.openRecord('project', 'status.md');
+    const inputId = randomUUID();
+    const body = 'accepted status '.repeat(200);
+    await plannerStatusWriter(f.root, f.store).write({ inputId, sessionId: SESSION }, body);
+    f.store.closeRecord('project', 'status.md', 'planner');
+    const accepted = f.prepare();
+    const [call, result] = readConversation(f.root, SESSION).sourceRows;
+    const policy = call!.context_policy;
+    if (policy.kind !== 'tool_call') throw new Error('Expected write.');
+    const first = { ...call!, context_policy: { ...policy, batch_size: 2 } };
+    const content = JSON.stringify({ success: false, error: 'Not completed' });
+    for (const tool of ['read', 'write']) {
+      const second = { ...first, block_index: 1, tool, tool_call_id: 'later', id: `${inputId}:tool-call:later`,
+        content: JSON.stringify({ role: 'assistant', tool_calls: [{ id: 'later', type: 'function', function: { name: tool, arguments: '{}' } }] }) };
+      const failed = { ...result!, block_index: 1, tool, tool_call_id: 'later', id: `${inputId}:tool-result:later`,
+        record_observations: undefined, content,
+        context_policy: toolResultRowPolicy({ content, callPolicySha256: policy.template_sha256, settlementOrigin }) };
+      const projection = composeContextProjection({
+        sourceSessionId: SESSION, dynamicBlocks: accepted.recordBlocks, effectiveHistory: null,
+        uncoveredRows: [first, second, result!, failed, ...accepted.rows], recordProjections: accepted.recordProjections,
+      });
+      expect(projection.messages.some(row => row.content.includes('nearest `write`'))).toBe(tool === 'read');
+    }
   });
 
   it('uses the selected compiled host on re-entry without changing the ordinary occurrence', async () => {
@@ -926,7 +954,7 @@ describe('closed record-context compiler and same-read supplier', () => {
       .trimEnd()
       .split('\n');
     const envelope = JSON.parse(physical.at(-1)!);
-    expect(envelope).toMatchObject({ version: 15, type: 'conversation-segment' });
+    expect(envelope).toMatchObject({ version: 16, type: 'conversation-segment' });
     expect(envelope.rows[0].kind).toBe('ordinary_segment_genesis');
     expect(envelope.rows.slice(1)).toEqual(prepared.rows);
     expect(f.prepare().rows).toEqual([]);

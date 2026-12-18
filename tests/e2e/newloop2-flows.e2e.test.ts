@@ -1489,16 +1489,15 @@ describe('newloop2 real owner semantic flows', () => {
     appendLlmTurnToolCallBatch(
       { projectRoot: f.root },
       { inputId, sessionId, agentName: 'planner' } as never,
-      {
+      [{ toolCall: {
         id: 'interrupted-read',
         type: 'function',
         function: { name: 'read', arguments: '{"path":"work:///"}' },
-      },
-      {
+      }, resultPolicy: {
         resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
         resultPolicyTemplateBytes: bytes,
         resultPolicyTemplateSha256: sha256Hex(bytes),
-      },
+      } }],
     );
     f.script([
       ...decision(

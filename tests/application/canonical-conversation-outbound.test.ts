@@ -21,7 +21,7 @@ import { OUTBOUND_URL, OUTBOUND_REDACTED_URL, OUTBOUND_RAW_MARKER } from '../hel
 import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_PATH } from '../helpers/workspace-argument-egress-fixture.js';
 import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
 import { compileInvocationToolContract } from '../../src/runtime/actors/context/context-blocks.js';
-import { appendLlmTurnToolCallBatch, appendToolResult } from '../../src/runtime/actors/llm-delivery-log.js';
+import { appendLlmTurnToolCallBatch, appendToolResults } from '../../src/runtime/actors/llm-delivery-log.js';
 import { invokeToolForLlm, llmToolDefinition } from '../../src/tools/invocation.js';
 import { appendConversationBatch, readConversation } from '../../src/persistence/session-api.js';
 import { canonicalJson } from '../../src/schemas/index.js';
@@ -146,7 +146,7 @@ describe('canonical conversation outbound row projection', () => {
       initProjectTree(projectRoot);
       await withWebsearchDestinations(projectRoot, async (surface) => {
         const { invokeToolForLlm, llmToolDefinition } = await import('../../src/tools/invocation.js');
-        const { appendLlmTurnToolCallBatch, appendToolResult } = await import('../../src/runtime/actors/llm-delivery-log.js');
+        const { appendLlmTurnToolCallBatch, appendToolResults } = await import('../../src/runtime/actors/llm-delivery-log.js');
         const sessionId = 'agent:analyst:global' as const;
         const toolName = 'websearch';
         const inputId = randomUUID();
@@ -157,15 +157,15 @@ describe('canonical conversation outbound row projection', () => {
           sessionId, inputId, 'Find the example links.', { kind: 'not_applicable', reason: 'non_model_ingress' },
         ));
         const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
-        appendLlmTurnToolCallBatch({ projectRoot }, input, {
+        appendLlmTurnToolCallBatch({ projectRoot }, input, [{ toolCall: {
           id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(websearchDestinationArgs) },
-        }, resultPolicy);
+        }, resultPolicy: resultPolicy }]);
         const settlement = await invokeToolForLlm(surface, toolName, websearchDestinationArgs,
           testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
-        const facts = appendToolResult({ projectRoot }, {
+        const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
           session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
           tool_name: toolName, resultPolicy, settlement,
-        });
+        }])[0]!;
         expect(facts.settlementOrigin).toBe('executed');
         expect(facts.providerResult).toEqual(websearchDestinationResult);
         const conversation = readConversation(projectRoot, sessionId);
@@ -219,13 +219,13 @@ describe('canonical conversation outbound row projection', () => {
         sessionId, inputId, 'Discover the catalog.', { kind: 'not_applicable', reason: 'non_model_ingress' },
       ));
       appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1],
-        { id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(args) } }, resultPolicy);
+        [{ toolCall: { id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(args) } }, resultPolicy: resultPolicy }]);
       const settlement = await invokeToolForLlm(surface, toolName, args,
         testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
-      const facts = appendToolResult({ projectRoot }, {
+      const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
         session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
         tool_name: toolName, resultPolicy, settlement,
-      });
+      }])[0]!;
       const expected = `{"data":{"bindingId":"${bindingId}","catalogId":"${catalogId}","serverName":"one","tools":[{"description":"probe description","inputSchema":{"properties":{"__proto__":true,"password":true},"type":"object"},"name":"probe"}]},"success":true}`;
       const check = (value: unknown) => {
         expect(value).toStrictEqual(JSON.parse(expected));
@@ -273,15 +273,15 @@ describe('canonical conversation outbound row projection', () => {
         ));
         const toolCallId = `webfetch-${i}`;
         const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
-        appendLlmTurnToolCallBatch({ projectRoot }, input, {
+        appendLlmTurnToolCallBatch({ projectRoot }, input, [{ toolCall: {
           id: toolCallId, type: 'function', function: { name: toolName, arguments: JSON.stringify(fixture.arguments) },
-        }, resultPolicy);
+        }, resultPolicy: resultPolicy }]);
         const settlement = await invokeToolForLlm(surface, toolName, fixture.arguments,
           testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName }));
-        const facts = appendToolResult({ projectRoot }, {
+        const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
           session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
           tool_name: toolName, resultPolicy, settlement,
-        });
+        }])[0]!;
         expect(facts.settlementOrigin).toBe('rejected_before_execution');
         expect(facts.providerResult.success).toBe(false);
       }
@@ -289,11 +289,11 @@ describe('canonical conversation outbound row projection', () => {
       appendConversationBatch({ projectRoot }, buildGlobalAgentIngressRows(
         sessionId, inputId, 'Try the example fetch.', { kind: 'not_applicable', reason: 'non_model_ingress' },
       ));
-      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1], {
+      appendLlmTurnToolCallBatch({ projectRoot }, { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1], [{ toolCall: {
         id: 'unmatched-fetch', type: 'function', function: { name: toolName, arguments: '{"url":"inert-unmatched-input"' },
-      }, resultPolicy);
+      }, resultPolicy: resultPolicy }]);
       const conversation = readConversation(projectRoot, sessionId);
-      expect(conversation.unmatchedCall).not.toBeNull();
+      expect(conversation.outstandingCalls).toHaveLength(1);
       const calls = foldHistoricalConversationRows(conversation.physicalRows).filter(row => row.kind === 'tool_call');
       expect(calls.map(row => JSON.parse(row.content).tool_calls[0].function.arguments)).toEqual([
         ...cases.map(fixture => JSON.stringify(fixture.expected)), '[Invalid Webfetch input suppressed]',
@@ -334,14 +334,13 @@ describe('canonical conversation outbound row projection', () => {
         ));
         const input = { sessionId, inputId } as Parameters<typeof appendLlmTurnToolCallBatch>[1];
         appendLlmTurnToolCallBatch({ projectRoot }, input,
-          { id: toolCallId, type: 'function', function: { name: 'skill', arguments: JSON.stringify(args) } },
-          resultPolicy);
+          [{ toolCall: { id: toolCallId, type: 'function', function: { name: 'skill', arguments: JSON.stringify(args) } }, resultPolicy: resultPolicy }]);
         const settlement = await invokeToolForLlm(surface, 'skill', args,
           testLlmToolInvocationContext({ sessionId, sourceInputId: inputId, toolCallId, toolName: 'skill' }));
-        const facts = appendToolResult({ projectRoot }, {
+        const facts = appendToolResults({ projectRoot }, [{ block_index: 0,
           session_id: sessionId, source_input_id: inputId, tool_call_id: toolCallId,
           tool_name: 'skill', resultPolicy, settlement,
-        });
+        }])[0]!;
         expect(facts.settledResultBytes).toBe(canonicalJson(facts.providerResult));
         providerResults.push(facts.providerResult);
       }

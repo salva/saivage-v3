@@ -37,7 +37,7 @@ import {
 import { providerConversationProjection } from '../../src/runtime/actors/conversation-session.js';
 import {
   appendLlmTurnToolCallBatch,
-  appendToolResult,
+  appendToolResults,
   selectInvocationResultPolicy,
 } from '../../src/runtime/actors/llm-delivery-log.js';
 import { syntheticToolSettlement } from '../../src/tools/tool-api.js';
@@ -273,6 +273,7 @@ describe('failed diagnostics through real invocation owners', () => {
       },
       { type: 'reasoning', id: 'hidden-reasoning-id', encrypted_content: 'hidden-ciphertext' },
       { type: 'item_reference', id: 'hidden-reference-id' },
+      { type: 'function_call', call_id: 'first', name: 'lookup', arguments: '{}' },
       {
         type: 'function_call',
         id: 'hidden-call-id',
@@ -333,32 +334,33 @@ describe('failed diagnostics through real invocation owners', () => {
       producer_account_id: responsesProducerAccountId(f.candidate),
       output,
     });
-    const call = completion.result.tool_calls[0]!;
-    const policy = selectInvocationResultPolicy(request, call.function.name);
+    const members = completion.result.tool_calls.map(toolCall => ({
+      toolCall, resultPolicy: selectInvocationResultPolicy(request, toolCall.function.name),
+    }));
     appendLlmTurnToolCallBatch(
       { projectRoot: f.root },
       request,
-      call,
-      policy,
+      members,
       completion.provider_private_context,
     );
-    appendToolResult(
+    appendToolResults(
       { projectRoot: f.root },
-      {
+      members.map(({ toolCall: call, resultPolicy }, block_index) => ({
+        block_index,
         session_id: session,
         source_input_id: inputId,
         tool_call_id: call.id,
         tool_name: call.function.name,
-        resultPolicy: policy,
+        resultPolicy,
         settlement: syntheticToolSettlement('execution_failed', 'ordinary settled result'),
-      },
+      })),
     );
     const durableBefore = readCurrentConversationSegment(f.root, session)!.rows;
     expect(
       JSON.parse(durableBefore.find((row) => row.kind === 'provider_private')!.content).output,
     ).toEqual(output);
-    expect(durableBefore.filter((row) => row.kind === 'tool_call')).toHaveLength(1);
-    expect(durableBefore.filter((row) => row.kind === 'tool_result')).toHaveLength(1);
+    expect(durableBefore.filter((row) => row.kind === 'tool_call')).toHaveLength(2);
+    expect(durableBefore.filter((row) => row.kind === 'tool_result')).toHaveLength(2);
     const projection = providerConversationProjection(readConversation(f.root, session), []);
     const nextId = randomUUID();
     const next = f.service.preflightPinnedContentPolicyRequest({
@@ -379,10 +381,10 @@ describe('failed diagnostics through real invocation owners', () => {
     expect(submitted).not.toContain(sentinel);
     expect(
       raw.input.filter((item: { type: string }) => item.type === 'function_call'),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       raw.input.filter((item: { type: string }) => item.type === 'function_call_output'),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(readCurrentConversationSegment(f.root, session)!.rows).toEqual(durableBefore);
     expect(f.dumps()).toHaveLength(1);
     const [dump] = f.dumps();
@@ -403,15 +405,15 @@ describe('failed diagnostics through real invocation owners', () => {
         private_replay: 7,
         images: 1,
         structured_private: 0,
-        tool_arguments_reencoded: 1,
+        tool_arguments_reencoded: 2,
         unprojectable_tool_arguments: 0,
-        tool_results_reencoded: 1,
+        tool_results_reencoded: 2,
         text_redactions: 0,
         data_urls: 0,
       },
     });
     const stored = JSON.parse(dump.stored_body);
-    expect(stored.input).toHaveLength(7);
+    expect(stored.input).toHaveLength(9);
     expect(stored.input[0]).toEqual(raw.input[0]);
     expect(stored.input[1]).toEqual({
       type: 'message',
@@ -428,17 +430,19 @@ describe('failed diagnostics through real invocation owners', () => {
       ],
     });
     expect(stored.input.slice(2, 5)).toEqual(Array(3).fill('[OMITTED_PRIVATE_REPLAY]'));
-    expect(stored.input[5]).toMatchObject({
+    expect(stored.input[5]).toMatchObject({ type: 'function_call', call_id: 'first' });
+    expect(stored.input[6]).toMatchObject({
       type: 'function_call',
       status: 'completed',
       name: tool,
       call_id: 'call-native',
     });
-    expect(JSON.parse(stored.input[5].arguments)).toEqual(JSON.parse(replayArgs));
-    expect(stored.input[6]).toMatchObject({
+    expect(JSON.parse(stored.input[6].arguments)).toEqual(JSON.parse(replayArgs));
+    expect(stored.input[7]).toMatchObject({ type: 'function_call_output', call_id: 'first' });
+    expect(stored.input[8]).toMatchObject({
       type: 'function_call_output',
       call_id: 'call-native',
-      output: raw.input[6].output,
+      output: raw.input[8].output,
     });
     expect(dump.stored_body).not.toContain('hidden-');
     expect(dump.stored_body).not.toContain('annotations');
@@ -744,7 +748,7 @@ describe('failed diagnostics through real invocation owners', () => {
               transport: 'openai-responses',
               producer_account_id: responsesProducerAccountId(selected),
               source_input_id: inputId,
-              projection_message_id: `${inputId}:tool-call:call-fixture`,
+              projection_message_ids: [`${inputId}:tool-call:call-fixture`],
               provider: selected.provider,
               model: selected.model,
               output: [
@@ -981,13 +985,16 @@ describe('failed diagnostics through real invocation owners', () => {
     },
   );
 
-  it('captures explicit Chat finish refusal once while returning the unchanged successful completion', async () => {
+  it.each([false, true])('captures explicit Chat finish refusal once while returning the unchanged successful completion (batch %s)', async batch => {
     const f = fixture('openai-chat-completions');
+    const tool_calls = batch ? ['a', 'b'].map(id => ({
+      id, type: 'function', function: { name: 'read', arguments: '{}' },
+    })) : undefined;
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({
           choices: [
-            { message: { content: 'unchanged refusal text' }, finish_reason: 'content_filter' },
+            { message: { content: 'unchanged refusal text', tool_calls }, finish_reason: 'content_filter' },
           ],
         }),
         { status: 200 },
@@ -1009,7 +1016,8 @@ describe('failed diagnostics through real invocation owners', () => {
     await expect(
       f.service.executePinnedContentPolicyRequest(preflight, { attemptIndex: 0 }, jest.fn()),
     ).resolves.toMatchObject({
-      result: { kind: 'message', content: 'unchanged refusal text' },
+      result: batch ? { kind: 'tool_calls', tool_calls } : { kind: 'message', content: 'unchanged refusal text' },
+      chatFinishControl: 'policy_stop',
       provider_exchanges: [{ status: 'ok', finish_reason: 'content_filter' }],
     });
     expect(f.dumps()).toMatchObject([

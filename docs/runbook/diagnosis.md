@@ -545,6 +545,30 @@ native code does not mean Saivage's request timer expired. Neither a rejected
 read nor a `protocol` failure assigns responsibility. An independent abort is
 not a request-owned timeout or owner cancellation.
 
+Codex needs `response.completed`. If the response includes tool calls, the
+whole set must be complete and unambiguous. Conflicting identities, mixed
+ordering, invalid argument types or an
+unfinished later call can invalidate the whole response. A finalized first
+call alone doesn't authorize execution. A parsed group can still fail local
+admission, for example if it combines a terminal with another call.
+
+### Why does an `ok` exchange link a `model_issue`?
+
+`ok` describes the parsed attempt, not dispatch. Check `assistant_output_ids`:
+for a refused turn only the issue is linked, not any calls. On primary Chat
+requests, even a single call with valid arguments is refused under `length`,
+`content_filter`, `stop` or an unknown explicit finish reason. `tool_calls`
+without calls also conflicts. A hidden display value isn't evidence the reason
+was absent. No tool from that response runs; the Analyst can add a separate
+notice. Earlier effects are not undone.
+
+With calls and `tool_calls` or missing/null finish metadata, malformed JSON
+inside an argument **string** can instead produce a recorded rejection after
+earlier calls ran. Check each result before considering further action.
+An eligible `content_filter` finish can trigger private diagnostic capture
+even on `ok`; a parsed `length` refusal alone cannot. Internal summaries
+have separate correction rules.
+
 ### Match the observation to the caller
 
 Correlate request_id/input_id, source_session/card and invocation_session. Source is

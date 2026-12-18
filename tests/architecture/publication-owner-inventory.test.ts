@@ -85,7 +85,7 @@ function orderedPositions(positions: number[]): void {
 function assertGlobalStartup(text: string): void {
   const ast = startupAst(text);
   imported(ast, 'globalAgentSessionId', '../../schemas/index.js');
-  imported(ast, 'settleFinalUnmatchedCall', '../../runtime/runtime-api.js');
+  imported(ast, 'settleOutstandingToolSuffix', '../../runtime/runtime-api.js');
   imported(ast, 'isConversationCatalogEstablished', '../../persistence/index.js');
   imported(ast, 'throwIfPublicationOutcomeUnknown', '../../contracts/index.js');
   const body = statements(ast, 'createServerServices');
@@ -108,7 +108,7 @@ function assertGlobalStartup(text: string): void {
   expect(boundary.finallyBlock).toBeUndefined();
   expect(boundary.tryBlock.statements).toHaveLength(1);
   const ownerCall = directCall(boundary.tryBlock.statements[0]!);
-  expect(ownerCall && syntax(ownerCall)).toBe('settleFinalUnmatchedCall({ projectRoot }, sessionId)');
+  expect(ownerCall && syntax(ownerCall)).toBe('settleOutstandingToolSuffix({ projectRoot }, sessionId)');
   expect(boundary.catchClause?.variableDeclaration?.name.getText(ast)).toBe('error');
   const failure = boundary.catchClause!.block.statements;
   expect(failure).toHaveLength(2);
@@ -198,6 +198,9 @@ describe('source-derived publication owner inventory', () => {
       // uncertainty; the collector's existing fatal boundary remains authoritative.
       'src/workspace/work-garbage-collector.ts': 2,
     });
+    const batch = source('src/runtime/actors/tool-batch.ts');
+    expect(batch).toMatch(/await invokeToolForLlm\([\s\S]*?catch \(error\) \{\s*llm\.deliverToolFatal\(error\);/);
+    expect(batch).toContain('await llm.joinLocalReads(');
     expect(finallyCatchInventory()).toEqual({
       'src/mcp/mcp-manager.ts': 1,
       'src/runtime/actors/contained-operations.ts': 4,
@@ -248,10 +251,10 @@ describe('source-derived publication owner inventory', () => {
   it.each(['removed', 'unguarded', 'late', 'nested', 'empty-wrapper', 'nested-owner', 'missing-fatal', 'late-fatal', 'async-wrapper'] as const)('rejects %s startup settlement despite comment markers', (fault) => {
     const imports = `
       import { globalAgentSessionId } from '../../schemas/index.js';
-      import { settleFinalUnmatchedCall } from '../../runtime/runtime-api.js';
+      import { settleOutstandingToolSuffix } from '../../runtime/runtime-api.js';
       import { isConversationCatalogEstablished } from '../../persistence/index.js';
       import { throwIfPublicationOutcomeUnknown } from '../../contracts/index.js';`;
-    const owner = 'settleFinalUnmatchedCall({ projectRoot }, sessionId);';
+    const owner = 'settleOutstandingToolSuffix({ projectRoot }, sessionId);';
     const fatal = 'throwIfPublicationOutcomeUnknown(error);';
     const diagnostic = 'throw new Error("safe diagnostic", { cause: error });';
     const wrapper = (damaged: boolean): string => `const settleStartupGlobal = ${damaged && fault === 'async-wrapper' ? 'async ' : ''}(sessionId) => {

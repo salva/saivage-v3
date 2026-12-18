@@ -30,7 +30,6 @@ import { buildPreparedInvocationContext } from './context/context-blocks.js';
 import type { PromptTemplateRegistry } from '../../utils/prompt-api.js';
 import { surfaceToolContracts } from '../../tools/tool-api.js';
 import {
-  invokeToolForLlm,
   surfaceToolDefinitions,
   syntheticToolSettlement,
   type InvocationSurface,
@@ -41,7 +40,7 @@ import {
   type ApplicationFatalPort,
 } from '../../contracts/index.js';
 import type { ExecutingLlmSnapshot } from './executing-llm-snapshot.js';
-import { settleReturnedToolCallWithoutEntry } from './returned-tool-call-settlement.js';
+import { runToolBatch } from './tool-batch.js';
 import { formatVocabularySnippet } from '../../tools/prompt-api.js';
 import { ShowOnceWalk } from './context/show-once.js';
 
@@ -226,45 +225,32 @@ export class OversightSession {
         () => undefined,
       );
       for (;;) {
-        if (signal.aborted) {
-          await settleReturnedToolCallWithoutEntry(
-            this.#llm,
-            outcome,
-            'Oversight check cancelled before tool execution.',
-          );
-          return this.#settleOrdinary('cancelled');
+        if (outcome.type !== 'tool_turn') {
+          if (signal.aborted) return this.#settleOrdinary('cancelled');
+          return this.#settleOrdinary(outcome.type === 'result' ? 'succeeded' : 'failed');
         }
-        if (outcome.type === 'result') return this.#settleOrdinary('succeeded');
-        if (outcome.type === 'error' || outcome.type === 'blocked')
-          return this.#settleOrdinary('failed');
-        const parsed = parseProtocolToolArgs(this.#llm.waitingToolArguments(outcome));
-        let settlement;
-        try {
-          settlement =
-            parsed.kind === 'ok' && this.#surface.tools.has(outcome.toolName)
-              ? await invokeToolForLlm(
-                  this.#surface,
-                  outcome.toolName,
-                  parsed.args,
-                  this.#llm.toolInvocationContext(outcome),
-                  signal,
-                )
-              : syntheticToolSettlement(
-                  'rejected_before_execution',
-                  parsed.kind === 'violation'
-                    ? 'Invalid tool arguments.'
-                    : 'Unsupported Oversight tool.',
-                );
-        } catch (error) {
-          if (!signal.aborted || error !== signal.reason) throw error;
-          return this.#settleOrdinary('cancelled');
-        }
-        if (signal.aborted) {
-          await this.#llm.settleToolResultWithoutContinuation(outcome.toolCallId, settlement);
-          return this.#settleOrdinary('cancelled');
-        }
-        outcome = (await this.#llm.appendToolResult(outcome.toolCallId, settlement, signal))
-          .outcome;
+        const next = await runToolBatch({
+          llm: this.#llm,
+          turn: outcome,
+          surface: this.#surface,
+          signal,
+          assertCurrent: () => this.assertEffectSignal(signal),
+          prepare: (slot) => {
+            const parsed = parseProtocolToolArgs(slot.toolCallArguments);
+            return parsed.kind === 'ok' && this.#surface.tools.has(slot.toolName)
+              ? { args: parsed.args }
+              : {
+                  rejection: syntheticToolSettlement(
+                    'rejected_before_execution',
+                    parsed.kind === 'violation'
+                      ? 'Invalid tool arguments.'
+                      : 'Unsupported Oversight tool.',
+                  ),
+                };
+          },
+        });
+        if (!next) throw new Error('Oversight tool turn ended without a continuation.');
+        outcome = next;
       }
     } catch (error) {
       if (error instanceof PublicationOutcomeUnknownError)

@@ -77,7 +77,7 @@ async function submit(h: ReturnType<typeof harness>, name: string, args: unknown
     if (++turns === 1) return { result: { kind: 'tool_calls', tool_calls: [{ id: 'admission-call', type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
     // The failure/success is already paired before the next real provider entry.
     const history = readConversation(h.projectRoot, 'agent:analyst:global');
-    expect(history.unmatchedCall).toBeNull();
+    expect(history.outstandingCalls).toHaveLength(0);
     expect(history.sourceRows.filter((row) => row.kind === 'tool_result')).toHaveLength(1);
     return { result: { kind: 'message', content: 'continued normally' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
   });

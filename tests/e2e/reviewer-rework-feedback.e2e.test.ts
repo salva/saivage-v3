@@ -83,12 +83,11 @@ function seedFinalUnmatchedRead(
   appendLlmTurnToolCallBatch(
     { projectRoot },
     { inputId, sessionId, agentName: sessionId.split(':')[1] } as never,
-    {
+    [{ toolCall: {
       id: callId,
       type: 'function',
       function: { name: 'read', arguments: JSON.stringify({ path: 'work:///' }) },
-    },
-    READ_POLICY,
+    }, resultPolicy: READ_POLICY }],
   );
 }
 
@@ -1049,7 +1048,7 @@ describe('reviewer rework completion E2E', () => {
       });
       expect(providerTurn).toHaveBeenCalledTimes(3);
       const reviewer = readConversation(projectRoot, 'agent:reviewer:project');
-      expect(reviewer.unmatchedCall?.toolCallId).toBe('bound-error-read');
+      expect(reviewer.outstandingCalls[0]?.toolCallId).toBe('bound-error-read');
       expect(
         reviewer.physicalRows.filter(
           (row) => row.kind === 'tool_result' && row.tool_call_id === 'bound-error-read',

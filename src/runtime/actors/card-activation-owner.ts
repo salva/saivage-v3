@@ -79,6 +79,7 @@ export interface PlannerChildReopenResult {
 
 export interface PlannerChildControlPort {
   activateChild(request: {
+    signal: AbortSignal;
     authority: DirectObjectAuthority;
     childCardId: string;
     instructions: string;

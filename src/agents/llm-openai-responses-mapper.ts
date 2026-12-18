@@ -31,7 +31,7 @@ export function responsesInputFromProviderConversation(
     if (message.kind === 'synthetic_context') continue;
     if (message.kind === 'provider_private') {
       const row = parsePrivateContent(message);
-      privateByProjection.set(row.projection_message_id, row);
+      for (const id of row.projection_message_ids) privateByProjection.set(id, row);
     }
   }
   for (const message of providerConversation.messages) {
@@ -52,6 +52,7 @@ export function responsesInputFromProviderConversation(
         throw new Error(
           `Responses projection '${message.id}' is missing private row '${message.provider_projection.private_message_id}'.`,
         );
+      if (message.id !== row.projection_message_ids[0]) continue;
       for (const item of row.output) {
         if (
           row.producer_account_id !== targetProducerAccountId &&

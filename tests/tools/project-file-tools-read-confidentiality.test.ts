@@ -9,7 +9,7 @@ const fs = await import('node:fs');
 const realpathNative = jest.fn(fs.realpathSync.native);
 const realpathSync = Object.assign(jest.fn(fs.realpathSync), { native: realpathNative });
 const openSync = jest.fn(fs.openSync);
-const readSync = jest.fn<(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: number | bigint | null) => number>(fs.readSync);
+const read = jest.fn<(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: number | null, callback: (error: NodeJS.ErrnoException | null, bytes: number, buffer: NodeJS.ArrayBufferView) => void) => void>(fs.read);
 const closeSync = jest.fn(fs.closeSync);
 const readFileSync = jest.fn(fs.readFileSync);
 const statSync = jest.fn(fs.statSync);
@@ -18,7 +18,7 @@ const lstatSync = jest.fn(fs.lstatSync);
 const readlinkSync = jest.fn(fs.readlinkSync);
 const readdirSync = jest.fn(fs.readdirSync);
 const createReadStream = jest.fn(fs.createReadStream);
-jest.unstable_mockModule('node:fs', () => ({ ...fs, realpathSync, openSync, readSync, closeSync, readFileSync, statSync, existsSync, lstatSync, readlinkSync, readdirSync, createReadStream }));
+jest.unstable_mockModule('node:fs', () => ({ ...fs, realpathSync, openSync, read, closeSync, readFileSync, statSync, existsSync, lstatSync, readlinkSync, readdirSync, createReadStream }));
 const fsPromises = await import('node:fs/promises');
 const readdir = jest.fn(fsPromises.readdir);
 const lstat = jest.fn(fsPromises.lstat);
@@ -33,7 +33,7 @@ afterEach(() => {
   realpathSync.mockImplementation(fs.realpathSync).mockClear();
   realpathNative.mockImplementation(fs.realpathSync.native).mockClear();
   openSync.mockImplementation(fs.openSync).mockClear();
-  readSync.mockImplementation(fs.readSync).mockClear();
+  read.mockImplementation(fs.read).mockClear();
   closeSync.mockImplementation(fs.closeSync).mockClear();
   readFileSync.mockImplementation(fs.readFileSync).mockClear();
   statSync.mockImplementation(fs.statSync).mockClear();
@@ -94,7 +94,7 @@ describe('workspace URL resolution before content access', () => {
     ]) expect(resolveWorkspaceUrl(ctx, { url })).toEqual({ kind: 'file', path: join(directory, name), directory });
     expect(realpathNative).toHaveBeenCalledWith(join(projectRoot, 'alias'), { encoding: 'buffer' });
     expect(statSync).not.toHaveBeenCalledWith(join(projectRoot, 'alias'));
-    for (const spy of [openSync, readSync, readFileSync, readdirSync, readdir, createReadStream])
+    for (const spy of [openSync, read, readFileSync, readdirSync, readdir, createReadStream])
       expect(spy).not.toHaveBeenCalled();
   });
 
@@ -329,9 +329,9 @@ describe('agent filesystem confidentiality before content access', () => {
       await expect(grepProject(ctx, { path, pattern: 'private-only' })).resolves.toMatchObject({ matches: { total: 0, items: [] } });
     }
     await expect(readProject(ctx, { path: neighbor })).resolves.toMatchObject({ data: { content: { content: ordinaryLine } } });
-    expect(readFileSync.mock.calls.map(([path]) => String(path))).toEqual([neighbor]);
+    expect(openSync.mock.calls.map(([path]) => String(path))).toEqual([neighbor]);
     expect(createReadStream.mock.calls.every(([path]) => basename(String(path)) === 'neighbor.txt')).toBe(true);
-    expect(openSync).not.toHaveBeenCalled();
+    expect(readFileSync).not.toHaveBeenCalled();
   });
 
   it('routes shaped read and grep by type, skips a walked file before scan, and still matches names', async () => {
@@ -461,12 +461,12 @@ describe('agent filesystem confidentiality before content access', () => {
     const ctx = { authority: testWorkspaceAuthority(), projectRoot, selectedConfigPath };
     const args = { path: 'growing.txt', position, response_bytes: 512 };
     fs.writeFileSync(file, 'first\r\n🚀next');
-    readSync.mockImplementation((fd, buffer, offset, length, location) =>
-      fs.readSync(fd, buffer, offset, Math.min(length, 2), location));
+    read.mockImplementation((fd, buffer, offset, length, location, callback) =>
+      fs.read(fd, buffer, offset, Math.min(length, 2), location, callback));
     await expect(readProject(ctx, args)).resolves.toMatchObject({
       data: { lines: { total: 2, next: null, items: [{ line: 1, text: 'first' }, { line: 2, text: '🚀next' }] } },
     });
-    expect(readSync.mock.calls.length).toBeGreaterThan(2);
+    expect(read.mock.calls.length).toBeGreaterThan(2);
     expect(openSync).toHaveBeenCalledTimes(1);
     expect(closeSync).toHaveBeenCalledTimes(1);
     expect(readFileSync).not.toHaveBeenCalled();
@@ -477,10 +477,11 @@ describe('agent filesystem confidentiality before content access', () => {
     });
     closeSync.mockClear();
     let bytesRead = 0;
-    readSync.mockClear().mockImplementation((fd, buffer, offset, length, location) => {
-      const count = fs.readSync(fd, buffer, offset, Math.min(length, 4093), location);
-      bytesRead += count;
-      return count;
+    read.mockClear().mockImplementation((fd, buffer, offset, length, location, callback) => {
+      fs.read(fd, buffer, offset, Math.min(length, 4093), location, (error, count, data) => {
+        bytesRead += count;
+        callback(error, count, data);
+      });
     });
     const { data } = await readProject(ctx, args);
     expect(data).toMatchObject({ path: args.path, too_large: true, content: null, max_bytes: MAX_READ_FILE_BYTES });
@@ -489,7 +490,7 @@ describe('agent filesystem confidentiality before content access', () => {
     expect(bytesRead).toBe(MAX_READ_FILE_BYTES + 1);
     expect(openSync).toHaveBeenCalledTimes(1);
     const fd = openSync.mock.results[0]!.value;
-    expect(readSync.mock.calls.every(([observed]) => observed === fd)).toBe(true);
+    expect(read.mock.calls.every(([observed]) => observed === fd)).toBe(true);
     expect(closeSync.mock.calls).toEqual([[fd]]);
     expect(readFileSync).not.toHaveBeenCalled();
   });
@@ -502,9 +503,9 @@ describe('agent filesystem confidentiality before content access', () => {
     openSync.mockImplementationOnce(() => { throw fault; });
     await expect(run()).rejects.toBe(fault);
     expect(closeSync).not.toHaveBeenCalled();
-    readSync.mockImplementationOnce((fd, buffer, offset, length, location) =>
-      fs.readSync(fd, buffer, offset, Math.min(length, 6), location));
-    readSync.mockImplementationOnce(() => { throw fault; });
+    read.mockImplementationOnce((fd, buffer, offset, length, location, callback) =>
+      fs.read(fd, buffer, offset, Math.min(length, 6), location, callback));
+    read.mockImplementationOnce(() => { throw fault; });
     await expect(run()).rejects.toBe(fault);
     expect(closeSync).toHaveBeenCalledTimes(1);
     closeSync.mockImplementationOnce((fd) => { fs.closeSync(fd); throw fault; });

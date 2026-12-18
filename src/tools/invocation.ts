@@ -54,6 +54,7 @@ export type ToolExecutionResult<M extends ToolEvidenceMode> = (
   Readonly<{
     /** Producer-owned outbound-safe prose, separate from returned data and native blocks. */
     guidance?: RenderedText;
+    stopAfterChild?: true;
     producedContent?: {
       readonly projectRoot: string;
       readonly blocks: readonly ProducedToolContent[];
@@ -164,6 +165,7 @@ export interface ToolDefinition<Args = unknown, M extends ToolEvidenceMode = Too
   readonly description: string;
   readonly inputSchema: z.ZodType<Args>;
   readonly resultPolicyTemplate: ToolResultPolicyTemplate & { evidenceMode: M };
+  readonly concurrentRead?: (args: unknown) => boolean;
   readonly executor: (
     args: Args,
     signal: AbortSignal,
@@ -230,6 +232,7 @@ export function defineTool<Schema extends z.ZodTypeAny, M extends ToolEvidenceMo
   readonly description: string;
   readonly inputSchema: Schema;
   readonly resultPolicyTemplate: ToolResultPolicyTemplate & { evidenceMode: M };
+  readonly concurrentRead?: (args: unknown) => boolean;
   readonly executor: (
     args: z.infer<Schema>,
     signal: AbortSignal,
@@ -248,6 +251,7 @@ export function defineToolBinder<
   readonly description: string;
   readonly resultPolicyTemplate: ToolResultPolicyTemplate & { evidenceMode: M };
   readonly inputSchema: (context: Context) => Schema;
+  readonly concurrentRead?: (args: unknown) => boolean;
   readonly executor: (
     context: Context,
     args: z.infer<Schema>,
@@ -264,6 +268,7 @@ export function defineToolBinder<
         name: definition.name,
         description: definition.description,
         inputSchema: definition.inputSchema(context),
+        concurrentRead: definition.concurrentRead,
         resultPolicyTemplate: definition.resultPolicyTemplate,
         executor: (args, signal, invocation) =>
           definition.executor(context, args, signal, invocation),
@@ -315,6 +320,13 @@ export async function invokeTool(
     return { kind: 'executed', execution };
   } catch (error) {
     throwIfPublicationOutcomeUnknown(error);
+    if (signal?.aborted && error === signal.reason)
+      return executorEntered
+        ? cancelledExecution(signal)
+        : syntheticToolSettlement(
+            'rejected_before_execution',
+            'Tool execution was cancelled before entry.',
+          );
     if (error instanceof McpToolInvocationNotInstalledError) throw error;
     if (isExpectedToolInputFailure(error)) {
       const message = boundedToolError(error.message);
@@ -322,18 +334,15 @@ export async function invokeTool(
         ? executedNoneSettlement(toolFailed(message))
         : syntheticToolSettlement('rejected_before_execution', message);
     }
-    if (signal?.aborted && !executorEntered)
-      return syntheticToolSettlement(
-        'rejected_before_execution',
-        'Tool execution was cancelled before entry.',
-      );
-    if (signal?.aborted && error === signal.reason)
-      return syntheticToolSettlement(
-        'execution_failed',
-        boundedToolError(error instanceof Error ? error.message : String(error)),
-      );
     throw error;
   }
+}
+
+function cancelledExecution({ reason }: AbortSignal): SyntheticToolSettlement {
+  return syntheticToolSettlement(
+    'execution_failed',
+    boundedToolError(reason instanceof Error ? reason.message : String(reason)),
+  );
 }
 
 /** Only the real LLM owner selects immutable images into its conversation. */
@@ -346,7 +355,7 @@ export async function invokeToolForLlm(
 ): Promise<ToolSettlementInput> {
   const settlement = await invokeTool(surface, name, args, context, signal);
   if (settlement.kind !== 'executed') return settlement;
-  if (settlement.execution.producedContent) signal?.throwIfAborted();
+  if (settlement.execution.producedContent && signal?.aborted) return cancelledExecution(signal);
   return { kind: 'executed', execution: settleToolExecutionForLlm(settlement.execution, context) };
 }
 

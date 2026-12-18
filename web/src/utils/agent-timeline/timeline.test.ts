@@ -3,6 +3,17 @@ import { entriesToTimeline } from './timeline';
 import { call, result, entry } from '../../__tests__/tool-presenters/fixtures';
 
 describe('call-position visual timeline', () => {
+  it('joins a batch incrementally without fabricating a mate outside the selected tail', () => {
+    const a = call('read', {}, 'turn', 'a');
+    const b = { ...call('read', {}, 'turn', 'b'), block_index: 1 };
+    const ar = result('read', {}, { tool_call_id: 'a' }, 'turn');
+    const br = result('read', {}, { tool_call_id: 'b', block_index: 1 }, 'turn');
+    const rows = (items: typeof a[]) => entriesToTimeline(items).rounds.flatMap(round => round.rows)
+      .map(row => [row.entry, row.mate]);
+    expect(rows([a, b, ar])).toEqual([[a, ar], [b, null]]);
+    expect(rows([a, b, ar, br])).toEqual([[a, ar], [b, br]]);
+    expect(rows([ar, br])).toEqual([[ar, null], [br, null]]);
+  });
   it('keeps repeated provider IDs paired to their exact source input', () => {
     const a = call('read', { path: 'A' }, 'source-a', 'call_0');
     const b = call('read', { path: 'B' }, 'source-b', 'call_0');

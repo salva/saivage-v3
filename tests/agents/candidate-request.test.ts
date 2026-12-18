@@ -12,7 +12,7 @@ import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import type { MaterializedImage, ProviderConversationItem } from '../../src/contracts/index.js';
 import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
-import { responsesBundle } from '../helpers/responses-producer-fixture.js';
+import { RESPONSES_A, RESPONSES_B, responsesBundle, responsesTurn } from '../helpers/responses-producer-fixture.js';
 import { composeContextProjection } from '../../src/runtime/actors/context/composition-projector.js';
 
 const tools: ToolDefinition[] = [
@@ -137,9 +137,7 @@ describe('candidate request admission artifact', () => {
     const tool = 'resolve_workspace_url';
     const nativeCall = { ...privateContent.output[3], name: tool, id: 'native-function-id', status: 'completed', arguments: encoded };
     privateContent.output[3] = nativeCall;
-    // Both duplicate-key cases look completely safe when the visible copy is parsed.
-    const mateArguments = label.includes('duplicate key') ? JSON.stringify(JSON.parse(encoded)) : encoded;
-    mateContent.tool_calls[0].function = { name: tool, arguments: mateArguments };
+    mateContent.tool_calls[0].function = { name: tool, arguments: encoded };
     rows[0] = { ...rows[0]!, content: JSON.stringify(privateContent) };
     rows[1] = { ...rows[1]!, tool, content: JSON.stringify(mateContent) };
     rows[2] = { ...rows[2]!, tool };
@@ -165,6 +163,60 @@ describe('candidate request admission artifact', () => {
       expect(JSON.stringify(providerConversation)).toBe(providerBefore);
     }
   });
+
+  it.each(['openai-chat-completions', 'openai-codex-backend', 'openai-responses'] as const)(
+    'replays all calls and results exactly once across producer switches on %s', transport => {
+      const { privateRow, calls, results } = responsesTurn(rowBase.session_id, options.inputId, 3);
+      const native = JSON.parse(privateRow.content);
+      for (const i of [0, 2]) {
+        const row = calls[i]!;
+        const content = JSON.parse(row.content);
+        const fn = { name: 'resolve_workspace_url', arguments: JSON.stringify({ url: rejectedUrl }) };
+        content.tool_calls[0].function = fn;
+        Object.assign(native.output[i + 1], fn);
+        calls[i] = { ...row, tool: fn.name, content: JSON.stringify(content) };
+        results[i] = { ...results[i]!, tool: fn.name };
+      }
+      privateRow.content = JSON.stringify(native);
+      const adapter = selectLlmProtocolAdapter(transport);
+      for (const candidate of [RESPONSES_A, RESPONSES_B]) {
+        for (const marked of [true, false]) {
+          const uncoveredRows = marked ? [privateRow, ...calls, ...results] :
+            [...calls.map(({ provider_projection: _, ...row }) => row), ...results];
+          const providerConversation = composeContextProjection({
+            sourceSessionId: rowBase.session_id, effectiveHistory: null, dynamicBlocks: [], uncoveredRows,
+          });
+          const { request } = buildCandidateRequest({
+            ...base, providerConversation, adapter, candidate, capabilities: capabilities(transport),
+          });
+          expect(request.serializedBody).not.toContain(nativeSentinel);
+          expect(request.serializedBody.includes('ciphertext-')).toBe(
+            marked && candidate === RESPONSES_A && transport === 'openai-responses');
+          const body = JSON.parse(request.serializedBody);
+          const ids = calls.map(row => row.tool_call_id);
+          if (body.messages) {
+            expect(body.messages.slice(-4)).toMatchObject([
+              { role: 'assistant', tool_calls: ids.map(id => ({ id })) },
+              ...ids.map(id => ({ role: 'tool', tool_call_id: id })),
+            ]);
+          } else {
+            expect(body.input.filter((item: { type?: string }) => item.type?.startsWith('function_call')))
+              .toMatchObject([
+                ...ids.map(call_id => ({ type: 'function_call', call_id })),
+                ...ids.map(call_id => ({ type: 'function_call_output', call_id })),
+              ]);
+          }
+        }
+      }
+      for (const [name, expected] of [['restart_server', false], ['emit_result', false], ['custom', false], ['read', true]] as const) {
+        const tool = { ...tools[0]!, function: { ...tools[0]!.function, name } };
+        const plan = buildCandidateRequest({
+          ...base, options: { ...options, tools: [tool], terminalToolOffered: ['custom'] },
+          adapter, capabilities: capabilities(transport),
+        });
+        expect(JSON.parse(plan.request.serializedBody).parallel_tool_calls).toBe(expected);
+      }
+    });
 
   it.each(wireCases)('retains $transport materialization and synthetic-role rejection before emission', ({ transport }) => {
     const tool = mixedConversation.messages[0]!;
@@ -193,7 +245,7 @@ describe('candidate request admission artifact', () => {
       { kind: 'synthetic_context', role: 'assistant', origin: 'history_summary', block_identity: 'assistant', content: 'assistant context', contentBlocks: [{ type: 'text', text: 'assistant extra' }] },
       { ...rowBase, id: 'user', role: 'user', kind: 'text', content: '' },
       { ...rowBase, id: 'assistant', role: 'assistant', kind: 'text', content: 'ordinary assistant' },
-      { ...rowBase, id: privateId, role: 'system', kind: 'provider_private', context_policy: { kind: 'structural', behavior: 'responses_private' }, content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId(base.candidate), source_input_id: sourceInputId, projection_message_id: 'visible', provider: 'test', model: 'model', output: [{ type: 'reasoning', encrypted_content: 'opaque' }, { type: 'message', content: [{ type: 'output_text', text: 'native replay' }] }] }) },
+      { ...rowBase, id: privateId, role: 'system', kind: 'provider_private', context_policy: { kind: 'structural', behavior: 'responses_private' }, content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId(base.candidate), source_input_id: sourceInputId, projection_message_ids: ['visible'], provider: 'test', model: 'model', output: [{ type: 'reasoning', encrypted_content: 'opaque' }, { type: 'message', content: [{ type: 'output_text', text: 'native replay' }] }] }) },
       { ...rowBase, id: 'visible', role: 'assistant', kind: 'text', content: 'visible replay', provider_projection: { kind: 'openai_responses', source_input_id: sourceInputId, private_message_id: privateId, projection_kind: 'assistant_message' } },
     ] };
     const request = buildCandidateRequest({ ...base, candidate: { ...base.candidate, account }, providerConversation, options: { ...options, tools: [] }, capabilities: capabilities(transport), adapter: selectLlmProtocolAdapter(transport) }).request;
@@ -256,14 +308,14 @@ describe('candidate request admission artifact', () => {
     expect(built.body.tools).toMatchObject(['read_file', 'emit_result'].map(name =>
       hasChatLimit ? { type: 'function', function: { name } } : { type: 'function', name }));
     expect(built.body.tool_choice).toBe('auto');
-    expect(built.body.parallel_tool_calls).toBe(false);
+    expect(built.body.parallel_tool_calls).toBe(true);
   });
 
   it('keeps Responses-private output transport-private while admission counts its exact serialized bytes', () => {
     const sourceInputId = '00000000-0000-4000-8000-000000000001';
     const privateContent = 'opaque-provider-private-payload';
     const common = { context_policy: { kind: 'structural', behavior: 'responses_private' } as const, session_id: 'agent:planner:project' as const, round_id: 'r-assistant-00000000000000000000000000000000', message_index: 1, block_index: 0, timestamp: '2026-07-17T00:00:00.000Z' };
-    const privateRow: AgentMessage = { ...common, id: 'private', role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId({ provider: 'openai', account: null }), source_input_id: sourceInputId, projection_message_id: 'visible', provider: 'openai', model: 'gpt-5.6', output: [{ type: 'message', content: [{ type: 'output_text', text: privateContent }] }] }) };
+    const privateRow: AgentMessage = { ...common, id: 'private', role: 'system', kind: 'provider_private', content: JSON.stringify({ transport: 'openai-responses', producer_account_id: responsesProducerAccountId({ provider: 'openai', account: null }), source_input_id: sourceInputId, projection_message_ids: ['visible'], provider: 'openai', model: 'gpt-5.6', output: [{ type: 'message', content: [{ type: 'output_text', text: privateContent }] }] }) };
     const visible: AgentMessage = { ...common, context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, id: 'visible', role: 'assistant', kind: 'text', content: 'visible summary', provider_projection: { kind: 'openai_responses', source_input_id: sourceInputId, private_message_id: 'private', projection_kind: 'assistant_message' } };
     const providerConversation = { sourceSessionId: 'agent:planner:project', messages: [privateRow, visible] } satisfies ProviderConversationProjection;
 

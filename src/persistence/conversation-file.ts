@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import {
   validateCompactedHistorySuccessor,
   validateConversation,
+  validateConversationAppend,
   throwIfPublicationOutcomeUnknown,
   type CompactedGenesisSeed,
   type ValidatedConversation,
@@ -320,12 +321,14 @@ export function restoreConversationIndex(
 function parseSegment(
   path: string,
   bytes: Buffer,
-): { genesis: ConversationSegmentGenesis; rows: AgentMessage[] } {
+): { genesis: ConversationSegmentGenesis; rows: AgentMessage[]; envelopeStarts: Set<number> } {
   const text = decode(path, bytes);
   if (text.length === 0 || !text.endsWith('\n'))
     throw new Error(`Conversation segment '${path}' has an incomplete final envelope.`);
   const all: z.infer<typeof conversationSegmentEnvelopeSchema>['rows'] = [];
+  const envelopeStarts = new Set<number>();
   for (const [offset, line] of text.slice(0, -1).split('\n').entries()) {
+    if (offset > 0) envelopeStarts.add(all.length - 1); // Exclude the initial genesis.
     if (!line) throw new Error(`Conversation segment '${path}' envelope ${offset + 1} is empty.`);
     try {
       all.push(...conversationSegmentEnvelopeSchema.parse(JSON.parse(line)).rows);
@@ -347,7 +350,7 @@ function parseSegment(
       throw new Error(`Conversation segment '${path}' contains a non-initial genesis row.`);
     rows.push(row);
   }
-  return { genesis, rows };
+  return { genesis, rows, envelopeStarts };
 }
 function emptyIndex(sessionId: ConversationSessionId): ConversationVersionIndex {
   return conversationVersionIndexSchema.parse({
@@ -501,7 +504,13 @@ function validateLoadedSegment(
   }
   try {
     const { inherited, compacted } = validationSeeds(genesis);
-    const conversation = validateConversation(sessionId, rows, inherited, compacted);
+    const conversation = validateConversation(
+      sessionId,
+      rows,
+      inherited,
+      compacted,
+      parsed.envelopeStarts,
+    );
     return Object.freeze({
       index,
       entry,
@@ -581,6 +590,7 @@ export function appendConversationBatch(
   const existingIds = new Set(current?.rows.map((message) => message.id) ?? []);
   const duplicate = parsed.find((message) => existingIds.has(message.id));
   if (duplicate) throw new Error(`Conversation message '${duplicate.id}' already exists.`);
+  validateConversationAppend(current?.conversation, parsed);
   let segmentVersion: number;
   let segmentId: string;
   if (!current) {

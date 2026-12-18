@@ -222,7 +222,7 @@ describe('actual composed Codex ordinary-turn requests', () => {
       expect(body.instructions).toBe(SYSTEM);
       expect(body.tools).toEqual(TOOLS.map(({ function: fn }) => ({ type: 'function', ...fn })));
       expect(body.tool_choice).toBe('auto');
-      expect(body.parallel_tool_calls).toBe(false);
+      expect(body.parallel_tool_calls).toBe(true);
     }
     const inputs = bodies.map(body => body.input as Record<string, unknown>[]);
     for (let turn = 1; turn < 3; turn++) {

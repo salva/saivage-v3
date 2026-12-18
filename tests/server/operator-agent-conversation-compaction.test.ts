@@ -27,7 +27,8 @@ import { executingLlmSnapshots } from '../helpers/executing-llm-snapshot.js';
 import { RESPONSES_A, responsesBundle } from '../helpers/responses-producer-fixture.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
 import { appendConversationBatch, readHistoricalConversationSegment } from '../../src/persistence/conversation-file.js';
-import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
+import { TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
+import { projectConversationDiagnostic } from '../../src/application/read-models/agent-conversation-diagnostics.js';
 import { currentConversationSegmentPath } from '../helpers/current-conversation-segment-path.js';
 import { workspaceArgumentEgressRows, WORKSPACE_ARGUMENT_CANARY, WORKSPACE_ARGUMENT_PATH, WORKSPACE_ARGUMENT_SOURCE } from '../helpers/workspace-argument-egress-fixture.js';
 import { buildGlobalAgentIngressRows } from '../../src/runtime/actors/conversation-session.js';
@@ -91,11 +92,23 @@ describe('mounted operator compacted Agent conversations', () => {
     privateBody.output.at(-1).arguments = argumentsJson;
     const callBody = JSON.parse(call!.content);
     callBody.tool_calls[0].function = { name: 'webfetch', arguments: argumentsJson };
+    const secondId = `${source}:tool-call:skipped`;
+    privateBody.projection_message_ids.push(secondId);
+    privateBody.output.push({ ...privateBody.output.at(-1), call_id: 'skipped' });
+    const first = JSON.stringify(callBody);
+    callBody.tool_calls[0].id = 'skipped';
+    const policy = call!.context_policy;
+    if (policy.kind !== 'tool_call') throw new Error('Expected tool call.');
+    const declaration = { ...call!, tool: 'webfetch', context_policy: { ...policy, batch_size: 2 } };
+    const skipped = JSON.stringify({ success: false, error: 'Skipped' });
     appendConversationBatch({ projectRoot }, [
       { ...privateRow!, content: JSON.stringify(privateBody) },
-      { ...call!, tool: 'webfetch', content: JSON.stringify(callBody), model_spec: 'private-model-canary' },
-      { ...call!, id: 'interleaved-correction', kind: 'text', tool: undefined, tool_call_id: undefined, provider_projection: undefined, context_policy: TEXT_ROW_POLICY, content: 'Correction token=prose-canary' },
+      { ...declaration, content: first, model_spec: 'private-model-canary' },
+      { ...declaration, id: secondId, tool_call_id: 'skipped', block_index: 1, content: JSON.stringify(callBody) },
       { ...result!, tool: 'webfetch' },
+      { ...result!, id: `${source}:tool-result:skipped`, tool: 'webfetch', tool_call_id: 'skipped', block_index: 1,
+        content: skipped, context_policy: toolRowPolicies({ content: skipped, settlementOrigin: 'rejected_before_execution' }).result },
+      { ...call!, id: 'correction', kind: 'text', tool: undefined, tool_call_id: undefined, provider_projection: undefined, context_policy: TEXT_ROW_POLICY, content: 'Correction token=prose-canary' },
     ]);
     const stored = [1, 3].map(version => readHistoricalConversationSegment(projectRoot, sessionId, version));
     const fastify = Fastify({ logger: false });
@@ -131,10 +144,22 @@ describe('mounted operator compacted Agent conversations', () => {
       }
       expect(current.segment_context?.summary_text).toBe('fixture summary token=summary-canary final-safe-character-Z');
       expect(history[1]!.segment_context?.summary_text).toBe(current.segment_context?.summary_text);
-      const tail = current.entries.slice(-3);
-      expect(tail.map(row => row.id)).toEqual([call!.id, 'interleaved-correction', result!.id]);
-      expect(JSON.parse(JSON.parse(tail[0]!.content).tool_calls[0].function.arguments)).toEqual({ url: 'https://example.test/path?[REDACTED]' });
-      expect(tail[1]!.content).toBe('Correction token=prose-canary');
+      const tail = current.entries.slice(-5);
+      expect(tail.map(row => row.id)).toEqual([call!.id, secondId, result!.id, `${source}:tool-result:skipped`, 'correction']);
+      for (const row of tail.slice(0, 2)) {
+        expect(row.context_policy).toEqual({ kind: 'tool_call' });
+        expect(JSON.parse(JSON.parse(row.content).tool_calls[0].function.arguments)).toEqual({ url: 'https://example.test/path?[REDACTED]' });
+      }
+      const delta = await fastify.inject({ method: 'GET', url: base, query: {
+        segment_id: current.segment_id, segment_version: String(current.segment_version), since: secondId,
+      } });
+      expect(delta.statusCode).toBe(200);
+      expect(delta.json().entries).toEqual(tail.slice(2));
+      expect(tail.map(projectConversationDiagnostic).slice(0, 4)).toMatchObject([
+        { block_index: 0 }, { block_index: 1 }, { block_index: 0, settlement_origin: 'execution_failed' },
+        { block_index: 1, tool_call_id: 'skipped', settlement_origin: 'rejected_before_execution' },
+      ]);
+      expect(tail[4]!.content).toBe('Correction token=prose-canary');
       expect(tail[2]!.content).toBe(content);
       expect(tail[2]!.context_policy).toEqual({ kind: 'tool_result', settlement_origin: 'execution_failed' });
       expect(stored.map(segment => readHistoricalConversationSegment(projectRoot, sessionId, segment.entry.version).rows))

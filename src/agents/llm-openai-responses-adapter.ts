@@ -12,6 +12,7 @@ import { responsesInputFromProviderConversation } from './llm-openai-responses-m
 import { responsesProducerAccountId } from './llm-openai-responses-account.js';
 import { parseOpenAIResponsesJson } from './llm-openai-responses-parser.js';
 import {
+  allowsParallelToolCalls,
   serializeToolsForCodex,
   type WireToolDefinitionCodex,
 } from './tool-definition-serializer.js';
@@ -26,7 +27,7 @@ interface OpenAIResponsesRequest {
   max_output_tokens: number;
   tools?: readonly WireToolDefinitionCodex[];
   tool_choice?: 'auto';
-  parallel_tool_calls?: false;
+  parallel_tool_calls?: boolean;
   reasoning?:
     | EffectiveProviderCapabilities['responsesReasoning']
     | {
@@ -137,7 +138,7 @@ function buildOpenAIResponsesRequest(
   if (opts.tools.length) {
     body.tools = serializeToolsForCodex(opts.tools);
     body.tool_choice = opts.tool_choice;
-    body.parallel_tool_calls = false;
+    body.parallel_tool_calls = allowsParallelToolCalls(opts);
   }
   if (opts.reasoningEffort !== undefined) body.reasoning = { effort: opts.reasoningEffort };
   else if (capabilities?.responsesReasoning) body.reasoning = capabilities.responsesReasoning;

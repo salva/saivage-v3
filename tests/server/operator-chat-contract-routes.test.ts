@@ -622,6 +622,40 @@ describe('operator chat route request contracts', () => {
     }
   });
 
+  it('returns the real Analyst batch receipts in declaration order including a rejected and skipped member', async () => {
+    const execute = jest.fn(async () => executedToolOutcome('none', toolSucceeded('done')));
+    const tool = defineTool({ name: 'inspect_fixture', description: 'Inspect fixture', resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: z.object({ index: z.number() }).strict(), executor: execute });
+    const complete = jest.fn<() => Promise<ProviderTurnCompletion>>()
+      .mockResolvedValueOnce({
+        result: { kind: 'tool_calls', tool_calls: [0, 'bad', 2].map(index => ({
+          id: `slot:${index}`, type: 'function', function: { name: tool.name, arguments: JSON.stringify({ index }) },
+        })) }, chatFinishControl: 'tool_stop', provider_exchanges: [],
+      })
+      .mockResolvedValueOnce({ result: { kind: 'message', content: 'Finished' }, chatFinishControl: 'absent', provider_exchanges: [] });
+    const { session } = analystCapacityFixture(projectRoot, {
+      provider: scriptedAdmissionProvider(complete),
+      surface: { agentName: 'analyst', tools: new Map([[tool.name, tool]]), providers: [] },
+    });
+    submit.mockImplementationOnce(input => session.submit(input));
+    try {
+      const response = await fastify.inject({ method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'batch' } });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().toolInvocations).toMatchObject([
+        { params: { index: 0 }, result: { success: true } },
+        { params: { index: 'bad' }, result: { success: false } },
+        { params: { index: 2 }, result: { success: false } },
+      ]);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(2);
+      const rows = readConversation(projectRoot, 'agent:analyst:global').sourceRows.filter(row => row.kind === 'tool_result');
+      expect(rows.map(row => JSON.parse(row.content))).toEqual(response.json().toolInvocations.map((item: { result: unknown }) => item.result));
+    } finally {
+      session.disposeSession(new Error('test closed'));
+      await session.joinSession();
+    }
+  });
+
   it('uses the retained real Analyst owner for HTTP failure followed by fresh-session settlement', async () => {
     await fastify.close();
     const failure = new Error('real Analyst invoked-tool failure');
@@ -645,7 +679,7 @@ describe('operator chat route request contracts', () => {
     const first = await fastify.inject({ method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'first' } });
     expect(first.statusCode).toBe(500);
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(readConversation(projectRoot, 'agent:analyst:global').unmatchedCall?.toolCallId).toBe('http-call');
+    expect(readConversation(projectRoot, 'agent:analyst:global').outstandingCalls[0]?.toolCallId).toBe('http-call');
 
     const second = await fastify.inject({ method: 'POST', url: '/api/chat', headers: authHeaders, payload: { content: 'second' } });
     expect(second.statusCode).toBe(200);
@@ -692,7 +726,7 @@ describe('operator chat route request contracts', () => {
     expect(rejected.statusCode).toBe(500);
     expect(rejected.json()).toEqual({ error: 'InternalServerError', message: 'Internal server error' });
     const afterRejection = readConversation(projectRoot, 'agent:analyst:global');
-    expect(afterRejection.unmatchedCall).toBeNull();
+    expect(afterRejection.outstandingCalls).toHaveLength(0);
     expect(afterRejection.sourceRows.filter((row) => row.kind === 'tool_result' && row.tool_call_id === 'http-capacity-call')).toHaveLength(1);
     expect(afterRejection.sourceRows.filter((row) => row.kind === 'model_issue')).toHaveLength(0);
     expect(complete).toHaveBeenCalledTimes(1);

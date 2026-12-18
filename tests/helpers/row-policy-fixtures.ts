@@ -16,7 +16,7 @@ export const ACTIVITY_ROW_POLICY = STRUCTURAL_ROW_POLICY.activation_boundary;
 
 export function toolCallRowPolicy(template: ToolResultPolicyTemplate = UNSUPPORTED_TOOL_RESULT_POLICY_TEMPLATE): RowContextPolicy {
   const template_bytes = canonicalJson(template);
-  return { kind: 'tool_call', template, template_bytes, template_sha256: createHash('sha256').update(template_bytes, 'utf8').digest('hex') };
+  return { kind: 'tool_call', batch_size: 1, template, template_bytes, template_sha256: createHash('sha256').update(template_bytes, 'utf8').digest('hex') };
 }
 
 export function toolResultRowPolicy(args: { content: string; callPolicySha256: string; settlementOrigin?: ToolSettlementOrigin; evidence?: SettledToolEvidence }): RowContextPolicy {
