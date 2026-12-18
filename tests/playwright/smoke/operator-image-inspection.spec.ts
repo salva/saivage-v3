@@ -50,21 +50,30 @@ const longRequest = `${'public-request-scope/'.repeat(200)}AR04-REQUEST-TAIL`;
 const longResult = `${'public-result-detail '.repeat(200)}AR04-RESULT-TAIL`;
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-function append(session: ConversationSessionId, tool: string, result: ToolResult, name: string, label = name) {
-  const input = randomUUID(), content = JSON.stringify(result), policies = toolRowPolicies({ content });
-  let index = 0;
-  const row = (id: string, role: 'system' | 'assistant' | 'tool', content: string) => ({ id, session_id: session, role, content, timestamp, round_id: `r-assistant-${input.replaceAll('-', '')}`, message_index: index++, block_index: 0 });
-  const messageId = `${input}:tool-result:${name}`;
-  const requestId = `${input}:tool-call:${name}`;
+function append(session: ConversationSessionId, tool: string, result: ToolResult, name: string, label = name,
+  companion?: { id: string; tool: string; args: object; result: ToolResult }) {
+  const input = randomUUID();
+  const row = (id: string, role: 'system' | 'assistant' | 'tool', content: string, message_index: number, block_index = 0) => ({
+    id, session_id: session, role, content, timestamp, round_id: `r-assistant-${input.replaceAll('-', '')}`, message_index, block_index,
+  });
   const args = tool === 'mcp_tool_call' ? { serverName: 'synthetic', toolName: 'screenshot', args: { path: label } } : { path: label };
-  const request = JSON.stringify({ role: 'assistant', tool_calls: [{ id: name, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] });
+  const members = [{ id: name, tool, args, result }, ...(companion ? [companion] : [])];
+  const exchanges = members.map(({ id, tool, args, result }, index) => {
+    const request = JSON.stringify({ role: 'assistant', tool_calls: [{ id, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] });
+    const content = JSON.stringify(result);
+    const policies = toolRowPolicies({ content });
+    return {
+      call: { ...row(`${input}:tool-call:${id}`, 'assistant', request, 1, index), kind: 'tool_call', tool, tool_call_id: id, context_policy: { ...policies.call, batch_size: members.length } },
+      result: { ...row(`${input}:tool-result:${id}`, 'tool', content, 2, index), kind: 'tool_result', tool, tool_call_id: id, context_policy: policies.result },
+    };
+  });
+  const { call: { id: requestId, content: request }, result: { id: messageId, content } } = exchanges[0]!;
   publicStrings.set(requestId, { request, result: content });
   appendConversationBatch({ projectRoot: root }, [
-    { ...row(`${input}:activation`, 'system', JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: session.split(':')[1], ...(session.endsWith(':global') ? {} : { card_id: session.split(':')[2] }), input_id: input, timestamp })), kind: 'activity', context_policy: STRUCTURAL_ROW_POLICY.activation_boundary },
-    { ...row(requestId, 'assistant', request), kind: 'tool_call', tool, tool_call_id: name, context_policy: policies.call },
-    ...(label.endsWith('current') ? [{ ...row(`${input}:between`, 'assistant', 'Intervening public prose, before the result was known.'), kind: 'text', context_policy: TEXT_ROW_POLICY }] : []),
-    { ...row(messageId, 'tool', content), kind: 'tool_result', tool, tool_call_id: name, context_policy: policies.result },
-    { ...row(`${input}:tail`, 'assistant', 'Reading-position line\n'.repeat(200)), kind: 'text', context_policy: TEXT_ROW_POLICY },
+    { ...row(`${input}:activation`, 'system', JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: session.split(':')[1], ...(session.endsWith(':global') ? {} : { card_id: session.split(':')[2] }), input_id: input, timestamp }), 0), kind: 'activity', context_policy: STRUCTURAL_ROW_POLICY.activation_boundary },
+    ...exchanges.map(exchange => exchange.call),
+    ...exchanges.map(exchange => exchange.result),
+    { ...row(`${input}:tail`, 'assistant', 'Reading-position line\n'.repeat(200), 3), kind: 'text', context_policy: TEXT_ROW_POLICY },
   ].map(value => agentMessageSchema.parse(value)));
   const segment = readCurrentConversationSegment(root, session)!;
   return { requestId, messageId, segmentId: segment.entry.entry_id, version: segment.entry.version };
@@ -73,7 +82,9 @@ async function seed(session: ConversationSessionId, suffix: string) {
   const execution = await globalWorkspaceObservationToolBinders.find(b => b.name === 'view_image')!.bind({ projectRoot: root, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, agentName: 'analyst', store: cards, authority: { anchorCardId: null, tools: workflows.analyst.tools } }).executor({ path: 'source.png' }, new AbortController().signal, testLlmToolInvocationContext({ sessionId: session, toolName: 'view_image' }));
    const result = settleToolActionOutcome(settleToolExecutionForLlm(execution, testLlmToolInvocationContext({sessionId:session})).providerOutcome).providerResult;
   if (!result.success || result.content?.[0]?.type !== 'image') throw new Error('Missing actual view_image pixels');
-  const locator = append(session, 'view_image', result, 'call_0', `view-${suffix}`);
+  const locator = append(session, 'view_image', result, 'call_0', `view-${suffix}`, suffix === 'current' ? {
+    id: 'call_1', tool: 'synthetic_observation', args: {}, result: { success: true, data: 'Observation recorded' },
+  } : undefined);
   const small = await sharp({ create: { width: 12, height: 8, channels: 3, background: '#00ff00' } }).png().toBuffer();
   const blue = await sharp({ create: { width: 30, height: 20, channels: 3, background: '#0000ff' } }).png().toBuffer();
    const native = settleToolActionOutcome(settleToolExecutionForLlm(await projectNativeMcpResult({ content: [{ type: 'text', text: `native-before ${longResult}` }, { type: 'image', data: small.toString('base64'), mimeType: 'image/png' }, { type: 'text', text: 'native-between' }, { type: 'image', data: blue.toString('base64'), mimeType: 'image/png' }] }, root, new AbortController().signal), testLlmToolInvocationContext({sessionId:session})).providerOutcome).providerResult;
@@ -159,6 +170,9 @@ async function geometry(page: Page, name: string) {
 // endpoint. End expanded so the existing history/anchor checks keep their meaning.
 async function timelineAcceptance(page: Page, reader: Locator, session: ConversationSessionId, suffix: string, imageUrls: string[], caller: string) {
   const fixtures = selected.get(`${session}:${suffix}`)!;
+  if (suffix === 'current') {
+    await expect(reader.locator(`[data-tool-entry-id="${fixtures[0].requestId}"] .later-result`)).toHaveText('Result recorded later');
+  }
   for (const row of admissionRows.get(`${session}:${suffix}`)!) {
     await expect(reader.locator(`[data-tool-entry-id="${row.requestId}"] .image-actions button`)).toHaveCount(row.actions);
   }
