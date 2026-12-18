@@ -1184,7 +1184,7 @@ Detail 404 instead clears the selected-card resource scope while neither clearin
 A direct route outside the current grammar makes no detail read, is not accepted or normalized, and exposes the same explicit not-found/**Back to Cards** recovery state.
 Root/current-invalid routes clear route ownership and supersede reveal without cancelling shared hierarchy work.
 Route-required reveal takes precedence over collapse intent only along represented edges.
-Desktop uses independently scrolling tree and detail panes with no combined Cards scroll, while mobile presents the tree or selected detail as one pane with Back returning to the tree.
+`CockpitView` keeps the tree beside the center pane even on narrow screens. The tree and selected card detail scroll independently, with no combined Cards scroll.
 
 ## Authored records and current selections
 

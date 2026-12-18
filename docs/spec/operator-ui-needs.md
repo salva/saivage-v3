@@ -210,9 +210,11 @@ problem text rather than exposing it as last-known evidence.
 **F6 — Must — Hierarchy orientation.** Let the operator identify a selected card's
 represented ancestors, siblings, ordered children, title, type, and lifecycle. Let
 the operator scan more cards at once without long titles taking up extra lines.
-Titles must remain recognizable even deep in a narrow tree, with the full title
-available on demand. Keep branch problems visible and let the operator open,
-close, or retry a branch without changing the inspected card. Check deep
+Even in a narrow pane, the operator must be able to distinguish every step
+from parent to child down to the deepest leaf. Keep titles recognizable at
+every level, with the full title available on demand. Keep branch problems
+visible and let the operator open, close, or retry a branch without changing
+the inspected card. Check deep
 and wide branches: undiscovered relationships are not described as empty; stable
 identity remains distinct from display ordinals. If a preceding sibling is
 tombstoned, a card's display path can change without changing its ID.

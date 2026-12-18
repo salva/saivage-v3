@@ -73,6 +73,33 @@ const hierarchy = new Map([...childrenByParent.values()].flat().map((card) => [c
 hierarchy.set('project', hierarchyEntry('project', projectTitle, 'backlog', true));
 const titles = new Map([...hierarchy].map(([id, card]) => [id, card.title]));
 
+function mixedOrdinals() {
+  const children = new Map(childrenByParent);
+  const cards = new Map(hierarchy);
+  const chain = ['project', ...chainIds].map((id, depth) => ({
+    title: titles.get(id)!,
+    depth,
+    path: [1, 1, 1, 10, 1, 1, 1, 1, 10, 1, 1, 1].slice(0, depth).join('.'),
+  }));
+  const siblings: typeof chain = [];
+  for (const depth of [4, 9, 12]) {
+    const parent = chainIds[depth - 2]!;
+    const continuing = children.get(parent)![0]!;
+    const leaves = Array.from({ length: 10 }, (_, index) => {
+      const id = `${parent}-${segment(index + 2)}`;
+      const leaf = hierarchyEntry(id, `Sibling ${depth}-${index + 1}`, 'backlog', false);
+      cards.set(id, leaf);
+      children.set(id, []);
+      const ordinal = depth === 12 ? index + 2 : index === 9 ? 11 : index + 1;
+      siblings.push({ title: leaf.title, depth, path: `${chain[depth - 1]!.path}.${ordinal}` });
+      return leaf;
+    });
+    leaves.splice(depth === 12 ? 0 : 9, 0, continuing);
+    children.set(parent, leaves);
+  }
+  return { children, cards, chain, siblings };
+}
+
 function detailProjection({ id, title, type, status }: ReturnType<typeof hierarchyEntry>) {
   return {
     source: { mode: 'off', facts: null },
@@ -92,7 +119,7 @@ async function json(route: Route, payload: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) });
 }
 
-async function installScaleFixture(page: Page) {
+async function installScaleFixture(page: Page, { children: slices, cards } = { children: childrenByParent, cards: hierarchy }) {
   const childrenReads: string[] = [];
   const failingChildren = new Set<string>();
   await page.route('**/api/state', (route) => json(route, parseOperatorResponse('runtime.getState', 200, {
@@ -121,10 +148,10 @@ async function installScaleFixture(page: Page) {
       if (failingChildren.has(parentId)) {
         return json(route, parseOperatorResponse('cards.children', 500, { error: 'InternalServerError', message: 'Internal server error' }), 500);
       }
-      const children = childrenByParent.get(parentId);
+      const children = slices.get(parentId);
       if (!children) return json(route, { error: 'Card not found', cardId: parentId }, 404);
       return json(route, parseOperatorResponse('cards.children', 200, {
-        parent: hierarchy.get(parentId)!,
+        parent: cards.get(parentId)!,
         children,
       }));
     }
@@ -171,7 +198,7 @@ async function installScaleFixture(page: Page) {
     const detailMatch = url.pathname.match(/^\/api\/cards\/([^/]+)$/);
     if (detailMatch) {
       const id = decodeURIComponent(detailMatch[1]!);
-      return json(route, parseOperatorResponse('cards.get', 200, { card: detailProjection(hierarchy.get(id)!) }));
+      return json(route, parseOperatorResponse('cards.get', 200, { card: detailProjection(cards.get(id)!) }));
     }
     return route.fallback();
   });
@@ -240,6 +267,21 @@ function evidence(testInfo: TestInfo) {
   };
 }
 
+async function settleTree(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
+async function anchorTree(page: Page, title: string) {
+  await treeRow(page, title).evaluate((row) => {
+    const pane = row.closest<HTMLElement>('.cockpit-tree-scroll')!;
+    pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 4;
+  });
+  await settleTree(page);
+}
+
 function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
   return scroller.evaluate((element, rowTitles) => {
     const pane = element.getBoundingClientRect();
@@ -256,6 +298,8 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
       scrollLeft: element.scrollLeft,
       scrollTop: element.scrollTop,
       pane: { x, y, height: element.clientHeight },
+      center: document.querySelector('.cockpit-center')!.getBoundingClientRect().toJSON(),
+      viewportHeight: innerHeight,
       pageScroll: { left: scrollX, documentWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth },
       devicePixelRatio,
       rootFontPx: parseFloat(getComputedStyle(document.documentElement).fontSize),
@@ -272,9 +316,17 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
           target.contains(document.elementFromPoint(clientX, clientY));
         const control = (target: HTMLElement) => {
           const rect = target.getBoundingClientRect();
+          const retry = target.classList.contains('node-retry');
+          const text = document.createRange();
+          if (retry) text.selectNodeContents(target);
           return {
             ...box(rect),
+            retry,
+            retryText: retry ? [...text.getClientRects()].map(box) : [],
             placeholder: target.classList.contains('placeholder'),
+            visibility: getComputedStyle(target).visibility,
+            focused: target === document.activeElement,
+            focusVisible: target.matches(':focus-visible'),
             fits: rect.left >= Math.max(x, rowRect.left, 0) - 0.5 && rect.right <= Math.min(rowRect.right, paneRight) + 0.5
               && rect.top >= Math.max(y, rowRect.top, 0) - 0.5 && rect.bottom <= Math.min(rowRect.bottom, paneBottom) + 0.5,
             hit: hit(target, (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2),
@@ -335,7 +387,7 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
         const title = field('.node-title')!;
         const path = field('.node-path');
         const kind = field('.node-kind')!;
-        const selectionGapWidth = parseFloat(selectStyle.columnGap) * (select.children.length - 1);
+        const selectionGapWidth = parseFloat(selectStyle.columnGap) * ([...select.children].filter((child) => child.getClientRects().length).length - 1);
         const selectionEdges = parseFloat(selectStyle.paddingLeft) + parseFloat(selectStyle.paddingRight)
           + parseFloat(selectStyle.borderLeftWidth) + parseFloat(selectStyle.borderRightWidth);
         // Pool for the three fields before any individual metadata cap is applied.
@@ -348,6 +400,8 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
           controls: Array.from(row.querySelectorAll('button'), control),
           status: [...state.classList].find((name) => name.startsWith('card-status-')),
           selected: select.getAttribute('aria-current') === 'true',
+          label: select.getAttribute('aria-label'), tooltip: select.title,
+          hasToggle: !!row.querySelector('button.node-toggle'),
           title, path, kind,
           budget: {
             selectionWidth, selectionEdges, selectionGapWidth, fieldBudget,
@@ -359,7 +413,195 @@ function comparisonGeometry(scroller: Locator, rowTitles: string[]) {
   }, rowTitles);
 }
 
+type TreeGeometry = Awaited<ReturnType<typeof comparisonGeometry>>;
+type TreeRowGeometry = TreeGeometry['rows'][number];
+
+function expectPane(stage: Omit<TreeGeometry, 'rows'>, width: number, textScale: number) {
+  const clientWidth = width === 390 ? 149 : 209;
+  expect(stage).toMatchObject({
+    clientWidth, scrollWidth: clientWidth, scrollLeft: 0, viewportHeight: 900,
+    rootFontPx: 16 * textScale / 100,
+    pageScroll: { left: 0, documentWidth: width, viewportWidth: width },
+    center: width === 390 ? { x: 150, width: 240 } : { x: 210, width: 870 },
+  });
+  expect(Math.abs(stage.center.y - stage.pane.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(stage.center.height - stage.pane.height)).toBeLessThanOrEqual(0.5);
+}
+
+function deepStep(width: number, textScale: number) {
+  return width === 390 ? (textScale === 100 ? 5 : 3) : (textScale === 100 ? 8 : 6);
+}
+
+function expectOffset(parent: TreeRowGeometry, child: TreeRowGeometry, offset: number) {
+  expect(parent.title.rangeStart).not.toBeNull();
+  expect(child.title.rangeStart).not.toBeNull();
+  for (const delta of [
+    child.disclosure.left - parent.disclosure.left,
+    child.title.rangeStart! - parent.title.rangeStart!,
+  ]) expect(Math.abs(delta - offset), `${parent.title.fullText} → ${child.title.fullText}`).toBeLessThanOrEqual(0.5);
+}
+
+function expectMixedRows(groups: TreeGeometry[], fixture: ReturnType<typeof mixedOrdinals>, width: number, textScale: number, selected: string) {
+  const step = deepStep(width, textScale);
+  const rows = new Map(groups.flatMap((group) => group.rows.map((row) => [row.title.fullText, row] as const)));
+  const chain = fixture.chain.map(({ title }) => rows.get(title)!);
+  const root = chain[0]!;
+  for (const group of groups) {
+    expectPane(group, width, textScale);
+    for (const row of group.rows) {
+      expectSingleLine(row, textScale);
+      expect(row.selected).toBe(row.title.fullText === selected);
+    }
+  }
+  for (const [depth, row] of chain.entries()) {
+    if (depth) expectOffset(chain[depth - 1]!, row, step);
+    expectOffset(root, row, depth * step);
+    expect(row.disclosure.placeholder).toBe(depth === CHAIN_DEPTH);
+    if (depth >= CHAIN_DEPTH - 1) expectDeepPrefix(row, width, textScale);
+  }
+  for (const { title, depth, path } of [...fixture.chain, ...fixture.siblings]) {
+    const row = rows.get(title)!;
+    const label = depth ? `${title}, Path ${path}, Code` : `${title}, Project`;
+    expect(row.path?.fullText ?? '').toBe(path);
+    expect(row.label).toBe(label);
+    expect(row.tooltip).toBe(label);
+    if (row !== chain[depth]) {
+      expect(row.disclosure.placeholder).toBe(true);
+      expectOffset(chain[depth]!, row, 0);
+    }
+  }
+  for (const id of [wideId, ...bulkParentIds]) expectOffset(root, rows.get(titles.get(id)!)!, step);
+  expect(chain[3]!.title).toMatchObject({ fittingText: 'Elm', fullTextFits: true, overflow: false });
+}
+
+async function mountedGroups(scroller: Locator) {
+  return scroller.evaluate((pane) => {
+    const groups: string[][] = [];
+    let start = -Infinity;
+    for (const row of pane.querySelectorAll('.tree-node')) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom - start > pane.clientHeight - 8) {
+        start = rect.top;
+        groups.push([]);
+      }
+      groups.at(-1)!.push(row.querySelector('.node-title')!.textContent!);
+    }
+    return groups;
+  });
+}
+
 for (const width of [1440, 390]) {
+  for (const textScale of [100, 200]) {
+    test(`mixed ordinal tree at ${width}px / ${textScale}% text`, async ({ page, browser }, testInfo) => {
+      const { attachGeometry, captureRow } = evidence(testInfo);
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
+      await installOperatorWebSocketShim(page);
+      const rest = await installOperatorRestRoutes(page);
+      const fixture = mixedOrdinals();
+      const { childrenReads } = await installScaleFixture(page, fixture);
+      await page.goto(`/cards/${wideId}`);
+      const scroller = page.locator('.cockpit-tree-scroll');
+      const detail = page.getByTestId('card-flow-title');
+      await expect(detail).toHaveText(titles.get(wideId)!);
+      await expect(treeRow(page, titles.get(wideId)!)).toBeVisible();
+      await settleTree(page);
+      const baseline = await comparisonGeometry(scroller, [projectTitle, titles.get(wideId)!]);
+      if (textScale === 200) {
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await settleTree(page);
+      }
+      const initial = await comparisonGeometry(scroller, [projectTitle, titles.get(wideId)!]);
+      for (const id of chainIds.slice(0, -1)) {
+        await scroller.getByRole('button', { name: `Discover children of ${titles.get(id)}`, exact: true }).click();
+      }
+      const leaf = treeRow(page, titles.get(deepLeafId)!);
+      await expect(leaf).toBeVisible();
+      const measure = async (stage: string) => {
+        await settleTree(page);
+        const origin = await comparisonGeometry(scroller, []);
+        const groups = [];
+        for (const [index, group] of (await mountedGroups(scroller)).entries()) {
+          await anchorTree(page, group[0]!);
+          groups.push(await comparisonGeometry(scroller, group));
+          await captureRow(`mixed-${stage}-${index}`, scroller);
+        }
+        const rows = new Map(groups.flatMap(({ rows }) => rows.map((row) => [row.title.fullText, row] as const)));
+        const starts = ({ title, depth, path }: typeof fixture.chain[number]) => {
+          const row = rows.get(title)!;
+          return {
+            title, depth, expectedPath: path, actualPath: row.path?.fullText,
+            slot: row.disclosure.left, text: row.title.rangeStart, hit: row.title.startHit,
+            prefix: row.title.fittingText, selected: row.selected,
+          };
+        };
+        const chain = fixture.chain.map(starts);
+        const deltas = chain.slice(1).map(({ slot, text }, index) => {
+          const parent = chain[index]!;
+          return { slot: slot - parent.slot, text: text === null || parent.text === null ? null : text - parent.text };
+        });
+        return { origin, chain, deltas, siblings: fixture.siblings.map(starts), groups };
+      };
+      const before = await measure('before');
+      const chainRoot = treeRow(page, titles.get(chainIds[0]!)!);
+      const toggle = chainRoot.locator('.node-toggle');
+      await anchorTree(page, projectTitle);
+      await chainRoot.locator('.node-select').focus();
+      await page.keyboard.press('Shift+Tab');
+      await expectVisibleFocus(toggle);
+      const reflow = async (expanded: boolean) => {
+        await page.keyboard.press('Enter');
+        await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+        await expect(leaf).toHaveCount(expanded ? 1 : 0);
+        await expectVisibleFocus(toggle);
+        await expect(page).toHaveURL(`/cards/${wideId}`);
+        await expect(detail).toHaveText(titles.get(wideId)!);
+        await expect(treeRow(page, titles.get(wideId)!).locator('.node-select')).toHaveAttribute('aria-current', 'true');
+        expect(childrenReads).toEqual(['project', ...chainIds.slice(0, -1)]);
+        await settleTree(page);
+        const top = await comparisonGeometry(scroller, [projectTitle, titles.get(chainIds[0]!)!, titles.get(expanded ? chainIds[1]! : wideId)!]);
+        await captureRow(expanded ? 'mixed-reopened' : 'mixed-collapsed', scroller);
+        return top;
+      };
+      const collapsed = await reflow(false);
+      const reopened = await reflow(true);
+      await anchorTree(page, titles.get(deepParentId)!);
+      await leaf.locator('.node-select').click();
+      await expect(page).toHaveURL(`/cards/${deepLeafId}`);
+      await expect(detail).toHaveText(titles.get(deepLeafId)!);
+      await expect(detail).toBeVisible();
+      await expect(leaf.locator('.node-select')).toHaveAttribute('aria-current', 'true');
+      const after = await measure('after');
+      await attachGeometry('mixed-geometry', {
+        width, height: 900, textScale, browserVersion: browser.version(), baseline, initial, before, collapsed, reopened, after,
+      });
+      expectPane(baseline, width, 100);
+      expectSingleLine(baseline.rows[0]!, 100);
+      for (const row of initial.rows) expectSingleLine(row, textScale);
+      if (textScale === 200) {
+        expect(initial.rows[0]!.title.lines[0]!.height).toBeGreaterThanOrEqual(1.8 * baseline.rows[0]!.title.lines[0]!.height);
+      }
+      for (const stage of [initial, before.origin, collapsed, reopened, after.origin]) {
+        expectPane(stage, width, textScale);
+        expect(Math.abs(stage.center.y - (width === 390 ? 164.390625 : 45))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(stage.center.bottom - (width === 390 ? 868 : 900))).toBeLessThanOrEqual(0.5);
+      }
+      expectOffset(initial.rows[0]!, initial.rows[1]!, 8);
+      for (const stage of [collapsed, reopened]) {
+        const [root, first, next] = stage.rows;
+        const step = stage === collapsed ? 8 : deepStep(width, textScale);
+        for (const row of stage.rows) expectSingleLine(row, textScale);
+        expect(first!.disclosure).toMatchObject({ focused: true, focusVisible: true });
+        expectOffset(root!, first!, step);
+        expectOffset(first!, next!, stage === collapsed ? 0 : step);
+      }
+      expectMixedRows(before.groups, fixture, width, textScale, titles.get(wideId)!);
+      expectMixedRows(after.groups, fixture, width, textScale, titles.get(deepLeafId)!);
+      expect(childrenReads).toEqual(['project', ...chainIds.slice(0, -1)]);
+      expect(rest.unknown).toEqual([]);
+    });
+  }
+
   test(`ordinary SQL tree comparison at ${width}x900`, async ({ page, browser }, testInfo) => {
     const { attachGeometry, captureRow } = evidence(testInfo);
 
@@ -379,19 +621,10 @@ for (const width of [1440, 390]) {
     const branchTitles = [previousGoal, sqlGoalTitle, ...sqlChildTitles];
     const firstChildId = childrenByParent.get(sqlGoalId)![0]!.id;
     const lastChildren = childrenByParent.get(sqlGoalId)!.slice(-3).map(({ title }) => title);
-    const settle = () => page.evaluate(async () => {
-      await document.fonts.ready;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    });
+    const settle = () => settleTree(page);
     // Sample at the untouched origin before the first capture; later anchors
     // move only vertically, without scrollIntoView or a horizontal reset.
-    const anchor = async (title: string) => {
-      await treeRow(page, title).evaluate((row) => {
-        const pane = row.closest<HTMLElement>('.cockpit-tree-scroll')!;
-        pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 4;
-      });
-      await settle();
-    };
+    const anchor = (title: string) => anchorTree(page, title);
     const capture = (name: string) => captureRow(name, scroller);
     await expect(detail).toHaveText(projectTitle);
     await expect(discover).toHaveCount(1);
@@ -438,8 +671,7 @@ for (const width of [1440, 390]) {
 
     expect(initial.scrollTop).toBe(0);
     for (const stage of [initial, beforeDiscovery, beforeSelection, afterSelection, branch, boundary]) {
-      expect(stage).toMatchObject({ clientWidth: initial.clientWidth, scrollWidth: initial.clientWidth, scrollLeft: 0 });
-      expect(stage.pageScroll).toMatchObject({ left: 0, documentWidth: width });
+      expectPane(stage, width, 100);
     }
     // Clicks leave the pane at its ordinary vertical position. Require fit
     // there for each action's target, not for unanchored neighboring rows.
@@ -456,6 +688,7 @@ for (const width of [1440, 390]) {
     const root = initial.rows[0]!;
     const [previous, goal, child, secondChild] = branch.rows;
     for (const [ancestor, descendant] of [[root, goal!], [goal!, child!]] as const) {
+      expectOffset(ancestor, descendant, 8);
       expect(descendant.disclosure.left - ancestor.disclosure.left).toBeGreaterThanOrEqual(root.stateWidth - 0.5);
       expect(descendant.title.rangeStart! - ancestor.title.rangeStart!).toBeGreaterThanOrEqual(root.stateWidth - 0.5);
     }
@@ -518,6 +751,7 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
       const pane = node.closest<HTMLElement>('.cockpit-tree-scroll')!;
       pane.scrollTop += node.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 4;
     });
+    await settleTree(page);
     const { rows: [target], ...pane } = await comparisonGeometry(scroller, [childTitle]);
     return { origin, pane, target: target! };
   };
@@ -540,6 +774,7 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
   })))}`);
   for (const measurement of [normal, enlarged]) {
     const { origin, pane, target } = measurement;
+    expectPane(pane, 390, measurement === normal ? 100 : 200);
     expectSingleLine(target, measurement === normal ? 100 : 200);
     expect(target.title.overflow).toBe(true);
     expect(origin).toEqual({ clientWidth: normal.pane.clientWidth, scrollWidth: normal.pane.clientWidth, scrollLeft: 0 });
@@ -568,14 +803,14 @@ test('narrow tree bounds a wide sibling ordinal at doubled text size', async ({ 
   expect(rest.unknown).toEqual([]);
 });
 
-async function titleGeometry(row: Locator) {
-  await row.scrollIntoViewIfNeeded();
+async function titleGeometry(row: Locator, prefixLength = 4) {
+  await settleTree(row.page());
   const text = await row.locator('.node-title').textContent();
   const { rows, ...pane } = await comparisonGeometry(row.page().locator('.cockpit-tree-scroll'), [text!]);
   const target = rows[0]!;
-  const { clip, lines, prefixes } = target.title;
+  const { lines, prefixes } = target.title;
   const point = {
-    x: pane.pane.x + clip.left + prefixes[Math.min(4, text!.length) - 1]!.required / 2,
+    x: pane.pane.x + lines[0]!.left + prefixes[Math.min(prefixLength, text!.length) - 1]!.required / 2,
     y: pane.pane.y + (lines[0]!.top + lines[0]!.bottom) / 2,
   };
   const hitTitle = await row.locator('.node-title').evaluate((title, { x, y }) =>
@@ -591,26 +826,68 @@ async function renderedTextSize(text: Locator) {
   });
 }
 
-function expectSingleLine(target: Awaited<ReturnType<typeof comparisonGeometry>>['rows'][number], textScale: number) {
-  const { title, row, controls } = target;
+function expectSingleLine(target: TreeRowGeometry, textScale: number) {
+  const { title, row, controls, disclosure, selection } = target;
+  expect(parseFloat(title.font.size)).toBe(13 * textScale / 100);
+  expect(title.rangeStart).not.toBeNull();
   expect(title).toMatchObject({ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflowX: 'hidden', startHit: true });
   expect(title.lineTops).toHaveLength(1);
   expect(Math.abs(title.bounds.height - title.lineHeight)).toBeLessThanOrEqual(0.5);
   expect(title.clip.bottom - title.clip.top).toBeGreaterThanOrEqual(title.lineHeight - 0.5);
   const length = Math.min(title.fullText.length, textScale === 100 ? 4 : 1);
   expect(title.prefixes[length - 1]!.visible, title.fullText).toBe(true);
-  if (textScale === 100) expect(row.height).toBe(32);
+  expect(target.hasToggle).toBe(!disclosure.placeholder);
+  expect(target.stateWidth).toBe(8);
+  expect(disclosure).toMatchObject({
+    width: 16, fits: true, visibility: disclosure.placeholder ? 'hidden' : 'visible', hit: !disclosure.placeholder,
+  });
+  expect(disclosure.right).toBeLessThanOrEqual(selection.left);
+  expect(disclosure.top).toBeGreaterThanOrEqual(selection.top);
+  expect(disclosure.bottom).toBeLessThanOrEqual(selection.bottom);
+  expect(selection.top).toBe(row.top);
+  if (textScale === 100) expect(selection.height).toBe(32);
+  else expect(Math.abs(selection.height - (title.lineHeight + 6))).toBeLessThanOrEqual(0.5);
+  const retry = controls.find((button) => button.retry);
+  if (retry) {
+    expect(retry.retryText.length).toBeGreaterThan(0);
+    for (const fragment of retry.retryText) {
+      expect(fragment.width).toBeGreaterThan(0);
+      expect(fragment.left).toBeGreaterThanOrEqual(retry.left);
+      expect(fragment.right).toBeLessThanOrEqual(retry.right);
+      expect(fragment.top).toBeGreaterThanOrEqual(retry.top);
+      expect(fragment.bottom).toBeLessThanOrEqual(retry.bottom);
+    }
+    expect(retry.left >= selection.right || retry.top >= selection.bottom).toBe(true);
+  }
+  if (!retry || retry.top < selection.bottom) expect(row.height).toBe(selection.height);
+  else expect(row.bottom).toBe(retry.bottom);
   for (const [index, control] of controls.entries()) {
-    expect(control).toMatchObject({ fits: true, hit: true });
-    if (index) expect(control.left).toBeGreaterThanOrEqual(controls[index - 1]!.right);
+    expect(control).toMatchObject({ visibility: 'visible', fits: true, hit: true });
+    for (const prior of controls.slice(0, index)) {
+      expect(control.left >= prior.right || control.top >= prior.bottom).toBe(true);
+    }
   }
 }
 
-function expectTitleFit(geometry: Awaited<ReturnType<typeof titleGeometry>>, textScale: number) {
+function deepPrefix(width: number, textScale: number) {
+  return width === 390 && textScale === 200 ? 'Dee' : 'Deep';
+}
+
+function expectDeepPrefix(row: TreeRowGeometry, width: number, textScale: number) {
+  const prefix = deepPrefix(width, textScale);
+  const part = row.title.prefixes[prefix.length - 1]!;
+  expect(part).toMatchObject({ text: prefix, visible: true });
+  expect(row.title.clip.width).toBeGreaterThanOrEqual(part.required);
+  if (width === 390 && textScale === 200) {
+    expect(row.budget.selectionGapWidth).toBe(3);
+    expect(row.title.clip.width).toBeCloseTo(row.budget.fieldBudget, 1);
+  }
+}
+
+function expectTitleFit(geometry: Awaited<ReturnType<typeof titleGeometry>>, width: number, textScale: number) {
+  expectPane(geometry, width, textScale);
   expectSingleLine(geometry.target, textScale);
-  const { title } = geometry.target;
-  expect(title.prefixes[3]).toMatchObject({ text: 'Deep', visible: true });
-  expect(title.clip.width).toBeGreaterThanOrEqual(title.prefixes[3]!.required);
+  expectDeepPrefix(geometry.target, width, textScale);
   expect(geometry.hitTitle).toBe(true);
   expect(geometry.scrollWidth).toBe(geometry.clientWidth);
   expect(geometry.scrollLeft).toBe(0);
@@ -625,8 +902,8 @@ async function expectVisibleFocus(control: Locator) {
   })).toBe(true);
 }
 
-for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 390, textScale: 100 }, { width: 1440, textScale: 200 }]) {
-  test(`deep stale branch and leaf stay readable and independently operable at ${width}px / ${textScale}% text`, async ({ page }, testInfo) => {
+for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 390, textScale: 100 }, { width: 1440, textScale: 200 }, { width: 390, textScale: 200 }]) {
+  test(`deep stale branch and leaf stay readable and independently operable at ${width}px / ${textScale}% text`, async ({ page, browser }, testInfo) => {
     const { attachGeometry, captureRow } = evidence(testInfo);
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((value) => localStorage.setItem('saivage_api_token', value), token);
@@ -666,6 +943,7 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
       }));
     }
     const shallowGeometry = await comparisonGeometry(scroller, ['Wide sibling parent']);
+    expectPane(shallowGeometry, width, 100);
     await attachGeometry('selected-shallow-geometry', { width, textScale, metadata: shallowMetadata, ...shallowGeometry });
     if (textScale === 100) await captureRow('selected-shallow-row', shallow);
     for (const metadata of shallowMetadata) {
@@ -734,6 +1012,7 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     let enlarged: typeof baseline | undefined;
     if (textScale === 200) {
       await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await settleTree(page);
       enlarged = await Promise.all(textLocators.map(renderedTextSize));
       await expect(detail).toBeVisible();
       await expect(page.getByTestId('strip-project')).toBeVisible();
@@ -745,21 +1024,27 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
       await expect(row.locator('.node-kind')).toHaveText('Code');
       await expect(selection).toHaveAccessibleName(`${title}, Path ${path}, Code`);
       await expect(selection).toHaveAttribute('title', `${title}, Path ${path}, Code`);
-      return titleGeometry(row);
+      return titleGeometry(row, deepPrefix(width, textScale).length);
     };
-    const beforeDeepMeasurement = await scroller.evaluate(({ clientWidth, scrollWidth, scrollLeft, scrollTop }) =>
-      ({ clientWidth, scrollWidth, scrollLeft, scrollTop }));
+    await settleTree(page);
+    const beforeDeepMeasurement = await comparisonGeometry(scroller, []);
+    await anchorTree(page, projectTitle);
+    const top = await comparisonGeometry(scroller, [projectTitle, titles.get(chainIds[0]!)!]);
+    await anchorTree(page, titles.get(chainIds[9]!)!);
+    const staleGroup = await comparisonGeometry(scroller, [titles.get(chainIds[9]!)!, parentTitle, leafTitle]);
     const parentGeometry = await measureTitle(parent, CHAIN_DEPTH - 1, parentTitle);
     const leafGeometry = await measureTitle(leaf, CHAIN_DEPTH, leafTitle);
-    await parentItem.scrollIntoViewIfNeeded();
     const diagnostic = await parentItem.evaluate((item) => {
       const message = item.querySelector<HTMLElement>('.node-error')!;
       const rect = message.getBoundingClientRect();
+      const pane = item.closest('.cockpit-tree-scroll')!.getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(message);
       const fragments = [...range.getClientRects()];
       return {
         lineTops: [...new Set(fragments.map(({ top }) => top))],
+        bounds: rect.toJSON(),
+        inPane: rect.left >= pane.left && rect.right <= pane.right && rect.top >= pane.top && rect.bottom <= pane.bottom,
         fits: message.scrollHeight <= message.clientHeight && message.scrollWidth <= message.clientWidth
           && fragments.every((part) => part.top >= rect.top - 0.5 && part.bottom <= rect.bottom + 0.5
             && part.left >= rect.left - 0.5 && part.right <= rect.right + 0.5),
@@ -767,11 +1052,15 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
         top: rect.top, bottom: rect.bottom, nextTop: item.nextElementSibling!.getBoundingClientRect().top,
       };
     });
-    await attachGeometry('deep-tree-geometry', { width, textScale, baseline, enlarged, beforeDeepMeasurement, parentGeometry, leafGeometry, diagnostic });
+    await attachGeometry('deep-tree-geometry', {
+      width, textScale, browserVersion: browser.version(), baseline, enlarged, beforeDeepMeasurement, top, staleGroup, parentGeometry, leafGeometry, diagnostic,
+    });
+    await captureRow('deep-stale-pane', scroller);
     await captureRow('deep-stale-parent', parent);
     await captureRow('deep-stale-item', parentItem);
     await captureRow('deep-leaf', leaf);
     expect(diagnostic.fits).toBe(true);
+    expect(diagnostic.inPane).toBe(true);
     expect(diagnostic.top).toBeGreaterThanOrEqual(diagnostic.rowBottom);
     expect(diagnostic.bottom).toBeLessThanOrEqual(diagnostic.nextTop);
     if (width === 390 || textScale === 200) expect(diagnostic.lineTops.length).toBeGreaterThan(1);
@@ -781,10 +1070,15 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
         expect(enlarged[index]!.height).toBeGreaterThanOrEqual(before.height * 1.8);
       }
     }
-    expectTitleFit(parentGeometry, textScale);
-    expectTitleFit(leafGeometry, textScale);
-    expect(beforeDeepMeasurement).toMatchObject({ scrollWidth: beforeDeepMeasurement.clientWidth, scrollLeft: 0 });
-    expect(leafGeometry.target.disclosure.left).toBeGreaterThan(parentGeometry.target.disclosure.left);
+    for (const stage of [beforeDeepMeasurement, top, staleGroup]) expectPane(stage, width, textScale);
+    for (const row of [...top.rows, ...staleGroup.rows]) expectSingleLine(row, textScale);
+    const step = deepStep(width, textScale);
+    expectOffset(top.rows[0]!, top.rows[1]!, step);
+    expectOffset(top.rows[0]!, parentGeometry.target, 11 * step);
+    expectOffset(staleGroup.rows[0]!, parentGeometry.target, step);
+    expectOffset(parentGeometry.target, leafGeometry.target, step);
+    expectTitleFit(parentGeometry, width, textScale);
+    expectTitleFit(leafGeometry, width, textScale);
     expect(parentGeometry.target.controls).toHaveLength(3);
     expect(parentGeometry.target.title.overflow).toBe(true);
 
@@ -806,10 +1100,20 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await expectVisibleFocus(parentSelect);
     await page.keyboard.press('Tab');
     await expectVisibleFocus(retry);
+    await settleTree(page);
+    const focusedRetry = await comparisonGeometry(scroller, [parentTitle, leafTitle]);
+    expectPane(focusedRetry, width, textScale);
+    expectSingleLine(focusedRetry.rows[0]!, textScale);
+    await captureRow('focused-stale-pane', scroller);
     await captureRow('focused-stale-retry', parentItem);
     await page.keyboard.press('Enter');
     await expectVisibleFocus(parentSelect);
     await expectStaleExpanded();
+    await settleTree(page);
+    const focusedSelection = await comparisonGeometry(scroller, [parentTitle, leafTitle]);
+    await attachGeometry('focused-stale-geometry', { focusedRetry, focusedSelection });
+    expectPane(focusedSelection, width, textScale);
+    expectSingleLine(focusedSelection.rows[0]!, textScale);
     await captureRow('focused-stale-selection', parentItem);
     await expectOtherSelected();
     expect(childrenReads).toEqual([...acceptedAndFailed, deepParentId]);
@@ -818,7 +1122,7 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await page.keyboard.press('Tab');
     await expectVisibleFocus(leafSelect);
     const leafClickGeometry = await measureTitle(leaf, CHAIN_DEPTH, leafTitle);
-    expectTitleFit(leafClickGeometry, textScale);
+    expectTitleFit(leafClickGeometry, width, textScale);
     const { point } = leafClickGeometry;
     await page.mouse.click(point.x, point.y);
     await expect(page).toHaveURL(`/cards/${deepLeafId}`);
@@ -827,12 +1131,19 @@ for (const { width, textScale } of [{ width: 1440, textScale: 100 }, { width: 39
     await expect(current).toHaveCount(1);
     await expect(leafSelect).toHaveAttribute('aria-current', 'true');
     await expect(leaf.locator('.node-toggle.placeholder')).toBeHidden();
-    const selectedLeafGeometry = await comparisonGeometry(scroller, [leafTitle]);
+    await settleTree(page);
+    const selectedLeafGeometry = await comparisonGeometry(scroller, [leafTitle, parentTitle]);
     await attachGeometry('selected-leaf-geometry', { width, textScale, ...selectedLeafGeometry });
+    await captureRow('selected-leaf-pane', scroller);
     await captureRow('selected-leaf-row', leaf);
     expect(selectedLeafGeometry.rows[0]).toMatchObject({ selected: true, disclosure: { placeholder: true } });
-    expectSingleLine(selectedLeafGeometry.rows[0]!, textScale);
-    expect(selectedLeafGeometry).toMatchObject({ scrollWidth: selectedLeafGeometry.clientWidth, scrollLeft: 0 });
+    for (const row of selectedLeafGeometry.rows) {
+      expectSingleLine(row, textScale);
+      expectDeepPrefix(row, width, textScale);
+    }
+    expectOffset(selectedLeafGeometry.rows[1]!, selectedLeafGeometry.rows[0]!, step);
+    expectOffset(leafGeometry.target, selectedLeafGeometry.rows[0]!, 0);
+    expectPane(selectedLeafGeometry, width, textScale);
     expect(childrenReads).toEqual([...acceptedAndFailed, deepParentId]);
     expect(rest.unknown).toEqual([]);
   });

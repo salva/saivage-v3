@@ -719,17 +719,24 @@ nothing. Runtime refresh-failure retention is unchanged.
   keep focus on disclosure. When a branch read settles, the tree does not
   programmatically move or reclaim focus. A refresh can still remove a focused
   control if the newly accepted slice no longer includes its card.
-- Row and title starts step visibly inward from the root to the first level
-  and again to the second. Deeper levels use smaller increments. Ordinary tree
-  navigation does not require horizontal scrolling. Each title occupies one
-  line, with an ellipsis only when it overflows. Show the path and type where
-  space permits. When a narrow pane or larger text limits space, the row can
-  clip or hide path and type as needed to give the title priority rather
-  than require panning. Disclosure
-  and Retry, when offered, remain separate controls from selection. The
-  selection button's accessible name and native hover text retain the full
-  title, mutable logical path when present, and displayed type, even when the
-  row clips or hides text.
+- From the project root (depth 0) through depth 12, each child's disclosure
+  slot and title start sit one visible step farther right than its parent's.
+  Rows at the same depth align regardless of path length or selection. Rows
+  without a disclosure button reserve the same slot.
+- The entire tree pane uses one step of 8 CSS pixels when space permits.
+  A narrower pane, larger text, or a deeper displayed branch can reduce it
+  to as little as 3 CSS pixels. Expanding or collapsing the deepest branch
+  can therefore shift all levels together. Tree navigation requires no
+  horizontal scrolling.
+- The status dot precedes the single-line title, followed by the logical
+  path when present and the type. Truncate the title with an ellipsis only
+  when it overflows. Preserve a readable title prefix by clipping or hiding trailing
+  metadata as needed, giving the path priority over the type. The selection
+  button's accessible name and native hover text retain the full title,
+  mutable logical path when present, and displayed type.
+- Selection stays beside the disclosure slot. If Retry would crowd the title,
+  only Retry moves to a second line, aligned to the right above any diagnostic.
+  This changes neither the button order nor the focus behavior described above.
 - Tree rows are color-only (owner decision 2026-09-25); lifecycle text remains
   available on selected-card surfaces, not repeated on every tree row. The
   cockpit provides no card title/state search or filter. Operator card/work
