@@ -1554,7 +1554,10 @@ export class ConversationLLMActor {
         candidate,
       });
     }
-    if (preflight.inputId !== retryInput.inputId || !candidatesEqual(preflight.candidate, candidate))
+    if (
+      preflight.inputId !== retryInput.inputId ||
+      !candidatesEqual(preflight.candidate, candidate)
+    )
       throw new Error('Pinned content-policy preflight changed the input or refusing candidate.');
     try {
       const completion = await this.provider.executePinnedContentPolicyRequest(
@@ -1893,7 +1896,9 @@ function requiredFailureAttempt(
   return attempt;
 }
 function pinnedCandidate(input: LlmInvocationInput): Candidate | undefined {
-  return input.routePass.kind === 'pinned-content-policy-retry' ? input.routePass.candidate : undefined;
+  return input.routePass.kind === 'pinned-content-policy-retry'
+    ? input.routePass.candidate
+    : undefined;
 }
 function normalContextFailure(
   message: string,

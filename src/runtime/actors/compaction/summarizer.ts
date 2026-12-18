@@ -182,7 +182,9 @@ export async function invokeSummaryRequest(args: SummaryInvocation): Promise<str
   }
 }
 
-async function sendAdmittedSummaryRequest(args: SummaryInvocation): Promise<ProviderTurnCompletion> {
+async function sendAdmittedSummaryRequest(
+  args: SummaryInvocation,
+): Promise<ProviderTurnCompletion> {
   const { input, summarizerProvider: provider } = args;
   const source = input.providerConversation.sourceSessionId;
   if (source === null || input.sessionId !== internalCompactionSummarySessionId(source))

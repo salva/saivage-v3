@@ -8,7 +8,11 @@ import {
 } from '../contracts/index.js';
 import type { LLMProviderPort, AdmittedSummaryRequest } from '../runtime/runtime-api.js';
 import type { LlmInvocationInput } from '../runtime/runtime-api.js';
-import type { ObserveProviderWait, ProviderTurnCompletion, PublishIntermediateFailure } from '../contracts/index.js';
+import type {
+  ObserveProviderWait,
+  ProviderTurnCompletion,
+  PublishIntermediateFailure,
+} from '../contracts/index.js';
 import { materializeProviderConversation } from './conversation-image-materialization.js';
 
 export function createInvocationServiceProvider(
@@ -54,7 +58,13 @@ export function createInvocationServiceProvider(
         invocationRequest({ ...input, providerConversation }),
       );
     },
-    executePinnedContentPolicyRequest: (preflight, diagnosticContext, publish, signal, observeWait) =>
+    executePinnedContentPolicyRequest: (
+      preflight,
+      diagnosticContext,
+      publish,
+      signal,
+      observeWait,
+    ) =>
       invocationService.executePinnedContentPolicyRequest(
         preflight,
         diagnosticContext,

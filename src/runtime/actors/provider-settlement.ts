@@ -34,7 +34,9 @@ export function currentProviderAttempt(
   const [attempt] = outcome.provider_exchanges;
   if (!outcome.provider_exchanges.length) {
     if (failure && outcome.failure_phase === 'provider_attempt' && nextIndex === 0)
-      throw new Error(`Provider attempt for '${inputId}' failed without provider_exchange envelope.`);
+      throw new Error(
+        `Provider attempt for '${inputId}' failed without provider_exchange envelope.`,
+      );
     return undefined;
   }
   if (

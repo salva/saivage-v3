@@ -667,7 +667,8 @@ export class InvocationService {
                 ? `No LLM candidate became available for agent '${run.bindings.agentName}' within ${LLM_UNAVAILABILITY_TIMEOUT_MS}ms.`
                 : `No healthy candidates available for agent '${run.bindings.agentName}'.`;
             throw new ProviderTurnFailure({
-              failure_phase: run.nextAttemptIndex > run.startIndex ? 'provider_attempt' : 'pre_provider',
+              failure_phase:
+                run.nextAttemptIndex > run.startIndex ? 'provider_attempt' : 'pre_provider',
               provider_exchanges: pending ? [pending] : [],
               originalFailure: run.lastFailure ?? new Error(message),
               message,
