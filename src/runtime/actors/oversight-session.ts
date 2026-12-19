@@ -200,7 +200,7 @@ export class OversightSession {
         buildGlobalAgentIngressRows(
           this.#sessionId,
           inputId,
-          'Perform one proportionate project Oversight check. No action is a successful result.',
+          'Perform one proportionate project Oversight check. Use available observation tools to obtain and inspect fresh evidence of current progress during this check before deciding whether advice would help. If you cannot obtain sufficient evidence, report why you cannot assess current progress.',
           {
             kind: 'prepared',
             role_text: prepared.preparedContext.prefix.instructionText,

@@ -1872,10 +1872,18 @@ Enabled or disabled configuration still compiles its selected global policy.
 
 The owner keeps no duplicate nominal wall-time prediction. Status reads project the existing deadline as `remaining_wait_ms = max(0, deadline - monotonicNow())` only while a timer is armed; an armed timer without its deadline throws at that use. No armed wait yields null, including during a check. Zero does not imply callback entry. These transient HTTP samples have no scheduling or invalidation effects. The web UI labels them as last observations without browser ticking or wall-date extrapolation. Host sleep can pause the platform monotonic clock; no wall-clock deadline or catch-up is promised. Wall time remains for actual attempt settlement and service-epoch facts, not schedule prediction.
 
-Each check creates a fresh global-purpose ConversationLLMActor over the retained
-configured session, renders generated vocabulary and appends ordinary marker/ingress.
-No-action may succeed. Known returned tools settle truthfully on cancellation before
-continuation suppresses. The session clears task/controller before membership hint,
+`runtime-composition.ts` creates a new `OversightSession` and `ConversationLLMActor`
+for each check on the same configured global session ID. `OversightSession.#run`
+renders the selected role with generated vocabulary and appends a prepared marker
+and a new user request. The actor sees available history or a compacted summary,
+not an automatic inspection of current work. `runToolBatch` handles only the
+calls the model requests.
+
+The request calls for fresh observation, but settlement does not test the
+evidence. A supported no-action reply, an inability to assess current progress
+and even a direct final reply based only on history can all settle as `succeeded`.
+Cancellation suppresses continuation after truthful settlement of known tool
+results. The session clears task/controller before membership hint,
 so next executing snapshot cannot retain a completed check. Expected attempt failure
 settles failed; unexpected owner/protocol failure closes App admissions, joins bounded
 cleanup and exits 1. Publication uncertainty bypasses that cleanup at the fatal port.

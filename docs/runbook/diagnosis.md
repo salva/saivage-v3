@@ -738,8 +738,20 @@ credential/network probe. An eligible service epoch waits one full interval afte
 runtime becomes exactly running, and another full interval after an ordinary
 attempt settles. Restart restores conversation, not due time, last-attempt/success
 or catch-up schedule; it does not Run. Unavailability during ineligibility
-is not failed service health. Read bounded session messages and page the separate
-context when needed, not an assumed stable complete snapshot.
+is not failed service health.
+
+**Did the check establish current progress?** Last success records settlement,
+not inspection. In the Oversight session, locate that check's user request and
+trace the calls and returned results after it through its final reply, if any.
+Read bounded message pages and page the separate context as needed. If the
+visible window is incomplete, a missing result on one page proves nothing.
+
+Compare the reply with what those results actually cover. A fresh read showing
+unchanged work can support a scoped decision not to advise. A failed read,
+no available observation tools or only historical material leaves progress
+unknown unless another result fills the gap. An explanation of that limitation
+can settle as `succeeded`. So can a reply relying solely on a previous check,
+but that reply does not substantiate a current judgment.
 
 Expected provider/refusal/admission failure is an ordinary failed attempt, not
 authority for immediate force-check/retry. Fixed `[oversight] owner failure;

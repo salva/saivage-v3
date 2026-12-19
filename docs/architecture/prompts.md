@@ -1144,8 +1144,20 @@ cross-profile rule or runtime enforcement.
 
 #### What Oversight can add
 
-Would another passing check help the Planner decide what remains? Oversight
-compares earlier and current evidence against the owner's objective and any
+`OversightSession.#run` supplies the same scheduled user request across
+profiles. It asks for fresh progress evidence from available observation tools
+before deciding whether advice would help, or an explanation if current progress
+cannot be assessed. The selected role supplies the method and recipient.
+
+The bundled `classic-typed` role follows the work underway now, which may have
+moved since the last check. For example, `get_status` can identify the current
+card, but the same card may still be making progress. A relevant record or the
+worker's session tail may show what a card summary leaves unclear. The role
+calls for inspecting results before sending advice, not batching a notice with
+the reads needed to justify it. Results can inform later turns of the same
+check without a fixed sequence or call quota.
+
+Oversight compares earlier and current evidence against the owner's objective and any
 accepted plan or requirements, not proposals. A patch or pass can show effort
 without reducing the remaining work. Necessary repairs, release checks,
 research and real dependencies or refusals differ from optional expansion.
@@ -1159,8 +1171,9 @@ concrete risk in scope. Ongoing delivery and passing checks do not establish tha
 the step is necessary. This guidance adds no separate audit.
 
 The bundled default `classic-typed` Oversight prompt bases normal advice on
-what it can add to the Planner's decision. One concrete, qualified observation
-can suffice; recurrence can strengthen the evidence but is not required. A plan
+what it can add to the Planner's decision. One concrete current observation
+can suffice even without an earlier baseline. Recurrence can strengthen the
+evidence but is not required. A plan
 that names a concern neither demonstrates corrective work nor gives a reason to
 notify. The prompt weighs the contribution against the response already evidenced:
 restating work already under way adds nothing. When supported by evidence, the
@@ -1180,18 +1193,29 @@ decision. Oversight records unavailable recipients and needed owner choices in
 its inspectable conversation, without promising an alert. Healthy research,
 truthful red cycles and deep review remain legitimate; an unchanged remainder
 alone does not require advice.
-A check with nothing useful to add succeeds without action, and lack of observed
+
+The default role distinguishes a fresh observation of unchanged work from
+a read that failed or returned only old material. The former can support a
+brief explanation of why advice would add nothing in the observed scope.
+If proportionate reads cannot establish current progress, the response identifies
+the limitation instead, without notifying merely to report the gap. Lack of observed
 handling does not make an equivalent notice worth repeating. Normal advice does not
 interrupt descendants, and urgency has its own test. Advice gains no strategy,
 acceptance or guaranteed-attention authority.
 
-The selected Oversight role is rendered afresh from the compiled registry for each
-check, independently of compaction. The configured global conversation is retained,
-but comparison depends on the ordinary history or summary available and targeted
-reads; neither fresh preparation nor a summary guarantees complete memory. Global
-ingress provides no automatic card bootstrap or accepted-plan feed.
+Each check renders the selected role from the compiled registry. It stays in
+the prepared instructions across continuations even when compaction replaces
+the verbatim request or observations with a summary. Retained global history
+can identify leads, comparisons and earlier advice, not the current side of a
+new check. Global ingress provides no automatic card bootstrap or accepted-plan feed.
 
-These are role/node instruction policies, not new runtime gates, outcomes, progress
+A matching runtime supplies the shared request even when `oversight.agent`
+selects a role whose project `_shared` file takes precedence over the bundle.
+The same precedence applies to includes. Adopting the bundled method in that
+case requires separately authorized reconciliation of the selected files and
+a fresh process.
+
+These are instruction policies, not new runtime gates, outcomes, progress
 detectors, retention rules or durable contracts. Static composition does not prove
 improved convergence or model understanding. Source changes do not upgrade installed
 materialized/custom prompts; [authorized adoption](#loaded-configuration-and-installed-adoption)

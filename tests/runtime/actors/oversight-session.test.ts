@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { OversightSession } from '../../../src/runtime/actors/oversight-session.js';
+import { ProjectOversight } from '../../../src/application/project-oversight.js';
+import { Clock } from '../../helpers/oversight-clock.js';
+import type { LlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
 import { CardService } from '../../../src/cards/card-service.js';
 import { deterministicSummarySerialization } from '../../helpers/summary-serialization.js';
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
@@ -45,7 +48,7 @@ import { MemoryCandidateAvailability } from '../../../src/agents/candidate-avail
 import { createInvocationServiceProvider } from '../../../src/application/invocation-service-provider.js';
 import { NO_FRESHNESS_EFFECTS } from '../../../src/contracts/index.js';
 import { invocationProviderRegistry } from '../../helpers/invocation-provider-fixture.js';
-import { resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
+import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
 import { compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
 import { effectiveSaivageConfigSchema } from '../../../src/schemas/saivage-config.js';
 import { createPromptTemplateRegistry } from '../../../src/utils/prompt-api.js';
@@ -97,8 +100,8 @@ function session(
   });
 }
 
-const finalMessage = (): ProviderTurnCompletion => ({
-  result: { kind: 'message', content: 'No action needed.' },
+const finalMessage = (content = 'No action needed.'): ProviderTurnCompletion => ({
+  result: { kind: 'message', content },
   chatFinishControl: 'absent',
   provider_exchanges: [],
 });
@@ -125,91 +128,242 @@ function assertPreparedCheck(root: string): void {
   });
 }
 
+function compiledCheck(root: string, profile: string, emptyGrants = false) {
+  const template = resolveSystemTemplate(profile);
+  const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
+  if (emptyGrants) config.agents[config.oversight.agent]!.capabilities.grants = [];
+  const workflows = compileProjectWorkflows(config, { projectRoot: root, defaultPromptRoot: template.promptRoot });
+  const prompts = createPromptTemplateRegistry(workflows);
+  const store = new CardService(root, workflows);
+  const queueNotification = jest.fn(async () => { throw new Error('no notification expected'); });
+  const agentName = workflows.oversight.name;
+  const sessionId = 'agent:oversight:global' as const;
+  const cardTypeVocabulary = [...workflows.cardTypes.keys()];
+  const surface = new BoundAgentToolSet(workflows.oversight.tools).bind({
+    selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+    scope: 'global',
+    agentName,
+    projectRoot: root,
+    store,
+    processRunner: {} as never,
+    processOwnerId: sessionId,
+    mcpToolInvocation: {} as never,
+    observationToolContext: {
+      agentName,
+      projectRoot: root,
+      store,
+      processRunner: {} as never,
+      eventQueries: {} as never,
+      runtime: {} as never,
+      queueNotification,
+      captureExecutingLlmSnapshots: () => new Map(),
+    },
+    cardTypeVocabulary,
+  });
+  const expectedRole = prompts.render({ kind: 'global-agent' }, agentName, {
+    vocabularySnippet: formatVocabularySnippet(cardTypeVocabulary),
+  }).text;
+  const lean = profile === 'lean';
+  const options = {
+    sessionId, agentName, surface, cardTypeVocabulary,
+    conversations: {
+      projectRoot: root,
+      changes: { conversationChanged() {}, agentMembershipChanged() {} },
+    },
+    promptTemplates: prompts,
+    modelParams: lean ? workflows.oversight.model : { temperature: 0.2, maxTokens: 1000 },
+    capabilityRequest: { requiresTools: lean, requiresExclusiveToolChoice: true },
+    candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
+    routeUsableInputTokens: lean ? usableInputTokens(100_000, workflows.oversight.model.maxTokens, config.compaction.context_utilization_fraction) : 80_000,
+    compactionPolicy: lean ? config.compaction : testCompactionPolicy,
+    compactor: testCompactor,
+    summarizerProvider: unusedSummarizerProvider,
+    runtimeProjectionChanged() {},
+    fatalPort: testApplicationFatalPort,
+  };
+  function inspect(input: LlmInvocationInput, label: string) {
+    expect(input.systemPrompt).toBe(expectedRole);
+    expect(input.preparedContext!.prefix.instructionText).toBe(expectedRole);
+    expect(input.preparedContext!.stableBlocks).toEqual([]);
+    expect(input.tools).toEqual(surfaceToolDefinitions(surface));
+    expect(input.tools.map(tool => tool.function.name)).toEqual(workflows.oversight.tools.map(tool => tool.name));
+    expect(input.compiledToolContracts).toEqual(surfaceToolContracts(surface));
+    const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
+    if (directory) {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, `oversight-${profile}-${label}.json`), JSON.stringify({
+        provenance: 'Synthetic project; actual actor input to scripted provider.',
+        inputId: input.inputId,
+        agentName: input.agentName,
+        ...(lean && { capacity: input.preparedCompaction }),
+        sessionId: input.sessionId,
+        systemPrompt: input.systemPrompt,
+        tools: input.tools,
+        compiledToolContracts: input.compiledToolContracts,
+        preparedContext: input.preparedContext,
+        providerConversation: input.providerConversation,
+      }, null, 2));
+    }
+  }
+  return { options, inspect, store, queueNotification };
+}
+
 describe('OversightSession owned check settlement', () => {
+  it('delivers fresh scheduled assignments and observed results alongside retained Oversight history', async () => {
+    const root = projectRoot();
+    const clock = new Clock();
+    const intervalMs = 7_200_000;
+    const activations = new Set<string>();
+    let rowCount = 0;
+    type Read = { id: string; section: 'children' | 'summary'; expected: object };
+
+    function epoch(emptyGrants: boolean) {
+      const { options, store, inspect, queueNotification } = compiledCheck(root, DEFAULT_SYSTEM_TEMPLATE, emptyGrants);
+      let provider: LLMProviderPort;
+      const owner = new ProjectOversight({
+        enabled: true, intervalMs, clock, serviceEpoch: clock.wallNow(),
+        agentName: options.agentName, sessionId: options.sessionId,
+        createCheck: () => new OversightSession({ ...options, provider }),
+        changed() {},
+        onOwnerFailure(error) { throw error; },
+      });
+      owner.runtimeStatusChanged('running');
+
+      async function tick(label: string, reads: Read[], final: string) {
+        const inputs: LlmInvocationInput[] = [];
+        const calls = reads.map(({ id, section }, index) => ({
+          id: `${label}-${index}`, type: 'function' as const,
+          function: { name: 'get_card', arguments: JSON.stringify({ id, section }) },
+        }));
+        provider = scriptedAdmissionProvider(async input => {
+          const call = calls[inputs.length];
+          inputs.push(input);
+          if (!call) return finalMessage(final);
+          return {
+            result: { kind: 'tool_calls', tool_calls: [call] },
+            chatFinishControl: 'absent', provider_exchanges: [],
+          };
+        });
+        expect(owner.status()).toMatchObject({ state: 'waiting', remaining_wait_ms: intervalMs });
+        clock.advance(intervalMs);
+        expect(owner.status().state).toBe('checking');
+        await owner.awaitCancelledCheck();
+        expect(owner.status()).toMatchObject({
+          state: 'waiting', remaining_wait_ms: intervalMs, last_attempt: { outcome: 'succeeded' },
+        });
+        expect(queueNotification).not.toHaveBeenCalled();
+        expect(inputs).toHaveLength(reads.length + 1);
+        const rows = readConversation(root, options.sessionId).physicalRows;
+        const current = rows.slice(rowCount).filter(row =>
+          row.kind !== 'activity' || JSON.parse(row.content).event !== 'llm_turn_started',
+        );
+        rowCount = rows.length;
+        expect(current).toMatchObject([
+          { kind: 'activity' },
+          { kind: 'text', role: 'user' },
+          ...calls.flatMap(call => [
+            { kind: 'tool_call', tool: 'get_card', tool_call_id: call.id },
+            { kind: 'tool_result', tool: 'get_card', tool_call_id: call.id },
+          ]),
+          { kind: 'text', role: 'assistant', content: final },
+        ]);
+        const marker = current[0]!;
+        const entry = inputs[0]!;
+        expect(parseActivationOpenPayload(marker.content, marker.session_id, marker.timestamp)).toMatchObject({
+          input_id: entry.inputId, instructions: { kind: 'prepared', role_text: entry.systemPrompt },
+        });
+        expect(activations.has(entry.inputId)).toBe(false);
+        activations.add(entry.inputId);
+        if (emptyGrants) {
+          expect(entry.tools).toEqual([]);
+          expect(entry.compiledToolContracts).toEqual([]);
+        } else {
+          expect(entry.tools.map(tool => tool.function.name)).toContain('get_card');
+        }
+        const history = rows.filter(row => row.kind !== 'activity');
+        const results: unknown[] = [];
+        for (const [index, input] of inputs.entries()) {
+          const phase = index === 0 ? 'entry' : `after-read-${index}`;
+          inspect(input, `scheduled-${label}-${phase}`);
+          const messages = input.providerConversation.messages.filter(row => row.kind !== 'synthetic_context');
+          const last = current[1 + 2 * index]!;
+          const visible = history.slice(0, history.indexOf(last) + 1);
+          expect(messages).toMatchObject(visible.map(({ id, kind, content }) =>
+            kind === 'text' ? { id, kind, content } : { id, kind },
+          ));
+          if (index > 0) {
+            const result = JSON.parse(messages.at(-1)!.content);
+            expect(result).toEqual(JSON.parse(last.content));
+            expect(result).toMatchObject(reads[index - 1]!.expected);
+            results.push(result);
+          }
+        }
+        return results;
+      }
+      return { store, tick, close: () => owner.cleanupForApplicationStop() };
+    }
+
+    const children = (items: object[]): Read => ({
+      id: 'project', section: 'children',
+      expected: { success: true, data: { card_id: 'project', section: 'children', content: { items, next: null } } },
+    });
+    const scheduled = epoch(false);
+    try {
+      const baseline = await scheduled.tick('baseline', [children([])], 'Project has no linked children. No advice on child work.');
+      const unchanged = await scheduled.tick('unchanged', [children([])], 'Project still has no linked children. No advice on child work.');
+      expect(unchanged).toEqual(baseline);
+      const goal = scheduled.store.create({
+        parent: 'project', type: 'goal', title: 'Index coverage', bootstrap_content: 'Cover index selection.',
+        created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' },
+      });
+      const child = { id: goal.id, type: goal.type, title: goal.title };
+      await scheduled.tick('changed', [
+        children([child]),
+        { id: goal.id, section: 'summary', expected: { success: true, data: { card: child, section: 'summary' } } },
+      ], 'Project now links the Index coverage goal. Its summary alone suggests no useful advice.');
+      await scheduled.tick('failed-read', [
+        { id: 'card-missing', section: 'summary', expected: { success: false, error: expect.stringContaining('card-missing') } },
+      ], 'The requested card was not found. I cannot assess its current progress.');
+    } finally {
+      await scheduled.close();
+    }
+
+    const restricted = epoch(true);
+    try {
+      await restricted.tick('no-grants', [], 'No observation tools are available. I cannot assess current progress.');
+    } finally {
+      await restricted.close();
+    }
+  });
+
   it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'])(
-    'prepares the selected %s global role again on a later no-action check',
+    'prepares the selected %s role again but still accepts a history-only second final without enforcing inspection',
     async (profile) => {
       const root = projectRoot();
-      const template = resolveSystemTemplate(profile);
+      const { options, inspect } = compiledCheck(root, profile);
       const lean = profile === 'lean';
-      const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
-      const workflows = compileProjectWorkflows(
-        config,
-        { projectRoot: root, defaultPromptRoot: template.promptRoot },
-      );
-      const prompts = createPromptTemplateRegistry(workflows);
-      const store = new CardService(root, workflows);
-      const surface = new BoundAgentToolSet(workflows.oversight.tools).bind({
-        selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
-        scope: 'global',
-        agentName: workflows.oversight.name,
-        projectRoot: root,
-        store,
-        processRunner: {} as never,
-        processOwnerId: 'agent:oversight:global',
-        mcpToolInvocation: {} as never,
-        observationToolContext: {
-          agentName: workflows.oversight.name,
-          projectRoot: root,
-          store,
-          processRunner: {} as never,
-          eventQueries: {} as never,
-          runtime: {} as never,
-          queueNotification: async () => {
-            throw new Error('no notification expected');
-          },
-          captureExecutingLlmSnapshots: () => new Map(),
-        },
-        cardTypeVocabulary: [...workflows.cardTypes.keys()],
-      });
       let calls = 0;
       let compactions = 0;
       const captureCompaction = profile === 'classic';
+      const readRows = () => readConversation(root, options.sessionId).sourceRows;
+      let beforeCompaction: ReturnType<typeof readRows> | undefined;
       const provider = scriptedAdmissionProvider(async (input) => {
         calls++;
-        const expectedRole = prompts.render({ kind: 'global-agent' }, workflows.oversight.name, {
-          vocabularySnippet: formatVocabularySnippet([...workflows.cardTypes.keys()]),
-        }).text;
-        expect(input.systemPrompt).toBe(expectedRole);
+        inspect(input, `check-${calls === 3 ? '2-entry' : calls === 1 ? '1-entry' : '1-continuation'}`);
         if (lean) {
           expect(input.preparedCompaction!.triggerMessageThreshold).toBeGreaterThan(0);
           expect(input.preparedCompaction!.canonicalMessageHardCeiling).toBeGreaterThan(0);
         }
-        expect(input.tools).toEqual(surfaceToolDefinitions(surface));
-        expect(input.tools.map((tool) => tool.function.name)).toEqual(
-          workflows.oversight.tools.map((tool) => tool.name),
-        );
-        expect(input.compiledToolContracts).toEqual(surfaceToolContracts(surface));
         if (calls === 2) {
           const result = input.providerConversation.messages.find(row => row.kind === 'tool_result' && row.tool_call_id === 'inspect-cards');
           expect(result).toBeDefined();
           expect(JSON.parse(result!.content)).toMatchObject({ success: true });
         }
-        expect(input.preparedContext!.prefix.instructionText).toBe(expectedRole);
         if (captureCompaction && calls === 3) expect(input.providerConversation.messages.some(
           row => row.kind === 'synthetic_context' && row.origin === 'history_summary',
         )).toBe(true);
-        expect(input.preparedContext!.stableBlocks).toEqual([]);
         const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
         if (directory) {
-          mkdirSync(directory, { recursive: true });
-          writeFileSync(
-            join(directory, `oversight-${profile}-check-${calls}.json`),
-            JSON.stringify(
-              {
-                agentName: input.agentName,
-                ...(lean && { capacity: input.preparedCompaction }),
-                sessionId: input.sessionId,
-                systemPrompt: input.systemPrompt,
-                tools: input.tools,
-                compiledToolContracts: input.compiledToolContracts,
-                preparedContext: input.preparedContext,
-                providerConversation: input.providerConversation,
-              },
-              null,
-              2,
-            ),
-          );
           if (calls === 3) {
             const projection = composeContextProjection({
               sourceSessionId: parseConversationSessionId(input.sessionId),
@@ -227,7 +381,7 @@ describe('OversightSession owned check settlement', () => {
                 protectedPrompts: [],
               },
               dynamicBlocks: [],
-              uncoveredRows: readConversation(root, 'agent:oversight:global').sourceRows
+              uncoveredRows: (beforeCompaction ?? readRows())
                 .filter((row) => row.role === 'user' && row.kind === 'text')
                 .slice(-1),
             });
@@ -255,23 +409,14 @@ describe('OversightSession owned check settlement', () => {
       });
       const createCheck = () =>
         new OversightSession({
-          sessionId: 'agent:oversight:global',
-          agentName: workflows.oversight.name,
-          surface,
+          ...options,
           provider,
-          conversations: {
-            projectRoot: root,
-            changes: { conversationChanged() {}, agentMembershipChanged() {} },
-          },
-          promptTemplates: prompts,
-          modelParams: lean ? workflows.oversight.model : { temperature: 0.2, maxTokens: 1000 },
-          capabilityRequest: { requiresTools: lean, requiresExclusiveToolChoice: true },
-          candidateChain: [{ provider: 'test', account: null, model: 'test-model' }],
-          routeUsableInputTokens: lean ? usableInputTokens(100_000, workflows.oversight.model.maxTokens, config.compaction.context_utilization_fraction) : 80_000,
-          compactionPolicy: lean ? config.compaction : captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : testCompactionPolicy,
+          compactionPolicy: captureCompaction ? { ...testCompactionPolicy, tail_fraction: 0.001 } : options.compactionPolicy,
           compactor: captureCompaction ? {
             shouldCompact: () => calls === 2 && compactions === 0,
             compact: async (input) => {
+              // The cut can cover the activation marker or even the request itself.
+              beforeCompaction = readRows();
               const result = await testCompactor.compact(input);
               expect(result.kind).toBe('compacted');
               compactions++;
@@ -291,9 +436,6 @@ describe('OversightSession owned check settlement', () => {
             },
             projectProviderExchange: () => {},
           } : unusedSummarizerProvider,
-          runtimeProjectionChanged() {},
-          fatalPort: testApplicationFatalPort,
-          cardTypeVocabulary: [...workflows.cardTypes.keys()],
         });
       await expect(createCheck().run()).resolves.toBe('succeeded');
       const firstInstructions = readConversation(root, 'agent:oversight:global').physicalRows.flatMap(row => {
@@ -304,7 +446,7 @@ describe('OversightSession owned check settlement', () => {
       await expect(createCheck().run()).resolves.toBe('succeeded');
       expect(calls).toBe(3);
       if (captureCompaction) expect(compactions).toBe(1);
-      const markers = readConversation(root, 'agent:oversight:global').physicalRows.flatMap(
+      const markers = (beforeCompaction ?? readRows()).flatMap(
         (row) => {
           const marker =
             row.kind === 'activity'
@@ -313,7 +455,8 @@ describe('OversightSession owned check settlement', () => {
           return marker ? [marker] : [];
         },
       );
-      expect(markers).toHaveLength(captureCompaction ? 1 : 2);
+      expect(markers).toHaveLength(2);
+      expect(markers[1]!.input_id).not.toBe(markers[0]!.input_id);
       expect(markers.at(-1)!.instructions).toEqual(firstInstructions[0]);
     },
   );

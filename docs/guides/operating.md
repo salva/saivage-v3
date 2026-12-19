@@ -337,6 +337,13 @@ refusals see [control choices](../runbook/runtime-control.md#choose-the-control)
 **Should Oversight have intervened?** Its optional default check waits a
 full two hours of continuous eligibility on the server's monotonic clock.
 Host sleep can pause that clock. Remaining time is the last observation,
-not a deadline. Oversight can flag a recurring gap despite local progress
-and send a notification, not implement a repair. Silence alone doesn't
-establish a stall. Return to [what still needs attention](#decide-what-needs-attention).
+not a deadline. In the bundled `classic-typed` default, one concrete current
+observation can justify useful advice even while work progresses. The concern
+need not recur. Oversight can notify the Planner, not implement a repair.
+
+Look at what Oversight learned **during that check**. A fresh read may show
+unchanged work and support a brief reason why advice would add nothing there.
+If only an earlier inspection was available, the check could not establish
+current progress. Look for an explanation of that limitation, not an all-clear.
+Neither silence nor a successful check proves progress or a stall.
+Return to [what still needs attention](#decide-what-needs-attention).
