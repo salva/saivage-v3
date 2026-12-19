@@ -130,7 +130,7 @@ describe('real server console logger', () => {
   it('pins the pretty dependency closure and rejects excessive copy depth deliberately in an isolated consumer smoke', async () => {
     const lock = JSON.parse(readFileSync(join(process.cwd(), 'package-lock.json'), 'utf8'));
     expect(lock.packages['node_modules/pino-pretty'].version).toBe('13.2.0');
-    expect(lock.packages['node_modules/pino'].version).toBe('10.3.1');
+    expect(lock.packages['node_modules/pino'].version).toBe('10.4.0');
     expect(lock.packages['node_modules/sonic-boom'].version).toBe('4.2.1');
     const { stdout, stderr, report } = await runFixture<{
       version: string; cloned: object; independent: boolean;
@@ -139,9 +139,9 @@ describe('real server console logger', () => {
     }>('copy');
     expect(stdout.length).toBe(0);
     expect(stderr.toString('utf8')).toBe('');
-    expect(report.version).toBe('4.1.0');
+    expect(report.version).toBe('4.3.6');
     expect(report).toMatchObject({
-      prettyVersion: '13.2.0', pinoVersion: '10.3.1', prettySonicVersion: '5.0.0', pinoSonicVersion: '4.2.1',
+      prettyVersion: '13.2.0', pinoVersion: '10.4.0', prettySonicVersion: '5.0.2', pinoSonicVersion: '4.2.1',
     });
     expect(report.cloned).toEqual({ nested: { value: 'shallow-copy' } });
     expect(report.independent).toBe(true);

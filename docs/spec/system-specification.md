@@ -659,7 +659,7 @@ host and port supplies the printed endpoint and the only accepted Host value: IP
 bracketed, and HTTP port 80 is omitted. Startup-resolution errors occur after lifecycle-lock
 acquisition and before runtime-control endpoint publication, as before. A configured address
 that cannot be bound fails startup without fallback to another address or port. A successful
-bind is not proof of routing or firewall reachability. SDK1.32.1 serves stateless JSON Streamable
+bind is not proof of routing or firewall reachability. SDK 1.32.3 serves stateless JSON Streamable
 HTTP, revision2025-11-25, with no sessions, batch execution, GET stream or replay.
 Every method requires its separate bearer, checked before Host or Origin; exact Host/path, no query, no Origin header of any value (including `null`),
 both `application/json` and `text/event-stream` Accept values, and a matching

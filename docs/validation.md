@@ -1710,7 +1710,7 @@ current all-green claims or deployment authorization:
   static smoke passed naturally. Independent audits retained root 20 moderate/web 0,
   no high/critical; selected advisories were not yet in the feed. CORS/WebSocket
   then remained 11.2.0 pending separate minor assessment. **Current manifest now
-  selects WebSocket ^11.3.4**; that later selection is not covered by this older claim.
+  selects WebSocket ^11.3.8**; that later selection is not covered by this older claim.
   Old sanitizer deferral was historical, not current sanitizer disposition. No
   full release, browser/exploit or unused download-API coverage was claimed.
 * **2026-10-17 sanitizer baseline:** root 20 moderate affected entries from the same
@@ -1740,6 +1740,28 @@ out. At moderate, both trees exited 1 before and after, with 29 root and
 6 web moderate package entries unchanged. Candidate `npm run audit:security`
 and `npm run deps:review` both exited 0 despite advisory findings. These local
 results establish neither a full release pass nor a hosted CI result.
+
+**2026-12-19 root runtime comparison.** The candidate locked `fastify` 5.12.10,
+`@fastify/cors` 11.4.3, `@fastify/static` 11.0.0, `@fastify/websocket` 11.3.8,
+`@modelcontextprotocol/sdk` 1.32.3, `undici` 8.14.1 and `sharp` 0.35.6.
+`hono` 4.13.13 and `@hono/node-server` 2.1.5 stayed frozen (DEP18-02).
+
+On Linux x64 with Node 24.22.0 and npm 11.19.1, baseline and candidate passed
+clean `npm ci` and `npm ls --all` in root and web, the build and all 13 E2E
+tests in `startup-listener-announcement`, `image-inspection` and `work-gc-running-cli`.
+The isolated loopback runs excluded two nonloopback IPv4 SDK cases on both sides.
+Across 25 Jest paths, 259 tests passed on baseline and 258 on the candidate,
+with one failure from a stale Pino pin. After updating the exact dependency
+closure assertion, only the affected suite ran again (6/6 passed). The candidate
+read a baseline-written selected PNG and rejected incorrect dimensions, length
+and hash.
+
+Independent root and web audits on both inputs exited 0 at high and 1 at
+moderate, with no high or critical findings. Root retained 29 moderate affected
+package entries (12 advisory IDs) and web 6 (4 IDs). The separate native
+baseline had 10 moderate entries and one critical entry; this runtime change
+did not update that tree. These focused results do not establish a full
+validation profile or hosted CI pass.
 
 ## Fixture and evidence discipline
 
