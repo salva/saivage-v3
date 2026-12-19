@@ -17,7 +17,7 @@ import { executedToolOutcome, OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '
 import { agentMessageSchema, canonicalJson, sha256Hex, cardAgentSessionId,
   STRUCTURAL_ROW_POLICY, DURABLE_PRIMARY_CONTENT_POLICY, compactedHistorySchema,
   type AgentMessage } from '../../src/schemas/index.js';
-import { recordObservationSchema, sameRecordSelection, type RecordSelectionObservation } from '../../src/schemas/record-observation.js';
+import { publicLatestRecordObservationSchema, recordObservationSchema, sameRecordSelection, type RecordSelectionObservation } from '../../src/schemas/record-observation.js';
 import { deriveRequiredModelFacts, selectConversationProtection, validateConversation,
   validateCompactedHistorySuccessor } from '../../src/contracts/conversation-validation.js';
 import { conversationSegmentEnvelopeSchema, conversationVersionIndexSchema } from '../../src/persistence/canonical-conversation-artifacts.js';
@@ -334,9 +334,14 @@ describe('source-derived facts and independent protection', () => {
     expect(retained.effectiveRequiredModelFacts.latestRecordObservations[0]!.observation.observed.selection).toEqual(observed.selection);
     const historical = foldHistoricalConversationRows(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 1).rows);
     const compacted = segmentContext(readHistoricalConversationSegment(ctx.projectRoot, SESSION, 2).genesis)!;
+    const latest = compacted.required_model_facts.latestRecordObservations[0]!;
+    expect(publicLatestRecordObservationSchema.parse(latest)).toEqual(latest);
+    expect(publicLatestRecordObservationSchema.safeParse({ ...latest, extra: true }).success).toBe(false);
+    expect(publicLatestRecordObservationSchema.safeParse(facts.latestRecordObservations[0]).success).toBe(false);
     for (const selection of [historical[0]!.record_observations![0]!.observed.selection, compacted.required_model_facts.latestRecordObservations[0]!.observation.observed.selection]) {
       expect(selection).toMatchObject({ kind: 'draft', version: 2, target_version: 2, accepted_backing: { kind: 'accepted', version: 1 } });
       expect(selection).not.toHaveProperty('content_sha256');
+      expect(selection).not.toHaveProperty('accepted_backing.content_sha256');
     }
     const { target_version: _target, ...missing } = observed.selection as Extract<RecordSelectionObservation['selection'], {kind:'draft'}>;
     expect(() => recordObservationSchema.parse({ ...row.record_observations![0], observed: { ...observed, selection: missing } })).toThrow();

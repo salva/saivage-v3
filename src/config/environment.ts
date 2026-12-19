@@ -205,7 +205,7 @@ export async function loadEnvironment(
     failedProviderDiagnostics:
       inputs.failedProviderDiagnostics === undefined
         ? undefined
-        : z.string().uuid().parse(inputs.failedProviderDiagnostics),
+        : z.guid().parse(inputs.failedProviderDiagnostics),
     nodeEnv,
     projectRoot,
     configAuthority,

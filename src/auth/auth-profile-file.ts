@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { integerSchema, stringMap } from '../schemas/index.js';
 
 import { replaceFile, type PublicationTemporaryIdFactory } from '../persistence/index.js';
 
@@ -30,8 +31,8 @@ const rawProfileSchema = z
   .strict();
 const rawAuthProfilesSchema = z
   .object({
-    version: z.number().int().positive(),
-    profiles: z.record(z.string().min(1), rawProfileSchema),
+    version: integerSchema.positive(),
+    profiles: stringMap(z.string().min(1), rawProfileSchema),
   })
   .strict();
 

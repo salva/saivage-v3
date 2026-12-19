@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utcTimestampSchema } from './scalar-values.js';
 
 import { agentNameSchema } from './agent-name.js';
 import { externalActorSchema } from './operation-author.js';
@@ -9,7 +10,7 @@ import { CARD_RECORD_FIELDS } from './types.js';
 
 export const cardVersionChangeSchema = z
   .object({
-    entry_id: z.string().uuid(),
+    entry_id: z.guid(),
     kind: z.enum([
       'update',
       'git_source',
@@ -23,7 +24,7 @@ export const cardVersionChangeSchema = z
     ]),
     card_id: cardIdSchema,
     resulting_version: positiveSafeIntegerSchema,
-    changed_at: z.string().datetime(),
+    changed_at: utcTimestampSchema,
     changed_by_actor: z.union([agentNameSchema, externalActorSchema, z.literal('runtime')]),
     changed_by_surface: z.literal('runtime'),
     changed_fields: z.array(z.enum([...CARD_RECORD_FIELDS, '__deleted__'])).min(1),
@@ -45,7 +46,7 @@ export const cardVersionChangeSchema = z
             session_id: ConversationSessionIdSchema,
             marker_id: z.string().min(1),
             evidence_url: z.string().min(1),
-            blocked_at: z.string().datetime(),
+            blocked_at: utcTimestampSchema,
           })
           .strict()
           .nullable(),

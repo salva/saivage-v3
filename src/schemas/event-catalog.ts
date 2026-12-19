@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utcTimestampSchema, nonnegativeNumberSchema } from './scalar-values.js';
 
 import { actionableErrorEnvelopeSchema } from './actionable-error.js';
 import { cardIdSchema } from './card-id.js';
@@ -6,7 +7,7 @@ import { runtimeStatusSchema } from './validators.js';
 
 const eventBaseShape = {
   id: z.string().min(1),
-  timestamp: z.string().datetime(),
+  timestamp: utcTimestampSchema,
 };
 
 const runtimeDiagnosticEventSchema = z
@@ -35,7 +36,7 @@ const mcpToolInvocationEventSchema = z
     server: z.string(),
     tool: z.string(),
     success: z.boolean(),
-    duration_ms: z.number().nonnegative(),
+    duration_ms: nonnegativeNumberSchema,
     error: z.string().optional(),
   })
   .strict();

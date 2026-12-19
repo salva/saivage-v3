@@ -76,6 +76,16 @@ it.each([1, 2])(
   },
 );
 
+it('preserves minute-precision rows across an ordered private batch without rewriting its envelope', () => {
+  const { files, projectRoot, path, inputId } = fixture();
+  const { privateRow, calls, results } = responsesTurn(sessionId, inputId, 2);
+  const rows = [privateRow, ...calls, ...results].map(row => ({ ...row, timestamp: '2024-02-29T23:59Z' }));
+  appendConversationBatch(files, rows);
+  const bytes = readFileSync(path);
+  expect(readCurrentConversationSegment(projectRoot, sessionId)!.rows.slice(-rows.length)).toEqual(rows);
+  expect(readFileSync(path)).toEqual(bytes);
+});
+
 it('permits only next results until closure, then a different turn even on the same line', () => {
   const { files, projectRoot, path, inputId, marker } = fixture();
   const { privateRow, calls, results } = responsesTurn(sessionId, inputId, 3);

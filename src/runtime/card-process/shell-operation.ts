@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { stringMap } from '../../schemas/index.js';
 import type { OperationDefinition } from './operation-contract.js';
 
 const safeLiteral = z
@@ -21,18 +22,16 @@ export const shellOperationConfigSchema = z
       'Shell script must not be empty.',
     ),
     cwd: z.union([z.literal('.'), relativePath]).default('.'),
-    env: z
-      .record(
-        z
-          .string()
-          .regex(/^[A-Za-z_][A-Za-z0-9_]*$/u)
-          .refine(
-            (name) => name !== 'PROJECT_ROOT' && name !== 'SAIVAGE_ROOT',
-            'Shell env cannot override PROJECT_ROOT or SAIVAGE_ROOT.',
-          ),
-        safeLiteral,
-      )
-      .default({}),
+    env: stringMap(
+      z
+        .string()
+        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/u)
+        .refine(
+          (name) => name !== 'PROJECT_ROOT' && name !== 'SAIVAGE_ROOT',
+          'Shell env cannot override PROJECT_ROOT or SAIVAGE_ROOT.',
+        ),
+      safeLiteral,
+    ).prefault({}),
     timeout_ms: z.number().int().min(1).max(600000).default(120000),
     terminate_grace_ms: z.number().int().min(0).max(10000).default(2000),
     artifacts: z
@@ -44,7 +43,7 @@ export const shellOperationConfigSchema = z
       )
       .max(16)
       .refine((paths) => new Set(paths).size === paths.length, 'Duplicate artifact path.')
-      .default([]),
+      .prefault([]),
   })
   .strict();
 type ShellOperationConfig = z.infer<typeof shellOperationConfigSchema>;

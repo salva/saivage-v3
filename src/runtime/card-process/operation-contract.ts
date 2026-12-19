@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  stringMap,
+  utf16String,
   operationIdSchema,
   operationKeySchema,
   operationNamespaceSchema,
@@ -62,7 +64,7 @@ export interface OperationDefinition<Config = unknown> {
   readonly provider: Readonly<{ kind: 'builtin' | 'plugin'; name: string }>;
   readonly contractVersion: 1;
   readonly bindings: readonly OperationBindingKind[];
-  readonly config: z.ZodType<Config, z.ZodTypeDef, unknown>;
+  readonly config: z.ZodType<Config, unknown>;
   readonly inputs: OperationFields;
   readonly outcomes: Readonly<Record<string, OperationFields>>;
   readonly retainFields: readonly string[];
@@ -115,7 +117,7 @@ export function validateOperationFields(fields: OperationFields): void {
 }
 
 export function validateOperationValues(fields: OperationFields, value: unknown): OperationValues {
-  const values = z.record(fieldNameSchema, operationValueSchema).parse(value);
+  const values = stringMap(fieldNameSchema, operationValueSchema).parse(value);
   if (Buffer.byteLength(JSON.stringify(values)) > 65536)
     throw new Error('Operation values exceed 64KiB.');
   const names = Object.keys(fields);
@@ -156,8 +158,8 @@ export function validateOperationReturn(
   const result = z
     .object({
       outcome: outcomeSchema,
-      summary: z.string().trim().min(1).max(2000),
-      values: z.unknown(),
+      summary: utf16String({ minLength: 1, maxLength: 2000 }, z.string().trim()),
+      values: z.unknown().optional(),
     })
     .strict()
     .parse(value);
@@ -236,7 +238,7 @@ export function validateOperationRunResult(
   value: unknown,
 ): OperationRunResult {
   const completed = z
-    .object({ result: z.unknown(), output: z.instanceof(Uint8Array).nullable() })
+    .object({ result: z.unknown().optional(), output: z.instanceof(Uint8Array).nullable() })
     .strict()
     .parse(value);
   const result = validateOperationReturn(definition, completed.result);

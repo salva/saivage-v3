@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { integerSchema, utcTimestampSchema, nonnegativeNumberSchema } from '../schemas/index.js';
 import { llmUsageSchema } from './llm-usage.js';
 
 const providerExchangeTransportSchema = z.enum(['generic', 'codex', 'openai-responses']);
@@ -7,7 +8,7 @@ const providerExchangeErrorSchema = z
   .object({
     name: z.string().min(1),
     message: z.string(),
-    status: z.number().int().optional(),
+    status: integerSchema.optional(),
   })
   .strict();
 
@@ -21,15 +22,15 @@ export const providerExchangePayloadSchema = z.discriminatedUnion('status', [
       model: z.string().min(1),
       account: z.string().min(1).optional(),
       source_input_id: z.string().min(1),
-      attempt_index: z.number().int().nonnegative(),
+      attempt_index: integerSchema.nonnegative(),
       request_params: z.record(z.string(), z.unknown()),
-      started_at: z.string().datetime(),
-      completed_at: z.string().datetime(),
+      started_at: utcTimestampSchema,
+      completed_at: utcTimestampSchema,
       status: z.literal('ok'),
-      response_status: z.number().int().optional(),
+      response_status: integerSchema.optional(),
       finish_reason: z.string().nullable().optional(),
       token_usage: llmUsageSchema.optional(),
-      latency_ms: z.number().nonnegative().optional(),
+      latency_ms: nonnegativeNumberSchema.optional(),
       terminal_tool_fired: z.string().nullable(),
       assistant_output_ids: z.array(z.string()),
     })
@@ -43,13 +44,13 @@ export const providerExchangePayloadSchema = z.discriminatedUnion('status', [
       model: z.string().min(1),
       account: z.string().min(1).optional(),
       source_input_id: z.string().min(1),
-      attempt_index: z.number().int().nonnegative(),
+      attempt_index: integerSchema.nonnegative(),
       request_params: z.record(z.string(), z.unknown()),
-      started_at: z.string().datetime(),
-      completed_at: z.string().datetime(),
+      started_at: utcTimestampSchema,
+      completed_at: utcTimestampSchema,
       status: z.literal('error'),
-      response_status: z.number().int().optional(),
-      latency_ms: z.number().nonnegative().optional(),
+      response_status: integerSchema.optional(),
+      latency_ms: nonnegativeNumberSchema.optional(),
       terminal_tool_fired: z.string().nullable(),
       terminal_conversation_output_id: z.string().min(1).nullable(),
       error: providerExchangeErrorSchema,

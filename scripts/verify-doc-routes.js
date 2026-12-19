@@ -433,9 +433,20 @@ function extractConfigSchema(projectRoot) {
     }
     if (!ts.isCallExpression(node)) throw new Error(`Unsupported reachable config schema expression at ${relPath}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
     const callee = node.expression;
+    if (ts.isIdentifier(callee) && callee.text === 'stringMap') {
+      requireNamedImport(ast, './string-map.js', 'stringMap');
+      if (node.arguments.length !== 2 || node.arguments.some(ts.isSpreadElement)) throw new Error(`Unsupported stringMap at ${path}`);
+      traverse(node.arguments[1], `${path}.entry`);
+      return;
+    }
     if (!ts.isPropertyAccessExpression(callee)) throw new Error(`Unsupported reachable config schema call at ${relPath}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
     const method = callee.name.text;
     const receiver = unwrapExpression(callee.expression);
+    if (method === 'prefault') {
+      if (node.arguments.length !== 1 || ts.isSpreadElement(node.arguments[0])) throw new Error(`Unsupported .prefault at ${path}`);
+      traverse(receiver, path);
+      return;
+    }
     if (SCHEMA_WRAPPERS.has(method) || SCALAR_CHAINS.has(method)) { traverse(receiver, path); return; }
     if (method === 'extend') {
       let shape = node.arguments[0] && unwrapExpression(node.arguments[0]);
@@ -462,8 +473,8 @@ function extractConfigSchema(projectRoot) {
         return;
       }
       if (method === 'record') {
-        if (node.arguments.length < 1 || node.arguments.length > 2) throw new Error(`Unsupported z.record at ${path}`);
-        traverse(node.arguments[node.arguments.length - 1], `${path}.entry`);
+        if (node.arguments.length !== 2 || node.arguments.some(ts.isSpreadElement)) throw new Error(`Unsupported z.record at ${path}`);
+        traverse(node.arguments[1], `${path}.entry`);
         return;
       }
       if (method === 'preprocess') {

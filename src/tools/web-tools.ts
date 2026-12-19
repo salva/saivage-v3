@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { sha256Hex } from '../schemas/index.js';
+import { integerSchema, sha256Hex } from '../schemas/index.js';
 import { lookup } from 'node:dns/promises';
 import { dirname, join } from 'node:path';
 import net from 'node:net';
@@ -66,7 +66,7 @@ export interface WebProviderContext extends WorkspaceContext {
 const websearchSchema = websearchInputSchema;
 const webfetchSchema = WebfetchInvocationSchema.extend({
   max_inline_bytes: describe(
-    z.number().int().optional(),
+    integerSchema.meta({ type: 'integer' }).optional(),
     'Maximum UTF-8 bytes in the no-save text head (default 100000), also bounded by max_bytes and the complete-result limit.',
   ),
   save_as: describe(z.string().optional(), 'Optional scoped path to save fetched text content.'),

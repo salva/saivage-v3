@@ -48,7 +48,9 @@ describe('tool invocation surface', () => {
     expect(settlement.kind).toBe('rejected_before_execution');
     const result = settleToolActionOutcome(settlement.kind === 'executed' ? settlement.execution.providerOutcome : settlement.providerOutcome).providerResult;
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error).toContain('Expected string');
+    if (!result.success) expect(result.error).toBe(JSON.stringify([{
+      expected: 'string', code: 'invalid_type', path: ['value'], message: 'Invalid input: expected string, received number',
+    }]));
   });
 
   it('propagates unclassified executor exceptions from the LLM boundary', async () => {

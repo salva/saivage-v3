@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utcTimestampSchema } from './scalar-values.js';
 import { agentNameSchema } from './agent-name.js';
 import { cardIdSchema, cardParentId } from './card-id.js';
 import { cardTypeNameSchema } from './card-type-name.js';
@@ -13,7 +14,7 @@ const activationInstructionsSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('prepared'),
       role_text: z.string(),
-      activation_id: z.string().uuid().nullable(),
+      activation_id: z.guid().nullable(),
       caller: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('root') }).strict(),
         z.object({ kind: z.literal('global') }).strict(),
@@ -22,7 +23,7 @@ const activationInstructionsSchema = z.discriminatedUnion('kind', [
             kind: z.literal('parent'),
             cardId: cardIdSchema,
             sessionId: ConversationSessionIdSchema,
-            sourceInputId: z.string().uuid(),
+            sourceInputId: z.guid(),
             toolCallId: z.string().min(1),
             toolName: z.literal('activate_card'),
           })
@@ -53,7 +54,7 @@ const markerShape = {
   input_id: z
     .string()
     .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
-  timestamp: z.string().datetime(),
+  timestamp: utcTimestampSchema,
   instructions: activationInstructionsSchema,
 };
 const activationOpenPayloadSchema = z.union([

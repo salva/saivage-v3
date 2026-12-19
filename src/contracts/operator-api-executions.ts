@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  integerSchema,
+  utf16String,
   gitNativeStepSchema,
   nativeGitEffectSchema,
   nativeGitOutcomeSchema,
@@ -16,14 +18,14 @@ import {
   type OperatorRouteContract,
 } from './operator-api-core.js';
 
-const text = z.string().max(8192);
+const text = utf16String({ maxLength: 8192 });
 const binding = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('node'),
       activation_id: uuidV4Schema,
       node_id: text,
-      ordinal: z.number().int().nonnegative(),
+      ordinal: integerSchema.nonnegative(),
     })
     .strict(),
   z
@@ -32,7 +34,7 @@ const binding = z.discriminatedUnion('kind', [
       activation_id: uuidV4Schema,
       hook: z.literal('after_activation_commit'),
       committed_card_artifact: z
-        .object({ entry_id: uuidV4Schema, version: z.number().int().positive() })
+        .object({ entry_id: uuidV4Schema, version: integerSchema.positive() })
         .strict(),
       status: z.enum(['done', 'blocked', 'failed']),
     })
@@ -50,7 +52,7 @@ const file = z
     label: text,
     source: z.enum(['capture', 'current']),
     observed_at: z.string().nullable(),
-    size: z.number().int().nonnegative().nullable(),
+    size: integerSchema.nonnegative().nullable(),
   })
   .strict();
 const row = z
@@ -61,7 +63,7 @@ const row = z
     timestamp: z.string(),
     kind: z.enum(['invocation_started', 'process_started', 'invocation_finished']),
     operation: text,
-    contract_version: z.number().int().positive(),
+    contract_version: integerSchema.positive(),
     binding,
     disposition: text.nullable(),
   })
@@ -103,7 +105,7 @@ const ActionExecutionDetailSchema = z
     family: z.literal('action'),
     invocation_id: uuidV4Schema,
     operation: text,
-    contract_version: z.number().int().positive(),
+    contract_version: integerSchema.positive(),
     provider: z.object({ kind: z.enum(['builtin', 'plugin']), name: text }).strict(),
     output_source: operationOutputSourceSchema.nullable(),
     artifact_paths: z.array(text).max(16),
@@ -122,7 +124,7 @@ const ActionExecutionDetailSchema = z
     outcome: text.nullable(),
     leader_exit: z
       .object({
-        exit_code: z.number().int().nullable(),
+        exit_code: integerSchema.nullable(),
         signal: text.nullable(),
         observed_at: z.string(),
       })
@@ -182,7 +184,7 @@ const NativeExecutionDetailSchema = ActionExecutionDetailSchema.omit({
           .object({
             process_id: text,
             timestamp: z.string(),
-            allowed_exit_codes: z.array(z.number().int()).min(1).max(4),
+            allowed_exit_codes: z.array(integerSchema).min(1).max(4),
             finished_at: z.string().nullable(),
             status: z.enum(['running', 'exited', 'failed', 'killed', 'unavailable']).nullable(),
             disposition: ActionExecutionDetailSchema.shape.disposition,

@@ -42,6 +42,12 @@ const inspect: OperationDefinition = {
 };
 
 describe('explicit compiled operation contracts', () => {
+  it('bounds the trimmed operation summary in UTF-16 units', () => {
+    const summary = '😀'.repeat(1000);
+    const result = { outcome: 'finished', values: { status: 'complete', count: 0, paths: [] } };
+    expect(validateOperationReturn(inspect, { ...result, summary: ` ${summary} ` }).summary).toBe(summary);
+    expect(() => validateOperationReturn(inspect, { ...result, summary: summary + 'x' })).toThrow(z.ZodError);
+  });
   it('accepts exact multi-component plugin keys without aliases or normalization', () => {
     const definition = { ...inspect, id: 'acme-analysis.typescript.inspect' };
     const operations = compileOperations([], [{ namespace: 'acme-analysis', operations: { 'typescript.inspect': definition } }]);

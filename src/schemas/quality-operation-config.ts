@@ -1,35 +1,28 @@
 import { z } from 'zod';
+import { utf16String } from './scalar-values.js';
 
 // Pure operator input contracts, shared by compiled actions and optional tool bindings.
 // Paths other than executables are relative to the project root, not process cwd.
-const relativePath = z
-  .string()
-  .min(1)
-  .max(4096)
-  .refine(
-    (value) =>
-      !value.startsWith('/') &&
-      !/[\0\r\n\\*?[\]{}]/u.test(value) &&
-      !value.split('/').some((part) => part === '' || part === '.' || part === '..') &&
-      !value
-        .split('/')
-        .some((part) => part === '.saivage' || part === '.saivage-work' || part === '.git'),
-    'Expected an exact project-relative path outside private/runtime roots.',
-  );
-const executable = z
-  .string()
-  .min(2)
-  .max(4096)
-  .refine(
-    (value) =>
-      value.startsWith('/') &&
-      !/[\0\r\n]/u.test(value) &&
-      !value
-        .slice(1)
-        .split('/')
-        .some((part) => part === '' || part === '.' || part === '..'),
-    'Expected an explicit absolute executable provisioning path.',
-  );
+const relativePath = utf16String({ minLength: 1, maxLength: 4096 }).refine(
+  (value) =>
+    !value.startsWith('/') &&
+    !/[\0\r\n\\*?[\]{}]/u.test(value) &&
+    !value.split('/').some((part) => part === '' || part === '.' || part === '..') &&
+    !value
+      .split('/')
+      .some((part) => part === '.saivage' || part === '.saivage-work' || part === '.git'),
+  'Expected an exact project-relative path outside private/runtime roots.',
+);
+const executable = utf16String({ minLength: 2, maxLength: 4096 }).refine(
+  (value) =>
+    value.startsWith('/') &&
+    !/[\0\r\n]/u.test(value) &&
+    !value
+      .slice(1)
+      .split('/')
+      .some((part) => part === '' || part === '.' || part === '..'),
+  'Expected an explicit absolute executable provisioning path.',
+);
 const paths = z
   .array(relativePath)
   .max(256)

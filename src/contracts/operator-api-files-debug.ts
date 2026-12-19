@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { agentCapabilitiesSchema, routeReasoningEffortSchema } from '../schemas/index.js';
+import {
+  integerSchema,
+  numberValueSchema,
+  agentCapabilitiesSchema,
+  routeReasoningEffortSchema,
+} from '../schemas/index.js';
 import {
   agentNameSchema,
   cardIdSchema,
@@ -30,7 +35,7 @@ export const WorkspaceFilesListResponseSchema = z
           name: z.string(),
           path: z.string(),
           type: z.enum(['directory', 'file']),
-          size: z.number().int().nonnegative().optional(),
+          size: integerSchema.nonnegative().optional(),
           modifiedAt: z.string(),
         })
         .strict(),
@@ -40,10 +45,10 @@ export const WorkspaceFilesListResponseSchema = z
 const WorkspaceTextContentResponseSchema = z
   .object({
     path: z.string(),
-    size: z.number().int().nonnegative(),
+    size: integerSchema.nonnegative(),
     contentType: z.string(),
     content: z.string(),
-    version: z.number().int().nonnegative().optional(),
+    version: integerSchema.nonnegative().optional(),
     modifiedAt: z.string().nullable().optional(),
   })
   .strict();
@@ -60,10 +65,10 @@ const WorkspaceFileContentResponseSchema = z.union([
   z
     .object({
       path: z.string(),
-      size: z.number().int().nonnegative(),
+      size: integerSchema.nonnegative(),
       contentType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
       image: z
-        .object({ width: z.number().int().positive(), height: z.number().int().positive() })
+        .object({ width: integerSchema.positive(), height: integerSchema.positive() })
         .strict(),
       redacted: z.literal(false),
       sensitivity: z.literal('ordinary-image'),
@@ -77,8 +82,8 @@ const WorkspaceFileTooLargeErrorSchema = z
   .object({
     error: z.string(),
     path: z.string(),
-    size: z.number().int().nonnegative(),
-    maxSize: z.number().int().positive(),
+    size: integerSchema.nonnegative(),
+    maxSize: integerSchema.positive(),
   })
   .strict();
 const WorkspaceCardNotFoundSchema = z
@@ -117,7 +122,7 @@ const WorkspaceFileContentForbiddenSchema = z.union([
 ]);
 
 const DebugErrorsResponseSchema = z
-  .object({ errors: z.array(errorEventSchema), total: z.number().int().nonnegative() })
+  .object({ errors: z.array(errorEventSchema), total: integerSchema.nonnegative() })
   .strict()
   .refine((response) => response.total === response.errors.length, {
     path: ['total'],
@@ -155,9 +160,9 @@ const DebugGraphModelSchema = z
     candidates: z.array(
       z.object({ provider: z.string().min(1), model: z.string().min(1) }).strict(),
     ),
-    temperature: z.number(),
+    temperature: numberValueSchema,
     reasoning_effort: routeReasoningEffortSchema.optional(),
-    max_tokens: z.number().int().positive(),
+    max_tokens: integerSchema.positive(),
   })
   .strict();
 const DebugGlobalAgentSchema = z

@@ -1,14 +1,14 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { mcpConnectionSchema, mcpAccessPolicySchema } from '../schemas/index.js';
+import { stringMap, mcpConnectionSchema, mcpAccessPolicySchema } from '../schemas/index.js';
 import { replaceFile } from '../persistence/index.js';
 
 const mcpServerDefinitionsSchema = z
   .object({
     format_version: z.literal(2),
     type: z.literal('mcp-server-definitions'),
-    servers: z.record(
+    servers: stringMap(
       z.string().min(1),
       z
         .object({

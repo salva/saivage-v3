@@ -6,7 +6,7 @@ import {
   ValidationErrorSchema,
   type OperatorRouteContract,
 } from './operator-api-core.js';
-import { ConversationSessionIdSchema } from '../schemas/index.js';
+import { stringMap, utf16String, ConversationSessionIdSchema } from '../schemas/index.js';
 import { ToolResultSchema } from './tool-result.js';
 
 export const MAX_INBOUND_ANALYST_TEXT_CHARS = 1_048_576;
@@ -16,7 +16,7 @@ export const ChatWorkspaceContextSchema = z
   .object({
     view: z.enum(['cockpit', 'files', 'system']).nullable(),
     entityId: z.string().nullable(),
-    refinement: z.record(z.string(), z.string()).nullable(),
+    refinement: stringMap(z.string(), z.string()).nullable(),
   })
   .strict()
   .superRefine((context, refinement) => {
@@ -36,7 +36,7 @@ export const ChatWorkspaceContextSchema = z
   });
 export const ChatSendRequestSchema = z
   .object({
-    content: z.string().min(1).max(MAX_INBOUND_ANALYST_TEXT_CHARS),
+    content: utf16String({ minLength: 1, maxLength: MAX_INBOUND_ANALYST_TEXT_CHARS }),
     workspaceContext: ChatWorkspaceContextSchema.optional(),
   })
   .strict();
@@ -60,7 +60,7 @@ const RestartChatAcknowledgementSchema = z.discriminatedUnion('status', [
 export const ChatToolInvocationSchema = z
   .object({
     tool: z.string().min(1),
-    params: z.unknown(),
+    params: z.unknown().optional(),
     result: ToolResultSchema,
   })
   .strict();

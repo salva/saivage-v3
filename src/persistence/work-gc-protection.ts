@@ -96,7 +96,7 @@ function* callReferences(name: string, args: unknown): Generator<WorkGcReference
       return;
     }
     case 'run_command': {
-      const { command: _command, cwd, ...rest } = z.record(z.unknown()).parse(args);
+      const { command: _command, cwd, ...rest } = z.record(z.string(), z.unknown()).parse(args);
       if (
         typeof cwd === 'string' &&
         (!/^[a-z][a-z0-9+.-]*:\/\//iu.test(cwd) || /^(?:project|system):/u.test(cwd))
@@ -214,9 +214,9 @@ export function* rowWorkReferences(value: unknown): Generator<WorkGcReference> {
         .object({
           success: z.boolean(),
           guidance: toolGuidanceSchema.optional(),
-          error: z.unknown(),
-          data: z.unknown(),
-          content: z.unknown(),
+          error: z.unknown().optional(),
+          data: z.unknown().optional(),
+          content: z.unknown().optional(),
         })
         .parse(JSON.parse(z.string().parse(row.content)));
       if (result.guidance !== undefined) yield content(result.guidance);
@@ -253,8 +253,8 @@ export function* rowWorkReferences(value: unknown): Generator<WorkGcReference> {
             const block = z
               .object({
                 type: z.enum(['text', 'image']),
-                text: z.unknown(),
-                image: z.unknown(),
+                text: z.unknown().optional(),
+                image: z.unknown().optional(),
               })
               .parse(value);
             yield content(block.type === 'text' ? z.string().parse(block.text) : block.image);

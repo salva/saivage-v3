@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { loggedEventSchema, controlActionAuditEntrySchema } from '../schemas/index.js';
+import {
+  utcTimestampSchema,
+  loggedEventSchema,
+  controlActionAuditEntrySchema,
+} from '../schemas/index.js';
 import { externalPrincipalSchema, uuidV4Schema } from '../schemas/index.js';
 
 export const externalToolCallSchema = z
@@ -9,7 +13,7 @@ export const externalToolCallSchema = z
     principal: externalPrincipalSchema,
     project_identity_digest: z.string().regex(/^[0-9a-f]{64}$/),
     tool: z.union([z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), z.literal('<unsupported>')]),
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
     execution: z.enum(['rejected_before_execution', 'executed', 'execution_failed']),
     outcome: z.enum(['ok', 'denied', 'error']),
   })

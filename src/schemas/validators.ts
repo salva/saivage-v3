@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { integerSchema, utcTimestampSchema } from './scalar-values.js';
 import { cardGitFactsSchema } from './git-source.js';
 import { externalActorSchema } from './operation-author.js';
 import { uuidV4Schema } from './uuid.js';
@@ -51,7 +52,7 @@ export const cardNotificationSchema: z.ZodType<import('./types.js').CardNotifica
   .object({
     id: uuidV4Schema,
     content: z.string().min(1),
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
     source: z.string().min(1).optional(),
   })
   .strict();
@@ -64,11 +65,11 @@ const cardRecordShape = {
   title: z.string().min(1),
   lifecycle: cardLifecycleStateSchema,
   created_by: createdBySchema,
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
+  created_at: utcTimestampSchema,
+  updated_at: utcTimestampSchema,
   version_seq: positiveSafeIntegerSchema,
   status_text: z.string().nullable(),
-  status_text_updated_at: z.string().datetime().nullable(),
+  status_text_updated_at: utcTimestampSchema.nullable(),
   pending_notifications: z.array(uuidV4Schema),
 };
 const { pending_notifications: _pendingNotificationsSchema, ...outboundCardRecordShape } =
@@ -164,7 +165,7 @@ export const cardViewSchema: z.ZodType<import('./types.js').CardView> = z
         blocked: z.boolean(),
         hasError: z.boolean(),
         error: z.string().nullable(),
-        completedAt: z.string().datetime().nullable(),
+        completedAt: utcTimestampSchema.nullable(),
         stale: z.boolean(),
       })
       .strict(),
@@ -185,7 +186,7 @@ export const controlActionAuditEntrySchema: z.ZodType<
     outcome: z.enum(['ok', 'error', 'denied']),
     outcome_summary: z.string(),
     error: z.string().optional(),
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
   })
   .strict();
 export const projectConfigSchema = z.object({
@@ -195,8 +196,8 @@ export const projectConfigSchema = z.object({
   goals_summary: z.string(),
   constraints: z.array(z.string()),
   planner_enabled: z.boolean(),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
+  created_at: utcTimestampSchema,
+  updated_at: utcTimestampSchema,
 });
 export const processStatusSchema = z.enum(['running', 'exited', 'failed', 'killed']);
 const messageRoleSchema = z.enum(['user', 'assistant', 'system', 'tool']);
@@ -224,7 +225,7 @@ const entityLinkSchema = z
 const providerProjectionSchema = z
   .object({
     kind: z.literal('openai_responses'),
-    source_input_id: z.string().uuid(),
+    source_input_id: z.guid(),
     private_message_id: z.string().min(1),
     projection_kind: z.enum(['assistant_message', 'assistant_tool_call']),
   })
@@ -242,7 +243,7 @@ export const agentMessageSchema = z
     block_index: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     tool: z.string().optional(),
     tool_call_id: z.string().optional(),
-    timestamp: z.string().datetime(),
+    timestamp: utcTimestampSchema,
     links: z.array(entityLinkSchema).optional(),
     model_spec: z.string().optional(),
     requested_model_spec: z.string().optional(),
@@ -605,7 +606,7 @@ export const agentMessageSchema = z
         message.kind === 'tool_call'
           ? sourceInputIdFromToolCallMessageId(message.id, message.tool_call_id)
           : sourceInputIdFromToolResultMessageId(message.id, message.tool_call_id);
-      z.string().uuid().parse(sourceInputId);
+      z.guid().parse(sourceInputId);
     } catch (error) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -627,10 +628,10 @@ export const runtimeStateSchema = z
   .object({
     status: runtimeStatusSchema,
     project_id: z.literal('project'),
-    pid: z.number().int().positive(),
-    started_at: z.string().datetime(),
+    pid: integerSchema.positive(),
+    started_at: utcTimestampSchema,
     current_card_id: cardIdSchema,
-    updated_at: z.string().datetime(),
+    updated_at: utcTimestampSchema,
   })
   .strict();
 const skillTargetAgentSchema = agentNameSchema;

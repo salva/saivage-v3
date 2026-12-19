@@ -22,6 +22,7 @@ import {
   type CardNativeExecutionFinish,
 } from '../persistence/index.js';
 import {
+  integerSchema,
   gitOidSchema as oid,
   gitSelectionSchema as selection,
   gitCorrectionTaskSchema as correctionTask,
@@ -52,7 +53,7 @@ const nativeGitRequestSchema = z.discriminatedUnion('step', [
       step: z.literal('commission'),
       expected: selection,
       owner: privateOwner,
-      invocation_id: z.string().uuid(),
+      invocation_id: z.guid(),
     })
     .strict(),
   z
@@ -75,7 +76,7 @@ const nativeGitRequestSchema = z.discriminatedUnion('step', [
       allow_owned_commits: z.boolean(),
       task: correctionTask,
       owner: privateOwner,
-      invocation_id: z.string().uuid(),
+      invocation_id: z.guid(),
     })
     .strict(),
   // Caller must publish the captured source successfully and retain settlement
@@ -90,7 +91,7 @@ const nativeGitRequestSchema = z.discriminatedUnion('step', [
       task: correctionTask,
       preserved_source: preservedSource,
       owner: privateOwner,
-      invocation_id: z.string().uuid(),
+      invocation_id: z.guid(),
     })
     .strict(),
   z
@@ -99,7 +100,7 @@ const nativeGitRequestSchema = z.discriminatedUnion('step', [
       step: z.literal('enter'),
       expected: selection,
       owner: privateOwner,
-      invocation_id: z.string().uuid(),
+      invocation_id: z.guid(),
       previous: z
         .object({ base_oid: oid, observed_tip: oid, last_delivered_child_tip: oid.nullable() })
         .strict()
@@ -142,7 +143,7 @@ const observation = selection
   .extend({
     object_format: z.enum(['sha1', 'sha256']),
     dirty: z.boolean(),
-    tracked_paths: z.number().int().nonnegative(),
+    tracked_paths: integerSchema.nonnegative(),
   })
   .strict();
 type NativeGitObservation = z.infer<typeof observation>;
@@ -1475,7 +1476,7 @@ export function nativeGitRefs(
   invocationId: string,
 ): { branch_ref: string; retention_ref: string } {
   privateOwner.parse(owner);
-  z.string().uuid().parse(invocationId);
+  z.guid().parse(invocationId);
   return {
     branch_ref: nativeGitBranch(owner),
     retention_ref: `${owner.namespace}/retained/${owner.card_id}/${invocationId}`,

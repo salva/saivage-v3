@@ -177,6 +177,41 @@ describe('zodToJsonSchemaMini production surface canary', () => {
       expect(definition.name).toBe(entry.binder.name);
       const parameters = llmToolDefinition(definition).function.parameters;
       expectObjectSchema(parameters, key);
+      if (entry.binder.name === 'create_card') {
+        const types = entry.group.scope === 'global' ? vocabulary : [...cardContext.childCreationTypes];
+        expect(parameters.properties).toMatchObject({ type: { type: 'string', enum: types } });
+        const alternate = [types.at(-1)!];
+        const context = runtimeContext.scope === 'card'
+          ? { ...runtimeContext, childCreationTypes: new Set(alternate) }
+          : { ...runtimeContext, cardTypeVocabulary: alternate,
+              analystToolContext: { ...analystToolContext, cardTypeVocabulary: alternate } };
+        const rebound = entry.binder.bind(entry.group.context({ ...context, authority: {
+          anchorCardId: context.scope === 'card' ? context.cardId : null, tools: [],
+        } }));
+        expect(llmToolDefinition(rebound).function.parameters.properties).toMatchObject({
+          type: { type: 'string', enum: alternate },
+        });
+      }
+      if (entry.binder.name === 'reconfigure') {
+        expect(parameters.anyOf).toEqual(expect.arrayContaining([
+          expect.objectContaining({ properties: {
+            action: { const: 'set_server_setting' }, key: { const: 'port' }, value: { type: 'integer' },
+          } }),
+        ]));
+      }
+      if (entry.binder.name === 'mcp_tool_call') {
+        expect(parameters.required).toEqual(['serverName', 'bindingId', 'catalogId', 'toolName']);
+        expect(parameters.properties).toEqual(expect.objectContaining({
+          bindingId: { type: 'string' }, catalogId: { type: 'string' },
+          args: { type: 'object', additionalProperties: {} },
+        }));
+      }
+      if (entry.binder.name === 'read_agent_session') {
+        expect(parameters.anyOf).toEqual(expect.arrayContaining([
+          expect.objectContaining({ required: ['session_id'], properties: expect.objectContaining({ session_id: {} }) }),
+        ]));
+        expect(definition.inputSchema.safeParse({ session_id: 'invalid' }).success).toBe(false);
+      }
       if (entry.binder.name === 'read') {
         expect(parameters).toMatchObject({
           required: ['path'],
@@ -186,7 +221,9 @@ describe('zodToJsonSchemaMini production surface canary', () => {
             { properties: { kind: { const: 'text' } } },
             { type: 'object', additionalProperties: false, required: ['kind', 'start_line', 'end_line'], properties: {
               kind: { const: 'lines' }, start_line: { type: 'integer' }, end_line: { type: 'integer' },
-              page: { type: 'object', additionalProperties: false, required: ['item_index', 'item_byte_offset'], properties: {
+              page: { type: 'object', additionalProperties: false, required: ['item_index', 'item_byte_offset'],
+                description: 'Stateless continuation position for a byte-packed collection page. Copy the complete page next position; do not use a slice end as a position independently.',
+                properties: {
                 item_index: { type: 'integer' }, item_byte_offset: { type: 'integer' },
               } },
             } },

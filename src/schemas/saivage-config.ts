@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { integerSchema } from './scalar-values.js';
+import { stringMap } from './string-map.js';
 import { agentCapabilitiesSchema } from './agent-capabilities.js';
 import { gitRefNameSchema } from './git-source.js';
 import { qualityToolBindingsSchema, qualityToolNames } from './quality-operation-config.js';
@@ -12,8 +14,8 @@ import { cardIdSchema } from './card-id.js';
 // Routing profile
 const routingProfileSchema = z
   .object({
-    preferred: z.array(z.string()).default([]),
-    allowed: z.array(z.string()).default([]),
+    preferred: z.array(z.string()).prefault([]),
+    allowed: z.array(z.string()).prefault([]),
   })
   .strict();
 
@@ -30,7 +32,7 @@ const modelRouteSchema = z
     profile: namedIdentifierSchema.optional(),
     reasoning_effort: routeReasoningEffortSchema.optional(),
     temperature: z.number().min(0).max(2),
-    max_tokens: z.number().int().positive(),
+    max_tokens: integerSchema.positive(),
   })
   .strict()
   .superRefine((route, ctx) => {
@@ -42,10 +44,10 @@ const modelRouteSchema = z
   });
 const modelsSectionSchema = z
   .object({
-    routes: z.record(namedIdentifierSchema, modelRouteSchema),
-    profiles: z.record(namedIdentifierSchema, routingProfileSchema).default({}),
-    equivalents: modelEquivalentsSchema.default([]),
-    failover: z.record(z.string(), z.array(z.string().min(1))).default({}),
+    routes: stringMap(namedIdentifierSchema, modelRouteSchema),
+    profiles: stringMap(namedIdentifierSchema, routingProfileSchema).prefault({}),
+    equivalents: modelEquivalentsSchema.prefault([]),
+    failover: stringMap(z.string(), z.array(z.string().min(1))).prefault({}),
   })
   .strict();
 
@@ -62,8 +64,8 @@ export const providerCapabilitySchema = z
       .object({ effort: z.enum(['minimal', 'low', 'medium', 'high']).optional() })
       .strict()
       .optional(),
-    contextWindowTokens: z.number().int().positive().optional(),
-    maxOutputTokens: z.number().int().positive().optional(),
+    contextWindowTokens: integerSchema.positive().optional(),
+    maxOutputTokens: integerSchema.positive().optional(),
     quirks: z.array(z.string()).optional(),
   })
   .strict();
@@ -71,7 +73,7 @@ export const providerCapabilitySchema = z
 // Provider account
 const providerAccountSchema = z
   .object({
-    priority: z.number().int().optional(),
+    priority: integerSchema.optional(),
     apiKey: z.string().optional(),
     baseUrl: z.string().optional(),
     authProfile: z.string().optional(),
@@ -83,21 +85,21 @@ const providerAccountSchema = z
 // Provider entry
 const providerEntrySchema = z
   .object({
-    priority: z.number().int().optional(),
+    priority: integerSchema.optional(),
     models: z.array(z.string()).optional(),
     apiKey: z.string().optional(),
     baseUrl: z.string().optional(),
     authProfile: z.string().optional(),
     capabilities: providerCapabilitySchema.optional(),
-    modelCapabilities: z.record(z.string(), providerCapabilitySchema).optional(),
-    accounts: z.record(z.string(), providerAccountSchema).optional(),
+    modelCapabilities: stringMap(z.string(), providerCapabilitySchema).optional(),
+    accounts: stringMap(z.string(), providerAccountSchema).optional(),
   })
   .strict();
 
 // Server section
 const serverSectionSchema = z
   .object({
-    port: z.number().int().positive().default(8080),
+    port: integerSchema.positive().default(8080),
     host: z.string().default('0.0.0.0'),
   })
   .strict();
@@ -168,7 +170,7 @@ const stdioMcpConnectionSchema = z
     transport: z.literal('stdio'),
     command: z.string().min(1),
     args: z.array(z.string()).optional(),
-    env: z.record(z.string(), z.string()).optional(),
+    env: stringMap(z.string(), z.string()).optional(),
   })
   .strict();
 
@@ -280,7 +282,7 @@ export const gitWorkflowSchema = z.discriminatedUnion('enabled', [
           correction_prompt: durablePromptDeclarationSchema,
         })
         .strict(),
-      review_bindings: z.record(
+      review_bindings: stringMap(
         cardTypeNameSchema,
         z
           .object({
@@ -355,7 +357,7 @@ const inputBindingSchema = z.union([
     .strict(),
   z.object({ source: z.enum(['card_id', 'card_type', 'card_title', 'committed_status']) }).strict(),
 ]);
-const edgeInputsSchema = z.record(z.string(), z.object({ output: z.string() }).strict());
+const edgeInputsSchema = stringMap(z.string(), z.object({ output: z.string() }).strict());
 const dataFieldSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('string'), enum: z.array(z.string()).optional() }).strict(),
   z
@@ -373,8 +375,8 @@ const actionExecutionSchema = z
     kind: z.literal('action'),
     action: z.string(),
     contract_version: z.literal(1),
-    config: z.unknown(),
-    inputs: z.record(z.string(), inputBindingSchema),
+    config: z.unknown().optional(),
+    inputs: stringMap(z.string(), inputBindingSchema),
   })
   .strict();
 const agentExecutionSchema = z
@@ -383,8 +385,8 @@ const agentExecutionSchema = z
     agent: agentNameSchema,
     prompt: staticPromptDeclarationSchema,
     correction_prompt: durablePromptDeclarationSchema,
-    data_inputs: z.record(z.string(), dataFieldSchema).optional(),
-    inputs: z.record(z.string(), inputBindingSchema).optional(),
+    data_inputs: stringMap(z.string(), dataFieldSchema).optional(),
+    inputs: stringMap(z.string(), inputBindingSchema).optional(),
   })
   .strict();
 const processRouteSchema = z
@@ -438,19 +440,17 @@ const processNodeSchema = z
           .strict(),
       )
       .optional(),
-    records: z
-      .record(
-        recordNameSchema,
-        z
-          .object({ mode: z.enum(['clean', 'continue']), gate: z.enum(['exists', 'updated']) })
-          .strict(),
-      )
-      .default({}),
+    records: stringMap(
+      recordNameSchema,
+      z
+        .object({ mode: z.enum(['clean', 'continue']), gate: z.enum(['exists', 'updated']) })
+        .strict(),
+    ).prefault({}),
     descendant_context: z
       .object({ records: z.array(recordNameSchema), require_unchanged_until_accept: z.boolean() })
       .strict()
       .optional(),
-    edges: z.record(outcomeIdentifierSchema, processEdgeSchema),
+    edges: stringMap(outcomeIdentifierSchema, processEdgeSchema),
   })
   .strict();
 const cardProcessSchema = z
@@ -475,7 +475,7 @@ const cardProcessSchema = z
         STOPPED: stoppedProcessEntrySchema,
       })
       .strict(),
-    nodes: z.record(z.string(), processNodeSchema),
+    nodes: stringMap(z.string(), processNodeSchema),
   })
   .strict();
 
@@ -499,13 +499,12 @@ const recordDefinitionSchema = z
 const cardTypeWorkflowSchema = z
   .object({
     permitted_child_types: z.array(cardTypeNameSchema),
-    records: z.record(recordNameSchema, recordDefinitionSchema),
+    records: stringMap(recordNameSchema, recordDefinitionSchema),
     workflow: cardProcessSchema,
   })
   .strict();
-const cardTypesSchema = z
-  .record(cardTypeNameSchema, cardTypeWorkflowSchema)
-  .superRefine((cardTypes, ctx) => {
+const cardTypesSchema = stringMap(cardTypeNameSchema, cardTypeWorkflowSchema).superRefine(
+  (cardTypes, ctx) => {
     if (!Object.prototype.hasOwnProperty.call(cardTypes, 'project')) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -538,7 +537,8 @@ const cardTypesSchema = z
           });
       });
     }
-  });
+  },
+);
 
 const agentDefinitionFieldsSchema = z
   .object({
@@ -587,19 +587,19 @@ const effectiveRoutingProfileSchema = z
   .strict();
 const effectiveModelsSectionSchema = z
   .object({
-    routes: z.record(namedIdentifierSchema, modelRouteSchema),
-    profiles: z.record(namedIdentifierSchema, effectiveRoutingProfileSchema),
+    routes: stringMap(namedIdentifierSchema, modelRouteSchema),
+    profiles: stringMap(namedIdentifierSchema, effectiveRoutingProfileSchema),
     equivalents: z.array(z.array(z.string())),
-    failover: z.record(z.string(), z.array(z.string())),
+    failover: stringMap(z.string(), z.array(z.string())),
   })
   .strict();
 const outboundEffectiveProviderAccountSchema = providerAccountSchema.omit({ baseUrl: true });
 const outboundEffectiveProviderEntrySchema = providerEntrySchema
   .omit({ baseUrl: true, accounts: true })
-  .extend({ accounts: z.record(z.string(), outboundEffectiveProviderAccountSchema).optional() });
+  .extend({ accounts: stringMap(z.string(), outboundEffectiveProviderAccountSchema).optional() });
 const effectiveServerSectionSchema = z
   .object({
-    port: z.number().int().positive(),
+    port: integerSchema.positive(),
     host: z.string(),
   })
   .strict();
@@ -631,29 +631,29 @@ const effectiveMcpServerEntrySchema = z.discriminatedUnion('transport', [
 
 export const saivageConfigSchema = z
   .object({
-    agents: z.record(agentNameSchema, agentDefinitionSchema),
+    agents: stringMap(agentNameSchema, agentDefinitionSchema),
     analyst_agent: agentNameSchema,
     oversight: oversightSectionSchema,
     models: modelsSectionSchema,
-    providers: z.record(z.string(), providerEntrySchema).default({}),
-    server: serverSectionSchema.default({}),
+    providers: stringMap(z.string(), providerEntrySchema).prefault({}),
+    server: serverSectionSchema.prefault({}),
     compaction: compactionSectionSchema,
     card_types: cardTypesSchema.optional(),
-    mcpServers: z.record(z.string(), mcpServerEntrySchema).optional(),
+    mcpServers: stringMap(z.string(), mcpServerEntrySchema).optional(),
     git_workflow: gitWorkflowSchema.optional(),
   })
   .strict();
 
 const effectiveSaivageConfigShape = {
-  agents: z.record(agentNameSchema, agentDefinitionSchema),
+  agents: stringMap(agentNameSchema, agentDefinitionSchema),
   analyst_agent: agentNameSchema,
   oversight: oversightSectionSchema,
   models: effectiveModelsSectionSchema,
-  providers: z.record(z.string(), providerEntrySchema),
+  providers: stringMap(z.string(), providerEntrySchema),
   server: effectiveServerSectionSchema,
   compaction: effectiveCompactionSectionSchema,
   card_types: cardTypesSchema,
-  mcpServers: z.record(z.string(), effectiveMcpServerEntrySchema).optional(),
+  mcpServers: stringMap(z.string(), effectiveMcpServerEntrySchema).optional(),
   git_workflow: gitWorkflowSchema.optional(),
 };
 
@@ -662,13 +662,13 @@ export const effectiveSaivageConfigSchema = z.object(effectiveSaivageConfigShape
 export const outboundEffectiveSaivageConfigSchema = z
   .object({
     ...effectiveSaivageConfigShape,
-    agents: z.record(
+    agents: stringMap(
       agentNameSchema,
       agentDefinitionFieldsSchema
         .omit({ quality_tools: true })
         .superRefine(validateProjectDelivery),
     ),
-    providers: z.record(z.string(), outboundEffectiveProviderEntrySchema),
+    providers: stringMap(z.string(), outboundEffectiveProviderEntrySchema),
     git_workflow: z
       .object({ format_version: z.literal(1), enabled: z.boolean() })
       .strict()

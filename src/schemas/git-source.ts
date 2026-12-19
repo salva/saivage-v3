@@ -67,7 +67,7 @@ const sourceFacts = {
     .object({
       base_oid: gitOidSchema,
       candidate_oid: gitOidSchema,
-      preparation_invocation_id: z.string().uuid(),
+      preparation_invocation_id: z.guid(),
     })
     .strict()
     .nullable(),
@@ -168,7 +168,7 @@ export const nativeGitExecutionBindingSchema = z.discriminatedUnion('origin', [
   z
     .object({
       origin: z.literal('activation'),
-      activation_id: z.string().uuid(),
+      activation_id: z.guid(),
       parent_card_id: z
         .string()
         .regex(/^(?:project|card-[a-z]+(?:-[a-z]+){0,11})$/u)

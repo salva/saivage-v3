@@ -9,7 +9,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed, onScopeDispose } from 'vue';
 import type { FileEntry, FileContent, FilesListResponse } from '../api/types';
-import { listFiles, getFileContent, OperatorApiError } from '../api/client';
+import { listFiles, getFileContent, isOperatorApiError, OperatorApiError } from '../api/client';
 import { createLogger } from '../utils/logger';
 import { createOwnedFetch } from './owned-fetch';
 
@@ -210,7 +210,7 @@ export const useFileStore = defineStore('files', () => {
       viewedFile.value = response;
       viewerState.value = 'ready';
     }, (err) => {
-      const cardMissing = err instanceof OperatorApiError && err.status === 404 && err.data.error === 'workspace_card_not_found';
+      const cardMissing = isOperatorApiError(err, 'files.content', 404) && err.data.error === 'workspace_card_not_found';
       const apiMessage = handleApiError(err, 'Failed to fetch file content');
       const msg = cardMissing ? 'Card not found' : apiMessage;
       viewerError.value = msg;

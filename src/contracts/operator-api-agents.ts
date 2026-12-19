@@ -4,6 +4,8 @@ import { providerWaitPurposes, providerWaitReasons } from './provider-turn.js';
 import { LLM_OUTAGE_CAUSES } from './llm-failure.js';
 import { providerExchangePayloadSchema } from './provider-exchange.js';
 import {
+  integerSchema,
+  utcTimestampSchema,
   agentMessageSchema,
   agentNameSchema,
   cardIdSchema,
@@ -36,7 +38,7 @@ const ConversationImageLocatorQuerySchema = z
       .regex(/^[1-9][0-9]*$/u)
       .transform(Number)
       .pipe(positiveSafeIntegerSchema),
-    segment_id: z.string().uuid(),
+    segment_id: z.guid(),
     message_id: z.string().min(1),
     content_index: z
       .string()
@@ -59,7 +61,7 @@ const AgentConversationQuerySchema = z.union([
     .strict(),
   z
     .object({
-      segment_id: z.string().uuid(),
+      segment_id: z.guid(),
       segment_version: z
         .string()
         .regex(/^[1-9][0-9]*$/)
@@ -75,13 +77,13 @@ const agentSessionBase = z
     agent_name: agentNameSchema,
     session_scope: z.enum(['global', 'card']),
     card_id: cardIdSchema.nullable(),
-    started_at: z.string().datetime(),
+    started_at: utcTimestampSchema,
     status: z.enum(['active', 'inactive']),
     activity: z.enum(['busy', 'idle']),
     compaction: z
       .object({
         strategy: z.enum(['preventive', 'authoritative_context_recovery', 'local_exact_admission']),
-        started_at: z.string().datetime(),
+        started_at: utcTimestampSchema,
         folds_done: z.number().int().safe().nonnegative(),
         fold_in_flight: z.boolean(),
       })
@@ -126,8 +128,8 @@ function requireMatchingIdentity(
     });
 }
 export const AgentSessionSummarySchema = agentSessionBase.superRefine(requireMatchingIdentity);
-export const AgentConversationEntrySchema = agentMessageSchema
-  .innerType()
+export const AgentConversationEntrySchema = z
+  .strictObject(agentMessageSchema.shape)
   .omit({ model_spec: true, requested_model_spec: true, provider_projection: true })
   .extend({
     record_observations: z.array(publicRecordObservationSchema).min(1).optional(),
@@ -171,7 +173,7 @@ const continuationSchema = z.union([
   z
     .object({
       kind: z.literal('inherited_open_round'),
-      activation: z.object({ marker_id: z.string().min(1), input_id: z.string().uuid() }).strict(),
+      activation: z.object({ marker_id: z.string().min(1), input_id: z.guid() }).strict(),
       active_segment_kind: z.enum(['initial', 'repair']),
     })
     .strict(),
@@ -195,8 +197,8 @@ const ConversationSegmentContextSchema = z
         })
         .strict(),
     ),
-    required_model_facts: requiredModelFactSlotsSchema
-      .innerType()
+    required_model_facts: z
+      .strictObject(requiredModelFactSlotsSchema.shape)
       .extend({ latestRecordObservations: z.array(publicLatestRecordObservationSchema) }),
     continuation: continuationSchema,
   })
@@ -231,13 +233,13 @@ export const AgentDetailResponseSchema = z
       .object({
         purpose: z.enum(providerWaitPurposes),
         reason: z.enum(providerWaitReasons),
-        reevaluate_at: z.string().datetime(),
+        reevaluate_at: utcTimestampSchema,
         outage: z
           .object({
-            attempts: z.number().int().positive(),
-            elapsed_ms: z.number().int().nonnegative(),
+            attempts: integerSchema.positive(),
+            elapsed_ms: integerSchema.nonnegative(),
             last_failure: z.enum(LLM_OUTAGE_CAUSES),
-            eligible_at: z.string().datetime(),
+            eligible_at: utcTimestampSchema,
           })
           .strict()
           .nullable(),
@@ -273,13 +275,13 @@ export const AgentDetailResponseSchema = z
 export const AgentConversationResponseSchema = z
   .object({
     session_id: ConversationSessionIdSchema,
-    segment_id: z.string().uuid(),
+    segment_id: z.guid(),
     segment_version: positiveSafeIntegerSchema,
     segment_context: ConversationSegmentContextSchema,
     entries: z.array(AgentConversationEntrySchema),
     cursor: z
       .object({
-        segment_id: z.string().uuid(),
+        segment_id: z.guid(),
         segment_version: positiveSafeIntegerSchema,
         message_id: z.string().min(1).nullable(),
       })
@@ -373,7 +375,7 @@ const AgentConversationCursorNotFoundErrorSchema = z
   .object({
     error: z.literal('conversation_cursor_not_found'),
     session_id: ConversationSessionIdSchema,
-    segment_id: z.string().uuid(),
+    segment_id: z.guid(),
     segment_version: positiveSafeIntegerSchema,
     since: z.string().min(1),
   })
@@ -382,17 +384,17 @@ const ConversationSegmentChangedErrorSchema = z
   .object({
     error: z.literal('conversation_segment_changed'),
     session_id: ConversationSessionIdSchema,
-    requested_segment_id: z.string().uuid(),
-    current_segment_id: z.string().uuid(),
+    requested_segment_id: z.guid(),
+    current_segment_id: z.guid(),
     requested_segment_version: positiveSafeIntegerSchema,
     current_segment_version: positiveSafeIntegerSchema,
   })
   .strict();
 const ConversationVersionMetadataSchema = z
   .object({
-    entry_id: z.string().uuid(),
+    entry_id: z.guid(),
     version: positiveSafeIntegerSchema,
-    published_at: z.string().datetime(),
+    published_at: utcTimestampSchema,
     genesis_kind: z.enum(['ordinary', 'compacted']),
     source_version: positiveSafeIntegerSchema.nullable(),
   })
@@ -444,8 +446,8 @@ export const ConversationVersionContentResponseSchema = z
   .object({
     session_id: ConversationSessionIdSchema,
     version: positiveSafeIntegerSchema,
-    entry_id: z.string().uuid(),
-    published_at: z.string().datetime(),
+    entry_id: z.guid(),
+    published_at: utcTimestampSchema,
     segment_context: ConversationSegmentContextSchema,
     entries: z.array(AgentConversationEntrySchema),
   })

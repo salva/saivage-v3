@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utcTimestampSchema, utf16String } from '../schemas/index.js';
 
 export const AvailabilityStateSchema = z.enum(['available', 'degraded', 'idle', 'unknown']);
 export const AvailabilityComponentSourceSchema = z.enum([
@@ -9,20 +10,20 @@ export const AvailabilityComponentSourceSchema = z.enum([
 const AvailabilityDiagnosticSchema = z
   .object({
     code: z.string().min(1),
-    summary: z.string().min(1).max(240),
+    summary: utf16String({ minLength: 1, maxLength: 240 }),
   })
   .strict();
 const AvailabilityComponentSchema = z
   .object({
     state: AvailabilityStateSchema,
     source: AvailabilityComponentSourceSchema,
-    checkedAt: z.string().datetime(),
+    checkedAt: utcTimestampSchema,
     diagnostic: AvailabilityDiagnosticSchema.optional(),
   })
   .strict();
 export const ServerAvailabilitySchema = z
   .object({
-    generatedAt: z.string().datetime(),
+    generatedAt: utcTimestampSchema,
     components: z
       .object({
         api: AvailabilityComponentSchema,

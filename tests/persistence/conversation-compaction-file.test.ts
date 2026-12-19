@@ -608,6 +608,12 @@ describe('conversation compaction file persistence', () => {
         .trimEnd()
         .split('\n')
         .map((line) => JSON.parse(line));
+      const malformed = structuredClone(envelopes);
+      delete malformed[0].rows[0].compaction;
+      const malformedBytes = malformed.map(line => JSON.stringify(line)).join('\n') + '\ntorn';
+      writeFileSync(successorPath, malformedBytes);
+      expect(() => readCurrentConversationSegment(root, SESSION)).toThrow();
+      expect(readFileSync(successorPath, 'utf8')).toBe(malformedBytes);
       envelopes[0].rows[0].source.covered_through_message_id = 'wrong-cutoff';
       const invalid = Buffer.from(
         `${envelopes.map((envelope) => JSON.stringify(envelope)).join('\n')}\nsuffix`,

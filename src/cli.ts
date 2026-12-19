@@ -340,7 +340,7 @@ function parseCommand(rawArgs: string[]): ParsedCommand {
       'analyst-mcp-tools': { type: 'string' },
     });
     if (values['failed-provider-diagnostics'] !== undefined)
-      z.string().uuid().parse(values['failed-provider-diagnostics']);
+      z.guid().parse(values['failed-provider-diagnostics']);
     return {
       command,
       inputs: {

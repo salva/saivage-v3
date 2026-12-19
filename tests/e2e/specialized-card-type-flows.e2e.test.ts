@@ -26,6 +26,7 @@ import {
   compileProjectWorkflows,
   describeNodeResultContract,
   nodeResultSchema,
+  processNodeOutcomes,
 } from '../../src/runtime/card-process/card-process-config.js';
 import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-runtime-api.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
@@ -3740,8 +3741,9 @@ else throw new Error('Unknown fixture mode');
     const parsed = nodeResultSchema(run.workflows.cardTypes.get('code')!, 'node:red').safeParse(invalid);
     if (parsed.success) throw new Error('Expected invalid red outcome.');
     const issues = JSON.parse(parsed.error.message);
-    expect(issues).toMatchObject([{ code: 'invalid_enum_value', received: invalid.outcome, path: ['outcome'] }]);
+    expect(issues).toMatchObject([{ code: 'invalid_value', values: processNodeOutcomes(run.workflows.cardTypes.get('code')!, 'node:red'), path: ['outcome'] }]);
     const error = JSON.stringify(issues);
+    expect(error).not.toContain(invalid.outcome);
     expect(JSON.parse(result!.content)).toEqual({ success: false, error });
     expect(failures.map(row => row.content)).toEqual([
       '\n\nValidation errors:\n- emit_result is required.\n\nCorrective attempts remaining before this node fails: 15.',

@@ -84,7 +84,7 @@ const contextEvidenceSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('observational_query'),
       tool: z.string().min(1),
-      arguments: z.unknown(),
+      arguments: z.unknown().optional(),
       observed_sha256: sha256HexSchema,
     })
     .strict(),

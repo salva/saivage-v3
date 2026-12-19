@@ -227,38 +227,38 @@ export function isExpectedToolInputFailure(
   );
 }
 
-export function defineTool<Schema extends z.ZodTypeAny, M extends ToolEvidenceMode>(definition: {
+export function defineTool<Args, M extends ToolEvidenceMode>(definition: {
   readonly name: string;
   readonly description: string;
-  readonly inputSchema: Schema;
+  readonly inputSchema: z.ZodType<Args>;
   readonly resultPolicyTemplate: ToolResultPolicyTemplate & { evidenceMode: M };
   readonly concurrentRead?: (args: unknown) => boolean;
   readonly executor: (
-    args: z.infer<Schema>,
+    args: Args,
     signal: AbortSignal,
     context?: ToolExecutionContext,
   ) => Promise<ToolExecutionResult<M>>;
-}): ToolDefinition<z.infer<Schema>, M> {
+}): ToolDefinition<Args, M> {
   return definition;
 }
 
 export function defineToolBinder<
-  Schema extends z.ZodTypeAny,
+  Args,
   Context = any,
   M extends ToolEvidenceMode = ToolEvidenceMode,
 >(definition: {
   readonly name: string;
   readonly description: string;
   readonly resultPolicyTemplate: ToolResultPolicyTemplate & { evidenceMode: M };
-  readonly inputSchema: (context: Context) => Schema;
+  readonly inputSchema: (context: Context) => z.ZodType<Args>;
   readonly concurrentRead?: (args: unknown) => boolean;
   readonly executor: (
     context: Context,
-    args: z.infer<Schema>,
+    args: Args,
     signal: AbortSignal,
     invocation?: ToolExecutionContext,
   ) => Promise<ToolExecutionResult<M>>;
-}): ToolBinder<Context, z.infer<Schema>, M> {
+}): ToolBinder<Context, Args, M> {
   return Object.freeze({
     name: definition.name,
     description: definition.description,

@@ -3,6 +3,7 @@ import { InvalidDocumentError } from './selection-inspection.js';
 
 import { isSetStatusTransition, summarizeChangedFields } from '../cards/status-api.js';
 import {
+  utcTimestampSchema,
   CARD_RECORD_FIELDS,
   cardIdSchema,
   cardRecordSchema,
@@ -32,7 +33,7 @@ export const cardHeadSchema = z
     head_id: uuidV4Schema,
     card_id: cardIdSchema,
     version_seq: positiveSafeIntegerSchema,
-    updated_at: z.string().datetime(),
+    updated_at: utcTimestampSchema,
     ordinary: cardArtifactReferenceSchema,
     pending: z.array(uuidV4Schema),
   })
@@ -71,7 +72,7 @@ export const cardVersionArtifactSchema = z
     entry_id: uuidV4Schema,
     card_id: cardIdSchema,
     version: positiveSafeIntegerSchema,
-    committed_at: z.string().datetime(),
+    committed_at: utcTimestampSchema,
     card: ordinaryCardPayloadSchema,
     predecessor: cardArtifactReferenceSchema.nullable(),
     change: cardVersionChangeSchema.nullable(),
@@ -132,9 +133,9 @@ export const cardTombstoneArtifactSchema = z
     entry_id: uuidV4Schema,
     card_id: nonRootCardIdSchema,
     version: positiveSafeIntegerSchema,
-    committed_at: z.string().datetime(),
+    committed_at: utcTimestampSchema,
     prior_card_version: positiveSafeIntegerSchema,
-    prior_updated_at: z.string().datetime(),
+    prior_updated_at: utcTimestampSchema,
     final_card: ordinaryCardPayloadSchema,
     predecessor: cardArtifactReferenceSchema,
     change: cardVersionChangeSchema,

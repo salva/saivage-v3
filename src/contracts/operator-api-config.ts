@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { externalToolCallSchema } from './app-log.js';
 import {
+  integerSchema,
+  stringMap,
   cardIdSchema,
   controlActionAuditEntrySchema,
   outboundEffectiveSaivageConfigSchema,
@@ -33,8 +35,8 @@ const EffectiveProviderCapabilitiesSchema = z
       .object({ effort: z.enum(['minimal', 'low', 'medium', 'high']).optional() })
       .strict()
       .optional(),
-    contextWindowTokens: z.number().int().positive().optional(),
-    maxOutputTokens: z.number().int().positive().optional(),
+    contextWindowTokens: integerSchema.positive().optional(),
+    maxOutputTokens: integerSchema.positive().optional(),
     quirks: z.array(z.string()),
   })
   .strict();
@@ -73,11 +75,11 @@ const ProviderAvailabilitySchema = z.discriminatedUnion('state', [
 
 export const ProviderSummarySchema = z
   .object({
-    priority: z.number().int(),
+    priority: integerSchema,
     models: z.array(z.string()),
-    candidateCount: z.number().int().nonnegative(),
-    availableCandidateCount: z.number().int().nonnegative(),
-    capabilitiesByModel: z.record(z.string(), EffectiveProviderCapabilitiesSchema),
+    candidateCount: integerSchema.nonnegative(),
+    availableCandidateCount: integerSchema.nonnegative(),
+    capabilitiesByModel: stringMap(z.string(), EffectiveProviderCapabilitiesSchema),
     availability: z.array(ProviderAvailabilitySchema),
   })
   .strict();
@@ -85,7 +87,7 @@ export const ProviderSummarySchema = z
 const ProvidersListResponseSchema = z
   .object({
     availabilityScope: z.literal('process_local_reset_on_restart'),
-    providers: z.record(z.string(), ProviderSummarySchema),
+    providers: stringMap(z.string(), ProviderSummarySchema),
   })
   .strict();
 
@@ -99,14 +101,14 @@ const ControlActionsQuerySchema = z
 const ControlActionsListResponseSchema = z
   .object({
     control_actions: z.array(controlActionAuditEntrySchema),
-    total: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
   })
   .strict();
 
 const ExternalToolCallsResponseSchema = z
   .object({
     external_tool_calls: z.array(externalToolCallSchema),
-    total: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
   })
   .strict();
 export const configOperatorApiContracts = {

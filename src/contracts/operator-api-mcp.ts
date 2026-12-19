@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mcpAccessPolicySchema } from '../schemas/index.js';
+import { integerSchema, mcpAccessPolicySchema } from '../schemas/index.js';
 import {
   operatorSessionContract,
   UnauthorizedErrorSchema,
@@ -11,9 +11,9 @@ const McpTransportSchema = z.enum(['stdio', 'streamable-http']);
 const McpStatusStateSchema = z.enum(['starting', 'running', 'stopping', 'stopped', 'error']);
 const McpInvocationStatSchema = z
   .object({
-    total: z.number().int().nonnegative(),
-    success: z.number().int().nonnegative(),
-    error: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
+    success: integerSchema.nonnegative(),
+    error: integerSchema.nonnegative(),
     lastInvokedAt: z.string().optional(),
   })
   .strict();
@@ -28,7 +28,7 @@ const McpServerToolsSchema = z
     name: z.string(),
     transport: McpTransportSchema,
     status: McpStatusStateSchema,
-    bindingId: z.string().uuid().nullable(),
+    bindingId: z.guid().nullable(),
     definitionSource: z.enum(['operator', 'agent']).nullable(),
     policy: mcpAccessPolicySchema,
     availableActions: z.array(
@@ -47,7 +47,7 @@ const McpServerToolsSchema = z
       .nullable(),
     containmentBoundary: z.enum(['local_process_group', 'local_connection']),
     processId: z.string().nullable(),
-    toolCount: z.number().int().nonnegative(),
+    toolCount: integerSchema.nonnegative(),
     tools: z.array(McpToolWithStatsSchema),
   })
   .strict();
@@ -63,7 +63,7 @@ const LifecycleResultSchema = z
   .object({
     serverName: z.string(),
     status: z.enum(['running', 'stopped']),
-    toolCount: z.number().int().nonnegative(),
+    toolCount: integerSchema.nonnegative(),
   })
   .strict();
 const LifecycleErrorSchema = z

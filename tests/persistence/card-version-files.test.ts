@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { ZodError } from 'zod';
+import { SelectionInspectionError } from '../../src/persistence/selection-inspection.js';
+import { CardSelectionInvalidError } from '../../src/persistence/card-files.js';
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +32,17 @@ function notice() { return { id: randomUUID(), content: 'private mailbox body', 
 const io: ReplacementFileIo = { open: openSync, write: writeSync, fsync: fsyncSync, close: closeSync, rename: renameSync };
 
 describe('card immutable history and pending-only mailbox', () => {
+  it('distinguishes malformed selector bytes from an invalid current projection', () => {
+    const { root, cards, child } = fixture();
+    cards.setStatus(child.id, 'cancelled');
+    const selected = head(root, child.id);
+    const inspect = (delta: object) => inspectCardSelection(root, child.id, Buffer.from(JSON.stringify({ ...selected, ...delta })));
+    expect(() => inspect({ head_id: 'bad' })).toThrow(SelectionInspectionError);
+    expect(() => inspect({ pending: [randomUUID()] })).toThrow(CardSelectionInvalidError);
+    for (const delta of [{ head_id: 'bad' }, { pending: [randomUUID()] }]) {
+      expect(() => inspect(delta)).toThrow(expect.objectContaining({ cause: expect.any(ZodError) }));
+    }
+  });
   it('rejects invalid direct history and diff numbers before reading card files', () => {
     const { cards, child } = fixture();
     const onRead = jest.fn();

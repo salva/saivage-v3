@@ -112,6 +112,20 @@ describe('real clean append tail reads', () => {
 });
 
 describe('strict selected provider evidence', () => {
+  it('preserves minute precision and integral usage outside the safe-counter range', () => {
+    const root = project();
+    const entry = row(owner, 'usage', '2024-02-29T23:59Z');
+    entry.data.payload.token_usage = { total_tokens: 2 ** 53 };
+    appendProviderExchangeEntry(root, owner, entry);
+    const path = providerExchangeFile(root, owner);
+    const bytes = readFileSync(path);
+    expect(readLatestProviderExchangePayload(root, owner)).toStrictEqual(entry.data.payload);
+    expect(readFileSync(path)).toEqual(bytes);
+    for (const invalid of ['2023-02-29T23:59Z', '2024-02-29T23:59+01:00']) {
+      expect(() => publish(root, owner, 'bad', invalid)).toThrow();
+      expect(readFileSync(path)).toEqual(bytes);
+    }
+  });
   it.each(['generic', 'codex', 'openai-responses'] as const)('retains unchanged strict %s transport metadata under shared envelope v2', transport => {
     const root = project();
     const request_params = { endpoint: 'https://example.test/v1/request', method: 'POST', stream: true, offered_tools_count: 2,

@@ -10,7 +10,7 @@ export const contentPolicyRefusalContentSchema = z
   .object({
     version: z.literal(3),
     type: z.literal('content_policy_refusal'),
-    source_input_id: z.string().uuid(),
+    source_input_id: z.guid(),
     candidate: z
       .object({
         provider: z.string().min(1),

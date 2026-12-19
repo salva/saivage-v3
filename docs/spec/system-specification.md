@@ -1776,7 +1776,9 @@ then requires a nonempty string of at most 2,000 UTF-16 code units. For example,
 The generated tool schema describes this rule but specifies only `type: string`
 and `minLength: 1` for validation of `summary`. It omits `maxLength` because JSON
 Schema would count Unicode code points before trimming. A whitespace-only or
-overlong summary can therefore pass schema validation but fail at runtime.
+overlong summary can therefore pass validation against the offered schema but
+fail at runtime. In general, a runtime constraint need not appear as a provider
+schema keyword. Saivage validates the actual input and applies defaults locally.
 
 <!-- saivage:value-contract:emit-result-limit:start -->
 ```text
@@ -2433,11 +2435,17 @@ invented results or continuation across the gap. Publication uncertainty
 is immediately fatal, before even waiting for peers or attempting cleanup.
 
 For an internal input schema rejection, `invokeTool` puts the complete ordered
-array of schema issues in the `error` string as compact JSON, preserving nested
-details and whitespace inside strings. For privacy, external calls and all
+array of issues emitted by the current validator in the `error` string as
+compact JSON, preserving nested details and whitespace inside strings.
+For privacy, external calls and all
 `resolve_workspace_url` calls instead receive the fixed schema rejection
 `Tool arguments do not match the selected tool schema.` Other errors need not
 be JSON, and a bounded preview need not contain the whole diagnostic.
+
+For both `invokeTool` and `nodeResultSchema`, native issue codes, details and
+wording can vary by validator version. Replay treats a stored diagnostic as
+opaque text, without parsing it as current issues or regenerating it. This
+does not change Saivage-defined domain errors or settlement classifications.
 
 When the internal Analyst selects a failure result, an unregistered tool name takes precedence over malformed arguments. For a name absent from the current submission’s tool surface, it records one paired `unsupported_tool` failure: `The requested tool is not registered on this Analyst surface.` The result neither lists tools nor rules out the underlying goal. After the result is recorded, the model may continue normally.
 
@@ -3423,6 +3431,7 @@ unavailable is evidence/authority loss, not a successful terminal process result
 
 An admitted request can still fail body decoding before the contract handler is entered. Fastify owns those errors; they are not declared operation results and do not become generic operator error data in the browser.
 Once Fastify passes the decoded inputs to the handler, `ContractRuntime` validates and transforms the declared params, query, and body before preparing or invoking the operation. Ordinary request-schema rejection returns the declared 400 `ValidationError` with issues, not a Fastify decoding error.
+Each request-schema issue has the stable shape `{path, message}`. The path joins the validator's path components with dots. The message is the validator's text, not fixed wording or a serialized native issue.
 The early 401 and handler response candidates share exact status-local response validation, contract-violation publication on mismatch, failure normalization, and the ordinary final send. The non-streaming send stays outside the pre-send computation catch.
 Publication uncertainty takes immediate fatal precedence, without an ordinary failure log or response. An already-fatal stream bypasses failure normalization.
 A handler-phase `WorkGcBusyError` maps to the work-GC busy response under the declared 409 schema when the operation declares one.

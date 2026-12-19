@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utcTimestampSchema } from './scalar-values.js';
 import { cardIdSchema } from './card-id.js';
 import { recordNameSchema } from './record-name.js';
 import { uuidV4Schema } from './uuid.js';
@@ -149,7 +150,7 @@ export const latestRecordObservationSchema = z
         segmentVersion: positive,
         rowIndex: nonnegative,
         messageId: z.string().min(1),
-        timestamp: z.string().datetime(),
+        timestamp: utcTimestampSchema,
       })
       .strict(),
     observation: recordObservationSchema,
@@ -165,28 +166,30 @@ export type LatestRecordObservation = z.infer<typeof latestRecordObservationSche
 
 // Public/model descriptor identity is not an internal byte commitment.
 const publicAcceptedSelection = acceptedSelection.omit({ content_sha256: true });
-const publicRecordSelectionObservationSchema = recordSelectionObservationSchema.innerType().extend({
-  record_name: z.string().min(1),
-  selection: z.discriminatedUnion('kind', [
-    publicAcceptedSelection,
-    z.object({ kind: z.literal('baseline'), version: z.literal(0) }).strict(),
-    z
-      .object({
-        kind: z.literal('draft'),
-        version: nonnegative,
-        target_version: positive,
-        accepted_backing: publicAcceptedSelection.nullable(),
-      })
-      .strict(),
-    z.object({ kind: z.literal('absent') }).strict(),
-    z.object({ kind: z.literal('empty') }).strict(),
-  ]),
-});
+const publicRecordSelectionObservationSchema = z
+  .strictObject(recordSelectionObservationSchema.shape)
+  .extend({
+    record_name: z.string().min(1),
+    selection: z.discriminatedUnion('kind', [
+      publicAcceptedSelection,
+      z.object({ kind: z.literal('baseline'), version: z.literal(0) }).strict(),
+      z
+        .object({
+          kind: z.literal('draft'),
+          version: nonnegative,
+          target_version: positive,
+          accepted_backing: publicAcceptedSelection.nullable(),
+        })
+        .strict(),
+      z.object({ kind: z.literal('absent') }).strict(),
+      z.object({ kind: z.literal('empty') }).strict(),
+    ]),
+  });
 export const publicRecordObservationSchema = recordObservationSchema.extend({
   observed: publicRecordSelectionObservationSchema,
 });
-export const publicLatestRecordObservationSchema = latestRecordObservationSchema
-  .innerType()
+export const publicLatestRecordObservationSchema = z
+  .strictObject(latestRecordObservationSchema.shape)
   .extend({ observation: publicRecordObservationSchema });
 export function publicRecordSelection(
   value: RecordSelectionObservation,

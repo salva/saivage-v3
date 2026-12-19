@@ -1,3 +1,12 @@
+export { stringMap } from './string-map.js';
+export {
+  integerSchema,
+  utf16String,
+  numberValueSchema,
+  nonnegativeNumberSchema,
+  utcTimestampSchema,
+  offsetTimestampSchema,
+} from './scalar-values.js';
 export { canonicalJson } from './canonical-json.js';
 export {
   agentCapabilitiesSchema,

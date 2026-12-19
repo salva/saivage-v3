@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { cardParentId } from '../schemas/index.js';
+import {
+  integerSchema,
+  utcTimestampSchema,
+  utf16String,
+  stringMap,
+  cardParentId,
+} from '../schemas/index.js';
 import {
   gitNativeStepSchema,
   nativeGitEffectSchema,
@@ -121,7 +127,7 @@ const identity = {
   row_id: uuidV4Schema,
   invocation_id: uuidV4Schema,
   card_id: cardIdSchema,
-  timestamp: z.string().datetime(),
+  timestamp: utcTimestampSchema,
 };
 const artifactReference = z.object({ entry_id: uuidV4Schema, version: positiveVersion }).strict();
 const bindingSchema = z.discriminatedUnion('kind', [
@@ -174,7 +180,7 @@ const fileReference = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('artifact'),
       path: relativePath,
-      observed_at: z.string().datetime(),
+      observed_at: utcTimestampSchema,
       size: z.number().int().safe().nonnegative(),
       source: z.literal('current'),
     })
@@ -202,7 +208,7 @@ const startSchema = z
         script: boundedText,
         cwd: boundedText,
         argv: z.array(boundedText).max(264),
-        env: z.record(boundedText),
+        env: stringMap(z.string(), boundedText),
       })
       .strict()
       .nullable(),
@@ -228,17 +234,17 @@ const finishSchema = z
       'timed_out',
       'unavailable',
     ]),
-    summary: z.string().trim().min(1).max(2000),
+    summary: utf16String({ minLength: 1, maxLength: 2000 }, z.string().trim()),
     leader_exit: z
       .object({
         exit_code: z.number().int().safe().nullable(),
         signal: boundedText.nullable(),
-        observed_at: z.string().datetime(),
+        observed_at: utcTimestampSchema,
       })
       .strict()
       .nullable(),
     leader_error: z
-      .object({ diagnostic: boundedText, observed_at: z.string().datetime() })
+      .object({ diagnostic: boundedText, observed_at: utcTimestampSchema })
       .strict()
       .nullable(),
     interruption: boundedText.nullable(),
@@ -278,7 +284,7 @@ const nativeStartSchema = z
 const nativeProcessSchema = processSchema
   .extend({
     kind: z.literal('native_process_started'),
-    allowed_exit_codes: z.array(z.number().int()).min(1).max(4),
+    allowed_exit_codes: z.array(integerSchema).min(1).max(4),
   })
   .strict();
 const nativeProcessFinishSchema = finishSchema

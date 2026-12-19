@@ -781,8 +781,7 @@ Local gates are distinct evidence and do not waive applicable CI.
 
 The two runner pins select a supported exact prerequisite pairing, not a hosted
 test pass or a project-wide OS support policy. Workflow changes make all jobs,
-including dependency-hygiene, applicable; the known deferred/unwaived root Zod
-finding can still block `validation-required`. Qualifying the runner fix requires
+including dependency-hygiene, applicable. Qualifying the runner fix requires
 both affected jobs to complete their unchanged functional checks, not just setup.
 
 ## Command workspaces and processes
@@ -1725,6 +1724,22 @@ current all-green claims or deployment authorization:
 The Jest/Istanbul sprintf-js advisory was retained/deferred; upstream repair or
 compatible parent removal is the revisit trigger. Recheck current audits rather
 than treating historical counts as current acceptance.
+
+**2026-12-19 Zod comparison.** Independent baseline (3.25.76) and candidate
+trees used clean root and web installs with `npm ci --include=dev --include=optional`.
+The candidate pins 4.6.7 exactly. Saivage and the MCP SDK share one root
+installation; the SDK uses `zod/v4`. Both inputs passed the same 10 temporary
+suites (16 tests). Ordered tool definitions matched across all seven templates,
+both serializer layouts, Chat, Codex and Responses requests and MCP `tools/list`.
+The comparison also covered defaults and reading baseline-written bytes.
+Zod's native input projection was not equivalent to Saivage's tool projection.
+
+The four independent audits above returned high-threshold exits of 1→0
+for root and 0→0 for web. Only the Zod advisory GHSA-mrhx-c7xc-m3w5 dropped
+out. At moderate, both trees exited 1 before and after, with 29 root and
+6 web moderate package entries unchanged. Candidate `npm run audit:security`
+and `npm run deps:review` both exited 0 despite advisory findings. These local
+results establish neither a full release pass nor a hosted CI result.
 
 ## Fixture and evidence discipline
 

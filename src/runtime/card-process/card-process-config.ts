@@ -1990,13 +1990,16 @@ export function nodeResultSchema(process: CompiledCardTypeWorkflow, stateId: str
           1,
           'Provide a summary that is not empty after trimming leading and trailing whitespace.',
         )
-        .refinement((summary) => summary.length <= EMIT_RESULT_SUMMARY_MAX_CHARS, {
-          code: z.ZodIssueCode.too_big,
-          maximum: EMIT_RESULT_SUMMARY_MAX_CHARS,
-          type: 'string',
-          inclusive: true,
-          exact: false,
-          message: `Shorten the summary. ${EMIT_RESULT_SUMMARY_DESCRIPTION}`,
+        .superRefine((summary, ctx) => {
+          if (summary.length <= EMIT_RESULT_SUMMARY_MAX_CHARS) return;
+          ctx.addIssue({
+            code: z.ZodIssueCode.too_big,
+            maximum: EMIT_RESULT_SUMMARY_MAX_CHARS,
+            origin: 'string',
+            inclusive: true,
+            exact: false,
+            message: `Shorten the summary. ${EMIT_RESULT_SUMMARY_DESCRIPTION}`,
+          });
         })
         .describe(EMIT_RESULT_SUMMARY_DESCRIPTION),
     })

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  utcTimestampSchema,
   sha256Hex,
   recordAuthorSchema,
   cardIdSchema,
@@ -26,7 +27,7 @@ const acceptedRecordSnapshotSchema = z
   .object({
     source_version: positiveSafeIntegerSchema,
     source_entry_id: uuidV4Schema,
-    committed_at: z.string().datetime(),
+    committed_at: utcTimestampSchema,
     author: recordAuthorSchema,
     card_version_seq: positiveSafeIntegerSchema,
     card_history: cardArtifactReferenceSchema,
@@ -65,8 +66,8 @@ const openRecordDraftSchema = z
   .object({
     version: z.number().int().safe().nonnegative(),
     target_version: positiveSafeIntegerSchema,
-    opened_at: z.string().datetime(),
-    updated_at: z.string().datetime(),
+    opened_at: utcTimestampSchema,
+    updated_at: utcTimestampSchema,
     content: z.string(),
     content_sha256: hash,
   })
@@ -88,7 +89,7 @@ const openRecordDraftSchema = z
 const recordBaselineSchema = z
   .object({
     version: z.literal(0),
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
     content: z.string(),
     content_sha256: hash,
   })
@@ -137,7 +138,7 @@ export const authoredRecordVersionArtifactSchema = z
     kind: z.literal('accepted-record'),
     entry_id: uuidV4Schema,
     version: positiveSafeIntegerSchema,
-    published_at: z.string().datetime(),
+    published_at: utcTimestampSchema,
     accepted: acceptedRecordSnapshotSchema,
     predecessor: acceptedRecordReferenceSchema.nullable(),
   })

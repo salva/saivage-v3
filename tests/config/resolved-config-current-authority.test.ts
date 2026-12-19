@@ -18,6 +18,38 @@ const missingRouteMessage =
   "Configuration workflow compilation failed: an agent's model_route does not name a route in models.routes.";
 
 describe('restart-only resolved configuration authority',()=>{
+  it('creates fresh model collections without defaulting missing effective sections', () => {
+    const models = { routes: TEST_SAIVAGE_CONFIG.models.routes, profiles: { demo: {} } };
+    const source = { ...TEST_SAIVAGE_CONFIG, models };
+    const first = saivageConfigSchema.parse(source);
+    first.models.profiles.demo!.preferred.push('first');
+    first.models.failover.demo = ['first'];
+    const second = saivageConfigSchema.parse(source);
+    expect(second.models.profiles.demo).toStrictEqual({ preferred: [], allowed: [] });
+    expect(second.models.failover).toStrictEqual({});
+    expect(second.models.equivalents).not.toBe(first.models.equivalents);
+    expect(effectiveSaivageConfigSchema.safeParse({ ...TEST_SAIVAGE_CONFIG, server: {} }).success).toBe(false);
+  });
+  it.each([
+    [undefined, '0.0.0.0', 8080],
+    [{}, '0.0.0.0', 8080],
+    [{ host: 'localhost' }, 'localhost', 8080],
+    [{ port: 8123 }, '0.0.0.0', 8123],
+    [{ host: 'localhost', port: 8123 }, 'localhost', 8123],
+  ] as const)('fills only missing server fields through source and effective reads (%#)', (server, host, port) => {
+    const authority = createTestConfigAuthority(root());
+    const source = YAML.parse(readFileSync(authority.path, 'utf8'));
+    if (server === undefined) delete source.server;
+    else source.server = server;
+    writeFileSync(authority.path, YAML.stringify(source));
+    const parsed = saivageConfigSchema.parse(source);
+    expect(parsed.server).toEqual({ host, port });
+    parsed.server.port = 9000;
+    expect(saivageConfigSchema.parse(source).server).toEqual({ host, port });
+    expect(authority.loadEffective().config.server).toEqual({ host, port });
+    expect(authority.applyChange({ action: 'set_server_setting', key: 'port', value: 8181 })).toMatchObject({ success: true });
+    expect(authority.loadEffective().config.server).toEqual({ host, port: 8181 });
+  });
   it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)('compiles %s structurally for direct and profile routes', reasoning_effort => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.models.routes.analyst!.reasoning_effort = reasoning_effort;
@@ -118,7 +150,7 @@ describe('restart-only resolved configuration authority',()=>{
     });
     expect(authority.loadMcpServer('absent')).toBeUndefined();
     expect(authority.loadMcpServer('available')).toMatchObject({ transport: 'stdio', command: 'inert-command' });
-    const failure = /^Configuration validation failed: mcpServers: invalid_union_discriminator\.$/;
+    const failure = /^Configuration validation failed: mcpServers: invalid_union\.$/;
     expect(() => authority.loadMcpServer('inert-private-entry')).toThrow(failure);
     expect(() => authority.loadMcpServers()).toThrow(failure);
   });

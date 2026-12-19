@@ -6,17 +6,14 @@ export class WorkGcBusyError extends Error {
   }
 }
 import { z } from 'zod';
+import { offsetTimestampSchema } from '../schemas/index.js';
 
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const workGcMode = z.enum(['dry_run', 'delete']);
 export const WorkGcRequestSchema = z
   .object({
     mode: workGcMode,
-    before: z
-      .string()
-      .datetime({ offset: true })
-      .regex(/(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$/u)
-      .optional(),
+    before: offsetTimestampSchema.optional(),
     target_bytes: count.optional(),
     min_file_bytes: count.optional(),
   })

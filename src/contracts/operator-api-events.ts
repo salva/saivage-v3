@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { cardIdSchema, eventKindValues, loggedEventSchema } from '../schemas/index.js';
+import {
+  integerSchema,
+  cardIdSchema,
+  eventKindValues,
+  loggedEventSchema,
+} from '../schemas/index.js';
 import {
   operatorSessionContract,
   UnauthorizedErrorSchema,
@@ -35,7 +40,7 @@ export const EventsQuerySchema = z
 export const EventsListResponseSchema = z
   .object({
     events: z.array(loggedEventSchema),
-    total: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
   })
   .strict();
 

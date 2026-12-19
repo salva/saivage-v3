@@ -144,7 +144,7 @@ describe('operator admission in the composed Fastify app', () => {
       expect(response.json()).toEqual({
         error: 'ValidationError',
         message: 'mcp.start body did not match the operator API contract',
-        issues: [{ path: '', message: "Unrecognized key(s) in object: 'extra'" }],
+        issues: [{ path: '', message: 'Unrecognized key: "extra"' }],
       });
       expect(validate).toHaveBeenCalledTimes(1);
       expect(preParsing).toHaveBeenCalledTimes(1);

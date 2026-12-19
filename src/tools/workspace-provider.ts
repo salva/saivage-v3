@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import {
   applyProjectPatch,
   editProject,
@@ -380,7 +381,10 @@ export const patchToolBinders: readonly ToolBinder<WorkspaceProviderContext, any
     }),
   ],
 );
-const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, GlobalWorkspaceContext>({
+const globalReadBinder = defineToolBinder<
+  z.output<typeof readWorkspaceInputSchema>,
+  GlobalWorkspaceContext
+>({
   name: 'read',
   concurrentRead: (args) => filesystemObservation('read', args),
   description: [
@@ -395,14 +399,20 @@ const globalReadBinder = defineToolBinder<typeof readWorkspaceInputSchema, Globa
   inputSchema: () => readWorkspaceInputSchema,
   executor: (ctx, args) => observational(() => runWorkspaceRead(analystWorkspace(ctx), args)),
 });
-const globalImageBinder = defineToolBinder<typeof viewImageInputSchema, GlobalWorkspaceContext>({
+const globalImageBinder = defineToolBinder<
+  z.output<typeof viewImageInputSchema>,
+  GlobalWorkspaceContext
+>({
   name: 'view_image',
   description: [imageHelp, globalImageHelp, imageResultHelp].join(' '),
   resultPolicyTemplate: primaryObservationPolicy,
   inputSchema: () => viewImageInputSchema,
   executor: (ctx, args, signal) => viewImage(analystWorkspace(ctx), args, signal),
 });
-const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, GlobalWorkspaceContext>({
+const globalGlobBinder = defineToolBinder<
+  z.output<typeof globWorkspaceInputSchema>,
+  GlobalWorkspaceContext
+>({
   name: 'glob',
   concurrentRead: (args) => filesystemObservation('glob', args),
   description: [
@@ -419,7 +429,10 @@ const globalGlobBinder = defineToolBinder<typeof globWorkspaceInputSchema, Globa
   executor: (ctx, args) =>
     observational(() => runWorkspaceTool(() => globProject(analystWorkspace(ctx), args))),
 });
-const globalGrepBinder = defineToolBinder<typeof grepWorkspaceInputSchema, GlobalWorkspaceContext>({
+const globalGrepBinder = defineToolBinder<
+  z.output<typeof grepWorkspaceInputSchema>,
+  GlobalWorkspaceContext
+>({
   name: 'grep',
   concurrentRead: (args) => filesystemObservation('grep', args),
   description: [

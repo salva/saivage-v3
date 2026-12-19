@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { integerSchema } from '../schemas/index.js';
 
 const annotations = z
   .object({
@@ -7,14 +8,17 @@ const annotations = z
     lastModified: z.string().optional(),
   })
   .passthrough();
-const common = { annotations: annotations.optional(), _meta: z.record(z.unknown()).optional() };
+const common = {
+  annotations: annotations.optional(),
+  _meta: z.record(z.string(), z.unknown()).optional(),
+};
 const resource = z.union([
   z
     .object({
       uri: z.string(),
       mimeType: z.string().optional(),
       text: z.string(),
-      _meta: z.record(z.unknown()).optional(),
+      _meta: z.record(z.string(), z.unknown()).optional(),
     })
     .passthrough(),
   z
@@ -22,7 +26,7 @@ const resource = z.union([
       uri: z.string(),
       mimeType: z.string().optional(),
       blob: z.string(),
-      _meta: z.record(z.unknown()).optional(),
+      _meta: z.record(z.string(), z.unknown()).optional(),
     })
     .passthrough(),
 ]);
@@ -47,15 +51,15 @@ export const NativeMcpResultSchema = z
             title: z.string().optional(),
             description: z.string().optional(),
             mimeType: z.string().optional(),
-            size: z.number().int().nonnegative().optional(),
+            size: integerSchema.nonnegative().optional(),
             ...common,
           })
           .passthrough(),
       ]),
     ),
-    structuredContent: z.record(z.unknown()).optional(),
+    structuredContent: z.record(z.string(), z.unknown()).optional(),
     isError: z.boolean().optional(),
-    _meta: z.record(z.unknown()).optional(),
+    _meta: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
 

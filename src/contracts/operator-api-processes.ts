@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  integerSchema,
   cardIdSchema,
   processIdSchema,
   processStatusSchema,
@@ -124,7 +125,7 @@ const ProcessEvidenceSchema = z
     group_diagnostic: z.string().nullable(),
     leader_exit: z
       .object({
-        exit_code: z.number().int().nullable(),
+        exit_code: integerSchema.nullable(),
         signal: z.string().nullable(),
         observed_at: z.string(),
       })
@@ -146,7 +147,7 @@ export const ProcessViewSchema = z
     evidence: ProcessEvidenceSchema,
     started_at: z.string(),
     ended_at: z.string().nullable(),
-    exit_code: z.number().int().nullable(),
+    exit_code: integerSchema.nullable(),
     timed_out: z.boolean(),
     owner_id: z.string(),
     owner_kind: z.enum(['agent', 'operator', 'runtime']),
@@ -161,7 +162,7 @@ export const ProcessViewSchema = z
 export const ProcessToolResultSchema = z
   .object({
     process_id: processIdSchema,
-    exit_code: z.number().int().nullable(),
+    exit_code: integerSchema.nullable(),
     status: processStatusSchema,
     stdout: processOutputHeadSchema,
     stderr: processOutputHeadSchema,
@@ -169,8 +170,8 @@ export const ProcessToolResultSchema = z
     stderr_complete: z.boolean(),
     stdout_url: z.string(),
     stderr_url: z.string(),
-    stdout_bytes: z.number().int().nonnegative(),
-    stderr_bytes: z.number().int().nonnegative(),
+    stdout_bytes: integerSchema.nonnegative(),
+    stderr_bytes: integerSchema.nonnegative(),
   })
   .strict()
   .superRefine((value, ctx) => {

@@ -838,7 +838,9 @@ describe('Analyst parsed tool invocation', () => {
 
     expect(executor).not.toHaveBeenCalled();
     expect(response.toolInvocations![0]!.params).toEqual({ value: 1 });
-    expect(response.toolInvocations![0]!.result).toMatchObject({ success: false, error: expect.stringContaining('Expected string') });
+    expect(response.toolInvocations![0]!.result).toMatchObject({ success: false, error: JSON.stringify([{
+      expected: 'string', code: 'invalid_type', path: ['value'], message: 'Invalid input: expected string, received number',
+    }]) });
   });
 
   it('returns the exact durable settled failure only after append and before ordinary continuation', async () => {

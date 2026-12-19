@@ -72,6 +72,22 @@ function finish(source: CardExecutionStart): CardExecutionFinish {
   };
 }
 describe('lazy exact card execution evidence', () => {
+  it('rejects oversized UTF-16 summaries before append and on complete retained rows', () => {
+    const root = project();
+    const path = cardExecutionFile(root, 'project');
+    const row = start();
+    const summary = '😀'.repeat(1000);
+    const valid = { ...finish(row), summary };
+    const invalid = { ...valid, summary: summary + 'x' };
+    expect(() => appendCardExecutions(root, 'project', [row, invalid])).toThrow();
+    expect(existsSync(path)).toBe(false);
+    appendCardExecutions(root, 'project', [row, valid]);
+    expect(readCardExecutions(root, 'project')).toEqual([row, valid]);
+    const bytes = JSON.stringify({ version: 3, type: 'card-execution', rows: [row, invalid] }) + '\ntorn';
+    writeFileSync(path, bytes);
+    expect(() => readCardExecutions(root, 'project')).toThrow();
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+  });
   it('pure inspection reports a torn suffix without truncation and keeps strict association validation', () => {
     const root = project();
     const path = cardExecutionFile(root, 'project');

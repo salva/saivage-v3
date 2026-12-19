@@ -117,6 +117,10 @@ it('projects record content without hash, schema or draft grammar', () => {
     draft: null, accepted: null, schema: 17 };
   writeFileSync(path, JSON.stringify(value));
   expect([...readWorkGcRecord(root, 'project', definition)]).toEqual(['keep.txt']);
+  for (const key of ['baseline', 'draft', 'accepted']) {
+    writeFileSync(path, JSON.stringify({ ...value, [key]: undefined }));
+    expect(() => [...readWorkGcRecord(root, 'project', definition)]).toThrow();
+  }
   value.baseline.content = 42 as never;
   writeFileSync(path, JSON.stringify(value));
   expect(() => [...readWorkGcRecord(root, 'project', definition)]).toThrow();
@@ -196,6 +200,17 @@ it.each([true, false])('selects full guidance once before result dispatch, ignor
   const path = 'tmp:///project/only-guidance.txt';
   expect(project(path).filter(ref => ref.kind === 'content' && ref.value === path)).toHaveLength(1);
   for (const invalid of ['', null, 2]) expect(() => project(invalid)).toThrow();
+});
+it('projects only present alternatives but requires selected tool-result fields', () => {
+  const project = (result: unknown, tool = 'demo') => [...rowWorkReferences({
+    kind: 'tool_result', tool, context_policy: {}, content: JSON.stringify(result),
+  })];
+  const image = { path: 'media/image.png' };
+  expect(project({ success: true, content: [{ type: 'text', text: 'dir/text' }, { type: 'image', image }] }))
+    .toEqual(expect.arrayContaining([{ kind: 'content', value: 'dir/text' }, { kind: 'content', value: image }]));
+  expect(() => project({ success: true, content: [{ type: 'text' }] })).toThrow();
+  expect(() => project({ success: false })).toThrow();
+  expect(() => project({ success: true }, 'run_command')).toThrow();
 });
 it.each(['inline', 'running', 'incomplete'] as const)('keeps all reference-bearing process result fields (%s)', kind => {
   const data = {

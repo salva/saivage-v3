@@ -135,7 +135,7 @@ export function readWorkGcCard(projectRoot: string, cardId: string) {
       card_id: z.literal(cardId),
       entry_id: z.literal(head.ordinary.entry_id),
       version: z.literal(head.ordinary.version),
-      card: z.unknown(),
+      card: z.unknown().optional(),
     })
     .parse(
       parseJson(readCanonicalBytes(cardHistoryFile(projectRoot, cardId, head.ordinary.entry_id))),

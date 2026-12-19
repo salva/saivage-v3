@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { agentNameSchema } from '../schemas/index.js';
+import { integerSchema, agentNameSchema } from '../schemas/index.js';
 
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 export const reconfigureParamsSchema = z.union([
@@ -21,7 +21,7 @@ export const reconfigureParamsSchema = z.union([
     .object({
       action: z.literal('set_server_setting'),
       key: z.literal('port'),
-      value: z.number().int().positive(),
+      value: integerSchema.positive().meta({ type: 'integer' }),
     })
     .strict(),
   z

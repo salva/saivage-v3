@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  integerSchema,
+  stringMap,
   javascriptQualityConfigSchema,
   typescriptQualityConfigSchema,
   pythonQualityConfigSchema,
@@ -31,17 +33,17 @@ export const qualityHelperRequestSchema = z.discriminatedUnion('language', [
     .strict(),
 ]);
 const position = z
-  .object({ line: z.number().int().nonnegative(), column: z.number().int().nonnegative() })
+  .object({ line: integerSchema.nonnegative(), column: integerSchema.nonnegative() })
   .strict();
 export const qualityHelperResultSchema = z
   .object({
     invocation: uuidV4Schema,
     outcome: z.enum(['clean', 'findings', 'analysis_failed']),
-    native_exit: z.number().int().nullable(),
-    tool_versions: z.record(z.string()),
+    native_exit: integerSchema.nullable(),
+    tool_versions: stringMap(z.string(), z.string()),
     diagnostic: z.string().nullable(),
     // Native payload was decoded by the qualified owning engine. Retain it wholly.
-    native: z.unknown(),
+    native: z.unknown().optional(),
     findings: z.array(
       z
         .object({
@@ -65,7 +67,7 @@ export const qualityHelperResultSchema = z
             'parse-or-execution-failed',
             'ignored',
           ]),
-          detail: z.unknown(),
+          detail: z.unknown().optional(),
         })
         .strict(),
     ),

@@ -381,6 +381,37 @@ describe('source-derived Config schema inventory', () => {
     ]);
   });
 
+  it('tracks nested map values through prefault and imported scalar chains', () => {
+    withFixture([CONFIG, DOC], (root) => {
+      replaceChecked(root, CONFIG, 'profiles: stringMap(namedIdentifierSchema, routingProfileSchema).prefault({})',
+        'profiles: stringMap(namedIdentifierSchema, z.object({ nested: z.record(z.string(), z.object({ count: integerSchema.positive() })) })).prefault({})');
+      const result = verifyConfigDocs({ projectRoot: root });
+      const section = 'models.profiles.entry.nested.entry';
+      expect(result.expected.get(section)).toEqual(['count']);
+      expect(result.failures).toContainEqual(expect.objectContaining({ type: 'missing-config-section', section }));
+    });
+  });
+
+  it.each([
+    ['stringMap(routingProfileSchema)', 'Unsupported stringMap'],
+    ['stringMap(z.string(), z.lazy(() => routingProfileSchema)).prefault({})', 'Unsupported reachable z.lazy'],
+    ['z.record(routingProfileSchema)', 'Unsupported z.record'],
+    ['stringMap(z.string(), routingProfileSchema).prefault()', 'Unsupported .prefault'],
+    ['otherMap(z.string(), routingProfileSchema)', 'Unsupported reachable config schema call'],
+  ])('rejects unsupported map or wrapper syntax: %s', (expression, error) => {
+    withFixture([CONFIG, DOC], (root) => {
+      replaceChecked(root, CONFIG, 'stringMap(namedIdentifierSchema, routingProfileSchema).prefault({})', expression);
+      expect(() => verifyConfigDocs({ projectRoot: root })).toThrow(error);
+    });
+  });
+
+  it('requires the declared stringMap owner', () => {
+    withFixture([CONFIG, DOC], (root) => {
+      replaceChecked(root, CONFIG, "from './string-map.js'", "from './other.js'");
+      expect(() => verifyConfigDocs({ projectRoot: root })).toThrow('must import stringMap by name');
+    });
+  });
+
   it('requires complete documentation beneath optional nullable initializer wrappers', () => {
     withFixture([CONFIG, DOC], (root) => {
       rewrite(root, DOC, (source) => source.replace(/^\| `card_types.entry.records.entry.initialization` .*\n/m, ''));

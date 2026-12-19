@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  utcTimestampSchema,
   agentMessageSchema,
   compactedHistorySchema,
   ConversationSessionIdSchema,
@@ -91,7 +92,7 @@ const conversationVersionEntrySchema = z
     entry_id: uuidV4Schema,
     version: positiveSafeIntegerSchema,
     filename: jsonlVersionFilenameSchema,
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
     genesis: z.union([
       z.object({ kind: z.literal('ordinary') }).strict(),
       compactedEntryGenesisSchema,
@@ -103,7 +104,7 @@ export const conversationVersionIndexSchema = z
     format_version: z.literal(CONVERSATION_FORMAT_VERSION),
     kind: z.literal('conversation-version-index'),
     session_id: ConversationSessionIdSchema,
-    created_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
     versions: z.array(conversationVersionEntrySchema),
     current_version: positiveSafeIntegerSchema.nullable(),
     current_filename: jsonlVersionFilenameSchema.nullable(),
@@ -141,7 +142,7 @@ const genesisBase = {
   entry_id: uuidV4Schema,
   session_id: ConversationSessionIdSchema,
   segment_version: positiveSafeIntegerSchema,
-  timestamp: z.string().datetime(),
+  timestamp: utcTimestampSchema,
 } as const;
 const ordinaryConversationGenesisSchema = z
   .object({ kind: z.literal('ordinary_segment_genesis'), ...genesisBase })

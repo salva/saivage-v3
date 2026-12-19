@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { integerSchema, utcTimestampSchema } from './scalar-values.js';
 import { gitNativeStepSchema } from './git-source.js';
 import { uuidV4Schema } from './uuid.js';
 import { operationIdSchema } from './operation-id.js';
@@ -9,7 +10,7 @@ const workflowExecutorSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('action'),
       action: operationIdSchema,
-      contract_version: z.number().int().positive(),
+      contract_version: integerSchema.positive(),
       provider: z.object({ kind: z.enum(['builtin', 'plugin']), name: z.string().min(1) }).strict(),
       invocation_id: uuidV4Schema,
     })
@@ -22,7 +23,7 @@ import {
 } from './conversation-session-id.js';
 
 const nonEmptyStringSchema = z.string().min(1);
-const timestampSchema = z.string().datetime();
+const timestampSchema = utcTimestampSchema;
 
 export interface WorkflowResult extends Record<string, unknown> {
   kind: 'workflow-result';
@@ -91,7 +92,7 @@ const workflowResultSchema: z.ZodType<WorkflowResult> = z
         .object({
           name: nonEmptyStringSchema,
           url: nonEmptyStringSchema,
-          version: z.number().int().positive(),
+          version: integerSchema.positive(),
         })
         .strict(),
     ),
@@ -114,7 +115,7 @@ export const compactionSummaryBlockedResultSchema: z.ZodType<CompactionSummaryBl
     kind: z.literal('compaction-summary-blocked'),
     summary: z.literal(COMPACTION_SUMMARY_BLOCKED_SUMMARY),
     session_id: ConversationSessionIdSchema,
-    summary_input_id: z.string().uuid(),
+    summary_input_id: z.guid(),
   })
   .strict();
 const doneResultSchema: z.ZodType<DoneResult> = workflowResultSchema;

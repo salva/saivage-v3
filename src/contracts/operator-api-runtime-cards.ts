@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { cardGitFactsSchema } from '../schemas/index.js';
+import {
+  integerSchema,
+  utcTimestampSchema,
+  stringMap,
+  cardGitFactsSchema,
+} from '../schemas/index.js';
 import { uuidV4Schema, recordAuthorSchema } from '../schemas/index.js';
 import {
   outboundCardRecordSchema,
@@ -83,7 +88,7 @@ export const ContentPolicyRuntimeResponseSchema = z
         session_id: ConversationSessionIdSchema,
         marker_id: z.string().min(1),
         evidence_url: z.string().min(1),
-        blocked_at: z.string().datetime(),
+        blocked_at: utcTimestampSchema,
       })
       .strict()
       .nullable(),
@@ -145,8 +150,8 @@ export const CardDetailSchema = z
     lifecycle: CardDetailLifecycleSchema,
     version_seq: positiveSafeIntegerSchema,
     head_id: uuidV4Schema,
-    created_at: z.string().datetime(),
-    updated_at: z.string().datetime(),
+    created_at: utcTimestampSchema,
+    updated_at: utcTimestampSchema,
     allowedActions: z.array(cardActionSchema),
   })
   .strict()
@@ -192,23 +197,23 @@ export const CardRecordListResponseSchema = z
 const RecordAcceptedWireSchema = z
   .object({
     source_version: positiveSafeIntegerSchema,
-    source_entry_id: z.string().uuid(),
-    committed_at: z.string().datetime(),
+    source_entry_id: z.guid(),
+    committed_at: utcTimestampSchema,
     author: recordAuthorSchema,
     card_version_seq: positiveSafeIntegerSchema,
     card_history_version: positiveSafeIntegerSchema,
-    card_history_entry_id: z.string().uuid(),
+    card_history_entry_id: z.guid(),
     content: z.string(),
     content_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    size_bytes: z.number().int().nonnegative(),
+    size_bytes: integerSchema.nonnegative(),
   })
   .strict();
 const RecordDraftWireSchema = z
   .object({
     version: z.number().int().safe().nonnegative(),
     target_version: positiveSafeIntegerSchema,
-    opened_at: z.string().datetime(),
-    updated_at: z.string().datetime(),
+    opened_at: utcTimestampSchema,
+    updated_at: utcTimestampSchema,
     content: z.string(),
     content_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   })
@@ -224,7 +229,7 @@ const CardRecordContentSchema = z
     baseline: z
       .object({
         version: z.literal(0),
-        created_at: z.string().datetime(),
+        created_at: utcTimestampSchema,
         content: z.string(),
         content_sha256: z.string().regex(/^[0-9a-f]{64}$/),
       })
@@ -251,9 +256,9 @@ export const canonicalPositiveSafeIntegerStringSchema = z
   .transform(Number);
 const RecordHistoryVersionSchema = z
   .object({
-    entry_id: z.string().uuid(),
+    entry_id: z.guid(),
     version: positiveSafeIntegerSchema,
-    published_at: z.string().datetime(),
+    published_at: utcTimestampSchema,
     version_url: z.string().min(1),
   })
   .strict();
@@ -262,7 +267,7 @@ const RecordHistoryListResponseSchema = z
     card_id: cardIdSchema,
     name: recordNameSchema,
     versions: z.array(RecordHistoryVersionSchema),
-    total: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
   })
   .strict();
 const RecordVersionContentResponseSchema = z
@@ -271,11 +276,11 @@ const RecordVersionContentResponseSchema = z
     name: recordNameSchema,
     version: positiveSafeIntegerSchema,
     version_url: z.string().min(1),
-    entry_id: z.string().uuid(),
-    published_at: z.string().datetime(),
+    entry_id: z.guid(),
+    published_at: utcTimestampSchema,
     artifact: z
       .object({
-        published_at: z.string().datetime(),
+        published_at: utcTimestampSchema,
         accepted: RecordAcceptedWireSchema,
       })
       .strict(),
@@ -290,10 +295,10 @@ const RecordDiffQuerySchema = z
   .strict();
 const RecordDiffHunkSchema = z
   .object({
-    old_start: z.number().int().nonnegative(),
-    old_lines: z.number().int().nonnegative(),
-    new_start: z.number().int().nonnegative(),
-    new_lines: z.number().int().nonnegative(),
+    old_start: integerSchema.nonnegative(),
+    old_lines: integerSchema.nonnegative(),
+    new_start: integerSchema.nonnegative(),
+    new_lines: integerSchema.nonnegative(),
     lines: z.array(z.string()),
   })
   .strict();
@@ -343,9 +348,9 @@ export const CardDiffQuerySchema = z
   .strict();
 const cardVersionMetadataSchema = z
   .object({
-    entry_id: z.string().uuid(),
+    entry_id: z.guid(),
     version: positiveSafeIntegerSchema,
-    published_at: z.string().datetime(),
+    published_at: utcTimestampSchema,
     artifact_kind: z.enum(['card-version', 'card-tombstone']),
     change: outboundCardVersionChangeSchema.nullable(),
   })
@@ -354,7 +359,7 @@ export const CardHistoryListResponseSchema = z
   .object({
     card_id: cardIdSchema,
     versions: z.array(cardVersionMetadataSchema),
-    total: z.number().int().nonnegative(),
+    total: integerSchema.nonnegative(),
   })
   .strict();
 const cardVersionArtifactWireSchema = z.discriminatedUnion('kind', [
@@ -377,8 +382,8 @@ export const CardHistoryEntryResponseSchema = z
   .object({
     card_id: cardIdSchema,
     version: positiveSafeIntegerSchema,
-    entry_id: z.string().uuid(),
-    published_at: z.string().datetime(),
+    entry_id: z.guid(),
+    published_at: utcTimestampSchema,
     artifact: cardVersionArtifactWireSchema,
   })
   .strict();
@@ -397,7 +402,7 @@ const cardDiffJsonValueSchema: z.ZodType<CardDiffJsonValue> = z.lazy(() =>
     z.string(),
     z.number().finite(),
     z.array(cardDiffJsonValueSchema),
-    z.record(z.string(), cardDiffJsonValueSchema),
+    stringMap(z.string(), cardDiffJsonValueSchema),
   ]),
 );
 
@@ -445,9 +450,9 @@ const RuntimeStatusResponseSchema = z
   .object({
     runtime: runtimeStatusSchema,
     currentCardId: cardIdSchema.nullable(),
-    started_at: z.string().datetime(),
+    started_at: utcTimestampSchema,
     restart_server_available: z.boolean(),
-    pid: z.number().int().positive(),
+    pid: integerSchema.positive(),
     actorRuntime: z
       .object({
         pauseMode: actorPauseModeSchema,
@@ -521,12 +526,12 @@ const RuntimeStatusResponseSchema = z
         last_attempt: z
           .object({
             outcome: z.enum(['succeeded', 'failed', 'cancelled']),
-            settled_at: z.string().datetime(),
+            settled_at: utcTimestampSchema,
           })
           .strict()
           .nullable(),
-        last_successful_at: z.string().datetime().nullable(),
-        service_epoch: z.string().datetime(),
+        last_successful_at: utcTimestampSchema.nullable(),
+        service_epoch: utcTimestampSchema,
       })
       .strict(),
     serverAvailability: ServerAvailabilitySchema,

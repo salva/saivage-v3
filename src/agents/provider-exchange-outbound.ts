@@ -1,26 +1,27 @@
 import { z } from 'zod';
+import { integerSchema, numberValueSchema } from '../schemas/index.js';
 
 import { providerExchangePayloadSchema, type ProviderExchangePayload } from '../contracts/index.js';
 import { redactUrl } from '../redaction/index.js';
 
 const commonRequestShape = {
-  endpoint: z.string().url(),
+  endpoint: z.string().refine((value) => URL.canParse(value)),
   method: z.literal('POST'),
   stream: z.boolean(),
-  offered_tools_count: z.number().int().nonnegative(),
+  offered_tools_count: integerSchema.nonnegative(),
 };
 const genericRequestParamsSchema = z
   .object({
     ...commonRequestShape,
-    temperature: z.number(),
-    max_tokens: z.number(),
+    temperature: numberValueSchema,
+    max_tokens: numberValueSchema,
   })
   .strict();
 const codexRequestParamsSchema = z.object(commonRequestShape).strict();
 const responsesRequestParamsSchema = z
   .object({
     ...commonRequestShape,
-    max_output_tokens: z.number().int().positive().optional(),
+    max_output_tokens: integerSchema.positive().optional(),
     include: z.array(z.string()).optional(),
     store: z.boolean().optional(),
     reasoning_keys: z.array(z.string()),

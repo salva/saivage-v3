@@ -883,6 +883,17 @@ selection removes create only when no permitted child creation remains. The boun
 surface supplies actual definitions/capabilities; generated strict `emit_result`
 is appended separately.
 
+`llmToolDefinition` and `nodeResultToolDefinition` use `zodToJsonSchemaMini`
+in `contracts/zod-json-schema.ts` to describe inputs, not parsed outputs.
+It projects an allowlisted subset of Zod 4 nodes, preserving field and
+`required` order, descriptions, object and record `additionalProperties`,
+and ordered `anyOf` alternatives. Optional, default and prefault fields stay
+out of `required`. The projection includes explicit string lengths and regex
+patterns, but not default values, numeric or array bounds, or implicit GUID
+formats. Unsupported nodes fail conversion. `invokeTool` parses arguments
+with the bound schema and passes the parsed values, including defaults, to
+the executor. The provider schema never substitutes for that parse.
+
 At catalog construction, `runtimeToolGroups()` selects the workspace binders
 for each scope and passes that same `card` or `global` scope to
 `processToolBinders(scope)` and `webToolBinders(scope)`. This fixes the
@@ -897,8 +908,10 @@ JSON Schema projects only a string with `minLength: 1`, not `maxLength`.
 the summary is nonempty and at most 2,000 UTF-16 code units long. A failed
 check, like any other result schema rejection, enters the shared correction
 loop on the same node. After the separate object check, `AgentExecutor` uses
-`toolSchemaDiagnostic` from `tools/tool-api.ts` for schema failures. On re-arm
-it passes the same string to `toolFailed` and `correctiveContinuationContext`.
+`toolSchemaDiagnostic` from `tools/tool-api.ts` for schema failures. The helper
+in `tools/invocation.ts` serializes the native `error.issues` array as compact
+JSON with `z.util.jsonStringifyReplacer`. On re-arm `AgentExecutor` passes the
+same string to `toolFailed` and `correctiveContinuationContext`.
 The executor constructs an accepted, error or
 pending-notification result.
 

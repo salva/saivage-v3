@@ -154,8 +154,22 @@ describe('global agent-session observation tools', () => {
     const parsed = bound.inputSchema.safeParse(args);
     if (parsed.success) throw new Error('Expected invalid section.');
     const issues = JSON.parse(parsed.error.message);
-    expect(issues[0].code).toBe('invalid_union');
-    expect(issues[0].unionErrors.length).toBeGreaterThan(1);
+    const invalidSection = (section: string) => ({
+      code: 'invalid_value', values: [section], path: ['section'], message: `Invalid input: expected "${section}"`,
+    });
+    expect(issues).toEqual([{
+      code: 'invalid_union',
+      errors: [
+        [invalidSection('messages')],
+        [invalidSection('context')],
+        [invalidSection('diagnostics')],
+        [invalidSection('message'), {
+          expected: 'string', code: 'invalid_type', path: ['message_id'],
+          message: 'Invalid input: expected string, received undefined',
+        }],
+      ],
+      path: [], message: 'Invalid input',
+    }]);
     const execute = jest.spyOn(bound, 'executor');
     const settlement = await invokeTool(surface, name, args, testLlmToolInvocationContext({ toolName: name }));
     expect(execute).not.toHaveBeenCalled();

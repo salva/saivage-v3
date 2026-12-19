@@ -250,7 +250,7 @@ describe('unavailable process evidence through real registry/runner', () => {
     await expect(f.runner.waitForSettlement(f.record.id)).rejects.toBeInstanceOf(
       ProcessEvidenceUnavailableError,
     );
-    expect(ProcessToolResultSchema.innerType().shape.status.safeParse('unavailable').success).toBe(
+    expect(ProcessToolResultSchema.shape.status.safeParse('unavailable').success).toBe(
       false,
     );
   });

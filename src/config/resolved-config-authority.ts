@@ -117,10 +117,14 @@ function parseConfig<T extends z.ZodTypeAny>(
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0]!;
   const path = [...section];
-  let field: z.ZodTypeAny = schema;
+  let field: z.core.$ZodType = schema;
   for (const part of issue.path) {
-    while (field instanceof z.ZodDefault || field instanceof z.ZodOptional) {
-      field = field instanceof z.ZodDefault ? field.removeDefault() : field.unwrap();
+    while (
+      field instanceof z.ZodDefault ||
+      field instanceof z.ZodPrefault ||
+      field instanceof z.ZodOptional
+    ) {
+      field = field.unwrap();
     }
     // Only fixed object fields are reportable, not record keys or array indices.
     if (

@@ -2,11 +2,12 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { integerSchema } from '../schemas/index.js';
 import { nativePackageEntries, nativePackageMetadata } from './native-package-files.js';
 
 const fix = z
   .object({
-    range: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+    range: z.tuple([integerSchema.nonnegative(), integerSchema.nonnegative()]),
     text: z.string(),
   })
   .strict();
@@ -14,10 +15,10 @@ const messageFields = {
   ruleId: z.string().nullable(),
   severity: z.number().int().min(0).max(2),
   message: z.string(),
-  line: z.number().int().nonnegative().optional(),
-  column: z.number().int().nonnegative().optional(),
-  endLine: z.number().int().nonnegative().optional(),
-  endColumn: z.number().int().nonnegative().optional(),
+  line: integerSchema.nonnegative().optional(),
+  column: integerSchema.nonnegative().optional(),
+  endLine: integerSchema.nonnegative().optional(),
+  endColumn: integerSchema.nonnegative().optional(),
   nodeType: z.string().nullable().optional(),
   messageId: z.string().optional(),
   fatal: z.boolean().optional(),
@@ -28,7 +29,7 @@ const messageFields = {
         .object({
           desc: z.string(),
           messageId: z.string().optional(),
-          data: z.record(z.unknown()).optional(),
+          data: z.record(z.string(), z.unknown()).optional(),
           fix,
         })
         .strict(),
@@ -50,11 +51,11 @@ const nativeResults = z.array(
           })
           .strict(),
       ),
-      errorCount: z.number().int().nonnegative(),
-      warningCount: z.number().int().nonnegative(),
-      fatalErrorCount: z.number().int().nonnegative(),
-      fixableErrorCount: z.number().int().nonnegative(),
-      fixableWarningCount: z.number().int().nonnegative(),
+      errorCount: integerSchema.nonnegative(),
+      warningCount: integerSchema.nonnegative(),
+      fatalErrorCount: integerSchema.nonnegative(),
+      fixableErrorCount: integerSchema.nonnegative(),
+      fixableWarningCount: integerSchema.nonnegative(),
       source: z.string().optional(),
       output: z.string().optional(),
       // Full native rule metadata is preserved, not interpreted as finding/coverage authority.

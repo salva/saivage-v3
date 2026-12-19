@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  integerSchema,
   cardIdSchema,
   cardStatusValues,
   ConversationSessionIdSchema,
@@ -17,6 +18,8 @@ export const emptyToolInputSchema = z.object({}).strict();
 
 export const DISCOVERY_RESPONSE_MAX_BYTES = 32768;
 export const DISCOVERY_RESPONSE_MIN_BYTES = 512;
+const toolInteger = integerSchema.meta({ type: 'integer' });
+const toolOffset = integerSchema.min(0).meta({ type: 'integer' });
 const responseBytesSchema = z
   .number()
   .int()
@@ -25,36 +28,28 @@ const responseBytesSchema = z
   .describe(
     `Exact UTF-8 byte budget for the complete canonical provider-visible ToolResult envelope; minimum ${DISCOVERY_RESPONSE_MIN_BYTES}, maximum ${DISCOVERY_RESPONSE_MAX_BYTES}.`,
   );
+const collectionPositionDescription =
+  'Stateless continuation position for a byte-packed collection page. Copy the complete page next position; do not use a slice end as a position independently.';
 const discoveryCollectionPositionSchema = z
   .object({
-    item_index: z
-      .number()
-      .int()
-      .min(0)
-      .describe(
-        'Zero-based canonical-order item index from the previously emitted next position; omit for the first page.',
-      ),
-    item_byte_offset: z
-      .number()
-      .int()
-      .min(0)
-      .describe(
-        'Decoded UTF-8 byte offset copied exactly from the previously emitted page next position; zero starts an item, while a nonzero value must be a valid boundary strictly inside its complete outbound-projected canonical JSON.',
-      ),
+    item_index: toolOffset.describe(
+      'Zero-based canonical-order item index from the previously emitted next position; omit for the first page.',
+    ),
+    item_byte_offset: toolOffset.describe(
+      'Decoded UTF-8 byte offset copied exactly from the previously emitted page next position; zero starts an item, while a nonzero value must be a valid boundary strictly inside its complete outbound-projected canonical JSON.',
+    ),
   })
   .strict()
-  .describe(
-    'Stateless continuation position for a byte-packed collection page. Copy the complete page next position; do not use a slice end as a position independently.',
-  );
+  .describe(collectionPositionDescription);
 const discoveryReadPositionSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('collection'),
-      item_index: z.number().int().min(0),
-      item_byte_offset: z.number().int().min(0),
+      item_index: toolOffset,
+      item_byte_offset: toolOffset,
     })
     .strict(),
-  z.object({ kind: z.literal('text'), byte_offset: z.number().int().min(0) }).strict(),
+  z.object({ kind: z.literal('text'), byte_offset: toolOffset }).strict(),
   z
     .object({
       kind: z.literal('lines'),
@@ -65,6 +60,7 @@ const discoveryReadPositionSchema = z.discriminatedUnion('kind', [
           item_index: discoveryCollectionPositionSchema.shape.item_index.safe(),
           item_byte_offset: discoveryCollectionPositionSchema.shape.item_byte_offset.safe(),
         })
+        .describe(collectionPositionDescription)
         .optional(),
     })
     .strict(),
@@ -183,7 +179,7 @@ export const readRuntimeErrorsInputSchema = z
   })
   .strict();
 export const readControlActionsInputSchema = z
-  .object({ limit: z.number().int().optional(), since: z.string().optional() })
+  .object({ limit: toolInteger.optional(), since: z.string().optional() })
   .strict();
 export const listProcessesInputSchema = z
   .object({
@@ -270,7 +266,7 @@ export const diffCardVersionsInputSchema = z
     to_version: positiveSafeIntegerSchema.describe(
       'Exact committed target version; there is no current pivot.',
     ),
-    byte_offset: z.number().int().min(0).optional(),
+    byte_offset: toolOffset.optional(),
     response_bytes: responseBytesSchema.optional(),
   })
   .strict();
@@ -281,7 +277,7 @@ export const readRecordVersionInputSchema = z
     version: positiveSafeIntegerSchema.describe(
       "The exact accepted document version N from the immutable record URL's v=N; not a draft or head/mutation revision.",
     ),
-    byte_offset: z.number().int().min(0).optional(),
+    byte_offset: toolOffset.optional(),
     response_bytes: responseBytesSchema.optional(),
   })
   .strict();
@@ -313,7 +309,7 @@ export const globWorkspaceInputSchema = z
     directory: z.string(),
     pattern: z.string(),
     max_results: searchMaxResultsSchema.default(200),
-    position: discoveryCollectionPositionSchema.default({ item_index: 0, item_byte_offset: 0 }),
+    position: discoveryCollectionPositionSchema.prefault({ item_index: 0, item_byte_offset: 0 }),
     response_bytes: responseBytesSchema.default(DISCOVERY_RESPONSE_MAX_BYTES),
   })
   .strict();
@@ -323,7 +319,7 @@ export const grepWorkspaceInputSchema = z
     path: z.string().optional(),
     include: z.string().optional(),
     max_results: searchMaxResultsSchema.default(200),
-    position: discoveryCollectionPositionSchema.default({ item_index: 0, item_byte_offset: 0 }),
+    position: discoveryCollectionPositionSchema.prefault({ item_index: 0, item_byte_offset: 0 }),
     response_bytes: responseBytesSchema.default(DISCOVERY_RESPONSE_MAX_BYTES),
   })
   .strict();
@@ -341,16 +337,16 @@ export const runCommandInputSchema = z
   .object({
     command: z.string().min(1),
     cwd: z.string().optional(),
-    timeout_ms: z.number().int().optional(),
+    timeout_ms: toolInteger.optional(),
     wait: z.boolean().optional(),
   })
   .strict();
 export const waitProcessInputSchema = z
-  .object({ process_id: z.string().min(1), timeout_ms: z.number().int().optional() })
+  .object({ process_id: z.string().min(1), timeout_ms: toolInteger.optional() })
   .strict();
 export const killProcessInputSchema = z.object({ process_id: z.string().min(1) }).strict();
 export const websearchInputSchema = z
-  .object({ query: z.string(), max_results: z.number().int().optional() })
+  .object({ query: z.string(), max_results: toolInteger.optional() })
   .strict();
 export const skillInputSchema = z.object({ name: z.string().optional() }).strict();
 

@@ -14,6 +14,12 @@ import { OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE } from '../../src/tools/invoc
 
 const SESSION = 'agent:planner:project' as const;
 describe('canonical conversation validation', () => {
+  it('keeps absent observational arguments absent and coordinates safe', () => {
+    const row = { ...text('observation'), context_policy: { ...TEXT_ROW_POLICY,
+      evidence: { kind: 'observational_query', tool: 'read', observed_sha256: 'a'.repeat(64) } } };
+    expect(agentMessageSchema.parse(row)).toStrictEqual(row);
+    expect(agentMessageSchema.safeParse({ ...row, block_index: 2 ** 53 }).success).toBe(false);
+  });
   it('admits only structurally complete tool arrays, leaving argument decoding to dispatch', () => {
     const member = (name: string, id = name) => ({ id, type: 'function' as const, function: { name, arguments: '{' } });
     const full = Array.from({ length: 16 }, (_, index) => member('read', `slot:${index}`));
@@ -74,6 +80,9 @@ describe('canonical conversation validation', () => {
     const { privateRow, calls } = responsesTurn(SESSION, INPUT, 2);
     const { output, projection_message_ids: ids } = JSON.parse(privateRow.content);
     const mutate = (changes: object) => ({ ...privateRow, content: JSON.stringify({ ...JSON.parse(privateRow.content), ...changes }) });
+    for (const producer_account_id of [undefined, 'not-a-digest']) {
+      expect(() => validateConversation(SESSION, [mutate({ producer_account_id }), ...calls])).toThrow(/invalid producer account identity/);
+    }
     for (const bad of [
       { projection_message_ids: ids.slice(1) }, { projection_message_ids: [...ids].reverse() },
       { projection_message_ids: [ids[0], ids[0]] }, { projection_message_id: ids[0] },

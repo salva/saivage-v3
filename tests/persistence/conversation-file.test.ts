@@ -23,7 +23,7 @@ describe('versioned conversation persistence', () => {
   it('opens fixed unmarked format-16 selections without rewriting, canonicalizing or adding declarations', () => {
     const projectRoot = root();
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
-    const timestamp = '2026-09-11T00:00:00.000Z';
+    const timestamp = '2026-09-11T00:00Z';
     const empty = {
       format_version: 16, kind: 'conversation-version-index', session_id: SESSION, created_at: timestamp,
       versions: [], current_version: null, current_filename: null,

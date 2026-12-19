@@ -18,7 +18,7 @@ export function buildContentPolicyRetryMessage(
   sessionId: ConversationSessionId,
   sourceInputId: string,
 ): AgentMessage {
-  z.string().uuid().parse(sourceInputId);
+  z.guid().parse(sourceInputId);
   return {
     id: randomUUID(),
     session_id: sessionId,
@@ -42,7 +42,7 @@ export function buildContentPolicyRefusalMessage(args: {
   const content: ContentPolicyRefusalContent = {
     version: 3,
     type: 'content_policy_refusal',
-    source_input_id: z.string().uuid().parse(args.sourceInputId),
+    source_input_id: z.guid().parse(args.sourceInputId),
     candidate: {
       provider: args.candidate.provider,
       account: args.candidate.account,

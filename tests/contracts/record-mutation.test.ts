@@ -11,6 +11,11 @@ describe('record URL and mutation contracts', () => {
   it('requires closed accepted selection and propagation on card acceptance without weakening self draft invariants',()=>{
     const data={card_id:'card-a',name:'design-plan.md',state:'closed',version:2,target_version:null,revision:5,head_id:'11111111-1111-4111-8111-111111111111',current_url:'record:///design-plan.md?card=card-a',accepted_version_url:'record:///design-plan.md?card=card-a&v=2',bytes:12,written:true,surface:'card_acceptance',propagation:{ok:true}};
     expect(RecordMutationSuccessSchema.parse({kind:'applied',data}).data).toEqual(data);
+    const { propagation, ...identity } = data;
+    const open = { ...identity, state: 'open', surface: 'card_agent', target_version: 2, accepted_version_url: null };
+    expect(RecordMutationSuccessSchema.parse({ kind: 'applied', data: open })).toStrictEqual({ kind: 'applied', data: open });
+    expect(RecordMutationSuccessSchema.safeParse({ kind: 'applied', data: { ...open, propagation } }).success).toBe(false);
+    expect(RecordMutationSuccessSchema.safeParse({ kind: 'applied', data, record_observations: [] }).success).toBe(false);
     for(const delta of [{state:'open'},{target_version:2},{accepted_version_url:null},{accepted_version_url:'record:///design-plan.md?card=card-a&v=1'},{propagation:undefined},{head_id:'not-a-uuid'},{surface:'parent'},{surface:'card_agent'}])
       expect(RecordMutationSuccessSchema.safeParse({kind:'applied',data:{...data,...delta}}).success).toBe(false);
     expect(RecordMutationSuccessSchema.parse({kind:'applied',data:{...data,propagation:{ok:false,partial:true,error:'known effect failed'}}}).data.propagation).toEqual({ok:false,partial:true,error:'known effect failed'});

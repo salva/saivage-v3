@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { stringMap } from '../schemas/index.js';
 import { resolve } from 'node:path';
 import type { ObservedChannel } from '../contracts/index.js';
 import type { ObservedDeployment } from './collection-definitions.js';
@@ -124,16 +125,14 @@ export class XerjRetrieval {
     destination: NativeDestination,
     signal: AbortSignal,
   ): Promise<{ lexical: string[]; neural: string[] }> {
-    const mappings = z
-      .record(
-        z.string(),
-        z.object({
-          mappings: z.object({
-            properties: z.record(z.string(), z.object({ type: z.string().optional() })),
-          }),
+    const mappings = stringMap(
+      z.string(),
+      z.object({
+        mappings: z.object({
+          properties: stringMap(z.string(), z.object({ type: z.string().optional() })),
         }),
-      )
-      .parse(await this.request(`/${encodeURIComponent(destination.index)}/_mapping`, signal));
+      }),
+    ).parse(await this.request(`/${encodeURIComponent(destination.index)}/_mapping`, signal));
     const properties = mappings[destination.index]?.mappings.properties;
     if (!properties) throw new NativeQueryFailure();
     // Arbitrary inferred columns are not outward evidence.

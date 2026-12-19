@@ -379,7 +379,13 @@ describe('WebProvider', () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected HTTP request.'));
     try {
       const surface = buildInvocationSurfaceFixture('executor', [bindWeb({ projectRoot: root, agentName: 'executor' })]);
-      await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', read_mode: 'multimodal' })).resolves.toMatchObject({ success: false, error: expect.stringContaining('multimodal') });
+      await expect(invokeTestTool(surface, 'webfetch', { url: 'https://93.184.216.34', read_mode: 'multimodal' })).resolves.toMatchObject({
+        success: false,
+        error: JSON.stringify([{
+          code: 'invalid_value', values: ['auto', 'text'], path: ['read_mode'],
+          message: 'Invalid option: expected one of "auto"|"text"',
+        }]),
+      });
       expect(fetchSpy).not.toHaveBeenCalled();
 
       fetchSpy

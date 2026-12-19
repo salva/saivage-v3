@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  integerSchema,
+  utcTimestampSchema,
   ConversationSessionIdSchema,
   cardIdSchema,
   positiveSafeIntegerSchema,
@@ -75,7 +77,7 @@ export const LiveSyncInvalidateFrameSchema = z.union([
       resource: z.literal('conversation'),
       id: ConversationSessionIdSchema,
       segment_version: positiveSafeIntegerSchema,
-      segment_id: z.string().uuid(),
+      segment_id: z.guid(),
       visible_message_id: z.string().min(1).nullable(),
     })
     .strict(),
@@ -162,8 +164,8 @@ export function parseLiveSyncClientFrame(input: unknown): LiveSyncClientFrame | 
 export const ConnectedStatusContentSchema = z
   .object({
     event: z.literal('connected'),
-    timestamp: z.string().datetime(),
-    clientCount: z.number().int().nonnegative(),
+    timestamp: utcTimestampSchema,
+    clientCount: integerSchema.nonnegative(),
   })
   .strict();
 

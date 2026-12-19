@@ -35,16 +35,16 @@ export const McpServersArgumentsSchema = z
 export const McpToolCallArgumentsSchema = z
   .object({
     serverName: z.string(),
-    bindingId: z.string().uuid(),
-    catalogId: z.string().uuid(),
+    bindingId: z.guid(),
+    catalogId: z.guid(),
     toolName: z.string(),
-    args: z.record(z.unknown()).optional(),
+    args: z.record(z.string(), z.unknown()).optional(),
     max_dimension: imageMaxDimensionSchema.optional(),
   })
   .strict();
 
 export const McpCatalogRefreshArgumentsSchema = z
-  .object({ serverName: z.string().min(1), bindingId: z.string().uuid() })
+  .object({ serverName: z.string().min(1), bindingId: z.guid() })
   .strict();
 
 export const McpServerControlArgumentsSchema = z

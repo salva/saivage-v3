@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { integerSchema, stringMap } from '../schemas/index.js';
 import { RecordMutationSuccessSchema } from './record-mutation.js';
 import { buildScopedPathUrl, parseScopedPathUrl } from './scoped-path-url.js';
 
@@ -7,20 +8,20 @@ export const WebfetchInvocationSchema = z
     url: z.string(),
     read_mode: z.enum(['auto', 'text']).optional(),
     metadata_only: z.boolean().optional(),
-    max_bytes: z.number().int().optional(),
-    max_inline_bytes: z.number().int().optional(),
+    max_bytes: integerSchema.meta({ type: 'integer' }).optional(),
+    max_inline_bytes: integerSchema.meta({ type: 'integer' }).optional(),
     save_as: z.string().optional(),
   })
   .strict();
 
 export type WebfetchInvocation = z.infer<typeof WebfetchInvocationSchema>;
 
-const WebfetchHeadersSchema = z.record(z.string(), z.string());
+const WebfetchHeadersSchema = stringMap(z.string(), z.string());
 
 const WebfetchMetadataSchema = z
   .object({
     redacted_url: z.string(),
-    status: z.number().int(),
+    status: integerSchema,
     headers: WebfetchHeadersSchema,
   })
   .strict();
@@ -50,7 +51,7 @@ const WebfetchMetadataOnlyDataSchema = WebfetchMetadataSchema.extend({
   metadata_only: z.literal(true),
 }).strict();
 const WebfetchBinaryDataSchema = WebfetchMetadataSchema.extend({
-  bytes: z.number().int().nonnegative(),
+  bytes: integerSchema.nonnegative(),
   content: z.null(),
   binary: z.literal(true),
 }).strict();
@@ -127,7 +128,7 @@ export const WebfetchTextDataSchema = WebfetchMetadataSchema.extend({
 const WebfetchSavedDataSchema = WebfetchMetadataSchema.extend({
   saved_as: z.string(),
   write: WebfetchSavedWriteSchema,
-  bytes: z.number().int().nonnegative(),
+  bytes: integerSchema.nonnegative(),
 }).strict();
 
 export const WebfetchDataSchema = z.union([

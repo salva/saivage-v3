@@ -239,24 +239,24 @@ function harness(args: {
 const correctionWithRemaining = (correction: string, remaining: number) => `${correction}\nCorrective attempts remaining before this node fails: ${remaining}.`;
 const objectGuardCorrection = correctionWithRemaining("correction: Terminal tool 'emit_result' arguments must be a JSON object.", 15);
 const missingSummaryCorrection = JSON.stringify([{
-  code: 'invalid_type', expected: 'string', received: 'undefined', path: ['summary'], message: 'Required',
+  expected: 'string', code: 'invalid_type', path: ['summary'], message: 'Invalid input: expected string, received undefined',
 }]);
 const extraFieldCorrection = JSON.stringify([{
-  code: 'unrecognized_keys', keys: ['extra'], path: [], message: "Unrecognized key(s) in object: 'extra'",
+  code: 'unrecognized_keys', keys: ['extra'], path: [], message: 'Unrecognized key: "extra"',
 }]);
 const unknownOutcomeCorrection = JSON.stringify([{
-  received: 'unknown', code: 'invalid_enum_value', options: ['complete'], path: ['outcome'],
-  message: "Invalid enum value. Expected 'complete', received 'unknown'",
+  code: 'invalid_value', values: ['complete'], path: ['outcome'],
+  message: 'Invalid input: expected "complete"',
 }]);
 const nonStringSummaryCorrection = JSON.stringify([{
-  code: 'invalid_type', expected: 'string', received: 'number', path: ['summary'], message: 'Expected string, received number',
+  expected: 'string', code: 'invalid_type', path: ['summary'], message: 'Invalid input: expected string, received number',
 }]);
 const whitespaceSummaryCorrection = JSON.stringify([{
-  code: 'too_small', minimum: 1, type: 'string', inclusive: true, exact: false,
-  message: 'Provide a summary that is not empty after trimming leading and trailing whitespace.', path: ['summary'],
+  origin: 'string', code: 'too_small', minimum: 1, inclusive: true, path: ['summary'],
+  message: 'Provide a summary that is not empty after trimming leading and trailing whitespace.',
 }]);
 const overLimitSummaryCorrection = JSON.stringify([{
-  code: 'too_big', maximum: 2000, type: 'string', inclusive: true, exact: false,
+  code: 'too_big', maximum: 2000, origin: 'string', inclusive: true, exact: false,
   message: 'Shorten the summary. After trimming leading and trailing whitespace, the summary must be a nonempty string of at most 2000 UTF-16 code units.',
   path: ['summary'],
 }]);
@@ -282,6 +282,9 @@ describe('AgentNodeExecution contract repair behavior', () => {
     ['missing summary', { outcome: 'complete' }, missingSummaryCorrection],
     ['extra field', { outcome: 'complete', summary: 'ok', extra: true }, extraFieldCorrection],
     ['unknown outcome', { outcome: 'unknown', summary: 'ok' }, unknownOutcomeCorrection],
+    ['multiple errors', { outcome: 'unknown', extra: true }, JSON.stringify([
+      ...JSON.parse(unknownOutcomeCorrection), ...JSON.parse(missingSummaryCorrection), ...JSON.parse(extraFieldCorrection),
+    ])],
     ['non-string summary', { outcome: 'complete', summary: 42 }, nonStringSummaryCorrection],
     ['whitespace-only summary', { outcome: 'complete', summary: '   ' }, whitespaceSummaryCorrection],
     ['over-limit summary', { outcome: 'complete', summary: 'x'.repeat(2001) }, overLimitSummaryCorrection],

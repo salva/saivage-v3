@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { z } from 'zod';
 
 import { defaultInvocationRecoveryPolicy } from '../../src/agents/invocation-recovery-policy.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
@@ -74,6 +75,9 @@ describe('InvocationRecoveryPolicy', () => {
   });
 
   it('uses standard retry control for parse errors without provider-health mutation', () => {
+    const invalid = z.string().safeParse(42);
+    if (invalid.success) throw new Error('Expected schema rejection');
+    expect(policy.decideFailure(invalid.error, baseContext)).toEqual({ kind: 'retry', wait: 'standard', retryDelayMs: 25 });
     const parse = policy.decideFailure(
       new LlmRequestError({ kind: 'parse_error', provider: 'openai-compatible', message: 'invalid json' }),
       baseContext,

@@ -11,6 +11,7 @@ import {
   type ValidatedConversation,
 } from '../contracts/index.js';
 import {
+  utcTimestampSchema,
   agentMessageSchema,
   conversationSessionIdentity,
   uuidV4Schema,
@@ -114,8 +115,8 @@ export function readWorkGcConversation(
       entry_id: z.literal(entry.entry_id),
       session_id: z.literal(sessionId),
       segment_version: z.literal(entry.version),
-      timestamp: z.string().datetime(),
-      compaction: z.unknown(),
+      timestamp: utcTimestampSchema,
+      compaction: z.unknown().optional(),
     })
     .parse(source.next().value);
   function* references(): Generator<WorkGcReference> {

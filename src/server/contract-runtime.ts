@@ -235,13 +235,14 @@ export class ContractRuntime {
       throw new Error('Operator contract response validation failed.');
     }
 
-    return {
-      statusCode,
-      body:
-        contract.responseEncoding === 'binary' && statusCode === 200
-          ? Buffer.from(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength)
-          : parsed.data,
-    };
+    if (contract.responseEncoding === 'binary' && statusCode === 200) {
+      if (!(parsed.data instanceof Uint8Array)) throw new Error('Expected binary response.');
+      return {
+        statusCode,
+        body: Buffer.from(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength),
+      };
+    }
+    return { statusCode, body: parsed.data };
   }
 
   private normalizeFailure(
@@ -313,7 +314,7 @@ export class ContractRuntime {
       params: paramsResult?.data,
       query: queryResult?.data,
       body: bodyResult?.data,
-    };
+    } as { ok: true } & ParsedContractRequest<TContract>;
   }
 
   private projectFailureIdentity<TContract extends OperatorRouteContract>(

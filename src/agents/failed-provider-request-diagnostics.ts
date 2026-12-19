@@ -3,7 +3,13 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
-import { ConversationSessionIdSchema, sha256Hex } from '../schemas/index.js';
+import {
+  integerSchema,
+  utf16String,
+  utcTimestampSchema,
+  ConversationSessionIdSchema,
+  sha256Hex,
+} from '../schemas/index.js';
 import {
   throwIfPublicationOutcomeUnknown,
   type ProviderAttemptDiagnosticContext,
@@ -19,19 +25,23 @@ import {
 const MAX_BYTES = 8 * 1024 * 1024;
 const SCALAR_LIMIT = 512;
 const presentationSchema = z
-  .object({ value: z.string().max(SCALAR_LIMIT), redacted: z.boolean(), truncated: z.boolean() })
+  .object({
+    value: utf16String({ maxLength: SCALAR_LIMIT }),
+    redacted: z.boolean(),
+    truncated: z.boolean(),
+  })
   .strict();
 const countsSchema = z
   .object({
-    structured_private: z.number().int().nonnegative(),
-    images: z.number().int().nonnegative(),
-    private_replay: z.number().int().nonnegative(),
-    data_urls: z.number().int().nonnegative(),
-    tool_arguments_reencoded: z.number().int().nonnegative(),
-    unprojectable_tool_arguments: z.number().int().nonnegative(),
-    tool_results_reencoded: z.number().int().nonnegative(),
-    unprojectable_tool_results: z.number().int().nonnegative(),
-    text_redactions: z.number().int().nonnegative(),
+    structured_private: integerSchema.nonnegative(),
+    images: integerSchema.nonnegative(),
+    private_replay: integerSchema.nonnegative(),
+    data_urls: integerSchema.nonnegative(),
+    tool_arguments_reencoded: integerSchema.nonnegative(),
+    unprojectable_tool_arguments: integerSchema.nonnegative(),
+    tool_results_reencoded: integerSchema.nonnegative(),
+    unprojectable_tool_results: integerSchema.nonnegative(),
+    text_redactions: integerSchema.nonnegative(),
   })
   .strict();
 // This family is private advisory output, not canonical provider evidence.
@@ -39,22 +49,22 @@ const diagnosticSchema = z
   .object({
     format_version: z.literal(7),
     kind: z.literal('failed-provider-request-diagnostic'),
-    diagnostic_id: z.string().uuid(),
-    activation_id: z.string().uuid(),
+    diagnostic_id: z.guid(),
+    activation_id: z.guid(),
     source_session_id: ConversationSessionIdSchema.nullable(),
     invocation_session_id: z.union([
       ConversationSessionIdSchema,
       z.string().regex(/^internal:compaction-summary:[a-f0-9]{64}$/u),
     ]),
-    input_id: z.string().uuid(),
-    attempt_index: z.number().int().nonnegative(),
+    input_id: z.guid(),
+    attempt_index: integerSchema.nonnegative(),
     purpose: z.enum(['primary', 'internal-summary']),
     contract_id: presentationSchema,
     protocol: presentationSchema,
     provider: presentationSchema,
     model: presentationSchema,
-    submitted_at: z.string().datetime(),
-    completed_at: z.string().datetime(),
+    submitted_at: utcTimestampSchema,
+    completed_at: utcTimestampSchema,
     observation: z.enum(['transport_failure', 'provider_refusal_finish_reason']),
     failure_kind: z.enum([
       'auth_permanent',
@@ -76,14 +86,14 @@ const diagnosticSchema = z
     ]),
     provider_code: presentationSchema.nullable(),
     finish_reason: presentationSchema.nullable(),
-    http_status: z.number().int().nullable(),
-    embedded_status: z.number().int().nullable(),
+    http_status: integerSchema.nullable(),
+    embedded_status: integerSchema.nullable(),
     raw_request_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-    raw_request_utf8_bytes: z.number().int().nonnegative(),
+    raw_request_utf8_bytes: integerSchema.nonnegative(),
     body_disposition: z.enum(['exact', 'reencoded', 'redacted', 'omitted']),
     stored_body: z.string().nullable(),
     stored_body_sha256: z.string().nullable(),
-    stored_body_utf8_bytes: z.number().int().nonnegative().nullable(),
+    stored_body_utf8_bytes: integerSchema.nonnegative().nullable(),
     counts: countsSchema,
     reencoded: z.boolean(),
     privacy_policy: z.literal('failed-provider-request-privacy-5'),

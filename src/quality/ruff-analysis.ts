@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { z } from 'zod';
-import { pythonQualityConfigSchema } from '../schemas/index.js';
+import { integerSchema, pythonQualityConfigSchema } from '../schemas/index.js';
 
 const position = z
-  .object({ row: z.number().int().positive(), column: z.number().int().positive() })
+  .object({ row: integerSchema.positive(), column: integerSchema.positive() })
   .strict();
 const edit = z.object({ content: z.string(), location: position, end_location: position }).strict();
 // Exact pinned0.17.2 JSON, including fix suggestions as evidence only; never apply them.
 const diagnostic = z
   .object({
-    cell: z.number().int().nonnegative().nullable(),
+    cell: integerSchema.nonnegative().nullable(),
     code: z.string().min(1),
     end_location: position,
     filename: z.string().min(1),
@@ -24,7 +24,7 @@ const diagnostic = z
     location: position,
     message: z.string(),
     name: z.string(),
-    noqa_row: z.number().int().positive().nullable(),
+    noqa_row: integerSchema.positive().nullable(),
     severity: z.enum(['error', 'warning']),
     url: z.string().nullable(),
   })

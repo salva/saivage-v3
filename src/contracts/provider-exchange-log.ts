@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { sha256Hex } from '../schemas/index.js';
+import { integerSchema, utcTimestampSchema, sha256Hex } from '../schemas/index.js';
 import { ConversationSessionIdSchema, type ConversationSessionId } from '../schemas/index.js';
 import { providerExchangePayloadSchema } from './provider-exchange.js';
 
@@ -18,8 +18,8 @@ const providerExchangeLogDataSchema = z
   .object({
     session_id: evidenceSessionIdSchema,
     source_input_id: z.string().min(1),
-    attempt_index: z.number().int().nonnegative(),
-    timestamp: z.string().datetime(),
+    attempt_index: integerSchema.nonnegative(),
+    timestamp: utcTimestampSchema,
     payload: providerExchangePayloadSchema,
   })
   .strict();
