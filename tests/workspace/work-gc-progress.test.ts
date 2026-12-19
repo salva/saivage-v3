@@ -60,6 +60,8 @@ it.each(['dry_run', 'delete'] as const)('observes existing completed inspections
     ...(mode === 'dry_run' ? { would_delete_count: 1, would_delete_logical_bytes: 4 }
       : { deleted_count: 1, deleted_logical_bytes: 4 }) });
   expect(snapshots.at(-1)!.inspected_sessions).toBeGreaterThan(0);
+  expect(result.deletion_notices).toBe(mode === 'delete' ? 'published' : undefined);
+  for (const snapshot of snapshots) expect(snapshot).not.toHaveProperty('deletion_notices');
   expect(snapshots.at(-1)!.inspected_records).toBeGreaterThan(0);
   expect(new Set(snapshots.map(value => value.phase))).toEqual(new Set(['inventory', 'retention_marking', 'selection']));
 });

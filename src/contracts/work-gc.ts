@@ -131,11 +131,16 @@ const WorkGcResultSchema = z
     would_delete_logical_bytes: count,
     deleted_count: count,
     deleted_logical_bytes: count,
+    deletion_notices: z.enum(['published', 'failed']).optional(),
     expected_accounted_logical_bytes_remaining: count,
     accounted_target_shortfall: count.nullable(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (
+      value.deleted_count > 0 ? value.deletion_notices === undefined : 'deletion_notices' in value
+    )
+      ctx.addIssue({ code: 'custom', message: 'Notice outcome must match confirmed deletions.' });
     if (
       value.mode === 'dry_run'
         ? value.deleted_count !== 0 || value.deleted_logical_bytes !== 0
@@ -186,6 +191,8 @@ export const WorkGcResponseSchema = z
   .superRefine((value, ctx) => {
     if (value.result && value.result.mode !== value.mode)
       ctx.addIssue({ code: 'custom', message: 'GC result mode mismatch.' });
+    if (value.result?.deletion_notices === 'failed' && value.disposition !== 'interrupted')
+      ctx.addIssue({ code: 'custom', message: 'Failed deletion notices interrupt GC.' });
     if (value.disposition === 'completed' && (!value.result || value.reason !== 'completed'))
       ctx.addIssue({ code: 'custom', message: 'Completed GC requires its result.' });
     if (

@@ -3,6 +3,7 @@ import { basename, normalize, relative, resolve, sep } from 'node:path';
 import { looksLikeSecretPath } from './secret-paths.js';
 
 const NON_SECRET_READ_BLOCKED_PATHS: ReadonlySet<string> = new Set([
+  '.saivage/agents/project-notices.jsonl',
   '.saivage/saivage.json',
   // Connection credentials require the MCP owner's safe observation, never raw Files reads.
   '.saivage/config/mcp-servers.json',
@@ -38,6 +39,12 @@ export function isReadBlocked(filePath: string): boolean {
   )
     return true;
   if (/^\.saivage\/agents\/conversations\/[^/]+\/index\.prev\.json$/.test(clean)) return true;
+  if (
+    /^\.saivage\/(?:agents|cards\/project(?:\/children\/[a-z]+)*)\/conversations\/[^/]+\/notice-cursor\.json$/u.test(
+      clean,
+    )
+  )
+    return true;
   if (NON_SECRET_READ_BLOCKED_PATHS.has(clean)) return true;
   try {
     return looksLikeSecretPath(clean);

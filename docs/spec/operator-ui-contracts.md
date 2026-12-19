@@ -10,7 +10,8 @@ never grants mutation authority or certifies current execution.
 
 - Inspect backend projections; request project Start/Stop/Pause/Resume through enabled
   internal Analyst chat or configured external MCP tools. Only capability-gated,
-  confirmed **Restart server** is a direct runtime UI mutation, and it starts no work.
+  confirmed **Restart server** is a direct lifecycle UI mutation, and it starts no work.
+  **Project notice…** publishes project-wide context independently of the Analyst.
   Cards, records, queues, processes, routes and settings have no direct mutation
   affordances. Displayed permissions never reserve invocation-time admission.
 - Every view, copied value, link and tool payload uses backend-owned safe projection.
@@ -354,6 +355,26 @@ Operations recheck current state and their own permissions; other holds may stil
 refuse them. Availability/error/current-card problem notices remain separate
 alerts, including degraded availability while paused. No direct project-control
 buttons or inferred admission state are introduced.
+
+**Project notice…** opens the named **Project notice** dialog from the
+global strip, independent of Restart capability, card, runtime observation
+and Analyst mode. Keep it keyboard accessible and reachable at narrow widths.
+Focus **Notice text** on entry and return focus to the launcher on dismissal.
+The multiline field shows a live count against 1,024 UTF-16 units, a nonblank
+requirement and a warning against secrets. Explain later model calls, future
+sessions, possible non-delivery and no start, reopen or instruction reload.
+
+* **Publish to all agents** requires valid text. Send only `{body}` through
+  `notices.broadcast`, not a URL or chat draft. Move focus to **Close**,
+  make text read-only and disable duplicate submission while pending.
+  **Publishing…** explains that closing does not cancel the request.
+* Announce success as **Published** with `created_at` and `notice_id`,
+  explicitly not delivery. Show safe alerts for invalid text, unauthorized
+  access and GC busy. Keep text editable after these rejections.
+* Other failures, including transport loss or an invalid response, show
+  **Publication unconfirmed** and the duplicate risk. Neither this state
+  nor success offers a submit button. Clear the text on either outcome or
+  dismissal. No persisted draft, raw error display or automatic resubmission.
 
 Explicit [work GC](../runbook/work-gc.md) has no UI button or dashboard. The
 API client consumes the declared strict NDJSON success stream incrementally,
@@ -1521,6 +1542,8 @@ arrival counters are discarded on leaving the inspector.
   conversation consumer are never mounted together.
 
 ## Analyst panel and external-only mode
+
+Analyst availability gates chat, not the global strip's project notice action.
 
 - Mount the interactive desktop/mobile Analyst pane only after backend identity resolves with `internal_enabled:true`, except while its exact read-only inspector owns the transcript. Pending/error availability mounts no composer and never authorizes sending. Availability failure remains visible. Suppression removes the pane, skip link/target, mobile tab/activity indicator and focus shortcut/help entry, and gives the workspace its width back. The exact disabled Analyst inspector explains that interaction is disabled and retained history is read-only. Hiding never deletes browser drafts or server history. Internal/both retain ordinary busy, draft, navigation and focus behavior. External operations are visible through canonical records and bounded audit projections, never synthesized chat messages.
 

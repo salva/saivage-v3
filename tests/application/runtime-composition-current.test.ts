@@ -1,6 +1,8 @@
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { WorkGcBusyError } from '../../src/contracts/index.js';
+import { projectNoticesFile } from '../../src/persistence/layout.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRuntimeApplication } from '../../src/application/runtime-composition.js';
@@ -269,7 +271,7 @@ describe('current runtime composition', () => {
     );
   });
 
-  it('composes runtime and Analyst from one bound workflow artifact without rebinding it', () => {
+  it('composes runtime and Analyst without rebinding and gates notices only on hold or shutdown', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'runtime-composition-current-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -320,6 +322,25 @@ describe('current runtime composition', () => {
     expect(workflows.agentBindings.get('planner')?.candidateChain).toEqual([
       expect.objectContaining({ provider: 'test', model: 'test-model' }),
     ]);
+    await app.runtimeApi.start();
+    const feed = () => readFileSync(projectNoticesFile(projectRoot), 'utf8');
+    await app.runWorkGc({
+      signal: new AbortController().signal,
+      inventory: async () => {
+        expect(app.publishProjectNotice('During inventory').published).toBe(true);
+        return feed();
+      },
+      collect: async before => {
+        expect(() => app.publishProjectNotice('During hold')).toThrow(WorkGcBusyError);
+        expect(feed()).toBe(before);
+      },
+    });
+    expect(app.publishProjectNotice('After release').published).toBe(true);
+    expect(app.runtimeApi.getStatus().status).toBe('stopped');
+    const beforeClose = feed();
+    app.closeRuntimeAdmission();
+    expect(() => app.publishProjectNotice('After close')).toThrow('Application admission is closed.');
+    expect(feed()).toBe(beforeClose);
   });
 
   it('keeps stopped Pause and Resume as settled Analyst failures before Start on the real Supervisor', async () => {
@@ -406,6 +427,7 @@ describe('current runtime composition', () => {
     ]);
     expect(analystCalls).toBe(4);
     expect(app.runtimeApi.getStatus().status).toBe('running');
+    expect(app.publishProjectNotice('While running').published).toBe(true);
 
     app.closeRuntimeAdmission();
     app.closeAnalystAdmission();

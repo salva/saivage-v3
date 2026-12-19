@@ -26,6 +26,9 @@ report, effect, retry, replay, reconciliation, rollback, cleanup or release.
 
 ### Control project or server
 
+- [Publish a project notice](./runtime-control.md#publish-a-project-notice)
+  with operator access. Use nonsecret text up to 1,024 UTF-16 units.
+  This starts no work; don't repeat an unconfirmed send.
 - [Pause future provider calls or Resume the same Run](./runtime-control.md#run-and-pause).
   A command can keep running during Pause.
 - [End project work or close the application](./runtime-control.md#project-stop-and-application-close).

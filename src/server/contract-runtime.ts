@@ -83,6 +83,19 @@ function validationErrorBody(
   target: string,
   error: z.ZodError,
 ): Record<string, unknown> {
+  if (operationId === 'notices.broadcast') {
+    return {
+      error: 'ValidationError',
+      message: 'Invalid project notice request.',
+      issues: [
+        {
+          path: target,
+          message:
+            target === 'query' ? 'Query parameters are not allowed.' : 'Invalid notice body.',
+        },
+      ],
+    };
+  }
   return {
     error: 'ValidationError',
     message: `${operationId} ${target} did not match the operator API contract`,

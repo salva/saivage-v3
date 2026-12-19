@@ -26,7 +26,11 @@ import {
   cardPublicWorkRoot,
   cardReposWorkRoot,
   inspectWorkGcCanonicalState,
+  isSafeWorkDeletionExample,
+  MAX_WORK_DELETION_EXAMPLES,
+  publishWorkDeletionNotices,
   saivageWorkRoot,
+  type WorkDeletionNotice,
   type WorkGcReference,
 } from '../persistence/index.js';
 
@@ -1320,6 +1324,8 @@ export async function collectWorkGarbage(
       : { deleted_count: 0, deleted_logical_bytes: 0 }),
   });
   const root = saivageWorkRoot(inventory.projectRoot);
+  const summaries = new Map<string, WorkDeletionNotice>();
+  let deletionNotices: WorkGcResult['deletion_notices'];
   const report = (): WorkGcResult => {
     const remaining = inventory.observed_logical_bytes - selectedBytes;
     return {
@@ -1337,6 +1343,7 @@ export async function collectWorkGarbage(
       would_delete_logical_bytes: options.mode === 'dry_run' ? selectedBytes : 0,
       deleted_count: options.mode === 'delete' ? selectedCount : 0,
       deleted_logical_bytes: options.mode === 'delete' ? selectedBytes : 0,
+      ...(deletionNotices === undefined ? {} : { deletion_notices: deletionNotices }),
       expected_accounted_logical_bytes_remaining: remaining,
       accounted_target_shortfall:
         options.targetBytes === undefined ? null : Math.max(0, remaining - options.targetBytes),
@@ -1345,11 +1352,11 @@ export async function collectWorkGarbage(
   const ordered = [...inventory.candidates].sort(
     (a, b) => a.mtimeMs - b.mtimeMs || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   );
-  for (const candidate of ordered) {
-    await setImmediate();
-    const path = join(root, candidate.path);
-    let descriptor: number | undefined;
-    try {
+  let interruption: { cause: unknown } | undefined;
+  try {
+    for (const candidate of ordered) {
+      await setImmediate();
+      const path = join(root, candidate.path);
       check();
       if (refs.firstGlobalProtection) {
         retained.protected++;
@@ -1406,31 +1413,58 @@ export async function collectWorkGarbage(
         continue;
       }
       check();
-      if (options.mode === 'delete') descriptor = openSync(dirname(path), 'r');
-    } catch (error) {
-      if (error instanceof PublicationOutcomeUnknownError) context.fatal(error);
-      throw new WorkGcInterruptedError(report(), error);
-    }
-    if (options.mode === 'delete') {
-      // A failure from unlink onward may have committed. No cleanup/readback/report follows it.
-      try {
-        unlinkSync(path);
-        fsyncSync(descriptor!);
-        closeSync(descriptor!);
-      } catch (error) {
-        context.fatal(new PublicationOutcomeUnknownError(error));
+      if (options.mode === 'delete') {
+        const descriptor = openSync(dirname(path), 'r');
+        try {
+          unlinkSync(path);
+          fsyncSync(descriptor);
+          closeSync(descriptor);
+        } catch (error) {
+          throw new PublicationOutcomeUnknownError(error);
+        }
+        let summary = summaries.get(candidate.owner);
+        if (!summary) {
+          summary = {
+            card_id: candidate.owner,
+            deleted_count: 0,
+            deleted_logical_bytes: 0,
+            examples: [],
+            omitted_count: 0,
+          };
+          summaries.set(candidate.owner, summary);
+        }
+        summary.deleted_count++;
+        summary.deleted_logical_bytes += candidate.size;
+        const example = candidate.path.slice(`cards/${candidate.owner}/`.length);
+        if (
+          summary.examples.length < MAX_WORK_DELETION_EXAMPLES &&
+          isSafeWorkDeletionExample(example)
+        )
+          summary.examples.push(example);
+        else summary.omitted_count++;
+      } else {
+        context.selectedDryRunPaths?.push(candidate.path);
       }
+      selectedCount++;
+      selectedBytes += candidate.size;
+      classified?.();
     }
-    selectedCount++;
-    if (options.mode === 'dry_run') context.selectedDryRunPaths?.push(candidate.path);
-    selectedBytes += candidate.size;
-    classified?.();
-  }
-  try {
     check();
   } catch (error) {
     if (error instanceof PublicationOutcomeUnknownError) context.fatal(error);
-    throw new WorkGcInterruptedError(report(), error);
+    interruption = { cause: error };
   }
+  // Still excluded: settle the confirmed prefix even if selection was cancelled.
+  if (summaries.size) {
+    try {
+      publishWorkDeletionNotices(inventory.projectRoot, [...summaries.values()]);
+      deletionNotices = 'published';
+    } catch (error) {
+      if (error instanceof PublicationOutcomeUnknownError) context.fatal(error);
+      deletionNotices = 'failed';
+      interruption ??= { cause: error };
+    }
+  }
+  if (interruption) throw new WorkGcInterruptedError(report(), interruption.cause);
   return report();
 }

@@ -61,7 +61,9 @@ it('composes fresh inputs with actual engine preview and deletion, preserving ef
   expect(WorkGcResponseSchema.safeParse(preview).success).toBe(true);
   expect(existsSync(path)).toBe(true);
   const deleted = await runWorkGcOperation({ ...input, request: { mode: 'delete' } });
-  expect(deleted.result).toMatchObject({ would_delete_count: 0, deleted_count: 1, deleted_logical_bytes: 4 });
+  expect(WorkGcResponseSchema.parse(deleted).result).toMatchObject({
+    would_delete_count: 0, deleted_count: 1, deleted_logical_bytes: 4, deletion_notices: 'published',
+  });
   expect(existsSync(path)).toBe(false);
   expect(loadEffective).toHaveBeenCalledTimes(2);
 });
@@ -164,7 +166,7 @@ it('preserves known partial deletion and refuses hypothetical effects in delete 
     opaque_entries: 0, whole_work_size_known: false as const, first_global_protection: null,
     retained: { protected: 0, recent: 0, stale: 0, opaque: 0, target: 0, below_min_file_bytes: 1 },
     would_delete_count: 0, would_delete_logical_bytes: 0, deleted_count: 1,
-    deleted_logical_bytes: 4, expected_accounted_logical_bytes_remaining: 7,
+    deleted_logical_bytes: 4, deletion_notices: 'failed' as const, expected_accounted_logical_bytes_remaining: 7,
     accounted_target_shortfall: null };
   const request = { mode: 'delete', min_file_bytes: 4 } as const;
   const response = await runWorkGcOperation({ ...input, request,

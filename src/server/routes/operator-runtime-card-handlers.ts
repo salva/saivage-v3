@@ -49,6 +49,9 @@ export function buildRuntimeCardOperatorContractHandlers(
   };
 
   return defineOperatorContractHandlers({
+    'notices.broadcast': ({ body }) => ({
+      body: options.runtimeApplication.publishProjectNotice(body.body),
+    }),
     'health.liveness': () => ({
       body: { status: 'ok', version: SAIVAGE_VERSION, project: 'saivage-v3' },
     }),

@@ -8,10 +8,14 @@ import { fileURLToPath } from 'node:url';
 import type { Environment } from '../../config/index.js';
 import {
   MAX_WS_FRAME_BYTES,
+  operatorApiContracts,
   PublicationOutcomeUnknownError,
   type ApplicationFatalPort,
 } from '../../contracts/index.js';
 import { serializeRequestForLog } from '../request-log-serializer.js';
+
+const broadcast = operatorApiContracts['notices.broadcast'];
+class InvalidNoticeJson extends Error {}
 
 export async function createFastifyApp(
   environment: Environment,
@@ -37,28 +41,44 @@ export async function createFastifyApp(
       serializers: { req: serializeRequestForLog },
     },
   });
-  fastify.setErrorHandler((error, _request, _reply) => {
+  fastify.setErrorHandler((error, _request, reply) => {
     if (error instanceof PublicationOutcomeUnknownError) fatalPort.publicationOutcomeUnknown(error);
+    if (error instanceof InvalidNoticeJson) {
+      return reply.status(400).send(
+        broadcast.response[400].parse({
+          error: 'ValidationError',
+          message: 'Invalid project notice request.',
+          issues: [{ path: 'body', message: 'Invalid JSON.' }],
+        }),
+      );
+    }
     throw error;
   });
-  fastify.addContentTypeParser(
-    'application/json',
-    { parseAs: 'string' },
-    (_request, body, done) => {
-      const rawBody = typeof body === 'string' ? body : body.toString('utf-8');
-      if (rawBody.trim() === '') {
-        done(null, null);
+  fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    const rawBody = typeof body === 'string' ? body : body.toString('utf-8');
+    if (rawBody.trim() === '') {
+      done(null, null);
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch (err) {
+      if (
+        err instanceof SyntaxError &&
+        request.method === broadcast.method &&
+        request.routeOptions.url === broadcast.path
+      ) {
+        done(new InvalidNoticeJson('Invalid JSON.'), undefined);
         return;
       }
-      try {
-        done(null, JSON.parse(rawBody));
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        (error as Error & { statusCode?: number }).statusCode = 400;
-        done(error, undefined);
-      }
-    },
-  );
+      const error = err instanceof Error ? err : new Error(String(err));
+      (error as Error & { statusCode?: number }).statusCode = 400;
+      done(error, undefined);
+      return;
+    }
+    done(null, parsed);
+  });
 
   await fastify.register(cors);
   await fastify.register(websocket, { options: { maxPayload: MAX_WS_FRAME_BYTES } });

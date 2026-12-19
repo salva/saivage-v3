@@ -1,3 +1,10 @@
+export {
+  isSafeWorkDeletionExample,
+  MAX_WORK_DELETION_EXAMPLES,
+  publishProjectBroadcast,
+  publishWorkDeletionNotices,
+  type WorkDeletionNotice,
+} from './project-notices.js';
 export { appendAppLogEntry, readAppLogEntries } from './app-log.js';
 export { observeRecordProjection } from './record-observation.js';
 export { initializeRecordBaseline } from './authored-record-files.js';

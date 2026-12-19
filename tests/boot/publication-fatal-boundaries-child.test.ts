@@ -17,6 +17,9 @@ jest.setTimeout(childTimeoutMs + 5_000);
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 function child(mode: string, value?: string) {
+  if (mode.startsWith('notice-')) return spawnSync(process.execPath, [
+    '--import', 'tsx', 'tests/fixtures/notice-publication-fatal.ts', mode, value!,
+  ], { encoding: 'utf8', timeout: childTimeoutMs });
   if (mode.startsWith('batch-')) return spawnSync(process.execPath, [
     '--import', 'tsx', 'tests/fixtures/tool-batch-fatal.ts', mode, value!,
   ], { encoding: 'utf8', timeout: childTimeoutMs });
@@ -39,6 +42,19 @@ function expectFatalOwner(mode: string, expectedDiagnostic = diagnostic): void {
 }
 
 describe('publication fatal owner boundaries', () => {
+  it.each([
+    ['notice-producer', 'enteredrename'],
+    ['notice-consumer', 'enteredproviderrename'],
+  ])('halts %s before response, handoff or further persistence', (mode, trace) => {
+    const root = mkdtempSync(join(tmpdir(), 'notice-fatal-')); roots.push(root);
+    const marker = join(root, 'marker');
+    const result = child(mode, marker);
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(diagnostic);
+    expect(result.stdout).toBe('');
+    expect(readFileSync(marker, 'utf8')).toBe(trace);
+  });
   it.each([
     ['declaration', 'send declaration'],
     ['evidence', 'send declaration evidence'],

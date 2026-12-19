@@ -303,6 +303,12 @@ Read the terminal `response` even on 200:
   would-delete and deleted counts and bytes (the other mode's pair is zero),
   `expected_accounted_logical_bytes_remaining`, nullable `accounted_target_shortfall`
   and `whole_work_size_known:false`. A null result supplies no counts.
+- `result.deletion_notices` is required exactly when `deleted_count > 0`,
+  including partial deletion and empty files. `published` confirms publication
+  for the known removals, not delivery or completion of GC. `failed` requires
+  `interrupted`. A known publication failure alone gives `collection_failed`;
+  preserve any earlier ordinary cause and cancellation precedence. No owner
+  list or examples accompany this field. Server, CLI and browser must match.
 
 Every POST progress snapshot, active GET status and non-null GC result requires nullable
 `first_global_protection`. A non-null value is exactly `{reason, source}` with no
@@ -582,14 +588,21 @@ global, excluded-card and undersized files, enter the remaining-byte calculation
 Retained files can leave a positive `accounted_target_shortfall`.
 Remaining accounted logical bytes are estimates, never whole-root/physical/free-space
 claims. A separate delete always starts fresh, not from a preview report. First
-failure ends collection; publication uncertainty is fatal before **any follow-up**,
+failure or cancellation stops selection. Before releasing the hold or offline
+lock, both completion and ordinary interruption publish one envelope of
+[project notices](#project-notices) for just the confirmed deletions, if any.
+Confirmation requires unlink, parent directory fsync and close, all successful.
+Neither preview, file listing, refusal nor zero removals consumes the feed.
+The feed, cursors and prepared notices confer no retention protection.
+Deletion or publication uncertainty is fatal before **any follow-up**,
 including reporting, cleanup, hold or lock release and resume.
 Ordinary failures expose only bounded allowlisted original filesystem code
 and syscall metadata, never messages, stacks, paths or other private error content;
 unrecognized metadata is `unknown`/null, and completion/cancellation has no diagnostic.
 Uncertainty remains terminal before any normal response/output. The
 [online status](#online-work-gc-status) is bearer-only and in memory. GC has no
-automatic schedule, saved job or durable event/report.
+automatic schedule, saved job or durable operation report. Process loss before
+publication can leave deletions without notices; there is no reconciliation.
 
 ## Analyst operations and external clients
 
@@ -2640,6 +2653,88 @@ Descendants remain stopped until their exact live parent delegates ordinary acti
 Generic mutation cannot perform running-to-stopped or stopped-to-running.
 There is no transaction, recovery generation, graph cursor, old-node inference, or atomicity guarantee.
 
+## Project notices
+
+`notices.broadcast` (`POST /api/notices`) accepts only JSON `{body:string}`
+and no query parameters. The text must be nonblank, well-formed Unicode,
+at most 1,024 UTF-16 code units. Admitted text is preserved, including spaces
+and line breaks. Never include secrets: this is model input. Operator-session
+admission applies (deployment-isolated disabled mode or bearer header, never
+URL credentials). Publication requires open application admission, not Analyst
+availability, intervention readiness or a particular card. Running, paused,
+stopped and pre-hold GC inventory permit it. The GC hold refuses with 409
+`WorkGcBusy`. Other declared errors are 401 for denied authentication, 400 for
+invalid input and an opaque 500 for unexpected ordinary failure.
+
+Only successful publication returns 200 `{published:true,notice_id,created_at}`.
+There is no body echo, recipient list, delivery count, control event or read
+endpoint. Equal submissions are separate publications. A missing or invalid
+response does not establish nonpublication.
+
+* `broadcast` carries the operator's `body` and applies independently to
+  every card agent (including `project`)
+  and configured global Analyst and Oversight sessions, including those first
+  used later on new cards. There is no roster snapshot, status filter or
+  designated recipient. Direct external Analyst MCP clients, action nodes and
+  hooks have no independent primary session for presentation.
+* `work_deleted` applies only to agents of the physical owner card, even if
+  cancelled, not ancestors, siblings or globals. Each affected card gets one
+  row per collection, in first-confirmed order: `card_id`, positive
+  `deleted_count`, nonnegative `deleted_logical_bytes`, `examples` and
+  `omitted_count`. Counts and bytes are safe integers. Up to the first five eligible
+  distinct complete card-work-relative paths (each ≤128 UTF-8 bytes) are
+  examples. Oversized, ambiguous, control-bearing or protected names are
+  omitted, not truncated. Example count plus nonnegative omissions equals
+  deleted count. Names are untrusted data; no file contents or absolute paths
+  are supplied. A past removal does not prove current absence.
+
+Neither kind is a card mailbox notification. Neither changes lifecycle,
+queues an interruption, arbitrates `emit_result`, propagates changes, opens
+a session, starts work or grants authority. Dormant sessions may never see
+anything. Publication does not access tombstones or establish lazy Oversight.
+
+### Presentation and progress
+
+Each logical primary invocation, including tool and corrective continuations,
+selects the oldest applicable rows after its exact session's cursor. The
+request-only user block carries publication sequence, UTC time, kind and text
+or deletion details (without repeating the owner ID). Its JSON `{rows,more}`
+fits 8,192 UTF-8 bytes and at most eight rows. Skip only other audiences;
+never split or bypass an applicable row. Overflow and arrivals after selection
+wait for another ordinary primary, even when the current request is parked.
+No turn runs just to drain notices. Compaction, summary calls and retries use
+the frozen selection, not another read. Startup, Stop, recovery, confirmed
+restart and observation do not select notices.
+
+Only after persisting a valid primary message or tool turn, before handoff,
+the still-owning, uncancelled session replaces its cursor with the last newly
+selected position. No advance on inherited context alone, refusal, error or
+cancellation. A known cursor prepublication failure produces a fixed local
+warning without discarding the handoff or retrying. Interruption or missing
+progress can repeat presentation. There is no transcript insertion, guarantee
+of recall, acknowledgment or exactly-once delivery. Strict selection failure
+fails the invocation; publication uncertainty is fatal before any follow-up.
+
+### Notice storage
+
+The lazy `.saivage/agents/project-notices.jsonl` has one strict
+`{version:1,type:"project-notices",rows:[...]}` per newline, either a single
+broadcast or a nonempty batch of deletion rows for distinct cards. Each row
+has a unique UUIDv4 `id`, UTC `created_at`, `kind` and its variant fields.
+Sequence is the one-based flattened ordinal, not timestamp order. Publication
+and selection synchronously consume the full feed. Invalid complete data,
+empty files and rows too large to present individually fail. Only ordinary
+selection and broadcast can truncate an identifiable torn suffix after a
+valid nonempty prefix; GC publication refuses it.
+
+The lazy exact session `notice-cursor.json` is a strict replacement
+`{format_version:1,kind:"notice-cursor",session_id,sequence,notice_id}`.
+Absence means no progress. The session, positive safe sequence and UUID must
+match that exact applicable row on fresh selection. An absent feed means
+empty, never permission to ignore an existing cursor. No previous slot,
+clamping, startup scan or pruning applies. Files and ordinary agent file reads
+exclude these private files, including resolved aliases.
+
 ## Notifications and reviewer arbitration
 
 The durable notification target is one `card_id`, and `queue_notification` is the only public agent-facing notification tool. It requires `card_id`, `kind`, `body`, and exact lowercase `urgency:'normal'|'urgent'`; roles and session IDs are not targets and urgency is not stored in `CardNotification`. The card type's configured designated recipient receives context through its card-scoped session regardless of which agent runs the current node.
@@ -3252,7 +3347,7 @@ A known-unsuccessful exclusive open publishes no new lock; a failure after that 
 After successful acquisition, ordinary failure releases the exact current lock record, whether bootstrap-unbound or bound, but does not roll back completed config, identity, or generated durable effects.
 Identity therefore remains if its creation completes but lock binding fails.
 Card and authored-record heads and every selected document are strict at consumption; required missing, unreadable, malformed, schema-invalid or identity-mismatched state fails directly without repair. Historical predecessors fail when reached by historical consumption, not by unrelated current reads.
-Growing JSONL families (conversation, app log, provider evidence and lazy card execution evidence) permit exact consuming owners to truncate only a torn final physical suffix after validating the nonempty complete retained prefix, including ordinary runtime/API/tool reads. Execution history adds no startup scan. Card/record heads and immutable JSON documents gain no such permission.
+Growing JSONL families (conversation, app log, provider evidence, lazy card execution evidence and project notices) permit ordinary exact consuming owners to truncate only a torn final physical suffix after validating the nonempty complete retained prefix, including ordinary runtime/API/tool reads. GC never truncates. Execution history and project notices add no startup scan. Card/record heads and immutable JSON documents gain no such permission.
 If truncation completion cannot be confirmed, the outcome is fatal/unknown and authorizes no follow-up read, retry, repair, or recovery.
 Publication uncertainty is fatal, may retain its target and lock, and authorizes no inspection, repair, or rollback; generated-publication failure may retain partial state.
 `saivage reset` is the separate explicit stopped-service operation over the four generated roots.
@@ -3429,9 +3524,17 @@ Agent detail/conversation absence is exactly `{error:'Agent session not found'}`
 Process observations use `running | exited | failed | killed | unavailable`;
 unavailable is evidence/authority loss, not a successful terminal process result.
 
-An admitted request can still fail body decoding before the contract handler is entered. Fastify owns those errors; they are not declared operation results and do not become generic operator error data in the browser.
+An admitted request can still fail body decoding before the contract handler is entered. Fastify owns those errors; except for the notice JSON syntax case below, they are not declared operation results and do not become generic operator error data in the browser.
 Once Fastify passes the decoded inputs to the handler, `ContractRuntime` validates and transforms the declared params, query, and body before preparing or invoking the operation. Ordinary request-schema rejection returns the declared 400 `ValidationError` with issues, not a Fastify decoding error.
-Each request-schema issue has the stable shape `{path, message}`. The path joins the validator's path components with dots. The message is the validator's text, not fixed wording or a serialized native issue.
+Each request-schema issue has the stable shape `{path, message}`. Ordinarily the path joins the validator's path components with dots and the message is the validator's text, not fixed wording or a serialized native issue.
+
+Only for `notices.broadcast`, both JSON syntax and decoded validation failures
+return 400 `ValidationError` with message `Invalid project notice request.`
+and one fixed issue. JSON syntax gives path `body`, message `Invalid JSON.`
+before handler entry. Decoded rejection gives `query` / `Query parameters are not allowed.`
+or `body` / `Invalid notice body.` No input fragments, extra keys or native
+parse diagnostics are reflected or logged by these rejection paths.
+
 The early 401 and handler response candidates share exact status-local response validation, contract-violation publication on mismatch, failure normalization, and the ordinary final send. The non-streaming send stays outside the pre-send computation catch.
 Publication uncertainty takes immediate fatal precedence, without an ordinary failure log or response. An already-fatal stream bypasses failure normalization.
 A handler-phase `WorkGcBusyError` maps to the work-GC busy response under the declared 409 schema when the operation declares one.
@@ -3850,7 +3953,7 @@ Blocked and cooling records carry positive finite `untilMs` deadlines, while hea
 These are recorded states: expiry changes current `isAvailable` eligibility and `availableCandidateCount` without rewriting the recorded variant, and all availability resets on process restart.
 Numeric Retry-After metadata participates only when unit conversion and rounding yield finite nonnegative milliseconds; declined metadata leaves existing failure classification and rate-limit fallback behavior unchanged.
 
-Each workflow-node activation or global-agent operation (Analyst submission or Oversight check) builds immutable stable preparation before any durable ingress effect: a `StaticInvocationPrefix`, one ordered `CompiledInvocationToolContract` array, ordered `stableBlocks`, plus prepared compaction. Card logical operations then construct a new immutable `PreparedInvocationContext` with separate `recordBlocks` and primary-only `recordProjections`. The ordered accessor combines stable then record blocks without storing a duplicate array.
+Each workflow-node activation or global-agent operation (Analyst submission or Oversight check) builds immutable stable preparation before any durable ingress effect: a `StaticInvocationPrefix`, one ordered `CompiledInvocationToolContract` array, ordered `stableBlocks`, plus prepared compaction. Card logical operations then construct a new immutable `PreparedInvocationContext` with separate `recordBlocks` and primary-only `recordProjections`. The ordered accessor combines stable blocks, the optional `noticeBlock`, then record blocks without storing a duplicate array. The notice slot starts empty; continuations of that node, submission or check keep the last batch until another replaces it.
 Prepared compaction validates configuration and numerical invariants first. Finite static prompt/tool exhaustion of the positive trigger or hard ceiling is `PreparedCompactionCapacityError`; nonfinite/invalid estimates and impossible relationships remain invariant errors. This distinction permits only the Analyst's narrow pre-ingress capacity reuse, not invalid configuration or disabled compaction.
 The prefix retains the rendered configured agent `instructionText` and frozen ordered `terminalToolNames`. The separate compiled tool array retains configured operational tools followed by exactly one workflow-generated `emit_result` for card nodes, or the terminal-free operational array for the Analyst.
 Continuations retain the same prefix, compiled tools and stable blocks by ownership, without aggregate hash attestations or a serialized logical-prefix blob. Record blocks are separate per-logical-operation snapshots: before each initial, tool or corrective provider operation, exact deferred invocation authority precedes synchronous current accepted-bootstrap selection. The full accepted body is mandatory even when its descriptor is already recorded; missing required acceptance fails rather than reusing an earlier body. Preparation records exact selection/full exposure only when needed relative to the conversation's latest actual descriptor. This is observation, not delivery, memory, acceptance or write authority. The same operation retains its record blocks through compaction/admission/recovery/pinned retries; mutations await the next logical operation.
@@ -5523,7 +5626,7 @@ Malformed or unreadable consumed card/record state fails through the server-erro
 
 The UI displays title/hierarchy labels and preserves immutable hierarchical card links.
 Project start/stop and pause/resume are requested through the Analyst conversation, not direct UI controls.
-The sole direct UI runtime mutation, Restart server, appears only when required `restart_server_available` is true and requires confirmation; it does not start project work.
+The sole direct UI lifecycle mutation, Restart server, appears only when required `restart_server_available` is true and requires confirmation; it does not start project work. Project notice publication is a separate communication action available even in external-only Analyst mode.
 No UI action optimistically writes a running card cancelled.
 Public conversation reads project compacted genesis separately from entries rather than returning durable compaction JSON verbatim. The checksum-free context shape specified above retains explicit protected-message projection. Projected protected extraction coordinates use `segment_version` and `row_index`; required-model-fact members retain their declared camelCase keys, and inherited-continuation activation uses its declared snake_case keys. Projection is explicit at this owner boundary; no recursive key conversion occurs.
 Files authorization remains unchanged; canonical card traversal is the virtual behavior above rather than generic physical browsing. The typed missing-card record-preview response is presented as **Card not found**.

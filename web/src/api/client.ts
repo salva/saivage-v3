@@ -317,6 +317,10 @@ export function getRuntimeStatus(
 export function gcWork(body: OperatorApiBody<'runtime.gcWork'>, signal?: AbortSignal, progress?: WorkGcProgressObserver) {
   return operatorRequest('runtime.gcWork', { body, signal, progress });
 }
+export function publishProjectNotice(body: string): Promise<OperatorApiSuccess<'notices.broadcast'>> {
+  return operatorRequest('notices.broadcast', { body: { body } });
+}
+
 export function restartServer(): Promise<OperatorApiSuccess<'restart_server'>> {
   return operatorRequest('restart_server', { body: { confirmation: 'RESTART SERVER' } });
 }

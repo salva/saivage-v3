@@ -39,6 +39,10 @@ Read the [documentation site](https://salva.github.io/saivage-v3/) or open
 - **Operate:** [follow a result](docs/guides/operating.md).
   Project Stop leaves the server and Analyst available;
   [close the application separately](docs/runbook/runtime-control.md#project-stop-and-application-close).
+- **Announce a change:** use [Project notice…](docs/runbook/runtime-control.md#publish-a-project-notice)
+  for later model calls, including future sessions. Use operator access and
+  nonsecret text (up to 1,024 UTF-16 units). Publication doesn't start work
+  or prove delivery. Don't resend an unconfirmed notice.
 - **Maintain an existing project:** [choose how to adopt changes](docs/runbook/state-adoption.md#choose-the-operation).
   This source requires [conversation format 16](docs/runbook/state-adoption.md#current-conversation-cutover).
   Keep format 15 stopped, even with only single calls. Adoption needs a separately

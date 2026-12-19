@@ -49,6 +49,7 @@ import {
 import { makeCodexJwt, testCompactor, unusedSummarizerProvider } from '../../helpers/llm-test-helpers.js';
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
 import { capturedHttp } from '../../helpers/http-lifecycle.js';
+import { publishProjectBroadcast } from '../../../src/persistence/project-notices.js';
 
 const FIRST = { provider: 'first', account: null, model: 'm1' } as const;
 const SECOND = { provider: 'second', account: null, model: 'm2' } as const;
@@ -256,6 +257,7 @@ it('freezes current bootstrap through real pinned admission and exact serialized
   let store!: CardService;
   const f = fixture([
     () => {
+      publishProjectBroadcast(f.root, 'ARRIVED DURING REFUSAL');
       store.acceptRecord('project', 'brief.md', 'NEW B DURING REFUSAL', { kind: 'agent', agent: 'analyst' });
       store.acceptRecord('project', 'status.md', 'FRESH STATUS', { kind: 'agent', agent: 'planner' });
       return refusal();
@@ -264,6 +266,7 @@ it('freezes current bootstrap through real pinned admission and exact serialized
     () => chatSuccess('corrected result'),
   ]);
   store = new CardService(f.root);
+  publishProjectBroadcast(f.root, 'ORIGINAL NOTICE');
   store.acceptRecord('project', 'brief.md', 'CAPTURED A', { kind: 'agent', agent: 'analyst' });
   store.acceptRecord('project', 'status.md', 'FROZEN STATUS', { kind: 'agent', agent: 'planner' });
   const node = TEST_WORKFLOWS.cardTypes.get('project')!.states.get('node:plan')!;
@@ -277,6 +280,9 @@ it('freezes current bootstrap through real pinned admission and exact serialized
     const pinned = f.handoff.mock.calls[0]![0].input.preparedContext!;
     expect(pinned.recordProjections[0]!.accepted!.preparedValue).toBe('"FROZEN STATUS"');
     for (const request of f.requests) {
+      expect(request.messages).toContainEqual({ role: 'user', content: pinned.noticeBlock!.content });
+      expect(pinned.noticeBlock!.content).toContain('ORIGINAL NOTICE');
+      expect(JSON.stringify(request)).not.toContain('ARRIVED DURING REFUSAL');
       expect(JSON.stringify(request).includes('FROZEN STATUS')).toBe(true);
       expect(JSON.stringify(request).includes('FRESH STATUS')).toBe(false);
       expect(JSON.stringify(request)).toContain('CAPTURED A');
@@ -288,6 +294,8 @@ it('freezes current bootstrap through real pinned admission and exact serialized
     expect(f.handoff.mock.calls[1]![0].input.preparedContext!.recordProjections[0]!.accepted!.preparedValue).toBe('"FRESH STATUS"');
     expect(JSON.stringify(f.requests[2]).includes('FRESH STATUS')).toBe(true);
     expect(JSON.stringify(f.requests[2])).toContain('NEW B DURING REFUSAL');
+    expect(JSON.stringify(f.requests[2])).toContain('ARRIVED DURING REFUSAL');
+    expect(JSON.stringify(f.requests[2])).not.toContain('ORIGINAL NOTICE');
     expect(f.rows().filter(row => row.kind === 'record_observation')).toHaveLength(2);
   } finally {
     f.actor.suppressContinuation(new Error('test complete'));

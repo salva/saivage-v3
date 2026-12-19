@@ -32,6 +32,8 @@
       </div>
 
       <div class="strip-controls">
+        <button type="button" class="strip-command" aria-haspopup="dialog"
+          @click="noticeDialogOpen = true">Project notice…</button>
         <button v-if="unauthorized || refreshError || runtimeError" type="button" class="strip-command"
           data-testid="strip-runtime-retry" :disabled="loading || refreshing" @click="retryRuntime">Retry runtime observation</button>
         <button
@@ -56,6 +58,7 @@
       <span v-for="notice in problemNotices" :key="notice" class="strip-problem">{{ notice }}</span>
     </div>
 
+    <ProjectNoticeDialog :visible="noticeDialogOpen" @close="noticeDialogOpen = false" />
     <RestartServerDialog
       :visible="restartDialogOpen"
       :sending="restartSending"
@@ -77,6 +80,7 @@ import { useSyncStore } from '../../stores/sync';
 import { selectSocketDetail, selectSocketLabel } from '../../stores/runtime-read-model';
 import { useCurrentCardOrientation } from '../../composables/useCurrentCardOrientation';
 import RestartServerDialog from '../cockpit/RestartServerDialog.vue';
+import ProjectNoticeDialog from './ProjectNoticeDialog.vue';
 
 const runtimeStore = useRuntimeStore();
 const syncStore = useSyncStore();
@@ -111,6 +115,7 @@ function isNavActive(item: (typeof navItems)[number]): boolean {
   return item.routeNames.includes(route.name as never);
 }
 
+const noticeDialogOpen = ref(false);
 const restartDialogOpen = ref(false);
 const restartSending = ref(false);
 const restartError = ref<string | null>(null);
@@ -264,7 +269,7 @@ async function restartServer(): Promise<void> {
 .lifecycle-paused, .rest-refreshing, .rest-refresh-failed, .ws-connecting { color: var(--warn); border-color: var(--entry-warn-border); }
 .lifecycle-error, .rest-error, .rest-unauthorized, .ws-unauthorized { color: var(--danger); border-color: var(--danger); }
 .lifecycle-stopped, .lifecycle-unknown, .rest-loading, .rest-not-loaded, .ws-offline { color: var(--text-muted); }
-.strip-controls { display: flex; align-items: center; gap: 8px; }
+.strip-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .strip-command {
   padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;

@@ -667,6 +667,37 @@ describe('operator files and debug contract handlers', () => {
     expect(content.statusCode).toBe(404);
   });
 
+  it('refuses private notices and session progress by name and resolved alias, including listings', async () => {
+    const request = (path: string, route = '') => fastify.inject({
+      method: 'GET', url: `/api/files${route}?path=${encodeURIComponent(path)}`, headers: authHeaders,
+    });
+    for (const [i, path] of [
+      '.saivage/agents/project-notices.jsonl',
+      '.saivage/agents/conversations/analyst/notice-cursor.json',
+      '.saivage/cards/project/conversations/planner/notice-cursor.json',
+    ].entries()) {
+      const parent = path.slice(0, path.lastIndexOf('/'));
+      mkdirSync(join(projectRoot, parent), { recursive: true });
+      writeFileSync(join(projectRoot, path), 'private-test-notice');
+      const alias = `notice-alias-${i}`;
+      symlinkSync(join(projectRoot, path), join(projectRoot, '.saivage/work', alias));
+      for (const route of ['', '/content']) {
+        expect((await request(path, route)).statusCode).toBe(403);
+        const response = await request(`work:///${alias}`, route);
+        expect(response.statusCode).toBe(path.startsWith('.saivage/cards/') ? 404 : 403);
+        expect(response.body).not.toContain('private-test-notice');
+      }
+      if (!path.startsWith('.saivage/cards/')) {
+        const list = await request(parent);
+        expect(list.statusCode).toBe(200);
+        expect(list.body).not.toContain(path.split('/').at(-1)!);
+      }
+    }
+    const work = await request('work:///');
+    expect(work.statusCode).toBe(200);
+    expect(work.body).not.toContain('notice-alias-');
+  });
+
   it('keeps project and work card aliases opaque while lexical blocked aliases retain 403 and omission', async () => {
     const cardsRoot = join(projectRoot, '.saivage', 'cards');
     symlinkSync(cardsRoot, join(projectRoot, '.saivage', 'card-alias'), 'dir');

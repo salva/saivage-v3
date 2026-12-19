@@ -4,6 +4,22 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 
 afterEach(() => vi.unstubAllGlobals());
+it.each(['published', 'failed'])('preserves %s notice status for confirmed effects', async deletion_notices => {
+  const failed = deletion_notices === 'failed';
+  const response = { mode: 'delete', disposition: failed ? 'interrupted' : 'completed',
+    reason: failed ? 'collection_failed' : 'completed', restoration: 'not_resumed',
+    failure: failed ? { code: 'unknown', syscall: null } : null,
+    result: { mode: 'delete', observed_count: 1, observed_logical_bytes: 3, opaque_entries: 0,
+      whole_work_size_known: false, first_global_protection: null,
+      retained: { protected: 0, recent: 0, stale: 0, opaque: 0, target: 0 },
+      would_delete_count: 0, would_delete_logical_bytes: 0, deleted_count: 1, deleted_logical_bytes: 3,
+      deletion_notices, expected_accounted_logical_bytes_remaining: 0, accounted_target_shortfall: null } };
+  const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({ type: 'result', response }) + '\n',
+    { headers: { 'content-type': 'application/x-ndjson' } }));
+  vi.stubGlobal('fetch', request);
+  await expect(gcWork({ mode: 'delete' })).resolves.toEqual(response);
+  expect(request).toHaveBeenCalledTimes(1);
+});
 const response = { mode: 'dry_run', disposition: 'refused', reason: 'reference_scope_unresolved', restoration: 'resumed', failure: { code: 'EIO', syscall: 'realpath' }, result: null };
 it('consumes the declared stream incrementally, reports progress, and waits for EOF', async () => {
   let source!: ReadableStreamDefaultController<Uint8Array>;

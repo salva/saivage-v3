@@ -34,6 +34,9 @@ import { defineTool, executedToolOutcome, OPERATIONAL_RESULT_POLICY_TEMPLATE, ty
 import { toolSucceeded } from '../../src/contracts/tool-result.js';
 import { resolveLlmTransportConfig } from '../../src/agents/llm-transport.js';
 import { appendAppLogEntry } from '../../src/persistence/app-log.js';
+import { publishProjectBroadcast } from '../../src/persistence/project-notices.js';
+import { runtimeCardsOperatorApiContracts } from '../../src/contracts/operator-api-runtime-cards.js';
+import { buildRuntimeCardOperatorContractHandlers } from '../../src/server/routes/operator-runtime-card-handlers.js';
 import { appLogEntrySchema } from '../../src/contracts/app-log.js';
 import { AnalystSession } from '../../src/runtime/actors/analyst-session.js';
 import { scriptedAdmissionProvider, testCompactionPolicy, unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
@@ -487,12 +490,32 @@ if (mode === 'card-node-task' || mode === 'card-node-task-late') {
   mark('after-uncertainty');
 }
 
-if (mode === 'llm-conversation' || mode === 'llm-segment-compaction' || mode?.startsWith('llm-evidence-')) {
+if (mode === 'notice-producer') {
+  if (!path) throw new Error('marker path required');
+  const root = dirname(path);
+  initProjectTree(root);
+  const app = await createFastifyApp({ nodeEnv: 'test', server: { logLevel: 'silent' } } as Environment, fatalPort);
+  const runtime = new ContractRuntime({ fatalPort, authPolicy: new AuthPolicy({}), eventLogger: {} as never });
+  runtime.mount(app, { 'notices.broadcast': runtimeCardsOperatorApiContracts['notices.broadcast'] },
+    buildRuntimeCardOperatorContractHandlers({
+      projectRoot: root, cardStore: new CardService(root), restartCapability: { available: false },
+      serverAvailabilityProvider() { throw new Error('Unexpected readiness'); },
+      runtimeApplication: { publishProjectNotice(body: string) {
+        appendFileSync(path, 'entered');
+        return publishProjectBroadcast(root, body);
+      } } as never,
+    }));
+  await app.inject({ method: 'POST', url: '/api/notices', payload: { body: 'Synthetic announcement' } });
+  appendFileSync(path, 'response');
+}
+
+if (mode === 'notice-consumer' || mode === 'llm-conversation' || mode === 'llm-segment-compaction' || mode?.startsWith('llm-evidence-')) {
   if (!path) throw new Error('marker path required');
   appendFileSync(path, 'entered');
   const root = dirname(path);
   initProjectTree(root);
   const sessionId = 'agent:planner:project' as const;
+  if (mode === 'notice-consumer') publishProjectBroadcast(root, 'Synthetic announcement');
   const actualPublication = mode === 'llm-segment-compaction' || mode === 'llm-evidence-summary';
   let uncertain = false;
   if (actualPublication) {
@@ -540,6 +563,11 @@ if (mode === 'llm-conversation' || mode === 'llm-segment-compaction' || mode?.st
     agentId: 'agent:planner:project',
     provider: {
       ...scriptedAdmissionProvider(async (input, _signal, publish) => {
+        if (mode === 'notice-consumer') {
+          assert.match(input.preparedContext!.noticeBlock!.content, /Synthetic announcement/);
+          appendFileSync(path, 'provider');
+          return { result: { kind: 'message', content: 'done' }, chatFinishControl: 'normal_stop', provider_exchanges: [] };
+        }
         if (actualPublication) appendFileSync(path, 'provider');
         if (mode === 'llm-evidence-revoked') {
           actor.dispose(new Error('revoke raw work'));

@@ -327,6 +327,22 @@ describe('operator API runtime contract without runtime ledgers', () => {
     }));
   });
 
+  it('requires exact broadcast text and a publication-only project notice receipt', () => {
+    const contract = operatorApiContracts['notices.broadcast'];
+    expect(contract).toMatchObject({ method: 'POST', path: '/api/notices', auth: 'operator-session' });
+    expect(Object.keys(contract.response)).toEqual(['200', '400', '401', '409', '500']);
+    const body = '😀'.repeat(512);
+    expect(contract.body.parse({ body })).toEqual({ body });
+    for (const invalid of [{ body: body + 'x' }, { body: '\ud800' }, { body: '\t' },
+      { body, target: 'project' }, { body, urgent: true }, { body, source: 'operator' }]) {
+      expect(contract.body.safeParse(invalid).success).toBe(false);
+    }
+    const receipt = { published: true, notice_id: 'fa804111-c154-4139-8c48-6a634f201026', created_at: timestamp };
+    expect(contract.success.parse(receipt)).toEqual(receipt);
+    expect(contract.success.safeParse({ ...receipt, body }).success).toBe(false);
+    expect(contract.success.safeParse({ ...receipt, delivered: 1 }).success).toBe(false);
+  });
+
   it('registers Doctor as an authenticated files/debug contract operation', () => {
     expect(Object.values(operatorApiContracts)).toEqual(expect.arrayContaining([
       expect.objectContaining({ operationId: 'debug.doctor', method: 'GET', path: '/api/debug/doctor', auth: 'operator-session' }),

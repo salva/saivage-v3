@@ -41,6 +41,8 @@ source-era values; the table is not an installation inventory.
 | Card current head / previous slot | Card namespace `card-head.json`, `card-head.prev.json`; `persistence/canonical-card-artifacts.ts`, `card-files.ts` | `format_version:1`, `kind:card-head`; fresh head UUID, ordinary selection and ordered current-only mailbox UUIDs. Previous slot shares this selector contract, not separate numbering. |
 | Immutable card history | `card-history/<UUID>.json`; same owners | `format_version:8`, `card-version` / `card-tombstone`; no declared prerequisites or card priority/urgency; strict persisted changed-field vocabulary, title-only metadata updates and history-only `reorder`; required nullable native source facts, runtime source publications and Git-blocked result; qualified action executor and external attribution, predecessor-linked sparse ordinary revisions, no historical queue. |
 | Mailbox documents | `mailbox/<UUID>.json`; same owners | `format_version:1`, `kind:card-message`; exact message identity selected by current head, not a queue log. |
+| Project notice feed | Lazy `.saivage/agents/project-notices.jsonl`; `persistence/project-notices.ts` | Initial `version:1`, `type:project-notices`; ordered broadcast or per-card deletion rows, one-based sequence across envelopes. |
+| Session notice progress | Lazy session `notice-cursor.json`; `persistence/{layout,project-notices}.ts` | Initial `format_version:1`, `kind:notice-cursor`; exact `session_id`, applicable `sequence` and `notice_id`, no previous slot. |
 | Record head / previous slot | `records/record-<stem>.json` and injective `.prev.json` sibling; `persistence/canonical-record-artifacts.ts`, `authored-record-files.ts` | `format_version:3`, `kind:record-head`; fresh UUID/mutation revision, current-only baseline0, explicit draft version/target and latest accepted reference. Baseline/draft0/empty is ineligible. |
 | Accepted record history | `records/accepted/<UUID>.json`; same owners | `format_version:6`, `kind:accepted-record`; consecutive document versions, immutable body/discriminated card-agent (actual author card), historical agent, external/runtime/action-output author with body-bound output descriptor and target ordinary card provenance. Historical projection has null current head/revision. |
 | Record initialization input | Card-type YAML; `schemas/saivage-config.ts`, workflow compiler | `initialization.format_version:1`, `template` plus explicit node `initialize_records`; no old content/trigger input reader. |
@@ -68,6 +70,7 @@ inputs are not retrofitted.
 
 | Family or adoption question | Evidence |
 | --- | --- |
+| Project broadcasts and deletion summaries | [Notice feed and session progress](#notice-feed-and-session-progress). |
 | Unversioned operator YAML | [Project descendant delivery](#project-descendant-delivery); [route reasoning effort](#route-reasoning-effort). |
 | Fresh profile selection | [Newloop and Newloop2](#selected-profiles-and-graphs); [Lean](#fresh-lean-selection). |
 | Conversation index, retained rows and images | [Ordered tool turns 15→16](#ordered-tool-turns); [optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
@@ -81,6 +84,22 @@ inputs are not retrofitted.
 
 Each entry describes its named source boundary. “Unchanged” compares that
 entry's source and target, not its historical value to the current table.
+
+### Notice feed and session progress
+
+Relative to `6852e0c2`, `persistence/project-notices.ts` introduces two
+independent lazy families at 1, not the shared `type:rows` version 2.
+`workspace/work-garbage-collector.ts` publishes confirmed losses and
+`runtime/actors/llm-actor.ts` selects notices and advances session progress.
+Both files may be absent. Existing card/mailbox, conversation/index/compaction,
+app-log and provider evidence bytes and meanings are unchanged. No existing
+discriminator bump or conversion follows from this feature.
+
+Preserve the feed and session positions together. Conversation rollback
+does not rewind progress; card discard can cause repeat presentation.
+Older code cannot be relied on to deliver or protect these files. See
+[notice state adoption](../runbook/state-adoption.md#project-notice-state).
+This source comparison establishes no installed release or deployment date.
 
 ### Ordered tool turns
 

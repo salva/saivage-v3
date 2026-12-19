@@ -5,11 +5,26 @@ import { join } from 'node:path';
 import { inspectAgentReadPath } from '../../src/workspace/agent-read-path.js';
 import { replacementTempPath } from '../../src/persistence/replace-file.js';
 import {
+  isReadBlocked,
   isReplacementTempPath,
   isWriteBlocked,
   redactOperatorErrorMessage,
   resolveContainedProjectPath,
 } from '../../src/workspace/file-access-security.js';
+
+it('blocks notice files only in their private namespaces', () => {
+  for (const path of [
+    '.saivage/agents/project-notices.jsonl',
+    '.saivage/agents/conversations/analyst/notice-cursor.json',
+    '.saivage/cards/project/conversations/planner/notice-cursor.json',
+    '.saivage/cards/project/children/aa/children/b/conversations/executor/notice-cursor.json',
+  ]) {
+    expect(isReadBlocked(`./${path}`)).toBe(true);
+    expect(isReadBlocked(`${path}.md`)).toBe(false);
+  }
+  expect(isReadBlocked('docs/project-notices.jsonl')).toBe(false);
+  expect(isReadBlocked('docs/notice-cursor.json')).toBe(false);
+});
 
 it('recognizes only the exact replacement basename produced for a v4 UUID', () => {
   const id = '12345678-1234-4abc-8def-123456789abc';

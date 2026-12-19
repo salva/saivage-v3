@@ -190,6 +190,31 @@ needs matching inputs without it and matching server and web assets. This choice
 alone needs no migration and authorizes no deployment. It affects future messages
 only; do not rewrite history. Old inventories can still occupy context.
 
+## Project notice state
+
+Relative to `6852e0c2`, the [two notice families](../architecture/durable-format-changes.md#notice-feed-and-session-progress)
+are lazy and each starts at 1, not shared `rows` version 2. Both may be
+absent. This feature alone requires no conversion or existing version bump:
+retained card/mailbox, conversation/index/compaction, app-log and provider
+evidence bytes and meanings are unchanged. This says nothing about the
+installed version or other cutovers.
+
+For a separately authorized external offline migration, preserve the exact
+`.saivage/agents/project-notices.jsonl` and session `notice-cursor.json`
+files together in the complete candidate. Validate the entire feed and
+each existing cursor's session, one-based sequence, notice UUID and audience
+against it. Missing feed cannot satisfy a cursor. Startup doesn't check
+these files. Don't infer progress from transcripts or edit it by hand.
+
+There is no new repair target. Conversation index rollback does not roll
+back notice progress. Separately confirmed wholesale card discard moves
+its own conversations, including cursors, to the attic; earlier notices
+may appear again. Destructive reset removes active notice state within
+the existing agents and cards roots. Neither reset nor source rollback
+retracts model exposure or restores deleted work. Older code cannot be
+relied on to deliver notices or protect these files. Assess release and
+state together; don't downgrade the binary alone.
+
 ## Current conversation cutover
 
 Keep earlier or mixed conversation state stopped. This source requires **16**

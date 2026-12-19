@@ -75,6 +75,8 @@ describe('lifecycle-owned initial publication', () => {
     await initialize(root, workflows);
     expect(readFileSync(join(root, '.saivage/bootstrap-order'), 'utf8')).toContain('observed');
     expect(existsSync(cardConversationVersionIndexFile(root, 'project', 'executor'))).toBe(true);
+    expect(existsSync(join(root, '.saivage/agents/project-notices.jsonl'))).toBe(false);
+    expect(existsSync(join(root, '.saivage/cards/project/conversations/executor/notice-cursor.json'))).toBe(false);
     const card = readCard(root, 'project')!;
     expect(card.git).toMatchObject({ kind: 'root', observed_tip: tip, base_oid: tip,
       parent: { branch_ref: 'refs/heads/main', observed_tip: tip }, candidate: null, correction: null });

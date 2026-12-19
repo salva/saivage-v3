@@ -147,6 +147,8 @@ it.each([
         expect(preview).toMatchObject({ disposition: 'completed', restoration: 'not_resumed', result: { would_delete_count: 0 } });
         const blockedDelete = await app.collectWorkGarbage({ mode: 'delete' }, new AbortController().signal);
         expect(blockedDelete).toMatchObject({ disposition: 'completed', result: { deleted_count: 0 } });
+        expect(blockedDelete.result).not.toHaveProperty('deletion_notices');
+        expect(existsSync(join(root, '.saivage/agents/project-notices.jsonl'))).toBe(false);
         expect(existsSync(control)).toBe(true);
         expect(existsSync(survivor.stdout_path)).toBe(true);
         expect(existsSync(survivor.stderr_path)).toBe(true);
@@ -158,7 +160,8 @@ it.each([
       expect(app.processRunner.workGcProtection().retainAll).toBe(false);
       const deleted = await app.collectWorkGarbage({ mode: 'delete' }, new AbortController().signal);
       // Retirement releases process protection, not global capture eligibility.
-      expect(deleted).toMatchObject({ disposition: 'completed', restoration: 'not_resumed', result: { deleted_count: 1 } });
+      expect(deleted).toMatchObject({ disposition: 'completed', restoration: 'not_resumed',
+        result: { deleted_count: 1, deletion_notices: 'published' } });
       expect(existsSync(control)).toBe(false);
       expect(existsSync(survivor.stdout_path)).toBe(true);
       expect(existsSync(survivor.stderr_path)).toBe(true);

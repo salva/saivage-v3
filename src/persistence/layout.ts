@@ -151,17 +151,26 @@ export function globalAgentConversationVersionFile(
   return join(globalAgentConversationVersionsRoot(projectRoot, agentName), filename);
 }
 
+export function projectNoticesFile(projectRoot: string): string {
+  return join(saivageAgentsRoot(projectRoot), 'project-notices.jsonl');
+}
+
+function sessionRoot(projectRoot: string, sessionId: ConversationSessionId): string {
+  const { agentName, cardId } = conversationSessionIdentity(sessionId);
+  return cardId === null
+    ? globalAgentConversationRoot(projectRoot, agentName)
+    : cardConversationRoot(projectRoot, cardId, agentName);
+}
+
+export function noticeCursorFile(projectRoot: string, sessionId: ConversationSessionId): string {
+  return join(sessionRoot(projectRoot, sessionId), 'notice-cursor.json');
+}
+
 export function providerExchangeFile(
   projectRoot: string,
   sessionId: ConversationSessionId,
 ): string {
-  const { agentName, cardId } = conversationSessionIdentity(sessionId);
-  return join(
-    cardId === null
-      ? globalAgentConversationRoot(projectRoot, agentName)
-      : cardConversationRoot(projectRoot, cardId, agentName),
-    'provider-exchange.jsonl',
-  );
+  return join(sessionRoot(projectRoot, sessionId), 'provider-exchange.jsonl');
 }
 
 export function saivageLogsRoot(projectRoot: string): string {
@@ -173,12 +182,7 @@ export function conversationImageFile(
   sessionId: ConversationSessionId,
   imageId: string,
 ): string {
-  const { agentName, cardId } = conversationSessionIdentity(sessionId);
-  const root =
-    cardId === null
-      ? globalAgentConversationRoot(projectRoot, agentName)
-      : cardConversationRoot(projectRoot, cardId, agentName);
-  return join(root, 'images', `${uuidV4Schema.parse(imageId)}.png`);
+  return join(sessionRoot(projectRoot, sessionId), 'images', `${uuidV4Schema.parse(imageId)}.png`);
 }
 
 export function saivageLocksRoot(projectRoot: string): string {

@@ -1,4 +1,9 @@
 export {
+  publishProjectNoticeCursor,
+  selectProjectNotices,
+  type ProjectNoticePosition,
+} from './project-notices.js';
+export {
   appendConversationBatch,
   initializeMissingConversation,
   publishCompactedConversationSegment,

@@ -126,10 +126,17 @@ it('real offline preview and fresh delete preserve running/unmatched/native sele
   expect(readFileSync(escaped, 'utf8')).toBe('second fixture');
   for (const path of [garbage, index, ...captures]) expect(readFileSync(path, 'utf8')).toBe('fixture');
   expect(readFileSync(small, 'utf8')).toBe('123456');
+  const feed = join(root, '.saivage/agents/project-notices.jsonl');
+  expect(existsSync(feed)).toBe(false);
   const deletion = await cli(root, { delete: true, separate: true, minFileBytes: 7 });
   expect(deletion).toMatchObject({ code: 0, response: { disposition: 'completed', restoration: 'not_resumed',
-    result: { deleted_count: 2, deleted_logical_bytes: 21, retained: { protected: 4, below_min_file_bytes: 1 },
+    result: { deleted_count: 2, deleted_logical_bytes: 21, deletion_notices: 'published', retained: { protected: 4, below_min_file_bytes: 1 },
       expected_accounted_logical_bytes_remaining: 34 } } });
+  expect(JSON.parse(readFileSync(feed, 'utf8')).rows).toMatchObject([
+    { kind: 'work_deleted', card_id: child, deleted_count: 2, deleted_logical_bytes: 21,
+      examples: ['tmp/unselected'], omitted_count: 1 },
+  ]);
+  expect(deletion.stdout).not.toContain('unselected');
   expect(readFileSync(global, 'utf8')).toBe('fixture');
   expect(existsSync(garbage)).toBe(false);
   expect(existsSync(escaped)).toBe(false);
@@ -203,6 +210,22 @@ it('ignores a global unscoped glob, then counts newer entries in an explicit car
   });
   expectBytes(false);
 }, 45_000);
+
+it('offline interrupted publication reports confirmed effects after lock release without truncation', async () => {
+  const root = fixture(), feed = join(root, '.saivage/agents/project-notices.jsonl');
+  const file = work(root, 'cards/project/tmp/scratch', '');
+  writeFileSync(feed, '{private-incomplete');
+  const result = await cli(root, { delete: true });
+  expect(result).toMatchObject({ code: 1, lockPresentAtResponse: false });
+  expect(WorkGcResponseSchema.parse(result.response)).toMatchObject({
+    disposition: 'interrupted', reason: 'collection_failed', restoration: 'not_resumed',
+    result: { deleted_count: 1, deleted_logical_bytes: 0, deletion_notices: 'failed' },
+  });
+  expect(result.output).not.toContain('private-incomplete');
+  expect(existsSync(file)).toBe(false);
+  expect(readFileSync(feed, 'utf8')).toBe('{private-incomplete');
+  expect(existsSync(runtimeProcessLockFile(root))).toBe(false);
+}, 30_000);
 
 it('offline listing and fresh delete keep the valid half of a mixed Webfetch receipt', async () => {
   const root = fixture(), session = 'agent:analyst:global', input = randomUUID();

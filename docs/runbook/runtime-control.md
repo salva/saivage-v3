@@ -23,6 +23,7 @@ owner](#five-ownership-outcomes) first.
 - **End the application:** [close the foreground process or exact service](#close-the-application).
   To replace it instead, use [confirmed server restart](#confirmed-server-restart).
 
+To share information without requesting action, [publish a project notice](#publish-a-project-notice).
 To change course without ending work, [steer the team](#steering-and-cancellation).
 If work ended unexpectedly, [decide who can continue](#decide-who-can-continue)
 before asking for another Run.
@@ -230,6 +231,37 @@ the live server exits with code 75 after cleanup. The delegating CLI prints ackn
 and returns normally. Verify the authorized service manager's replacement and
 [health and readiness](./deployment.md#verify-startup-without-starting-work)
 separately; scheduling, acknowledgement and exit 75 are not boot proof.
+
+## Publish a project notice
+
+Use the global strip's **Project notice…** for information suitable for
+every project agent, including future sessions. Check the project, enter
+nonblank plain text (at most 1,024 UTF-16 code units) and choose **Publish
+to all agents**. Include dates for time-sensitive information. Never include
+secrets: the text can reach model providers. Closing during publication
+doesn't cancel the request.
+
+The action uses operator-session admission, not Analyst chat. It works
+with external-only Analyst and while running, paused or stopped. Keep
+disabled authentication behind deployment-owned isolation. For bearer
+mode use an authorized API client with the Authorization header, never
+URL credentials. Send `POST /api/notices` with `application/json`, no
+query parameters and only the `body` field, for example
+`{"body":"The test environment is offline until 16:00 UTC on 19 December 2026."}`.
+
+* **Published** (200) gives a notice ID and UTC time. It does not confirm
+  delivery, understanding or action. Agents see batches on later ordinary
+  model calls, not by interrupting a call in flight. Inactive agents might
+  never see one. Direct external MCP clients don't receive a chat message.
+* A declared 400 rejects invalid input, 401 denies access and 409 means
+  work GC holds admission. None queues a send for later.
+* **Publication unconfirmed**, a lost response or an invalid receipt:
+  stop, don't resend. The notice may already have been published; repeating
+  it can create a duplicate. If Saivage reports publication uncertainty,
+  stop before **any** follow-up, including inspection.
+
+Publication doesn't start work, reopen cards, reload instructions or change
+records. For a specific card, use the separate notification path below.
 
 ## Steering and cancellation
 

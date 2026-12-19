@@ -55,6 +55,10 @@ function processFactoryDependencyTypeFixtures(): void {
 }
 
 function runtimeAndMcpFactoryDependencyTypeFixtures(): void {
+  const notice: OperatorApiBody<'notices.broadcast'> = { body: 'Project update' };
+  const receipt: OperatorApiSuccess<'notices.broadcast'> = runtimeApplication.publishProjectNotice(notice.body);
+  // @ts-expect-error A publication receipt has no message content.
+  void receipt.body;
   const serverAvailabilityProvider = () => serverAvailability;
   buildRuntimeCardOperatorContractHandlers({ projectRoot: '.', cardStore, runtimeApplication, serverAvailabilityProvider, restartCapability: { available: false } });
   buildMcpOperatorContractHandlers({ mcpToolsProvider, mcpLifecycle: {} as never });

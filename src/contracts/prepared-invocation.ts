@@ -63,6 +63,7 @@ export type PreparedInvocationContext = Readonly<{
   prefix: StaticInvocationPrefix;
   compiledTools: readonly CompiledInvocationToolContract[];
   stableBlocks: readonly ContextBlock[];
+  noticeBlock: ContextBlock | null;
   recordBlocks: readonly ContextBlock[];
   recordProjections: readonly PreparedRecordProjection[];
   preparedCompaction: PreparedCompaction;

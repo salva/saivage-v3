@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   integerSchema,
+  projectNoticeBodySchema,
   utcTimestampSchema,
   stringMap,
   cardGitFactsSchema,
@@ -554,7 +555,31 @@ export type CardHistoryListResponse = z.infer<typeof CardHistoryListResponseSche
 export type CardDiffRow = z.infer<typeof CardDiffRowSchema>;
 export type RuntimeStatusResponse = z.infer<typeof RuntimeStatusResponseSchema>;
 
+const projectNoticeReceiptSchema = z
+  .object({
+    published: z.literal(true),
+    notice_id: uuidV4Schema,
+    created_at: utcTimestampSchema,
+  })
+  .strict();
+
 export const runtimeCardsOperatorApiContracts = {
+  'notices.broadcast': {
+    operationId: 'notices.broadcast',
+    method: 'POST',
+    path: '/api/notices',
+    query: z.object({}).strict(),
+    body: z.object({ body: projectNoticeBodySchema }).strict(),
+    success: projectNoticeReceiptSchema,
+    response: {
+      200: projectNoticeReceiptSchema,
+      400: ValidationErrorSchema,
+      401: UnauthorizedErrorSchema,
+      409: WorkGcBusyErrorSchema,
+      500: UnexpectedInternalServerErrorSchema,
+    },
+    ...operatorSessionContract,
+  },
   'health.liveness': {
     operationId: 'health.liveness',
     method: 'GET',

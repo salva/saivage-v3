@@ -5,6 +5,28 @@ import { WORK_GC_FRAME_MAX_BYTES, FirstGlobalProtectionSchema, WorkGcProgressSch
 const response = { mode: 'dry_run', disposition: 'refused', reason: 'reference_scope_unresolved', restoration: 'not_resumed', failure: { code: 'EACCES', syscall: 'realpath' }, result: null };
 const terminal = JSON.stringify({ type: 'result', response }) + '\n';
 const observation = JSON.stringify({ type: 'progress', progress: { phase: 'inventory', elapsed_ms: 0, observed_count: 0, first_global_protection: null } }) + '\n';
+it('qualifies only confirmed deletions and never completes with failed notices', () => {
+  const result = { mode: 'delete', observed_count: 1, observed_logical_bytes: 0, opaque_entries: 0,
+    whole_work_size_known: false, first_global_protection: null,
+    retained: { protected: 0, recent: 0, stale: 0, opaque: 0, target: 0 },
+    would_delete_count: 0, would_delete_logical_bytes: 0, deleted_count: 1, deleted_logical_bytes: 0,
+    expected_accounted_logical_bytes_remaining: 0, accounted_target_shortfall: null };
+  function read(outcome: unknown, disposition = 'completed', deleted_count = 1) {
+    const decoder = new WorkGcStreamDecoder('application/x-ndjson');
+    decoder.push(Buffer.from(JSON.stringify({ type: 'result', response: {
+      mode: 'delete', disposition, reason: disposition === 'completed' ? 'completed' : 'cancelled',
+      restoration: 'not_resumed', failure: null, result: { ...result, deleted_count, deletion_notices: outcome },
+    } }) + '\n'));
+    return decoder.finish().result;
+  }
+  expect(read('published')).toEqual({ ...result, deletion_notices: 'published' });
+  for (const outcome of ['published', 'failed']) {
+    expect(read(outcome, 'interrupted')).toEqual({ ...result, deletion_notices: outcome });
+    expect(() => read(outcome, 'interrupted', 0)).toThrow();
+  }
+  for (const outcome of [undefined, 'failed', 'unknown', null]) expect(() => read(outcome)).toThrow();
+  expect(() => read('failed', 'refused')).toThrow();
+});
 it('decodes arbitrary chunk boundaries and resolves only at terminal plus EOF', () => {
   const sink = jest.fn();
   const decoder = new WorkGcStreamDecoder('application/x-ndjson; charset=utf-8', sink);

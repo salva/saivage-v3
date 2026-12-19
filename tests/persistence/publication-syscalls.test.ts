@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { constants, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,56 @@ const regular = { isFile: () => true } as never;
 const failure = new Error('injected failure');
 const writeFailure = Object.assign(new Error('write failed'), { code: 'EIO' });
 const noSpaceFailure = Object.assign(new Error('no space for write'), { code: 'ENOSPC' });
+
+it('preserves notice publication uncertainty without forwarding syscall details or attempting another effect', () => jest.isolateModulesAsync(async () => {
+  const { PublicationOutcomeUnknownError } = await import('../../src/contracts/publication-outcome.js');
+  const trace: string[] = [];
+  const position = {
+    format_version: 1, kind: 'notice-cursor', session_id: 'agent:planner:project',
+    sequence: 1, notice_id: '11111111-1111-4111-8111-111111111111',
+  } as const;
+  const line = JSON.stringify({ version: 1, type: 'project-notices', rows: [{
+    id: position.notice_id, kind: 'broadcast', body: 'first', created_at: '2026-01-01T00:00:00.000Z',
+  }] }) + '\n';
+  let bytes: Buffer | null = null;
+  const uncertain = (effect: string): never => {
+    trace.push(effect);
+    throw new PublicationOutcomeUnknownError(new Error('synthetic private detail'));
+  };
+  const growing = await import('../../src/persistence/growing-file.js');
+  const replacement = await import('../../src/persistence/replace-file.js');
+  jest.unstable_mockModule('../../src/persistence/growing-file.js', () => ({
+    ...growing,
+    readCanonicalBytesOrMissing: () => { trace.push('read'); return bytes; },
+    appendRequiredEnvelope: () => uncertain('append'),
+    consumeGrowingFile: (path: string, value: Buffer, validate: (prefix: Buffer) => unknown) =>
+      growing.consumeGrowingFile(path, value, validate, {
+        open: () => 1,
+        ftruncate: () => { trace.push('truncate'); throw failure; },
+        fsync: () => trace.push('fsync'), close: () => trace.push('close'),
+      }),
+  }));
+  jest.unstable_mockModule('../../src/persistence/replace-file.js', () => ({
+    ...replacement,
+    publishFreshFile: () => uncertain('first'),
+    replaceFile: () => uncertain('cursor'),
+  }));
+  const notices = await import('../../src/persistence/project-notices.js');
+  function check(run: () => unknown, expected: string[]) {
+    trace.length = 0;
+    let thrown: unknown;
+    try { run(); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(PublicationOutcomeUnknownError);
+    expect((thrown as Error).cause).toBeUndefined();
+    expect(trace).toEqual(expected);
+  }
+  check(() => notices.publishProjectBroadcast('/synthetic', 'test'), ['read', 'first']);
+  bytes = Buffer.from(line);
+  check(() => notices.publishProjectBroadcast('/synthetic', 'test'), ['read', 'append']);
+  check(() => notices.publishProjectNoticeCursor('/synthetic', position), ['cursor']);
+  bytes = Buffer.from(line + 'torn');
+  check(() => notices.selectProjectNotices('/synthetic', position.session_id), ['read', 'truncate']);
+}));
 
 
 function replacementIo(failAt?: string, trace: string[] = []): ReplacementFileIo {

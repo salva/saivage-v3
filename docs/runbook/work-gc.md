@@ -584,8 +584,9 @@ may differ.
    files and accounts only known successes. Reserved `.saivage-tmp` entries are
    skipped before inspection/accounting, never collected.
 
-GC itself writes no canonical rows, notices, manifests or durable reports, and
-preview performs no collector file effects. Accepted operations can still finish
+Only confirmed deletion can add project notice rows. GC writes no manifest
+or durable operation report. The feed, session cursors and prepared notices
+do not protect files. Preview performs no collector file effects. Accepted operations can still finish
 during settling and ordinary execution can resume afterward: preview does not make
 the entire live application read-only. Offline collection instead uses the bound
 lock and [operator exclusion](#without-a-server-owner). There is no GC elapsed maintenance/header/body/
@@ -604,6 +605,28 @@ still protect its own target.
 
 For the first decision, [read the preview](#decide-from-the-result).
 The details below distinguish progress from a complete response.
+
+### Did the affected cards get a notice?
+
+Check `result.deletion_notices` whenever `deleted_count` is positive,
+even on interruption or when all deleted files were empty. Otherwise the
+field is absent. Use matching server, CLI and browser versions.
+
+* `published` means one batch covers the confirmed removals, not that GC
+  completed or that anyone saw it. Only agents on each file's physical
+  owner card can receive that card's summary on later ordinary model calls.
+  No card is reopened; a cancelled card may never use it.
+* `failed` means GC was interrupted and publication failed. **The reported
+  removals still stand.** A notice failure alone gives `collection_failed`;
+  an earlier failure or cancellation can still determine the reason. Don't
+  repeat deletion to obtain notices. Code rollback cannot restore the files.
+
+Each summary counts files and logical bytes and gives up to five complete
+paths relative to that card's work root, each at most 128 UTF-8 bytes.
+Protected, ambiguous, control-bearing and oversized names are omitted, not
+shortened. `omitted_count` includes every file not shown. Examples are
+untrusted names, not contents, commands or proof of current absence. The
+terminal response doesn't list owners or examples.
 
 ### Read progress without treating it as completion
 
@@ -758,9 +781,14 @@ Requester disconnect or Stop cancels online GC; CLI SIGINT/SIGTERM forwards
 cancellation online and cancels offline collection cooperatively. During offline
 list delivery, after release, SIGINT/SIGTERM instead interrupts the process.
 Cancellation stops waiting for accepted Analyst work, not that work itself; collection
-must actually settle before release. First failure ends the attempt, without retry,
-compensation or repeat unlink. Publication/deletion-durability uncertainty is fatal
-**before** readback, logging/report updates, cleanup, hold/lock release or resume.
+must actually settle before release. First failure or cancellation stops
+deletion, without retry, compensation or repeat unlink. While still excluded,
+ordinary interruption and completion both publish notices for confirmed
+removals only (unlink, parent directory fsync and close all succeeded).
+Only this publication reads the feed during collection; it rejects a torn
+tail without truncation. Process loss before publication can leave no notice.
+Publication/deletion-durability uncertainty is fatal **before** any further
+notice, readback, logging/report updates, cleanup, hold/lock release or resume.
 Lifecycle release uncertainty is also fatal before output or further cleanup. A lost
 response, malformed stream or missing terminal/EOF is not proof that nothing was
 deleted. Transport failure prints no manufactured final stdout response; never replay it as a saved request

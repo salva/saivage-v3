@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import type { CardExecutionStart } from '../../src/persistence/card-execution-log.js';
 import { agentMessageSchema, canonicalJson, type AgentName, type ConversationSessionId, type RecordDefinition } from '../../src/schemas/index.js';
-import { cardConversationVersionFile, cardConversationVersionIndexFile, cardExecutionFile, cardRecordsRoot, cardRecordHeadFile } from '../../src/persistence/layout.js';
+import { cardConversationVersionFile, cardConversationVersionIndexFile, cardExecutionFile, cardRecordsRoot, cardRecordHeadFile, projectNoticesFile } from '../../src/persistence/layout.js';
 import type { WorkGcCollectionContext } from '../../src/workspace/work-garbage-collector.js';
 import { WebfetchTextDataSchema } from '../../src/contracts/webfetch.js';
 import { workflowResult } from '../helpers/workflow-result.js';
@@ -30,6 +30,7 @@ jest.unstable_mockModule('node:fs', () => ({ ...fs, default: fs,
   openSync: (...args: Parameters<typeof fs.openSync>) => fs.openSync(...args),
   opendirSync: (...args: Parameters<typeof fs.opendirSync>) => fs.opendirSync(...args),
   unlinkSync: (...args: Parameters<typeof fs.unlinkSync>) => fs.unlinkSync(...args),
+  renameSync: (...args: Parameters<typeof fs.renameSync>) => fs.renameSync(...args),
   closeSync: (...args: Parameters<typeof fs.closeSync>) => fs.closeSync(...args),
   fsyncSync: (...args: Parameters<typeof fs.fsyncSync>) => fs.fsyncSync(...args),
 }));
@@ -938,6 +939,95 @@ describe('work GC two-phase selection', () => {
     const terminal = status === 'done' ? 'DONE' : status === 'failed' ? 'FAILED' : 'BLOCKED';
     cards.commitActivationOutcome(id, { status, summary: status, result: workflowResult(terminal, status) }, new Date().toISOString());
   }
+
+  it('publishes one ordered envelope of physical owners with only bounded safe examples', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    const child = linked(root, 'done');
+    finish(cards, child, 'done');
+    cards.setStatus('project', 'cancelled');
+    work(root, 'cards/project/tmp/empty', '', 1000);
+    work(root, `cards/${child}/public/first`, '123', 1100);
+    work(root, 'cards/project/tmp/second', '12', 1200);
+    const names = ['.env', '.saivage/private', 'bad\nname', 'ambiguous\\path', 'é'.repeat(65),
+      'one', 'two', 'three', 'four', 'five'];
+    names.forEach((name, i) => work(root, `cards/${child}/tmp/${name}`, 'x', 1300 + i));
+    work(root, 'tmp/stash/global');
+    work(root, `cards/${child}/tmp/protected`);
+    const inputs = context({ operationalPaths: [join(root, `.saivage/work/cards/${child}/tmp/protected`)] });
+    const feed = projectNoticesFile(root);
+    const preview = await collectWorkGarbage(await inventory(root), { mode: 'dry_run' }, inputs);
+    expect(preview).not.toHaveProperty('deletion_notices');
+    expect(existsSync(feed)).toBe(false);
+    const result = await collectWorkGarbage(await inventory(root), { mode: 'delete' }, inputs);
+    expect(result).toMatchObject({ deleted_count: 13, deleted_logical_bytes: 15,
+      deletion_notices: 'published', retained: { protected: 2 } });
+    expect(JSON.parse(readFileSync(feed, 'utf8'))).toMatchObject({
+      version: 1, type: 'project-notices', rows: [
+        { kind: 'work_deleted', card_id: 'project', deleted_count: 2, deleted_logical_bytes: 2,
+          examples: ['tmp/empty', 'tmp/second'], omitted_count: 0 },
+        { kind: 'work_deleted', card_id: child, deleted_count: 11, deleted_logical_bytes: 13,
+          examples: ['public/first', 'tmp/one', 'tmp/two', 'tmp/three', 'tmp/four'], omitted_count: 6 },
+      ],
+    });
+  });
+
+  it('does not consume the feed for a preview, listing or zero deletions', async () => {
+    const root = fixture(), feed = projectNoticesFile(root);
+    work(root, 'cards/project/tmp/scratch');
+    writeFileSync(feed, '{incomplete');
+    const read = jest.spyOn(fs, 'readFileSync');
+    const selectedDryRunPaths: string[] = [];
+    for (const mode of ['dry_run', 'delete'] as const) {
+      const result = await collectWorkGarbage(await inventory(root),
+        { mode, targetBytes: mode === 'delete' ? 4 : 0 }, context({ selectedDryRunPaths }));
+      expect(result).not.toHaveProperty('deletion_notices');
+    }
+    expect(selectedDryRunPaths).toEqual(['cards/project/tmp/scratch']);
+    expect(read.mock.calls.some(([path]) => path === feed)).toBe(false);
+  });
+
+  it.each(['open', 'final check'])('publishes the prefix on a failed %s', async fault => {
+    const root = fixture(), first = work(root, 'cards/project/tmp/a');
+    const second = work(root, 'cards/project/tmp/b');
+    const found = await inventory(root), open = fs.openSync;
+    const failure = new Error('ordinary selection failure');
+    let confirmed = 0;
+    jest.spyOn(fs, 'openSync').mockImplementation((path, flags) => {
+      if (fault === 'open' && confirmed === 1 && path === dirname(second)) throw failure;
+      return open(path, flags);
+    });
+    await expect(collectWorkGarbage(found, { mode: 'delete' }, context({
+      progress: { phase() {}, increment() {}, update(values) { confirmed = values.deleted_count ?? confirmed; } },
+      assertCollecting() { if (confirmed === 2) throw failure; },
+    }))).rejects.toMatchObject({ cause: failure, result: { deletion_notices: 'published',
+      deleted_count: fault === 'open' ? 1 : 2 } });
+    expect(existsSync(first)).toBe(false);
+    expect(existsSync(second)).toBe(fault === 'open');
+    expect(JSON.parse(readFileSync(projectNoticesFile(root), 'utf8')).rows).toMatchObject([
+      { examples: fault === 'open' ? ['tmp/a'] : ['tmp/a', 'tmp/b'] },
+    ]);
+  });
+
+  it.each(['progress', 'notice', 'both'])('settles ordinary %s failure with the first cause and confirmed prefix', async fault => {
+    const root = fixture(), feed = projectNoticesFile(root);
+    const first = work(root, 'cards/project/tmp/a'), second = work(root, 'cards/project/tmp/b');
+    if (fault !== 'progress') writeFileSync(feed, '{incomplete');
+    const progressFailure = Object.assign(new Error('progress failed'), { code: 'EIO' });
+    const collecting = collectWorkGarbage(await inventory(root), { mode: 'delete' }, context({
+      progress: { phase() {}, increment() {}, update(values) {
+        if (fault !== 'notice' && values.deleted_count === 1) throw progressFailure;
+      } },
+    }));
+    await expect(collecting).rejects.toMatchObject({ name: 'WorkGcInterruptedError',
+      ...(fault === 'notice' ? {} : { cause: progressFailure }),
+      result: { deletion_notices: fault === 'progress' ? 'published' : 'failed',
+        deleted_count: fault === 'notice' ? 2 : 1 } });
+    expect(existsSync(first)).toBe(false);
+    expect(existsSync(second)).toBe(fault !== 'notice');
+    if (fault === 'progress')
+      expect(JSON.parse(readFileSync(feed, 'utf8')).rows).toMatchObject([{ examples: ['tmp/a'], deleted_count: 1 }]);
+    else expect(readFileSync(feed, 'utf8')).toBe('{incomplete');
+  });
 
   it('selects only done and cancelled linked work across all statuses, retaining excluded bytes in the target', async () => {
     const root = unfinishedFixture(), cards = new CardService(root);
@@ -2548,7 +2638,10 @@ describe('work GC two-phase selection', () => {
     });
     await expect(collectWorkGarbage(await inventory(root), { mode: 'delete' }, context({
       assertCollecting: () => controller.signal.throwIfAborted(),
-    }))).rejects.toMatchObject({ name: 'WorkGcInterruptedError', result: { deleted_count: 1, deleted_logical_bytes: 4 } });
+    }))).rejects.toMatchObject({ name: 'WorkGcInterruptedError', result: { deleted_count: 1, deleted_logical_bytes: 4, deletion_notices: 'published' } });
+    expect(JSON.parse(readFileSync(projectNoticesFile(root), 'utf8')).rows).toMatchObject([
+      { card_id: 'project', examples: ['tmp/a'], deleted_count: 1, deleted_logical_bytes: 4 },
+    ]);
     await setImmediate();
     expect(existsSync(a)).toBe(false); expect(existsSync(b)).toBe(true);
     expect(fs.unlinkSync).toHaveBeenCalledTimes(1);
@@ -3144,7 +3237,7 @@ describe('work GC two-phase selection', () => {
       expected_accounted_logical_bytes_remaining: 9, accounted_target_shortfall: null });
     expect(paths.map(path => readFileSync(path))).toEqual(bytes);
     const deletion = await collectWorkGarbage(await inventory(root), { mode: 'delete', minFileBytes: 4 }, context());
-    expect(deletion).toEqual({ ...preview, mode: 'delete', deleted_count: 2, deleted_logical_bytes: 9,
+    expect(deletion).toEqual({ ...preview, mode: 'delete', deletion_notices: 'published', deleted_count: 2, deleted_logical_bytes: 9,
       would_delete_count: 0, would_delete_logical_bytes: 0 });
     expect(readFileSync(small)).toEqual(bytes[0]);
     expect(readFileSync(protectedPath)).toEqual(bytes[3]);
@@ -3183,7 +3276,7 @@ describe('work GC two-phase selection', () => {
       expected_accounted_logical_bytes_remaining: remaining, accounted_target_shortfall: shortfall });
     expect([later, first, tied, small, cutoffEqual].every(existsSync)).toBe(true);
     const deletion = await collectWorkGarbage(await inventory(root), { mode: 'delete', ...filters }, context());
-    expect(deletion).toEqual({ ...preview, mode: 'delete', deleted_count: selected, deleted_logical_bytes: bytes,
+    expect(deletion).toEqual({ ...preview, mode: 'delete', deletion_notices: 'published', deleted_count: selected, deleted_logical_bytes: bytes,
       would_delete_count: 0, would_delete_logical_bytes: 0 });
     expect([later, first, tied, small, cutoffEqual].map(existsSync))
       .toEqual([selected === 1, false, selected === 1, true, true]);
@@ -3446,6 +3539,30 @@ describe('work GC two-phase selection', () => {
     expect(accesses).not.toContain(workTemp);
     for (const name of ignored) expect(accesses).not.toContain(join(records, name));
     expect(directories.filter(path => !path.startsWith(join(root, '.saivage/work')))).toEqual([records]);
+  });
+
+  it.each(['unlink', 'notice'])('does not intercept a throwing fatal port on %s after a confirmed prefix', async fault => {
+    const root = fixture();
+    const first = work(root, 'cards/project/tmp/a');
+    const second = work(root, 'cards/project/tmp/b');
+    const found = await inventory(root);
+    const effects: string[] = [];
+    const unlink = fs.unlinkSync;
+    jest.spyOn(fs, 'unlinkSync').mockImplementation(path => {
+      effects.push(String(path));
+      if (path === second && fault === 'unlink') throw new Error('unlink uncertainty');
+      unlink(path);
+    });
+    jest.spyOn(fs, 'renameSync').mockImplementation((_from, to) => {
+      effects.push(String(to));
+      throw new Error('notice uncertainty');
+    });
+    const terminal = new Error('fatal delivery');
+    const fatal = jest.fn((error: Error): never => { effects.push(error.name); throw terminal; });
+    await expect(collectWorkGarbage(found, { mode: 'delete' }, context({ fatal }))).rejects.toBe(terminal);
+    expect(fatal).toHaveBeenCalledTimes(1);
+    expect(effects).toEqual([first, second, ...(fault === 'notice' ? [projectNoticesFile(root)] : []),
+      'PublicationOutcomeUnknownError']);
   });
 
   it('routes uncertain unlink immediately to fatal without descriptor cleanup or another effect', async () => {

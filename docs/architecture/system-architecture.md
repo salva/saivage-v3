@@ -1339,6 +1339,22 @@ history. No parallel writable retain-all flag or durable registry is needed.
 
 ### Work GC transport and settlement
 
+`collectWorkGarbage` in `src/workspace/work-garbage-collector.ts` owns
+deletion notices for both entry paths. Only after unlink, parent fsync and
+close succeed does it accumulate count, logical bytes and bounded examples
+by physical owner in first-confirmed order, before progress or another yield.
+The map is local to this call. Neither notices nor cursors are retention roots.
+
+Cancellation or first ordinary failure stops selection. Still under the hold
+or offline lock, completion and ordinary interruption both call
+`publishWorkDeletionNotices` once for a nonempty confirmed prefix. No other
+GC path consumes the feed. `result.deletion_notices` then distinguishes
+`published` from `failed`; known failure retains the counts and first cause
+in `WorkGcInterruptedError`. The application and CLI share the strict result,
+not the map. No transport publishes or reconstructs notices. Uncertainty
+during removal or publication dispatches directly to `context.fatal` before
+any further settlement, even after earlier successes.
+
 `src/server/routes/operator-work-gc-handlers.ts` connects the admitted request
 to the application and handles disconnect. `src/application/work-gc-progress.ts`
 maintains observation independently of stream delivery. See the
@@ -1876,6 +1892,42 @@ This guidance adds no detector or scheduling guarantee. Analyst uses the same
 notification contract under its own audited runtime-cancellation admission,
 never an agent-name-inferred fallback.
 
+## Project notice ownership
+
+`GlobalStrip.vue` opens `ProjectNoticeDialog.vue`. Its runtime store action
+uses the typed operator request, independently of chat or card selection.
+`src/server/routes/operator-runtime-card-handlers.ts` delegates to
+`RuntimeApplication.publishProjectNotice`. `SupervisorRuntimeApi.assertProjectNoticeAdmission`
+checks open application admission and absence of the private GC hold just
+before synchronous publication. Inventory alone does not close ingress.
+
+`src/persistence/project-notices.ts` owns both lazy files. `layout.ts`
+locates the feed at `.saivage/agents/project-notices.jsonl` and each
+`notice-cursor.json` under its exact conversation session root. Selection and feed publication read
+the whole feed, with cost growing with history. Only established absence
+permits fresh publication; otherwise the append requires the existing file.
+GC rejects torn input without truncation. Session selection validates any
+cursor against the freshly flattened applicable row, not a remembered
+high-water mark. No startup inventory, fan-out traversal or access through
+Files or ordinary agent file reads is needed or provided.
+
+`ConversationLLMActor.#runProvider` selects after deferred ownership checks
+on each logical primary. A new batch updates `PreparedInvocationContext`
+and recomposes `providerConversationProjection` even for globals without
+a record supplier. The actor shares the conversation read and any reread
+after record observations, preserving `recordProjections`. The resulting
+`operation.input` reaches compaction and exact admission before dispatch.
+The request carries the frozen block; only the current invocation holds
+the newly selected final position.
+
+Only for a newly selected batch, after `#persistProviderCompletion` returns
+a valid message or tool turn, the uncancelled owner replaces its own cursor
+before handing off that result.
+A known prepublication error warns locally and preserves the handoff, including
+declared tools. Uncertainty goes to `#deliverPublicationFatal` before warning,
+handoff or cleanup. See [project notices](../spec/system-specification.md#project-notices)
+for audiences, progress and repeat presentation.
+
 ## Canonical graph and direct persistence
 
 Identity derives parent/depth, never membership. CardService exact target traversal
@@ -2043,7 +2095,8 @@ it is neither transaction nor guaranteed recovery. Each card/record publication
 creates a fresh head UUID including queues/drafts/discard/restoration.
 
 Growing JSONL append is one newline physical strict versioned envelope with nonempty
-ordered rows. Plain append-open missing alone permits owner's first publication.
+ordered rows. Owners using plain append-open can first-publish on missing;
+the project notice owner establishes absence on its feed read instead.
 For clean app and provider appends, `admitGrowingFileTail` reads backwards in
 64 KiB chunks to the preceding LF or byte zero, then decodes and validates the
 assembled final envelope. Read cost depends on that envelope plus at most one
@@ -2342,7 +2395,7 @@ fitting prefix instead of splitting the duplicate. A first occurrence may
 split; its ranges do not suppress a later complete occurrence. Labels and
 any added interpretation count in the actual serializer probe.
 
-Primary composition orders stable and
+Primary composition orders stable blocks, the optional project notice block,
 fresh record blocks, any current accepted-record supplements,
 one provenance boundary when non-dynamic context exists,
 accumulated history, newest recovery/refusal facts, retained instructions and uncovered
@@ -2917,8 +2970,14 @@ route hook evaluates the shared policy once with the routed query; ordinary
 denial returns the declared 401 before `preParsing` or body decoding. CORS
 preflights, public and static routes, unmatched paths, observation WS, and the
 separate Analyst MCP listener are outside this admission hook.
-Fastify owns decoding errors after admission and before handler entry; they are
-not operation results. On decoded inputs, `ContractRuntime` validates and
+Fastify owns decoding errors after admission and before handler entry. Only
+for a JSON parse `SyntaxError` matching the method and routed path of
+`notices.broadcast`, `src/server/composition/fastify-app.ts` discards the
+native error and passes `InvalidNoticeJson` to the error handler. After the
+fatal uncertainty check it sends the schema-checked fixed 400 directly,
+without default error logging or operation entry. Other decoding errors are
+not operation results. Decoded notice rejection uses fixed issues rather
+than validator text or submitted keys. On decoded inputs, `ContractRuntime` validates and
 transforms params/query/body, returns the declared 400 with issues for ordinary
 schema rejection, and projects allowlisted failure identity only after complete
 schema admission, before invoking the narrow handler. Handler has headers/finish
@@ -3284,27 +3343,28 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 | `POST /api/mcp/servers/:name/restart` | Nonatomic stop then fresh start. | `src/contracts/operator-api-mcp.ts:89` |
 | `POST /api/mcp/servers/:name/scope` | Dynamic policy-only publication; connection preserved. | `src/contracts/operator-api-mcp.ts:80` |
 | `GET /api/processes` | Process observations. | `src/contracts/operator-api-processes.ts:221` |
-| `GET /health` | Public liveness. | `src/contracts/operator-api-runtime-cards.ts:559` |
-| `GET /health/ready` | Public readiness. | `src/contracts/operator-api-runtime-cards.ts:567` |
-| `GET /api/state` | Runtime/project without inventory. | `src/contracts/operator-api-runtime-cards.ts:575` |
-| `GET /api/runtime/content-policy` | Read-derived refusal count/latest locator. | `src/contracts/operator-api-runtime-cards.ts:587` |
-| `GET /api/cards/:id/children` | Immediate active hierarchy slice. | `src/contracts/operator-api-runtime-cards.ts:599` |
-| `GET /api/cards/:id` | Selected current detail. | `src/contracts/operator-api-runtime-cards.ts:615` |
-| `GET /api/cards/:id/records` | Compiled record descriptors. | `src/contracts/operator-api-runtime-cards.ts:631` |
-| `GET /api/cards/:id/records/:name` | Exact current effective record. | `src/contracts/operator-api-runtime-cards.ts:647` |
-| `GET /api/cards/:id/records/:name/history` | Accepted-record catalog. | `src/contracts/operator-api-runtime-cards.ts:667` |
-| `GET /api/cards/:id/records/:name/versions/:version` | Exact accepted document. | `src/contracts/operator-api-runtime-cards.ts:683` |
-| `GET /api/cards/:id/records/:name/diff` | Projected record comparison. | `src/contracts/operator-api-runtime-cards.ts:703` |
-| `GET /api/cards/:id/history` | Sparse ordinary history catalog. | `src/contracts/operator-api-runtime-cards.ts:725` |
-| `GET /api/cards/:id/history/:version` | Exact ordinary/tombstone artifact. | `src/contracts/operator-api-runtime-cards.ts:741` |
-| `GET /api/cards/:id/diff` | Projected card comparison. | `src/contracts/operator-api-runtime-cards.ts:757` |
-| `GET /api/runtime/status` | Supervisor runtime observation. | `src/contracts/operator-api-runtime-cards.ts:774` |
-| `POST /api/runtime/pause` | Bodyless cooperative Pause. | `src/contracts/operator-api-runtime-cards.ts:786` |
+| `POST /api/notices` | Publish an operator broadcast for later session presentation. | `src/contracts/operator-api-runtime-cards.ts:570` |
+| `GET /health` | Public liveness. | `src/contracts/operator-api-runtime-cards.ts:586` |
+| `GET /health/ready` | Public readiness. | `src/contracts/operator-api-runtime-cards.ts:594` |
+| `GET /api/state` | Runtime/project without inventory. | `src/contracts/operator-api-runtime-cards.ts:602` |
+| `GET /api/runtime/content-policy` | Read-derived refusal count/latest locator. | `src/contracts/operator-api-runtime-cards.ts:614` |
+| `GET /api/cards/:id/children` | Immediate active hierarchy slice. | `src/contracts/operator-api-runtime-cards.ts:626` |
+| `GET /api/cards/:id` | Selected current detail. | `src/contracts/operator-api-runtime-cards.ts:642` |
+| `GET /api/cards/:id/records` | Compiled record descriptors. | `src/contracts/operator-api-runtime-cards.ts:658` |
+| `GET /api/cards/:id/records/:name` | Exact current effective record. | `src/contracts/operator-api-runtime-cards.ts:674` |
+| `GET /api/cards/:id/records/:name/history` | Accepted-record catalog. | `src/contracts/operator-api-runtime-cards.ts:694` |
+| `GET /api/cards/:id/records/:name/versions/:version` | Exact accepted document. | `src/contracts/operator-api-runtime-cards.ts:710` |
+| `GET /api/cards/:id/records/:name/diff` | Projected record comparison. | `src/contracts/operator-api-runtime-cards.ts:730` |
+| `GET /api/cards/:id/history` | Sparse ordinary history catalog. | `src/contracts/operator-api-runtime-cards.ts:752` |
+| `GET /api/cards/:id/history/:version` | Exact ordinary/tombstone artifact. | `src/contracts/operator-api-runtime-cards.ts:768` |
+| `GET /api/cards/:id/diff` | Projected card comparison. | `src/contracts/operator-api-runtime-cards.ts:784` |
+| `GET /api/runtime/status` | Supervisor runtime observation. | `src/contracts/operator-api-runtime-cards.ts:801` |
+| `POST /api/runtime/pause` | Bodyless cooperative Pause. | `src/contracts/operator-api-runtime-cards.ts:813` |
 | `GET /api/runtime/gc-work/status` | Bearer-required RAM observation of the current online collection, not its result. | `src/contracts/operator-api-work-gc.ts:29` |
 | `POST /api/runtime/gc-work` | Explicit live-server work preview or deletion with transient NDJSON progress/result; collection requires paused/stopped execution. | `src/contracts/operator-api-work-gc.ts:43` |
-| `POST /api/runtime/resume` | Bodyless same-Run Resume. | `src/contracts/operator-api-runtime-cards.ts:799` |
-| `POST /api/runtime/stop-project` | Bodyless project containment. | `src/contracts/operator-api-runtime-cards.ts:813` |
-| `POST /api/runtime/restart-server` | Exact-confirmation authenticated restart. | `src/contracts/operator-api-runtime-cards.ts:826` |
+| `POST /api/runtime/resume` | Bodyless same-Run Resume. | `src/contracts/operator-api-runtime-cards.ts:826` |
+| `POST /api/runtime/stop-project` | Bodyless project containment. | `src/contracts/operator-api-runtime-cards.ts:840` |
+| `POST /api/runtime/restart-server` | Exact-confirmation authenticated restart. | `src/contracts/operator-api-runtime-cards.ts:853` |
 <!-- saivage:operator-routes:end -->
 
 ### Internal debug routes

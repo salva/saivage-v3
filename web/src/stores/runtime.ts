@@ -16,6 +16,7 @@ import type {
 import {
   getRuntimeState,
   getRuntimeStatus,
+  publishProjectNotice as publishNoticeRequest,
   restartServer as restartServerRequest,
   OperatorApiError,
 } from '../api/client';
@@ -113,6 +114,10 @@ export const useRuntimeStore = defineStore('runtime', () => {
   }
   const refetch = fetchState;
 
+  function publishProjectNotice(body: string) {
+    return publishNoticeRequest(body);
+  }
+
   async function restartServer(): Promise<void> { if (!restartServerAvailable.value) throw new Error('restart unavailable: operator authentication disabled'); await restartServerRequest(); }
 
   function cardWorkflowPosition(cardId: string): RuntimeStatusResponse['actorRuntime']['cards'][number]['processState'] {
@@ -143,6 +148,7 @@ export const useRuntimeStore = defineStore('runtime', () => {
     cardWorkflowPosition,
     fetchState,
     refetch,
+    publishProjectNotice,
     restartServer,
   };
 });

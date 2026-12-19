@@ -40,7 +40,7 @@ import { createPromptTemplateRegistry } from '../utils/prompt-api.js';
 import type { RestartCapability } from '../contracts/index.js';
 import type { ResolvedConfigAuthority } from '../config/index.js';
 import type { FreshnessEffects } from '../contracts/index.js';
-import type { ConversationFileContext } from '../persistence/index.js';
+import { publishProjectBroadcast, type ConversationFileContext } from '../persistence/index.js';
 import { materializeConversationImage } from '../persistence/session-api.js';
 import { providerConversationRequiresImages } from '../contracts/index.js';
 import { compact, shouldCompact, type AutonomousCompactionPolicy } from '../runtime/runtime-api.js';
@@ -77,6 +77,7 @@ import { submitNotificationTool, type QueueNotificationToolInput } from '../tool
 import type { DirectObjectAuthority } from '../tools/tool-api.js';
 
 export interface RuntimeApplication {
+  publishProjectNotice(body: string): ReturnType<typeof publishProjectBroadcast>;
   collectWorkGarbage(
     request: WorkGcRequest,
     signal: AbortSignal,
@@ -530,6 +531,10 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
         onFatal,
         run: this.runWorkGc.bind(this),
       });
+    },
+    publishProjectNotice(body) {
+      runtimeSupervisor.assertProjectNoticeAdmission();
+      return publishProjectBroadcast(projectRoot, body);
     },
     getWorkGcStatus: () => ({ active: workGc?.read?.() ?? null }),
     assertWorkGcIngressAllowed: () => runtimeSupervisor.assertWorkGcIngressAllowed(),

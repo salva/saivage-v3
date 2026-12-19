@@ -6,6 +6,7 @@ import { createProviderExchangeRecorder as realRecorder } from '../../../src/age
 import type { ProviderWait } from '../../../src/contracts/index.js';
 import { NO_FRESHNESS_EFFECTS, PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
 import type { OutboundHttpEmitter } from '../../../src/contracts/outbound-http.js';
+import { publishProjectBroadcast, selectProjectNotices } from '../../../src/persistence/project-notices.js';
 
 const roots: string[] = [];
 let holdRecorder: (() => Promise<void>) | undefined;
@@ -97,6 +98,7 @@ describe('real InvocationService actor settlement ownership', () => {
 
   it.each(['graceful', 'revoked'] as const)('settles %s cancellation across recorder entry without dispatch', async mode => {
     const f = fixture();
+    publishProjectBroadcast(f.root, 'Pending after cancellation');
     const terminal = jest.fn();
     let entered!: () => void;
     let release!: () => void;
@@ -132,6 +134,7 @@ describe('real InvocationService actor settlement ownership', () => {
     await expect(f.actor.join()).resolves.toEqual({ status: 'joined' });
     expect(f.fetch).not.toHaveBeenCalled();
     expect(f.exchangeChanged).toHaveBeenCalledTimes(mode === 'graceful' ? 1 : 0);
+    expect(selectProjectNotices(f.root, f.input.sessionId)?.data).toContain('Pending after cancellation');
     expect(terminal).not.toHaveBeenCalled();
   });
 

@@ -63,6 +63,7 @@ export function buildPreparedInvocationContext(
     prefix: buildStaticInvocationPrefix(input.instructionText, input.terminalToolNames),
     compiledTools: Object.freeze([...input.compiledTools]),
     stableBlocks: Object.freeze([...input.stableBlocks]),
+    noticeBlock: null,
     recordBlocks: Object.freeze([...(input.recordBlocks ?? [])]),
     recordProjections: Object.freeze([...(input.recordProjections ?? [])]),
     preparedCompaction: input.preparedCompaction,
@@ -73,7 +74,11 @@ export function buildPreparedInvocationContext(
 export function composedPreparedBlocks(
   context: PreparedInvocationContext,
 ): readonly ContextBlock[] {
-  return [...context.stableBlocks, ...context.recordBlocks];
+  return [
+    ...context.stableBlocks,
+    ...(context.noticeBlock ? [context.noticeBlock] : []),
+    ...context.recordBlocks,
+  ];
 }
 
 export function withPreparedRecords(

@@ -431,6 +431,14 @@ model action. Queue bodies/counts/membership/history are not ordinary query reso
 Generic revision/time/diff hints are not a supported queue API. On a failed enqueue
 request use existing call/result/audit/runtime evidence, never blind resend.
 
+**Was a project notice seen?** The [publication receipt](./runtime-control.md#publish-a-project-notice)
+identifies an announcement and time, not recipients. No Control history
+event or conversation row records its presentation. The private session
+cursor is progress, not an acknowledgment; presentation can repeat or
+never happen. Files is not a feed or cursor inspector. A GC result's
+`deletion_notices` describes publication for confirmed losses, not a path
+inventory, proof of present absence or evidence that an agent acted.
+
 **Which external client called?** External settled receipts identify the
 configured principal, not the person or application. They contain invocation ID, principal, project digest,
 selected tool (unsupported fixed marker), timestamp, execution class and outcome.

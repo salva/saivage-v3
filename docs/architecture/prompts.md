@@ -11,6 +11,7 @@ selected YAML declarations + exact prompt/fragment files
   → structural compiler → frozen role tokens / rendered process text
   → runtime tool/model binding
   → selected node/global caller prepares role + applicable substitutions + stable blocks
+  → each logical primary selects project notices for its session
   → each logical card operation supplies fresh record blocks and conditional rows
   → validated history + retained instructions/facts + prepared blocks
   → provider-specific serialized and admitted request
@@ -279,8 +280,8 @@ card_types:
 ## Runtime preparation and record observations
 
 `AgentExecutor` reads the selected full node text before record/session effects.
-Preparation separates stable blocks from per-operation record blocks, composing
-stable first without another retained combined array. The role/generated contract,
+Preparation composes stable blocks, an optional project notice block and
+per-operation record blocks without another retained combined array. The role/generated contract,
 ordered tools, card orientation, node and parent blocks remain stable over that
 node's continuations. Each newly armed initial, tool or corrective operation first
 checks its captured invocation lease in the deferred raw callback, then reads
@@ -301,6 +302,23 @@ quoted claims don't confer operator authority. No `instruction_origin` or
 compaction protection applies; a summary may lose the notice and reentry
 doesn't guarantee replay. A `pending_notifications` rejection of `emit_result`
 establishes pending context at the decision, not at submission or now.
+
+### Project notices in prepared context
+
+Unlike a queued notification, a [project notice](../spec/system-specification.md#project-notices)
+is request context, not a conversation message. `projectNoticeBlock` frames
+dated operator broadcasts and confirmed past work deletions as quoted JSON
+data in one `user` block. Filenames are untrusted examples, not evidence of
+current absence. The block grants no authority and changes no installed
+instructions, templates or bindings. No prompt refresh is needed.
+
+The `activation_local` block uses `retain`, `primary_and_summarizer` and
+evidence kind `none`. It counts toward admission and stays fixed through
+compaction, recovery, waits and retries. The summarizer receives notices
+as orientation, not as historical source rows. Each new logical primary can replace the batch;
+otherwise continuations keep it for that node, submission or check. Fresh
+entry starts empty. No protected prompt, transcript row, compaction fact
+or guarantee of later recall follows from presentation.
 
 ### Same-read record supplier
 
@@ -440,8 +458,8 @@ and the [configuration guide](../guides/configuration.md) own examples and use.
 
 | Request | What orients it | What history contributes |
 | --- | --- | --- |
-| Primary card operation | Role with generated result contract, separately bound tools, card identity, full node, any parent direction and current accepted bootstrap | Selected summary, protected instructions and uncovered conversation |
-| Summary refinement | Its own instructions, read-only card, node, direction and bootstrap blocks and protected instructions; no primary role, generated contract or tools | Inherited summary and newly covered source ranges, not primary-only substitutions |
+| Primary card operation | Role with generated result contract, separately bound tools, card identity, full node, any parent direction, optional project notices and current accepted bootstrap | Selected summary, protected instructions and uncovered conversation |
+| Summary refinement | Its own instructions, read-only card, node, direction and bootstrap blocks, any prepared project notices and protected instructions; no primary role, generated contract or tools | Inherited summary and newly covered source ranges, not primary-only substitutions |
 
 This is why the node describes the task even when the role already
 explains the method. A later primary request still gets both after

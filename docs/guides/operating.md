@@ -263,6 +263,15 @@ rule out effects; [diagnose the symptom](../runbook/diagnosis.md).
 
 ## Supply context and steer while running
 
+**News for everyone?** For example, the attendance test environment may
+be unavailable during a scheduled window. Use **Project notice…** in the
+global strip, include dates and a time zone, then **Publish to all agents**.
+Use nonblank, nonsecret text up to 1,024 UTF-16 units. This uses operator
+access even with external-only Analyst. Later model calls can see the news,
+including on cards created after publication. It won't wake a card, change
+the brief or reload instructions. A receipt confirms publication only.
+If unconfirmed, don't resend: [a duplicate is possible](../runbook/runtime-control.md#publish-a-project-notice).
+
 **Missing repeat test?** The brief already requires it. A normal reminder
 can queue for an eligible recipient while the team works, without Pause.
 Check the recipient first. Here's an example for `card-a`:
@@ -321,7 +330,7 @@ only that settled-paused Run. To end execution, use [project Stop](../runbook/ru
 closing the server and its listeners is a separate task. Even after Stop a
 card may say `running`. A new Run starts from stopped, not from readiness.
 
-The strip's only direct runtime change is confirmed **Restart server** when
+The strip's only direct lifecycle change is confirmed **Restart server** when
 available. Scheduling doesn't prove a new boot. For CLI delegation and
 refusals see [control choices](../runbook/runtime-control.md#choose-the-control).
 

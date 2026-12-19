@@ -39,6 +39,7 @@ import { deterministicSummarySerialization } from '../../helpers/summary-seriali
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY } from '../../helpers/row-policy-fixtures.js';
 import { capacityAdmission } from '../../helpers/analyst-capacity-fixtures.js';
 import { InvocationLifecycle } from '../../../src/runtime/actors/invocation-lifecycle.js';
+import { publishProjectBroadcast, selectProjectNotices } from '../../../src/persistence/project-notices.js';
 
 const CANDIDATE = { provider: 'test', account: null, model: 'test-model' } as const;
 const roots: string[] = [];
@@ -177,6 +178,7 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     roots.push(root);
     initProjectTree(root);
     seedMarkerLedRounds(root);
+    publishProjectBroadcast(root, 'COMPACTION ORIENTATION');
     const cardBlock = Object.freeze({ id: 'card-activation:project', role: 'system' as const, content: '{"card":"frozen"}', storage: 'activation_local' as const, replacement: { kind: 'retain' as const }, audience: 'primary_and_summarizer' as const, evidence: { kind: 'none' as const } });
     const nodeBlock = Object.freeze({ id: 'node-activation:project:work', role: 'system' as const, content: "Current workflow node 'work':\n\nFROZEN-COMPILED-NODE", storage: 'activation_local' as const, replacement: { kind: 'retain' as const }, audience: 'primary_and_summarizer' as const, evidence: { kind: 'none' as const } });
     const base = realCompactionInvocation(root, [cardBlock, nodeBlock]);
@@ -241,7 +243,14 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     const p1 = admissionInputs[1]!;
     expect(p1).not.toBe(input);
     expect(p1.providerConversation).not.toEqual(input.providerConversation);
-    expect(p1).toEqual({ ...input, providerConversation: p1.providerConversation });
+    const p0 = admissionInputs[0]!;
+    expect(p1).toEqual({ ...p0, providerConversation: p1.providerConversation });
+    expect(p1.preparedContext.noticeBlock).toBe(p0.preparedContext.noticeBlock);
+    expect(p1.providerConversation.messages.slice(0, 4).map(row => row.content)).toEqual([
+      cardBlock.content, nodeBlock.content, p0.preparedContext.noticeBlock!.content, recordBlock.content,
+    ]);
+    expect(sentBodies[0]).toContain('COMPACTION ORIENTATION');
+    expect(selectProjectNotices(root, input.sessionId)?.data).toContain('COMPACTION ORIENTATION');
     expect(p1.preparedContext.stableBlocks).toEqual([cardBlock, nodeBlock]);
     expect(p1.preparedContext.stableBlocks[0]).toBe(cardBlock);
     expect(p1.preparedContext.stableBlocks[1]).toBe(nodeBlock);
@@ -249,10 +258,12 @@ describe('ConversationLLMActor local exact-admission transition', () => {
     expect(p1.preparedContext.recordBlocks).toBe(input.preparedContext.recordBlocks);
     expect(sentBodies[0]).toContain(recordBlock.content);
     expect(summaryCompletion).toHaveBeenCalled();
-    for (const [summaryInput] of summaryCompletion.mock.calls)
+    for (const [summaryInput] of summaryCompletion.mock.calls) {
+      expect(summaryInput.providerConversation.messages.some(row => row.content.includes('COMPACTION ORIENTATION'))).toBe(true);
       expect(summaryInput.providerConversation.messages.some(row => row.content.includes(recordBlock.content))).toBe(true);
+    }
     expect(strategies).toEqual(['local_exact_admission', 'authoritative_context_recovery']);
-    expect(compactionInputs[0]).toBe(input);
+    expect(compactionInputs[0]).toBe(p0);
     expect(compactionInputs[1]).toBe(p1);
     expect(compactionInputs[1]!.providerConversation).toBe(p1.providerConversation);
     expect(readCurrentConversationSegment(root, input.sessionId)!.entry.version).toBe(2);
@@ -702,6 +713,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
 
   it.each(['tool', 'correction'] as const)('replaces A with current accepted B only at a fresh %s input', async (continuation) => {
     const f = actorFixture(withTool(invocation()));
+    publishProjectBroadcast(f.root, 'FIRST NOTICE');
     const store = new CardService(f.root);
     store.acceptRecord('project', 'brief.md', 'A ACCEPTED BODY', { kind: 'agent', agent: 'analyst' });
     const supplier = jest.fn(bootstrapContextSupplier(store, store.read('project')!, { nodeId: 'work', recordPrompts: [] }));
@@ -714,6 +726,11 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     try {
       const delivered = await f.actor.turn(f.input, undefined, terminal, supplier);
       const first = f.prepare.mock.calls[0]![0];
+      expect(first.providerConversation.messages[0]).toMatchObject({
+        role: 'user', block_identity: 'project-notices', content: expect.stringContaining('FIRST NOTICE'),
+      });
+      expect(selectProjectNotices(f.root, f.input.sessionId)).toBeNull();
+      if (continuation === 'tool') publishProjectBroadcast(f.root, 'PARKED NOTICE');
       expect(first.preparedContext.recordBlocks[0]!.content).toContain('A ACCEPTED BODY');
       expect(supplier).toHaveBeenCalledTimes(1);
       expect(read).toHaveBeenCalledTimes(1);
@@ -727,6 +744,13 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       else
         await f.actor.continueAfterPlainText([{ role: 'user', content: 'Correct the result.' }], undefined, terminal);
       const second = f.prepare.mock.calls[1]![0];
+      if (continuation === 'tool') {
+        expect(second.providerConversation.messages[0]!.content).toContain('PARKED NOTICE');
+        expect(second.providerConversation.messages[0]!.content).not.toContain('FIRST NOTICE');
+      } else {
+        expect(second.preparedContext.noticeBlock).toBe(first.preparedContext.noticeBlock);
+        expect(second.providerConversation.messages[0]).toEqual(first.providerConversation.messages[0]);
+      }
       expect(second.inputId).not.toBe(first.inputId);
       expect(second.preparedContext.prefix).toBe(first.preparedContext.prefix);
       expect(second.preparedContext.stableBlocks).toBe(first.preparedContext.stableBlocks);
@@ -754,6 +778,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
 
   it.each(['preventive', 'local_exact_admission', 'authoritative_context_recovery'] as const)('keeps A through %s when the record mutates during the same operation', async (strategy) => {
     const f = actorFixture();
+    publishProjectBroadcast(f.root, 'BEFORE COMPACTION');
     const store = new CardService(f.root);
     store.acceptRecord('project', 'brief.md', 'RETAINED A', { kind: 'agent', agent: 'analyst' });
     const supplier = jest.fn(bootstrapContextSupplier(store, store.read('project')!, { nodeId: 'work', recordPrompts: [] }));
@@ -764,6 +789,7 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
       f.execute.mockResolvedValue({ result: { kind: 'message', content: 'ordinary result' }, chatFinishControl: 'absent', provider_exchanges: [] });
     f.resume.mockResolvedValue({ result: { kind: 'message', content: 'recovered result' }, chatFinishControl: 'absent', provider_exchanges: [attempt(f.input.inputId, 'ok', 1)] });
     f.compact.mockImplementation(async ({ input }) => {
+      publishProjectBroadcast(f.root, 'DURING COMPACTION');
       store.acceptRecord('project', 'brief.md', 'LATER B', { kind: 'agent', agent: 'analyst' });
       // Real canonical composition with the operation's exact captured blocks.
       return { kind: 'compacted', summaryRefusal: null, providerConversation: providerConversationProjection(
@@ -772,10 +798,14 @@ describe('fresh logical bootstrap preparation and retained operation snapshots',
     try {
       await expect(f.actor.turn(f.input, undefined, jest.fn(), supplier)).resolves.toMatchObject({ type: 'result' });
       const captured = f.compact.mock.calls[0]![0].input;
+      expect(captured.preparedContext.noticeBlock!.content).toContain('BEFORE COMPACTION');
+      expect(selectProjectNotices(f.root, f.input.sessionId)?.data).toContain('DURING COMPACTION');
       expect(captured.preparedContext.recordBlocks[0]!.content).toContain('RETAINED A');
       expect(captured.preparedContext.recordBlocks[0]!.content).not.toContain('LATER B');
       const projections = [...f.prepare.mock.calls.map(([input]) => input), ...f.prepareRecovery.mock.calls.map(([args]) => args.input)];
       for (const prepared of projections) {
+        expect(prepared.preparedContext.noticeBlock).toBe(captured.preparedContext.noticeBlock);
+        expect(prepared.providerConversation.messages[0]!.content).toBe(captured.preparedContext.noticeBlock!.content);
         expect(prepared.preparedContext.recordBlocks).toBe(captured.preparedContext.recordBlocks);
         expect(prepared.preparedContext.recordProjections).toBe(captured.preparedContext.recordProjections);
         expect(prepared.inputId).toBe(captured.inputId);

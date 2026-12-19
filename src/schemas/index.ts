@@ -1,3 +1,4 @@
+export { projectNoticeBodySchema } from './project-notice.js';
 export { stringMap } from './string-map.js';
 export {
   integerSchema,

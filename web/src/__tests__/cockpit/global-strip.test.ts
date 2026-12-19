@@ -167,19 +167,21 @@ describe('global strip runtime controls', () => {
     expect(wrapper.get('[data-testid="strip-updates"] summary').text()).toBe('Updates');
     expectNoProjectCommandButtons();
     expect(wrapper.find('[data-testid="strip-restart"]').exists()).toBe(false);
-    expect(wrapper.findAll('.strip-controls button')).toHaveLength(0);
+    expect(wrapper.findAll('.strip-controls button').map(button => button.text())).toEqual(['Project notice…']);
     wrapper.unmount();
   });
 
   it.each([
     ['running', runtimeStatusSnapshot({ restart_server_available: true })],
     ['stopped', noCurrentRuntimeStatus({ restart_server_available: true })],
-  ])('offers only confirmed server restart when %s with capability', async (_name, status) => {
+  ])('offers project notice and confirmed server restart when %s with capability', async (_name, status) => {
     api.getRuntimeStatus.mockResolvedValue(status);
     const wrapper = await renderStrip();
 
     expectNoProjectCommandButtons();
-    expect(wrapper.findAll('.strip-controls button')).toHaveLength(1);
+    expect(wrapper.findAll('.strip-controls button').map(button => button.text())).toEqual([
+      'Project notice…', 'Restart server…',
+    ]);
     await wrapper.get('[data-testid="strip-restart"]').trigger('click');
     await flushPromises();
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Restart server');

@@ -4,6 +4,7 @@ import type { Mock } from 'jest-mock';
 
 import type { RuntimeApplication } from '../../src/application/runtime-composition.js';
 import { operatorApiContracts } from '../../src/contracts/operator-api.js';
+import { WorkGcBusyError } from '../../src/contracts/index.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
 import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
@@ -22,6 +23,7 @@ const oversightStatus=()=>({agent_name:'oversight',session_id:'agent:oversight:g
 describe('runtime-control route request contracts', () => {
   let fastify: FastifyInstance;
   const pause = jest.fn();
+  const publishProjectNotice = jest.fn<RuntimeApplication['publishProjectNotice']>();
   const resume = jest.fn();
   const stopProject = jest.fn(async () => ({ status: 'stopped' as const, contained: true }));
   const schedule = jest.fn();
@@ -50,6 +52,7 @@ describe('runtime-control route request contracts', () => {
       done();
     });
     const runtimeApplication = {
+      publishProjectNotice,
       cardStore,getOversightStatus:oversightStatus,
       runtimeApi: {
         pause,
@@ -75,6 +78,26 @@ describe('runtime-control route request contracts', () => {
   afterEach(async () => {
     await fastify.close();
     rmSync(projectRoot, { recursive: true, force: true });
+  });
+
+  it('maps notice hold and application failures without reflecting text or invoking controls', async () => {
+    publishProjectNotice.mockImplementationOnce(() => { throw new WorkGcBusyError(); })
+      .mockImplementationOnce(body => { throw new Error(body); });
+    const send = () => fastify.inject({
+      method: 'POST', url: '/api/notices', headers: { authorization: 'Bearer route-token' },
+      payload: { body: 'private-test-message' },
+    });
+    const busy = await send();
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json()).toEqual({ error: 'WorkGcBusy', message: 'Work garbage collection is busy.' });
+    const failure = await send();
+    expect(failure.statusCode).toBe(500);
+    expect(failure.json()).toEqual({ error: 'InternalServerError', message: 'Internal server error' });
+    expect(serverAvailabilityProvider).not.toHaveBeenCalled();
+    expect(pause).not.toHaveBeenCalled();
+    expect(resume).not.toHaveBeenCalled();
+    expect(stopProject).not.toHaveBeenCalled();
+    expect(new EventQueryService(projectRoot).queryEvents().total).toBe(0);
   });
 
   const getCardResource = (path: string) => fastify.inject({

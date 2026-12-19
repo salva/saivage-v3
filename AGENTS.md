@@ -209,7 +209,8 @@ segment's owning effective summary, retained protected instruction contents and
 semantic source-row payloads; unfinished execution selections; and existing
 process-owner and operational protections. Historical content, internal observations
 and producer provenance alone do not retain attachments or authorize producer-history
-joins. Advisory references, whether explicit, structured or inferred, protect
+joins. The project notice feed, selected notice blocks and session cursors are
+not retention roots. Advisory references, whether explicit, structured or inferred, protect
 only concrete files or subtrees under `.saivage/work/cards/<valid-card-id>/`,
 regardless of age. A specific card's root and its reserved `tmp`/`processes`
 roots may scope matching but do not mark their subtrees. Purpose directories
@@ -372,8 +373,9 @@ glob contributes no marks. Independent protections still apply. A separately
 authorized delete can irreversibly remove needed eligible card work introduced
 with preserved old mtime or referenced only by history, excluded shell syntax or
 discarded suggestions such as bare filenames, naked wildcards and unbounded
-suggestions. Code rollback cannot restore deleted bytes. Canonical
-histories remain unchanged. Even complete displays may lose original bytes to
+suggestions. Code rollback cannot restore deleted bytes. GC leaves canonical
+histories unchanged except for the project notice publication below.
+Even complete displays may lose original bytes to
 normalization, packing or redaction. A broad or missed match can also expose
 needed work; infer no lossless, error-probability or age-based guarantee. This
 exception does not weaken ordinary consumer validation, writer exclusion or
@@ -384,8 +386,17 @@ irreversible and has no lossless guarantee. GC has no elapsed deadline or durati
 guarantee; cooperative cancellation settles the collector before hold/lock release.
 Only an originally running hold may restore its same Run; paused/stopped stay so.
 No startup/automatic cleanup, saved selection, additional lifecycle lock, registry,
-retry, rollback, canonical repair or orphan adoption is authorized. Publication
-uncertainty remains fatal before any cleanup, reporting or hold release.
+retry, rollback, canonical repair or orphan adoption is authorized.
+
+Stop deleting on cancellation or the first failure. On completion or ordinary
+interruption, while still under the hold or offline lock, publish one project
+notice envelope only if there are confirmed deletions. Summarize only that
+confirmed prefix, once per physical owner card, counting a file only after
+unlink, parent directory fsync and close all succeed. GC reads the feed only
+for this publication, strictly and without truncation. Report a known publication
+failure as interrupted, preserving confirmed effects and the first ordinary
+failure. Any deletion or publication uncertainty is fatal immediately, before
+any further operation, including prefix publication, reporting, cleanup or release.
 
 Separately, this GC alone may list names one level deep in record roots of freshly
 canonically reached active cards. Filter before metadata/content access: only exact
@@ -406,6 +417,7 @@ metadata only, without outside-work enumeration or content search.
 - This policy governs Saivage-owned durable application and runtime persistence. It does not constrain target projects, MCP integrations, external tools, or use of SQL as a language when SQL is not being used as a Saivage persistence backend.
 - Every database persistence backend is forbidden for Saivage-owned durable state, including SQL, embedded, document, key-value, graph, and other database forms. Saivage durable state selected for persistence must be stored as ordinary files.
 - Saivage persistence is direct stateless synchronous file I/O performed by the domain or actor owner. Reader-local indexes may validate and project one direct read, then are discarded; they never authorize a later write. Explicit work GC alone may retain its call-local inventory/marks as specified above, with fresh at-use deletion checks. Do not introduce persistence lifecycles, health latches, generic stores or repositories, queues, registries, subordinate locks, generations, currentness protocols, or other storage coordination machinery.
+- Keep project notice progress in one lazy `notice-cursor.json` per exact conversation session. At logical primary selection, verify any cursor's session, sequence and notice ID against the exact applicable row in the freshly read `.saivage/agents/project-notices.jsonl`. Only the owning session may replace its cursor, after persisting a valid primary message or tool turn and before handoff, with the last position newly selected for that invocation. A known prepublication failure leaves the completed handoff intact and can cause repeat presentation; publication uncertainty remains fatal. This is presentation progress, not an acknowledgment, conversation selector, write authority or registry.
 - A growing Saivage-owned JSONL file is append-only. Each logical append is exactly one newline-terminated physical line containing one strict, versioned, type-discriminated envelope with a non-empty `rows` array in semantic order. An owning reader may truncate only an identifiable unterminated final suffix of the exact canonical JSONL file. Ordinary owning consumption rejects every complete malformed envelope, unsupported version or type, invalid row, and other complete malformed exact canonical data; it is never normalized, prefix-salvaged or rewritten. Explicit work GC alone uses the bounded projection above and refuses invalid required framing without truncation; it does not certify ignored fields. Only the explicit repair ladder may move an exact corrupt selected body or wholesale eligible card-owned root into attic; complete corruption never qualifies as a torn tail.
 - Replacement and first publication use one fresh random UUID same-directory temporary path opened exactly once with `O_CREAT | O_EXCL | O_WRONLY`. Write and `fsync` the temporary file, rename it over the one target, then `fsync` the parent directory. A collision or any other error fails directly. Never retry, choose an alternate name, inspect, scan, clean, reuse, validate, warn about, quarantine, or delete a temporary path; a crash-left temporary remains a harmless noncanonical orphan ignored forever.
 - Every card head, authored-record head and conversation index publication maintains one deterministic canonical sibling previous slot: `card-head.prev.json`, the injective record-head filename with `.prev.json` suffix, or `index.prev.json`. For owner-established current state: exact `unlink(prev)` (only that unlink's `ENOENT` is accepted), `link(current, prev)`, parent-directory fsync, then existing fresh-temp current replacement. Owner-established initial absence clears that exact slot, fsyncs the parent and skips link; never infer initial mode from a failed link. No previous bytes are read during normal publication, startup or runtime; no copy fallback, retry, scan, cleanup, or degradation is allowed. Unlink/link errors propagate directly; slot directory-durability failure and ordinary replacement uncertainty reach the fatal boundary before any follow-up. This is not transactional: interruption may leave no previous selection or prev equal to current, and in-place inode damage affects both links. Only the stopped, lifecycle-excluded, freshly backed-up, explicitly consented exact-target repair CLI may consume that previous slot and fresh-publish selected content; never rename prev over current or regenerate heads by discovering disk history. Queue-only previous selections may still select the same broken artifact.

@@ -41,6 +41,27 @@ function systemUrl(absolutePath: string): string {
 }
 
 describe('workspace VFS and project-file security', () => {
+  it('omits and refuses project notice feed and progress through ordinary and work aliases', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'notice-vfs-'));
+    roots.push(root);
+    mkdirSync(join(root, '.saivage/work'), { recursive: true });
+    for (const [i, path] of [
+      '.saivage/agents/project-notices.jsonl',
+      '.saivage/agents/conversations/analyst/notice-cursor.json',
+      '.saivage/cards/project/conversations/planner/notice-cursor.json',
+    ].entries()) {
+      const target = join(root, path);
+      mkdirSync(join(target, '..'), { recursive: true });
+      writeFileSync(target, 'private');
+      symlinkSync(target, join(root, `alias-${i}`));
+      symlinkSync(target, join(root, '.saivage/work', `alias-${i}`));
+      for (const spelling of [path, `alias-${i}`, `work:///alias-${i}`])
+        await expect(readProject(workspace(root), { path: spelling })).rejects.toThrow();
+    }
+    for (const path of ['project:///', 'work:///'])
+      expect(await listScopedPath({ projectRoot: root, fail }, path)).toEqual({ kind: 'entries', entries: [] });
+  });
+
   it('only exempts the intended work and tmp floors, including when the project root is an alias', () => {
     const root = mkdtempSync(join(tmpdir(), 'workspace-resolution-floors-'));
     roots.push(root);

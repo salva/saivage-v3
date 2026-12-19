@@ -65,11 +65,15 @@ import {
 } from './conversation-session.js';
 import {
   appendConversationBatch,
+  publishProjectNoticeCursor,
   readConversation,
+  selectProjectNotices,
   type ConversationFileContext,
+  type ProjectNoticePosition,
 } from '../../persistence/session-api.js';
 import type { ToolSettlementInput } from '../../tools/tool-api.js';
 import { composedPreparedBlocks, withPreparedRecords } from './context/context-blocks.js';
+import { projectNoticeBlock } from './context/project-notices.js';
 import type { RuntimeGate } from '../runtime-gate.js';
 import { deferred, type Deferred } from './deferred.js';
 import {
@@ -821,20 +825,29 @@ export class ConversationLLMActor {
         `LLMActor '${this.agentId}' admitted an invocation without prepared compaction.`,
       );
     this.#assertPersistenceOwnership(input);
-    if (operation.callbacks.recordContextSupplier) {
-      try {
+    let noticePosition: ProjectNoticePosition | null = null;
+    try {
+      const notices = selectProjectNotices(this.conversations.projectRoot, input.sessionId);
+      if (notices || operation.callbacks.recordContextSupplier) {
+        noticePosition = notices?.position ?? null;
         const conversation = readConversation(this.conversations.projectRoot, input.sessionId);
-        const prepared = operation.callbacks.recordContextSupplier({
+        const prepared = operation.callbacks.recordContextSupplier?.({
           inputId: input.inputId,
           conversation,
         });
-        if (prepared.rows.length) appendConversationBatch(this.conversations, [...prepared.rows]);
-        const preparedContext = withPreparedRecords(input.preparedContext, prepared);
+        if (prepared?.rows.length) appendConversationBatch(this.conversations, [...prepared.rows]);
+        const context = notices
+          ? Object.freeze({
+              ...input.preparedContext,
+              noticeBlock: projectNoticeBlock(notices.data),
+            })
+          : input.preparedContext;
+        const preparedContext = prepared ? withPreparedRecords(context, prepared) : context;
         input = {
           ...input,
           preparedContext,
           providerConversation: providerConversationProjection(
-            prepared.rows.length
+            prepared?.rows.length
               ? readConversation(this.conversations.projectRoot, input.sessionId)
               : conversation,
             composedPreparedBlocks(preparedContext),
@@ -842,10 +855,10 @@ export class ConversationLLMActor {
           ),
         };
         operation.input = input;
-      } catch (error) {
-        this.#deliverPublicationFatal(error);
-        throw error;
       }
+    } catch (error) {
+      this.#deliverPublicationFatal(error);
+      throw error;
     }
     if (this.compactor.shouldCompact(input)) {
       const compacted = await this.#compact(operation, 'preventive', input, signal);
@@ -878,7 +891,24 @@ export class ConversationLLMActor {
       this.#invocations.assertCurrent(operation.lease!);
     if (completion.kind === 'content-policy-blocked') return completion;
     operation.completionPersistenceEntered = true;
-    return this.#persistProviderCompletion(operation, completion.completion);
+    const persisted = this.#persistProviderCompletion(operation, completion.completion);
+    if (
+      noticePosition &&
+      (persisted.kind === 'message' || persisted.kind === 'tool_turn') &&
+      operation.disposition.kind !== 'graceful_cancellation' &&
+      !signal.aborted
+    ) {
+      try {
+        publishProjectNoticeCursor(this.conversations.projectRoot, noticePosition);
+      } catch (error) {
+        if (error instanceof PublicationOutcomeUnknownError) {
+          this.#deliverPublicationFatal(error);
+          throw error;
+        }
+        console.warn('Project notice progress was not saved; notices may be presented again.');
+      }
+    }
+    return persisted;
   }
 
   async #admitPrimaryRequest(

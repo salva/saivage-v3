@@ -214,6 +214,11 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     assertCleanGitDelivery(this.behavior.projectRoot, facts.parent, policy);
   }
 
+  assertProjectNoticeAdmission(): void {
+    if (!this.applicationAdmissionOpen) throw new Error('Application admission is closed.');
+    this.assertWorkGcIngressAllowed();
+  }
+
   assertWorkGcIngressAllowed(): void {
     if (this.workGcHold) throw new WorkGcBusyError();
   }

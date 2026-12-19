@@ -1,5 +1,12 @@
 import { describe,expect,it,jest } from '@jest/globals';
 import Fastify from 'fastify';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RuntimeApplication } from '../../src/application/runtime-composition.js';
+import { publishProjectBroadcast } from '../../src/persistence/index.js';
+import { projectNoticesFile } from '../../src/persistence/layout.js';
+import { registerOperatorContractRoutes } from '../../src/server/routes/operator-contracts.js';
 import type { Environment } from '../../src/config/index.js';
 import { operatorApiContracts,type OperatorApiOperationId,type OperatorRouteContract } from '../../src/contracts/operator-api.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
@@ -72,6 +79,97 @@ async function mountComposed(authPolicy: AuthPolicy) {
 }
 
 describe('operator admission in the composed Fastify app', () => {
+  it.each([true, false])('keeps notice requests private across socket admission and decoding (auth=%s)', async enabled => {
+    const root = mkdtempSync(join(tmpdir(), 'notice-route-'));
+    const feed = projectNoticesFile(root);
+    mkdirSync(join(root, '.saivage', 'agents'), { recursive: true });
+    const output: string[] = [];
+    const capture = jest.spyOn(process.stdout, 'write').mockImplementation(chunk => {
+      output.push(String(chunk));
+      return true;
+    });
+    let server: Awaited<ReturnType<typeof createFastifyApp>> | undefined;
+    try {
+      server = await createFastifyApp(
+        { nodeEnv: 'test', server: { logLevel: 'info' } } as Environment, testApplicationFatalPort,
+      );
+      const preParsing = jest.fn();
+      server.addHook('preParsing', (_request, _reply, _payload, done) => {
+        preParsing();
+        done();
+      });
+      const publishProjectNotice = jest.fn((body: string) => publishProjectBroadcast(root, body));
+      registerOperatorContractRoutes({
+        fastify: server, projectRoot: root, eventLogger: createEventLog(root),
+        authPolicy: new AuthPolicy(enabled ? { apiToken: 'route-token' } : {}),
+        fatalPort: testApplicationFatalPort, restartCapability: { available: false },
+        runtimeApplication: { publishProjectNotice } as unknown as RuntimeApplication,
+        cardStore: null as never, configAuthority: null as never, workflows: null as never,
+        mcpManager: null as never, mcpLifecycleIngress: null as never,
+        serverAvailabilityProvider: () => { throw new Error('Unexpected availability read'); },
+        providerRoutingReadModelProvider: () => { throw new Error('Unexpected provider read'); },
+      });
+      const origin = await server.listen({ host: '127.0.0.1', port: 0 });
+      const sentinel = 'NOTICEX';
+      const malformed = `{"body":${sentinel}}`;
+      expect(() => JSON.parse(malformed)).toThrow(sentinel);
+      const post = async (body: string, headers: Record<string, string> = enabled ? authHeaders : {}, suffix = '') => {
+        const response = await fetch(`${origin}/api/notices${suffix}`, {
+          method: 'POST', headers: { ...jsonHeaders, ...headers }, body, signal: AbortSignal.timeout(3000),
+        });
+        const text = await response.text();
+        expect(text).not.toContain(sentinel);
+        return { status: response.status, json: JSON.parse(text) };
+      };
+      if (enabled) {
+        for (const [headers, suffix] of [[{}, ''], [{ authorization: 'Bearer wrong' }, ''], [authHeaders, '?token=']] as const) {
+          expect(await post(malformed, headers, suffix)).toEqual({
+            status: 401, json: { error: 'Unauthorized', statusCode: 401 },
+          });
+        }
+        expect(preParsing).not.toHaveBeenCalled();
+      }
+      for (const suffix of ['', '?ignored=1']) {
+        expect(await post(malformed, undefined, suffix)).toEqual({
+          status: 400, json: {
+            error: 'ValidationError', message: 'Invalid project notice request.',
+            issues: [{ path: 'body', message: 'Invalid JSON.' }],
+          },
+        });
+      }
+      expect(preParsing).toHaveBeenCalledTimes(2);
+      for (const body of ['', '{}', JSON.stringify({ body: 'ok', [sentinel]: true }),
+        JSON.stringify({ body: ' \n ' }), JSON.stringify({ body: 'a'.repeat(1025) })]) {
+        expect(await post(body)).toEqual({
+          status: 400, json: {
+            error: 'ValidationError', message: 'Invalid project notice request.',
+            issues: [{ path: 'body', message: 'Invalid notice body.' }],
+          },
+        });
+      }
+      expect((await post('{"body":"ok"}', undefined, `?${sentinel}=1`)).status).toBe(400);
+      expect(publishProjectNotice).not.toHaveBeenCalled();
+      expect(existsSync(feed)).toBe(false);
+      const body = `  ${sentinel}\n`.padEnd(1024);
+      const result = await post(JSON.stringify({ body }));
+      expect(result.status).toBe(200);
+      expect(publishProjectNotice).toHaveBeenCalledTimes(1);
+      expect(publishProjectNotice).toHaveBeenCalledWith(body);
+      expect(result.json).toEqual({ published: true, notice_id: expect.any(String), created_at: expect.any(String) });
+      expect(JSON.parse(readFileSync(feed, 'utf8')).rows).toEqual([
+        { kind: 'broadcast', body, id: result.json.notice_id, created_at: result.json.created_at },
+      ]);
+      const logs = output.join('');
+      expect(logs).toContain('incoming request');
+      expect(logs).toContain('request completed');
+      expect(logs).not.toContain(sentinel);
+    } finally {
+      capture.mockRestore();
+      await server?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ['missing', jsonHeaders],
     ['wrong', { ...jsonHeaders, authorization: 'Bearer wrong' }],

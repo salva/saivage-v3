@@ -252,6 +252,19 @@ Cross-owner impact can require additional focused or integration witnesses; sele
 broader sets, backend, E2E or UI checks when the uncovered risk or a current
 requirement warrants them.
 
+* **Project notices:** start with `tests/persistence/project-notices.test.ts`
+  and `tests/runtime/actors/project-notices.test.ts` for lazy files, strict
+  cursor matching, bounded request composition, independent sessions,
+  continuations and failure before handoff. Include
+  `tests/server/operator-route-authentication-current.test.ts` for real
+  auth-before-parse and fixed, non-reflecting 400s, Files and alias denial
+  checks, and `tests/boot/publication-fatal-boundaries-child.test.ts` for
+  uncertainty. With a matching build and isolated scripted providers use
+  `tests/e2e/project-notices.e2e.test.ts` for publication without wakeup,
+  restart and physical-owner targeting. Pair mounted
+  `web/src/__tests__/project-notices.test.ts` with
+  `tests/playwright/smoke/project-notices.spec.ts` for keyboard access,
+  external-only mode, busy and ambiguous outcomes and duplicate suppression.
 * **Work GC:** for reference parsing start with `tests/workspace/work-garbage-collector.test.ts`,
   `tests/persistence/work-gc-projections.test.ts` and
   `tests/persistence/work-gc-import-closure.test.ts`. Follow changed projections
@@ -263,6 +276,12 @@ requirement warrants them.
   For status or streaming see [online coverage](#online-work-gc-status-coverage),
   including application, contract, route and `work-gc-running-cli` E2E checks;
   include affected CLI tests too.
+  For deletion notices check confirmed prefixes on completion, cancellation
+  and ordinary failure, omitted examples, no preview feed access and fatal
+  exits before further publication or release. Compare positive and zero
+  `deleted_count` results in `tests/contracts/work-gc-stream.test.ts` and
+  `web/src/__tests__/work-gc-client.test.ts`, including `deletion_notices`
+  on interrupted results. Exercise live and offline CLI deletion separately.
 * **Default prompts and config:** select relevant
   `tests/config/system-template-registry.test.ts`,
   `tests/config/project-planner-composition.test.ts`,

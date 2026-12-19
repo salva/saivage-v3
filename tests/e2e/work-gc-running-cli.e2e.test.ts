@@ -191,8 +191,12 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
       if (flags.includes('--delete')) expect(existsSync(historical)).toBe(false);
       else expect(readFileSync(historical, 'utf8')).toBe('old accepted evidence');
       expect(existsSync(dirname(garbage))).toBe(true);
-      if (flags.includes('--delete')) expect(existsSync(garbage)).toBe(false);
-      else expect(snapshot(join(root, '.saivage'))).toEqual(before);
+      if (flags.includes('--delete')) {
+        expect(existsSync(garbage)).toBe(false);
+        expect(JSON.parse(readFileSync(join(root, '.saivage/agents/project-notices.jsonl'), 'utf8')).rows)
+          .toMatchObject([{ kind: 'work_deleted', card_id: childId, deleted_count: 2,
+            deleted_logical_bytes: 31, examples: ['tmp/accepted-history.txt', 'tmp/garbage.txt'], omitted_count: 0 }]);
+      } else expect(snapshot(join(root, '.saivage'))).toEqual(before);
       // Equivalent independent fixtures exercise the actual CLI filter transport,
       // inventory-to-mark change, strict cutoff, size floor and target stop in both effect modes.
       const filterRoot = dirname(garbage);
@@ -235,6 +239,36 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
         expect(existsSync(join(filterRoot, 'filter-old-b'))).toBe(true);
         expect(readFileSync(small, 'utf8')).toBe('123');
       } finally { atInventory.mockRestore(); filteredOutput.mockRestore(); }
+      if (flags.includes('--delete')) {
+        const feed = join(root, '.saivage/agents/project-notices.jsonl');
+        appendFileSync(feed, '{torn');
+        const bytes = readFileSync(feed);
+        // Cancel at the first held checkpoint following a confirmed deletion.
+        const cancel = jest.spyOn(app, 'runWorkGc').mockImplementation(input => originalRun({ ...input,
+          collect: async (found, signal) => {
+            const check = signal.throwIfAborted.bind(signal);
+            const checkpoint = jest.spyOn(signal, 'throwIfAborted').mockImplementation(() => {
+              if (!signal.aborted && app.getWorkGcStatus().active?.counters.deleted_count === 1)
+                app.cancelWorkGc(new Error('Synthetic prefix cancellation'));
+              check();
+            });
+            try { return await input.collect(found, signal); } finally { checkpoint.mockRestore(); }
+          },
+        }));
+        const partial = jest.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+          await run(['node', 'saivage', 'gc-work', '--delete', '--before', '1970-01-01T00:00:02Z']);
+          expect(process.exitCode).toBe(1);
+          const response = WorkGcResponseSchema.parse(JSON.parse(partial.mock.calls.at(-1)![0] as string));
+          expect(response).toMatchObject({ disposition: 'interrupted', reason: 'cancelled', failure: null,
+            restoration: 'not_resumed', result: { deleted_count: 1, deleted_logical_bytes: 3, deletion_notices: 'failed' } });
+          expect(existsSync(small)).toBe(false);
+          expect(existsSync(join(filterRoot, 'filter-old-b'))).toBe(true);
+          expect(readFileSync(feed)).toEqual(bytes);
+          expect(() => app.assertWorkGcIngressAllowed()).not.toThrow();
+          expect(app.runtimeApi.getStatus().status).toBe('paused');
+        } finally { cancel.mockRestore(); partial.mockRestore(); process.exitCode = 0; }
+      }
       for (const name of ['filter-old-a', 'filter-old-b', 'filter-equal', 'filter-new', 'filter-stale', 'filter-small'])
         rmSync(join(filterRoot, name), { force: true });
       if (!flags.length) {
@@ -523,7 +557,7 @@ it('real live-owner CLI previews have no effects and delete reclaims scratch whi
   expect(filteredReports[2]!.result!.deleted_logical_bytes).toBe(filteredReports[0]!.result!.would_delete_logical_bytes);
   expect(filteredReports[2]!.result!.retained).toEqual(filteredReports[0]!.result!.retained);
   expect(reports[0]!.result).toMatchObject({ would_delete_count: 2, would_delete_logical_bytes: 31, deleted_count: 0 });
-  expect(reports[2]!.result).toMatchObject({ deleted_count: 2, deleted_logical_bytes: 31, would_delete_count: 0 });
+  expect(reports[2]!.result).toMatchObject({ deleted_count: 2, deleted_logical_bytes: 31, would_delete_count: 0, deletion_notices: 'published' });
   expect(reports[2]!.result!.expected_accounted_logical_bytes_remaining)
     .toBe(reports[0]!.result!.expected_accounted_logical_bytes_remaining);
 }, 60_000);

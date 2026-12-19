@@ -69,7 +69,7 @@ The operator observes autonomous engineering work lasting hours or days
 and steers it by asking the Analyst. They may
 leave and return, understand project intent better than every implementation detail,
 and need evidence before intervening. They are not a dispatcher, per-agent supervisor,
-or routine editor of the agents' work. Analyst authority is their ordinary steering channel: the internal conversation when enabled, or explicitly configured direct external MCP operations. References below to conversation-based steering, discovery and interval catch-up apply when internal interaction is enabled; external clients use the same selected canonical tools and real retained evidence, not a proxy chat. The web UI remains an inspection surface in external-only mode. This changes no broader operator need or direct-UI-control restriction.
+or routine editor of the agents' work. Analyst authority is their ordinary steering channel: the internal conversation when enabled, or explicitly configured direct external MCP operations. References below to conversation-based steering, discovery and interval catch-up apply when internal interaction is enabled; external clients use the same selected canonical tools and real retained evidence, not a proxy chat. In external-only mode the web UI still supports inspection and project announcements, not interactive Analyst chat. Lifecycle restrictions remain unchanged.
 
 Ranked questions, derived from urgency and consequence rather than current navigation:
 
@@ -623,7 +623,7 @@ Qualify retained guidance as last observed lifecycle; operations recheck current
 state and their own permissions, and other holds may still refuse them.
 
 **F27 — Must — One direct runtime control.** Offer only capability-gated, confirmed
-Restart server as a direct runtime mutation; project Start, Stop, Pause, and Resume
+Restart server as a direct lifecycle mutation; project Start, Stop, Pause, and Resume
 have no direct UI controls and are requested through the enabled Analyst conversation or configured direct external MCP tools.
 Check running and stopped observations with no such controls, restart unavailable,
 rejected confirmation, and exact `RESTART SERVER` confirmation. Explain project
@@ -642,6 +642,14 @@ External response loss likewise proves neither failure nor absence of effects; l
 Make transient action notices readable. Give operators time to read a notice
 while hovering over it or while keyboard focus is inside it, and let them
 dismiss it manually with the keyboard or pointer.
+
+Operators can publish a project-wide announcement without selecting a card,
+enabling internal Analyst chat or starting work. Check keyboard access and
+focus return even in external-only mode with Restart unavailable. Explain
+future sessions, possible non-delivery, the text limit and the risk of sharing
+secrets. Check that invalid text and repeat submission while pending are
+blocked. Distinguish publication from delivery, known rejection from an
+unconfirmed send, and warn that resending could duplicate the notice.
 
 **F29 — Must — Shared Analyst semantics.** Make clear that the Analyst conversation is
 shared, not a private browser task. Check overlapping submissions: a losing busy request
@@ -910,7 +918,8 @@ Apply `AGENTS.md`, the contracts register, and the system specification's contro
 API, persistence and publication-fatal contracts.
 
 - Projection-oriented inspection and Analyst-mediated mutation remain the product model.
-  Confirmed, capability-gated Restart server is the sole direct runtime exception;
+  Project notices are direct communication, not lifecycle control.
+  Confirmed, capability-gated Restart server is the sole direct lifecycle exception;
   project start/stop and pause/resume are Analyst-mediated, with no direct UI
   controls. This UI ships no authentication/bootstrap surface: no token entry,
   sign-out UI, or provider-secret entry. Deployments are expected to run
