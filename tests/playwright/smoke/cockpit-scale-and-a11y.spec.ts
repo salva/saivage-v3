@@ -474,6 +474,89 @@ function expectMixedRows(groups: TreeGeometry[], fixture: ReturnType<typeof mixe
   expect(chain[3]!.title).toMatchObject({ fittingText: 'Elm', fullTextFits: true, overflow: false });
 }
 
+function stripGeometry(page: Page) {
+  return page.getByTestId('global-strip').evaluate((strip) => {
+    const box = (element: Element) => {
+      const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
+      const { clientWidth, scrollWidth, clientHeight, scrollHeight, scrollLeft } = element;
+      return { left, top, right, bottom, width, height, centerY: top + height / 2,
+        clientWidth, scrollWidth, clientHeight, scrollHeight, scrollLeft };
+    };
+    const row = strip.querySelector('.strip-row')!;
+    const groups = [...row.children].map((group) => ({
+      name: group.className,
+      ...box(group),
+      items: [...group.querySelectorAll('.strip-brand, .strip-project, .strip-chip, a, button, summary')].map((item) => {
+        const bounds = box(item);
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const center = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.centerY);
+        return {
+          name: item.getAttribute('data-testid') ?? item.tagName,
+          text: item.textContent?.trim(),
+          textBounds: range.getBoundingClientRect().toJSON(),
+          visible: item.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            && (!(item instanceof HTMLImageElement) || item.naturalWidth > 0),
+          hit: item.contains(center),
+          ...bounds,
+        };
+      }),
+    }));
+    return {
+      workspace: box(strip.closest('.workspace-shell')!),
+      strip: box(strip),
+      row: box(row),
+      bands: new Set(groups.map(({ centerY }) => Math.round(centerY))).size,
+      groups,
+    };
+  });
+}
+
+function expectClosedStrip(layout: Awaited<ReturnType<typeof stripGeometry>>, pane: TreeGeometry, width: number) {
+  const { workspace, strip, row, groups, bands } = layout;
+  expect(bands).toBe(width === 390 ? 4 : 1);
+  expect(workspace.left).toBeGreaterThanOrEqual(0);
+  expect(workspace.right).toBeLessThanOrEqual(width);
+  expect(strip.top).toBe(workspace.top);
+  expect(Math.abs(strip.bottom - pane.center.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(strip.bottom - pane.pane.y)).toBeLessThanOrEqual(0.5);
+  const items = groups.flatMap(group => group.items);
+  expect(items.map(item => item.text)).toEqual([
+    '', 'project', 'Running', 'Runtime guidance', deepLeafId, 'Cockpit', 'Files', 'System',
+    'REST Observed', 'Connected', 'Oversight waiting', 'Project notice…', 'Updates',
+  ]);
+  expect(items[0]).toMatchObject({ name: 'IMG', width: 32, height: 32 });
+  expect(items[3]?.name).toBe('SUMMARY');
+  expect(items.slice(4, 8).map(item => item.name)).toEqual(['A', 'A', 'A', 'A']);
+  expect(items.at(-2)?.name).toBe('BUTTON');
+  expect(items.at(-1)?.name).toBe('SUMMARY');
+  for (const box of [workspace, strip, row, ...groups, ...items]) {
+    expect(box.scrollLeft).toBe(0);
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    expect(box.left).toBeGreaterThanOrEqual(workspace.left);
+    expect(box.right).toBeLessThanOrEqual(workspace.right);
+  }
+  for (const [index, item] of items.entries()) {
+    expect(item.visible, item.text).toBe(true);
+    expect(item.hit, item.text).toBe(true);
+    expect(item.top).toBeGreaterThanOrEqual(strip.top);
+    expect(item.bottom).toBeLessThanOrEqual(strip.bottom);
+    if (item.text) {
+      const text = item.textBounds;
+      expect(text.width).toBeGreaterThan(0);
+      expect(text.height).toBeGreaterThan(0);
+      expect(text.left).toBeGreaterThanOrEqual(item.left - 0.5);
+      expect(text.right).toBeLessThanOrEqual(item.right + 0.5);
+      expect(text.top).toBeGreaterThanOrEqual(item.top - 0.5);
+      expect(text.bottom).toBeLessThanOrEqual(item.bottom + 0.5);
+    }
+    for (const other of items.slice(index + 1)) {
+      expect(item.right <= other.left || other.right <= item.left || item.bottom <= other.top || other.bottom <= item.top,
+        `${item.text} overlaps ${other.text}`).toBe(true);
+    }
+  }
+}
+
 async function mountedGroups(scroller: Locator) {
   return scroller.evaluate((pane) => {
     const groups: string[][] = [];
@@ -505,13 +588,26 @@ for (const width of [1440, 390]) {
       const detail = page.getByTestId('card-flow-title');
       await expect(detail).toHaveText(titles.get(wideId)!);
       await expect(treeRow(page, titles.get(wideId)!)).toBeVisible();
+      await expect(page.getByTestId('strip-rest')).toHaveText('REST Observed');
+      await expect(page.getByTestId('strip-socket')).toHaveText('Connected');
+      await expect(page.getByTestId('strip-current-work').locator('a')).toHaveAttribute('href', `/cards/${deepLeafId}`);
       await settleTree(page);
       const baseline = await comparisonGeometry(scroller, [projectTitle, titles.get(wideId)!]);
+      const baselineStrip = await stripGeometry(page);
       if (textScale === 200) {
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
         await settleTree(page);
       }
       const initial = await comparisonGeometry(scroller, [projectTitle, titles.get(wideId)!]);
+      const captureWorkspace = async (stage: string) => {
+        const geometry = await stripGeometry(page);
+        const name = `mixed-strip-and-panes-${stage}`;
+        const path = testInfo.outputPath(`${name}.png`);
+        await page.screenshot({ path, scale: 'device' });
+        await testInfo.attach(name, { contentType: 'image/png', path });
+        return geometry;
+      };
+      const initialStrip = await captureWorkspace('initial');
       for (const id of chainIds.slice(0, -1)) {
         await scroller.getByRole('button', { name: `Discover children of ${titles.get(id)}`, exact: true }).click();
       }
@@ -520,6 +616,7 @@ for (const width of [1440, 390]) {
       const measure = async (stage: string) => {
         await settleTree(page);
         const origin = await comparisonGeometry(scroller, []);
+        const strip = await captureWorkspace(stage);
         const groups = [];
         for (const [index, group] of (await mountedGroups(scroller)).entries()) {
           await anchorTree(page, group[0]!);
@@ -540,7 +637,7 @@ for (const width of [1440, 390]) {
           const parent = chain[index]!;
           return { slot: slot - parent.slot, text: text === null || parent.text === null ? null : text - parent.text };
         });
-        return { origin, chain, deltas, siblings: fixture.siblings.map(starts), groups };
+        return { origin, strip, chain, deltas, siblings: fixture.siblings.map(starts), groups };
       };
       const before = await measure('before');
       const chainRoot = treeRow(page, titles.get(chainIds[0]!)!);
@@ -573,9 +670,13 @@ for (const width of [1440, 390]) {
       await expect(leaf.locator('.node-select')).toHaveAttribute('aria-current', 'true');
       const after = await measure('after');
       await attachGeometry('mixed-geometry', {
-        width, height: 900, textScale, browserVersion: browser.version(), baseline, initial, before, collapsed, reopened, after,
+        width, height: 900, textScale, browserVersion: browser.version(), baseline, baselineStrip, initial, initialStrip,
+        before, collapsed, reopened, after,
       });
       expectPane(baseline, width, 100);
+      expectClosedStrip(baselineStrip, baseline, width);
+      expectClosedStrip(initialStrip, initial, width);
+      for (const stage of [before, after]) expectClosedStrip(stage.strip, stage.origin, width);
       expectSingleLine(baseline.rows[0]!, 100);
       for (const row of initial.rows) expectSingleLine(row, textScale);
       if (textScale === 200) {
@@ -1173,6 +1274,7 @@ test('cockpit core journeys stay keyboard-reachable, named, non-color, and legib
   await expect(updates).toBeVisible();
   const leafName = `Deep leaf current work, Path ${Array<string>(CHAIN_DEPTH).fill('1').join('.')}, Code`;
   const tabStops = {
+    notice: page.getByRole('button', { name: 'Project notice…', exact: true }),
     updates,
     current: selectedButton.and(tree.getByRole('button', { name: leafName, exact: true })),
     disclosure: tree.getByRole('button', { name: 'Discover children of Wide sibling parent', exact: true }),
@@ -1189,6 +1291,7 @@ test('cockpit core journeys stay keyboard-reachable, named, non-color, and legib
     }
   }
   expect([...reached.keys()]).toEqual(expect.arrayContaining(Object.keys(tabStops)));
+  expect(reached.get('notice')).toBeLessThan(reached.get('updates')!);
   expect(reached.get('selection')).toBe(reached.get('disclosure')! + 1);
 
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });

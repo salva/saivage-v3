@@ -234,34 +234,35 @@ async function restartServer(): Promise<void> {
   flex-shrink: 0;
 }
 .strip-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 6px 16px;
+  gap: 16px 6px;
+  padding: 6px 8px;
   min-height: 44px;
   flex-wrap: wrap;
 }
-.strip-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.strip-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 6px; min-width: 0; }
 .strip-guidance { min-width: 0; max-width: 42rem; font-size: 12px; color: var(--text-muted); }
 .strip-guidance > summary { cursor: pointer; padding: 4px; }
 .strip-guidance-body { line-height: 1.5; overflow-wrap: anywhere; }
 .strip-guidance-body p { margin: 6px 0; }
 .strip-brand { width: 32px; height: 32px; flex: 0 0 32px; image-rendering: pixelated; }
-.strip-project { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; }
+.strip-project { font-size: 13px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
 .strip-current { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .strip-current a { color: var(--accent-2); text-decoration: underline; }
-.strip-nav { display: flex; gap: 2px; margin-left: 8px; }
+.strip-nav { display: flex; gap: 2px; }
 .strip-nav-link {
   display: inline-flex; align-items: center;
-  padding: 4px 10px; border-radius: 6px;
+  padding: 4px 5px; border-radius: 6px;
   font-size: 12px; font-weight: 600; color: var(--text-muted);
   text-decoration: none;
 }
 .strip-nav-link:hover { color: var(--text); background: var(--surface-3); }
 .strip-nav-link.router-link-active { color: var(--accent-2); background: var(--entry-user-bg); }
-.strip-observations { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.strip-observations { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .strip-chip {
-  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px;
+  display: inline-flex; align-items: center; padding: 2px 4px; border-radius: 10px;
   font-size: 11px; font-weight: 600; line-height: 1.4; white-space: nowrap;
   border: 1px solid var(--border-strong); background: var(--surface-3); color: var(--text-muted);
 }
@@ -269,13 +270,12 @@ async function restartServer(): Promise<void> {
 .lifecycle-paused, .rest-refreshing, .rest-refresh-failed, .ws-connecting { color: var(--warn); border-color: var(--entry-warn-border); }
 .lifecycle-error, .rest-error, .rest-unauthorized, .ws-unauthorized { color: var(--danger); border-color: var(--danger); }
 .lifecycle-stopped, .lifecycle-unknown, .rest-loading, .rest-not-loaded, .ws-offline { color: var(--text-muted); }
-.strip-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.strip-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; gap: 8px; }
 .strip-command {
-  padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .strip-command.danger { color: var(--danger); border-color: var(--danger); }
-.strip-updates { position: relative; }
 .strip-updates > summary {
   list-style: none; cursor: pointer; font-size: 11px; color: var(--text-muted);
   padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
@@ -283,8 +283,8 @@ async function restartServer(): Promise<void> {
 .strip-updates > summary::-webkit-details-marker { display: none; }
 .strip-updates[open] > summary { color: var(--text); background: var(--surface-3); }
 .strip-updates-body {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
-  width: 380px; padding: 12px; border: 1px solid var(--border); border-radius: 8px;
+  position: absolute; right: 8px; top: calc(100% + 6px); z-index: 40;
+  width: min(380px, 100% - 16px); padding: 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface-2); color: var(--text-muted); font-size: 12px; line-height: 1.5;
   box-shadow: 0 8px 24px rgba(0,0,0,0.35);
 }
@@ -295,8 +295,13 @@ async function restartServer(): Promise<void> {
   border-top: 1px solid var(--entry-warn-border);
   background: var(--entry-warn-bg);
 }
-.strip-problem { font-size: 12px; color: var(--text); }
+.strip-problem { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
 @media (max-width: 600px) {
-  .strip-row { row-gap: 10px; }
+  .strip-row { gap: 10px 16px; padding: 5px 16px; }
+  .strip-identity { column-gap: 10px; }
+  .strip-nav { margin-left: 8px; }
+  .strip-nav-link { padding-inline: 10px; }
+  .strip-chip { padding-inline: 8px; }
+  .strip-command { padding-inline: 12px; }
 }
 </style>

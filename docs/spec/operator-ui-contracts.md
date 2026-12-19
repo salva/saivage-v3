@@ -315,6 +315,20 @@ retain their existing meaning. The operator surface remains light, independent
 of OS dark preference; no brand/theme selector is introduced. The favicon is the
 original SVG, not a theme-dependent variant.
 
+Compact spacing keeps project identity and current work, navigation, observations
+and controls on one line when they fit, preserving room for the card tree and
+detail even with **Project notice…** present. As space narrows or extra controls
+appear, the groups wrap. Long project and current-work text can break across
+lines, and observation chips wrap as whole items.
+
+The controls wrap within their group, aligned to the end of each line.
+**Project notice…** comes first and **Updates** last. When offered, **Retry
+runtime observation** and **Restart server…** appear between them in that order.
+Keep labels fully visible and enabled
+controls separately reachable by pointer and keyboard with visible focus.
+Expanded **Updates** help opens below the last line of the row, within the
+workspace width, without covering the controls.
+
 Transient shell feedback notices use an opaque `--surface-1` background with
 `--text` for the title and `--text-muted` for the detail and idle close glyph.
 Each notice has its own expiry timer. Hovering over the notice or keeping focus
