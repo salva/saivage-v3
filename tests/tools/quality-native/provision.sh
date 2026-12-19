@@ -29,11 +29,11 @@ export npm_config_fetch_retries=0 npm_config_fetch_timeout=30000
 export NODE_DISABLE_COMPILE_CACHE=1
 cd "$target"
 npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
-wheel="$target/wheelhouse/ruff-0.17.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+wheel="$target/wheelhouse/ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
 curl --fail --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 \
   --silent --show-error --output "$wheel" \
-  https://files.pythonhosted.org/packages/c3/d8/59894cf630d2d86882457a2a6a0a1533410c5c805bfbac6f6eb4b5aef69d/ruff-0.17.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
-echo "c60f93fec7142dba5b8f487f94bf2f6231dae24dc11e4c48648347c8b0720004  $wheel" | sha256sum --check
+  https://files.pythonhosted.org/packages/7e/b2/8c90754ea9ee2adb2b91b2fcf9f38f5e2ca85b8f71c9dbc41f0c01c2fccb/ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+echo "c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824  $wheel" | sha256sum --check
 python3 -m venv "$target/venv"
 PIP_CONFIG_FILE=/dev/null PIP_DISABLE_PIP_VERSION_CHECK=1 "$target/venv/bin/python" -m pip install \
   --no-index --find-links "$target/wheelhouse" --require-hashes --only-binary=:all: -r requirements.txt

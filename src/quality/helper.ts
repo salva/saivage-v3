@@ -49,7 +49,7 @@ async function main() {
         invocation: request.invocation,
         outcome: analysis.disposition,
         native_exit: analysis.observations.at(-1)?.exit_code ?? null,
-        tool_versions: { ruff: '0.17.2', helper_node: process.version },
+        tool_versions: { ruff: '0.17.8', helper_node: process.version },
         diagnostic: analysis.diagnostic,
         native: analysis.observations,
         findings: analysis.findings.map((finding) => ({
@@ -87,10 +87,10 @@ async function main() {
         outcome: analysis.disposition,
         native_exit: analysis.nativeExit,
         tool_versions: {
-          eslint: '10.13.0',
+          eslint: '10.17.0',
           helper_node: process.version,
           ...(request.language === 'typescript'
-            ? { typescript_eslint: '8.72.0', parser: '8.72.0', typescript: '5.9.3' }
+            ? { typescript_eslint: '8.76.0', parser: '8.76.0', typescript: '6.0.3' }
             : {}),
         },
         diagnostic:

@@ -224,8 +224,15 @@ JS requires absolute `node_binary` and contained `eslint_module` package directo
 TS additionally requires `typescript_eslint_module`, `typescript_module` package
 directories and exact `tsconfig`. Python requires absolute `ruff_binary`. Native
 configuration/imports/plugins are operator-authorized code, not request data or a
-sandbox. Exact consumed pins are ESLint 10.13.0, typescript-eslint/parser 8.72.0,
-TypeScript 5.9.3 and Ruff 0.17.2. No PATH discovery, runtime installation or default grants.
+sandbox. The helper requires ESLint 10.17.0 for JS and TS, plus typescript-eslint
+and its parser at 8.76.0 and TypeScript 6.0.3 for TS. Python requires Ruff 0.17.8.
+A version mismatch yields `analysis_failed`. There is no PATH discovery, runtime
+installation or default grant.
+
+Reprovision the configured tools separately when adopting these pins. Use the
+[qualified lock and wheel](./quality-tool-qualification.md#pins-and-isolated-provisioning)
+to pick up transitive fixes too: the helper does not audit the dependency lock,
+and updating Saivage alone does not update an existing tool installation.
 
 Required outcomes: `clean`, `findings`, `analysis_failed`, `timed_out`, `signalled`.
 Each exposes `finding_count`, `error_count`, `warning_count`, `analyzed_files`,

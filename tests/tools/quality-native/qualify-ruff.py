@@ -18,7 +18,7 @@ def call(name, args, expected):
     assert p.returncode == expected, results[-1]
     return p
 try:
-    assert call('version', ['--version'], 0).stdout.strip() == 'ruff 0.17.2'
+    assert call('version', ['--version'], 0).stdout.strip() == 'ruff 0.17.8'
     call('help', ['check', '--help'], 0)
     base = ['check', '--config', 'ruff.toml', '--no-fix', '--no-fix-only', '--no-cache', '--output-format', 'json']
     assert json.loads(call('clean', [*base, 'clean.py'], 0).stdout) == []

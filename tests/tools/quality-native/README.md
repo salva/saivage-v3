@@ -24,7 +24,10 @@ quality_root='/absolute/scratch/quality-native' &&
   cd "$quality_root"
 ```
 
-Provisioning downloads only official locked packages and the hash-pinned
+Provision afresh after a pin or lock change. The isolated npm lock selects
+ESLint 10.17.0, typescript-eslint 8.76.0 and TypeScript 6.0.3, including
+`cross-spawn` 7.1.2 under ESLint. A root `npm ci` does not update this tree.
+Provisioning downloads the locked packages and the hash-pinned Ruff 0.17.8
 wheel; it does not execute analyzers. It never installs into the source checkout.
 Fixture `.fixture` suffixes keep deliberately invalid TS out of repository tsc.
 

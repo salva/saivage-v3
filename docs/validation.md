@@ -573,6 +573,11 @@ requires **Node 24.22.0 and npm 11.19.1**, not merely supported checkout version
 Use Linux x86_64 with glibc ≥2.17 for the pinned Ruff wheel, curl and Python 3
 with `venv`/`ensurepip` (CI pins Python 3.14.4). Provisioning downloads dependencies.
 
+Provision afresh for ESLint 10.17.0, typescript-eslint and parser 8.76.0,
+TypeScript 6.0.3 and Ruff 0.17.8. The helper rejects mismatched pins but
+does not check the transitive lock. Neither checkout lint nor a new build
+updates an existing analyzer installation.
+
 Replace both absolute paths outside the checkout. The install target must **not
 exist**, but its parent must exist. The separate scratch directory must already
 exist and be writable.
@@ -1762,6 +1767,26 @@ package entries (12 advisory IDs) and web 6 (4 IDs). The separate native
 baseline had 10 moderate entries and one critical entry; this runtime change
 did not update that tree. These focused results do not establish a full
 validation profile or hosted CI pass.
+
+### 2026-12-19: isolated native quality refresh
+
+Audit `tests/tools/quality-native` separately from root and web. Against
+`013dceb1`, independent `npm audit --json --include=dev` runs there exited
+1 at both `--audit-level=high` and `--audit-level=moderate`. The one critical
+and ten moderate affected-package entries include propagation, not eleven
+distinct advisories. Three Windows advisories affected `cross-spawn` 7.0.6,
+two affected `minimatch` and one affected `semver`. Both ESLint versions
+admit `cross-spawn` via `^7.0.6`, so upgrading ESLint alone need not fix it.
+The refreshed lock selects `cross-spawn` 7.1.2, `minimatch` 11.0.19 and
+`semver` 7.8.6. Both native audits exited 0 with no findings. Root and web
+remained at 29 and 6 moderate entries respectively.
+
+With fresh product provisioning separate from the manual traces, both
+baseline and candidate passed the build, six focused quality and schema
+Jest suites (18 tests), `npm run test:quality:compiled`, `npm run test:quality:reentry`,
+all five `quality-evidence.spec.ts` browser cases, `npm run validate:routine`
+and `npm run lint`. These local results do not establish composition
+acceptance, a full release pass or hosted CI success.
 
 ## Fixture and evidence discipline
 

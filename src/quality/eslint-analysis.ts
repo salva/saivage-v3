@@ -166,7 +166,7 @@ export async function analyzeEslint(args: {
   const eslintMetadata = z
     .object({
       name: z.literal('eslint'),
-      version: z.literal('10.13.0'),
+      version: z.literal('10.17.0'),
       exports: z
         .object({
           '.': z.object({ default: z.literal(nativePackageEntries.eslint) }).passthrough(),
@@ -179,13 +179,14 @@ export async function analyzeEslint(args: {
     args.eslintModule,
     eslintMetadata.exports['.'].default,
   )) as EslintModule;
-  if (ESLint.version !== '10.13.0') throw new Error('ESLint does not match qualified pin10.13.0.');
+  if (ESLint.version !== eslintMetadata.version)
+    throw new Error(`ESLint does not match qualified pin ${eslintMetadata.version}.`);
   let typed: TypedModule | null = null;
   if (args.typed) {
     const metadata = z
       .object({
         name: z.literal('typescript-eslint'),
-        version: z.literal('8.72.0'),
+        version: z.literal('8.76.0'),
         exports: z
           .object({
             '.': z
@@ -200,7 +201,7 @@ export async function analyzeEslint(args: {
     const tsMetadata = z
       .object({
         name: z.literal('typescript'),
-        version: z.literal('5.9.3'),
+        version: z.literal('6.0.3'),
         main: z.literal(nativePackageEntries.typescript),
       })
       .passthrough()
@@ -208,8 +209,10 @@ export async function analyzeEslint(args: {
     const typescript = (await loadModule(args.typed.typescriptModule, tsMetadata.main)) as {
       version: string;
     };
-    if (typed.parser.meta.version !== metadata.version || typescript.version !== '5.9.3')
-      throw new Error('TypeScript/parser modules do not match qualified pins.');
+    if (typed.parser.meta.version !== metadata.version)
+      throw new Error(`Parser does not match qualified pin ${metadata.version}.`);
+    if (typescript.version !== tsMetadata.version)
+      throw new Error(`TypeScript does not match qualified pin ${tsMetadata.version}.`);
   }
   const observations = new Map<string, TypedObservation>();
   const observer = {

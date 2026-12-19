@@ -6,7 +6,7 @@ const position = z
   .object({ row: integerSchema.positive(), column: integerSchema.positive() })
   .strict();
 const edit = z.object({ content: z.string(), location: position, end_location: position }).strict();
-// Exact pinned0.17.2 JSON, including fix suggestions as evidence only; never apply them.
+// Exact pinned 0.17.8 JSON, including fix suggestions as evidence only; never apply them.
 const diagnostic = z
   .object({
     cell: integerSchema.nonnegative().nullable(),
@@ -92,8 +92,8 @@ export function analyzeRuff(args: {
     return value;
   };
   const version = run(['--version']);
-  if (version.exit_code !== 0 || version.stdout.trim() !== 'ruff 0.17.2')
-    throw new Error('Configured Ruff executable does not match qualified pin0.17.2.');
+  if (version.exit_code !== 0 || version.stdout.trim() !== 'ruff 0.17.8')
+    throw new Error('Configured Ruff executable does not match qualified pin 0.17.8.');
   if (args.files.length === 0)
     return {
       observations,

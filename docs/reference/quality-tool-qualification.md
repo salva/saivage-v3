@@ -32,22 +32,36 @@ version. Other platforms are not qualified by this wheel.
 
 | Component | Exact input / integrity | Implementation license |
 | --- | --- | --- |
-| ESLint 10.13.0 | `sha512-UohDjD4zSzEwhf58M3O7vc/ycc8O1I7dNlhtD0WxE8Px8EHNJKtUwzBqrzeGhisRuv2ag4sAYswszCJRgKXYUg==` | MIT |
-| typescript-eslint 8.72.0 | `sha512-r26Fkc8As+mZvqp7SLsMmNFyYUup/6CjK7/eHBHmhOw6GH6n6YFxHVFrG0jN1c5CMpDzelLPxvgeCOzx7BjN+A==` | MIT |
-| TypeScript 5.9.3 | `sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==` | Apache-2.0, with separately retained included notices |
-| Ruff 0.17.2 manylinux2.17 x86_64 wheel | SHA256 `c60f93fec7142dba5b8f487f94bf2f6231dae24dc11e4c48648347c8b0720004` | MIT plus native/embedded components below |
-| Ruff 0.17.2 source archive | SHA256 `84d632402d14c23b488f941db23712d6736a013225162062d34558c3f3c780eb` | Source/Cargo license evidence, not installed or built |
+| ESLint 10.17.0 | `sha512-R1P81bAAOJ6qFbOHejCVcrTNSYJkXGLeCbl5Uv6nCUmJwZ5VhCMp/69aFerVxFLe2hfD14vudMFsI9JeLmoMgQ==` | MIT |
+| typescript-eslint 8.76.0 | `sha512-PWauS8t9tmFysH7JwtWPnRc7Pw2B+b8v6YvqCJJFu4q6Sl5j42yIU3eCopRdEuH+H6O19G9esYBn0A1Xlcbq0g==` | MIT |
+| TypeScript 6.0.3 | `sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==` | Apache-2.0, with separately retained included notices |
+| Ruff 0.17.8 manylinux2.17 x86_64 wheel | SHA256 `c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824` | MIT plus native/embedded components below |
+| Ruff 0.17.8 source archive | SHA256 `8e95a0096bebf3ac5d6eb70e10ec8c72be80d33591d6edd1c5c6bc999650f248` | Source/Cargo license evidence, not installed or built |
 
-Official inputs: [ESLint registry](https://registry.npmjs.org/eslint/10.13.0),
-[typescript-eslint registry](https://registry.npmjs.org/typescript-eslint/8.72.0),
-[TypeScript registry](https://registry.npmjs.org/typescript/5.9.3), and
-[Ruff PyPI release](https://pypi.org/pypi/ruff/0.17.2/json).
+Official inputs: [ESLint registry](https://registry.npmjs.org/eslint/10.17.0),
+[typescript-eslint registry](https://registry.npmjs.org/typescript-eslint/8.76.0),
+[TypeScript registry](https://registry.npmjs.org/typescript/6.0.3), and
+[Ruff PyPI release](https://pypi.org/pypi/ruff/0.17.8/json).
 The actual lock SHA256 is
-`9f2a90ee3f23d6382200d035624bb67845ec6eb4314c87df980b9c610b80d2a1`.
+`091ba44d43830f4134cbac1e34d97b5c0cfd62fa9af8ad1007b80f9380099483`.
 Each installed transitive selection has its own resolved URL/integrity, not a
 claim that root version pins alone freeze dependency ranges.
 
 ## Evidence status
+
+**2026-12-19, current pins.** After static review, the implementation manager
+ran all three manual harnesses offline in a fresh installation with separate
+`strace` captures. Each exited 0. The fixtures checked typed coverage, warnings
+versus clean results, errors, suppression, empty and ignored selections,
+out-of-project files, exclusions and unchanged source and cache sentinels.
+The traces showed no network attempts or unexpected writes or deletions.
+These observations apply to the exercised inputs, not arbitrary configuration
+code. Product tests used a separate installation.
+
+### Historical qualification (2026-10-24)
+
+The following attempts used ESLint 10.13.0, typescript-eslint 8.72.0,
+TypeScript 5.9.3 and Ruff 0.17.2, not the current pins.
 
 The milestone was **native analysis prerequisite qualification** on the
 pinned local fixtures, not Saivage integration. As of 2026-10-24 the
@@ -137,16 +151,16 @@ behavior, publication or tool admission.
 These are fixed requirements, not caller options or containment of
 operator-authored configuration.
 
-1. **Node disk compile cache:** the [ESLint10.13.0 CLI entry point](https://github.com/eslint/eslint/blob/v10.13.0/bin/eslint.js#L15) explicitly invokes
+1. **Node disk compile cache:** the [ESLint 10.17.0 CLI entry point](https://github.com/eslint/eslint/blob/v10.17.0/bin/eslint.js#L15) explicitly invokes
    `node:module.enableCompileCache()`. Launch Node with
    `NODE_DISABLE_COMPILE_CACHE=1`; API `cache:false` controls ESLint result caching,
    not Node's disk compilation cache.
-2. **Existing ESLint cache deletion:** the [pinned ESLint implementation](https://github.com/eslint/eslint/blob/v10.13.0/lib/eslint/eslint.js#L1009-L1022) deletes an
+2. **Existing ESLint cache deletion:** the [pinned ESLint implementation](https://github.com/eslint/eslint/blob/v10.17.0/lib/eslint/eslint.js#L1059-L1070) deletes an
    existing cache path when result caching is disabled. Set `cacheLocation` to a
    fixed, initially absent path inside the invocation-owned output namespace even
    with `cache:false`. Never point it at the target project's existing `.eslintcache`.
    The extra fixture preserves a target-owned sentinel and tests this distinction.
-3. **Ruff fix-only:** the [Ruff0.17.2 implementation](https://github.com/astral-sh/ruff/blob/0.17.2/crates/ruff/src/lib.rs#L298-L304) applies fixes when
+3. **Ruff fix-only:** the [Ruff 0.17.8 implementation](https://github.com/astral-sh/ruff/blob/0.17.8/crates/ruff/src/lib.rs#L297) applies fixes when
    either `fix` **or** `fix_only` is set. Fixed argv must include both `--no-fix`
    **and `--no-fix-only`**, plus `--no-cache`; no formatter/output-fixes invocation.
    The extra fixture enables both settings in TOML and requires unchanged source.
@@ -242,7 +256,7 @@ that these separate trace procedures ran on CI.
 ## Bounded license qualification
 
 The [component reference](https://github.com/salva/saivage-v3/blob/HEAD/tests/tools/quality-native/license-components.json)
-records exact versions, source URLs/integrities and declared terms for95 actual
+records exact versions, source URLs/integrities and declared terms for 95 actual
 npm packages and the conservatively overinclusive native source closures. It is
 documentation, not a runtime license registry or permission detector. Native
 membership is **not** asserted to be a precise linked-component list.
@@ -256,22 +270,23 @@ restriction was found affecting this scope. A genuine new conflict blocks adopti
 
 | Material / evidence | Applicable terms and obligations |
 | --- | --- |
-| Actual npm closure | MIT69, Apache2 thirteen, BSD2 six, ISC5, BSD3 one, BlueOak1 one. Retain applicable copyright, grant, disclaimer, Apache notices/change indications and BSD nonendorsement. BlueOak requires license text or its specified link to recipients of copies. Exact rows are in the component reference. |
-| Missing LICENSE filenames | `esrecurse4.3.0` has full BSD2 in executable source; `imurmurhash0.1.4` full MIT in README; `natural-compare1.4.0` executable header/README/package expressly MIT; `@humanfs/types0.15.0` README/package expressly Apache2. Keep those declarations; do not invent absent notice files or confuse filename absence with no grant. |
-| TypeScript5.9.3 | Preserve LICENSE.txt **and** ThirdPartyNoticeText.txt/headers. Apache implementation plus included MIT; Unicode-DFS-2016 data/software; W3C-20150513 and CC-BY-4.0 specification-derived declarations/descriptions; Khronos MIT-style WebGL. Keep attribution/licenses/disclaimers, no endorsement or unsupported patent clearance. These are not NC/ND terms and must not be flattened to Apache-only. |
+| Actual npm closure | MIT (69), Apache-2.0 (13), BSD-2-Clause (5), ISC (5), BSD-3-Clause (1), BlueOak-1.0.0 (2). Retain applicable copyright, grant, disclaimer, Apache notices/change indications and BSD nonendorsement. BlueOak requires license text or its specified link to recipients of copies. Exact rows are in the component reference. |
+| Missing LICENSE filenames | `imurmurhash` 0.1.4 has full MIT in README; `natural-compare` 1.4.0 executable header/README/package expressly MIT; `@humanfs/types` 0.15.0 README/package expressly Apache-2.0. Keep those declarations; do not invent absent notice files or confuse filename absence with no grant. |
+| TypeScript 6.0.3 | Preserve LICENSE.txt **and** ThirdPartyNoticeText.txt/headers. Apache implementation plus included MIT; Unicode-DFS-2016 data/software; W3C-20150513 and CC-BY-4.0 specification-derived declarations/descriptions; Khronos MIT-style WebGL. Keep attribution/licenses/disclaimers, no endorsement or unsupported patent clearance. These are not NC/ND terms and must not be flattened to Apache-only. |
 | TypeScript residual Background Synchronization notice | Preserve the supplied W3C Community Final Specification Agreement attribution. This task uses the unmodified package, not a new specification derivative or browser synchronization implementation. Do not invent a source spec version; creating a new derivative requiring exact version attribution would need separate resolution. |
-| Ruff native/embedded software | Actual source Cargo.lock produced431 checksum-verified registry archives and37 reached workspace packages; native/data notices examined, not merely Python requires_dist. Conservative graph includes optional/dev/other-platform components. No source build is performed. |
-| Native exceptions | jemalloc BSD2 independently of MIT/Apache wrapper; zstd BSD3 explicitly selectable instead of its GPL alternate; libcst Rust tokenizer MIT+PSF2; MPL2 for colored/option-ext/version-ranges with executable-distribution source availability obligations; Unicode3/DFS2016 software/data notices; terminfo WTFPLv2 unrestricted use. Preserve **AND** clauses and embedded notices, not just wrapper SPDX. |
-| Source tests and data | rust-stemmers' GPL vocabulary files are read by `#[cfg(test)]` tests, not these analyzer invocations; generated Snowball algorithms retain BSD3. jiff-tzdb0.1.4 identifies IANA2025b data, whose pinned LICENSE declares public domain except named BSD3 code/doc files. Optional Linux embedding is not asserted from lock membership. |
-| Native notice filenames | r-efi's full alternatives are in AUTHORS. Exact source manifests of collection_literals/quote-use/seahash explicitly declare MIT without separate named full license files. Preserve actual declarations; no fabricated copyright or broad exception for unknown grants. |
-| Rust runtime | Wheel producer string identifies rustc1.99.0/b940084d7; actual library lock49 entries (30 registry archives), source metadata and notices examined as a conservative bound. Standard code MIT/Apache; Unicode separately; compiler_builtins0.1.160 combined MIT/Apache+LLVM terms, with actual libm/derived math notices. Not proof of reproducible builds or exact link membership. |
-| Platform | Static ELF shows glibc-family and libgcc_s dependencies; Node also libstdc++/GNU loader. Observed host libc6 2.43-2ubuntu2.4 and GCC runtimes16-20260322-1ubuntu1 have LGPL and GPL3+ Runtime Library Exception3.1 terms respectively. Existing libraries are used locally, not rebuilt/distributed. Preserve matching notices/source/linking obligations on any later redistribution; do not assume another host has these versions. |
+| Ruff native/embedded software | The source Cargo.lock graph reached 411 registry archives and 37 workspace packages. Review reused prior evidence for identical checksums and verified changed archives, including native/data notices rather than just Python `requires_dist`. This conservative graph includes optional/dev/other-platform components. No source build is performed. |
+| Native exceptions | jemalloc BSD2 independently of MIT/Apache wrapper; `zstd`, `zstd-safe` and `zstd-sys` declare BSD-3-Clause; libcst Rust tokenizer MIT+PSF2; MPL2 for colored/option-ext/version-ranges with executable-distribution source availability obligations; Unicode3/DFS2016 software/data notices; terminfo WTFPLv2 unrestricted use. Preserve **AND** clauses and embedded notices, not just wrapper SPDX. |
+| Source tests and data | rust-stemmers' GPL vocabulary files are read by `#[cfg(test)]` tests, not these analyzer invocations; generated Snowball algorithms retain BSD3. `jiff-tzdb` 1.0.0 identifies IANA 2026f data, whose LICENSE declares public domain except named BSD3 code/doc files. Optional Linux embedding is not asserted from lock membership. |
+| Native notice filenames | r-efi's full alternatives are in AUTHORS. Without separate LICENSE files, `seahash` declares MIT and `objc2-core-foundation` and `objc2-core-services` 0.3.2 declare `Zlib OR Apache-2.0 OR MIT`. Preserve actual declarations; no fabricated copyright or broad exception for unknown grants. |
+| Rust runtime | The wheel producer string identifies rustc 1.100.0 (`0ef1bc386`). Review used the matching `rust-src` library lock (50 entries), source metadata and notices as a conservative bound. Standard code MIT/Apache; Unicode separately; `compiler_builtins` 0.1.160 combined MIT/Apache+LLVM terms, with actual libm/derived math notices. Not proof of reproducible builds or exact link membership. |
+| Platform | Static ELF shows glibc-family and libgcc_s dependencies; Node also libstdc++/GNU loader. Observed host libc6 2.43-2ubuntu2.8 and GCC runtimes 16-20260322-1ubuntu1.1 have LGPL and GPL3+ Runtime Library Exception3.1 terms respectively. Existing libraries are used locally, not rebuilt/distributed. Preserve matching notices/source/linking obligations on any later redistribution; do not assume another host has these versions. |
 
-Installed direct npm notices and Ruff binary/LICENSE bytes were checked unchanged
-against original artifacts. Original Ruff ELF SHA256:
-`396f38351ef19df216c0aa7a230305e2aca19fd537d3eaaf5e4dd5fba33de82c`;
+The manager compared installed files and notices for all 95 npm packages with
+their SHA512-verified tarballs. The installed Ruff binary and LICENSE matched
+the wheel. Ruff ELF SHA256:
+`fb2f2e382a5a9d4fa90bd76e9f7170a035f36a7ca69e2c63c6f1b137196d423b`;
 wheel LICENSE SHA256:
-`2597d854122b77ddc71971564ca2350a37608575ce324adc5650a2b2051c8f18`.
+`f8cefa12192e013795946d1156753043cf70aeaf21995c2e0679e6abb7bed54e`.
 Retain complete upstream notices in provisioned artifacts; this bounded summary
 is not their replacement. Changes to pins, dependencies, config code, platform,
 or distribution/use require renewed applicable qualification.

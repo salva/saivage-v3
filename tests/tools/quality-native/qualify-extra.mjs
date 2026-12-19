@@ -14,8 +14,8 @@ assert.equal(process.env.NODE_DISABLE_COMPILE_CACHE, '1', 'Launch with Node comp
 const require = createRequire(path.join(root, 'package.json'));
 const { ESLint } = require('eslint');
 const tseslint = require('typescript-eslint');
-assert.equal(ESLint.version, '10.13.0');
-assert.equal(tseslint.parser.meta.version, '8.72.0');
+assert.equal(ESLint.version, '10.17.0');
+assert.equal(tseslint.parser.meta.version, '8.76.0');
 const base = path.join(root, `extra-fixtures${runSuffix}`);
 fs.mkdirSync(base);
 const cwd = path.join(base, 'project');

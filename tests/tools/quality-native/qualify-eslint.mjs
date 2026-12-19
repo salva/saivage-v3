@@ -14,10 +14,10 @@ const cwd = path.join(root, 'fixtures');
 const require = createRequire(import.meta.url);
 assert.equal(process.version, 'v24.22.0');
 assert.equal(process.env.NODE_DISABLE_COMPILE_CACHE, '1', 'Disable CLI Node compile cache at launch');
-assert.equal(ESLint.version, '10.13.0');
-assert.equal(require('typescript-eslint/package.json').version, '8.72.0');
-assert.equal(ts.version, '5.9.3');
-assert.equal(tseslint.parser.meta.version, '8.72.0');
+assert.equal(ESLint.version, '10.17.0');
+assert.equal(require('typescript-eslint/package.json').version, '8.76.0');
+assert.equal(ts.version, '6.0.3');
+assert.equal(tseslint.parser.meta.version, '8.76.0');
 const results = [];
 const expectedConfig = path.join(cwd, 'tsconfig.json');
 function snapshot(dir) {

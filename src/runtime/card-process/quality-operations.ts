@@ -286,11 +286,11 @@ function operation(language: keyof typeof schemas): OperationDefinition {
         observed_tool_versions: result.tool_versions,
         expected_tool_pins:
           language === 'python'
-            ? { ruff: '0.17.2' }
+            ? { ruff: '0.17.8' }
             : {
-                eslint: '10.13.0',
+                eslint: '10.17.0',
                 ...(language === 'typescript'
-                  ? { typescript_eslint: '8.72.0', typescript: '5.9.3' }
+                  ? { typescript_eslint: '8.76.0', typescript: '6.0.3' }
                   : {}),
               },
         source_applicability:

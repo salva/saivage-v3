@@ -54,6 +54,17 @@ try {
     const result = await invoke(execution);
     assert.equal(result.result.outcome, 'findings');
     assert.equal(result.result.values.coverage_complete, true);
+    const metadata = JSON.parse(readFileSync(
+      join(root, '.saivage/work/quality', result.invocationId, 'metadata.json'), 'utf8'));
+    const pins = {
+      javascript: { eslint: '10.17.0' },
+      typescript: { eslint: '10.17.0', typescript_eslint: '8.76.0', typescript: '6.0.3' },
+      python: { ruff: '0.17.8' },
+    }[language];
+    assert.deepEqual(metadata.expected_tool_pins, pins);
+    assert.deepEqual(metadata.observed_tool_versions, {
+      ...pins, helper_node: process.version, ...(language === 'typescript' ? { parser: '8.76.0' } : {}),
+    });
     assert.equal(result.completedOutput?.descriptor.source, 'returned-text');
     assert.match(result.completedOutput!.content, /not product acceptance/i);
     assert(result.completedOutput!.processId);
@@ -141,6 +152,7 @@ try {
     ]);
     assert.equal(observations.length, badConfig ? 2 : 3);
     assert.deepEqual(observations[0].args, ['--version']);
+    assert.equal(observations[0].stdout.trim(), 'ruff 0.17.8');
     const selection = observations[1];
     assert(selection.args.includes('--show-files'));
     if (badConfig) {
