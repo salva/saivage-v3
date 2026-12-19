@@ -9,7 +9,6 @@ import { resolve, dirname, join } from 'node:path';
 export function findProjectRoot(startDir?: string): string | null {
   let current = resolve(startDir ?? process.cwd());
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const markerPath = join(current, '.saivage', 'saivage.yaml');
     if (existsSync(markerPath)) return current;

@@ -254,8 +254,7 @@ type NoContinuationToolSettlementOperation = ToolSettlementBase & {
   result: Deferred<SettledToolResultFacts[]>;
 };
 type ToolSettlementOperation =
-  | OrdinaryToolSettlementOperation
-  | NoContinuationToolSettlementOperation;
+  OrdinaryToolSettlementOperation | NoContinuationToolSettlementOperation;
 type RepairOperation = {
   retained: RetainedOperation;
   result: Deferred<LLMActorOutcome>;
@@ -272,13 +271,11 @@ type ConversationPhase =
   | { kind: 'repairing_text'; operation: RepairOperation };
 
 type ConversationDisposalDisposition =
-  | 'revoked_before_owned_completion'
-  | 'joining_owned_completion';
+  'revoked_before_owned_completion' | 'joining_owned_completion';
 export type LLMToolContinuationContextHook = (
   continuationInputId: string,
 ) =>
-  | { messages: readonly ProviderVisibleUserContextMessage[]; afterAppend?: () => void }
-  | undefined;
+  { messages: readonly ProviderVisibleUserContextMessage[]; afterAppend?: () => void } | undefined;
 type ConversationLLMActorPurpose = Readonly<
   { kind: 'autonomous-card'; cardId: CardId } | { kind: 'global-agent' }
 >;
@@ -1478,12 +1475,11 @@ export class ConversationLLMActor {
       return { kind: 'completion', completion };
     } catch (error) {
       this.#deliverPublicationFatal(error);
-      if (error instanceof AdmittedProviderTurnFailure)
-        throw new Error(
-          `LLMActor '${this.agentId}' authoritative context recovery cannot suspend a second time.`,
-        );
-      throw error;
+      if (!(error instanceof AdmittedProviderTurnFailure)) throw error;
     }
+    throw new Error(
+      `LLMActor '${this.agentId}' authoritative context recovery cannot suspend a second time.`,
+    );
   }
 
   #recoverContentPolicyRefusal(
@@ -1565,6 +1561,7 @@ export class ConversationLLMActor {
       !candidatesEqual(preflight.candidate, candidate)
     )
       throw new Error('Pinned content-policy preflight changed the input or refusing candidate.');
+    let refusal: AuthoritativeContentPolicyFailure;
     try {
       const completion = await this.provider.executePinnedContentPolicyRequest(
         preflight,
@@ -1577,33 +1574,34 @@ export class ConversationLLMActor {
     } catch (error) {
       this.#deliverPublicationFatal(error);
       if (signal.aborted || !isAuthoritativeContentPolicyFailure(error)) throw error;
-      this.#invocations.assertCurrent(operation.lease!);
-      if (!error.candidate || !candidatesEqual(error.candidate, candidate))
-        throw new Error(
-          `Pinned content-policy retry for '${retryInput.inputId}' did not preserve the refusing candidate.`,
-        );
-      const current = requiredFailureAttempt(operation, error);
-      operation.completionPersistenceEntered = true;
-      const marker = buildContentPolicyRefusalMessage({
-        sessionId: retryInput.sessionId,
-        sourceInputId: retryInput.inputId,
-        candidate,
-        providerResponse: error.originalFailure.failure.providerResponse,
-      });
-      appendConversationBatch(this.conversations, [marker]);
-      this.#projectProviderExchange(operation, current, {
-        assistantOutputIds: [],
-        terminalConversationOutputId: marker.id,
-      });
-      const result: ContentPolicyRefusalBlockedResult = {
-        kind: 'content-policy-refusal',
-        summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
-        session_id: retryInput.sessionId,
-        marker_id: marker.id,
-        evidence_url: contentPolicyEvidenceUrl(retryInput.sessionId, marker.id),
-      };
-      return { kind: 'content-policy-blocked', input: retryInput, result };
+      refusal = error;
     }
+    this.#invocations.assertCurrent(operation.lease!);
+    if (!refusal.candidate || !candidatesEqual(refusal.candidate, candidate))
+      throw new Error(
+        `Pinned content-policy retry for '${retryInput.inputId}' did not preserve the refusing candidate.`,
+      );
+    const current = requiredFailureAttempt(operation, refusal);
+    operation.completionPersistenceEntered = true;
+    const marker = buildContentPolicyRefusalMessage({
+      sessionId: retryInput.sessionId,
+      sourceInputId: retryInput.inputId,
+      candidate,
+      providerResponse: refusal.originalFailure.failure.providerResponse,
+    });
+    appendConversationBatch(this.conversations, [marker]);
+    this.#projectProviderExchange(operation, current, {
+      assistantOutputIds: [],
+      terminalConversationOutputId: marker.id,
+    });
+    const result: ContentPolicyRefusalBlockedResult = {
+      kind: 'content-policy-refusal',
+      summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
+      session_id: retryInput.sessionId,
+      marker_id: marker.id,
+      evidence_url: contentPolicyEvidenceUrl(retryInput.sessionId, marker.id),
+    };
+    return { kind: 'content-policy-blocked', input: retryInput, result };
   }
 
   #persistProviderCompletion(

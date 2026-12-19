@@ -19,7 +19,7 @@
       "@saivage/schemas/*": ["../src/schemas/*"],
       "@/*": ["./src/*"]
     },
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"]
   },
   "include": [
     "src/**/*.ts",

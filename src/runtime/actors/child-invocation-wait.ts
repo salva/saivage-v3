@@ -6,12 +6,7 @@ import type {
 import { deferred, type Deferred } from './deferred.js';
 
 type ChildInvocationLeasePhase =
-  | 'reserved'
-  | 'admitted'
-  | 'settling'
-  | 'interrupted'
-  | 'released'
-  | 'rejected';
+  'reserved' | 'admitted' | 'settling' | 'interrupted' | 'released' | 'rejected';
 
 /** One invocation-local child reservation. Supervisor ownership remains authoritative. */
 export class ChildInvocationLease {

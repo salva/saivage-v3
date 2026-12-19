@@ -31,8 +31,7 @@ export type CapabilitySkipReason =
   | 'unsupported_exclusive_tool_choice';
 
 export type CapabilityMatch =
-  | { supported: true }
-  | { supported: false; reasons: CapabilitySkipReason[] };
+  { supported: true } | { supported: false; reasons: CapabilitySkipReason[] };
 
 export function capabilityRequestForTools(tools: readonly unknown[]): CapabilityRequest {
   return {

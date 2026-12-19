@@ -60,11 +60,11 @@ for (const prefix of ['/docs/', '/saivage-v3/']) {
       await page.goto(prefix);
       for (const dark of [false, true]) {
         if (width === 360) {
-          await page.getByRole('button', { name: 'mobile navigation' }).click();
+          await page.getByRole('button', { name: 'Menu', exact: true }).click();
         }
-        const toggle = page.getByRole('switch', { name: /dark theme/i }).filter({ visible: true });
+        const toggle = page.getByRole('switch', { name: 'Appearance', exact: true }).filter({ visible: true });
         if ((await page.locator('html').getAttribute('class') ?? '').includes('dark') !== dark) await toggle.click();
-        if (width === 360) await page.getByRole('button', { name: 'mobile navigation' }).click();
+        if (width === 360) await page.getByRole('button', { name: 'Menu', exact: true }).click();
         const file = dark ? 'saivage-dark-golden-blond.svg' : 'saivage-original.svg';
         const nav = page.locator('.VPNavBarTitle img:visible');
         const hero = page.locator('.VPHero img:visible');

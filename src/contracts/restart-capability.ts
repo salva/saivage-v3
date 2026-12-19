@@ -4,5 +4,4 @@ export interface RestartPort {
 }
 
 export type RestartCapability =
-  | { readonly available: false }
-  | { readonly available: true; readonly port: RestartPort };
+  { readonly available: false } | { readonly available: true; readonly port: RestartPort };

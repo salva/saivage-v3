@@ -117,11 +117,7 @@ interface TypedObservation {
 interface FileCoverage {
   file: string;
   status:
-    | 'analyzed'
-    | 'typed'
-    | 'untyped/config-mismatch'
-    | 'parse-or-execution-failed'
-    | 'ignored';
+    'analyzed' | 'typed' | 'untyped/config-mismatch' | 'parse-or-execution-failed' | 'ignored';
   parserIdentity: boolean;
   explicitProject: boolean;
   typedRules: Array<{ id: string; severity: number }>;

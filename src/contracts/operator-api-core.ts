@@ -45,8 +45,7 @@ export const operatorSessionContract = { auth: 'operator-session' } as const;
 export const publicContract = { auth: 'public' } as const;
 
 type ContractFailureIdentity =
-  | { kind: 'session'; parameter: 'id' }
-  | { kind: 'card'; parameter: 'id' };
+  { kind: 'session'; parameter: 'id' } | { kind: 'card'; parameter: 'id' };
 
 export type OperatorRouteContract<
   TParams extends z.ZodTypeAny | undefined = z.ZodTypeAny | undefined,

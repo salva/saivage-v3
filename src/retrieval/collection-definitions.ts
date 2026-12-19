@@ -141,13 +141,13 @@ export const observedDeploymentSchema = z
 export type ObservedDeployment = z.infer<typeof observedDeploymentSchema>;
 
 export function readObservedCollections(projectRoot: string): ObservedCollections | null {
-  let source: string;
+  let source: string | undefined;
   try {
     source = readFileSync(join(projectRoot, OBSERVED_DEFINITIONS), 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error('Cannot read observed collection definitions.');
   }
+  if (source === undefined) throw new Error('Cannot read observed collection definitions.');
   try {
     return observedCollectionsSchema.parse(JSON.parse(source));
   } catch {

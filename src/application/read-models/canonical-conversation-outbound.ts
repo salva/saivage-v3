@@ -174,7 +174,7 @@ function projectCallRow(
   try {
     embedded = parseToolCallMessageForModel(JSON.parse(row.content));
   } catch (error) {
-    throw new Error(`Tool call '${row.id}' has malformed embedded content: ${errorMessage(error)}`);
+    throw malformedToolContent(row, error);
   }
   if (embedded.id !== row.tool_call_id || embedded.name !== row.tool)
     throw new Error(`Tool call '${row.id}' embedded identity does not match row metadata.`);
@@ -219,7 +219,7 @@ function projectResultRow(
   try {
     result = ToolResultSchema.parse(JSON.parse(row.content));
   } catch (error) {
-    throw new Error(`Tool result '${row.id}' has malformed content: ${errorMessage(error)}`);
+    throw malformedToolContent(row, error);
   }
   const identity: CanonicalResultIdentity = {
     sessionId: row.session_id,
@@ -276,6 +276,11 @@ function sameInvocationIdentity(
     left.toolName === right.toolName
   );
 }
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function malformedToolContent(row: AgentMessage, error: unknown): Error {
+  const detail = error instanceof Error ? error.message : String(error);
+  return new Error(
+    row.kind === 'tool_call'
+      ? `Tool call '${row.id}' has malformed embedded content: ${detail}`
+      : `Tool result '${row.id}' has malformed content: ${detail}`,
+  );
 }

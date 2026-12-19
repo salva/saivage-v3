@@ -510,45 +510,43 @@ function materializeValidatedConversation(
   const preambleEnd = state.rounds[0]?.start ?? sourceRows.length;
   const preamble = Object.freeze(sourceRows.slice(0, preambleEnd));
   const rounds = Object.freeze(
-    state.rounds.map(
-      (round, index): SourceRound =>
-        Object.freeze({
-          state: index === state.rounds.length - 1 ? ('open' as const) : ('closed' as const),
-          label: round.label,
-          activation:
-            round.activationOrdinal === null
-              ? {
-                  source: 'compacted_genesis' as const,
-                  marker_id: round.label,
-                  input_id: round.activationInputId,
-                }
-              : { source: 'row' as const, message: sourceRows[round.activationOrdinal]! },
-          rows: Object.freeze(sourceRows.slice(round.start, round.end)),
-          segments: Object.freeze(
-            round.segments.map((segment) =>
-              Object.freeze({
-                kind: segment.kind,
-                rows: Object.freeze(sourceRows.slice(segment.start, segment.end)),
-              }),
-            ),
+    state.rounds.map((round, index): SourceRound =>
+      Object.freeze({
+        state: index === state.rounds.length - 1 ? ('open' as const) : ('closed' as const),
+        label: round.label,
+        activation:
+          round.activationOrdinal === null
+            ? {
+                source: 'compacted_genesis' as const,
+                marker_id: round.label,
+                input_id: round.activationInputId,
+              }
+            : { source: 'row' as const, message: sourceRows[round.activationOrdinal]! },
+        rows: Object.freeze(sourceRows.slice(round.start, round.end)),
+        segments: Object.freeze(
+          round.segments.map((segment) =>
+            Object.freeze({
+              kind: segment.kind,
+              rows: Object.freeze(sourceRows.slice(segment.start, segment.end)),
+            }),
           ),
-        }),
+        ),
+      }),
     ),
   );
   const calls = Object.freeze(
-    state.toolCalls.map(
-      (call): CanonicalConversationCall =>
-        Object.freeze({
-          sessionId: state.sessionId,
-          sourceInputId: call.sourceInputId,
-          toolCallId: call.toolCallId,
-          toolName: call.toolName,
-          startedAt: sourceRows[call.sourceOrdinal]!.timestamp,
-          message: sourceRows[call.sourceOrdinal]!,
-          sourceIndex: call.sourceOrdinal,
-          physicalIndex: call.physicalOrdinal,
-          resultSourceIndex: call.resultOrdinal,
-        }),
+    state.toolCalls.map((call): CanonicalConversationCall =>
+      Object.freeze({
+        sessionId: state.sessionId,
+        sourceInputId: call.sourceInputId,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        startedAt: sourceRows[call.sourceOrdinal]!.timestamp,
+        message: sourceRows[call.sourceOrdinal]!,
+        sourceIndex: call.sourceOrdinal,
+        physicalIndex: call.physicalOrdinal,
+        resultSourceIndex: call.resultOrdinal,
+      }),
     ),
   );
   const outstandingCalls = Object.freeze(calls.slice(calls.length - state.pending.length));
@@ -708,7 +706,7 @@ function validateToolResultSemantics(row: AgentMessage, result: ToolResult): voi
     )
       throw new Error('Only executed successful results can select images.');
   } catch (error) {
-    throw new Error(`Tool result '${row.id}' has malformed content: ${errorMessage(error)}`);
+    throw malformedToolContent(row, error);
   }
 }
 
@@ -719,9 +717,7 @@ function validateToolCallOrParseResult(row: AgentMessage): ToolResult | null {
     try {
       embedded = parseToolCallMessageForModel(JSON.parse(row.content));
     } catch (error) {
-      throw new Error(
-        `Tool call '${row.id}' has malformed embedded content: ${errorMessage(error)}`,
-      );
+      throw malformedToolContent(row, error);
     }
     if (embedded.id !== row.tool_call_id || embedded.name !== row.tool)
       throw new Error(`Tool call '${row.id}' embedded identity does not match row metadata.`);
@@ -732,7 +728,7 @@ function validateToolCallOrParseResult(row: AgentMessage): ToolResult | null {
     try {
       return ToolResultSchema.parse(JSON.parse(row.content));
     } catch (error) {
-      throw new Error(`Tool result '${row.id}' has malformed content: ${errorMessage(error)}`);
+      throw malformedToolContent(row, error);
     }
   }
   return null;
@@ -753,6 +749,11 @@ function isCanonicalUuid(value: unknown): boolean {
   );
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function malformedToolContent(row: AgentMessage, error: unknown): Error {
+  const detail = error instanceof Error ? error.message : String(error);
+  return new Error(
+    row.kind === 'tool_call'
+      ? `Tool call '${row.id}' has malformed embedded content: ${detail}`
+      : `Tool result '${row.id}' has malformed content: ${detail}`,
+  );
 }

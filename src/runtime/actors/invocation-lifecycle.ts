@@ -19,8 +19,7 @@ type OwnedInvocationLease = InvocationLease & {
 };
 
 export type InvocationJoinOutcome =
-  | { status: 'joined' }
-  | { status: 'external_dependency_abandoned'; abandonedCount: number };
+  { status: 'joined' } | { status: 'external_dependency_abandoned'; abandonedCount: number };
 
 export class ActivationOperationTracker {
   readonly #controller = new AbortController();

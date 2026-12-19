@@ -19,12 +19,14 @@ export function parseProjectIdentity(raw: unknown, path: string): ProjectConfig 
 export function readProjectIdentity(projectRoot: string): ProjectConfig | null {
   const path = projectIdentityFile(projectRoot);
   let raw: unknown;
+  let readFailure: string | undefined;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8')) as unknown;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error(`Project identity is unreadable at '${path}': ${(error as Error).message}.`);
+    readFailure = `Project identity is unreadable at '${path}': ${(error as Error).message}.`;
   }
+  if (readFailure !== undefined) throw new Error(readFailure);
   return parseProjectIdentity(raw, path);
 }
 
@@ -44,7 +46,7 @@ export function createProjectIdentity(
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     const stat = lstatSync(owner);
     if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error(`Project state owner '${owner}' must be a real directory.`);
+      throw new Error(`Project state owner '${owner}' must be a real directory.`, { cause: error });
   }
   const path = projectIdentityFile(projectRoot);
   if (readProjectIdentity(projectRoot))

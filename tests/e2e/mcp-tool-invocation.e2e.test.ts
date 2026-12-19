@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mcpInvocationStatsKey } from '../../src/mcp/invocation-stats.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { createServer as createViteServer } from 'vite';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as YAML from 'yaml';
 import { MCP_OPERATOR_CALLER as caller } from '../../src/mcp/manager-api.js';
@@ -841,21 +841,41 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       expect(query.queryErrors()).toEqual(expectedErrors);
       expect(errors).toEqual(expectedErrors);
       if (isError === true) {
-        // Vite resolves the browser's actual alias and extensionless imports, without
-        // copying its projector into a backend test or changing production UI code.
-        const browserModules = await createViteServer({
-          configFile: false, root: resolve('web'),
-          optimizeDeps: { noDiscovery: true, entries: [] },
-          server: { middlewareMode: true },
-          resolve: { alias: { '@saivage/schemas': resolve('src/schemas') } },
-        });
-        try {
-          const { projectErrorRecord } = await browserModules.ssrLoadModule('/src/stores/debug-read-model.ts');
-          expect(projectErrorRecord(errors.errors[0])).toMatchObject({
-            id: events[0].id, source: `mcp:${SERVER_NAME}`, type: 'mcp_tool_invocation',
-            severity: 'info', message: 'MCP tool echo_marker invocation failed',
+        // Vite SSR needs Node's module.registerHooks outside Jest's VM. Keep the
+        // real browser alias and extensionless imports, and pass the event only on stdin.
+        const projection = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+          import { readFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          import { createServer } from 'vite';
+          const event = JSON.parse(readFileSync(0, 'utf8'));
+          const browserModules = await createServer({
+            configFile: false, root: resolve('web'), logLevel: 'silent',
+            optimizeDeps: { noDiscovery: true, entries: [] },
+            server: { middlewareMode: true },
+            resolve: { alias: { '@saivage/schemas': resolve('src/schemas') } },
           });
-        } finally { await browserModules.close(); }
+          try {
+            const { projectErrorRecord } = await browserModules.ssrLoadModule('/src/stores/debug-read-model.ts');
+            process.stdout.write(JSON.stringify(projectErrorRecord(event)));
+          } finally {
+            await browserModules.close();
+          }
+        `], {
+          input: JSON.stringify(errors.errors[0]), encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'ignore'], timeout: 15_000, killSignal: 'SIGKILL',
+        });
+        if (projection.error || projection.status !== 0)
+          throw new Error(`Vite SSR projection failed: ${projection.signal ?? projection.error?.name ?? projection.status}`);
+        let projected: unknown;
+        try {
+          projected = JSON.parse(projection.stdout);
+        } catch {
+          throw new Error('Vite SSR projection returned invalid JSON.');
+        }
+        expect(projected).toMatchObject({
+          id: events[0].id, source: `mcp:${SERVER_NAME}`, type: 'mcp_tool_invocation',
+          severity: 'info', message: 'MCP tool echo_marker invocation failed',
+        });
       }
       expect(cards.read('project')).toMatchObject({ lifecycle: { status: 'done', result: { summary: 'MCP marker completed.' } } });
       expect({ analystCalls, rootCalls }).toEqual({ analystCalls: 2, rootCalls: 2 });

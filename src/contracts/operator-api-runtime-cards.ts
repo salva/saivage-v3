@@ -388,12 +388,7 @@ export const CardHistoryEntryResponseSchema = z
   })
   .strict();
 type CardDiffJsonValue =
-  | null
-  | boolean
-  | string
-  | number
-  | CardDiffJsonValue[]
-  | { [key: string]: CardDiffJsonValue };
+  null | boolean | string | number | CardDiffJsonValue[] | { [key: string]: CardDiffJsonValue };
 
 const cardDiffJsonValueSchema: z.ZodType<CardDiffJsonValue> = z.lazy(() =>
   z.union([

@@ -93,8 +93,7 @@ export interface CardDiffEntry {
 type CardVersionListResult = CardTargetRead<readonly CardVersionListEntry[]>;
 export type { CanonicalCardFileSlot };
 type CardVersionContentResult =
-  | CardTargetRead<CardArtifact>
-  | { readonly kind: 'version-not-found'; readonly version: number };
+  CardTargetRead<CardArtifact> | { readonly kind: 'version-not-found'; readonly version: number };
 type CardVersionDiffResult =
   | {
       readonly kind: 'found';

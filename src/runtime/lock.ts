@@ -232,6 +232,11 @@ function readRecord(path: string): RuntimeLockOwnerRecord {
   return parseRuntimeLockOwnerRecord(JSON.parse(readFileSync(path, 'utf8')) as unknown);
 }
 
+// Keep the diagnostic, not the underlying reader error or its cause chain.
+function lockReadError(context: string, error: unknown): Error {
+  return new Error(`${context}: ${(error as Error).message}`);
+}
+
 function repairInstruction(canonicalProjectRoot: string, path: string): string {
   const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
   return `Verify that no Saivage process owns ${quote(canonicalProjectRoot)}, then remove the abandoned lock manually with: rm -- ${quote(path)}; rerun the command.`;
@@ -332,7 +337,11 @@ export function readRuntimeLockStatus(
   return { kind: 'dead', record, repairInstruction: repairInstruction(canonicalProjectRoot, path) };
 }
 
-function blockerError(status: RuntimeLockBlocker): Error {
+function blockerError(status: RuntimeLockStatus): Error {
+  if (status.kind === 'missing')
+    return new Error(
+      'Runtime lock disappeared after the single acquisition attempt; rerun the command.',
+    );
   if (status.kind === 'live')
     return new Error(
       `Runtime lock is held by live PID ${status.record.pid}; stop and verify the current owner before retrying.`,
@@ -353,7 +362,7 @@ function admitLockDirectory(path: string): void {
     if (!isErrno(error, 'EEXIST')) throw error;
     const stat = lstatSync(path);
     if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error(`Runtime lock parent '${path}' must be a real directory.`);
+      throw new Error(`Runtime lock parent '${path}' must be a real directory.`, { cause: error });
   }
 }
 
@@ -372,8 +381,9 @@ export function acquireRuntimeLifecycleLock(input: {
   try {
     processStartIdentity = readStart(process.pid);
   } catch (error) {
-    throw new Error(
-      `Cannot acquire runtime lock without the current process start identity: ${(error as Error).message}`,
+    throw lockReadError(
+      'Cannot acquire runtime lock without the current process start identity',
+      error,
     );
   }
   admitLockDirectory(saivageRoot(canonicalProjectRoot));
@@ -401,14 +411,8 @@ export function acquireRuntimeLifecycleLock(input: {
   try {
     fd = io.open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
   } catch (error) {
-    if (isErrno(error, 'EEXIST')) {
-      const status = readRuntimeLockStatus(canonicalProjectRoot, input.config);
-      if (status.kind === 'missing')
-        throw new Error(
-          'Runtime lock disappeared after the single acquisition attempt; rerun the command.',
-        );
-      throw blockerError(status);
-    }
+    if (isErrno(error, 'EEXIST'))
+      throw blockerError(readRuntimeLockStatus(canonicalProjectRoot, input.config));
     throw error;
   }
   try {
@@ -444,9 +448,7 @@ function assertRecordOwned(ownership: RuntimeLifecycleLockOwnership): void {
   try {
     record = readRecord(ownership.lockFilePath);
   } catch (error) {
-    throw new Error(
-      `Cannot verify runtime lock ownership before mutation: ${(error as Error).message}`,
-    );
+    throw lockReadError('Cannot verify runtime lock ownership before mutation', error);
   }
   if (
     JSON.stringify(record) !== JSON.stringify(ownership.record) ||

@@ -22,7 +22,7 @@ export function replaceConfigYaml(
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     const stat = lstatSync(owner);
     if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error(`Configuration owner '${owner}' must be a real directory.`);
+      throw new Error(`Configuration owner '${owner}' must be a real directory.`, { cause: error });
   }
   replaceFile(selectedPath, Buffer.from(source), publicationTemporaryId);
 }

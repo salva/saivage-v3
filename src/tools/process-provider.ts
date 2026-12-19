@@ -166,9 +166,16 @@ function captureProcessOutput(path: string): ProcessOutputCapture {
   };
 }
 
+function requireProcess(
+  record: ProcessRecord | null,
+  processId: string,
+): asserts record is ProcessRecord {
+  if (!record) throw new Error(`Unknown process '${processId}'.`);
+}
+
 function assertOwned(ctx: ProcessProviderContext, processId: string): ProcessRecord {
   const record = ctx.processRunner.get(processId);
-  if (!record) throw new Error(`Unknown process '${processId}'.`);
+  requireProcess(record, processId);
   if (record.owner_id !== ctx.ownerId)
     throw new Error(`Process '${processId}' is not owned by this activation or session.`);
   return record;
@@ -304,7 +311,7 @@ export const processToolBinders = (
                 ctx.processRunner.retireSettled(record.id, ctx.directScope);
               throw killError;
             }
-            if (!finalRecord) throw new Error(`Unknown process '${record.id}'.`);
+            requireProcess(finalRecord, record.id);
             if (isAbortError(err, signal)) {
               try {
                 return executedToolOutcome('none', toolSucceeded(processResult(finalRecord)));
@@ -405,7 +412,7 @@ export const processToolBinders = (
                 ctx.processRunner.retireSettled(args.process_id, ctx.directScope);
               throw error;
             }
-            if (!record) throw new Error(`Unknown process '${args.process_id}'.`);
+            requireProcess(record, args.process_id);
             try {
               return toolSucceeded(processResult(record));
             } finally {

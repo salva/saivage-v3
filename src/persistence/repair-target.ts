@@ -406,7 +406,7 @@ export function inspectRepairTarget(
       });
       tail(segment);
     } else {
-      let segment: ReturnType<typeof inspectConversationSegment>;
+      let segment: ReturnType<typeof inspectConversationSegment> | undefined;
       try {
         segment = inspectConversationSegment(
           root,
@@ -417,6 +417,8 @@ export function inspectRepairTarget(
         );
       } catch (error) {
         corruption(error);
+      }
+      if (segment === undefined) {
         const failed = observations.at(-1)!;
         if (index.versions.length < 2)
           throw new Error('First segment unavailable; no indexed predecessor rollback.');
@@ -446,9 +448,7 @@ export function inspectRepairTarget(
           apply: () => restoreConversationIndex(root, target.sessionId, restored, 'replacement'),
         });
         if (failed.bytes !== null) move(failed.path);
-        segment = null;
-      }
-      if (steps.length === 0) {
+      } else {
         describeSegment(segment);
         tail(segment);
         if (steps.length === 0) summary.push('Current conversation is healthy; no repair effects.');

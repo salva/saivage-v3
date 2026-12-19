@@ -87,8 +87,7 @@ interface CanonicalLinkedCardHistoryProjection {
 }
 
 export type CardTargetRead<T> =
-  | { readonly kind: 'found'; readonly value: T }
-  | { readonly kind: 'card-not-found' };
+  { readonly kind: 'found'; readonly value: T } | { readonly kind: 'card-not-found' };
 export interface InitialProjectCardInput {
   readonly title: string;
   readonly bootstrap_content: string;
@@ -872,15 +871,13 @@ export function publishInitialChildCard(
     git: null,
     pending_notifications: [],
   });
-  const definitions = [...workflow.records.values()].map(
-    (record): RecordDefinition => ({
-      filename: record.name,
-      format: record.format,
-      schema: record.schema,
-      bootstrap: record.bootstrap,
-      declared: true,
-    }),
-  );
+  const definitions = [...workflow.records.values()].map((record): RecordDefinition => ({
+    filename: record.name,
+    format: record.format,
+    schema: record.schema,
+    bootstrap: record.bootstrap,
+    declared: true,
+  }));
   mkdirSync(cardConversationsRoot(projectRoot, id));
   prepareInitialCardDirectories(projectRoot, id);
   initializeCardConversations(projectRoot, card, workflow, temporary);
@@ -938,15 +935,13 @@ export function publishInitialProjectCard(
     git,
     pending_notifications: [],
   });
-  const definitions = [...workflow.records.values()].map(
-    (record): RecordDefinition => ({
-      filename: record.name,
-      format: record.format,
-      schema: record.schema,
-      bootstrap: record.bootstrap,
-      declared: true,
-    }),
-  );
+  const definitions = [...workflow.records.values()].map((record): RecordDefinition => ({
+    filename: record.name,
+    format: record.format,
+    schema: record.schema,
+    bootstrap: record.bootstrap,
+    declared: true,
+  }));
   publishInitialCardState(
     projectRoot,
     card,

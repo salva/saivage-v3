@@ -136,9 +136,7 @@ export function shouldCompact(input: PreparedLlmInvocationInput): boolean {
 }
 
 export type CompactionStrategy =
-  | 'preventive'
-  | 'authoritative_context_recovery'
-  | 'local_exact_admission';
+  'preventive' | 'authoritative_context_recovery' | 'local_exact_admission';
 export type CompactionProgressCallbacks = Readonly<{
   foldStarted(): void;
   foldCompleted(): void;

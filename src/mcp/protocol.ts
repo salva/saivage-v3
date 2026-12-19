@@ -56,11 +56,7 @@ export interface McpServerStatus {
   ready: boolean;
   containment: 'not_started' | 'open' | 'pending' | 'contained' | 'failed';
   failureReason:
-    | 'startup_failed'
-    | 'transport_closed'
-    | 'process_unavailable'
-    | 'containment_failed'
-    | null;
+    'startup_failed' | 'transport_closed' | 'process_unavailable' | 'containment_failed' | null;
   containmentBoundary: 'local_process_group' | 'local_connection';
   processId: string | null;
   pid?: number;

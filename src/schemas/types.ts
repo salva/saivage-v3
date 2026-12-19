@@ -173,13 +173,7 @@ export interface AgentMessage {
   provider_projection?: OpenAIResponsesProviderProjection;
 }
 export type RuntimeStatus =
-  | 'stopped'
-  | 'starting'
-  | 'running'
-  | 'pausing'
-  | 'paused'
-  | 'closing'
-  | 'error';
+  'stopped' | 'starting' | 'running' | 'pausing' | 'paused' | 'closing' | 'error';
 export interface RuntimeState {
   status: RuntimeStatus;
   project_id: 'project';

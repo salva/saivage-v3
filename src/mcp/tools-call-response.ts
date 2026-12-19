@@ -19,8 +19,7 @@ export function mapToolsCallResponse(
     );
   }
   const result = response.result as
-    | (Record<string, unknown> & { content?: unknown; isError?: boolean })
-    | undefined;
+    (Record<string, unknown> & { content?: unknown; isError?: boolean }) | undefined;
   if (!result)
     throw new McpInvokeError(
       `MCP server '${serverName}' returned a response with no result for tool '${toolName}'`,

@@ -222,7 +222,6 @@ export async function executeLlmProviderAttempt(args: {
   } catch (caught) {
     throwIfPublicationOutcomeUnknown(caught);
     if (exchangeRecorded) throw caught;
-    exchangeRecorded = true;
     const ownerCancelled = options.signal?.aborted && caught === options.signal.reason;
     const classifiedFailure = ownerCancelled
       ? null

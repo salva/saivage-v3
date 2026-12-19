@@ -196,8 +196,7 @@ export class ConversationHistoricalVersionUnavailableError extends Error {
 }
 function validationSeeds(genesis: ConversationSegmentGenesis): {
   inherited:
-    | import('../contracts/conversation-validation.js').InheritedConversationActivation
-    | undefined;
+    import('../contracts/conversation-validation.js').InheritedConversationActivation | undefined;
   compacted: CompactedGenesisSeed | undefined;
 } {
   const inherited =
@@ -706,8 +705,7 @@ export function publishCompactedConversationSegment(
   });
   const rows = sourceRows.slice(compaction.cutoffSourceIndex + 1);
   let inherited:
-    | import('../contracts/conversation-validation.js').InheritedConversationActivation
-    | undefined;
+    import('../contracts/conversation-validation.js').InheritedConversationActivation | undefined;
   if (compaction.continuation.kind === 'inherited_open_round') {
     inherited = {
       markerId: compaction.continuation.activation.marker_id,

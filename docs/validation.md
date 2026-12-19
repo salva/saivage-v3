@@ -665,8 +665,9 @@ image contents or guarantee network availability. Hosted browser qualification
 requires a successful dependency install and the complete `browser-smoke` job on
 the exact final commit, not installation alone.
 
-Current locks select `@playwright/test`, playwright and playwright-core 1.64.1;
-matched Chromium/headless shell revision 1248/version 156.0.8078.4 and ffmpeg 1013.
+The root lock selects `@playwright/test`, `playwright` and `playwright-core`
+1.66.1; matched Chromium/headless shell revision 1260/version 161.0.8219.4
+and ffmpeg 1013.
 Refresh browser installation after package changes. External Playwright **MCP**
 tooling has an independent pin/contract; system Chrome is another validation choice,
 not matched-browser evidence.
@@ -1520,6 +1521,13 @@ the comparison requires them; registry install/audit network is separate permiss
 
 ### Matched Vue core patch comparison
 
+Both locks select Vue 3.5.48 and its matching compiler and runtime packages,
+Vite 8.4.4, `@vitejs/plugin-vue` 6.1.2 and Rolldown 1.5.1. The root docs
+build uses VitePress 2.0.0-alpha.21, an exact prerelease on the existing
+2.x track. The web build explicitly preserves the previous targets in
+`web/vite.config.ts`: `es2020`, `edge88`, `firefox78`, `chrome87`, `safari14`.
+These are build targets, not a cross-browser test result.
+
 Check both root/web graphs for the intended matched Vue patch and nine core
 companions, no stranded copies or unrelated churn. Assess necessary transitives.
 Establish mounted frontend/compiler semantics on the baseline, then the
@@ -1553,9 +1561,13 @@ performance or deployment acceptance.
 
 ### Scoped ts-jest patch comparison
 
-Locks select ts-jest 29.4.15/Jest 30.5.2/TypeScript 5.9.3. Declared peers permit
+The root lock selects ts-jest 29.4.15/Jest 30.5.2/TypeScript 6.0.3. Declared peers permit
 Jest `^29` or `^30` and TS `>=4.3 <7`; Node engine includes `>=20`. Matching major numbers are
 not required, and peers alone prove no transform semantics.
+Both projects declare TypeScript `~6.0.3`. TypeScript 7 is outside the
+ts-jest and `@volar/typescript` 2.4.34 ranges; typescript-eslint 8.76.0
+requires TypeScript below 6.1. Keep the JS and TS ESM transforms under
+test separately from root `tsc` and web `vue-tsc` 3.4.3 typechecks.
 
 Compare fresh baseline/candidate installs, specific runner/compiler/transformer
 trees and unchanged unrelated/web resolutions. Select semantic export, runtime
@@ -1583,8 +1595,8 @@ workers/deadlines/diagnostics, suppress warnings or promise timing savings.
 The real consumer `web/src/components/content/MarkdownText.vue` synchronously
 parses Marked GFM to a string, default-DOMPurify sanitizes it, then Vue `v-html`
 renders it. No hooks/XHTML/IN_PLACE/SAFE_FOR_TEMPLATES/DOM-returning mode is used.
-`web/package-lock.json` selects Marked 18.1.1 and DOMPurify 3.5.1.
-The DOMPurify range in `web/package.json` remains `^3.4.16`.
+`web/package-lock.json` selects Marked 18.4.2 and DOMPurify 3.5.1.
+The corresponding `web/package.json` ranges are `^18.4.2` and `^3.5.1`.
 
 ```bash
 npm --prefix web run test -- src/__tests__/content/markdown-text.test.ts src/__tests__/card-records-section.test.ts
@@ -1636,17 +1648,19 @@ or comprehensive security certification.
 
 Handlebars 4.7.10 is transitive through ts-jest: observed use compiles a fixed config
 template with default options, not untrusted AST/prototype-enabled/inline-HTML
-rendering. This is not a no-exposure proof or audit waiver. tsx 4.23.15 selects
-esbuild 0.28.2 within ~0.28.0; Vite's separate 0.25.12 remains. Source-launcher consumers
+rendering. This is not a no-exposure proof or audit waiver. tsx 4.23.16 selects
+esbuild 0.28.2 within `~0.28.0`; Vite 8 uses Rolldown, not the previous
+separate esbuild 0.25.12 selection. Source-launcher consumers
 include Node `--import` fixtures (terminal/publication/public entry/process/logger/
 Supervisor), disposable CLI init/repair and prompt copy in build. Registry/copy
 Jest plus full compiled source/package composition protect that consumer. The Linux
 transpilation path does not establish applicability of the Windows servedir advisory.
 
 For launcher comparisons explicitly select terminal-child, process-inline E2E and
-config-init, not just ordinary Jest. Disposable typed-stdin/one-shot SIGINT CLI
-probes supplement actual App tests: candidate typed output exit 0 and completed async
-cleanup exit 42, with baseline outcome recorded. No CLI intermediary for App PID,
+config-init, not just ordinary Jest. Use `--input-type=module-typescript`
+for typed stdin. Disposable typed-stdin and one-shot SIGINT CLI probes
+supplement actual App tests. Record typed output and completed asynchronous
+cleanup with their natural exits on both inputs. No CLI intermediary for App PID,
 forced exit, relaxed deadline or retry. tsx does not own Jest's ts-jest transform.
 
 ### Server-plugin maintenance
@@ -1787,6 +1801,62 @@ Jest suites (18 tests), `npm run test:quality:compiled`, `npm run test:quality:r
 all five `quality-evidence.spec.ts` browser cases, `npm run validate:routine`
 and `npm run lint`. These local results do not establish composition
 acceptance, a full release pass or hosted CI success.
+
+### 2026-12-19: checkout tooling and web comparison
+
+The comparison against `70958e97` kept the full Node `>=24 <25` range.
+Passing on Node 24.22.0 alone would not qualify dependencies that exclude
+earlier Node 24 releases. The web lock pairs Pinia 4.1.1 with Vue Router
+5.3.1 and Vitest 5.1.2 with jsdom 29.1.1.
+
+| Retained web selection | Why newer releases were excluded |
+| --- | --- |
+| `vue-router` `~5.3.1` | 5.4.0–5.7.6 pull `ast-walker-scope` 0.10.0 and a nested ast-kit 3/Babel 8 chain requiring Node 24.11 or later on 24. The selected line uses 0.9.0. |
+| `@vue/test-utils` `~2.4.11` | 2.5–2.6 require `js-beautify` 2, whose 2.0.3 release pulls `nopt` 10 and `abbrev` 5 requiring Node 24.15 or later on 24. |
+| `jsdom` 29.1.1 | 30 and 31 require at least Node 24.15 on 24. The retained line resolves `undici` 7.30.5 separately from root 8.14.1. |
+
+**Local checks.** Both inputs passed 546 cold focused Jest tests and 49
+warm export tests. The candidate warm run first hit the 300-second outer
+timeout, then completed in 368 seconds under a 1,200-second limit without
+test changes. Terminal-child and process-inline E2E passed on both inputs.
+Both tsx versions exited 0 with typed stdin in `module-typescript` mode,
+reported a syntax error in `module` mode and completed asynchronous cleanup
+with exit 42 after one SIGINT.
+
+The ESLint 10 flat config in `eslint.config.js` selected the same 419 files
+as the baseline and caught the same scratch violation. The initial 23 lint
+errors were corrected. Prettier flagged 29 files initially and 30 after
+the lint edits. Root-only compilation and prompt copying, the build, root
+and web typechecks, routine validation, lint and development-tool security
+checks passed after corrections.
+
+The candidate passed 1,114 Vitest tests, the explicit concurrency check,
+and separate `Marked patch regression` selections in Vitest and Playwright.
+Browser checks passed 86 operator cases **excluding the nonloopback lease
+case**, 17 targeted preview cases and one browser-client case. Four branding
+cases initially timed out looking up accessible names. After the selectors
+were corrected to `Menu` and `Appearance`, all 20 passed. The retrieval
+launcher passed syntax checking and a separate explicit-executable Chromium
+161.0.8219.4 probe completed a synthetic page round trip. This did not repeat
+the rc.105 journey or qualify external Playwright MCP. These focused results
+do not establish full integration, hosted CI or live deployment success.
+
+**Advisories.** Independent high-threshold audits exited 0. Moderate audits
+exited 1 for root and web; the native tree remained at zero findings at
+both thresholds. Counts below include propagation; IDs are distinct within
+each tree, not additive across trees.
+
+| Tree | Moderate affected entries, baseline → candidate | Remaining candidate paths |
+| --- | --- | --- |
+| Root | 29 → 20 (12 IDs) | SDK transport: frozen `hono` 4.13.13 and `@hono/node-server` 2.1.5 (DEP18-02 remains blocked). Development: Jest/reporters → `glob` 13.0.7 → `minimatch` 10.2.6 and `test-exclude` → `glob` 10.5.0 → `minimatch` 9.0.9. |
+| Web | 6 → 4 (4 IDs) | Development: `@vue/test-utils` → `js-beautify` 1.15.4 → `glob` 10.5.0 → `minimatch` 9.0.9. |
+
+Both retained `glob` lines are deprecated. Revisit when supported parents
+admit fixed versions across the Node range, and assess the SDK transport
+separately. An npm fix suggestion does not establish compatibility.
+Jest/Istanbul still reaches `sprintf-js` 1.0.3 through `js-yaml` 3.15.3
+and `argparse` 1.0.10 (`~1.0.2` for `sprintf-js`). Its absence from this
+audit feed is not evidence of repair. No finding is waived.
 
 ## Fixture and evidence discipline
 

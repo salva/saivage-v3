@@ -97,8 +97,7 @@ export type VfsResolved =
           recordUrl: string;
           currentSelection: boolean;
           recordProjection:
-            | import('../persistence/authored-record-files.js').RecordProjection
-            | null;
+            import('../persistence/authored-record-files.js').RecordProjection | null;
           content: string;
           committedAt: string | null;
           contentAuthor: import('../schemas/record-author.js').RecordAuthor | null;
@@ -119,8 +118,7 @@ type ScopedFileEntry = {
 );
 
 type VfsListing =
-  | { kind: 'entries'; entries: VfsEntry[] }
-  | { kind: 'records'; records: RecordSummary[] };
+  { kind: 'entries'; entries: VfsEntry[] } | { kind: 'records'; records: RecordSummary[] };
 
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', '.saivage', 'dist', 'build', '__pycache__']);
 const TMP_SCOPED_PREFIX_RE = /^\.saivage\/work\/cards\/[^/]+\/tmp\/?/;
@@ -453,8 +451,7 @@ export function resolveAgentReadPath(
 }
 
 type WorkspaceUrlResolution =
-  | { kind: 'file'; path: string; directory: string }
-  | { kind: 'directory'; path: string };
+  { kind: 'file'; path: string; directory: string } | { kind: 'directory'; path: string };
 
 export function resolveWorkspaceUrlPath(
   ctx: VfsContext & { selectedConfigPath: string },

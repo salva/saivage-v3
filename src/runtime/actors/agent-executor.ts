@@ -162,8 +162,7 @@ export class AgentExecutor {
     );
     let cleanupStatus: 'done' | 'blocked' | 'failed' | 'cancelled' = 'failed';
     let primaryCompletion:
-      | { kind: 'success'; value: NodeExecutionResult }
-      | { kind: 'failure'; reason: unknown };
+      { kind: 'success'; value: NodeExecutionResult } | { kind: 'failure'; reason: unknown };
     try {
       const prepared = this.prepareNodeInvocation(
         node,

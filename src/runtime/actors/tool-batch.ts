@@ -89,7 +89,7 @@ export async function runToolBatch(dispatch: Dispatch): Promise<LLMActorOutcome 
     return result;
   }
   let stop: keyof typeof skipped | undefined;
-  for (let cursor = 0; cursor < prepared.length; ) {
+  for (let cursor = 0; cursor < prepared.length;) {
     const first = prepared[cursor]!;
     let wave: ToolWave;
     if (signal.aborted && isRuntimeStoppedInterruption(signal.reason)) throw signal.reason;

@@ -56,9 +56,7 @@ export interface CompactionSummaryBlockedResult extends Record<string, unknown> 
   summary_input_id: string;
 }
 export type RuntimeOwnedBlockedResult =
-  | ContentPolicyRefusalBlockedResult
-  | CompactionSummaryBlockedResult
-  | GitWorkflowBlockedResult;
+  ContentPolicyRefusalBlockedResult | CompactionSummaryBlockedResult | GitWorkflowBlockedResult;
 export interface GitWorkflowBlockedResult extends Record<string, unknown> {
   kind: 'git-workflow-blocked';
   step: z.infer<typeof gitNativeStepSchema>;

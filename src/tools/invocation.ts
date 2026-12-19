@@ -66,9 +66,7 @@ export type ExecutedToolSettlement = Readonly<{
   execution: ToolExecutionResult<ToolEvidenceMode>;
 }>;
 type SyntheticToolSettlementOrigin =
-  | 'rejected_before_execution'
-  | 'unsupported_tool'
-  | 'execution_failed';
+  'rejected_before_execution' | 'unsupported_tool' | 'execution_failed';
 type SyntheticToolSettlement = Readonly<{
   kind: SyntheticToolSettlementOrigin;
   providerOutcome: ToolActionOutcome;
@@ -217,9 +215,7 @@ export class ToolArgumentValidationError extends Error {
 export function isExpectedToolInputFailure(
   error: unknown,
 ): error is
-  | ToolArgumentValidationError
-  | DiscoveryBudgetTooSmallError
-  | DiscoveryCollectionPositionError {
+  ToolArgumentValidationError | DiscoveryBudgetTooSmallError | DiscoveryCollectionPositionError {
   return (
     error instanceof ToolArgumentValidationError ||
     error instanceof DiscoveryBudgetTooSmallError ||

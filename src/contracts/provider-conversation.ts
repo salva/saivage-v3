@@ -4,8 +4,7 @@ import type { MaterializedImage, ImageDescriptor } from './image.js';
 import { ToolResultSchema, type ToolResultContentBlock } from './tool-result.js';
 
 export type MaterializedContentBlock =
-  | Readonly<{ type: 'text'; text: string }>
-  | Readonly<{ type: 'image'; image: MaterializedImage }>;
+  Readonly<{ type: 'text'; text: string }> | Readonly<{ type: 'image'; image: MaterializedImage }>;
 
 export type SyntheticProviderContextItem = Readonly<{
   kind: 'synthetic_context';

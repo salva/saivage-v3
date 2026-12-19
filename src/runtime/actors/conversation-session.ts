@@ -27,10 +27,7 @@ import {
 import { deterministicRoundId, generateRoundId } from '../../schemas/round-id-server.js';
 
 type UserContextMessageCategory =
-  | 'notification'
-  | 'reviewer_descendant'
-  | 'process_transition'
-  | 'continuation_hook';
+  'notification' | 'reviewer_descendant' | 'process_transition' | 'continuation_hook';
 
 export type ProviderVisibleUserContextMessage = Readonly<{
   role: 'user';

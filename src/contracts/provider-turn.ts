@@ -65,12 +65,7 @@ export interface OpenAIResponsesPrivateContext {
 export type ProviderPrivateContext = OpenAIResponsesPrivateContext;
 
 export type ChatFinishControl =
-  | 'absent'
-  | 'normal_stop'
-  | 'tool_stop'
-  | 'output_limit'
-  | 'policy_stop'
-  | 'other';
+  'absent' | 'normal_stop' | 'tool_stop' | 'output_limit' | 'policy_stop' | 'other';
 
 export interface ProviderTurnCompletion {
   result: LlmCompleteResult;

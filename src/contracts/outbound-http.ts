@@ -48,10 +48,7 @@ export type OutboundHttpCode =
   | 'body_limit'
   | 'unknown';
 export type OutboundBodyDisposition =
-  | 'consumed'
-  | 'not_consumed'
-  | 'cancelled_by_policy'
-  | 'incomplete';
+  'consumed' | 'not_consumed' | 'cancelled_by_policy' | 'incomplete';
 type RequestEvent = OutboundHttpContext & { readonly request_id: string };
 export type OutboundHttpEvent =
   | (RequestEvent & { readonly event: 'outbound_http_dispatch' })

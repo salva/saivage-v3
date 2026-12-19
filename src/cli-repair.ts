@@ -78,6 +78,7 @@ export async function handleRepair(
     throw error;
   }
   let prompt: ReturnType<typeof createInterface> | undefined;
+  let failed = false;
   try {
     const authority = createResolvedConfigAuthority({
       path: resolve(root, '.saivage', 'saivage.yaml'),
@@ -146,18 +147,7 @@ export async function handleRepair(
   } catch (error) {
     // Never release descriptors/lock, update reports or log after publication uncertainty.
     if (error instanceof PublicationOutcomeUnknownError) fatal.publicationOutcomeUnknown(error);
-    prompt?.close();
-    try {
-      releaseRuntimeLifecycleLock(lock);
-    } catch (releaseError) {
-      if (releaseError instanceof PublicationOutcomeUnknownError)
-        fatal.publicationOutcomeUnknown(releaseError);
-      throw releaseError;
-    }
-    // Corrupt bytes and schema diagnostics must not escape through operator output.
-    throw new Error(
-      'Repair stopped without further effects. Check the external report for known completed steps; correct the exact unsupported condition before a separate attempt.',
-    );
+    failed = true;
   }
   prompt?.close();
   try {
@@ -166,4 +156,9 @@ export async function handleRepair(
     if (error instanceof PublicationOutcomeUnknownError) fatal.publicationOutcomeUnknown(error);
     throw error;
   }
+  // Corrupt bytes and schema diagnostics must not escape through operator output.
+  if (failed)
+    throw new Error(
+      'Repair stopped without further effects. Check the external report for known completed steps; correct the exact unsupported condition before a separate attempt.',
+    );
 }

@@ -255,15 +255,13 @@ export function createSequentialRefineAccumulator(args: {
       const protectedIds = new Set(protectedMessages.map((message) => message.id));
       const released = releasedInstructionsFolded
         ? []
-        : releasedInheritedMessages.map(
-            (message): RefineSourceComponent => ({
-              identity: message.id,
-              kind: 'released_protected_instruction',
-              marks: directMarks(message),
-              role: message.role === 'tool' ? failToolOrientation(message.id) : message.role,
-              content: message.content,
-            }),
-          );
+        : releasedInheritedMessages.map((message): RefineSourceComponent => ({
+            identity: message.id,
+            kind: 'released_protected_instruction',
+            marks: directMarks(message),
+            role: message.role === 'tool' ? failToolOrientation(message.id) : message.role,
+            content: message.content,
+          }));
       const components = [...released, ...superseded.components];
       appendRefineSources(
         args.conversation.sourceSessionId,
@@ -411,7 +409,7 @@ function packNextActualRanges(args: {
 }): Readonly<{ group: AdmittedGroup; nextCursor: PackingCursor }> {
   const remainingCount = args.components.length - args.cursor.componentIndex;
   let admittedWidth = 0;
-  let rejectedWidth = 0;
+  let rejectedWidth: number;
   let currentAdmission: AdmittedGroup | null = null;
   const wholeRanges = (width: number): Range[] => {
     const ranges: Range[] = [];
@@ -484,7 +482,7 @@ function packNextActualRanges(args: {
 
   let admittedEnd = minimumEnd;
   let admittedTextWidth = 1;
-  let rejectedTextWidth = 0;
+  let rejectedTextWidth: number;
   for (let width = 2; ; width *= 2) {
     args.signal.throwIfAborted();
     const additionalWidth = width - admittedTextWidth;

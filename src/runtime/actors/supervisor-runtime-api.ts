@@ -122,8 +122,7 @@ interface RuntimeHalt {
 }
 
 type InterruptedOwnerSettlement =
-  | Readonly<{ kind: 'completed' }>
-  | Readonly<{ kind: 'taken_over'; halt: RuntimeHalt }>;
+  Readonly<{ kind: 'completed' }> | Readonly<{ kind: 'taken_over'; halt: RuntimeHalt }>;
 
 interface UrgentNodeCapture {
   readonly boundary: CardActivationOwner;

@@ -671,14 +671,12 @@ export class McpManager implements McpReconciliationPort {
     if (!this.admissionOpen) throw new Error('MCP reconciliation admission is closed.');
     const { configs } = this.loadDefinitions();
     const desired = Object.entries(configs)
-      .map(
-        ([name, config]): DesiredServer => ({
-          name,
-          config,
-          revision: revisionOf(config),
-          shouldRun: !config.disabled && config.autostart,
-        }),
-      )
+      .map(([name, config]): DesiredServer => ({
+        name,
+        config,
+        revision: revisionOf(config),
+        shouldRun: !config.disabled && config.autostart,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name));
     if (this.nativeGit && desired.some((entry) => !entry.config.disabled))
       this.assertNativeSourceCapability();

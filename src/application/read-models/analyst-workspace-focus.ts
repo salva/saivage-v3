@@ -10,8 +10,7 @@ import {
 
 export const ANALYST_WORKSPACE_FOCUS_MAX_BYTES = 4096;
 export type WorkspaceFocusResult =
-  | { kind: 'rendered'; content: string }
-  | { kind: 'budget_exceeded' };
+  { kind: 'rendered'; content: string } | { kind: 'budget_exceeded' };
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
 const exceeded: WorkspaceFocusResult = { kind: 'budget_exceeded' };
 

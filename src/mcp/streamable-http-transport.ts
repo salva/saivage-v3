@@ -63,6 +63,8 @@ async function consumeMcpHttp<T>(
     } catch (error) {
       throwIfPublicationOutcomeUnknown(error);
       init.signal?.throwIfAborted();
+    }
+    if (!response) {
       const detail = `${MCP_HTTP_OPERATIONS[purpose]} HTTP ${method} dispatch failed`;
       if (purpose === 'mcp-invoke') throw new TransportError(options.serverName, detail);
       throw new Error(detail);

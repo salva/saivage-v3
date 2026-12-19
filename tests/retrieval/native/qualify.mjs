@@ -214,7 +214,7 @@ async function verifyBoundary() {
     'chromium-executable-input');
   await access(chromiumExecutable, constants.X_OK);
   const playwright = JSON.parse(await text('/release/node_modules/playwright/package.json'));
-  check(playwright.version === '1.64.1', 'playwright-version');
+  check(playwright.version === '1.66.1', 'playwright-version');
   const ip = async (...args) => JSON.parse(await command(['/usr/bin/ip', '-j', ...args]));
   const links = await ip('address', 'show');
   check(links.length === 1 && links[0].ifname === 'lo' && links[0].flags.includes('LOOPBACK') &&
@@ -1911,7 +1911,7 @@ async function withConsole(commands, engine, callback) {
       executablePath: chromiumExecutable, env, headless: true, chromiumSandbox: false, timeout: 30000,
       args: ['--disable-breakpad', '--disable-crash-reporter'],
     });
-    check(browser.version() === '156.0.8078.4', 'chromium-version');
+    check(browser.version() === '161.0.8219.4', 'chromium-version');
     const browserCall = (promise) => deadline(promise, 12000, 'console-browser-operation-timeout');
     const context = await browserCall(browser.newContext({ serviceWorkers: 'block' }));
     const redeem = `${consoleBase}/api/v1/auth/magic/redeem`;

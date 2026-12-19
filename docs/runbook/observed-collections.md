@@ -324,7 +324,7 @@ network and PID namespaces, Linux inotify, and `libxxhash.so.0`. The launcher
 needs its private workspace scratch location (`WORK` in `qualify.py`) writable,
 and the host tools, libraries and fonts it binds (including `ip` and `git`).
 Use Node 24.22.0 and a matching compiled Saivage checkout with installed
-dependencies, including Playwright 1.64.1. Supply Chromium 156.0.8078.4 with its
+dependencies, including Playwright 1.66.1. Supply Chromium 161.0.8219.4 with its
 support files. `--release` names that compiled **Saivage checkout**, not the
 XERJ tag. Run from the Saivage repository root, using absolute input paths:
 
@@ -339,6 +339,10 @@ python3 tests/retrieval/native/qualify.py \
 ```
 
 ### What passed on the selected inputs
+
+The recorded run used Playwright 1.64.1 and Chromium 156.0.8078.4. The newer
+versions above are prerequisites for replay with the current launcher, not
+evidence that the full journey was repeated.
 
 The fixture distinguished a running engine from a working search. In
 particular, Python body-marker searches missed on both live and restarted

@@ -83,7 +83,7 @@ export function replaceAuthProfiles(
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     const stat = lstatSync(owner);
     if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error(`Auth-profile owner '${owner}' must be a real directory.`);
+      throw new Error(`Auth-profile owner '${owner}' must be a real directory.`, { cause: error });
   }
   replaceFile(
     authProfilePath(projectRoot),
